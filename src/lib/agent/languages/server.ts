@@ -7,8 +7,10 @@
  * the repair ledger's identity of one call, and the advice a refused read carries back. The adapters reach
  * `node:crypto`, which is why they are separate modules and why nothing a client component imports may reach them.
  *
- * The record holds every module language (`AgentModuleLanguageId`), so a later module language does not compile until
- * it registers its pack here, and then every language the installed server catalog grants a served engine as data
+ * The record holds every module language (`AgentModuleLanguageId`): SQL's pack, and every other module language's from
+ * the generated server facets index, whose rows `bun run engines:generate` writes from the declarations and each
+ * language's own `server.ts`, so a module language's move edits nothing here; and then every language the installed
+ * server catalog grants a served engine as data
  * (`servedLanguageData` in src/lib/db/operations/served-language-data.ts, branded by `composeDeclaredLanguages` in
  * `declared-registry.ts`), composed from its data by `declared-server.ts`; a declared language contributes nothing to the merged
  * tables below. The record is composed after boot, on its first read, once per installed catalog: nothing declared is
@@ -34,33 +36,14 @@ import {
   type AgentModuleLanguageId,
   type AgentStatementLanguageId,
 } from "../agent-manifest";
-import { mergeDisjoint } from "../disjoint-merge";
+import { mergeDisjointMembers } from "../disjoint-merge";
 import { UNAVAILABLE_TEXT } from "../tool-contracts";
 import type { AgentRunWorkflowType } from "../types";
-import { INFLUXQL_SERVER_PACK } from "./influxql/server";
-import { KUBECTL_SERVER_PACK } from "./kubectl/server";
-import { LIBREDBKV_SERVER_PACK } from "./libredbkv/server";
-import { MONGO_SERVER_PACK } from "./mongo/server";
-import { WEAVIATEAPI_SERVER_PACK } from "./weaviateapi/server";
-import { QDRANTAPI_SERVER_PACK } from "./qdrantapi/server";
-import { CYPHER_SERVER_PACK } from "./cypher/server";
-import { MILVUSRPC_SERVER_PACK } from "./milvusrpc/server";
-import { REDISCLI_SERVER_PACK } from "./rediscli/server";
-import { ETCDCTL_SERVER_PACK } from "./etcdctl/server";
-import { OXIACLI_SERVER_PACK } from "./oxiacli/server";
-import { RABBITREAD_SERVER_PACK } from "./rabbitread/server";
-import { S3API_SERVER_PACK } from "./s3api/server";
-import { FSQUERY_SERVER_PACK } from "./fsquery/server";
-import { SNMPGET_SERVER_PACK } from "./snmpget/server";
-import { NETCONFRPC_SERVER_PACK } from "./netconfrpc/server";
-import { MODBUSREAD_SERVER_PACK } from "./modbusread/server";
-import { PROMQL_SERVER_PACK } from "./promql/server";
-import { OPCUAREAD_SERVER_PACK } from "./opcuaread/server";
-import { MTCONNECTREAD_SERVER_PACK } from "./mtconnectread/server";
 import type { AgentClientPacks } from "./client";
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { clientPacksOf, composeDeclaredLanguages } from "./declared-registry";
 import { composeDeclaredServerPack } from "./declared-server";
+import { LEGACY_LANGUAGE_SERVER_PACKS } from "./engines/legacy-language-server-packs.generated";
 import type {
   AgentLanguageClientPack,
   AgentLanguageServerAdapter,
@@ -79,26 +62,7 @@ export const CURATED_CALL_LANGUAGE = "sql" as const satisfies AgentStatementLang
 
 const MODULE_SERVER_PACKS = Object.freeze({
   sql: SQL_SERVER_PACK,
-  kubectl: KUBECTL_SERVER_PACK,
-  mongo: MONGO_SERVER_PACK,
-  libredbkv: LIBREDBKV_SERVER_PACK,
-  influxql: INFLUXQL_SERVER_PACK,
-  weaviateapi: WEAVIATEAPI_SERVER_PACK,
-  qdrantapi: QDRANTAPI_SERVER_PACK,
-  cypher: CYPHER_SERVER_PACK,
-  milvusrpc: MILVUSRPC_SERVER_PACK,
-  rediscli: REDISCLI_SERVER_PACK,
-  etcdctl: ETCDCTL_SERVER_PACK,
-  oxiacli: OXIACLI_SERVER_PACK,
-  rabbitread: RABBITREAD_SERVER_PACK,
-  s3api: S3API_SERVER_PACK,
-  fsquery: FSQUERY_SERVER_PACK,
-  snmpget: SNMPGET_SERVER_PACK,
-  netconfrpc: NETCONFRPC_SERVER_PACK,
-  modbusread: MODBUSREAD_SERVER_PACK,
-  promql: PROMQL_SERVER_PACK,
-  opcuaread: OPCUAREAD_SERVER_PACK,
-  mtconnectread: MTCONNECTREAD_SERVER_PACK,
+  ...LEGACY_LANGUAGE_SERVER_PACKS,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageServerPack>);
 
 /**
@@ -272,57 +236,19 @@ export const REFERENCE_RECOMMENDATION_CARD = SQL_SERVER_PACK.recommendationCard;
  * Every pack's base definitions, the tools only one language offers. Global by tool name, because
  * `AGENT_TOOL_DEFINITIONS` spreads it where those tools always stood, and a name two packs both define fails at load.
  */
-export const LANGUAGE_BASE_DEFINITIONS = mergeDisjoint(
-  [
-    SQL_SERVER_PACK.baseDefinitions,
-    KUBECTL_SERVER_PACK.baseDefinitions,
-    MONGO_SERVER_PACK.baseDefinitions,
-    LIBREDBKV_SERVER_PACK.baseDefinitions,
-    INFLUXQL_SERVER_PACK.baseDefinitions,
-    WEAVIATEAPI_SERVER_PACK.baseDefinitions,
-    QDRANTAPI_SERVER_PACK.baseDefinitions,
-    CYPHER_SERVER_PACK.baseDefinitions,
-    MILVUSRPC_SERVER_PACK.baseDefinitions,
-    REDISCLI_SERVER_PACK.baseDefinitions,
-    ETCDCTL_SERVER_PACK.baseDefinitions,
-    OXIACLI_SERVER_PACK.baseDefinitions,
-    RABBITREAD_SERVER_PACK.baseDefinitions,
-    S3API_SERVER_PACK.baseDefinitions,
-    FSQUERY_SERVER_PACK.baseDefinitions,
-    SNMPGET_SERVER_PACK.baseDefinitions,
-    NETCONFRPC_SERVER_PACK.baseDefinitions,
-    MODBUSREAD_SERVER_PACK.baseDefinitions,
-    PROMQL_SERVER_PACK.baseDefinitions,
-    OPCUAREAD_SERVER_PACK.baseDefinitions,
-    MTCONNECTREAD_SERVER_PACK.baseDefinitions,
-  ],
+export const LANGUAGE_BASE_DEFINITIONS = mergeDisjointMembers(
+  MODULE_SERVER_PACKS,
+  "baseDefinitions",
   "LANGUAGE_BASE_DEFINITIONS",
 );
 
 /** The module languages' tool rules by language, then by workflow: each pack's own record, the very object it holds. */
-const MODULE_WORKFLOW_TOOL_RULES = Object.freeze({
-  sql: SQL_SERVER_PACK.workflowToolRules,
-  kubectl: KUBECTL_SERVER_PACK.workflowToolRules,
-  mongo: MONGO_SERVER_PACK.workflowToolRules,
-  libredbkv: LIBREDBKV_SERVER_PACK.workflowToolRules,
-  influxql: INFLUXQL_SERVER_PACK.workflowToolRules,
-  weaviateapi: WEAVIATEAPI_SERVER_PACK.workflowToolRules,
-  qdrantapi: QDRANTAPI_SERVER_PACK.workflowToolRules,
-  cypher: CYPHER_SERVER_PACK.workflowToolRules,
-  milvusrpc: MILVUSRPC_SERVER_PACK.workflowToolRules,
-  rediscli: REDISCLI_SERVER_PACK.workflowToolRules,
-  etcdctl: ETCDCTL_SERVER_PACK.workflowToolRules,
-  oxiacli: OXIACLI_SERVER_PACK.workflowToolRules,
-  rabbitread: RABBITREAD_SERVER_PACK.workflowToolRules,
-  s3api: S3API_SERVER_PACK.workflowToolRules,
-  fsquery: FSQUERY_SERVER_PACK.workflowToolRules,
-  snmpget: SNMPGET_SERVER_PACK.workflowToolRules,
-  netconfrpc: NETCONFRPC_SERVER_PACK.workflowToolRules,
-  modbusread: MODBUSREAD_SERVER_PACK.workflowToolRules,
-  promql: PROMQL_SERVER_PACK.workflowToolRules,
-  opcuaread: OPCUAREAD_SERVER_PACK.workflowToolRules,
-  mtconnectread: MTCONNECTREAD_SERVER_PACK.workflowToolRules,
-} satisfies Record<AgentModuleLanguageId, Partial<Record<AgentRunWorkflowType, string>>>);
+const MODULE_WORKFLOW_TOOL_RULES = Object.freeze(
+  Object.fromEntries(Object.entries(MODULE_SERVER_PACKS).map(([id, pack]) => [id, pack.workflowToolRules])) as Record<
+    AgentModuleLanguageId,
+    Readonly<Partial<Record<AgentRunWorkflowType, string>>>
+  >,
+);
 
 /**
  * The tool rules by language, then by workflow: each pack's own record, the very object it holds, a served declared
@@ -348,41 +274,41 @@ export function workflowToolRules(): Readonly<
  * Every pack's shortfall notices. Global by shortfall, because a resumed run is judged by its persisted verdict
  * whatever its language, and a shortfall two packs both speak for fails at load.
  */
-export const LANGUAGE_SHORTFALL_NOTICES = mergeDisjoint(
-  [
-    SQL_SERVER_PACK.shortfallNotices,
-    KUBECTL_SERVER_PACK.shortfallNotices,
-    MONGO_SERVER_PACK.shortfallNotices,
-    LIBREDBKV_SERVER_PACK.shortfallNotices,
-    INFLUXQL_SERVER_PACK.shortfallNotices,
-    WEAVIATEAPI_SERVER_PACK.shortfallNotices,
-    QDRANTAPI_SERVER_PACK.shortfallNotices,
-    CYPHER_SERVER_PACK.shortfallNotices,
-    MILVUSRPC_SERVER_PACK.shortfallNotices,
-    REDISCLI_SERVER_PACK.shortfallNotices,
-    ETCDCTL_SERVER_PACK.shortfallNotices,
-    OXIACLI_SERVER_PACK.shortfallNotices,
-    RABBITREAD_SERVER_PACK.shortfallNotices,
-    S3API_SERVER_PACK.shortfallNotices,
-    FSQUERY_SERVER_PACK.shortfallNotices,
-    SNMPGET_SERVER_PACK.shortfallNotices,
-    NETCONFRPC_SERVER_PACK.shortfallNotices,
-    MODBUSREAD_SERVER_PACK.shortfallNotices,
-    PROMQL_SERVER_PACK.shortfallNotices,
-    OPCUAREAD_SERVER_PACK.shortfallNotices,
-    MTCONNECTREAD_SERVER_PACK.shortfallNotices,
-  ],
+export const LANGUAGE_SHORTFALL_NOTICES = mergeDisjointMembers(
+  MODULE_SERVER_PACKS,
+  "shortfallNotices",
   "LANGUAGE_SHORTFALL_NOTICES",
 );
 
 /**
- * What a run is told the moment it holds a usage reading. kubectl is the one pack that supplies it, which
- * `tests/unit/lib/agent/languages.test.ts` holds, so the run loop reads it here.
+ * The usage bar of the one module language whose server facet supplies it, its notice and its trigger, which
+ * `tests/unit/lib/agent/languages.test.ts` holds: read over the module languages' server facets, so the run loop names
+ * no language for it.
+ *
+ * @throws {Error} Naming the languages, where no module language or more than one supplies the notice; naming the
+ *   language, where the one that supplies the notice supplies no trigger.
  */
-export const LANGUAGE_USAGE_BAR_NOTICE: string = KUBECTL_SERVER_PACK.usageBarNotice;
+function moduleUsageBar(): { readonly notice: string; readonly tool: EvidenceToolName } {
+  const packs: Readonly<Record<string, AgentLanguageServerPack>> = MODULE_SERVER_PACKS;
+  const supplying = Object.entries(packs).flatMap(([language, pack]) =>
+    pack.usageBarNotice === undefined ? [] : [{ language, notice: pack.usageBarNotice, tool: pack.usageBarTool }],
+  );
+  const [bar, ...more] = supplying;
+  if (bar === undefined || more.length > 0) {
+    const named = supplying.length === 0 ? "none" : supplying.map(({ language }) => language).join(" and ");
+    throw new Error(`exactly one module language supplies the usage bar, and ${named} does`);
+  }
+  if (bar.tool === undefined) throw new Error(`${bar.language} supplies the usage bar's notice and no trigger for it`);
+  return { notice: bar.notice, tool: bar.tool };
+}
+
+const MODULE_USAGE_BAR = moduleUsageBar();
+
+/** What a run is told the moment it holds a usage reading, from the one pack that supplies it. */
+export const LANGUAGE_USAGE_BAR_NOTICE: string = MODULE_USAGE_BAR.notice;
 
 /**
  * The bar's trigger: the evidence tool whose reading, once it lands as that tool's event, makes the bar due. Supplied
  * by the pack that supplies the notice, so the run loop names no tool of its own for it.
  */
-export const LANGUAGE_USAGE_BAR_TOOL: EvidenceToolName = KUBECTL_SERVER_PACK.usageBarTool;
+export const LANGUAGE_USAGE_BAR_TOOL: EvidenceToolName = MODULE_USAGE_BAR.tool;

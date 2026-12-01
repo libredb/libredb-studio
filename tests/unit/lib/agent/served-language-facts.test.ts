@@ -304,8 +304,13 @@ describe("the server's client facts of a statement language", () => {
         "AGENT_PLAN_ESTIMATE_OPERATION",
       ]),
     });
-    // The modules of the browser's tier that read it (client-import-boundary.test.ts's entries).
-    const BROWSER_READERS = ["src/lib/agent/agent-manifest.ts", "src/lib/agent/posture.ts"];
+    // The modules of the browser's tier that read it (client-import-boundary.test.ts's entries), and the consent card,
+    // which keys its hand-over chips by every module language through `projectClientPacks`.
+    const BROWSER_READERS = [
+      "src/components/agent/ConsentCard.tsx",
+      "src/lib/agent/agent-manifest.ts",
+      "src/lib/agent/posture.ts",
+    ];
 
     /** The module a specifier names, relative to the root and with no extension, or null for a package. */
     const resolved = (file: string, specifier: string): string | null => {

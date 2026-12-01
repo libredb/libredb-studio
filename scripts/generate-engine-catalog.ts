@@ -44,10 +44,13 @@
  * which only src/lib/agent/languages/engines/client.ts reads. It writes the legacy provider index beside them, which
  * `projectLegacyProviders` projects from the declarations and the same provider file paths:
  * src/lib/db/engine-catalog/legacy-providers.generated.ts, a thunk per legacy engine that loads the build its entry
- * module exports, which only `openLegacyEngine` (src/lib/provider-host/legacy-adapter/open.ts) reads. The facets,
- * migration DDL and server overlay modules import modules by value, and the provider index imports them on demand, so
- * unlike every other module here they are not literals and type imports only; each mode writes or checks them as it
- * does the rest.
+ * module exports, which only `openLegacyEngine` (src/lib/provider-host/legacy-adapter/open.ts) reads. It writes the
+ * legacy language index beside them, which `projectLegacyLanguages` projects from the declarations' module languages
+ * and the file paths of src/lib/agent/languages: five modules under src/lib/agent/languages/engines/, each module
+ * language's family types, client, server, MCP and execution facets, which the agent language registries read. The
+ * facets, migration DDL, server overlay and language facet modules import modules by value, and the provider index
+ * imports them on demand, so unlike every other module here they are not literals and type imports only; each mode
+ * writes or checks them as it does the rest.
  *
  * Admission happens here, once for every module, in `--check`: every `.json` file of src/lib/db/engine-declarations is
  * parsed and admitted through the SDK's `compileManifestValidator`, which checks the SHA-256 of the schema's bytes
@@ -141,15 +144,26 @@ import {
   agentLanguageFiles,
   LEGACY_CLIENT_OVERLAYS_MODULE,
   LEGACY_ENGINE_FACETS_MODULE,
+  LEGACY_LANGUAGE_CLIENT_PACKS_MODULE,
+  LEGACY_LANGUAGE_EXECUTIONS_MODULE,
+  LEGACY_LANGUAGE_FAMILIES_MODULE,
+  LEGACY_LANGUAGE_MCP_FACETS_MODULE,
+  LEGACY_LANGUAGE_SERVER_PACKS_MODULE,
   LEGACY_MIGRATION_DDL_MODULE,
   LEGACY_PROVIDERS_MODULE,
   LEGACY_SERVER_OVERLAYS_MODULE,
   projectLegacyAgentOverlays,
+  projectLegacyLanguages,
   projectLegacyModules,
   projectLegacyProviders,
   providerFiles,
   renderLegacyClientOverlays,
   renderLegacyEngineFacets,
+  renderLegacyLanguageClientPacks,
+  renderLegacyLanguageExecutions,
+  renderLegacyLanguageFamilies,
+  renderLegacyLanguageMcpFacets,
+  renderLegacyLanguageServerPacks,
   renderLegacyMigrationDdl,
   renderLegacyProviders,
   renderLegacyServerOverlays,
@@ -1006,7 +1020,9 @@ function main(argv: readonly string[]): number {
   const files = providerFiles(REPO_ROOT);
   const legacyModules = projectLegacyModules(declarations, files);
   const legacyProviders = projectLegacyProviders(declarations, files);
-  const agentOverlays = projectLegacyAgentOverlays(declarations, agentLanguageFiles(REPO_ROOT));
+  const agentFiles = agentLanguageFiles(REPO_ROOT);
+  const agentOverlays = projectLegacyAgentOverlays(declarations, agentFiles);
+  const languages = projectLegacyLanguages(declarations, agentFiles);
   const modules = [
     { file: fileOf(ENGINE_CATALOG_MODULE), text: renderCatalog(projectCatalog(declarations)) },
     { file: fileOf(ENGINE_CONNECTION_MODULE), text: renderConnectionTables(tables) },
@@ -1035,6 +1051,11 @@ function main(argv: readonly string[]): number {
     { file: fileOf(LEGACY_PROVIDERS_MODULE), text: renderLegacyProviders(legacyProviders) },
     { file: fileOf(LEGACY_SERVER_OVERLAYS_MODULE), text: renderLegacyServerOverlays(agentOverlays) },
     { file: fileOf(LEGACY_CLIENT_OVERLAYS_MODULE), text: renderLegacyClientOverlays(agentOverlays) },
+    { file: fileOf(LEGACY_LANGUAGE_FAMILIES_MODULE), text: renderLegacyLanguageFamilies(languages) },
+    { file: fileOf(LEGACY_LANGUAGE_CLIENT_PACKS_MODULE), text: renderLegacyLanguageClientPacks(languages) },
+    { file: fileOf(LEGACY_LANGUAGE_SERVER_PACKS_MODULE), text: renderLegacyLanguageServerPacks(languages) },
+    { file: fileOf(LEGACY_LANGUAGE_MCP_FACETS_MODULE), text: renderLegacyLanguageMcpFacets(languages) },
+    { file: fileOf(LEGACY_LANGUAGE_EXECUTIONS_MODULE), text: renderLegacyLanguageExecutions(languages) },
   ];
 
   if (mode === "--check") {

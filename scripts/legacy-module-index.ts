@@ -63,9 +63,17 @@
  * the latter as a namespace import and stops reporting the module's unused exports. The record is typed over the
  * bundled ids, so a declaration without a row, or a module without its build, fails the typecheck at the generated row.
  *
+ * The legacy language index does the same for the agent language registries, from the declarations' module languages
+ * and the file paths of src/lib/agent/languages: five modules under src/lib/agent/languages/engines/, the families
+ * index (`legacy-language-families.generated.ts`), which `languages/pack.ts` and `agent-manifest.ts` read, and the
+ * client, server, MCP and execution facets indexes, which `languages/client.ts`, `languages/server.ts`,
+ * `languages/mcp.ts` and `languages/index.ts` read. No registry imports a module language's own module, so a module
+ * language's move deletes its modules and its declarations' `agent.statementLanguage`, reruns
+ * `bun run engines:generate`, and edits no registry. The language placement rule is `projectLegacyLanguages`'s.
+ *
  * The index reads paths only, never a provider file's text: an export a module lacks fails the typecheck at the
  * generated import and every importer at load. Two declarations of one id are refused by the catalog projection, which
- * the generator runs first. The index is transitional: this file, its five modules and its tests are deleted with the
+ * the generator runs first. The index is transitional: this file, its ten modules and its tests are deleted with the
  * last legacy engine's move.
  */
 import { readdirSync } from "node:fs";
@@ -93,6 +101,33 @@ export const LEGACY_SERVER_OVERLAYS_MODULE = "src/lib/agent/languages/engines/le
 
 /** The generated agent client overlay index module in the repository, which `engines/client.ts` reads. */
 export const LEGACY_CLIENT_OVERLAYS_MODULE = "src/lib/agent/languages/engines/legacy-client-overlays.generated.ts";
+
+/**
+ * Studio's reference statement language, which the SQL family shares: its registry rows stay hand-written, so the
+ * language index lists every other module language. Held equal to `DEFAULT_STATEMENT_LANGUAGE`
+ * (src/lib/agent/languages/client.ts) by tests/unit/db/legacy-module-index.test.ts; the generator does not import that
+ * module, which would load every client pack into the script and read a module it writes.
+ */
+export const FAMILY_LANGUAGE = "sql";
+
+/** The generated module language family types, which `languages/pack.ts` and `agent-manifest.ts` read. */
+export const LEGACY_LANGUAGE_FAMILIES_MODULE = "src/lib/agent/languages/engines/legacy-language-families.generated.ts";
+
+/** The generated module language client facets, which `languages/client.ts` reads. */
+export const LEGACY_LANGUAGE_CLIENT_PACKS_MODULE =
+  "src/lib/agent/languages/engines/legacy-language-client-packs.generated.ts";
+
+/** The generated module language server facets, which `languages/server.ts` reads. */
+export const LEGACY_LANGUAGE_SERVER_PACKS_MODULE =
+  "src/lib/agent/languages/engines/legacy-language-server-packs.generated.ts";
+
+/** The generated module language MCP facets, which `languages/mcp.ts` reads. */
+export const LEGACY_LANGUAGE_MCP_FACETS_MODULE =
+  "src/lib/agent/languages/engines/legacy-language-mcp-facets.generated.ts";
+
+/** The generated module language execution facets, which `languages/index.ts` reads. */
+export const LEGACY_LANGUAGE_EXECUTIONS_MODULE =
+  "src/lib/agent/languages/engines/legacy-language-executions.generated.ts";
 
 /** A kind of module a legacy engine keeps beside its provider and the index imports. */
 export type LegacyModuleKind = "engine-facets" | "migration-ddl";
@@ -610,6 +645,267 @@ export function renderLegacyClientOverlays(index: LegacyAgentOverlayIndex): stri
     "export const LEGACY_CLIENT_OVERLAYS = Object.freeze({",
     ...index.client.flatMap(clientRowLines),
     "} satisfies AgentEngineClientOverlays);",
+    "",
+  ].join("\n");
+}
+
+/** A module language's own family types as the families module imports them: its file, specifier and type's name. */
+export interface LegacyLanguageFamilyType extends LegacyModule {
+  readonly typeName: string;
+}
+
+/**
+ * One module language's row: its client and server facets, its MCP facet and its execution facet where it has a module
+ * for each, and its own family types where it has them, each binding's `id` the language.
+ */
+export interface LegacyLanguageRow {
+  readonly id: string;
+  readonly client: LegacyModuleExport;
+  readonly server: LegacyModuleExport;
+  readonly mcp: LegacyModuleExport | null;
+  readonly execution: LegacyModuleExport | null;
+  readonly family: LegacyLanguageFamilyType | null;
+}
+
+/** The language index: every module language a legacy declaration requests, in ascending id order. */
+export interface LegacyLanguageIndex {
+  readonly languages: readonly LegacyLanguageRow[];
+}
+
+/** What the language index reads of a declaration: its id, its statement language and whether it states it as data. */
+export interface LegacyLanguageDeclaration {
+  readonly id: string;
+  readonly agent: Pick<AuthoredAgent, "statementLanguage">;
+  readonly statementLanguageData: unknown;
+}
+
+/** The directories under the agent languages' directory that hold no module language of the index. */
+const NOT_MODULE_LANGUAGES = new Set(["engines", FAMILY_LANGUAGE]);
+
+/**
+ * The language index of `declarations` over the agent language `files`: the same whatever order either is given in.
+ *
+ * A module language is the `agent.statementLanguage` of a declaration that states no `statementLanguageData`, other than
+ * `FAMILY_LANGUAGE`. Its modules are found by the language placement rule under src/lib/agent/languages, the language
+ * one path segment and the file name compared whole: `<L>/client.ts` exporting `<L>_CLIENT_PACK` and `<L>/server.ts`
+ * exporting `<L>_SERVER_PACK`, both required; `<L>/mcp.ts` exporting `<L>_MCP_FACET`, where absent the language has no
+ * MCP statement tool; `<L>/execution.ts` exporting `<L>_EXECUTION`, where absent the language has no tool arm and no
+ * evidence tool; and `<L>/family.ts` exporting the type `<Name>Family`, where absent the language's family is its one
+ * read, `ModuleLanguageFamily<L>` (src/lib/agent/languages/pack.ts). `<L>` in an export name is the id in upper case,
+ * and `<Name>` the id with its first letter in upper case.
+ *
+ * @throws {Error} Naming the path, for a listed path joined with a backslash; naming the language, the engines that
+ *   request it and the module, where a required module is missing; naming the directory, for a language directory no
+ *   declaration requests.
+ */
+export function projectLegacyLanguages(
+  declarations: readonly LegacyLanguageDeclaration[],
+  files: readonly string[],
+): LegacyLanguageIndex {
+  const prefix = `${AGENT_LANGUAGES_DIRECTORY}/`;
+  const listed = new Set<string>();
+  const directories = new Set<string>();
+  for (const file of files) {
+    if (file.includes("\\")) throw new Error(`${file} is not a repository-relative path joined with /.`);
+    if (!file.startsWith(prefix)) continue;
+    listed.add(file);
+    const segments = file.slice(prefix.length).split("/");
+    if (segments.length > 1) directories.add(segments[0] as string);
+  }
+  const requesters = new Map<string, string[]>();
+  for (const { id, agent, statementLanguageData } of declarations) {
+    const language = agent.statementLanguage;
+    if (language === null || statementLanguageData !== null || language === FAMILY_LANGUAGE) continue;
+    requesters.set(language, [...(requesters.get(language) ?? []), id]);
+  }
+  for (const directory of [...directories].sort(compareText)) {
+    if (!NOT_MODULE_LANGUAGES.has(directory) && !requesters.has(directory)) {
+      throw new Error(`${prefix}${directory} holds a module language no legacy declaration requests.`);
+    }
+  }
+  const languages = [...requesters.keys()].sort(compareText).map((language) => {
+    const upper = language.toUpperCase();
+    const moduleOf = (name: string, exportName: string): LegacyModuleExport | null => {
+      const file = `${prefix}${language}/${name}.ts`;
+      if (!listed.has(file)) return null;
+      return Object.freeze({
+        id: language,
+        path: file,
+        specifier: `@/${file.slice("src/".length, -".ts".length)}`,
+        exportName,
+      });
+    };
+    const required = (name: string, exportName: string): LegacyModuleExport => {
+      const found = moduleOf(name, exportName);
+      if (found === null) {
+        const engines = [...(requesters.get(language) as string[])].sort(compareText).join(", ");
+        throw new Error(
+          `${language} is requested by ${engines} but ${AGENT_LANGUAGES_DIRECTORY} holds no ${language}/${name}.ts.`,
+        );
+      }
+      return found;
+    };
+    const family = moduleOf("family", `${language.charAt(0).toUpperCase()}${language.slice(1)}Family`);
+    return Object.freeze({
+      id: language,
+      client: required("client", `${upper}_CLIENT_PACK`),
+      server: required("server", `${upper}_SERVER_PACK`),
+      mcp: moduleOf("mcp", `${upper}_MCP_FACET`),
+      execution: moduleOf("execution", `${upper}_EXECUTION`),
+      family:
+        family === null
+          ? null
+          : Object.freeze({ path: family.path, specifier: family.specifier, typeName: family.exportName }),
+    });
+  });
+  return Object.freeze({ languages: Object.freeze(languages) });
+}
+
+/** The import lines of `bindings` as type imports, laid out as `importLines` lays out value imports. */
+function typeImportLines(bindings: readonly LegacyModuleExport[]): string[] {
+  return importLines(bindings).map((line) => line.replace(/^import \{/, "import type {"));
+}
+
+/** The type import of the families index's language id, which every value module of the language index reads. */
+const LANGUAGE_ID_IMPORT = 'import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";';
+
+/** The text of one frozen record of the language index, `satisfies` the record of `valueType` over the languages. */
+function languageRecord(
+  name: string,
+  doc: string,
+  valueType: string,
+  rows: readonly { readonly id: string; readonly value: string }[],
+): string[] {
+  return [
+    `/** ${doc} */`,
+    `export const ${name} = Object.freeze({`,
+    ...rows.map(({ id, value }) => `  ${id}: ${value},`),
+    `} satisfies Readonly<Record<LegacyModuleLanguageId, ${valueType}>>);`,
+  ];
+}
+
+/**
+ * The text of the generated families module: a header, type imports only, and the interface of every module language's
+ * family types, its own `family.ts`'s or `ModuleLanguageFamily<L>`, whose keys are the module languages.
+ */
+export function renderLegacyLanguageFamilies(index: LegacyLanguageIndex): string {
+  const own = index.languages.flatMap(({ id, family }) =>
+    family === null ? [] : [{ id, path: family.path, specifier: family.specifier, exportName: family.typeName }],
+  );
+  const defaulted = index.languages.some(({ family }) => family === null);
+  return [
+    ...header(AGENT_LANGUAGES_DIRECTORY),
+    ...typeImportLines(own),
+    ...(defaulted ? ['import type { ModuleLanguageFamily } from "@/lib/agent/languages/pack";'] : []),
+    "",
+    "/**",
+    " * Each module language's family types: its own `family.ts`'s, or `ModuleLanguageFamily`, its one read and nothing",
+    " * else. Read by `languages/pack.ts`, whose family maps are keyed by it, and by `agent-manifest.ts`.",
+    " */",
+    "export interface LegacyLanguageFamilies {",
+    ...index.languages.map(({ id, family }) =>
+      family === null ? `  readonly ${id}: ModuleLanguageFamily<"${id}">;` : `  readonly ${id}: ${family.typeName};`,
+    ),
+    "}",
+    "",
+    "/** The module languages besides Studio's reference language, one directory each under src/lib/agent/languages. */",
+    "export type LegacyModuleLanguageId = keyof LegacyLanguageFamilies;",
+    "",
+  ].join("\n");
+}
+
+/**
+ * The text of the generated client facets module: a header, its types, one import per module language's client
+ * module in ascending id order, and one frozen record of each language's client facet, typed over the languages, so a
+ * language without its row fails the typecheck here.
+ */
+export function renderLegacyLanguageClientPacks(index: LegacyLanguageIndex): string {
+  const bindings = index.languages.map(({ client }) => client);
+  return [
+    ...header(AGENT_LANGUAGES_DIRECTORY),
+    'import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";',
+    LANGUAGE_ID_IMPORT,
+    ...importLines(bindings),
+    "",
+    ...languageRecord(
+      "LEGACY_LANGUAGE_CLIENT_PACKS",
+      "Each module language's client facet, imported from its own client module, read by `languages/client.ts`.",
+      "AgentLanguageClientPack",
+      bindings.map(({ id, exportName }) => ({ id, value: exportName })),
+    ),
+    "",
+  ].join("\n");
+}
+
+/**
+ * The text of the generated server facets module: a header, its types, one import per module language's server
+ * module in ascending id order, and one frozen record of each language's server facet, typed over the languages.
+ */
+export function renderLegacyLanguageServerPacks(index: LegacyLanguageIndex): string {
+  const bindings = index.languages.map(({ server }) => server);
+  return [
+    ...header(AGENT_LANGUAGES_DIRECTORY),
+    'import type { AgentLanguageServerPack } from "@/lib/agent/languages/pack";',
+    LANGUAGE_ID_IMPORT,
+    ...importLines(bindings),
+    "",
+    ...languageRecord(
+      "LEGACY_LANGUAGE_SERVER_PACKS",
+      "Each module language's server facet, imported from its own server module, read by `languages/server.ts`.",
+      "AgentLanguageServerPack",
+      bindings.map(({ id, exportName }) => ({ id, value: exportName })),
+    ),
+    "",
+  ].join("\n");
+}
+
+/**
+ * The text of the generated MCP facets module: a header, its types, one import per module language's MCP module in
+ * ascending id order, and one frozen record of each language's MCP facet, null for a language with no MCP module, so
+ * MCP read stays closed on its engines, typed over the languages.
+ */
+export function renderLegacyLanguageMcpFacets(index: LegacyLanguageIndex): string {
+  const bindings = index.languages.flatMap(({ mcp }) => (mcp === null ? [] : [mcp]));
+  return [
+    ...header(AGENT_LANGUAGES_DIRECTORY),
+    'import type { AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";',
+    LANGUAGE_ID_IMPORT,
+    ...importLines(bindings),
+    "",
+    ...languageRecord(
+      "LEGACY_LANGUAGE_MCP_FACETS",
+      "Each module language's MCP facet, or null where it has no MCP statement tool, read by `languages/mcp.ts`.",
+      "AgentLanguageMcpFacet | null",
+      index.languages.map(({ id, mcp }) => ({ id, value: mcp === null ? "null" : mcp.exportName })),
+    ),
+    "",
+  ].join("\n");
+}
+
+/**
+ * The text of the generated execution facets module: a header, its types, the shared facet with no tool arm and no
+ * evidence tool, one import per module language's execution module in ascending id order, and one frozen record of each
+ * language's execution facet, the shared one where it has no execution module, typed over the languages.
+ */
+export function renderLegacyLanguageExecutions(index: LegacyLanguageIndex): string {
+  const bindings = index.languages.flatMap(({ execution }) => (execution === null ? [] : [execution]));
+  const defaulted = index.languages.some(({ execution }) => execution === null);
+  return [
+    ...header(AGENT_LANGUAGES_DIRECTORY),
+    'import type { AgentLanguageExecutionPack } from "@/lib/agent/languages/pack";',
+    LANGUAGE_ID_IMPORT,
+    ...(defaulted ? ['import { NO_TOOL_EXECUTION } from "@/lib/agent/languages/shared";'] : []),
+    ...importLines(bindings),
+    "",
+    ...languageRecord(
+      "LEGACY_LANGUAGE_EXECUTIONS",
+      "Each module language's execution facet, or the shared one with no tool, read by `languages/index.ts`.",
+      "AgentLanguageExecutionPack",
+      index.languages.map(({ id, execution }) => ({
+        id,
+        value: execution === null ? "NO_TOOL_EXECUTION" : execution.exportName,
+      })),
+    ),
     "",
   ].join("\n");
 }
