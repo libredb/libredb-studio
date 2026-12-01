@@ -92,6 +92,8 @@ export interface PackageFunctionArguments {
   readonly "/agent/overlay/dialect/statistics/build": readonly [rows: readonly Record<string, unknown>[]];
   readonly "/agent/overlay/dialect/catalogCapture/build": readonly [rows: CatalogRows, kindOf: ComposedKindResolver];
   readonly "/statementLanguageData/agent/request/reader": readonly [text: string];
+  readonly "/editor/dialect/requestFunctions/table": readonly [path: readonly string[]];
+  readonly "/editor/dialect/requestFunctions/select": readonly [path: readonly string[]];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -109,6 +111,17 @@ export type PackageFunctionFailure = "threw" | FunctionAnswerRefusal;
  */
 export type PackageReadingFailure = PackageFunctionFailure | "undeclared-refusal";
 
+/** The line an agent overlay function's failure is logged under. */
+const AGENT_FAILURE_LINE = "[agent] A provider package's function failed, so Studio composed nothing from it.";
+
+/** The line a request reader's failure is logged under. */
+const READER_FAILURE_LINE =
+  "[agent] A provider package's request reader failed, so Studio refused the request with its language's generic refusal.";
+
+/** The line a dialect request function's failure is logged under. */
+const EDITOR_FAILURE_LINE =
+  "[editor] A provider package's request function failed, so Studio wrote no request from it.";
+
 /** What each bound slot is for, in Studio's words. */
 const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "its catalog read of columns",
@@ -121,6 +134,8 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/agent/overlay/dialect/statistics/build": "its statistics builder",
   "/agent/overlay/dialect/catalogCapture/build": "its catalog capture",
   "/statementLanguageData/agent/request/reader": "its request reader",
+  "/editor/dialect/requestFunctions/table": "its tree click request",
+  "/editor/dialect/requestFunctions/select": "its Generate Query request",
 });
 
 /** How a function failed, in Studio's words. */
@@ -130,6 +145,27 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
   "wrong-form": "answered a value of another form than its slot's",
   empty: "answered an empty text",
   "over-bound": "answered past its slot's bound",
+  "control-character": "answered a text holding a control character other than a line feed",
+});
+
+/**
+ * The line a failure is logged under, by slot: an editor's request functions are not the agent's, so they are logged
+ * under their own prefix, every slot of the agent overlay under the agent's, and the request reader under the agent's
+ * with the refusal Studio answered in its place.
+ */
+const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
+  "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogRead/compose/relations": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogRead/compose/indexes": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogRead/compose/statistics": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogRead/declaredSchema": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/profileComposition/shapeTests/email": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/statistics/build": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogCapture/build": AGENT_FAILURE_LINE,
+  "/statementLanguageData/agent/request/reader": READER_FAILURE_LINE,
+  "/editor/dialect/requestFunctions/table": EDITOR_FAILURE_LINE,
+  "/editor/dialect/requestFunctions/select": EDITOR_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */
@@ -184,20 +220,13 @@ function thrownReasonCode(thrown: unknown): AgentComposedSqlDenyCode | undefined
   return codes.includes(code) ? (code as AgentComposedSqlDenyCode) : undefined;
 }
 
-/** What Studio did with a failed function's answer, by the slot it serves, in the one log line of a failure. */
-const FAILURE_LOG_WORDS = Object.freeze({
-  composing: "[agent] A provider package's function failed, so Studio composed nothing from it.",
-  reading:
-    "[agent] A provider package's request reader failed, so Studio refused the request with its language's generic refusal.",
-});
-
 /**
  * Logs the failure of the function at `slot` of `engine` once, by engine, slot and kind and nothing it wrote: the one
  * log line of every failed package function.
  */
 function logFailure(engine: string, slot: AnsweredFunctionSlot, kind: PackageReadingFailure): void {
   const named = { engine, slot, kind };
-  logger.error(FAILURE_LOG_WORDS[slot === READER_SLOT ? "reading" : "composing"], named);
+  logger.error(FAILURE_LINES[slot], named);
 }
 
 /** The failure of the function at `slot` of `engine`, logged once by engine, slot and kind and nothing it wrote. */

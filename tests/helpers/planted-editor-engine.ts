@@ -5,20 +5,23 @@
  * Monaco language, accent and console of the bundled engine that speaks json with no dialect, read at run time from the
  * bundled records; a commit keyword and a consent deadline whose texts carry markers generated at run time; no SQL text,
  * SQL writing or migration DDL; where a case asks, an object model its session offers the object tree for; and, where a
- * case asks, a statement language declared as data and granted by a register row. No engine id, driver or dialect name
- * of Studio's is written here.
+ * case asks, a statement language declared as data and granted by a register row; and, where a case asks, request
+ * functions in place of the templates, the two functions it hands exported in the package's table. No engine id, driver
+ * or dialect name of Studio's is written here.
  *
  * Built as ./planted-client-catalog builds its catalog: the server's composer over a package built in memory
  * (./package-catalog), read through `clientCatalogOf` and the canonical text parsed back. Kept apart from
  * ./engine-catalog, which every reader test imports, so those tests load no admission or composer.
  */
 import { randomUUID } from "node:crypto";
+import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import type { DialectRequests, ObjectModel, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
@@ -61,7 +64,15 @@ export interface PlantedEditorOptions {
    * register. The register composed then grants only the planted package: the bundled records keep Studio's grants.
    */
   readonly grantedLanguage?: boolean;
+  /**
+   * The functions that write the tree click's request (`table`) and Generate Query's (`select`): where given, the row
+   * states no request templates and names these two, exported under `PLANTED_REQUEST_FUNCTIONS`' names.
+   */
+  readonly requests?: { readonly table: ProviderFunction; readonly select: ProviderFunction };
 }
+
+/** The names the planted row states for its request functions, where a case hands it some. */
+export const PLANTED_REQUEST_FUNCTIONS = Object.freeze({ table: "treeClickRequest", select: "generateQueryRequest" });
 
 /** A planted editor engine's catalog and the facts its declaration states, each read back by a test. */
 export interface PlantedEditorEngine {
@@ -73,6 +84,9 @@ export interface PlantedEditorEngine {
   readonly capabilities: ProviderCapabilities;
   readonly commitKeyword: string;
   readonly consentDeadline: { readonly chip: string; readonly sentence: string };
+  /** The server's catalog the browser's copy was read from, and the planted engine's record in it. */
+  readonly server: ServerCatalog;
+  readonly record: EngineRecord;
 }
 
 /** A marker generated at run time, of the letters and digits a commit keyword may hold. */
@@ -157,7 +171,8 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
           offersSqlExport: false,
           ...options.offers,
           historyMask: null,
-          generators: options.templates === false ? null : generatedTemplates(),
+          generators: options.templates === false || options.requests !== undefined ? null : generatedTemplates(),
+          ...(options.requests === undefined ? {} : { requestFunctions: { ...PLANTED_REQUEST_FUNCTIONS } }),
         },
         language: {
           queryLanguage: "json",
@@ -173,7 +188,16 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
     },
     options.model,
   );
-  const pkg = admittedFor(`acme-editor-${randomUUID()}`, manifest);
+  const functions =
+    options.requests === undefined
+      ? undefined
+      : {
+          [PLANTED_EDITOR_ENGINE_ID]: {
+            [PLANTED_REQUEST_FUNCTIONS.table]: options.requests.table,
+            [PLANTED_REQUEST_FUNCTIONS.select]: options.requests.select,
+          },
+        };
+  const pkg = admittedFor(`acme-editor-${randomUUID()}`, manifest, functions === undefined ? {} : { functions });
   const register =
     options.grantedLanguage === true
       ? parseGrantRegister(
@@ -200,7 +224,15 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
   if (engine === undefined || planted === undefined) {
     throw new Error(`the planted catalog serves no ${PLANTED_EDITOR_ENGINE_ID}`);
   }
-  return { catalog, engine, capabilities: composedCapabilities(planted), commitKeyword, consentDeadline };
+  return {
+    catalog,
+    engine,
+    capabilities: composedCapabilities(planted),
+    commitKeyword,
+    consentDeadline,
+    server,
+    record: planted,
+  };
 }
 
 /** `T` with every member, at every depth, writable: what a crafted copy's edit changes. */

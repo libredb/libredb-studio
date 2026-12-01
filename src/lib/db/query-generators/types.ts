@@ -92,7 +92,8 @@ export interface SqlFormContext {
  * What the generators read of an engine: its id, its catalog entry's SQL generator forms, and its entry's query dialect
  * name and row, null where it states no dialect: the row's offers decide whether Generate Count Query writes a count,
  * and its request templates, or Studio's generators for the dialect's name, write a dialect engine's text
- * (`dialectGeneratorsOf`). A served engine of the browser's catalog (`ClientEngine`, src/lib/catalog/client-catalog.ts)
+ * (`dialectGeneratorsOf`), except where the row names request functions, whose text the package writes on Studio's
+ * server (`requestWrittenOnServer`). A served engine of the browser's catalog (`ClientEngine`, src/lib/catalog/client-catalog.ts)
  * and a server's engine record (`EngineRecord`, src/lib/db/server-catalog.ts) are each one, so the browser, the server
  * and the VS Code extension's backend hand the generators the same thing.
  */
@@ -102,7 +103,12 @@ export interface GeneratorEngine {
     readonly sqlGenerators: SqlGenerators;
     readonly editor: {
       readonly queryDialect: string | null;
-      readonly dialect: (DialectOffers & { readonly generators: DialectRequests }) | null;
+      readonly dialect:
+        | (DialectOffers & {
+            readonly generators: DialectRequests;
+            readonly requestFunctions?: { readonly table: string; readonly select: string };
+          })
+        | null;
     };
   };
 }

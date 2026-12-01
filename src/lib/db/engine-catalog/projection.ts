@@ -399,8 +399,10 @@ export interface EditorFacts {
 
 /**
  * One query dialect's row: the tab type its tabs open as, the dialect's name, and what the editor offers for it, every
- * member present, the history mask null where history keeps a statement as typed, and the generators null where the row
- * states no request templates. The tab type is a plain name here; `QUERY_DIALECTS` (src/lib/db/query-dialects.ts)
+ * member present, the history mask null where history keeps a statement as typed, the generators null where the row
+ * states no request templates, and the request functions, the names of the package's own functions that write its
+ * requests on Studio's server (src/lib/provider-host/dialect-requests.ts), present only where the row names them, as
+ * the manifest states them. The tab type is a plain name here; `QUERY_DIALECTS` (src/lib/db/query-dialects.ts)
  * types the generated record over core's own tab types.
  */
 export interface QueryDialectEntry {
@@ -411,6 +413,7 @@ export interface QueryDialectEntry {
   readonly offersSqlExport: boolean;
   readonly historyMask: HistoryMask;
   readonly generators: DialectRequests;
+  readonly requestFunctions?: { readonly table: string; readonly select: string };
 }
 
 /**
@@ -698,7 +701,10 @@ function valuesOf<Value>(stated: ReadonlyMap<string, { readonly value: Value }>)
   return new Map([...stated].map(([key, { value }]) => [key, value]));
 }
 
-/** The dialect row `dialect` states, frozen, member by member in one order, its flag list and request templates copied. */
+/**
+ * The dialect row `dialect` states, frozen, member by member in one order, its flag list, request templates and request
+ * function names copied; the request functions left out where the row names none, as the manifest leaves them out.
+ */
 function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEntry {
   return frozenCopy<QueryDialectEntry>({
     tabType: dialect.name,
@@ -708,6 +714,9 @@ function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEn
     offersSqlExport: dialect.offersSqlExport,
     historyMask: dialect.historyMask === null ? null : { credentialFlags: dialect.historyMask.credentialFlags },
     generators: dialect.generators,
+    ...(dialect.requestFunctions === undefined
+      ? {}
+      : { requestFunctions: { table: dialect.requestFunctions.table, select: dialect.requestFunctions.select } }),
   });
 }
 

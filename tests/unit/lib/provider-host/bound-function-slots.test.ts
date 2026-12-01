@@ -53,7 +53,23 @@ describe("the bound function slots", () => {
     expect(names).toEqual([{ slot: reader, name: "readRequest" }]);
     expect(unboundFunctionPointers(names)).toEqual([]);
     const bound: readonly string[] = BOUND_FUNCTION_SLOTS;
-    expect(bound.at(-1)).toBe(reader);
+    expect(bound.at(-3)).toBe(reader);
     expect([...bound].sort()).toEqual(Object.keys(FUNCTION_ANSWER_FORMS).sort());
+  });
+
+  test("a dialect's request functions are bound slots", () => {
+    const stated = readFunctionSlots({
+      agent: { overlay: null },
+      editor: { dialect: { requestFunctions: { table: "treeClickRequest", select: "generateQueryRequest" } } },
+    });
+    expect(stated.names.map(({ slot }) => slot)).toEqual([
+      "/editor/dialect/requestFunctions/table",
+      "/editor/dialect/requestFunctions/select",
+    ]);
+    expect(unboundFunctionPointers(stated.names)).toEqual([]);
+    expect(BOUND_FUNCTION_SLOTS.slice(-2)).toEqual([
+      "/editor/dialect/requestFunctions/table",
+      "/editor/dialect/requestFunctions/select",
+    ]);
   });
 });
