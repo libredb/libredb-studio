@@ -1282,6 +1282,38 @@ describe("the function table", () => {
     expect(sqlManifest().engines[0].sqlWriting.escapeLiteral).toBe("literalStandard");
   });
 
+  test("a dialect's request functions are held to the table both ways", () => {
+    const withRequests = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].editor.dialect = {
+            name: "exampleql",
+            offersColumnProfiling: false,
+            offersCodeGeneration: false,
+            offersCountQuery: false,
+            offersSqlExport: false,
+            historyMask: null,
+            generators: null,
+            requestFunctions: { table: "treeClickRequest", select: "generateQueryRequest" },
+          };
+        });
+        r.functions = { exampledb: { treeClickRequest: () => "walk a", generateQueryRequest: () => "walk a" } };
+        change(r);
+      });
+    const REQUESTS_AT = "/manifest/engines/0/editor/dialect/requestFunctions";
+
+    expect(checkProviderModule(withRequests())).toEqual([]);
+    expect(checkProviderModule(withRequests((r) => delete r.functions.exampledb.generateQueryRequest))).toEqual([
+      refusal("function-missing", `${REQUESTS_AT}/select`),
+    ]);
+    expect(
+      checkProviderModule(withRequests((r) => delete r.manifest.engines[0].editor.dialect.requestFunctions)),
+    ).toEqual([
+      refusal("function-undeclared", "/functions/exampledb/treeClickRequest", { key: "treeClickRequest" }),
+      refusal("function-undeclared", "/functions/exampledb/generateQueryRequest", { key: "generateQueryRequest" }),
+    ]);
+  });
+
   test("a function inherited from an object's prototype is never the export of a name the manifest states", () => {
     const named = sqlRecord((r) => {
       r.manifest.engines[0].agent.overlay.dialect.catalogRead.declaredSchema = "toString";

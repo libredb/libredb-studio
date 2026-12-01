@@ -12,6 +12,7 @@ import {
   CAPTURE_TEXT_MAX_CHARACTERS,
   checkFunctionAnswer,
   COMPOSED_STATEMENT_MAX_BYTES,
+  DIALECT_REQUEST_MAX_BYTES,
   ESTIMATE_NAME_MAX_CHARACTERS,
   FUNCTION_ANSWER_FORMS,
   FUNCTION_TABLE_SLOTS,
@@ -26,6 +27,8 @@ const EMAIL = "/agent/overlay/dialect/profileComposition/shapeTests/email";
 const BUILD = "/agent/overlay/dialect/statistics/build";
 const CAPTURE = "/agent/overlay/dialect/catalogCapture/build";
 const READER = "/statementLanguageData/agent/request/reader";
+const TREE_CLICK = "/editor/dialect/requestFunctions/table";
+const GENERATE_QUERY = "/editor/dialect/requestFunctions/select";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -47,9 +50,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's fourteen slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(14);
-    expect(FUNCTION_TABLE_SLOTS.at(-1)).toBe(READER);
+  test("reads the names an engine states at the table's sixteen slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(16);
+    expect(FUNCTION_TABLE_SLOTS.slice(-3)).toEqual([READER, TREE_CLICK, GENERATE_QUERY]);
     const engine = {
       agent: {
         overlay: {
@@ -68,6 +71,7 @@ describe("readFunctionSlots", () => {
         },
       },
       statementLanguageData: { agent: { request: { reader: "readRequest" } } },
+      editor: { dialect: { name: "acme", requestFunctions: { table: "treeClick", select: "generateQuery" } } },
     };
 
     expect(readFunctionSlots(engine)).toEqual({
@@ -80,6 +84,8 @@ describe("readFunctionSlots", () => {
         { slot: BUILD, name: "build" },
         { slot: "/agent/overlay/grounding", name: "grounding" },
         { slot: READER, name: "readRequest" },
+        { slot: TREE_CLICK, name: "treeClick" },
+        { slot: GENERATE_QUERY, name: "generateQuery" },
       ],
       unread: [],
     });
@@ -92,6 +98,10 @@ describe("readFunctionSlots", () => {
       { agent: { request: { reader: null } } },
     ]) {
       expect(readFunctionSlots({ agent: { overlay: null }, statementLanguageData })).toEqual({ names: [], unread: [] });
+    }
+    // A dialect of null, or one stating no request functions, states no name at the editor's slots.
+    for (const editor of [{ dialect: null }, { dialect: { name: "acme", generators: null } }]) {
+      expect(readFunctionSlots({ agent: { overlay: null }, editor })).toEqual({ names: [], unread: [] });
     }
   });
 
@@ -217,6 +227,46 @@ describe("checkFunctionAnswer", () => {
     expect(read).toEqual({ kind: "read", answer: "SELECT 1" });
   });
 
+  test("a request answer is a text of 1 to 16,384 bytes with no control character but a line feed, or null", () => {
+    expect(DIALECT_REQUEST_MAX_BYTES).toBe(16_384);
+    for (const slot of [TREE_CLICK, GENERATE_QUERY] as const) {
+      expect(FUNCTION_ANSWER_FORMS[slot]).toBe("request");
+      const within = {
+        one: verdict(slot, "x"),
+        bound: verdict(slot, "x".repeat(DIALECT_REQUEST_MAX_BYTES)),
+        lineFeed: verdict(slot, '{\n  "read": ["coil"]\n}'),
+        decline: verdict(slot, null),
+      };
+      expect(within).toEqual({ one: "read", bound: "read", lineFeed: "read", decline: "read" });
+      expect(checkFunctionAnswer(slot, null, [["coil"]])).toEqual({ kind: "read", answer: null });
+      expect(checkFunctionAnswer(slot, "walk coil", [["coil"]])).toEqual({ kind: "read", answer: "walk coil" });
+      // The bound counts UTF-8 bytes: two bytes each, so a text under the bound in units is over it in bytes.
+      const wide = "\u00e9".repeat(DIALECT_REQUEST_MAX_BYTES / 2 + 1);
+      expect(wide.length).toBeLessThan(DIALECT_REQUEST_MAX_BYTES);
+      expect({
+        past: verdict(slot, "x".repeat(DIALECT_REQUEST_MAX_BYTES + 1)),
+        wide: verdict(slot, wide),
+        empty: verdict(slot, ""),
+        number: verdict(slot, 42),
+        record: verdict(slot, { text: "walk coil" }),
+        promise: verdict(slot, Promise.resolve("walk coil")),
+      }).toEqual({
+        past: "over-bound",
+        wide: "over-bound",
+        empty: "empty",
+        number: "wrong-form",
+        record: "wrong-form",
+        promise: "thenable",
+      });
+      for (const code of [0x00, 0x09, 0x0d, 0x1f, 0x7f, 0x85, 0x9f]) {
+        expect({ code, verdict: verdict(slot, `walk ${String.fromCharCode(code)}coil`) }).toEqual({
+          code,
+          verdict: "control-character",
+        });
+      }
+    }
+  });
+
   test("a statistics builder's answer is copied into Studio's own map of frozen plain objects, held to the rows it was handed", () => {
     const rows = [{ t: "a" }, { t: "b" }, { t: "c" }];
     const answer = new Map([
@@ -296,7 +346,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(10);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(12);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {

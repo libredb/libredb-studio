@@ -185,6 +185,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "agent-walk-none-unlisted",
   "request-member-duplicate",
   "request-template-unaddressed",
+  "dialect-requests-twice",
+  "dialect-request-count",
   "execute-sessions-honours-mismatch",
   "caution-id-duplicate",
   "caution-value-duplicate",
@@ -788,7 +790,8 @@ function tlsModeRuleRefusals(
  * a generic fence tag; and a request template of its dialect names no member twice across its object member, its
  * segments and its members, in that order, since the object it writes would hold one member where the template lists
  * two, and names an object member or states segments, since a template with neither writes no member from the clicked
- * object.
+ * object. A dialect row naming request functions states no request templates, since a dialect's requests have one
+ * writer, and offers no count, since a request function writes none.
  */
 function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -800,6 +803,11 @@ function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   });
   const { dialect } = engine.editor;
   const generators = dialect === null ? null : dialect.generators;
+  if (dialect !== null && dialect.requestFunctions !== undefined) {
+    const pointer = `${at}/editor/dialect/requestFunctions`;
+    if (generators !== null) refusals.push(schemaRefusal("dialect-requests-twice", pointer));
+    if (dialect.offersCountQuery) refusals.push(schemaRefusal("dialect-request-count", pointer));
+  }
   if (generators !== null) {
     for (const form of ["table", "select"] as const) {
       const { objectMember, segments = [], members } = generators[form];
@@ -2383,6 +2391,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The member name at ${at} is already the object member or an earlier member of its request template.`;
     case "request-template-unaddressed":
       return `The object member at ${at} is null and its request template states no segments, so the request it writes names no object.`;
+    case "dialect-requests-twice":
+      return `The request functions at ${at} are named beside request templates, and a dialect's requests have one writer.`;
+    case "dialect-request-count":
+      return `The request functions at ${at} are named on a row that offers Generate Count Query, and a request function writes no count.`;
     case "execute-sessions-honours-mismatch":
       return `The statement sessions at ${at} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`;
     case "caution-id-duplicate":

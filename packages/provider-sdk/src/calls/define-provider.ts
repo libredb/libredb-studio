@@ -10,8 +10,8 @@
  *
  * The check reads only what the calls need: the two contracts, the manifest's `calls` segment, its console facets, its
  * object facets, its maintenance facets and its monitoring facets, each engine's facets, of each maintenance spec only
- * whether it previews, the implementation's functions, and each engine's id and the names its agent overlay states at
- * the function table's slots (`FUNCTION_TABLE_SLOTS`), which the table holds both ways: every name stated is an own
+ * whether it previews, the implementation's functions, and each engine's id and the names its agent overlay and its
+ * dialect row state at the function table's slots (`FUNCTION_TABLE_SLOTS`), which the table holds both ways: every name stated is an own
  * function of the engine's table, and the table holds no other name and no engine the manifest does not declare. An
  * engine's maintenance operation is admitted only where the
  * manifest offers `maintenance.run`, a spec that previews only where it offers `maintenance.preview`, and an offered
@@ -468,7 +468,7 @@ function readImpl(value: unknown, offers: Offers, refusals: DefinitionRefusal[])
 }
 
 /**
- * Each engine's id and the names its agent overlay states at the function table's slots, by engine index, with a
+ * Each engine's id and the names it states at the function table's slots, by engine index, with a
  * refusal for every key read that is an accessor or of another type than the schema states there. An engine whose id
  * is not text is read as stating nothing, refused at its id. A list the engines' read refused is read as no engine.
  */
