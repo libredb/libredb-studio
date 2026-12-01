@@ -43,6 +43,8 @@
 import { BaseDatabaseProvider } from "@/lib/db/base-provider";
 import { DatabaseConfigError, QueryError, RefusedBeforeSendError } from "@/lib/db/errors";
 import { endpointUrl, httpOrigin } from "@/lib/db/http/endpoint";
+import { tunnelTlsIdentityOptions } from "@/lib/db/http/egress-policy";
+import { tlsIdentityOf } from "@/lib/db/http/node-transport";
 import type {
   ActiveSessionDetails,
   Container,
@@ -357,7 +359,15 @@ export class PrometheusProvider extends BaseDatabaseProvider {
 
   public async connect(): Promise<void> {
     try {
-      const tls = tlsMaterialFor(this.config.ssl);
+      const material = tlsMaterialFor(this.config.ssl);
+      // Through an SSH tunnel the URL names the tunnel's local forward, so the certificate is checked against the far
+      // end, and a certificate that does not name it fails with that name; directly node:https checks it against the
+      // URL's host. validate() has refused a connection with no host.
+      const identity = material === null ? null : tlsIdentityOf(this.config, this.config.host ?? "");
+      const tls =
+        material !== null && identity?.throughTunnel
+          ? { ...material, ...tunnelTlsIdentityOptions(identity.name) }
+          : material;
       // Nothing is sent until both checks have passed: building the endpoint validates the host and
       // the port (#1085 S1), and building the transport validates the credential (#1085 S3), so a
       // value that cannot go into a URL or a header is refused here, before any request carries it.

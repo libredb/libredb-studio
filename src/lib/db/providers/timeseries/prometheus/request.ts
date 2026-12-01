@@ -40,8 +40,9 @@ import { request as httpsRequest } from "node:https";
 import type { Socket } from "node:net";
 import { urlToHttpOptions } from "node:url";
 import { rejectRedirect } from "@/lib/db/http/endpoint";
-import { guardedNodeOptions, httpTransportFetch } from "@/lib/db/http/egress-policy";
+import { guardedNodeOptions, httpTransportFetch, TunnelCertificateNameError } from "@/lib/db/http/egress-policy";
 import { DatabaseConfigError } from "@/lib/db/errors";
+import type { NodeTlsConnectOptions } from "@/lib/db/http/node-transport";
 import type { EgressDecision } from "@/lib/db/types";
 import type { SSLConfig } from "@/lib/types";
 
@@ -86,12 +87,18 @@ export class RequestFailure extends Error {
   }
 }
 
-/** The TLS options of node:https, under its own names. */
+/**
+ * The TLS options of node:https, under its own names. `servername` and `checkServerIdentity` are set only through an
+ * SSH tunnel, where the URL names the tunnel's local forward and the certificate is checked against the far end;
+ * without them node:https checks it against the URL's host.
+ */
 export interface TlsMaterial {
   readonly rejectUnauthorized: boolean;
   readonly ca?: string;
   readonly cert?: string;
   readonly key?: string;
+  readonly servername?: string;
+  readonly checkServerIdentity?: NodeTlsConnectOptions["checkServerIdentity"];
 }
 
 /**
@@ -185,6 +192,8 @@ function failureFrom(error: unknown, signal: AbortSignal): RequestFailure | Data
   if (error instanceof DatabaseConfigError) return error;
   // Raised on purpose inside a send, and already worded.
   if (error instanceof RequestFailure) return error;
+  // The tunnel's name check, worded with the host it checked and holding nothing the server sent.
+  if (error instanceof TunnelCertificateNameError) return new RequestFailure("tls", error.message);
   // Whatever the runtime threw once the signal fired, the signal says which kind of stop it was.
   if (signal.aborted) return abortFailure(signal);
   const code = errorCode(error);
