@@ -248,8 +248,8 @@ const NO_READ_ONLY_EXECUTE =
 const LIMIT_NOT_POSITIVE = '"limit" must be a positive integer';
 
 /**
- * Studio's sentence for `cancelQuery` on a session whose open withdrew `console.cancel`, which its record offers, as
- * the cancel route refuses it.
+ * Studio's sentence for `cancelQuery` on a session whose open withdrew `console.cancel`, which its record offers: the
+ * refusal the cancel route answers for the same session (a cancel not offered, nothing cancelled), in words of its own.
  */
 const CANCEL_WITHDRAWN =
   "This connection's provider package session does not offer a cancel, so nothing was cancelled and nothing was sent.";
@@ -678,7 +678,7 @@ function providerOver(
           throw answered("cancel", error, "cancelQuery");
         }
         // The member is present where the record offers console.cancel; a session's open may withdraw it, and then the
-        // cancel is refused as the cancel route refuses it, and getCapabilities answers supportsQueryCancel false.
+        // cancel is refused, where the cancel route refuses it too, and getCapabilities answers supportsQueryCancel false.
         if (!answer.offered) throw notSent(new FacetNotOfferedError(CANCEL_WITHDRAWN, undefined, "console", "cancel"));
         return answer.cancelled;
       },

@@ -1,6 +1,9 @@
 /**
  * The run controls of a connection's open editor session, as `POST /api/db/provider-meta` answers them for a provider
- * package's engine: the one place the server reads an opened session's run controls for a client.
+ * package's engine: the route's reader of an opened session's run controls. The published library's cached
+ * session-backed provider (`getCapabilities` in src/lib/provider-host/session-backed-provider.ts) and the VS Code
+ * extension's backend (`declarationsOf` in vscode-extension/src/backend/handlers.ts) read them through the same
+ * `sessionRunControls`.
  */
 import { sessionRunControls } from "@/lib/db/client-capabilities";
 import { editorCacheKey, findCachedEditorEntry } from "@/lib/db/factory";
