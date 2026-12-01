@@ -196,6 +196,7 @@ const inventoryRoute = await import("@/app/api/db/objects/inventory/route");
 const sourceRoute = await import("@/app/api/db/objects/source/route");
 const editPlanRoute = await import("@/app/api/db/objects/edit-plan/route");
 const editApplyRoute = await import("@/app/api/db/objects/edit-apply/route");
+const requestRoute = await import("@/app/api/db/objects/request/route");
 
 /**
  * The NINE handlers KEYED BY THE DIRECTORY each one lives in, so the census can be checked
@@ -221,6 +222,7 @@ const objectRoutes: Record<string, { POST: (req: never) => Promise<Response> }> 
   source: sourceRoute,
   "edit-plan": editPlanRoute,
   "edit-apply": editApplyRoute,
+  request: requestRoute,
 };
 
 const OBJECT_ROUTE_DIR = path.resolve(import.meta.dir, "../..", "src/app/api/db/objects");
@@ -3870,6 +3872,8 @@ describe("the tree routes on the metadata session", () => {
     ["source", sourceRoute, { path: ["app", "orders"], kind: "table" }, "editor"],
     ["edit-plan", editPlanRoute, { path: ["app", "orders"], kind: "table" }, "editor"],
     ["edit-apply", editApplyRoute, { path: ["app", "orders"], kind: "table" }, "editor"],
+    // The request route reads the engine's record alone and opens neither session.
+    ["request", requestRoute, { form: "table", path: ["app", "orders"] }, "none"],
   ];
 
   const post = (name: string, route: { POST: (req: never) => Promise<Response> }, body: Record<string, unknown>) =>
@@ -3877,7 +3881,7 @@ describe("the tree routes on the metadata session", () => {
       createMockRequest(`/api/db/objects/${name}`, { method: "POST", body: { connection, ...body } }) as never,
     );
 
-  test("each tree route reads on the connection's metadata session, and the source and edit routes on the editor's", async () => {
+  test("each tree route reads on the connection's metadata session, the source and edit routes on the editor's, and the request route on neither", async () => {
     // Every route on the file's census, so a tenth route is placed here too.
     expect(ROUTES.map(([name]) => name).sort()).toEqual(Object.keys(objectRoutes).sort());
     const context = editorExecutionContext(ADMIN, connection as never);
@@ -3886,6 +3890,11 @@ describe("the tree routes on the metadata session", () => {
       mockGetOrCreateMetadataProvider.mockClear();
       // oxlint-disable-next-line no-await-in-loop -- one request at a time, so each resolution count is its own route's.
       const response = await post(name, route, body);
+      if (session === "none") {
+        const opened = mockGetOrCreateProvider.mock.calls.length + mockGetOrCreateMetadataProvider.mock.calls.length;
+        expect([name, opened]).toEqual([name, 0]);
+        continue;
+      }
       const resolved = session === "metadata" ? mockGetOrCreateMetadataProvider : mockGetOrCreateProvider;
       const other = session === "metadata" ? mockGetOrCreateProvider : mockGetOrCreateMetadataProvider;
       expect([name, resolved.mock.calls as unknown[][]]).toEqual([name, [[connection, {}, context]]]);

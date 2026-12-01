@@ -150,7 +150,9 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // same count found db/keys/scan, which reaches this bucket through handleObjectRequest as the
   // object routes do and was never counted, so the total had been one short since it joined.
   //
-  // THIRTY-SEVEN route files today, and there are three ways in, which is why one grep under-counts.
+  // RE-COUNTED 2026-12-02, when db/objects/request joined: one more object route.
+  //
+  // THIRTY-EIGHT route files today, and there are three ways in, which is why one grep under-counts.
   // Directly, twenty-six route files that pass bucket: "query" to guardRoute themselves
   // (grep -rl 'bucket: "query"' src/app/api/ answers twenty-six files; grep -c on the same list
   // finds one call site in each but auth/passkey and auth/totp, which have one per method, two
@@ -164,15 +166,15 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // runs no query: its POST is metered here because the credential it mints reaches this workload,
   // and its GET reads the channel status with getSession and is charged nothing, as
   // GET /api/agent/config is in the ai bucket.
-  // Indirectly, the NINE object routes under db/objects (containers, counts, list, describe,
-  // search, inventory, source, edit-plan, edit-apply), which reach this bucket through
+  // Indirectly, the TEN object routes under db/objects (containers, counts, list, describe,
+  // search, inventory, source, edit-plan, edit-apply, request), which reach this bucket through
   // handleObjectRequest in object-route.ts and so carry no bucket literal of their own. Counted
   // from the route directories under src/app/api/db/objects/ and not from a grep, which is the
-  // whole reason this second paragraph exists: those nine carry no literal to find. All nine
+  // whole reason this second paragraph exists: those ten carry no literal to find. All ten
   // directories exist; this passage used to say seven did, because the count moved ahead of the
-  // last two routes landing, and a reader who counts today gets nine. db/keys/scan is the tenth:
+  // last routes landing, and a reader who counts today gets ten. db/keys/scan is the eleventh:
   // it is not an object route, but it hands its request to handleObjectRequest all the same, so
-  // grep -rl 'handleObjectRequest(' src/app/api/ answers ten files.
+  // grep -rl 'handleObjectRequest(' src/app/api/ answers eleven files.
   // And by calling consumeRateLimit("query", ...) with no bucket literal at all, which is what
   // POST /api/mcp does: it verifies a bearer token instead of a session, so it cannot use
   // guardRoute, and it charges one slot per authenticated POST before reading the body, keyed on
