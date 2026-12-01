@@ -311,9 +311,9 @@ export const REGISTRIES: readonly Listed[] = [
   {
     path: "src/lib/seed/samples.ts",
     declaration: "SAMPLES",
-    count: 4,
+    count: 3,
     reason:
-      "the built-in sample databases, a core-owned Studio feature: one row per engine that ships a sample, in listing order",
+      "the built-in sample databases, a core-owned Studio feature: one row per engine that ships a sample and has not moved into its provider package",
   },
   {
     path: "src/lib/sql/read-query-forms.ts",
@@ -341,10 +341,10 @@ export const FALSE_POSITIVES: readonly Listed[] = [
   {
     path: "src/lib/storage/provider-type.ts",
     declaration: "getStorageProviderType",
-    count: 2,
+    count: 1,
     reason: STORAGE_BACKEND,
   },
-  { path: "src/lib/storage/factory.ts", declaration: "getStorageProvider", count: 2, reason: STORAGE_BACKEND },
+  { path: "src/lib/storage/factory.ts", declaration: "getStorageProvider", count: 1, reason: STORAGE_BACKEND },
   {
     path: "src/lib/agent/config.ts",
     declaration: "resolveAgentAvailability",

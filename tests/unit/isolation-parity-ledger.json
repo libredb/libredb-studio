@@ -1117,6 +1117,123 @@
       "legacy": "resolveConnection in src/lib/db/providers/sql/libsql/index.ts@f4b581dfe read a libsql:// URL's host over the host field, and the open check held no legacy record's host (assertHostAndPort in src/lib/db/open-check.ts@f4b581dfe), so a connection sending host as the empty text beside a connectionString connected through the URL.",
       "now": "Such a connection is refused before any request, 400 config, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address. The connection form sends no host in connection string mode; an API caller or a hand-written seed that sends the empty text meets the refusal.",
       "why": "The open check holds a provider package's host field, when it is set, to core's host rule (assertHostAndPort in src/lib/db/open-check.ts), the same for every package engine."
+    },
+    {
+      "id": "sqlite/driverSelection",
+      "engine": "sqlite",
+      "surface": "driverSelection",
+      "openedBy": "#2856",
+      "legacy": "The in-process handle took bun:sqlite under Bun and node:sqlite under Node, LIBREDB_SQLITE_DRIVER=bun|node forcing one (selectSqliteDriver in src/lib/db/providers/sql/sqlite-driver.ts@8b1724858).",
+      "now": "The package opens every database through node:sqlite, under Bun too, and LIBREDB_SQLITE_DRIVER is no longer read: a server that sets it opens the same database through node:sqlite.",
+      "why": "A provider package imports no bun: module, which admission refuses, and Bun 1.4.4's node:sqlite serves every member the in-process handle reads with Node's answers, so one driver serves both runtimes."
+    },
+    {
+      "id": "sqlite/cancelledStatement",
+      "engine": "sqlite",
+      "surface": "cancelledStatement",
+      "openedBy": "#2856",
+      "legacy": "cancelQuery killed the child that ran the statement (SQLiteProvider.cancelQuery in src/lib/db/providers/sql/sqlite.ts@8b1724858), and the statement's caller met the killed child as a failed statement, not a cancelled one.",
+      "now": "A statement a cancel stopped is answered with kind cancelled, as every package engine answers a cancelled statement.",
+      "why": "The package maps the cancel it made to the SDK's cancelled kind (toThrown in packages/provider-sqlite/src/errors.ts), so the editor and the run ledger read a cancel as a cancel."
+    },
+    {
+      "id": "sqlite/logLines",
+      "engine": "sqlite",
+      "surface": "logLines",
+      "openedBy": "#2856",
+      "legacy": "The provider logged an info line when it opened a file read-only (SQLiteProvider in src/lib/db/providers/sql/sqlite.ts@8b1724858), and the worker logged a warning when its child exited, a warning or a debug line when a pipe failed, and relayed the child's stderr to Studio's (SQLiteWorker in src/lib/db/providers/sql/sqlite-worker.ts@8b1724858).",
+      "now": "None of these lines is written to Studio's log: where the child dies before answering, its last stderr text is carried in the failure's message.",
+      "why": "A provider package has no logger of Studio's; what an operator needs from a failure travels in the error the host logs."
+    },
+    {
+      "id": "sqlite/pipeWriteLog",
+      "engine": "sqlite",
+      "surface": "pipeWriteLog",
+      "openedBy": "#2856",
+      "legacy": "A pipe write that failed after terminate() was logged at debug, [sqlite-worker] <stream> failed after terminate() (onStreamError in src/lib/db/providers/sql/sqlite-worker.ts@8b1724858).",
+      "now": "The write is rejected with the worker's named error and logged nowhere.",
+      "why": "The package writes no log line; the rejection is what its caller reads."
+    },
+    {
+      "id": "sqlite/iconTint",
+      "engine": "sqlite",
+      "surface": "iconTint",
+      "openedBy": "#2856",
+      "legacy": "The connection form drew SQLiteIcon with the text-hue-cyan tint on its paths (the sqlite row of DB_UI_CONFIG in src/lib/db-ui-config.ts@8b1724858).",
+      "now": "The icon is the manifest's presentation.icon, drawn without that tint, in the declared hue-cyan colour.",
+      "why": "A declared icon has no opacity member, and adding one would raise the contract's single-consumer count with no engine behind it (plan D8)."
+    },
+    {
+      "id": "sqlite/errorRecords",
+      "engine": "sqlite",
+      "surface": "errorRecords",
+      "openedBy": "#2856",
+      "legacy": "A refused statement was a QueryError from mapDatabaseError, and a closed or missing connection a DatabaseConfigError (SQLiteProvider in src/lib/db/providers/sql/sqlite.ts@8b1724858).",
+      "now": "Every failure crosses the host as an error record with a kind (query, config, connection, cancelled, timeout, database) and its sentence, which Studio maps to its own classes.",
+      "why": "A provider package states what failed through the SDK's error kinds, the same for every package engine."
+    },
+    {
+      "id": "sqlite/closeDuringPanelRead",
+      "engine": "sqlite",
+      "surface": "closeDuringPanelRead",
+      "openedBy": "#2856",
+      "legacy": "A close that landed while the tables panel read failed the read with DatabaseConfigError: Provider is not connected. Call connect() first. (SQLiteProvider in src/lib/db/providers/sql/sqlite.ts@8b1724858).",
+      "now": "The read fails with kind database, naming the stopped worker: SQLite worker is not running.",
+      "why": "The panel read runs on the session's child, which the close stops, so the read names what stopped it."
+    },
+    {
+      "id": "sqlite/refusedListing",
+      "engine": "sqlite",
+      "surface": "refusedListing",
+      "openedBy": "#2856",
+      "legacy": "A refused tree listing raised a DatabaseError that carried its statement in a query member (mapDatabaseError, called by SQLiteProvider in src/lib/db/providers/sql/sqlite.ts@8b1724858).",
+      "now": "The refusal is kind database with SQLite's own sentence alone, and no statement rides on it.",
+      "why": "The listing statement is the package's own, never the user's, and the error record carries a sentence, not a statement."
+    },
+    {
+      "id": "sqlite/blobAtHost",
+      "engine": "sqlite",
+      "surface": "blobAtHost",
+      "openedBy": "#2856",
+      "legacy": "A BLOB cell reached Studio as a Node Buffer (SQLiteProvider in src/lib/db/providers/sql/sqlite.ts@8b1724858).",
+      "now": "A BLOB cell reaches the host as a Uint8Array through the SDK's value codec; the grid and the three exports draw the same bytes.",
+      "why": "The value codec carries bytes across the package boundary as a Uint8Array for every package engine."
+    },
+    {
+      "id": "sqlite/editorDeadline",
+      "engine": "sqlite",
+      "surface": "editorDeadline",
+      "openedBy": "#2856",
+      "legacy": "An editor statement was stopped at the statement timeout the provider was given (runWithStatementTimeout in src/lib/db/providers/sql/sqlite.ts@8b1724858).",
+      "now": "An editor statement on a file is stopped when the call's deadline passes, which the host sets from the same timeout.",
+      "why": "The SDK hands a package the call's deadline, never Studio's statement timeout, so the package stops the child at the deadline."
+    },
+    {
+      "id": "sqlite/grantReasonFileOpen",
+      "engine": "sqlite",
+      "surface": "grantReasonFileOpen",
+      "openedBy": "#2856",
+      "legacy": "The grant register's reason for opensLocalFile read A database file opened through `bun:sqlite` or `node:sqlite` in Studio's own process. (the sqlite row of packages/grant-register/src/register.json@8b1724858).",
+      "now": "The manifest's grant reason reads A database file opened through `node:sqlite` in Studio's own process.",
+      "why": "The package opens no database through bun:sqlite, so the sentence naming it would be false."
+    },
+    {
+      "id": "sqlite/mcpProvenance",
+      "engine": "sqlite",
+      "surface": "mcpProvenance",
+      "openedBy": "#2856",
+      "legacy": "MCP's untrusted-data notice named the SQLite provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@8b1724858 for the legacy provider.",
+      "now": "The notice names the SQLite provider, from the provider package @libredb/provider-sqlite and its version.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "sqlite/enginesCatalog",
+      "engine": "sqlite",
+      "surface": "enginesCatalog",
+      "openedBy": "#2856",
+      "legacy": "SQLite's row of GET /api/engines from src/lib/db/engine-declarations/sqlite.json@8b1724858, which declares no object model, so the row's objectModel was null.",
+      "now": "The row carries the object model the package declares.",
+      "why": "The package states its object model as manifest data."
     }
   ]
 }
