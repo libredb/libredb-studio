@@ -11,7 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { literal } from "./objects";
-import type { ClickHouseQueryOptions, ClickHouseQueryResult } from "./transport";
+import { type ClickHouseQueryOptions, type ClickHouseQueryResult, ClickHouseTransportError } from "./transport";
 
 /** Runs one statement and answers it, or throws the transport's failure. */
 export type CancelExecute = (sql: string, options?: ClickHouseQueryOptions) => Promise<ClickHouseQueryResult>;
@@ -44,8 +44,9 @@ export class RunningQueries {
  * `KILL QUERY ... SYNC` answers once the statement has stopped, with one row per statement it reached (`kill_status`
  * `finished`, measured on 26.9.9.28), and with an empty body when nothing matched because the statement had already
  * ended. So true means stopped, and anything else, including `cant_cancel`, is false. Nothing is sent for a run this
- * session is not running, and a KILL that fails answers false: the run was not stopped, which is the whole answer the
- * caller asks for.
+ * session is not running, and a KILL the transport fails (the server refused it, or the request never completed)
+ * answers false: the run was not stopped, which is the whole answer the caller asks for. Anything else the KILL throws
+ * (a refusal of the egress service, a defect of ours) raises as itself, so it is never answered as a run not stopped.
  */
 export async function cancelRun(running: RunningQueries, execute: CancelExecute, runId: string): Promise<boolean> {
   const serverQueryId = running.serverQueryId(runId);
@@ -53,8 +54,9 @@ export async function cancelRun(running: RunningQueries, execute: CancelExecute,
   let result: ClickHouseQueryResult;
   try {
     result = await execute(`KILL QUERY WHERE query_id = ${literal(serverQueryId)} SYNC`);
-  } catch {
-    return false;
+  } catch (error) {
+    if (error instanceof ClickHouseTransportError) return false;
+    throw error;
   }
   return result.rows.some((row) => row.kill_status === "finished");
 }
