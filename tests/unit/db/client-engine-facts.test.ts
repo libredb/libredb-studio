@@ -249,7 +249,6 @@ describe("client engine facts", () => {
     expect(clients.some(({ editor }) => editor.explainFormat === null)).toBe(true);
     expect(clients.some(({ editor }) => editor.explainFormat !== null)).toBe(true);
     expect(clients.some(({ editor }) => editor.fenceAliases.length > 0)).toBe(true);
-    expect(clients.some(({ editor }) => editor.executionUi.consentDeadline !== null)).toBe(true);
     // A legacy record states a language confirmation exactly where its declaration states statement language data: the
     // legacy part of the shipped engines that state it. A package record's confirmation part is read in the test after
     // this one.

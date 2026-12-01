@@ -103,8 +103,9 @@ async function keyFramesOwner(connection: DatabaseConnection): Promise<boolean> 
 describe("the db and open readers of a grant", () => {
   test("each db and open reader answers the connection's installed record's grant, not Studio's table", async () => {
     const postgres = connectionOf("postgres", { host: "db.internal", port: 5432, user: "app" });
-    const sqliteFile = connectionOf("sqlite", { database: path.join(tmpdir(), "record-grant-readers.db") });
-    const sqliteMemory = connectionOf("sqlite", { database: ":memory:" });
+    // A server engine whose crafted record below opens a local file that one handle holds.
+    const file = connectionOf("mssql", { database: path.join(tmpdir(), "record-grant-readers.db") });
+    const memory = connectionOf("mssql", { database: ":memory:" });
     const certificate = path.join(tmpdir(), "record-grant-readers", "client.pem");
     const exemption = Object.freeze({ column: "^opaque_id$", reason: "An opaque id no rule needs to mask." });
 
@@ -112,11 +113,13 @@ describe("the db and open readers of a grant", () => {
     expect(catalogChoice(postgres, DECLARING)).toBe("honoured");
     expect(clientCapabilities("postgres", DECLARING).maskingExemptColumns).toBeUndefined();
     expect(await keySplitsOnDeny(postgres)).toBe(false);
-    expect(providerOwner(sqliteFile, "owner")).toBe("owner");
-    expect(await keyFramesOwner(sqliteFile)).toBe(true);
-    expect(providerFields("sqlite")).not.toContain("port");
-    expect(ADMITTED_FILE in admittedFileConnection(sqliteFile)).toBe(true);
-    expect(namesInMemoryDatabase(sqliteMemory, sqliteMemory.type)).toBe(true);
+    expect(providerOwner(file, "owner")).toBe("owner");
+    expect(await keyFramesOwner(file)).toBe(true);
+    // Two engines that draw no port field: BigQuery's row refuses a tunnel, and OPC UA's takes one.
+    expect(providerFields("bigquery")).not.toContain("port");
+    expect(providerFields("opcua")).toContain("port");
+    expect(admittedFileConnection(file)).toBe(file);
+    expect(namesInMemoryDatabase(memory, memory.type)).toBe(false);
     expect(ADMITTED_HOST_PATHS in admittedHostPathConnection({ ...postgres, clientCertificatePath: certificate })).toBe(
       false,
     );
@@ -130,19 +133,23 @@ describe("the db and open readers of a grant", () => {
         hostPathFields: Object.freeze(["clientCertificatePath"] as const),
         servesOneSession: "The engine serves its object tree from the editor's session in this test.",
       },
-      sqlite: { singleWriterFile: true, sshTunnel: null, opensLocalFile: false },
+      mssql: { singleWriterFile: true, opensLocalFile: true },
+      bigquery: { sshTunnel: null },
+      opcua: { sshTunnel: `This engine does not run through an SSH tunnel in this test ${crypto.randomUUID()}` },
     });
     await withCatalog(catalog, async () => {
       expect(catalogChoice(postgres, DECLARING)).toBe("engine-not-recorded");
       expect(clientCapabilities("postgres", DECLARING).maskingExemptColumns).toBe(exemption);
       expect(await keySplitsOnDeny(postgres)).toBe(true);
-      expect(providerOwner(sqliteFile, "owner")).toBeUndefined();
-      expect(await keyFramesOwner(sqliteFile)).toBe(false);
-      // A tunnel the record offers hands the provider the host and port core writes its local endpoint to.
-      expect(providerFields("sqlite")).toEqual(expect.arrayContaining(["host", "port"]));
-      // A file the record does not grant is no file: the connection itself, and `:memory:` no in-memory database.
-      expect(admittedFileConnection(sqliteFile)).toBe(sqliteFile);
-      expect(namesInMemoryDatabase(sqliteMemory, sqliteMemory.type)).toBe(false);
+      expect(providerOwner(file, "owner")).toBeUndefined();
+      expect(await keyFramesOwner(file)).toBe(false);
+      // A tunnel the record offers hands the provider the host and port core writes its local endpoint to, and one the
+      // record refuses hands it no endpoint.
+      expect(providerFields("bigquery")).toEqual(expect.arrayContaining(["host", "port"]));
+      expect(providerFields("opcua")).not.toContain("port");
+      // A file the record grants is an admitted file, and `:memory:` an in-memory database.
+      expect(ADMITTED_FILE in admittedFileConnection(file)).toBe(true);
+      expect(namesInMemoryDatabase(memory, memory.type)).toBe(true);
       const admitted = admittedHostPathConnection({
         ...postgres,
         clientCertificatePath: certificate,

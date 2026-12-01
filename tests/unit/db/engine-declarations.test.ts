@@ -315,6 +315,24 @@ function plantedEditor(dialect: boolean): AuthoredMembers["editor"] {
   }).engines[0]?.editor as AuthoredMembers["editor"];
 }
 
+/** The consent deadline `plantedAuthored`'s engine states. */
+const PLANTED_CONSENT_DEADLINE = {
+  chip: "Acme: killed at its timeout",
+  sentence: "On Acme a read that runs past its timeout is killed mid-flight.",
+};
+
+/**
+ * The authored members of the SDK's minimal manifest's engine planted under `PLANTED`, stating that it opens a local
+ * file and the consent deadline `PLANTED_CONSENT_DEADLINE`.
+ */
+function plantedAuthored(): AuthoredMembers {
+  const declaration = admittedManifest(PLANTED, (engine) => {
+    engine.connection = { ...engine.connection, opensLocalFile: true };
+    engine.editor = { ...engine.editor, consentDeadline: structuredClone(PLANTED_CONSENT_DEADLINE) };
+  }).engines[0] as BundledDeclaration;
+  return authoredMembersOf(declaration, `${PLANTED}.json`);
+}
+
 /** The shipped ids for which `matches` answers false: the census's failure list. */
 function differing(matches: (type: BundledEngineId, declaration: BundledDeclaration) => boolean): BundledEngineId[] {
   return SHIPPED_DATABASE_TYPES.filter((type) => !matches(type, declared(type)));
@@ -756,6 +774,14 @@ function clientViewOf(dialect: NonNullable<SqlDialect>): unknown {
   };
 }
 
+/** The section of a declaration that states the function names of each table's slots, at the slot's path. */
+const SLOT_SECTION: Readonly<Record<SlotTable, (d: BundledDeclaration) => unknown>> = {
+  SQL_WRITING: (d) => d.sqlWriting,
+  MIGRATION_DDL: (d) => d.migrationDdl,
+  SQL_GENERATOR_FORMS: (d) => d.sqlGenerators,
+  AGENT_SERVER_OVERLAY: (d) => d.agent.overlay,
+};
+
 /** The dotted paths of the slots of `table` in the census's slot table. */
 function tablePaths(table: SlotTable): string[] {
   return Object.values(DECLARED_SLOTS)
@@ -1180,7 +1206,7 @@ describe("the committed declarations", () => {
     expect(bigquery.connection.sshTunnel.offered).toBe(false);
     expect(authored("postgres").connection.sshTunnel).toEqual({ offered: true });
     expect(authored("postgres").connection.serverLevelWithoutDatabase).toBe(true);
-    expect(authored("sqlite").connection.opensLocalFile).toBe(true);
+    expect(plantedAuthored().connection.opensLocalFile).toBe(true);
     expect(authored("opcua").connection.hostPathFields).toEqual(["clientCertificatePath", "clientPrivateKeyPath"]);
     expect(authored("elasticsearch").connection.agentCredential).toEqual({
       form: "pair",
@@ -1245,7 +1271,7 @@ describe("the committed declarations", () => {
     expect(authored("db2").connection.connectionString.urlTls).toBe("urlTls");
     expect(authored("etcd").connection.connectionString.seedCheck).toBe("seedCheck");
     expect(authored("redis").editor.commitKeyword).toBe("EXEC");
-    expect(authored("sqlite").editor.consentDeadline).toEqual(declared("sqlite").editor.consentDeadline);
+    expect(plantedAuthored().editor.consentDeadline).toEqual(PLANTED_CONSENT_DEADLINE);
     expect(authored("postgres").editor.fenceAliases).toEqual(["postgresql", "pgsql", "psql", "plpgsql"]);
     expect(authored("kubernetes").editor.dialect).toEqual(declared("kubernetes").editor.dialect);
     expect(authored("kubernetes").editor.dialect?.historyMask?.credentialFlags).toContain("--token");
@@ -2366,10 +2392,14 @@ describe("the census", () => {
         }),
       ),
     ).toEqual([]);
-    // Vacuity: the schema states every agent overlay slot of the table as a function member, and some engine names
-    // each of them.
+    // Vacuity: the schema states every agent overlay slot of the table as a function member, and some shipped engine's
+    // declaration, a bundled package engine's included, names each of them.
     expect(sorted(AGENT_OVERLAY_FUNCTION_PATHS)).toEqual(sorted(tablePaths("AGENT_SERVER_OVERLAY")));
-    const named = new Set(SHIPPED_DATABASE_TYPES.flatMap((type) => agentOverlayNames(declared(type)).map(([p]) => p)));
+    const named = new Set(
+      shippedEngines().flatMap(({ declaration }) =>
+        agentOverlayNames(declaration as BundledDeclaration).map(([p]) => p),
+      ),
+    );
     expect(sorted([...named])).toEqual(sorted(tablePaths("AGENT_SERVER_OVERLAY")));
   });
 
@@ -2421,8 +2451,8 @@ describe("the census", () => {
         return held !== undefined && sameValue(declaredDialectData(overlay.dialect), dialectData(held));
       }),
     ).toEqual([]);
-    // Vacuity: some engine states each plan form, the command flag, an uncountable pattern, a probe, a note and a
-    // capture, and some SQL engine composes none of them.
+    // Vacuity: some engine states each plan form, the command flag, an uncountable pattern and a capture, and some SQL
+    // engine composes none of them.
     const dialects = SHIPPED_DATABASE_TYPES.flatMap((type) => {
       const dialect = declared(type).agent.overlay?.dialect;
       return dialect === null || dialect === undefined ? [] : [dialect];
@@ -2433,8 +2463,6 @@ describe("the census", () => {
     expect(dialects.some((dialect) => dialect.catalogRead?.commandShaped === true)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogRead?.commandShaped === false)).toBe(true);
     expect(dialects.some((dialect) => (dialect.profileComposition?.uncountableType ?? null) !== null)).toBe(true);
-    expect(dialects.some((dialect) => (dialect.statistics?.probe ?? null) !== null)).toBe(true);
-    expect(dialects.some((dialect) => (dialect.statistics?.limitNote ?? null) !== null)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogCapture !== null)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogCapture === null)).toBe(true);
   });
@@ -3121,9 +3149,8 @@ describe("the census", () => {
         return d.editor.commitKeyword === row.commitKeyword && sameValue(d.editor.consentDeadline, row.consentDeadline);
       }),
     ).toEqual([]);
-    // Vacuity: the rows hold a keyword other than COMMIT and a deadline, so neither member is read back as a constant.
+    // Vacuity: the rows hold a keyword other than COMMIT, so the member is not read back as a constant.
     expect(new Set(SHIPPED_DATABASE_TYPES.map((type) => declared(type).editor.commitKeyword)).size).toBeGreaterThan(1);
-    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).editor.consentDeadline !== null)).toBe(true);
   });
 
   test("executionUiFor answers, for every engine, the spec its declaration states", () => {
@@ -3612,10 +3639,8 @@ describe("the census", () => {
         );
       }),
     ).toEqual([]);
-    // Vacuity: some engine keys every column float64 and some lists its float64 names, and the lists hold more than
-    // one name, so their order is read.
+    // Vacuity: some engine lists its float64 names, and the lists hold more than one name, so their order is read.
     const edits = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlWriting.inlineEdit);
-    expect(edits.some((edit) => edit.float64TypeNames === "all")).toBe(true);
     expect(edits.some((edit) => edit.float64TypeNames !== "all" && edit.float64TypeNames.length > 1)).toBe(true);
     expect(edits.some((edit) => edit.instantTypeNames.length > 1 && edit.exactDecimalTypeNames.length > 1)).toBe(true);
   });
@@ -3732,15 +3757,29 @@ describe("the census", () => {
     ).toEqual([]);
   });
 
-  test("every slot of the census's slot table is filled by some shipped row of its table", () => {
+  test("every slot of the census's slot table is filled by some shipped row of its table, or named only by package engines' declarations", () => {
     const names = Object.keys(DECLARED_SLOTS) as DeclaredSlotName[];
 
     const fills = (type: BundledEngineId, name: DeclaredSlotName) => {
       const row = moduleRow(DECLARED_SLOTS[name].table, type);
       return row !== undefined && typeof slotFunction(row, name) === "function";
     };
+    // A slot that only bundled package engines' declarations name is filled by their packages, not by a row here: the
+    // SDK refuses a package whose declaration names a slot without exporting its function (define-provider's
+    // function-missing).
+    const packageNamed = (name: DeclaredSlotName) =>
+      shippedEngines().some(
+        ({ layout, declaration }) =>
+          layout === "package" &&
+          valueAt(
+            SLOT_SECTION[DECLARED_SLOTS[name].table](declaration as BundledDeclaration),
+            DECLARED_SLOTS[name].path,
+          ) === name,
+      );
 
-    expect(names.filter((name) => !SHIPPED_DATABASE_TYPES.some((type) => fills(type, name)))).toEqual([]);
+    expect(
+      names.filter((name) => !SHIPPED_DATABASE_TYPES.some((type) => fills(type, name)) && !packageNamed(name)),
+    ).toEqual([]);
     expect(names.length).toBe(42);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "MIGRATION_DDL").length).toBe(12);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "SQL_GENERATOR_FORMS").length).toBe(4);

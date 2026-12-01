@@ -38,6 +38,8 @@ import { keyringFileOf, removeKeyringFiles, testKey } from "../../../helpers/gov
 import { sealSecret } from "../../../helpers/governance/lsb1-seal";
 import { OUTSIDE_THE_UNION } from "../../../helpers/outside-the-union";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import {
   admittedFor,
   admittedManifest,
@@ -266,33 +268,36 @@ describe("admitConnectionRows", () => {
     expect(redis.admitted.map((connection) => connection.read.type)).toEqual(["redis"]);
   });
 
-  test("sqlite is ENGINE_UNSUPPORTED and db2 outside the allowlist is ENGINE_NOT_ALLOWED", () => {
+  test("a legacy engine whose record opens a local file is ENGINE_UNSUPPORTED and db2 outside the allowlist is ENGINE_NOT_ALLOWED", () => {
     const db2Definition = { host: "db2.example.internal", port: 50000, database: "ORDERS" };
+    // mssql, which OPTIONS allows, under a crafted record that opens a local file.
     const rows = [
-      connectionRow({ id: "file", engine: "sqlite", definition: { database: "/srv/orders.db" } }),
+      connectionRow({ id: "file", engine: "mssql", definition: { database: "/srv/orders.db" } }),
       connectionRow({ id: "db2", engine: "db2", definition: db2Definition }),
     ];
-    expect(itemsOf(admit(rows))).toEqual([
-      skipItem("file", "ENGINE_UNSUPPORTED"),
-      skipItem("db2", "ENGINE_NOT_ALLOWED"),
-    ]);
-    expect(opened).toEqual([]);
+    underCatalog({ mssql: { opensLocalFile: true } }, () => {
+      expect(itemsOf(admit(rows))).toEqual([
+        skipItem("file", "ENGINE_UNSUPPORTED"),
+        skipItem("db2", "ENGINE_NOT_ALLOWED"),
+      ]);
+      expect(opened).toEqual([]);
 
-    // A file engine stays unsupported when GOVERNANCE_ALLOWED_ENGINES names it; db2 is admitted once it is named.
-    const named = admit(
-      [
-        ...rows,
-        connectionRow({ id: "duck", engine: "duckdb", definition: { database: "/srv/orders.duckdb" } }),
-        connectionRow({ id: "embedded", engine: "libredb", definition: { database: "/srv/orders.libredb" } }),
-      ],
-      { allowedEngines: [...OPTIONS.allowedEngines, "sqlite", "duckdb", "libredb", "db2"] },
-    );
-    expect(itemsOf(named)).toEqual([
-      skipItem("file", "ENGINE_UNSUPPORTED"),
-      skipItem("duck", "ENGINE_UNSUPPORTED"),
-      skipItem("embedded", "ENGINE_UNSUPPORTED"),
-    ]);
-    expect(named.admitted.map((connection) => connection.id)).toEqual(["db2"]);
+      // A file engine stays unsupported when GOVERNANCE_ALLOWED_ENGINES names it; db2 is admitted once it is named.
+      const named = admit(
+        [
+          ...rows,
+          connectionRow({ id: "duck", engine: "duckdb", definition: { database: "/srv/orders.duckdb" } }),
+          connectionRow({ id: "embedded", engine: "libredb", definition: { database: "/srv/orders.libredb" } }),
+        ],
+        { allowedEngines: [...OPTIONS.allowedEngines, "duckdb", "libredb", "db2"] },
+      );
+      expect(itemsOf(named)).toEqual([
+        skipItem("file", "ENGINE_UNSUPPORTED"),
+        skipItem("duck", "ENGINE_UNSUPPORTED"),
+        skipItem("embedded", "ENGINE_UNSUPPORTED"),
+      ]);
+      expect(named.admitted.map((connection) => connection.id)).toEqual(["db2"]);
+    });
   });
 
   test("a row whose engine names no provider is PROVIDER_UNKNOWN, never ENGINE_UNSUPPORTED, before any envelope is opened, whatever GOVERNANCE_ALLOWED_ENGINES names", () => {
@@ -310,7 +315,9 @@ describe("admitConnectionRows", () => {
   test("every engine that opens a local file stays ENGINE_UNSUPPORTED, named in GOVERNANCE_ALLOWED_ENGINES or not", () => {
     const opensLocalFile = legacyRegisterTable("opensLocalFile");
     const files = SHIPPED_DATABASE_TYPES.filter((type) => opensLocalFile[type]);
-    expect(files).toEqual(expect.arrayContaining(["sqlite", "duckdb", "libredb"]));
+    const stated = legacyEngineIds().filter((id) => censusOf(id).opensLocalFile);
+    expect(stated.length).toBeGreaterThan(0);
+    expect([...files].sort()).toEqual([...stated].sort());
     for (const allowedEngines of [OPTIONS.allowedEngines, [...OPTIONS.allowedEngines, ...files]]) {
       const result = admit(
         files.map((engine) => connectionRow({ id: engine, engine, definition: { database: `/srv/orders.${engine}` } })),
@@ -802,7 +809,8 @@ describe("admitConnectionRows", () => {
       connectionRow({ id: "Bad_Id", definition }),
       connectionRow({ id: "twice", definition }),
       connectionRow({ id: "twice", definition }),
-      connectionRow({ id: "file", engine: "sqlite", definition: { database: "/srv/file-value.db" } }),
+      // mssql under a crafted record that opens a local file, below.
+      connectionRow({ id: "file", engine: "mssql", definition: { database: "/srv/file-value.db" } }),
       connectionRow({ id: "db2", engine: "db2", definition }),
       connectionRow({ id: "no-provider", engine: "acmefoo", definition }),
       connectionRow({ id: "server", definition: { host: "host-value.example.internal", port: 5432 } }),
@@ -825,7 +833,7 @@ describe("admitConnectionRows", () => {
       connectionRow({ id: "api-key", definition, read: { ...READ, apiKeyId: leaked } }),
       connectionRow({ id: "kept", definition, write: WRITE }),
     ];
-    const result = admit(rows);
+    const result = underCatalog({ mssql: { opensLocalFile: true } }, () => admit(rows));
     const items = itemsOf(result);
 
     expect(result.admitted.map((connection) => connection.id)).toEqual(["moved", "kept"]);

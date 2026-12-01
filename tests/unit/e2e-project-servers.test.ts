@@ -6,6 +6,7 @@ import { typeIdRefusal } from "@/lib/db/type-id";
 import { SAMPLES } from "@/lib/seed/samples";
 import basePathConfig from "../../playwright.base-path.config";
 import config from "../../playwright.config";
+import { shippedEngineIds } from "../helpers/shipped-engines";
 
 // Every spec signs in as the same shared account, and the server keeps one "query" rate-limit
 // bucket per account per process (src/lib/api/rate-limit.ts, 120 requests a minute by default), so a
@@ -159,14 +160,20 @@ describe("the unknown-provider seed spec runs against a server of its own with i
     expect(others).toEqual([]);
   });
 
-  test("its SEED_CONFIG_PATH names the fixture, which holds one entry the type check refuses and one it does not", () => {
+  test("its SEED_CONFIG_PATH names the fixture, which holds one entry no shipped engine serves and one a shipped engine serves", () => {
     const server = servers.find((candidate) => candidate.url === SEED_SERVER);
     expect(server?.env?.SEED_CONFIG_PATH).toBe(FIXTURE);
     expect(server?.env?.STORAGE_SQLITE_PATH).toBe("./data-e2e-unknown-seed/libredb-storage.db");
     const fixture = JSON.parse(readFileSync(path.join(import.meta.dir, "../..", FIXTURE), "utf8")) as {
       connections: { type: unknown }[];
     };
-    expect(fixture.connections.map((entry) => typeIdRefusal(entry.type)?.reason ?? null)).toEqual(["unknown", null]);
+    const [unserved, served] = fixture.connections;
+    expect(fixture.connections).toHaveLength(2);
+    expect(typeIdRefusal(unserved?.type)?.reason).toBe("unknown");
+    expect<readonly unknown[]>(shippedEngineIds()).not.toContain(unserved?.type);
+    // Served by a shipped engine whatever its layout: the e2e server's catalog holds the bundled packages too, which
+    // this test process has not installed.
+    expect<readonly unknown[]>(shippedEngineIds()).toContain(served?.type);
   });
 });
 
