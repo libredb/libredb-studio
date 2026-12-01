@@ -14,11 +14,24 @@
  *
  * The fake connects without a network. Its read answers what the test states (`FakeLegacyProvider.answer`) and records
  * each statement it was sent; a read with no answer stated throws, naming that, so a case that reads rows states them.
+ * It prepares a statement as `SQLBaseProvider.prepareQuery` does, with the same core functions under the fake's type,
+ * so Studio's paging and offset rule meet the core's own preparation. Its object tree is what the test states for the
+ * connection's database (`FakeLegacyProvider.tree`): the object model its capabilities answer and what each tree read
+ * answers, and a tree read of a database no test stated throws, naming it. Its health read answers a healthy record.
  * Its methods are plain prototype methods, so `countMethod`, `gateMethod` and `failNextCall` of
  * tests/helpers/mcp-fixtures.ts count, hold or fail them as they do a real provider's.
  */
 import { createDatabaseProvider } from "@/lib/db/factory";
-import type { PreparedQuery, QueryPrepareOptions } from "@/lib/db/types";
+import type {
+  Container,
+  DatabaseObject,
+  HealthInfo,
+  ObjectDetail,
+  PreparedQuery,
+  ProviderCapabilities,
+  QueryPrepareOptions,
+} from "@/lib/db/types";
+import { analyzeQuery, applyQueryLimit, DEFAULT_QUERY_LIMIT, MAX_UNLIMITED_ROWS } from "@/lib/db/utils/query-limiter";
 import type { DatabaseType, QueryResult } from "@/lib/types";
 
 /** The legacy engine the fake is mounted on: its type id, its provider module, and the module's provider export. */
@@ -28,16 +41,35 @@ export const LEGACY_STAND_IN = Object.freeze({
   exportName: "PostgresProvider",
 });
 
+/**
+ * One database's object tree, as a test states it: the object model members the fake's capabilities answer, and the
+ * containers, objects and details its tree reads answer. A container's parent and an object's container are its path
+ * without the last segment; each read answers the stated entries in the order they are stated.
+ */
+export interface FakeLegacyTree {
+  /** `ProviderCapabilities.containerLevels`; absent states none, so the root is the only container. */
+  readonly containerLevels?: ProviderCapabilities["containerLevels"];
+  readonly objectKinds: NonNullable<ProviderCapabilities["objectKinds"]>;
+  readonly containers: readonly Container[];
+  readonly objects: readonly DatabaseObject[];
+  readonly details: readonly ObjectDetail[];
+}
+
+const samePath = (left: readonly string[], right: readonly string[]) =>
+  left.length === right.length && left.every((segment, index) => segment === right[index]);
+
 /** A legacy provider that connects without a network and answers the reads a test states. */
 export class FakeLegacyProvider {
   /** What a read answers for the statement it was sent; set by the test, and unset again by `resetFakeLegacy`. */
   static answer: ((statement: string) => QueryResult) | null = null;
   /** Each statement a read was sent, in order. */
   static statements: string[] = [];
+  /** The object tree of each database, by the connection's `database`; set by the test, emptied by `resetFakeLegacy`. */
+  static tree: Record<string, FakeLegacyTree> = {};
 
   private connected = false;
 
-  constructor(readonly config: { readonly type: DatabaseType }) {}
+  constructor(readonly config: { readonly type: DatabaseType; readonly database?: string }) {}
 
   get type(): DatabaseType {
     return this.config.type;
@@ -59,25 +91,74 @@ export class FakeLegacyProvider {
     return false;
   }
 
+  /** Today's two members, and the stated tree's object model where the test stated one for this database. */
   getCapabilities(): Record<string, unknown> {
-    return { supportsResultPagination: true, queryLanguage: "sql" };
+    const tree = FakeLegacyProvider.tree[this.config.database ?? ""];
+    const model =
+      tree === undefined
+        ? {}
+        : {
+            objectKinds: tree.objectKinds,
+            ...(tree.containerLevels === undefined ? {} : { containerLevels: tree.containerLevels }),
+          };
+    return { supportsResultPagination: true, queryLanguage: "sql", ...model };
   }
 
   /**
-   * Appends the page to a statement that starts with SELECT, as `LIMIT n` and, past the first row, `OFFSET m`, and
-   * answers any other statement unpaged, as a SQL provider answers a statement it does not read as a SELECT
-   * (`SQLBaseProvider.prepareQuery`), so Studio refuses an offset on it.
+   * Prepares a statement as `SQLBaseProvider.prepareQuery` does, with the same core functions under the fake's type: a
+   * statement the core reads as a SELECT gets the page the core's limiter writes, which keeps a statement's own LIMIT,
+   * and any other statement is answered unpaged, so Studio refuses an offset on it.
    */
   prepareQuery(query: string, options: QueryPrepareOptions = {}): PreparedQuery {
-    const limit = options.limit ?? 100;
-    const offset = options.offset ?? 0;
-    if (!/^\s*select\b/i.test(query)) return { query, wasLimited: false, limit, offset };
-    return {
-      query: `${query} LIMIT ${limit}${offset > 0 ? ` OFFSET ${offset}` : ""}`,
-      wasLimited: true,
-      limit,
-      offset,
-    };
+    const { limit = DEFAULT_QUERY_LIMIT, offset = 0, unlimited = false } = options;
+    const effectiveLimit = unlimited ? MAX_UNLIMITED_ROWS : limit;
+    if (analyzeQuery(query, this.type).type !== "SELECT") {
+      return { query, wasLimited: false, limit: effectiveLimit, offset };
+    }
+    const limited = applyQueryLimit(query, effectiveLimit, offset, {}, this.type);
+    return { query: limited.sql, wasLimited: limited.wasLimited, limit: effectiveLimit, offset };
+  }
+
+  /** A healthy record of a server with nothing running. */
+  async getHealth(): Promise<HealthInfo> {
+    return { activeConnections: 1, databaseSize: "0 B", cacheHitRatio: "100%", slowQueries: [], activeSessions: [] };
+  }
+
+  /** The stated containers under `parent`, the top level when it is absent. */
+  async listContainers(parent?: readonly string[]): Promise<Container[]> {
+    return this.statedTree("containers").containers.filter((entry) => samePath(entry.path.slice(0, -1), parent ?? []));
+  }
+
+  /** The stated objects of `kind` in `container`. */
+  async listObjects(container: readonly string[], kind: string): Promise<DatabaseObject[]> {
+    return this.statedTree("list").objects.filter(
+      (entry) => entry.kind === kind && samePath(entry.path.slice(0, -1), container),
+    );
+  }
+
+  /**
+   * @throws {Error} When the test stated no detail at `path`.
+   */
+  async describeObject(path: readonly string[]): Promise<ObjectDetail> {
+    const detail = this.statedTree("describe").details.find((entry) => samePath(entry.path, path));
+    if (detail === undefined) {
+      throw new Error(
+        `the fake legacy provider was asked a tree read no test stated: describe ${JSON.stringify(path)}`,
+      );
+    }
+    return detail;
+  }
+
+  /**
+   * @throws {Error} When the test stated no tree for this connection's database.
+   */
+  private statedTree(action: string): FakeLegacyTree {
+    const database = this.config.database ?? "";
+    const tree = FakeLegacyProvider.tree[database];
+    if (tree === undefined) {
+      throw new Error(`the fake legacy provider was asked a tree read no test stated: ${action} on ${database}`);
+    }
+    return tree;
   }
 
   /**
@@ -97,10 +178,11 @@ export function fakeLegacyModule(): Record<string, unknown> {
   return { [LEGACY_STAND_IN.exportName]: FakeLegacyProvider };
 }
 
-/** Unsets the stated answer and forgets the statements, for a file's `afterEach`. */
+/** Unsets the stated answer and tree and forgets the statements, for a file's `afterEach`. */
 export function resetFakeLegacy(): void {
   FakeLegacyProvider.answer = null;
   FakeLegacyProvider.statements = [];
+  FakeLegacyProvider.tree = {};
 }
 
 /**
