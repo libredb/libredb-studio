@@ -238,7 +238,10 @@ class MockConnectionPool extends EventEmitter {
  * test emit on the very emitter the provider attached its listener to.
  */
 /** The config the provider handed the pool, for the TLS assertions below. */
-let lastPoolConfig: { options?: { encrypt?: boolean; trustServerCertificate?: boolean } } = {};
+let lastPoolConfig: {
+  server?: string;
+  options?: { encrypt?: boolean; trustServerCertificate?: boolean; serverName?: string };
+} = {};
 
 function ConnectionPoolFactory(config: unknown): MockConnectionPool {
   const pool = new MockConnectionPool(config);
@@ -280,7 +283,7 @@ import {
 import { createErrorResponse } from "@/lib/api/errors";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { assertObjectSurface } from "../../helpers/object-surface-conformance";
-import type { DatabaseConnection } from "@/lib/types";
+import { type DatabaseConnection, TUNNEL_FAR_END } from "@/lib/types";
 import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
 
@@ -697,6 +700,39 @@ describe("MSSQLProvider", () => {
       expect(await connectWithSSL("verify-system")).toMatchObject({ encrypt: true, trustServerCertificate: false });
       expect(await connectWithSSL("verify-ca")).toMatchObject({ encrypt: true, trustServerCertificate: false });
       expect(await connectWithSSL("verify-full")).toMatchObject({ encrypt: true, trustServerCertificate: false });
+    });
+
+    // tedious checks the certificate against `serverName` when set, else against the server it dials. Directly that is
+    // the host, and tedious keeps the name of an Azure gateway's redirect target, which `serverName` would override.
+    test("a direct connection names no serverName, so tedious checks the host it dials", async () => {
+      expect(await connectWithSSL("verify-full")).not.toHaveProperty("serverName");
+      expect(lastPoolConfig.server).toBe("localhost");
+    });
+
+    // Core dials the tunnel's local forward and writes it into host and port, and the far end beside them.
+    const tunnelled = (farEnd: string, fields: Partial<DatabaseConnection>) => ({
+      ...baseConfig,
+      host: "127.0.0.1",
+      port: 41433,
+      [TUNNEL_FAR_END]: { host: farEnd, port: 1433 },
+      ...fields,
+    });
+
+    test("through an SSH tunnel, tedious checks the certificate against the tunnel's far end", async () => {
+      provider = new MSSQLProvider(tunnelled("sql.far.example", { ssl: { mode: "verify-full" } }));
+      await provider.connect();
+      expect(lastPoolConfig.server).toBe("127.0.0.1");
+      expect(lastPoolConfig.options).toMatchObject({ trustServerCertificate: false, serverName: "sql.far.example" });
+    });
+
+    test("through an SSH tunnel to an Azure SQL host with no SSL panel, the certificate is verified", async () => {
+      provider = new MSSQLProvider(tunnelled("studio.database.windows.net", {}));
+      await provider.connect();
+      expect(lastPoolConfig.options).toMatchObject({
+        encrypt: true,
+        trustServerCertificate: false,
+        serverName: "studio.database.windows.net",
+      });
     });
   });
 
