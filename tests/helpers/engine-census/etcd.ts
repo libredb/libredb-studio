@@ -73,4 +73,5 @@ export const census = {
   consoleRefusal: null,
   editorLanguage: { id: "etcd", accent: "border-hue-sky/40", formats: false, console: false },
   maskingExemptReach: null,
+  seedOnlyRefusals: null,
 } satisfies EngineCensus;

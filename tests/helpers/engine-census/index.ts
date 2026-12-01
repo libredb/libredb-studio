@@ -399,6 +399,12 @@ export interface EngineCensus {
    * tests/unit/db/claim-grants.test.ts).
    */
   readonly maskingExemptReach: readonly string[] | null;
+  /**
+   * Each seed-only field the engine's declaration states, with the refusal sentence Studio renders for it, written out
+   * whole as users read it; null where it states none (tests/unit/db/engine-declarations.test.ts,
+   * tests/unit/db/connection-fields/census.test.ts).
+   */
+  readonly seedOnlyRefusals: Readonly<Record<string, string>> | null;
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -459,6 +465,7 @@ const KEYS = {
   consoleRefusal: true,
   editorLanguage: true,
   maskingExemptReach: true,
+  seedOnlyRefusals: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

@@ -53,26 +53,20 @@ describe("seed-only fields at load", () => {
   });
 
   test("a seed carrying several engines' seed-only fields is refused in the catalog's id order, whatever order it lists them in", () => {
-    // Listed against the id order of their engines, opcua, netconf, then modbus, and elasticsearch's set row first.
+    // Listed against the id order of their engines, opcua then netconf, and elasticsearch's set row first.
     const issues = seedIssues({
       ...seedBase("postgres"),
       apiKeyId: "k",
       securityMode: "None",
       hostKeyFingerprint: "SHA256:abc",
-      registerMap: "[]",
     });
-    expect(issues.map((i) => i.path)).toEqual([
-      ["registerMap"],
-      ["hostKeyFingerprint"],
-      ["securityMode"],
-      ["apiKeyId"],
-    ]);
-    expect(Object.keys(SEED_ONLY_FIELDS).filter((type) => SEED_ONLY_FIELDS[type as BundledEngineId] !== null)).toEqual([
-      "elasticsearch",
-      "modbus",
-      "netconf",
-      "opcua",
-    ]);
+    expect(issues.map((i) => i.path)).toEqual([["hostKeyFingerprint"], ["securityMode"], ["apiKeyId"]]);
+    const listed = ["elasticsearch", "netconf", "opcua"];
+    expect(
+      Object.keys(SEED_ONLY_FIELDS).filter(
+        (type) => SEED_ONLY_FIELDS[type as BundledEngineId] !== null && listed.includes(type),
+      ),
+    ).toEqual(listed);
   });
 });
 

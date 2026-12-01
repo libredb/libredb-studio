@@ -76,4 +76,5 @@ export const census = {
   consoleRefusal: "refusal and bound",
   editorLanguage: { id: "oxia", accent: "border-hue-purple-alt/40", formats: false, console: false },
   maskingExemptReach: null,
+  seedOnlyRefusals: null,
 } satisfies EngineCensus;

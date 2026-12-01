@@ -85,4 +85,5 @@ export const census = {
   consoleRefusal: null,
   editorLanguage: { id: "mtconnect", accent: "border-hue-slate-alt/40", formats: false, console: true },
   maskingExemptReach: null,
+  seedOnlyRefusals: null,
 } satisfies EngineCensus;

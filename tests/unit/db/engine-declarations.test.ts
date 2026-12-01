@@ -96,7 +96,7 @@ import {
 import { refuseInexactJson } from "../../../scripts/read-engine-capabilities";
 import { admittedManifest } from "../../helpers/package-catalog";
 import { providerTriad } from "../../helpers/provider-layout";
-import { shippedEngines } from "../../helpers/shipped-engines";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { CONFIRMATION_GATE_CLAIMS, SEGMENT_CLAIMS } from "./engine-declarations/claims";
 import { AGENT_REQUIREMENT_ENGINES, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
@@ -2132,23 +2132,15 @@ describe("the census", () => {
       ["warehouse_2", "postgres"],
     ];
     // The sentences the table's functions gave before the rows were projected from the declarations, each written out
-    // whole so the renderers are held to text no projection produced.
+    // whole so the renderers are held to text no projection produced: the refusals in each engine's census module
+    // (`seedOnlyRefusals`), Elasticsearch's projection refusal here.
     const elasticsearchProjection = (id: string, type: string) =>
       `Seed connection "${id}" of type "${type}" carries an Elasticsearch API key pair. The pair is Elasticsearch-only; OpenSearch's security plugin has not been measured to accept Authorization: ApiKey, so the seed is refused rather than projected as a connection that silently falls back to user/password.`;
-    const onlyOf = (engine: string) => (field: string) =>
-      `${field} is ${engine} only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove ${field} from this connection.`;
-    const refusals: Partial<Record<DatabaseType, (field: string) => string>> = {
-      elasticsearch: () =>
-        "apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password.",
-      modbus: onlyOf("Modbus"),
-      netconf: onlyOf("NETCONF"),
-      opcua: onlyOf("OPC UA"),
-    };
     const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const row = SEED_ONLY_FIELDS[type];
       const seedOnly = d.connection.seedOnly;
       if (row === null || seedOnly === null) return row === seedOnly;
-      const refusal = refusals[type];
+      const refusals = censusOf(type).seedOnlyRefusals;
       const projectionMatches =
         seedOnly.projectionRefusal === null
           ? row.projectionRefusal === null && type !== "elasticsearch"
@@ -2160,14 +2152,17 @@ describe("the census", () => {
         seedOnly.scope === row.kind &&
         seedOnly.refusal === row.refusal &&
         seedOnly.projectionRefusal === row.projectionRefusal &&
-        refusal !== undefined &&
-        row.fields.every((field) => seedOnlyRefusal(row, field) === refusal(field)) &&
+        refusals !== null &&
+        sameList(Object.keys(refusals), row.fields) &&
+        row.fields.every((field) => seedOnlyRefusal(row, field) === refusals[field]) &&
         projectionMatches
       );
     };
 
     expect(differing(matches)).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.seedOnly !== null).length).toBe(4);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.seedOnly !== null).length).toBe(
+      legacyEngineIds().filter((id) => censusOf(id).seedOnlyRefusals !== null).length,
+    );
   });
 
   test("connection.refused is the engine's REFUSED_CONNECTION_FIELDS row, each field with its sentence, in the order core checks them", () => {

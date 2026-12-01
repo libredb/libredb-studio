@@ -88,4 +88,9 @@ export const census = {
   // The register row's exemption, `^address$`, was accepted for the one protected name it reaches: the column a read
   // answers is the PDU register number, not a postal address.
   maskingExemptReach: ["address"],
+  // The sentence the seed-only refusal renders for the field, written out whole.
+  seedOnlyRefusals: {
+    registerMap:
+      "registerMap is Modbus only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove registerMap from this connection.",
+  },
 } satisfies EngineCensus;

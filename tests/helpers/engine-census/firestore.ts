@@ -75,4 +75,5 @@ export const census = {
   consoleRefusal: "refusal and bound",
   editorLanguage: { id: "firestore", accent: "border-hue-pink-alt/40", formats: false, console: false },
   maskingExemptReach: null,
+  seedOnlyRefusals: null,
 } satisfies EngineCensus;

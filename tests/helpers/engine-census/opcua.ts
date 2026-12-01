@@ -80,4 +80,19 @@ export const census = {
   consoleRefusal: null,
   editorLanguage: null,
   maskingExemptReach: null,
+  // The sentence the seed-only refusal renders for each field, written out whole.
+  seedOnlyRefusals: {
+    securityMode:
+      "securityMode is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove securityMode from this connection.",
+    serverCertificateThumbprint:
+      "serverCertificateThumbprint is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove serverCertificateThumbprint from this connection.",
+    securityPolicyUri:
+      "securityPolicyUri is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove securityPolicyUri from this connection.",
+    clientCertificatePath:
+      "clientCertificatePath is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove clientCertificatePath from this connection.",
+    clientPrivateKeyPath:
+      "clientPrivateKeyPath is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove clientPrivateKeyPath from this connection.",
+    agentReadRoots:
+      "agentReadRoots is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove agentReadRoots from this connection.",
+  },
 } satisfies EngineCensus;

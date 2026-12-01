@@ -72,4 +72,5 @@ export const census = {
   consoleRefusal: "refusal and bound",
   editorLanguage: { id: "qdrant", accent: "border-hue-pink/40", formats: true, console: true },
   maskingExemptReach: null,
+  seedOnlyRefusals: null,
 } satisfies EngineCensus;

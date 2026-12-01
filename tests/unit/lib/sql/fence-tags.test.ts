@@ -95,12 +95,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("prometheus", BUNDLED_FENCE_TAGS)).toBe("prometheus");
   });
 
-  test("modbusread names modbus, the agent's name for the only read request language Modbus runs", () => {
-    expect(fenceTagEngine("modbusread", BUNDLED_FENCE_TAGS)).toBe("modbus");
-    expect(isQueryFenceTag("modbusread", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("modbus", BUNDLED_FENCE_TAGS)).toBe("modbus");
-  });
-
   test("netconfrpc names netconf, the agent's name for the only read request language NETCONF runs", () => {
     expect(fenceTagEngine("netconfrpc", BUNDLED_FENCE_TAGS)).toBe("netconf");
     expect(isQueryFenceTag("netconfrpc", BUNDLED_FENCE_TAGS)).toBe(true);

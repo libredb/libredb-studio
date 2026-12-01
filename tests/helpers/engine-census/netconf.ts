@@ -72,4 +72,9 @@ export const census = {
   consoleRefusal: null,
   editorLanguage: null,
   maskingExemptReach: null,
+  // The sentence the seed-only refusal renders for the field, written out whole.
+  seedOnlyRefusals: {
+    hostKeyFingerprint:
+      "hostKeyFingerprint is NETCONF only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove hostKeyFingerprint from this connection.",
+  },
 } satisfies EngineCensus;

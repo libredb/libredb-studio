@@ -111,9 +111,16 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
     expect(CONNECTION_FIELDS.libredb).toEqual(["database"]);
   });
 
-  test("only Elasticsearch, Modbus, NETCONF and OPC UA declare seed-only fields", () => {
+  test("exactly the engines whose census states seed-only fields declare them", () => {
     const declared = (Object.keys(SEED_ONLY_FIELDS) as BundledEngineId[]).filter((id) => SEED_ONLY_FIELDS[id] !== null);
-    expect(declared.sort()).toEqual(["elasticsearch", "modbus", "netconf", "opcua"]);
+    const stated = legacyEngineIds().filter((id) => censusOf(id).seedOnlyRefusals !== null);
+    expect(declared.sort()).toEqual([...stated].sort());
+    for (const id of declared) {
+      expect({ id, fields: [...(SEED_ONLY_FIELDS[id]?.fields ?? [])].map(String).sort() }).toEqual({
+        id,
+        fields: Object.keys(censusOf(id).seedOnlyRefusals ?? {}).sort(),
+      });
+    }
   });
 
   test("a seed-only field is in no other engine's connection fields, so no engine's seed is refused for its own box", () => {

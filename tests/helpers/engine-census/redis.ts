@@ -61,4 +61,5 @@ export const census = {
   consoleRefusal: "refusal alone",
   editorLanguage: { id: "redis", accent: "border-hue-fuchsia/40", formats: false, console: false },
   maskingExemptReach: null,
+  seedOnlyRefusals: null,
 } satisfies EngineCensus;
