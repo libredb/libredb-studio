@@ -1,13 +1,11 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, test } from "bun:test";
 import { CONNECTION_FORM_URI_MODE, CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
-import { shippedEngines } from "../../helpers/shipped-engines";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
 /**
  * The two connection-string records of Spec A section 7, each held equal to its source of truth.
@@ -50,17 +48,13 @@ describe("CONNECTION_FORM_URI_MODE against the connection form (Spec A section 7
 
 /**
  * The declared exceptions of Spec A section 7, where the record follows what the provider does with
- * `connectionString` instead of its `supportsConnectionString` flag: sqlite declares false but opens the string as
- * the file path, and mssql declares true for the form's paste but builds from the fields only. The census holds
+ * `connectionString` instead of its `supportsConnectionString` flag: the legacy engines whose census states
+ * `connectionStringFlagDisagrees`, each with the behaviour the record follows in its module's comment. The census holds
  * every other type to its flag; each type here is pinned by a behavioural test instead.
  */
-const CENSUS_EXCEPTIONS: readonly DatabaseType[] = ["mssql", "sqlite"];
-
-const sqliteDir = mkdtempSync(join(tmpdir(), "libredb-connection-string-records-"));
-
-afterAll(() => {
-  rmSync(sqliteDir, { recursive: true, force: true });
-});
+const CENSUS_EXCEPTIONS: readonly DatabaseType[] = legacyEngineIds().filter(
+  (id) => censusOf(id).connectionStringFlagDisagrees,
+);
 
 describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Spec A section 7)", () => {
   test("answers for every shipped type-id and for nothing else", () => {
@@ -79,7 +73,7 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
     },
   );
 
-  test("the record and the flag disagree on exactly sqlite and mssql, the census exceptions", async () => {
+  test("the record and the flag disagree on exactly the census exceptions", async () => {
     // Measured, not restated: a third disagreement, or a flag corrected to match its provider, fails here.
     const providers = await Promise.all(
       SHIPPED_DATABASE_TYPES.map((type) => createDatabaseProvider(CENSUS_CONNECTION[type])),
@@ -88,33 +82,8 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
       (type, index) =>
         CONNECTION_STRING_ACCEPTED[type] !== (providers[index].getCapabilities().supportsConnectionString === true),
     );
-    expect(disagreeing).toEqual(["mssql", "sqlite"]);
-    expect([...CENSUS_EXCEPTIONS]).toEqual(disagreeing);
-  });
-
-  test("sqlite: the record accepts the string although the provider's flag still says false", async () => {
-    // If the flag is corrected to true, this fails: drop sqlite from CENSUS_EXCEPTIONS, and the census covers it.
-    const provider = await createDatabaseProvider(censusConnection("sqlite"));
-    expect(provider.getCapabilities().supportsConnectionString).toBe(false);
-    expect(CONNECTION_STRING_ACCEPTED.sqlite).toBe(true);
-  });
-
-  test("sqlite: a file: connection string with no database opens, and creates, the file it names", async () => {
-    // The behaviour the record follows (sqlite.ts getDatabasePath): without it, the exception above would be a guess.
-    const file = join(sqliteDir, "x.db");
-    const provider = await createDatabaseProvider({
-      id: "connection-string-sqlite",
-      name: "Connection string sqlite",
-      type: "sqlite",
-      connectionString: `file:${file}`,
-      createdAt: new Date(0),
-    });
-    await provider.connect();
-    try {
-      expect(existsSync(file)).toBe(true);
-    } finally {
-      await provider.disconnect();
-    }
+    expect(CENSUS_EXCEPTIONS.length).toBeGreaterThan(0);
+    expect<readonly string[]>([...disagreeing].sort()).toEqual([...CENSUS_EXCEPTIONS].sort());
   });
 
   test("mssql: the record refuses the string although the provider's flag says true", async () => {

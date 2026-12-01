@@ -7,6 +7,8 @@ import { EXECUTION_UI, executionUiFor } from "@/lib/db/execution-ui";
 import { NO_CONNECTION_EXECUTION_UI } from "@/lib/db/execution-ui/no-connection";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const ALL: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
 
@@ -44,15 +46,18 @@ describe("execution UI registry census", () => {
     expect(new Set(Object.values(EXECUTION_UI)).size).toBe(ALL.length);
   });
 
-  test("the commit keyword and consent deadline rows are the ones today's code has", () => {
+  test("the commit keyword rows are the ones today's code has", () => {
     expect(idsWhere((id) => EXECUTION_UI[id].commitKeyword !== "COMMIT")).toEqual(["redis"]);
     expect(EXECUTION_UI.redis.commitKeyword).toBe("EXEC");
-    expect(idsWhere((id) => EXECUTION_UI[id].consentDeadline !== null)).toEqual(["sqlite"]);
-    expect(EXECUTION_UI.sqlite.consentDeadline).toEqual({
-      chip: "SQLite: killed at its timeout",
-      sentence:
-        "On SQLite a read that runs past its timeout is now killed mid-flight; the in-memory database is the exception and still blocks this application until the read finishes.",
-    });
+  });
+
+  test("each legacy row's consent deadline is the chip and sentence its census writes out", () => {
+    for (const id of legacyEngineIds()) {
+      expect({ id, consentDeadline: EXECUTION_UI[id].consentDeadline }).toEqual({
+        id,
+        consentDeadline: censusOf(id).consentDeadline,
+      });
+    }
   });
 
   test("executionUiFor answers no connection with its own spec and a type id with its row", () => {

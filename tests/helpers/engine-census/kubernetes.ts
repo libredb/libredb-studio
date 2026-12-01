@@ -94,4 +94,13 @@ export const census = {
   namedFunctions: { importer: importKubeconfig },
   connectionStringToggle: false,
   agentBoundaryFiles: ["src/lib/db/providers/platform/kubernetes/agent-readings.ts"],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: null,
 } satisfies EngineCensus;

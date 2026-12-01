@@ -59,4 +59,13 @@ export const census = {
   namedFunctions: { urlTls: MYSQL_URL_TLS, pasteReader: MYSQL_PASTE_READER },
   connectionStringToggle: false,
   agentBoundaryFiles: [],
+  driverErrorRow: { driver: "mysql2", rank: 1 },
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: null,
 } satisfies EngineCensus;

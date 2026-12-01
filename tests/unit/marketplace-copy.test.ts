@@ -264,7 +264,7 @@ describe("no listing claims data management on an engine that cannot edit", () =
     // matched every provider would make the complement empty.
     expect(editable.length).toBeGreaterThan(0);
     expect(notEditable.length).toBeGreaterThan(0);
-    for (const type of ["postgres", "mysql", "sqlite"]) {
+    for (const type of ["postgres", "mysql"]) {
       expect<readonly string[]>(editable).toContain(type);
     }
     for (const type of ["mongodb", "redis", "elasticsearch", "opensearch"]) {

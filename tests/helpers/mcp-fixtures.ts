@@ -1,13 +1,12 @@
 /**
  * Fixtures for the MCP server's tests (#246).
  *
- * A pinned environment, a real seed file, real SQLite and DuckDB files, and patches of a real
+ * A pinned environment, a real seed file, real DuckDB files, and patches of a real
  * provider's prototype methods that count, hold or fail a call. A prototype patch reaches every
  * provider the factory builds, because the legacy provider index's dynamic import and a test's static
  * import load the same module record, and it leaves no process-wide module replacement behind: every
  * patch is undone by its own restore().
  */
-import { Database } from "bun:sqlite";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
@@ -79,15 +78,6 @@ export function writeSeedFile(
   process.env.SEED_CONFIG_PATH = path;
   resetCache();
   return path;
-}
-
-export function createSqliteFile(path: string, statements: readonly string[]): void {
-  const db = new Database(path, { create: true });
-  try {
-    for (const statement of statements) db.run(statement);
-  } finally {
-    db.close();
-  }
 }
 
 /** A file-backed DuckDB database, checkpointed so a read-only handle sees every statement. */

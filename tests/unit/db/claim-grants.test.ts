@@ -285,15 +285,17 @@ describe("Studio's grant of each policy and MCP claim", () => {
 
   test("a denied file access refusal requested keeps its own sentence, one offered against a record's refusal takes the record's, and one offered where no record exists takes core's own", () => {
     const own = "Connections of this engine refuse a denied file access for a reason of their own.";
-    const sqlite = legacyRegisterTable("deniedFileAccessRefusal").sqlite;
-    const refusalOf = (engine: string, deniedFileAccessRefusal: string | null) =>
-      grantOf(engine, request({ deniedFileAccessRefusal })).deniedFileAccessRefusal;
+    // A record that refuses a denied file access, crafted on mssql, whose committed row refuses none.
+    const recorded = `Connections of this engine refuse a denied file access, as its record says ${crypto.randomUUID()}`;
+    const refusing = rowWith("mssql", { deniedFileAccessRefusal: recorded });
+    const refusalOf = (engine: string, deniedFileAccessRefusal: string | null, row = shippedRow(engine)) =>
+      grantOf(engine, request({ deniedFileAccessRefusal }), row).deniedFileAccessRefusal;
 
-    expect(sqlite).toEqual(expect.any(String));
-    expect(refusalOf("sqlite", own)).toBe(own);
+    expect(legacyRegisterTable("deniedFileAccessRefusal").mssql).toBeNull();
+    expect(refusalOf("mssql", own, refusing)).toBe(own);
     expect(refusalOf("postgres", own)).toBe(own);
     expect(refusalOf(UNRECORDED, own)).toBe(own);
-    expect(refusalOf("sqlite", null)).toBe(sqlite);
+    expect(refusalOf("mssql", null, refusing)).toBe(recorded);
     expect(refusalOf(UNRECORDED, null)).toBe(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE);
     expect(refusalOf("postgres", null)).toBeNull();
     expect(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE).toBe(
@@ -580,16 +582,18 @@ describe("Studio's grant of each connection claim", () => {
 
   test("a refused tunnel request keeps its own sentence, one offered against a refusing record takes the record's, and one offered where no record exists takes core's own", () => {
     const own = "This engine does not run through an SSH tunnel for a reason of its own. Turn the tunnel off.";
-    const sqlite = legacyRegisterTable("sshTunnel").sqlite;
-    const of = (engine: string, sshTunnel: ConnectionClaims["sshTunnel"]) =>
-      grantOf(engine, request({}, {}, { sshTunnel })).sshTunnel;
+    // A record that refuses a tunnel, crafted on mssql, whose committed row refuses none.
+    const recorded = `This engine does not run through an SSH tunnel, as its record says ${crypto.randomUUID()}`;
+    const refusing = rowWith("mssql", { sshTunnel: recorded });
+    const of = (engine: string, sshTunnel: ConnectionClaims["sshTunnel"], row = shippedRow(engine)) =>
+      grantOf(engine, request({}, {}, { sshTunnel }), row).sshTunnel;
 
-    expect(sqlite).toEqual(expect.any(String));
+    expect(legacyRegisterTable("sshTunnel").mssql).toBeNull();
     expect(legacyRegisterTable("sshTunnel").postgres).toBeNull();
     expect(of("postgres", { offered: false, refusal: own })).toBe(own);
-    expect(of("sqlite", { offered: false, refusal: own })).toBe(own);
+    expect(of("mssql", { offered: false, refusal: own }, refusing)).toBe(own);
     expect(of(UNRECORDED, { offered: false, refusal: own })).toBe(own);
-    expect(of("sqlite", { offered: true })).toBe(sqlite);
+    expect(of("mssql", { offered: true }, refusing)).toBe(recorded);
     expect(of(UNRECORDED, { offered: true })).toBe(UNGRANTED_SSH_TUNNEL_SENTENCE);
     expect(of("postgres", { offered: true })).toBeNull();
     expect(UNGRANTED_SSH_TUNNEL_SENTENCE).toBe(
@@ -616,7 +620,9 @@ describe("Studio's grant of each connection claim", () => {
     // A field no row's narrowed credential may hold, a connection field the form draws but never as text, reads null.
     expect(of("postgres", { form: "pair", supersededBy: ["connectionString"] })).toBeNull();
     expect(of("postgres", null)).toBeNull();
-    expect(of("sqlite", pair)).toBeNull();
+    // A row that grants no agent credential reads any request as null.
+    expect(legacyAgentCredentialTable().snowflake).toBeNull();
+    expect(of("snowflake", pair)).toBeNull();
     expect(of(UNRECORDED, pair)).toBeNull();
     expect(of(UNRECORDED, null)).toBeNull();
   });
@@ -948,22 +954,22 @@ describe("the register's legacy rows the grant reader reads", () => {
   });
 
   test("legacyGrantRows refuses an engine the register holds no legacy row for, naming it", () => {
-    expect(() => legacyGrantRows(twoRowRegister(), ["postgres", "mysql", "sqlite"])).toThrow(
-      "the grant register holds no legacy row for sqlite, an engine the legacy adapter serves",
+    expect(() => legacyGrantRows(twoRowRegister(), ["postgres", "mysql", "oracle"])).toThrow(
+      "the grant register holds no legacy row for oracle, an engine the legacy adapter serves",
     );
   });
 
   test("legacyAgentCredentials answers each engine's agent credential of its legacy row, each superseding field found among the fields it is handed, frozen", () => {
-    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["elasticsearch", "postgres", "sqlite"]);
+    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["elasticsearch", "postgres", "snowflake"]);
     const credentials = legacyAgentCredentials(
       Object.fromEntries(Object.entries(rows).map(([engine, row]) => [engine, row.grants])),
       BODY_CONNECTION_FIELDS,
     );
 
-    expect(Object.keys(credentials)).toEqual(["elasticsearch", "postgres", "sqlite"]);
+    expect(Object.keys(credentials)).toEqual(["elasticsearch", "postgres", "snowflake"]);
     expect(credentials.elasticsearch).toEqual({ form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] });
     expect(credentials.postgres).toEqual({ form: "pair", supersededBy: [] });
-    expect(credentials.sqlite).toBeNull();
+    expect(credentials.snowflake).toBeNull();
     expect(Object.isFrozen(credentials)).toBe(true);
     expect(Object.isFrozen(credentials.elasticsearch)).toBe(true);
     expect(Object.isFrozen(credentials.elasticsearch?.supersededBy)).toBe(true);

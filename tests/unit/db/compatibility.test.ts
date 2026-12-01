@@ -30,6 +30,8 @@ import { isQueryFenceTag } from "@/lib/sql/fence-tags";
 import { parse as parseYaml } from "yaml";
 import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { legacyAgentCredentialTable, legacyRegisterEngines, legacyRegisterTable } from "../../helpers/legacy-register";
 import { publishedEngineIds } from "../../helpers/published-engines";
 import { admittedFor, admittedManifest, withDeclaredRelative } from "../../helpers/package-catalog";
@@ -348,11 +350,6 @@ describe("wire-compatibility registry", () => {
       expect(engines.every((e) => e.via === type)).toBe(true);
       expect(engines.length).toBe(WIRE_COMPATIBLE_ENGINES.filter((e) => e.via === type).length);
     }
-  });
-
-  test("compatibleEnginesFor is empty for a driver with no verified relatives", () => {
-    // sqlite has no wire protocol at all, so it can never gain an entry here.
-    expect(compatibleEnginesFor("sqlite")).toEqual([]);
   });
 
   test("compatibleEnginesFor tolerates a type outside the shipped union", () => {
@@ -675,10 +672,12 @@ describe("the legacy rows' local-file engines", () => {
     },
   );
 
-  test("sqlite, duckdb and libredb open a local file, and no other engine does", () => {
+  test("the engines whose census says they open a local file are exactly the legacy rows that do", () => {
     // Vacuity, by name: rows that answered false everywhere would pass the census above against a form that also drew
     // no file path.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => opensLocalFile[type])).toEqual(["duckdb", "libredb", "sqlite"]);
+    const stated = legacyEngineIds().filter((id) => censusOf(id).opensLocalFile);
+    expect(stated.length).toBeGreaterThan(0);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => opensLocalFile[type]).sort()).toEqual([...stated].sort());
   });
 });
 

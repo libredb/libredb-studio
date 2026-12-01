@@ -60,4 +60,13 @@ export const census = {
   namedFunctions: { seedCheck: OPCUA_SEED_CHECK },
   connectionStringToggle: false,
   agentBoundaryFiles: ["src/lib/db/providers/industrial/opcua/agent-read.ts"],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: null,
 } satisfies EngineCensus;

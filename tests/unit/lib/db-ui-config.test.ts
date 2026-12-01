@@ -140,7 +140,6 @@ describe("db-ui-config", () => {
       expect(getDBConfig("mysql").defaultPort).toBe("3306");
       expect(getDBConfig("redis").defaultPort).toBe("6379");
       expect(getDBConfig("mssql").label).toBe("SQL Server");
-      expect(getDBConfig("sqlite").defaultPort).toBe("");
     });
 
     test("exposes the connection string toggle exactly where the engine's census states it", () => {
@@ -355,26 +354,15 @@ describe("db-ui-config", () => {
     test("offersSshTunnel answers the core row for every engine, so the dialog offers a tunnel exactly where core takes one", () => {
       // One fact, two readers (FND-2 slice 5): core refuses a connection whose tunnel is on for an engine whose
       // legacy register row of the tunnel claim names a reason, and the dialog offers the panel, and writes
-      // `sshTunnel`, exactly where that row is null. The refused set is written out by hand, so a change to either reader fails here by name.
+      // `sshTunnel`, exactly where that row is null. The refused set is each engine's census (`sshTunnelRefusal`,
+      // tests/helpers/engine-census/), so a change to either reader fails here by name.
       for (const type of ALL_TYPES) {
         expect({ type, offered: offersSshTunnel(CATALOG, type) }).toEqual({ type, offered: sshTunnel[type] === null });
       }
       const refusing = ALL_TYPES.filter((type) => !offersSshTunnel(CATALOG, type));
-      expect(refusing.sort()).toEqual([
-        "bigquery",
-        "cassandra",
-        "couchbase",
-        "duckdb",
-        "firestore",
-        "libredb",
-        "rabbitmq",
-        "snmp",
-        "snowflake",
-        "sqlite",
-      ]);
-      // A file engine answers false now: there is no address to forward to, and a tunnel left on in the dialog's state
-      // is no longer written onto it.
-      expect(offersSshTunnel(CATALOG, "sqlite")).toBe(false);
+      const stated = ALL_TYPES.filter((type) => censusOf(type).sshTunnelRefusal !== null);
+      expect(stated.length).toBeGreaterThan(0);
+      expect(refusing.sort()).toEqual([...stated].sort());
       expect(offersSshTunnel(CATALOG, "cassandra")).toBe(false);
       expect(offersSshTunnel(CATALOG, "couchbase")).toBe(false);
     });
@@ -451,9 +439,11 @@ describe("db-ui-config", () => {
   });
 
   describe("isFileBased", () => {
-    test("sqlite and libredb are file-based", () => {
-      expect(isFileBased(getDBConfig("sqlite"))).toBe(true);
-      expect(isFileBased(getDBConfig("libredb"))).toBe(true);
+    test("every engine whose census says it opens a local file is file-based", () => {
+      const files = ALL_TYPES.filter((type) => censusOf(type).opensLocalFile);
+      expect(files.length).toBeGreaterThan(0);
+      for (const type of files)
+        expect({ type, fileBased: isFileBased(getDBConfig(type)) }).toEqual({ type, fileBased: true });
     });
 
     test("network databases are not file-based", () => {

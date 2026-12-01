@@ -73,4 +73,22 @@ export const census = {
   namedFunctions: {},
   connectionStringToggle: false,
   agentBoundaryFiles: [],
+  driverErrorRow: null,
+  opensLocalFile: true,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: {
+    writeFile: async (path) => {
+      const { createDuckdbFile } = await import("../mcp-fixtures");
+      await createDuckdbFile(path, ["CREATE TABLE t (id INTEGER)"]);
+    },
+    refusal: null,
+  },
+  endsOpenQueryTransaction: true,
+  // Its declaration lists TLS modes its provider never reads (backlog D494): emptying the list is a dialog change of
+  // its own.
+  declaredUnreadFields: ["ssl"],
+  sshTunnelRefusal:
+    "DuckDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
+  exportNonFinite: { NaN: "'NaN'", Infinity: "'Infinity'", "-Infinity": "'-Infinity'" },
 } satisfies EngineCensus;

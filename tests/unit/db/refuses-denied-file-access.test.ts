@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider, type ExecutionProfile, executionContextFor } from "@/lib/db/factory";
-import { admittedFileConnection } from "@/lib/db/provider-files";
-import type { DatabaseProvider, ProviderExecutionContext } from "@/lib/db/types";
+import type { ProviderExecutionContext } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import { createDuckdbFile, createSqliteFile } from "../../helpers/mcp-fixtures";
+import { censusOf, type FileAccessPosture } from "../../helpers/engine-census";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 const readsFileAccessPosture = legacyRegisterTable("readsFileAccessPosture");
 const deniedFileAccessRefusal = legacyRegisterTable("deniedFileAccessRefusal");
@@ -25,27 +25,27 @@ const deniedFileAccessRefusal = legacyRegisterTable("deniedFileAccessRefusal");
  * disagreeing: a refusing row's sentence must be what the factory refuses with before the provider is built, and
  * what the provider's own `connect()` raises for a handle built with that context, and a null row must open a real
  * file, under both MCP profiles. How to build each refusing engine's provider without the factory and a real file of
- * each posture engine are tables here, so a new posture engine fails until someone answers for it.
+ * each posture engine are each engine's census (`fileAccessPosture`, tests/helpers/engine-census/), so a new posture
+ * engine fails until its census answers for it.
  */
 
 const MCP_PROFILES: readonly ExecutionProfile[] = ["agent-read-only", "agent-operations"];
 const POSTURE_ENGINES = SHIPPED_DATABASE_TYPES.filter((type) => readsFileAccessPosture[type]);
 
-/** Each refusing engine's provider, built without the factory on the connection the factory admits. */
-const BUILD_DIRECTLY: Partial<
-  Record<DatabaseType, (connection: DatabaseConnection, context: ProviderExecutionContext) => Promise<DatabaseProvider>>
-> = {
-  sqlite: async (connection, context) => {
-    const { SQLiteProvider } = await import("@/lib/db/providers/sql/sqlite");
-    return new SQLiteProvider(admittedFileConnection(connection), {}, context);
-  },
-};
+/** Each legacy engine whose census states a file-access posture, with that posture. */
+const POSTURE_CENSUS: ReadonlyMap<string, FileAccessPosture> = new Map(
+  legacyEngineIds().flatMap((id) => {
+    const posture = censusOf(id).fileAccessPosture;
+    return posture === null ? [] : [[id, posture] as const];
+  }),
+);
 
-/** A real database file of each posture engine, which a false row must open. */
-const WRITE_FILE: Partial<Record<DatabaseType, (path: string) => Promise<void>>> = {
-  sqlite: async (path) => createSqliteFile(path, ["CREATE TABLE t (id INTEGER)"]),
-  duckdb: (path) => createDuckdbFile(path, ["CREATE TABLE t (id INTEGER)"]),
-};
+/** The census posture of `type`, which every posture engine states. */
+function postureOf(type: DatabaseType): FileAccessPosture {
+  const posture = POSTURE_CENSUS.get(type);
+  if (posture === undefined) throw new Error(`${type} reads the file-access posture, and its census states none`);
+  return posture;
+}
 
 const dir = mkdtempSync(join(tmpdir(), "libredb-refuses-denied-"));
 const realFile = (type: DatabaseType) => join(dir, `real.${type}`);
@@ -64,7 +64,7 @@ beforeAll(async () => {
   // The factory refuses an engine LIBREDB_ENABLED_PROVIDERS leaves out, so a developer's setting is set aside.
   savedEnabled = process.env.LIBREDB_ENABLED_PROVIDERS;
   delete process.env.LIBREDB_ENABLED_PROVIDERS;
-  await Promise.all(POSTURE_ENGINES.map((type) => WRITE_FILE[type]?.(realFile(type))));
+  await Promise.all(POSTURE_ENGINES.map((type) => postureOf(type).writeFile(realFile(type))));
 }, 180_000);
 
 afterAll(() => {
@@ -91,13 +91,15 @@ async function connectRefusalOf(
   database: string,
   context: ProviderExecutionContext,
 ): Promise<unknown> {
-  const provider = await BUILD_DIRECTLY[type]!(connectionOf(type, database), context);
-  const refusal = await provider.connect().then(
+  const refusal = postureOf(type).refusal;
+  if (refusal === null) throw new Error(`${type}'s census states no refusal, so it is never built without the factory`);
+  const provider = await refusal.buildWithoutFactory(connectionOf(type, database), context);
+  const raised = await provider.connect().then(
     () => null,
     (error: unknown) => error,
   );
   expect(provider.isConnected()).toBe(false);
-  return refusal;
+  return raised;
 }
 
 describe("the legacy rows' denied file access refusal", () => {
@@ -107,19 +109,18 @@ describe("the legacy rows' denied file access refusal", () => {
     ).toEqual([]);
   });
 
-  test("SQLite refuses a handle opened with file access denied, and DuckDB confines one", () => {
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => deniedFileAccessRefusal[type] !== null)).toEqual(["sqlite"]);
-    expect(deniedFileAccessRefusal.sqlite).toBe(
-      "SQLite connections require an administrator because this driver cannot confine statement-level file access",
-    );
-    expect(deniedFileAccessRefusal.duckdb).toBeNull();
+  test("each refusing engine's row holds the sentence its census states, and a posture engine whose census states no refusal confines the handle", () => {
+    for (const id of legacyEngineIds()) {
+      const sentence = censusOf(id).fileAccessPosture?.refusal?.sentence ?? null;
+      expect({ id, refusal: deniedFileAccessRefusal[id] }).toEqual({ id, refusal: sentence });
+    }
   });
 
   test("the census knows how to build each refusing engine without the factory and a real file of each posture engine", () => {
-    expect(Object.keys(BUILD_DIRECTLY).sort()).toEqual(
+    expect([...POSTURE_CENSUS].flatMap(([id, posture]) => (posture.refusal === null ? [] : [id])).sort()).toEqual(
       SHIPPED_DATABASE_TYPES.filter((type) => deniedFileAccessRefusal[type] !== null).sort(),
     );
-    expect(Object.keys(WRITE_FILE).sort()).toEqual([...POSTURE_ENGINES].sort());
+    expect([...POSTURE_CENSUS.keys()].sort()).toEqual([...POSTURE_ENGINES].sort());
   });
 
   test.each(POSTURE_ENGINES.flatMap((type) => MCP_PROFILES.map((profile) => [type, profile] as const)))(

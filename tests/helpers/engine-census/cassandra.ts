@@ -68,4 +68,14 @@ export const census = {
   namedFunctions: {},
   connectionStringToggle: false,
   agentBoundaryFiles: ["src/lib/db/providers/sql/cassandra/agent-boundary.ts"],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal:
+    "Apache Cassandra does not run through an SSH tunnel: the tunnel forwards one address, and the driver reaches every other node of the ring at the address that node advertises. Connect to the cluster directly, or turn the tunnel off.",
+  exportNonFinite: null,
 } satisfies EngineCensus;

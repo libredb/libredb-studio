@@ -22,7 +22,14 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AgentEngineServerDialect } from "@/lib/agent/languages/pack";
-import type { CreateTableSpec, DatabaseConnection, ProviderCapabilities } from "@/lib/db/types";
+import type { ExportSpec } from "@/lib/db/sql-writing/types";
+import type {
+  CreateTableSpec,
+  DatabaseConnection,
+  DatabaseProvider,
+  ProviderCapabilities,
+  ProviderExecutionContext,
+} from "@/lib/db/types";
 import { legacyEngineIds } from "../shipped-engines";
 
 /** What every per-row maintenance surface offers, as tests/unit/db/maintenance-surface-census.test.ts reads it. */
@@ -71,6 +78,27 @@ export interface AgentDialectCensus {
   readonly catalogCapture:
     | "unsupported"
     | { readonly kinds: readonly string[]; readonly kindWords: Readonly<Record<string, string>> };
+}
+
+/**
+ * How an engine that reads the file-access posture is opened by tests/unit/db/refuses-denied-file-access.test.ts.
+ *
+ * Both functions import the modules they need when they are called, never at module load: the loader's rule (a module
+ * imports values only from leaf modules) holds, and a census reader that never calls them loads no provider and no
+ * driver binding.
+ */
+export interface FileAccessPosture {
+  /** Writes a real database file of the engine at `path`, one a handle the posture does not refuse must open. */
+  writeFile(path: string): Promise<void>;
+  /**
+   * The engine's refusal of a handle opened with file access denied, or null where it confines the handle instead:
+   * the sentence its legacy row states, and its provider built without the factory on the connection the factory
+   * admits, whose own `connect()` must raise the same sentence.
+   */
+  readonly refusal: null | {
+    readonly sentence: string;
+    buildWithoutFactory(connection: DatabaseConnection, context: ProviderExecutionContext): Promise<DatabaseProvider>;
+  };
 }
 
 /** One legacy engine's census expectations; each key names the census test that reads it. */
@@ -234,9 +262,9 @@ export interface EngineCensus {
   readonly inlineEditTypeNames: "shared words" | "none, every key float64";
   /**
    * Which declared type names an export keeps verbatim, standing alone (tests/unit/db/sql-writing/census.test.ts):
-   * none, some of the engine's own, or every shared bare type name but the four a SQLite type affinity narrows.
+   * none, or some of the engine's own.
    */
-  readonly exportStandsAlone: "none" | "some" | "every bare type name but the four the affinity narrows";
+  readonly exportStandsAlone: "none" | "some";
   /**
    * Each function name the engine's declaration names, mapped to the function Studio exports for it, imported from its
    * own module; empty where the declaration names none (tests/unit/db/engine-declarations.test.ts, the census's own
@@ -251,6 +279,54 @@ export interface EngineCensus {
    * provider has none.
    */
   readonly agentBoundaryFiles: readonly string[];
+  /**
+   * The engine's row in the driver error classification (`DRIVER_ERROR_CLASSIFIERS`): the driver it names and its
+   * place in the fixed order the shared mapping reads the rows in, 1 first; null where the engine declares no row
+   * (tests/unit/db/driver-errors.test.ts).
+   */
+  readonly driverErrorRow: { readonly driver: string; readonly rank: number } | null;
+  /**
+   * Whether the engine's connection is a file on Studio's own host, `connection.opensLocalFile` of its legacy row
+   * (tests/unit/db/compatibility.test.ts, tests/unit/lib/db-ui-config.test.ts, tests/unit/lib/governance/admission.test.ts).
+   */
+  readonly opensLocalFile: boolean;
+  /**
+   * Whether `CONNECTION_STRING_ACCEPTED` follows what the provider does with a connection string instead of its
+   * `supportsConnectionString` flag, so the two disagree; the value's comment names the behaviour the record follows
+   * (tests/unit/db/connection-string-records.test.ts).
+   */
+  readonly connectionStringFlagDisagrees: boolean;
+  /**
+   * The consent deadline the engine's execution UI row states, its chip and its sentence as users read them, or null
+   * where it states none (tests/unit/db/execution-ui/census.test.ts).
+   */
+  readonly consentDeadline: { readonly chip: string; readonly sentence: string } | null;
+  /**
+   * How the engine is opened under the file-access posture it reads, or null where its provider does not read the
+   * posture (tests/unit/db/reads-file-access-posture-capability.test.ts,
+   * tests/unit/db/refuses-denied-file-access.test.ts).
+   */
+  readonly fileAccessPosture: FileAccessPosture | null;
+  /**
+   * Whether the provider implements `endOpenQueryTransaction`
+   * (tests/unit/lib/db/end-open-query-transaction-enumeration.test.ts).
+   */
+  readonly endsOpenQueryTransaction: boolean;
+  /**
+   * The declared connection fields no module of the engine's provider layer reads, sorted; empty where it reads every
+   * one (tests/unit/lib/db/provider-field-census.test.ts).
+   */
+  readonly declaredUnreadFields: readonly string[];
+  /**
+   * The sentence the engine's legacy row refuses an SSH tunnel with, written out as users read it, or null where the
+   * engine runs through a tunnel (tests/unit/lib/db/tunnel-decision.test.ts, tests/unit/lib/db-ui-config.test.ts).
+   */
+  readonly sshTunnelRefusal: string | null;
+  /**
+   * The non-finite literals an export writes, or null where it writes the shared `NULL_NON_FINITE`
+   * (tests/unit/db/sql-writing/census.test.ts).
+   */
+  readonly exportNonFinite: ExportSpec["nonFinite"] | null;
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -291,6 +367,15 @@ const KEYS = {
   namedFunctions: true,
   connectionStringToggle: true,
   agentBoundaryFiles: true,
+  driverErrorRow: true,
+  opensLocalFile: true,
+  connectionStringFlagDisagrees: true,
+  consentDeadline: true,
+  fileAccessPosture: true,
+  endsOpenQueryTransaction: true,
+  declaredUnreadFields: true,
+  sshTunnelRefusal: true,
+  exportNonFinite: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

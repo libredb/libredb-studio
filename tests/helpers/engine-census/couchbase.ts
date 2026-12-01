@@ -54,4 +54,14 @@ export const census = {
   // A user routinely has a full URI for it (couchbase://, couchbases://).
   connectionStringToggle: true,
   agentBoundaryFiles: ["src/lib/db/providers/document/couchbase/agent-boundary.ts"],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal:
+    "Couchbase does not run through an SSH tunnel: the tunnel forwards one port, and queries go to the query service, on another port, at the address the cluster's node map advertises. Turn the tunnel off.",
+  exportNonFinite: null,
 } satisfies EngineCensus;

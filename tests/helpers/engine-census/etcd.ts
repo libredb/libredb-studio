@@ -53,4 +53,13 @@ export const census = {
   namedFunctions: { seedCheck: ETCD_SEED_CHECK },
   connectionStringToggle: false,
   agentBoundaryFiles: [],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: null,
 } satisfies EngineCensus;

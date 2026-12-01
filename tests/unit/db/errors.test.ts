@@ -320,14 +320,14 @@ describe("OffsetUnsupportedError", () => {
 describe("StudioOffsetRefusal", () => {
   test("is an OffsetUnsupportedError only Studio raises, outcome not-sent", () => {
     const sentence = `refused ${crypto.randomUUID()}`;
-    const err = new StudioOffsetRefusal(sentence, "sqlite");
+    const err = new StudioOffsetRefusal(sentence, "postgres");
     expect(err).toBeInstanceOf(OffsetUnsupportedError);
     expect(err).toBeInstanceOf(QueryError);
     expect(err).not.toBeInstanceOf(RefusedBeforeSendError);
     expect(err.name).toBe("OffsetUnsupportedError");
     expect(err.message).toBe(sentence);
     expect(err.code).toBe("QUERY_ERROR");
-    expect(err.provider).toBe("sqlite");
+    expect(err.provider).toBe("postgres");
     expect(err.query).toBeUndefined();
     expect(err.outcome).toBe("not-sent");
     expect(errorOutcome(err)).toBe("not-sent");
@@ -707,10 +707,10 @@ describe("mapDatabaseError", () => {
 
   test("generic error maps to base DatabaseError", () => {
     const err = new Error("something unexpected happened");
-    const result = mapDatabaseError(err, "sqlite", "SELECT 1");
+    const result = mapDatabaseError(err, "postgres", "SELECT 1");
     expect(result).toBeInstanceOf(DatabaseError);
     expect(result.message).toBe("something unexpected happened");
-    expect(result.provider).toBe("sqlite");
+    expect(result.provider).toBe("postgres");
     expect(result.query).toBe("SELECT 1");
   });
 
@@ -787,9 +787,9 @@ describe("mapDatabaseError: a cancel read from the driver's code", () => {
 /**
  * A statement's own fault is read from the driver's code fields, never its words (#1427). Each
  * shape below is the one the installed driver raises, measured on 2026-10-04: `pg` against
- * PostgreSQL 18.6 and CockroachDB v26.3.2, `mysql2` against MySQL 26.7.0 and TiDB v8.5.8,
- * `bun:sqlite` and `node:sqlite` in process. The messages hold none of the words the substring
- * branches match, which is exactly the population that used to reach the generic 500.
+ * PostgreSQL 18.6 and CockroachDB v26.3.2, and `mysql2` against MySQL 26.7.0 and TiDB v8.5.8. The
+ * messages hold none of the words the substring branches match, which is exactly the population that
+ * used to reach the generic 500.
  */
 describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", () => {
   const shaped = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
@@ -835,15 +835,6 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
       "Oracle check constraint (ORA-02290)",
       shaped("ORA-02290: check constraint violated", { errorNum: 2290, code: "ORA-02290" }),
     ],
-    [
-      "bun:sqlite unique constraint",
-      shaped("UNIQUE constraint failed: t.a", { code: "SQLITE_CONSTRAINT_PRIMARYKEY", errno: 1555 }),
-    ],
-    ["bun:sqlite syntax error", shaped('near "SELEC": syntax-like refusal', { code: "SQLITE_ERROR", errno: 1 })],
-    [
-      "node:sqlite unique constraint (extended 1555)",
-      shaped("UNIQUE constraint failed: t.a", { code: "ERR_SQLITE_ERROR", errcode: 1555, errstr: "constraint failed" }),
-    ],
   ];
 
   for (const [name, error] of statementFaults) {
@@ -856,8 +847,8 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
   }
 
   test("a statement error naming a table called pool_items is not a pool failure (B4)", () => {
-    const error = shaped("no such table: pool_items", { code: "SQLITE_ERROR", errno: 1 });
-    expect(mapDatabaseError(error, "sqlite")).toBeInstanceOf(QueryError);
+    const error = shaped("Table 'app.pool_items' doesn't exist", { errno: 1146, sqlState: "42S02" });
+    expect(mapDatabaseError(error, "mysql")).toBeInstanceOf(QueryError);
   });
 
   test("a statement error naming a table called timeouts is not a timeout", () => {
@@ -887,12 +878,6 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
     [
       "Oracle user cancel (ORA-01013)",
       shaped("ORA-01013: user requested cancel of current operation", { errorNum: 1013 }),
-      DatabaseError,
-    ],
-    ["SQLite busy (SQLITE_BUSY)", shaped("database is locked", { code: "SQLITE_BUSY", errno: 5 }), DatabaseError],
-    [
-      "node:sqlite busy (errcode 5)",
-      shaped("database is locked", { code: "ERR_SQLITE_ERROR", errcode: 5 }),
       DatabaseError,
     ],
     ["a system error code", shaped("write EPIPE", { code: "EPIPE" }), DatabaseError],
@@ -1161,12 +1146,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
     ],
     ["SQL Server unknown column (207)", mssql("Invalid column name 'password'.", 207, 16), QueryError],
     ["Oracle invalid identifier (ORA-00904)", oracle('ORA-00904: "PASSWORD": invalid identifier', 904), QueryError],
-    ["bun:sqlite unknown column", shaped("no such column: password", { code: "SQLITE_ERROR", errno: 1 }), QueryError],
-    [
-      "node:sqlite unknown column",
-      shaped("no such column: password", { code: "ERR_SQLITE_ERROR", errcode: 1, errstr: "SQL logic error" }),
-      QueryError,
-    ],
     [
       "a MongoDB server error whose code is neither (2, BadValue)",
       shaped("the password field must be a string", { code: 2, codeName: "BadValue" }),

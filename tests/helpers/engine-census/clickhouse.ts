@@ -56,4 +56,13 @@ export const census = {
     "src/lib/db/providers/sql/clickhouse/agent-read.ts",
     "src/lib/db/providers/sql/clickhouse/agent-boundary.ts",
   ],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: { NaN: "nan", Infinity: "inf", "-Infinity": "-inf" },
 } satisfies EngineCensus;

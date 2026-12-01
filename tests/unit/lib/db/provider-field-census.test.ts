@@ -35,6 +35,8 @@ import { typeIdsOfProviderFile } from "../../../helpers/provider-directory-map";
 import { legacyProviderRows } from "../../../helpers/legacy-provider-builds";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
@@ -63,15 +65,18 @@ const PROVIDER_LAYER = [
 ];
 
 /**
- * The declared fields no module of the engine's provider layer reads, pinned by name (backlog D494): SQLite, DuckDB
- * and LibreDB list TLS modes in their declarations, so their declaration takes TLS settings their providers never read.
- * Emptying their lists is a dialog change of its own.
+ * The declared fields no module of the engine's provider layer reads, pinned by name in each legacy engine's census
+ * (`declaredUnreadFields`, whose comment names the backlog entry that keeps them), an engine that reads every one
+ * omitted.
  */
-const DECLARED_AND_UNREAD: Readonly<Partial<Record<DatabaseType, readonly string[]>>> = Object.freeze({
-  duckdb: ["ssl"],
-  libredb: ["ssl"],
-  sqlite: ["ssl"],
-});
+const DECLARED_AND_UNREAD: Readonly<Record<string, readonly string[]>> = Object.freeze(
+  Object.fromEntries(
+    legacyEngineIds().flatMap((id) => {
+      const unread = censusOf(id).declaredUnreadFields;
+      return unread.length === 0 ? [] : [[id, unread]];
+    }),
+  ),
+);
 
 /** Every test that builds or reads the program takes this timeout: the program takes seconds on a slow runner. */
 const PROGRAM_TIMEOUT_MS = 60_000;

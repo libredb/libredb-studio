@@ -206,7 +206,6 @@ describe("SeedConnectionSchema", () => {
     const allTypes = [
       "postgres",
       "mysql",
-      "sqlite",
       "mongodb",
       "redis",
       "oracle",
@@ -1624,7 +1623,6 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
   it("covers both populations, so neither loop below can pass empty", () => {
     expect(accepting).toContain("postgres");
     expect(accepting).toContain("mongodb");
-    expect(accepting).toContain("sqlite");
     expect(refusing).toContain("redis");
     expect(refusing).toContain("mssql");
     expect(accepting.length + refusing.length).toBe(SHIPPED_DATABASE_TYPES.length);
@@ -1641,20 +1639,6 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
     expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
       ["connectionString", refusal(type)],
     ]);
-  });
-
-  // design 3.9: sqlite's flag says false, but its provider opens the string as the database file path, so a
-  // seed that works on main keeps working.
-  it("still loads a sqlite seed whose connectionString names its database file", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "app-file",
-      name: "App file",
-      type: "sqlite",
-      connectionString: "file:/data/app.db",
-      roles: ["admin"],
-    });
-    expect(result.success).toBe(true);
-    expect(result.data?.connectionString).toBe("file:/data/app.db");
   });
 
   // design 3.9: mssql's flag says true, but its provider builds from the fields only, so before this refusal a
@@ -1832,7 +1816,7 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(result.data?.agentPassword).toBeUndefined();
   });
 
-  it.each(["oxia", "firestore", "snmp", "snowflake", "spark", "sqlite", "libredb"])(
+  it.each(["oxia", "firestore", "snmp", "snowflake", "spark", "libredb"])(
     "refuses either field on a %s seed, which takes no agent credential",
     (type) => {
       expect(issues(type, { agentUser: "agent", agentPassword: "${AGENT_SECRET}" })).toEqual(
@@ -1847,10 +1831,11 @@ describe("SeedConnectionSchema: an agent credential", () => {
   it.each(["agentUser", "agentPassword"])(
     "refuses an empty %s on a seed that takes no agent credential, since the field is present",
     (field) => {
-      expect(issues("sqlite", { [field]: "" })).toEqual([
+      const type = "snowflake";
+      expect(issues(type, { [field]: "" })).toEqual([
         [
           field,
-          `Seed connection "store": ${field} is refused: a sqlite seed takes no agent credential, so the agent and MCP could not run under one. Remove ${field} from this connection.`,
+          `Seed connection "store": ${field} is refused: a ${type} seed takes no agent credential, so the agent and MCP could not run under one. Remove ${field} from this connection.`,
         ],
       ]);
     },

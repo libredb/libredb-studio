@@ -19,7 +19,6 @@ describe("fenceTagEngine", () => {
     const engines = [
       "postgres",
       "mysql",
-      "sqlite",
       "mongodb",
       "redis",
       "oracle",
@@ -144,7 +143,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("postgresql", BUNDLED_FENCE_TAGS)).toBe("postgres");
     expect(fenceTagEngine("pgsql", BUNDLED_FENCE_TAGS)).toBe("postgres");
     expect(fenceTagEngine("mariadb", BUNDLED_FENCE_TAGS)).toBe("mysql");
-    expect(fenceTagEngine("sqlite3", BUNDLED_FENCE_TAGS)).toBe("sqlite");
     expect(fenceTagEngine("plsql", BUNDLED_FENCE_TAGS)).toBe("oracle");
     expect(fenceTagEngine("tsql", BUNDLED_FENCE_TAGS)).toBe("mssql");
     expect(fenceTagEngine("sqlserver", BUNDLED_FENCE_TAGS)).toBe("mssql");

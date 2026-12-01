@@ -11,11 +11,32 @@ import type { AgentInventory } from "@/lib/agent/types";
 import { QueryError } from "@/lib/db/errors";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { answerSqlite, type Harness, harness, result } from "../../../helpers/schema-stats-harness";
+import type { QueryResult } from "@/lib/types";
+import { type Harness, harness, result } from "../../../helpers/schema-stats-harness";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+const SQLITE_STATISTICS = [
+  { table_name: "orders", index_name: "orders_customer_idx", stat: "1000 4" },
+  // ANALYZE writes no `sqlite_stat1` row for a table with no index, and the LEFT
+  // JOIN in the composed read is what keeps the table listed at all.
+  { table_name: "notes", index_name: null, stat: null },
+];
+
+/**
+ * What a SQLite-dialect server answers the availability probe and the composed statistics read: the probe finds
+ * `sqlite_stat1` only `withStatisticsTable`.
+ */
+function answerSqlite(withStatisticsTable: boolean): (sql: string) => Promise<QueryResult> {
+  return async (sql: string) => {
+    if (sql.includes("name = 'sqlite_stat1'")) {
+      return result(withStatisticsTable ? [{ name: "sqlite_stat1" }] : []);
+    }
+    return result(SQLITE_STATISTICS);
+  };
+}
 
 async function readOf(h: Pick<Harness, "context">): Promise<AgentSchemaStatistics> {
   return readSchemaStatistics(h.context);

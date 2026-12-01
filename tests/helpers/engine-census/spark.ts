@@ -48,4 +48,17 @@ export const census = {
   namedFunctions: { pasteReader: SPARK_PASTE_READER },
   connectionStringToggle: false,
   agentBoundaryFiles: [],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: true,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: {
+    NaN: "CAST('NaN' AS DOUBLE)",
+    Infinity: "CAST('Infinity' AS DOUBLE)",
+    "-Infinity": "CAST('-Infinity' AS DOUBLE)",
+  },
 } satisfies EngineCensus;

@@ -593,18 +593,26 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the execution UI holds one entry per declaration and the fence aliases one per alias, keyed in ascending id order whatever order they come in", () => {
-    const facts = projectEditorFacts([
-      admitted("sqlite"),
-      admitted("redis"),
-      admitted("postgres"),
-      admitted("bigquery"),
-    ]);
+    // A planted engine stating a consent deadline and one fence alias, given first although its id sorts first too.
+    const stated = planted("acmeeditorfacts", (engine) => {
+      engine.editor = {
+        ...engine.editor,
+        consentDeadline: {
+          chip: "Acme: killed at its timeout",
+          sentence: "On Acme a read that runs past its timeout is killed mid-flight.",
+        },
+        fenceAliases: ["acmeeditor"],
+      };
+    });
+    const given = [admitted("redis"), stated, admitted("postgres"), admitted("bigquery")];
+    const declarationOf = (id: string) => given.find((d) => d.id === id) ?? admitted(id);
+    const facts = projectEditorFacts(given);
 
     expect(Object.keys(facts)).toEqual(["executionUi", "fenceAliases"]);
-    expect(Object.keys(facts.executionUi)).toEqual(["bigquery", "postgres", "redis", "sqlite"]);
+    expect(Object.keys(facts.executionUi)).toEqual(["acmeeditorfacts", "bigquery", "postgres", "redis"]);
     // Each entry holds the two execution UI members a declaration authors, in one order, as it states them.
     for (const id of Object.keys(facts.executionUi)) {
-      const { editor } = admitted(id);
+      const { editor } = declarationOf(id);
       expect(facts.executionUi[id]).toEqual({
         commitKeyword: editor.commitKeyword,
         consentDeadline: editor.consentDeadline,
@@ -613,21 +621,21 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     }
     expect(facts.executionUi.bigquery).toEqual({ commitKeyword: "COMMIT", consentDeadline: null });
     expect(facts.executionUi.redis?.commitKeyword).toBe("EXEC");
-    expect(facts.executionUi.sqlite?.consentDeadline).toEqual(admitted("sqlite").editor.consentDeadline);
-    expect(Object.keys(facts.executionUi.sqlite?.consentDeadline ?? {})).toEqual(["chip", "sentence"]);
+    expect(facts.executionUi.acmeeditorfacts?.consentDeadline).toEqual(stated.editor.consentDeadline);
+    expect(Object.keys(facts.executionUi.acmeeditorfacts?.consentDeadline ?? {})).toEqual(["chip", "sentence"]);
     // One alias entry per declared alias, mapped to its engine: in ascending id order, then each declaration's order.
     expect(facts.fenceAliases).toEqual({
+      acmeeditor: "acmeeditorfacts",
       postgresql: "postgres",
       pgsql: "postgres",
       psql: "postgres",
       plpgsql: "postgres",
       rediscli: "redis",
-      sqlite3: "sqlite",
     });
     expect(Object.keys(facts.fenceAliases)).toEqual([
+      ...stated.editor.fenceAliases,
       ...admitted("postgres").editor.fenceAliases,
       ...admitted("redis").editor.fenceAliases,
-      ...admitted("sqlite").editor.fenceAliases,
     ]);
     // An id sorts after the id it begins with, given in either order.
     expect(Object.keys(projectEditorFacts([admitted("influxdb3"), admitted("influxdb")]).executionUi)).toEqual([
@@ -639,7 +647,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(facts)).toBe(true);
-    expect(facts.executionUi.sqlite?.consentDeadline).not.toBe(admitted("sqlite").editor.consentDeadline);
+    expect(facts.executionUi.acmeeditorfacts?.consentDeadline).not.toBe(stated.editor.consentDeadline);
   });
 
   test("the execution UI and the fence aliases read only the members a declaration authors", () => {
@@ -1116,7 +1124,22 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectClaimRequests answers each declaration's policy, MCP, connection and agent mode claims as it authors them, frozen, in ascending id order", () => {
-    const set = ["sqlite", "modbus", "etcd", "s3", "opcua", "elasticsearch", "postgres", "bigquery"].map(admitted);
+    // A planted engine that opens a local file, refuses a tunnel and a denied file access, and takes no agent
+    // credential, each with a sentence of its own.
+    const refusals = {
+      tunnel: `Acme opens a file on the Studio server ${crypto.randomUUID()}`,
+      file: `Acme connections require an administrator ${crypto.randomUUID()}`,
+    };
+    const claims = planted("acmeclaims", (engine) => {
+      engine.connection = {
+        ...engine.connection,
+        sshTunnel: { offered: false, refusal: refusals.tunnel },
+        opensLocalFile: true,
+        agentCredential: null,
+      };
+      engine.policy = { ...engine.policy, readsFileAccessPosture: true, deniedFileAccessRefusal: refusals.file };
+    });
+    const set = [claims, ...["modbus", "etcd", "s3", "opcua", "elasticsearch", "postgres", "bigquery"].map(admitted)];
     const requests = projectClaimRequests(set);
     const expected = (declaration: BundledDeclaration) => ({
       policy: declaration.policy,
@@ -1136,6 +1159,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     });
 
     expect(Object.keys(requests)).toEqual([
+      "acmeclaims",
       "bigquery",
       "elasticsearch",
       "etcd",
@@ -1143,7 +1167,6 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       "opcua",
       "postgres",
       "s3",
-      "sqlite",
     ]);
     for (const declaration of set) {
       expect(requests[declaration.id]).toEqual(expected(declaration));
@@ -1160,21 +1183,21 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(requests.opcua?.facets).toEqual({ agentReadings: [] });
     // The connection claims in the declaration's vocabulary: a tunnel offered or refused with its sentence, the host
     // path fields, and a seed agent credential with its superseding fields, or null.
-    expect(requests.sqlite?.connection.sshTunnel).toEqual({ offered: false, refusal: expect.any(String) });
+    expect(requests.acmeclaims?.connection.sshTunnel).toEqual({ offered: false, refusal: refusals.tunnel });
     expect(requests.postgres?.connection.sshTunnel).toEqual({ offered: true });
     expect(requests.opcua?.connection.hostPathFields).toEqual(["clientCertificatePath", "clientPrivateKeyPath"]);
-    expect(requests.sqlite?.connection.opensLocalFile).toBe(true);
+    expect(requests.acmeclaims?.connection.opensLocalFile).toBe(true);
     expect(requests.postgres?.connection.serverLevelWithoutDatabase).toBe(true);
     expect(requests.elasticsearch?.connection.agentCredential).toEqual({
       form: "pair",
       supersededBy: ["apiKeyId", "apiKeySecret"],
     });
-    expect(requests.sqlite?.connection.agentCredential).toBeNull();
+    expect(requests.acmeclaims?.connection.agentCredential).toBeNull();
     // The declaration's vocabulary: a pair agent credential is `pair`, a refusal its sentence, an exemption its
     // pattern and reason.
     expect(requests.etcd?.policy.agentCredentialForm).toBe("pair");
     expect(requests.etcd?.policy.writeReach).toBe("guarded");
-    expect(requests.sqlite?.policy.deniedFileAccessRefusal).toEqual(expect.any(String));
+    expect(requests.acmeclaims?.policy.deniedFileAccessRefusal).toBe(refusals.file);
     expect(requests.modbus?.policy.maskingExemptColumns).toEqual({
       column: expect.any(String),
       reason: expect.any(String),
@@ -2492,12 +2515,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
         writeFileSync(file, `${JSON.stringify({ ...committed, editor: editor(committed.editor) }, null, 2)}\n`);
       };
-      const sentence = "Edited in the declaration: a SQLite read past its timeout is killed.";
+      const consentDeadline = {
+        chip: "Edited: killed at its timeout",
+        sentence: "Edited in the declaration: a read past its timeout is killed.",
+      };
       edit("redis", (editor) => ({ ...editor, commitKeyword: "MULTI" }));
-      edit("sqlite", (editor) => ({
-        ...editor,
-        consentDeadline: { chip: editor.consentDeadline?.chip ?? "", sentence },
-      }));
+      edit("mssql", (editor) => ({ ...editor, consentDeadline }));
       edit("postgres", (editor) => ({ ...editor, fenceAliases: [...editor.fenceAliases, "pgsql2"] }));
 
       const run = copy.generate();
@@ -2507,7 +2530,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const regenerated = admittedDeclarations(directory);
       const of = (id: string) => regenerated.find((d) => d.id === id);
       expect(of("redis")?.editor.commitKeyword).toBe("MULTI");
-      expect(of("sqlite")?.editor.consentDeadline?.sentence).toBe(sentence);
+      expect(of("mssql")?.editor.consentDeadline).toEqual(consentDeadline);
       expect(of("postgres")?.editor.fenceAliases).toEqual([...admitted("postgres").editor.fenceAliases, "pgsql2"]);
       const editorModule = readFileSync(path.join(copy.root, ENGINE_EDITOR_MODULE), "utf8");
       expect(editorModule).toBe(renderEditorFacts(projectEditorFacts(regenerated)));
@@ -2526,7 +2549,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => !["postgres", "redis", "sqlite"].includes(d.id))) {
+      for (const declaration of ADMITTED.filter((d) => !["postgres", "redis", "mssql"].includes(d.id))) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }
