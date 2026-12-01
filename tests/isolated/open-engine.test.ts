@@ -7,10 +7,12 @@
  * Under tests/isolated because it admits fixture packages (tests/helpers/package-session-fixture.ts) and installs the
  * server catalog they compose, which the loader's registry and the catalog keep for the life of the process. The
  * check and the legacy open are observed through spies on their module namespaces, which see a call from another
- * module. Nothing awaits a timer; the package's open answers at once. No file mode, link or line ending is relied on.
+ * module. The legacy record is the stand-in's (tests/helpers/fake-legacy-provider.ts), its provider module mounted with
+ * the fake legacy provider, so a legacy open builds the fake and nothing connects over a network. Nothing awaits a timer;
+ * the package's open answers at once. No file mode, link or line ending is relied on.
  */
 // oxlint-disable no-await-in-loop -- each refused open is read from the calls it alone recorded, so the opens run one at a time.
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { OpenContext } from "@libredb/provider-sdk/calls";
 import { DatabaseConfigError } from "@/lib/db/errors";
@@ -22,7 +24,15 @@ import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { logger } from "@/lib/logger";
 import { openedProvider, openedSession, openEngine, providerForm } from "@/lib/provider-host/open-engine";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
+import {
+  builtLegacyStandIn,
+  FakeLegacyProvider,
+  fakeLegacyModule,
+  LEGACY_STAND_IN,
+} from "../helpers/fake-legacy-provider";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
+
+mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 const ENGINE = "acmeopenengine";
 const providers = scratchDirectory("studio-open-engine-");
@@ -37,8 +47,8 @@ const HOOKS = {
   close: () => Promise.resolve(),
 };
 
-/** A legacy record whose engine opens an in-memory database: chosen by its data, it admits a local file. */
-const LEGACY = LEGACY_ENGINES.get("sqlite") as EngineRecord;
+/** The legacy stand-in's record: its open builds the fake legacy provider this file mounts. */
+const LEGACY = LEGACY_ENGINES.get(LEGACY_STAND_IN.type) as EngineRecord;
 
 /** What the package's hooks saw: the open contexts its `open` was called with, and the handles it answered. */
 const opens: OpenContext[] = [];
@@ -59,7 +69,14 @@ afterEach(() => {
 
 /** A legacy connection the legacy record opens, with `fields`. */
 function legacyConnection(fields: Record<string, unknown> = {}): EngineConnection {
-  return { id: `oe-${randomUUID()}`, name: "OE", type: "sqlite", database: ":memory:", ...fields } as EngineConnection;
+  return {
+    id: `oe-${randomUUID()}`,
+    name: "OE",
+    type: LEGACY_STAND_IN.type,
+    host: "db.example.test",
+    database: "app",
+    ...fields,
+  } as EngineConnection;
 }
 
 /** A package connection with a generated secret and `fields`. */
@@ -90,6 +107,10 @@ async function rejection(work: Promise<unknown>): Promise<unknown> {
 }
 
 describe("the one open function", () => {
+  test("the provider the factory built is the fake", async () => {
+    expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+  });
+
   test("openEngine runs the one ordered open check on the context it opens with before the record's open, for a legacy and a package record", async () => {
     const order: string[] = [];
     const assertOpenable = openCheck.assertOpenable;
@@ -165,7 +186,7 @@ describe("the one open function", () => {
     });
     expect(legacy.form).toBe("provider");
     const provider = openedProvider(legacy);
-    expect(provider.type).toBe("sqlite");
+    expect(provider.type).toBe(LEGACY_STAND_IN.type);
     expect(provider.isConnected()).toBe(false);
 
     const connection = packageConnection();
