@@ -51,8 +51,9 @@ describe("the manifest", () => {
     // schemes (LP-15), host paging with the two unpaged endings (LP-05), the read query forms of run_read_query (LP-08),
     // the schema refresh pattern and the writing forms (LP-06), Studio's shared migration forms and ClickHouse's five
     // declines in place of its own functions (LP-10), the object model, the grants and the presentation the legacy
-    // provider stated in code and in the register. `columnDef`, `modifyColumn` and `typedLiteral` name Studio's shared
-    // forms in place of ClickHouse's own functions, which no manifest member states yet.
+    // provider stated in code and in the register. ClickHouse's own export and migration functions become the data
+    // Studio writes from (CH-04): the composite literal forms in place of `typedLiteral`, which is then null, BFloat16
+    // among the float types as the legacy writer read it, and the column statements at `columnDef` and `modifyColumn`.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/formats",
       "/connection/connectionString/paste/reader",
@@ -70,6 +71,8 @@ describe("the manifest", () => {
       "/presentation (added)",
       "/sqlText/paging (added)",
       "/sqlText/readQueryForms (added)",
+      "/sqlWriting/export/compositeLiterals (added)",
+      "/sqlWriting/export/typeVocabulary/floatType/source",
       "/sqlWriting/export/typedLiteral",
       "/sqlWriting/forms (added)",
     ]);
@@ -114,6 +117,89 @@ describe("the manifest", () => {
       dropTable: "dropTableStandard",
       reasons: legacyDeclaration.migrationDdl.reasons,
     });
+  });
+
+  test("the SQL INSERT export states ClickHouse's Array, Map and Tuple literals as data, in place of a typed literal function", () => {
+    // The legacy writer, `clickhouseLiteral` in src/lib/db/providers/sql/clickhouse/typed-literals.ts at 4ea90e7c0:
+    // `[...]`, `map(k1, v1, ...)` from an object keyed by each key, and `tuple(...)` by position or from an object
+    // keyed by every element name, each element by its declared type.
+    expect(engine?.sqlWriting?.export.typedLiteral).toBeNull();
+    expect(engine?.sqlWriting?.export.compositeLiterals).toEqual({
+      array: { declared: "call", name: "Array", open: "[", close: "]" },
+      map: { spelled: "interleaved", name: "Map", cell: "record", open: "map(", close: ")" },
+      row: { spelled: "positional", name: "Tuple", open: "tuple(", close: ")" },
+      numberType: { source: "^(U?Int\\d+|Float\\d+|BFloat16|Decimal\\d*(\\(.*\\))?)$", flags: "" },
+    });
+  });
+
+  test("an element is written bare, or as a non-finite literal, for the type names the legacy writer read as numbers and floats", () => {
+    // `CLICKHOUSE_NUMBER` and `CLICKHOUSE_FLOAT` of the legacy writer at 4ea90e7c0, which it tested against the type's
+    // call name; Studio tests the declared forms' patterns against the whole type, its wrappers read off first.
+    const LEGACY_NUMBER = /^(U?Int\d+|Float\d+|Decimal\d*|BFloat16)$/;
+    const LEGACY_FLOAT = /^(Float\d+|BFloat16)$/;
+    const exported = engine?.sqlWriting?.export;
+    if (exported?.compositeLiterals === undefined) throw new Error("The manifest states no composite literal forms.");
+    const pattern = ({ source, flags }: { source: string; flags: string }) => new RegExp(source, flags);
+    const numberType = pattern(exported.compositeLiterals.numberType);
+    const floatType = pattern(exported.typeVocabulary.floatType);
+    // Every type name ClickHouse 26.7 reports in system.columns for a scalar a container may hold, and one of each
+    // other family.
+    const reported = [
+      ...["8", "16", "32", "64", "128", "256"].flatMap((bits) => [`Int${bits}`, `UInt${bits}`]),
+      "Float32",
+      "Float64",
+      "BFloat16",
+      "Decimal(10, 2)",
+      "Decimal32(4)",
+      "Decimal64(2)",
+      "Decimal128(3)",
+      "Decimal256(5)",
+      "String",
+      "FixedString(4)",
+      "Date",
+      "Date32",
+      "DateTime",
+      "DateTime64(3, 'UTC')",
+      "UUID",
+      "Bool",
+      "IPv4",
+      "Enum8('a' = 1)",
+      "JSON",
+    ];
+    for (const type of reported) {
+      const name = type.split("(")[0] as string;
+      expect([type, numberType.test(type), floatType.test(type)]).toEqual([
+        type,
+        LEGACY_NUMBER.test(name),
+        LEGACY_FLOAT.test(name),
+      ]);
+    }
+  });
+
+  test("the migration writes a default of its own kind without DEFAULT, and restates a changed column under MODIFY COLUMN, removing a dropped default", () => {
+    // The legacy writers, `CLICKHOUSE_COLUMN_DEF` and `CLICKHOUSE_MODIFY_COLUMN` in
+    // src/lib/db/providers/sql/clickhouse/migration-ddl.ts at 4ea90e7c0: `CLICKHOUSE_DEFAULT_KINDS` name their own
+    // clause, nullability is part of the type, and `REMOVE` takes `CLICKHOUSE_REMOVABLE_KINDS` only, any other kind's
+    // removal written as a comment line in the legacy words.
+    const ddl = engine?.migrationDdl;
+    if (ddl?.tableDdl !== "written") throw new Error("The manifest writes no table DDL.");
+    expect(ddl.columnDef).toEqual({ ownClauseDefaultKinds: ["MATERIALIZED", "ALIAS", "EPHEMERAL"] });
+    expect(ddl.modifyColumn).toEqual({
+      restate: {
+        words: "MODIFY COLUMN",
+        nullability: "inType",
+        removeDroppedDefault: {
+          words: "REMOVE",
+          kinds: ["DEFAULT", "MATERIALIZED", "ALIAS"],
+          otherKind: {
+            decline:
+              '-- ClickHouse: Cannot remove the {kind} property of column "{name}". REMOVE accepts DEFAULT, MATERIALIZED or ALIAS only; recreate the column.',
+          },
+        },
+      },
+    });
+    // The reason the removal line gives is one the declaration lists, as the legacy declaration listed it.
+    expect(ddl.reasons).toContain("REMOVE accepts DEFAULT, MATERIALIZED or ALIAS only; recreate the column.");
   });
 
   test("the capability answers the legacy provider gave are stated as data: the page, the refresh pattern, Create Table, inline edit and test data", () => {

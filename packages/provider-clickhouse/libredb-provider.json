@@ -424,7 +424,7 @@
               ]
             },
             "floatType": {
-              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "source": "^(double( precision)?|real|bfloat16|float\\d*|binary_(double|float))$",
               "flags": "i"
             },
             "exactNumericType": {
@@ -446,6 +446,31 @@
           "rewriteDeclared": null,
           "declareFromSample": null,
           "typedLiteral": null,
+          "compositeLiterals": {
+            "array": {
+              "declared": "call",
+              "name": "Array",
+              "open": "[",
+              "close": "]"
+            },
+            "map": {
+              "spelled": "interleaved",
+              "name": "Map",
+              "cell": "record",
+              "open": "map(",
+              "close": ")"
+            },
+            "row": {
+              "spelled": "positional",
+              "name": "Tuple",
+              "open": "tuple(",
+              "close": ")"
+            },
+            "numberType": {
+              "source": "^(U?Int\\d+|Float\\d+|BFloat16|Decimal\\d*(\\(.*\\))?)$",
+              "flags": ""
+            }
+          },
           "columnWriters": null,
           "createTableKey": null
         },
@@ -466,7 +491,13 @@
             "decline": "-- ClickHouse: Cannot add a foreign key. The engine has no foreign-key constraint."
           }
         },
-        "columnDef": "columnDefStandard",
+        "columnDef": {
+          "ownClauseDefaultKinds": [
+            "MATERIALIZED",
+            "ALIAS",
+            "EPHEMERAL"
+          ]
+        },
         "createIndex": {
           "decline": "-- ClickHouse: Cannot generate index DDL. The diff does not record the index kind, expression or granularity; write the index change by hand."
         },
@@ -481,7 +512,23 @@
         },
         "addColumn": "addColumnStandard",
         "dropColumn": "dropColumnStandard",
-        "modifyColumn": "modifyColumnStandard",
+        "modifyColumn": {
+          "restate": {
+            "words": "MODIFY COLUMN",
+            "nullability": "inType",
+            "removeDroppedDefault": {
+              "words": "REMOVE",
+              "kinds": [
+                "DEFAULT",
+                "MATERIALIZED",
+                "ALIAS"
+              ],
+              "otherKind": {
+                "decline": "-- ClickHouse: Cannot remove the {kind} property of column \"{name}\". REMOVE accepts DEFAULT, MATERIALIZED or ALIAS only; recreate the column."
+              }
+            }
+          }
+        },
         "dropTable": "dropTableStandard",
         "reasons": [
           "ClickHouse: Cannot generate index DDL. The diff does not record the index kind, expression or granularity; write the index change by hand.",
