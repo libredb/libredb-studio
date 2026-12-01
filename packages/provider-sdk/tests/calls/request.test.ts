@@ -36,6 +36,7 @@ import {
   checkObjectsFacet,
   checkReadOnlyRequest,
   checkSourceRequest,
+  checkTestConnectionFacet,
   checkTreeRequest,
   type EngineMaintenance,
   type ExecuteRequest,
@@ -322,6 +323,30 @@ describe("checkMonitoringFacet", () => {
       expect(checkMonitoringFacet(sessionCalls(EVERYTHING, undefined), facet)).toEqual([]);
     }
     expect(checkMonitoringFacet(poolStatsWithdrawn, "panel")).toEqual([]);
+  });
+});
+
+describe("checkTestConnectionFacet", () => {
+  test("a call of the Test Connection check is refused on a session that does not offer it", () => {
+    const refused: CallRefusal = {
+      rule: "facet-not-offered",
+      pointer: "/testConnection/check",
+      name: "testConnection.check",
+    };
+
+    // A session whose manifest leaves the segment out, or declares the check not-offered, does not offer it.
+    expect(checkTestConnectionFacet(NOTHING, "check")).toEqual([refused]);
+    expect(checkTestConnectionFacet(sessionCalls(EVERYTHING, undefined), "check")).toEqual([refused]);
+    expect(checkTestConnectionFacet({ ...EVERYTHING, testConnection: { check: "not-offered" } }, "check")).toEqual([
+      refused,
+    ]);
+    expect(callRefusalSentence(refused)).toBe(
+      'The session does not offer the facet "testConnection.check" at "/testConnection/check", so the call was not made.',
+    );
+    // A session that offers it is called.
+    const checking: Calls = { ...EVERYTHING, testConnection: { check: "offered" } };
+    expect(checkTestConnectionFacet(checking, "check")).toEqual([]);
+    expect(checkTestConnectionFacet(sessionCalls(checking, undefined), "check")).toEqual([]);
   });
 });
 

@@ -460,6 +460,9 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
     ["monitoring.poolStats", "context", { deadline: 1 }],
     ["monitoring.poolStats", "answer", { total: 5, idle: 2, active: 3, waiting: 0, max: 10 }],
     ["monitoring.poolStats", "answer", { total: 0, idle: 0, active: 0, waiting: 0 }],
+    ["testConnection.check", "context", { deadline: 1 }],
+    ["testConnection.check", "answer", { cautions: [] }],
+    ["testConnection.check", "answer", { cautions: [{ text: marker() }, { id: "named-object", text: marker() }] }],
     ["result.next", "request", { maxRows: 100, maxBytes: 1_048_576 }],
     [
       "result.next",
@@ -565,6 +568,8 @@ describe("readFrame", () => {
       "monitoring.panel answer",
       "monitoring.poolStats context",
       "monitoring.poolStats answer",
+      "testConnection.check context",
+      "testConnection.check answer",
       "result.next request",
       "result.next answer",
     ]);
@@ -647,6 +652,9 @@ describe("readFrame", () => {
     ]);
     expect(readFrame("monitoring.poolStats", "answer", { total: 0, idle: 0, active: 0, waiting: 0, min: 0 })).toEqual([
       refusal("frame-key-unknown", "monitoring.poolStats", "answer", "/min", "min"),
+    ]);
+    expect(readFrame("testConnection.check", "answer", { cautions: [{ text: marker(), level: 1 }] })).toEqual([
+      refusal("frame-key-unknown", "testConnection.check", "answer", "/cautions/0/level", "level"),
     ]);
     expect(
       readFrame("health", "answer", {

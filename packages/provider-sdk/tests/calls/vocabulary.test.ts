@@ -9,7 +9,8 @@
  * `MAINTENANCE_OPERATIONS` the operations `$defs/maintenanceOperation` names (clause C-67). `MONITORING_FACETS` holds
  * the monitoring facets `$defs/monitoringCalls` declares (clause C-71), and `AGENT_READING_PANELS` names, for each
  * agent reading `$defs/agentReading` names, the monitoring panel of `$defs/monitoringPanels` that serves it, or none
- * for health, which the health call serves (clause C-4).
+ * for health, which the health call serves (clause C-4). `TEST_CONNECTION_FACETS` holds the Test Connection facets
+ * `$defs/testConnectionCalls` declares.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -23,6 +24,7 @@ import {
   MONITORING_FACETS,
   OBJECTS_FACETS,
   READ_ONLY_MODES,
+  TEST_CONNECTION_FACETS,
   TRANSACTION_ACTIONS,
   TREE_ACTIONS,
 } from "@libredb/provider-sdk/calls";
@@ -88,6 +90,14 @@ describe("the call vocabularies", () => {
     );
     expect<readonly string[]>([...MONITORING_FACETS]).toEqual(["panel", "poolStats"]);
     expect(Object.isFrozen(MONITORING_FACETS)).toBe(true);
+  });
+
+  test("the Test Connection facets are the schema's", () => {
+    expect<readonly string[]>([...TEST_CONNECTION_FACETS]).toEqual(
+      Object.keys(SCHEMA.$defs.testConnectionCalls?.properties ?? {}),
+    );
+    expect<readonly string[]>([...TEST_CONNECTION_FACETS]).toEqual(["check"]);
+    expect(Object.isFrozen(TEST_CONNECTION_FACETS)).toBe(true);
   });
 
   test("each agent reading names the monitoring panel that serves it, or none for health", () => {

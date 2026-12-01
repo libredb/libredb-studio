@@ -4,7 +4,7 @@
  * says calls look.
  *
  * Every call crosses as one request frame and one answer frame, each the JSON text of values `encodeValue` wrote; a call
- * with no request part, `health` and `monitoring.poolStats`, carries only its context in its request frame. Each frame
+ * with no request part, `health`, `monitoring.poolStats` and `testConnection.check`, carries only its context in its request frame. Each frame
  * is parsed and decoded with `decodeValue` on the other side, read as the closed shape of its call type (`readFrame`)
  * and compared with what the sending side handed (`roundTripRefusals`); a frame either refuses is thrown as one
  * `FrameRefusalError`. The provider's side passes the implementation decoded copies, its context frozen by
@@ -23,7 +23,8 @@
  * The host's side refuses, before any frame and before anything else it checks, a call whose deadline has passed or
  * whose signal has aborted (`checkCallStart`), the signal's reason as the error's cause, so the provider is never
  * called and the tables are unchanged. It holds every call to the session's calls before any frame
- * (`checkExecuteRequest`, `checkConsoleFacet`, `checkObjectsFacet`, `checkMaintenanceFacet`, `checkMonitoringFacet`),
+ * (`checkExecuteRequest`, `checkConsoleFacet`, `checkObjectsFacet`, `checkMaintenanceFacet`, `checkMonitoringFacet`,
+ * `checkTestConnectionFacet`),
  * every execute to the read-only policy its session was opened under (`checkReadOnlyRequest`, clause C-78), read from
  * the open context's `policy` and kept with the session,
  * every maintenance request to the session's maintenance (`checkMaintenanceRunRequest`,
@@ -47,7 +48,8 @@
  * page against its request and the engine's shape (`checkKeyScanAnswer`, clause C-117), and a decoded
  * monitoring panel, pool statistics, health, maintenance run and maintenance preview answer (`checkPanelAnswer` with
  * the request it sent, `checkPoolStatsAnswer`, `checkHealthAnswer`, `checkMaintenanceRunAnswer`,
- * `checkMaintenancePreviewAnswer`, clause C-112). A cancel and an end of scope answer need no reading of their own
+ * `checkMaintenancePreviewAnswer`, clause C-112), and a decoded Test Connection check answer
+ * (`checkTestConnectionAnswer`), answering the frozen copy it reads. A cancel and an end of scope answer need no reading of their own
  * there: their frame shapes are the closed forms `checkCancelAnswer` and `checkEndScopeAnswer` read, so an answer either
  * check refuses is refused at its frame first. It never cuts a source answer: a text past the character bound
  * crosses whole, and the cut is the host core's (`boundSourceAnswer`).
@@ -85,6 +87,7 @@ import {
   checkTreeAnswer,
 } from "../calls/answers";
 import { type CallRefusal, CallRefusalError } from "../calls/refusals";
+import { checkTestConnectionAnswer } from "../calls/test-connection-check";
 import {
   checkConsoleFacet,
   checkExecuteRequest,
@@ -97,6 +100,7 @@ import {
   checkObjectsFacet,
   checkReadOnlyRequest,
   checkSourceRequest,
+  checkTestConnectionFacet,
   checkTreeRequest,
   sessionCalls,
   sessionMaintenance,
@@ -130,6 +134,7 @@ import type {
   ResultSource,
   RowBatch,
   SourceRequest,
+  TestConnectionImpl,
   TransactionAnswer,
   TransactionRequest,
   TreeAnswer,
@@ -340,6 +345,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
   const objectsImpl = impl.objects;
   const maintenanceImpl = impl.maintenance;
   const monitoringImpl = impl.monitoring;
+  const testConnectionImpl = impl.testConnection;
   const provider = Object.freeze({
     open: impl.open,
     close: impl.close,
@@ -355,6 +361,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     preview: maintenanceImpl?.preview,
     panel: monitoringImpl?.panel,
     poolStats: monitoringImpl?.poolStats,
+    check: testConnectionImpl?.check,
   });
   const observe = options.observe;
 
@@ -484,7 +491,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
    * compared, decoded for the host.
    */
   async function contextCall<Answer>(
-    call: "health" | "monitoring.poolStats",
+    call: "health" | "monitoring.poolStats" | "testConnection.check",
     check: (session: HostSession) => readonly CallRefusal[],
     fn: (handle: unknown, ctx: CallContext) => Promise<unknown>,
     owner: unknown,
@@ -907,6 +914,26 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
             ),
         }),
   };
+  const { check } = provider;
+  const servedTestConnection: TestConnectionImpl<ServedHandle> = {
+    ...(check === undefined
+      ? {}
+      : {
+          check: async (handle: ServedHandle, ctx: CallContext) =>
+            checkedAnswer(
+              checkTestConnectionAnswer(
+                await contextCall<unknown>(
+                  "testConnection.check",
+                  (session) => checkTestConnectionFacet(session.calls, "check"),
+                  check as (handle: unknown, ctx: CallContext) => Promise<unknown>,
+                  testConnectionImpl,
+                  handle,
+                  ctx,
+                ),
+              ),
+            ),
+        }),
+  };
   return Object.freeze({
     open,
     close,
@@ -918,5 +945,6 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     objects: Object.freeze(servedObjects),
     maintenance: Object.freeze(servedMaintenance),
     monitoring: Object.freeze(servedMonitoring),
+    ...(check !== undefined && { testConnection: Object.freeze(servedTestConnection) }),
   });
 }

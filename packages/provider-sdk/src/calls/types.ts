@@ -28,6 +28,7 @@ import type {
   MonitoringPanels,
   ObjectsCalls,
   ProviderManifest,
+  TestConnectionCalls,
   TlsMode,
 } from "../manifest/manifest-types.generated";
 import type { SessionState } from "../errors";
@@ -117,6 +118,17 @@ export const MONITORING_FACETS = Object.freeze([
 ] as const) satisfies readonly (keyof MonitoringCalls)[];
 
 export type MonitoringFacet = (typeof MONITORING_FACETS)[number];
+
+/**
+ * The Test Connection facets, the keys of `$defs/testConnectionCalls`, in schema order. Each is the path to its function
+ * under the implementation's `testConnection`, and the manifest's `calls.testConnection` declares each as offered or
+ * not; the segment, added after M-8's amendment, may be left out, which reads as no facet offered.
+ */
+export const TEST_CONNECTION_FACETS = Object.freeze([
+  "check",
+] as const) satisfies readonly (keyof TestConnectionCalls)[];
+
+export type TestConnectionFacet = (typeof TEST_CONNECTION_FACETS)[number];
 
 /**
  * The call that serves each agent reading, `$defs/agentReading`, in schema order: the monitoring panel of
@@ -1148,6 +1160,53 @@ export interface HealthInfo {
   readonly activeSessions: readonly ActiveSession[];
 }
 
+/**
+ * One caution a Test Connection check answers: `text`, the caution in the package's own words, and `id`, where the
+ * package names the caution, a stable name in a declared caution id's form, which Studio logs and never shows.
+ */
+export interface CheckCaution {
+  readonly text: string;
+  readonly id?: string;
+}
+
+/** What a Test Connection check answers: the cautions it found, in the order Studio shows them, none where it found none. */
+export interface TestConnectionCheckAnswer {
+  readonly cautions: readonly CheckCaution[];
+}
+
+/**
+ * The Test Connection facets. Each is implemented exactly when the manifest's `calls.testConnection` offers it. Written
+ * as methods so an implementation over its own handle type is a `ProviderImpl<unknown>` too.
+ */
+export interface TestConnectionImpl<Handle> {
+  /**
+   * The cautions a user's Test Connection shows beside a successful open.
+   *
+   * Studio calls it only for a user's Test Connection (the connection dialog's Test and Save, and a library host's
+   * `testConnectionWarnings`), once per test, on the handle the test's `open` answered, after that open and before its
+   * `health`; never on any other path, so a check may send what no other call should. It answers cautions, never an
+   * error: a throw, an answer past `ctx.deadline` and an answer outside the form are the package's defect, which Studio
+   * logs and shows as its own caution that a check did not finish, with no text of the package's.
+   *
+   * `ctx.deadline` is at most `TEST_CONNECTION_CHECK_BUDGET_MS` ahead, and `ctx.signal` aborts at it: a check bounds its
+   * own probes inside it and answers what it found, naming in a caution what it did not reach, and stops when the
+   * signal aborts, since Studio then reads the session's health and closes it.
+   *
+   * A check sends only to the endpoints its open reached, under the session's TLS and through `ctx.socketEgress`, with
+   * what its open kept in the handle, and changes nothing a user could observe once it returns: a server session it
+   * creates it releases, and it may send a request the open did not, such as one without the credential, to learn what
+   * the server allows.
+   *
+   * Each caution is the package's own sentence, never a caught error's or a library's text, at most
+   * `CHECK_CAUTION_TEXT_MAX` UTF-16 code units, with no control character, line or paragraph separator, bidi control or
+   * direction mark, so a name of the server's objects it carries is written escaped; at most `CHECK_CAUTIONS_MAX` of
+   * them. Its words depend only on what the server reports, in a fixed order, since the dialog's second Save stops again
+   * on a caution that changed. Where the engine's record grants the package its own words, Studio shows each text
+   * through core's scrub; where it does not, Studio shows one sentence naming their count and logs each.
+   */
+  check?(handle: Handle, ctx: CallContext): Promise<TestConnectionCheckAnswer>;
+}
+
 /** A package's implementation: the functions the host calls, keyed by the path of each call's name. */
 export interface ProviderImpl<Handle> {
   open(ctx: OpenContext): Promise<OpenAnswer<Handle>>;
@@ -1161,6 +1220,8 @@ export interface ProviderImpl<Handle> {
   readonly maintenance?: MaintenanceImpl<Handle>;
   /** The monitoring facets; may be absent, or an empty record, when the implementation offers none. */
   readonly monitoring?: MonitoringImpl<Handle>;
+  /** The Test Connection facets; may be absent, or an empty record, when the implementation offers none. */
+  readonly testConnection?: TestConnectionImpl<Handle>;
 }
 
 /**
