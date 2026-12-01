@@ -13,6 +13,7 @@
  * answer, whatever the command asked for. A timeout or a cancel ends the wait only when the read has ended, because the
  * read runs on the server's own thread.
  */
+import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
   copyFileSync,
@@ -41,13 +42,27 @@ import { timeoutText } from "@/lib/mcp/tools/read-query-limits";
 import { runStatement, type McpStatementInput } from "@/lib/mcp/tools/run-statement";
 import { type McpStatementArm, mcpStatementArm } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseConnection } from "@/lib/types";
-import { createSqliteFile, pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
+import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { connectClient, handlerServe, testAuthInfo } from "../../helpers/mcp-harness";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { forgetServerCatalog } from "@/lib/db/server-catalog";
+import { type PlantedMcpSqlSeeds, plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
+import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+/** The seed the refusals name: the planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts), which MCP serves. */
+const providers = scratchDirectory("studio-mcp-planted-sql-");
+let planted: PlantedMcpSqlSeeds;
+beforeAll(async () => {
+  planted = await plantMcpSqlSeeds(providers);
+});
+afterAll(() => {
+  forgetServerCatalog();
+  removeScratch(providers);
+});
 
 /** The notice an answer carrying database content opens with on this file's libredb connections. */
 const DATABASE_CONTENT_NOTICE = databaseContentNotice(providerAuthor("libredb"));
@@ -79,10 +94,15 @@ const VALUE_32K = "v".repeat(33 * 1024);
 
 beforeAll(() => {
   mkdirSync(STATE);
-  createSqliteFile(STORAGE, [
-    "CREATE TABLE users (email TEXT, password_hash TEXT)",
-    "INSERT INTO users VALUES ('admin@example.test', 'not-a-real-hash')",
-  ]);
+  // Studio's storage database is a SQLite file of the storage layer's own (`STORAGE_SQLITE_PATH`), no provider's, so it
+  // is written here directly.
+  const storage = new Database(STORAGE, { create: true });
+  try {
+    storage.run("CREATE TABLE users (email TEXT, password_hash TEXT)");
+    storage.run("INSERT INTO users VALUES ('admin@example.test', 'not-a-real-hash')");
+  } finally {
+    storage.close();
+  }
   writeFileSync(`${STORAGE}-wal`, "");
   writeFileSync(BOOTSTRAP, JSON.stringify({ jwtSecret: "not-a-real-secret" }));
 
@@ -130,7 +150,7 @@ beforeEach(() => {
     { id: "storage", type: "libredb", database: STORAGE },
     { id: "storage-wal", type: "libredb", database: `${STORAGE}-wal` },
     { id: "bootstrap", type: "libredb", database: BOOTSTRAP },
-    { id: "shop", type: "sqlite", database: join(dir, "absent.db") },
+    { id: "shop", type: planted.sql.id, host: "db.example.test" },
   ]);
 });
 
@@ -420,7 +440,7 @@ describe("a refusal", () => {
       content: [
         {
           type: "text",
-          text: "run_libredb_read cannot run on this connection: this tool does not serve SQLite; use run_read_query there. It runs on LibreDB.",
+          text: `run_libredb_read cannot run on this connection: this tool does not serve ${planted.sql.record.displayName}; use run_read_query there. It runs on LibreDB.`,
         },
       ],
     });

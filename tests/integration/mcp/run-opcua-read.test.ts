@@ -37,10 +37,24 @@ import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../h
 import { connectClient, handlerServe, testAuthInfo } from "../../helpers/mcp-harness";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { forgetServerCatalog } from "@/lib/db/server-catalog";
+import { type PlantedMcpSqlSeeds, plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
+import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+/** The seed the refusals name: the planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts), which MCP serves. */
+const providers = scratchDirectory("studio-mcp-planted-sql-");
+let planted: PlantedMcpSqlSeeds;
+beforeAll(async () => {
+  planted = await plantMcpSqlSeeds(providers);
+});
+afterAll(() => {
+  forgetServerCatalog();
+  removeScratch(providers);
+});
 
 /** The notice an answer carrying database content opens with on this file's opcua connections. */
 const DATABASE_CONTENT_NOTICE = databaseContentNotice(providerAuthor("opcua"));
@@ -140,7 +154,7 @@ beforeAll(async () => {
 const OPCUA_SEED = () => ({ id: "plant", type: "opcua", host: endpoint, securityMode: "None", agentReadRoots: [root] });
 
 beforeEach(() => {
-  writeSeedFile(dir, [OPCUA_SEED(), { id: "shop", type: "sqlite", database: join(dir, "absent.db") }]);
+  writeSeedFile(dir, [OPCUA_SEED(), { id: "shop", type: planted.sql.id, host: "db.example.test" }]);
 });
 
 afterEach(async () => {
@@ -390,7 +404,7 @@ describe("a refusal", () => {
       content: [
         {
           type: "text",
-          text: "run_opcua_read cannot run on this connection: this tool does not serve SQLite; use run_read_query there. It runs on OPC UA.",
+          text: `run_opcua_read cannot run on this connection: this tool does not serve ${planted.sql.record.displayName}; use run_read_query there. It runs on OPC UA.`,
         },
       ],
     });

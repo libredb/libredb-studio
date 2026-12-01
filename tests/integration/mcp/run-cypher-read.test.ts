@@ -33,9 +33,23 @@ import { listedMcpToolNames } from "../../helpers/mcp-tool-names";
 import { NEO4J_FIXTURES, recordedGraphClient } from "../../helpers/neo4j-fixtures";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { forgetServerCatalog } from "@/lib/db/server-catalog";
+import { type PlantedMcpSqlSeeds, plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
+import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+/** The seed the refusals name: the planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts), which MCP serves. */
+const providers = scratchDirectory("studio-mcp-planted-sql-");
+let planted: PlantedMcpSqlSeeds;
+beforeAll(async () => {
+  planted = await plantMcpSqlSeeds(providers);
+});
+afterAll(() => {
+  forgetServerCatalog();
+  removeScratch(providers);
+});
 
 /** The notice an answer carrying database content opens with on this file's neo4j connections. */
 const DATABASE_CONTENT_NOTICE = databaseContentNotice(providerAuthor("neo4j"));
@@ -114,7 +128,7 @@ beforeEach(() => {
   principal = "agent";
   sent = [];
   honourProfile = true;
-  writeSeedFile(dir, [GRAPH_SEED, { id: "shop", type: "sqlite", database: join(dir, "absent.db") }]);
+  writeSeedFile(dir, [GRAPH_SEED, { id: "shop", type: planted.sql.id, host: "db.example.test" }]);
   // The factory's provider, with only its client replaced: proved and answering for agent-read-only alone.
   spyOn(McpConnectionContext.prototype, "acquire").mockImplementation(
     async (connection: ManagedConnection, profile: ExecutionProfile) => {
@@ -171,7 +185,7 @@ describe("the tool", () => {
     try {
       const tools = (await session.client.listTools()).tools;
       const names = tools.map((tool) => tool.name);
-      expect(names).toEqual(listedMcpToolNames(new Set(["neo4j", "sqlite"])));
+      expect(names).toEqual(listedMcpToolNames(new Set(["neo4j", planted.sql.id])));
       const tool = tools.find((candidate) => candidate.name === "run_cypher_read");
       expect(tool?.description).toBe(RUN_CYPHER_READ_ARM.description);
       expect(tool?.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false });
@@ -339,7 +353,7 @@ describe("a refusal", () => {
       content: [
         {
           type: "text",
-          text: "run_cypher_read cannot run on this connection: this tool does not serve SQLite; use run_read_query there. It runs on Neo4j.",
+          text: `run_cypher_read cannot run on this connection: this tool does not serve ${planted.sql.record.displayName}; use run_read_query there. It runs on Neo4j.`,
         },
       ],
     });
