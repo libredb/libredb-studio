@@ -76,6 +76,9 @@ describe("vsixViolations", () => {
       "extension/dist/providers/@acme/provider-store/0.1.0/libredb-provider.json",
       "extension/dist/providers/@acme/provider-store/0.1.0/dist/index.mjs",
       "extension/dist/providers/@acme/provider-store/0.1.0/THIRD_PARTY_NOTICES.txt",
+      // A sample a package's manifest declares ships inside its artifact, with its attribution beside it.
+      "extension/dist/providers/@acme/provider-store/0.1.0/sample/data.db",
+      "extension/dist/providers/@acme/provider-store/0.1.0/sample/ATTRIBUTION.md",
       "extension/dist/providers/acme-plain/1.0.0/dist/index.mjs",
     ];
     const entries = [...passing().entries, ...artifacts.map((path) => ({ path, size: KIB }))];

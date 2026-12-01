@@ -25,7 +25,8 @@ A package serves only the type-id its directory names, until the provider manife
 The agent leg has no place in a package yet, so a type-id whose granted statement language is non-null stays in the legacy layout until the change that moves it gives its package one, unless its manifest states that language as data (`statementLanguageData`), whose overlay is the manifest's own and which keeps no agent leg file in core.
 `tests/unit/db/provider-triad.test.ts` holds these rules for every shipped type-id, and `tests/helpers/provider-layout.ts` is how a test finds a provider's files in either layout.
 A provider package's manifest is `packages/provider-<type-id>/libredb-provider.json`, the artifact's own name and place.
-Its `package.json` has a `build` script, `node <file>` for a JavaScript module the package holds outside `src/` and `tests/`, that takes `--outdir <absolute directory>` and writes the manifest's `runtime.entry` and every other file the artifact needs there.
+Its `package.json` has a `build` script, `node <file>` for a JavaScript module the package holds outside `src/` and `tests/`, that takes `--outdir <absolute directory>` and writes the manifest's `runtime.entry` and every other file the artifact needs there, among them the file an engine's `sample` member names as its `asset`, with its attribution beside it.
+Studio reads a declared sample only from a package its distribution bundles (`docs/SEED_CONNECTIONS.md`, "A sample a provider package declares").
 `bun run providers:pack` runs that script and places the artifact in a providers directory (`docs/TOOLCHAIN.md`, "The provider pack step (`providers:pack`)").
 
 ## Install

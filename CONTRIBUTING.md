@@ -329,6 +329,10 @@ lists, or the required `Unit & Integration Tests` check fails:
   (a URL prefix or a mount name); the entry carries a one-line reason and the launcher leaves
   the value alone.
 
+A built-in sample's path override, `<ENGINE>_EMBEDDED_SAMPLE_PATH`, needs no entry: the launcher
+classifies it by its name's form, `SAMPLE_PATH_VARIABLE_FORM`, since every sample's variables
+follow from its engine id (`src/lib/seed/sample-names.ts`).
+
 A guard test in [`tests/unit/launcher-utils.test.ts`](tests/unit/launcher-utils.test.ts)
 enforces this, so classify the variable when you add it rather than waiting for CI to flag it.
 

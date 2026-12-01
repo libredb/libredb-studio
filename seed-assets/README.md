@@ -1,6 +1,7 @@
 # Seed Assets
 
-The built-in sample databases.
+The built-in sample databases of Studio's own sample table, `SAMPLES` in `src/lib/seed/samples.ts`.
+A sample a provider package declares lives in its package and ships inside its artifact, not here (`docs/SEED_CONNECTIONS.md`, "A sample a provider package declares").
 On a standalone install each one is copied into the data directory at boot and advertised as a ready-to-query sample connection, so the first-run experience starts with real data (see `docs/SEED_CONNECTIONS.md`, "Built-in Sample Connections").
 
 This directory ships inside every distribution payload (Docker image, standalone tarball, npx, deb/rpm, snap, Homebrew) as a top-level `seed-assets/` directory next to `server.js`.
