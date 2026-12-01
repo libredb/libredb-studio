@@ -39,6 +39,9 @@ import { type ConnectionOverrides, rabbitmqConnection } from "../helpers/connect
 import { type FakePeer, handshakeSteps, type PeerStep, serverFrames, startFakePeer } from "../helpers/fake-peer";
 import { createManagementStub, type ManagementStub, sessionLimiters } from "../helpers/management-stub";
 import { PASS_THROUGH_EGRESS } from "../helpers/egress";
+import { answered, callContext, openContext, refusalOf, rejection, served } from "../helpers/served";
+import { rabbitmqProviderImpl } from "../../src/provider";
+import type { ProviderImpl } from "@libredb/provider-sdk/calls";
 
 /** The read table of one implementation, which every harness of this file shares, as every session of one process does. */
 const READ_TABLE = createEngineTable(RABBITMQ_READ_LIMITS);
@@ -749,5 +752,69 @@ describe("the broker's answers to the consume (R-S2, R-S12, R-S17)", () => {
     const error = await refusal(runRead(text, undefined, undefined, h.deps));
     expect(error).toBeInstanceOf(QueryError);
     expect(error.message).toBe(conversionNoRowNumeric(BigInt(0), 1, "/", "orders"));
+  });
+});
+
+describe("through the record", () => {
+  /** whoami and the version overview, which the open reads, then the type check. */
+  function connectedStub(): ManagementStub {
+    const stub = createManagementStub();
+    const key = (target: ReturnType<typeof routeTarget>) => {
+      const query = [...(target.params ?? new URLSearchParams())]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, value]) => `${name}=${value}`)
+        .join("&");
+      return query === "" ? `GET ${target.pathname}` : `GET ${target.pathname}?${query}`;
+    };
+    stub.answer(key(routeTarget("whoami", {}, "")), {
+      status: 200,
+      body: '{"name":"studio-reader","tags":["management"]}',
+    });
+    stub.answer(key(routeTarget("overview-version", {}, "")), {
+      status: 200,
+      body: '{"rabbitmq_version":"4.3.6","product_name":"RabbitMQ"}',
+    });
+    stub.answer(typeCheckKey("/", "orders"), { status: 200, body: STREAM_ANSWER });
+    return stub;
+  }
+
+  test("query() runs the read, cancelQuery() stops it by id, and an unknown id answers false", async () => {
+    const stub = connectedStub();
+    const hanging = hangingDial();
+    const record = served(
+      rabbitmqProviderImpl({ managementTransport: stub.factory, dial: hanging.dial }) as ProviderImpl<unknown>,
+    );
+    const { handle } = await record.open(openContext());
+    const pending = record.console.execute(
+      handle,
+      { statement: READ, page: { unlimited: true }, runId: "q-provider" },
+      callContext(),
+    );
+    await until(() => hanging.calls() === 1, "the dial");
+    expect(await record.console.cancel?.(handle, { runId: "unknown" }, callContext())).toEqual({ cancelled: false });
+    expect(await record.console.cancel?.(handle, { runId: "q-provider" }, callContext())).toEqual({ cancelled: true });
+    expect(refusalOf(await rejection(pending)).message).toBe(READ_CANCELLED_BEFORE_START);
+    await record.close(handle, callContext());
+  });
+
+  test("the session's close during delivery: no open socket once it is awaited, the close sent, the rows so far kept", async () => {
+    const target = await peer([...handshakeSteps(), { send: delivery(1, BigInt(5), "orders") }, { waitMs: 30_000 }]);
+    const recording = recordingDial();
+    const record = served(
+      rabbitmqProviderImpl({
+        managementTransport: connectedStub().factory,
+        dial: recording.dial,
+      }) as ProviderImpl<unknown>,
+    );
+    const { handle } = await record.open(openContext({ connection: { amqpPort: String(target.port) } }));
+    const pending = record.console.execute(handle, { statement: READ, page: { unlimited: true } }, callContext());
+    await until(() => frames(target, ACK).length === 1, "the ack");
+    await record.close(handle, callContext());
+    // No time window: the socket is destroyed by the time the close resolves, not some time after it.
+    expect(recording.sockets).toHaveLength(1);
+    expect(recording.sockets.every((socket) => socket.destroyed)).toBe(true);
+    await until(() => frames(target, CONNECTION_CLOSE).length === 1, "the hard drop's connection.close");
+    const result = await answered(await pending);
+    expect(result.warnings.map((each) => each.message)).toEqual([cancelWarning(BigInt(5))]);
   });
 });
