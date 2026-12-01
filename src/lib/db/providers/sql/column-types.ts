@@ -1,3 +1,4 @@
+import { declaredColumnTypes } from "@libredb/provider-sdk/sql";
 import type { QueryResult } from "@/lib/types";
 
 /**
@@ -31,31 +32,11 @@ import type { QueryResult } from "@/lib/types";
  */
 
 /**
- * Collects the declared types of one result, dropping the columns that declared none.
- *
- * Returns a spreadable object rather than a map, because the established convention
- * (`toQueryResult` in the Trino and ClickHouse providers) is to omit `columnTypes`
- * ENTIRELY when it would be empty, so a consumer can decide from the field's presence
- * alone. The Postgres, MySQL, SQL Server and Oracle results spread it through their
- * wrappers below; SQLite and Db2 call it directly.
- *
- * `Object.fromEntries` rather than assignment into a literal: a column name is
- * arbitrary SQL output, and `columnTypes["__proto__"] = t` on an object literal
- * REPLACES the prototype instead of adding a property (measured in bun 1.3.14), which
- * would leave the key absent for every consumer that asks with `Object.hasOwn`.
+ * The collector of one result's declared types is the SDK's (`@libredb/provider-sdk/sql`), shared with the provider
+ * packages; SQLite and Db2 call it directly, and the Postgres, MySQL, SQL Server and Oracle results spread it through
+ * their wrappers below. Each wrapper and its table move into its engine's package with that engine.
  */
-export function declaredColumnTypes(
-  pairs: Iterable<readonly [string, string | undefined]>,
-): Pick<QueryResult, "columnTypes"> {
-  const declared = new Map<string, string>();
-  for (const [name, type] of pairs) {
-    // The names arrive unique: the result's own `fields` (`uniqueFieldNames`), or Oracle's,
-    // whose driver numbers a repeat itself. A repeated name here would mean a caller passed
-    // the declared names instead; the last one's type is then the one kept.
-    if (type !== undefined) declared.set(name, type);
-  }
-  return declared.size > 0 ? { columnTypes: Object.fromEntries(declared) } : {};
-}
+export { declaredColumnTypes };
 
 /**
  * `pg` reports a column's type as a `pg_type` OID (`field.dataTypeID`), never a name.

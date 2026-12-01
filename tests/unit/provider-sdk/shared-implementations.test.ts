@@ -1,8 +1,8 @@
 /**
- * One implementation: the row helpers, the shared SQL writing functions core exports and binds, and the composed
- * statement primitives and catalog cell readers of agent mode are the SDK's own, by identity, so Studio and a provider
- * package built on the same SDK version compute one answer, and core's `keyRowsByPosition` adds only its error class to
- * the SDK's rule.
+ * One implementation: the row helpers, the shared SQL writing functions core exports and binds, the composed
+ * statement primitives and catalog cell readers of agent mode, and the declared column types collector the legacy SQL
+ * providers import are the SDK's own, by identity, so Studio and a provider package built on the same SDK version
+ * compute one answer, and core's `keyRowsByPosition` adds only its error class to the SDK's rule.
  */
 import { describe, expect, test } from "bun:test";
 import * as sdkAgent from "@libredb/provider-sdk/agent";
@@ -13,6 +13,7 @@ import * as catalogRows from "@/lib/agent/catalog-rows";
 import * as primitives from "@/lib/agent/composed-sql-primitives";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { QueryError } from "@/lib/db/errors";
+import * as columnTypes from "@/lib/db/providers/sql/column-types";
 import { quoteLiteral } from "@/lib/sql/values";
 import * as objectPath from "@/lib/db/object-path";
 import { SQL_WRITING_FUNCTIONS } from "@/lib/db/sql-writing";
@@ -117,5 +118,10 @@ describe("core's shared helpers are the SDK's", () => {
       sdkAgent.equalsClause("name", " o'k ", "table", writer),
     );
     expect(primitives.equalsClause("name", undefined, "table", provider)).toBe("");
+  });
+
+  test("the declared column types collector core's column types module exports is the SDK's, by identity", () => {
+    expect(typeof sdkSql.declaredColumnTypes).toBe("function");
+    expect(columnTypes.declaredColumnTypes).toBe(sdkSql.declaredColumnTypes);
   });
 });

@@ -5,9 +5,11 @@
  * and the functions themselves, one under each name the vocabulary lists, with `binaryText`; and the vocabulary of
  * Studio's shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, with the fills of a declined change,
  * `MIGRATION_DECLINE_FILLS`, and their slot and name types (clause S-19).
+ * The declared column types collector, `declaredColumnTypes`, with its answer type `DeclaredColumnTypes`.
  * Studio's SQL readers, every engine's grammar row and Studio's SQL writing import them from
  * `@libredb/provider-sdk/sql` by name, and a provider package writes the literals its declaration names with them.
  */
+export { type DeclaredColumnTypes, declaredColumnTypes } from "./column-types";
 export {
   type BlockCommentGrammar,
   type BracketGrammar,

@@ -167,7 +167,7 @@ These are a snapshot; they leave the provider tree only when their slice moves t
 | Imported module | Importers | Destination |
 |---|---|---|
 | `sql/sql-base.ts` | 18 units | the legacy SQL base class, retired with the legacy bridge |
-| `sql/column-types.ts` | 6 units | SDK `/sql`, as a pure column type reader |
+| `sql/column-types.ts` | 6 units | the collector is SDK `/sql`'s, which the file re-exports; each driver reader moves into its engine's package |
 | `sql/pg-wire-cancel.ts` | postgres | moves into the postgres provider |
 | `sql/sqlite-create-table.ts`, `sql/sqlite-int64.ts` | libsql | an SDK subpath shared by the two SQLite dialects, which PR 9 names |
 | `industrial/mtconnect/xml.ts`, `industrial/mtconnect/xml-bounds.ts` | netconf | SDK `/xml`, as a pure bounded XML reader |
@@ -181,7 +181,7 @@ These are a snapshot as well.
 - `node:` builtins are part of the runtime every provider runs in: `node:crypto` in 17 units, `node:net` in 9 and `node:tls` in 5 are the most used.
 - `monaco-editor` is imported by the 11 editor language rows, and goes with the browser catalog of phase 3.
 - `@libredb/provider-sdk` is the contract every provider builds on, imported by name: `/values` holds the value codec that was `src/lib/db/value-codec.ts` and the JSON text and byte count readers that were core's, and `/errors` the error record's vocabulary and the driver error row contract that was `src/lib/db/driver-errors/types.ts`.
-- `@libredb/provider-sdk/sql` is imported by 47 provider files, the 41 grammar rows among them, for the grammar facts' type and compatibility default.
+- `@libredb/provider-sdk/sql` is imported by 47 provider files, the 41 grammar rows among them, for the grammar facts' type and compatibility default, and `sql/column-types.ts` imports it for the declared column types collector it re-exports.
 
 ## Imports from core into provider directories
 
