@@ -258,16 +258,17 @@ export function useTabManager({
   /**
    * Asks the shell's server for `form`'s request of the object at `path`, and hands `open` the text it answered, once
    * and only while the connection that asked is still the active one. A refusal is toasted in the server's sentence and
-   * opens nothing; with no writer, the click is refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`.
+   * opens nothing; with no writer, the click is refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Answers the promise
+   * that settles once the answer is handled, or `undefined` where nothing was asked.
    */
   const fetchServerRequest = useCallback(
-    (form: "table" | "select", path: readonly string[], open: (text: string) => void) => {
+    (form: "table" | "select", path: readonly string[], open: (text: string) => void): Promise<void> | undefined => {
       if (writeServerRequest === undefined) {
         toast.error(SERVER_REQUEST_UNAVAILABLE_SENTENCE);
-        return;
+        return undefined;
       }
       const askedFor = activeConnection?.id;
-      writeServerRequest(form, path).then(
+      return writeServerRequest(form, path).then(
         (text) => {
           if (activeConnectionId.current === askedFor) open(text);
         },
@@ -279,6 +280,14 @@ export function useTabManager({
     },
     [activeConnection?.id, writeServerRequest],
   );
+
+  /*
+   * The tree clicks whose request the server is still writing, by connection, path and database override. A data tab
+   * is found and focused only once it exists, and a server-written one exists only when the answer arrives, so a second
+   * activation in between would ask again, open a second identical tab and run the request twice. It asks nothing
+   * instead; the key leaves the set when the answer is handled or refused, so a later click asks again.
+   */
+  const tableRequestsInFlight = useRef(new Set<string>());
 
   // LOAD EFFECT — restore tabs from localStorage on connection switch
   useEffect(() => {
@@ -630,7 +639,12 @@ export function useTabManager({
 
       // The package's request, fetched from the server, runs through the same run path as any other tab's text.
       if (onServer) {
-        fetchServerRequest("table", path, openTab);
+        const inFlight = JSON.stringify([activeConnection?.id ?? null, key, databaseOverride ?? null]);
+        if (tableRequestsInFlight.current.has(inFlight)) return;
+        const asked = fetchServerRequest("table", path, openTab);
+        if (asked === undefined) return;
+        tableRequestsInFlight.current.add(inFlight);
+        void asked.finally(() => tableRequestsInFlight.current.delete(inFlight));
         return;
       }
       const newQuery = generatedOrRefused(() => generate(marked));

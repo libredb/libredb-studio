@@ -3404,6 +3404,59 @@ describe("a package engine whose requests its package writes on the server", () 
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
+  test("a second click while the first request is in flight asks nothing and opens one tab", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const text = `walk ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs.slice(1).map((tab) => tab.query)).toEqual([text]);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(executeFn).toHaveBeenCalledTimes(1);
+  });
+
+  test("a click after a refused request asks the server again", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    await act(async () => {
+      pending[0]?.reject(new Error(`refused ${crypto.randomUUID()}`));
+      await pending[0]?.promise.catch(() => undefined);
+    });
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer).toHaveBeenCalledTimes(2);
+  });
+
   test("Generate Query on such an engine opens an unrun tab with the text the server wrote", async () => {
     const planted = requestEngine();
     const { writer, pending } = pendingWriter();
