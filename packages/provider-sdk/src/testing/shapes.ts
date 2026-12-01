@@ -1034,10 +1034,11 @@ const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   agentReadRoots: field,
 });
 
-const callContext = record<ContextData<CallContext>>({ deadline: required(number) });
+const callContext = record<ContextData<CallContext>>({ deadline: required(number), studioVersion: optional(text) });
 
 const openContext = record<ContextData<OpenContext>>({
   deadline: required(number),
+  studioVersion: optional(text),
   engine: required(text),
   connectionId: required(text),
   seedId: optional(text),

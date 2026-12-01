@@ -567,6 +567,56 @@ describe("serve", () => {
     }
   });
 
+  test("Studio's version crosses serve as data in the context's frame, and a refused open's cleanup close carries the open's", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const studioVersion = marker();
+    const withVersion = <C extends CallContext>(ctx: C): C => ({ ...ctx, studioVersion });
+
+    const opened = await impl.open(withVersion(openContext()));
+    await impl.console.execute(opened.handle, request(), withVersion(callContext()));
+    await impl.health(opened.handle, withVersion(callContext()));
+    await impl.close(opened.handle, withVersion(callContext()));
+
+    expect(fx.seen.map((item) => [item.call, item.ctx?.studioVersion])).toEqual([
+      ["open", studioVersion],
+      ["console.execute", studioVersion],
+      ["health", studioVersion],
+      ["close", studioVersion],
+    ]);
+    const contextFrames = frames.filter((frame) => frame.direction === "to-provider");
+    expect(contextFrames.length).toBe(4);
+    for (const frame of contextFrames) expect(frame.text).toContain(studioVersion);
+
+    // A host context without a version reaches the provider without the key.
+    const bare = fixture();
+    const bareOpened = await served(bare).impl.open(openContext());
+    expect(bareOpened.handle).toBeDefined();
+    expect(Object.hasOwn(bare.seen[0]?.ctx as object, "studioVersion")).toBe(false);
+
+    // A version that is no text is refused at its frame, before the provider is called.
+    const wrong = fixture();
+    const refused = await failure(() =>
+      served(wrong).impl.open({ ...openContext(), studioVersion: 7 } as unknown as OpenContext),
+    );
+    expect((refused as FrameRefusalError).refusals).toEqual([
+      { rule: "frame-value-unreadable", call: "open", part: "context", pointer: "/studioVersion" },
+    ]);
+    expect(wrong.seen).toEqual([]);
+
+    // A refused open answer's cleanup close is handed the open's version.
+    const refusing = fixture({ endScope: false });
+    refusing.answers.open = () => ({
+      handle: refusing.handle,
+      refine: { calls: { console: { endScope: "offered" } } },
+    });
+    expect(await failure(() => served(refusing).impl.open(withVersion(openContext())))).toBeInstanceOf(
+      CallRefusalError,
+    );
+    const close = refusing.seen.find((item) => item.call === "close");
+    expect(close?.ctx?.studioVersion).toBe(studioVersion);
+  });
+
   test("the host's own context and request are left as the host built them, and the host receives decoded copies of each answer", async () => {
     const fx = fixture();
     const { impl } = served(fx);
