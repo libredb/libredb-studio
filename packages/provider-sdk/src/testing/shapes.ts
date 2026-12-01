@@ -27,7 +27,7 @@ import type {
   ActiveSession,
   ActiveSessionDetails,
   ColumnSchema,
-  ConnectionFieldValues,
+  ContractFieldValues,
   Container,
   DatabaseObject,
   DatabaseOverview,
@@ -256,18 +256,26 @@ function listOf(reader: Reader): Reader {
   };
 }
 
+/** Keys a closed record admits beside its shape's: each key of the form `name`, read by `reader`. */
+interface OtherKeys {
+  readonly name: RegExp;
+  readonly reader: Reader;
+}
+
 /**
- * A reader of a closed record of `shape`: every own key, enumerable or not, is one the shape defines, each required
- * key is present, and each member is a data property its reader admits. A getter is never called.
+ * A reader of a closed record of `shape`: every own key, enumerable or not, is one the shape defines, or of the form
+ * `others` admits, each required key is present, and each member is a data property its reader admits. A getter is
+ * never called.
  */
-function record<T>(shape: ShapeOf<T>): Reader {
+function record<T>(shape: ShapeOf<T>, others?: OtherKeys): Reader {
   const entries: Readonly<Record<string, Required | Optional>> = shape;
   return (item, pointer, found) => {
     if (!isPlainRecord(item)) return unreadable(pointer, found);
     const keys = Object.getOwnPropertyNames(item);
     for (const key of keys) {
       const at = pointerTo(pointer, key);
-      const entry = Object.hasOwn(entries, key) ? entries[key] : undefined;
+      const other = others !== undefined && others.name.test(key) ? { optional: others.reader } : undefined;
+      const entry = Object.hasOwn(entries, key) ? entries[key] : other;
       if (entry === undefined) {
         found.push({ rule: "frame-key-unknown", pointer: at, name: key });
         continue;
@@ -975,8 +983,17 @@ const connectionValue: Reader = (item, pointer, found) => {
 
 const field = optional(connectionValue);
 
-/** The connection's values, keyed by the contract's field names, every one optional. */
-const CONNECTION = Object.freeze<ShapeOf<ConnectionFieldValues>>({
+/**
+ * A field an engine declares for itself, keyed by a name of the manifest's `declaredFieldName` form, read as a
+ * connection value beside the contract's fields: the open context carries each one the connection sets.
+ */
+const DECLARED_CONNECTION_FIELDS: OtherKeys = Object.freeze({
+  name: /^[a-z][A-Za-z0-9]{0,63}$/,
+  reader: connectionValue,
+});
+
+/** The values of the contract's connection fields, keyed by field name, every one optional. */
+const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   host: field,
   port: field,
   connectionString: field,
@@ -1021,7 +1038,7 @@ const openContext = record<ContextData<OpenContext>>({
   engine: required(text),
   connectionId: required(text),
   seedId: optional(text),
-  connection: required(record<ConnectionFieldValues>(CONNECTION)),
+  connection: required(record<ContractFieldValues>(CONNECTION, DECLARED_CONNECTION_FIELDS)),
   tunnelFarEnd: optional(record<TunnelFarEnd>({ host: required(text), port: required(number) })),
   tunnelRoute: optional(text),
   admittedFile: optional(text),

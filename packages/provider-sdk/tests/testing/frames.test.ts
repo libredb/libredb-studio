@@ -1353,7 +1353,7 @@ describe("readFrame", () => {
     ]);
   });
 
-  test("a connection's keys are the contract's field names and each value a connection field value", () => {
+  test("a connection's keys are the contract's field names or a declared field's name, and each value a connection field value", () => {
     const fieldNames = SCHEMA.$defs.fieldName?.enum ?? [];
     const connection = (value: Json) =>
       readFrame(
@@ -1368,8 +1368,10 @@ describe("readFrame", () => {
     expect(connection({ host: marker(), port: 1, allowInsecureAuth: true, namespaces: [marker(), marker()] })).toEqual(
       [],
     );
-    expect(connection({ notAField: marker() })).toEqual([
-      refusal("frame-key-unknown", "open", "context", "/connection/notAField", "notAField"),
+    // A name of the declared field form is a field the engine declares for itself; a key of no field form is refused.
+    expect(connection({ notAField: marker() })).toEqual([]);
+    expect(connection({ not_a_field: marker() })).toEqual([
+      refusal("frame-key-unknown", "open", "context", "/connection/not_a_field", "not_a_field"),
     ]);
     expect(connection({ host: null, port: { value: 1 }, namespaces: [1], database: [[marker()]] })).toEqual([
       unreadable("/connection/host"),
@@ -1400,6 +1402,31 @@ describe("readFrame", () => {
 
     expect(refusals.length).toBe(8);
     for (const value of planted) expect(text).not.toContain(value);
+  });
+});
+
+describe("the open context's connection values", () => {
+  test("a field the engine declares for itself is read as a connection value, and a key of another form is refused", () => {
+    const declared = openContext((draft) => {
+      draft.connection.plannedRoute = marker();
+      draft.connection.routeHops = 3;
+    });
+    const wrongValue = openContext((draft) => (draft.connection.plannedRoute = { nested: marker() }));
+    const otherForm = openContext((draft) => (draft.connection.Planned_route = marker()));
+
+    expect(read("open", "context", declared)).toEqual([]);
+    expect(read("open", "context", wrongValue)).toEqual([
+      { rule: "frame-value-unreadable", call: "open", part: "context", pointer: "/connection/plannedRoute" },
+    ]);
+    expect(read("open", "context", otherForm)).toEqual([
+      {
+        rule: "frame-key-unknown",
+        call: "open",
+        part: "context",
+        pointer: "/connection/Planned_route",
+        name: "Planned_route",
+      },
+    ]);
   });
 });
 
