@@ -111,6 +111,14 @@ describe("the manifest", () => {
     expect(engine?.facets.maintenance).toEqual([]);
   });
 
+  test("the editor write path's proof names an export of the package's own module", async () => {
+    const legacyProof = legacyCapabilities.capabilities.writeReach.editor.proof;
+    const proof = (engine?.safeguards.writePaths.editor as { proof?: unknown } | undefined)?.proof;
+    expect(proof).toEqual({ module: "src/amqp/codec.ts", symbol: legacyProof.symbol });
+    const codec = (await import("../../src/amqp/codec")) as Record<string, unknown>;
+    expect(typeof codec[legacyProof.symbol]).toBe("function");
+  });
+
   test("the empty AMQP port caution is the legacy sentence", () => {
     // The legacy provider's `connectWarnings()` for an empty AMQP port, at a2b360bb6.
     expect(engine?.cautions).toEqual([
