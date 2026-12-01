@@ -25,7 +25,8 @@
  *   exactly as a legacy provider's is admitted (`admittedFile` in src/lib/db/provider-files.ts): read from `database`,
  *   or from the connection string, a leading `file:` removed, where the declaration accepts one; `:memory:` as it is;
  *   otherwise the absolute path, resolved against the working directory now. Studio's own storage files, a path in a
- *   providers directory, a path the check cannot read, a NUL byte, a name that is not text and a connection string that
+ *   providers directory, a path in a state directory a served engine record declares, a path the check cannot read, a
+ *   NUL byte, a name that is not text and a connection string that
  *   names no file after its scheme are refused by name, naming no provider, the unreadable path by the filesystem's
  *   error code alone, never the path. A connection that names no file is handed none, and the package's own open
  *   refuses it in its own words. The member is set by the admission alone, never from a value the connection carries,

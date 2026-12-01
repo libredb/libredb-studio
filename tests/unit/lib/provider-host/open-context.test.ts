@@ -23,7 +23,7 @@ import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
 import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
-import { RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
+import { RESERVED_STATE_DIRECTORY_PATH, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -37,6 +37,8 @@ import {
   type EditableEngine,
   opensLocalFile,
   packageRow,
+  withCatalog,
+  withEngineRecord,
 } from "../../../helpers/package-catalog";
 import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
 
@@ -549,5 +551,35 @@ describe("the local file a package's open is handed", () => {
     expect(error.message).toBe(RESERVED_STORAGE_PATH);
     expect(error.provider).toBeUndefined();
     expect(errorOutcome(error)).toBe("not-sent");
+  });
+});
+
+describe("the state directory an engine declares, against a package's local file", () => {
+  test("a package engine's local file in a declared state directory is refused before its open, naming no provider", async () => {
+    const granted = admittedFor("acme-ocstated", admittedManifest("acmeocstated", opensLocalFile));
+    const composed = composeServerCatalog(
+      [granted],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(granted, "acmeocstated", { opensLocalFile: true })]),
+    );
+    const declared = Object.freeze({ name: "acme-state", environment: "ACME_STATE_ROOT" });
+    const catalog = withEngineRecord(composed, "acmeocstated", (engine) => ({ ...engine, stateDirectory: declared }));
+    const engine = catalog.engines.get("acmeocstated") as EngineRecord;
+    const root = path.join(path.dirname(scratch.storageFile), declared.name);
+    await withCatalog(catalog, () => {
+      const error = refusalOf(() =>
+        packageOpenContext({
+          connection: connectionOf(engine, { database: path.join(root, "x.db") }),
+          engine,
+          execution: {},
+          deadline: Date.now() + 1000,
+          signal,
+        }),
+      );
+      expect(error).toBeInstanceOf(DatabaseConfigError);
+      expect(error.message).toBe(RESERVED_STATE_DIRECTORY_PATH);
+      expect(error.provider).toBeUndefined();
+      expect(errorOutcome(error)).toBe("not-sent");
+    });
   });
 });

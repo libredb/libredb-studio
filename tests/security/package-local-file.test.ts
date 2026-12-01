@@ -17,6 +17,10 @@
  * POSIX answers `ENOTDIR`, which is refused by its code; Windows reports such a path as absent, and the connection is
  * admitted as a file not created yet; on both, no answer and no log line holds the path. Markers are generated at run
  * time.
+ *
+ * A state directory an engine declares (`EngineRecord.stateDirectory`) is reserved the same way: a second planted
+ * package engine, whose row grants a local file and takes a denied file-access posture, declares one on its record, so
+ * the refusal is read at the route both as an administrator and as a non-admin, whose posture is denied.
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -27,14 +31,20 @@ import type { ProviderImpl } from "@libredb/provider-sdk/calls";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { clearProviderCache } from "@/lib/db/factory";
-import { PATH_NOT_CHECKED, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
+import { PATH_NOT_CHECKED, RESERVED_STATE_DIRECTORY_PATH, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
 import { createMockRequest, parseResponseJSON } from "../helpers/mock-next";
-import { admittedFor, admittedManifest, opensLocalFile, packageRow } from "../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  opensLocalFile,
+  packageRow,
+  withEngineRecord,
+} from "../helpers/package-catalog";
 import { type ReservedScratch, takeReservedScratch } from "../helpers/reserved-file-paths";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
@@ -52,6 +62,14 @@ const { POST } = await import("@/app/api/db/test-connection/route");
 
 /** The planted engine, whose register row grants it a local file. */
 const FILED = "acmesecfiled";
+/**
+ * The planted engine whose register row grants it a local file and refuses no denied file-access posture, and whose
+ * record declares a state directory.
+ */
+const STATED = "acmesecstated";
+/** The state directory `STATED`'s record declares: its name under the data directory and its variable. */
+const DECLARED = Object.freeze({ name: "acme-state", environment: "ACME_STATE_ROOT" });
+
 /** The names of the package calls a case saw, in order. */
 const seen: string[] = [];
 
@@ -75,13 +93,19 @@ beforeAll(() => {
   scratch = takeReservedScratch("libredb-package-local-file-");
   installHostCore(createHostCore(), "test");
   const filed = admittedFor("acme-sec-filed", admittedManifest(FILED, opensLocalFile));
-  installServerCatalog(
-    composeServerCatalog(
-      [{ ...filed, record: { ...filed.record, impl: recordingImpl() } }],
-      [],
-      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(filed, FILED, { opensLocalFile: true })]),
-    ),
+  const stated = admittedFor("acme-sec-stated", admittedManifest(STATED, opensLocalFile));
+  const composed = composeServerCatalog(
+    [
+      { ...filed, record: { ...filed.record, impl: recordingImpl() } },
+      { ...stated, record: { ...stated.record, impl: recordingImpl() } },
+    ],
+    [],
+    STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(filed, FILED, { opensLocalFile: true }),
+      packageRow(stated, STATED, { opensLocalFile: true, deniedFileAccessRefusal: null }),
+    ]),
   );
+  installServerCatalog(withEngineRecord(composed, STATED, (engine) => ({ ...engine, stateDirectory: DECLARED })));
 });
 afterAll(async () => {
   await clearProviderCache();
@@ -92,11 +116,12 @@ afterAll(async () => {
 /** The route's status and body for `connection`, posted as the dialog posts it. */
 async function routeAnswer(
   connection: Record<string, unknown>,
+  type: string = FILED,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   clearRateLimitState();
   const request = createMockRequest("/api/db/test-connection", {
     method: "POST",
-    body: { connection: { id: "user-conn", name: "Mine", type: FILED, ...connection } },
+    body: { connection: { id: "user-conn", name: "Mine", type, ...connection } },
   });
   const response = await POST(request as never);
   return { status: response.status, body: (await parseResponseJSON(response)) as Record<string, unknown> };
@@ -198,6 +223,60 @@ describe("the local file of a provider package's engine", () => {
         });
         expect(seen).toEqual([]);
       }
+      expect(JSON.stringify(answer.body)).not.toContain(marker);
+      const logged = logs.flatMap((log) => log.mock.calls).map((call) => call.map(textOf).join(" "));
+      expect(logged.filter((line) => line.includes(marker))).toEqual([]);
+    } finally {
+      for (const log of logs) log.mockRestore();
+    }
+  });
+
+  test("a package engine's file connection is refused a declared state directory at the route, not-sent, before its open, under either file-access posture", async () => {
+    const root = path.join(path.dirname(scratch.storageFile), DECLARED.name);
+    try {
+      for (const role of ["admin", "user"]) {
+        mockGetSession.mockImplementation(async () => ({ role, username: role }));
+        for (const file of [path.join(root, "trusted", "certs", "new.pem"), root]) {
+          seen.length = 0;
+          // oxlint-disable-next-line no-await-in-loop -- each answer is read before the next post.
+          const answer = await routeAnswer({ database: file }, STATED);
+          expect([role, file, answer.status]).toEqual([role, file, 400]);
+          expect(answer.body).toMatchObject({
+            code: "CONFIG_ERROR",
+            error: RESERVED_STATE_DIRECTORY_PATH,
+            outcome: "not-sent",
+          });
+          expect(seen).toEqual([]);
+        }
+
+        // A file beside the root is a file like any other.
+        seen.length = 0;
+        // oxlint-disable-next-line no-await-in-loop -- each answer is read before the next post.
+        const beside = await routeAnswer({ database: `${root}-beside.db` }, STATED);
+        expect([role, beside.status]).toEqual([role, 200]);
+        expect(seen).toEqual(["open", "health", "close"]);
+      }
+    } finally {
+      mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));
+    }
+  });
+
+  test("the refusal of a file in a declared state directory names its rule and never the path", async () => {
+    const marker = randomUUID();
+    const logs = (["debug", "info", "warn", "error"] as const).map((level) =>
+      spyOn(logger, level).mockImplementation(() => undefined),
+    );
+    seen.length = 0;
+    try {
+      const root = path.join(path.dirname(scratch.storageFile), DECLARED.name);
+      const answer = await routeAnswer({ database: path.join(root, marker, "acme.db") }, STATED);
+      expect(answer.status).toBe(400);
+      expect(answer.body).toMatchObject({
+        code: "CONFIG_ERROR",
+        error: RESERVED_STATE_DIRECTORY_PATH,
+        outcome: "not-sent",
+      });
+      expect(seen).toEqual([]);
       expect(JSON.stringify(answer.body)).not.toContain(marker);
       const logged = logs.flatMap((log) => log.mock.calls).map((call) => call.map(textOf).join(" "));
       expect(logged.filter((line) => line.includes(marker))).toEqual([]);

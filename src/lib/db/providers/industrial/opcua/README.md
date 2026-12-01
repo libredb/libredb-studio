@@ -56,4 +56,5 @@ name and can throw (see `hostname-guard.ts`).
 - asyncua never hands back a history continuation point, so paging falls back to the timestamp.
 - The product image's `HOME` is `/nonexistent` and cannot be created, so the LIBRARY's own default PKI root can never be used.
   The root defaults to `<data directory>/opcua-pki` instead, and `LIBREDB_OPCUA_PKI_ROOT` overrides it: requiring the variable meant the engine could not be connected at all in a default install, which a browser run measured.
-  Studio's provider factory decides the root (`opcuaPkiRoot` in `src/lib/db/provider-files.ts`) and hands it to the provider, which reads no environment of its own.
+  The engine's facets row declares the root as its state directory (`engine-facets.ts`), Studio's core resolves it (`stateDirectoryRoot` in `src/lib/db/provider-files.ts`) and hands it to the provider, which reads no environment of its own.
+  Core also refuses a database file in that directory.

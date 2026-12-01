@@ -71,7 +71,7 @@ const { LEGACY_ENGINES } = await import("@/lib/provider-host/legacy-adapter/reco
 const { LEGACY_ENGINE_IDS } = await import("@/lib/provider-host/legacy-adapter/identity");
 const { egressDecision } = await import("@/lib/db/egress-decision");
 const { trustMaterial } = await import("@/lib/db/trust-material");
-const { LEGACY_PROVIDER_HOST, opcuaPkiRoot } = await import("@/lib/db/provider-files");
+const { stateDirectoryRoot } = await import("@/lib/db/provider-files");
 const { STUDIO_GRANT_REGISTER } = await import("@/lib/db/claim-grants");
 const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose");
 const { quoteTypeId } = await import("@/lib/db/type-id");
@@ -83,7 +83,7 @@ type DatabaseType = import("@/lib/types").DatabaseType;
  * The arguments each build passes its constructor, by the engines whose arguments differ from the
  * `(connection, options, context)` every other build passes: Spark takes no context (its third parameter, the wire
  * transport, is a test's seam), Kubernetes takes an empty dependency object before it, and OPC UA takes its library
- * loader and its PKI root after it.
+ * loader and its PKI root, the host's state directory, after it.
  */
 const ARGUMENT_COUNT: Readonly<Record<string, number>> = { spark: 2, kubernetes: 4, opcua: 5 };
 const CONTEXT_AT: Readonly<Record<string, number | null>> = { spark: null, kubernetes: 3 };
@@ -123,8 +123,8 @@ describe("the legacy adapter's open", () => {
 
   test("the open loads each legacy engine's build from the module the index names and calls it with the connection's copy, the options, the build context and the host, answering what it builds", async () => {
     expect(ROWS.map(({ id }) => id)).toEqual([...LEGACY_ENGINE_IDS].sort());
-    expect(Object.isFrozen(LEGACY_PROVIDER_HOST)).toBe(true);
-    expect(LEGACY_PROVIDER_HOST.opcuaPkiRoot).toBe(opcuaPkiRoot);
+    // At least one legacy record declares a state directory, so the host's root is read below, not only its absence.
+    expect([...LEGACY_ENGINES.values()].some((engine) => engine.stateDirectory !== null)).toBe(true);
     const exportOf = new Map(ROWS.map(({ id, exportName }) => [id, exportName]));
 
     for (const [id, engine] of LEGACY_ENGINES) {
@@ -156,7 +156,16 @@ describe("the legacy adapter's open", () => {
         expect(context).toMatchObject(execution);
         expect(context.egress).toBe(egressDecision());
         expect(context.trust).toBe(engine.connection.readsTrustMaterial ? trustMaterial() : undefined);
-        expect(call.args[3]).toBe(LEGACY_PROVIDER_HOST);
+        // The host: frozen, holding the root of the state directory the record declares, or undefined where it
+        // declares none.
+        const host = call.args[3] as Record<string, unknown>;
+        expect(Object.isFrozen(host)).toBe(true);
+        expect(Object.keys(host)).toEqual(["stateDirectory"]);
+        const declared = engine.stateDirectory;
+        expect([id, host.stateDirectory]).toEqual([
+          id,
+          declared === null ? undefined : stateDirectoryRoot(declared, id as DatabaseType),
+        ]);
       }
     }
   });
@@ -176,7 +185,7 @@ describe("the legacy adapter's open", () => {
         const loader = ts.createSourceFile("loader.ts", `(${args[3]})`, ts.ScriptTarget.Latest, true);
         expect(moduleSpecifiers(loader.text)).toEqual(["./library"]);
         expect(args[3]).toContain("openLibrarySession(read)");
-        expect(args[4]).toBe("host.opcuaPkiRoot(connection.type)");
+        expect(args[4]).toBe("host.stateDirectory");
       }
     }
     const classes = [...builds.values()].map(({ className }) => className);

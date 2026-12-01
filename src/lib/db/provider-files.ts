@@ -2,7 +2,7 @@
  * The host files core decides for a provider before it is built or opened (FND-2 slice 3).
  *
  * A provider package runs in Studio's own process (the provider plugins design section 0.1), so which file on Studio's
- * host a connection opens, and which directory OPC UA keeps its client identity in, are core's decisions, not a
+ * host a connection opens, and which directory an engine keeps its own state in, are core's decisions, not a
  * provider's: a provider that resolved a path against the working directory at connect, or read a setting of
  * Studio's, would answer by whatever the process's working directory and environment were then. The legacy adapter's
  * open (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts), which the provider factory's
@@ -23,14 +23,19 @@
  *
  * Both admissions also refuse, by name, a path in the server's providers directory or its bundled providers directory
  * (`providersDirectoryCheck` in `@/lib/provider-host/providers-dir`): each directory, anything in it and its lock, from
- * which Studio reads the provider packages it may load.
+ * which Studio reads the provider packages it may load. The database file admission alone then refuses, by name, a
+ * path in a state directory a served engine record declares (`EngineRecord.stateDirectory`), its root included,
+ * whatever the file-access posture: a host path field may still name a file there, such as a certificate an operator
+ * keeps beside an engine's own identity.
  *
- * `opcuaPkiRoot`: OPC UA's PKI root. This module is the only code that reads `LIBREDB_OPCUA_PKI_ROOT`;
+ * `stateDirectoryRoot`: the root of a declared state directory, which the legacy adapter's open hands the engine's
+ * build (`LegacyProviderHost` in `./types`). This module is the only code under src/ outside the provider modules that
+ * reads a declared state directory's variable, and it reads it by the declaration, never by a name of its own;
  * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it, and holds that no provider module reaches
  * `@/lib/data-dir`.
  */
 import * as path from "path";
-import { reservedStorageCheck, storageLocation } from "@/lib/data-dir";
+import { canonicalPath, directoryTreeCheck, reservedStorageCheck, storageLocation } from "@/lib/data-dir";
 import { providersDirectoryCheck } from "@/lib/provider-host/providers-dir";
 import {
   ADMITTED_FILE,
@@ -40,8 +45,8 @@ import {
   type HostPathField,
 } from "@/lib/types";
 import { DatabaseConfigError } from "./errors";
-import type { LegacyProviderHost } from "./types";
-import { type EngineConnection, type EngineRecord, servedEngineRecord } from "./server-catalog";
+import type { StateDirectoryDeclaration } from "./types";
+import { type EngineConnection, type EngineRecord, servedEngineRecord, servedEngines } from "./server-catalog";
 
 /** The refusal of a connection that names one of Studio's own storage files. */
 export const RESERVED_STORAGE_PATH =
@@ -50,6 +55,13 @@ export const RESERVED_STORAGE_PATH =
 /** The refusal of a connection that names the server's providers directory, a path in it or its lock. */
 export const RESERVED_PROVIDERS_PATH =
   "This path is in the server's providers directory and cannot be opened as a connection";
+
+/**
+ * The refusal of a database file that names a state directory a served engine declares, its root or a path in it. It
+ * names the rule, and neither the engine nor the path.
+ */
+export const RESERVED_STATE_DIRECTORY_PATH =
+  "This path is in a directory the server keeps a provider's own state in and cannot be opened as a connection";
 
 /** The refusal of a file name holding a NUL byte, which no filesystem path holds. */
 export const NUL_IN_DATABASE_PATH = "Invalid database path: NUL bytes are not allowed";
@@ -118,11 +130,13 @@ function legacyForm(connection: DatabaseConnection): FileRefusalForm {
  * 6. Exactly `:memory:`: admitted as `:memory:`.
  * 7. Holding a NUL byte: refused by name (`NUL_IN_DATABASE_PATH`), before anything is resolved.
  * 8. Resolved against the working directory now; one of Studio's own storage files (`reservedStorageCheck`) is refused
- *    by name (`RESERVED_STORAGE_PATH`), and then a path in the providers directory (`providersDirectoryCheck`) by its
- *    own name (`RESERVED_PROVIDERS_PATH`). A path the check cannot read, where the filesystem answers anything but "no
- *    such file" (a path through a regular file, a symbolic link loop, a directory the server cannot search), is refused
- *    by name too (`PATH_NOT_CHECKED`, followed by the filesystem's message, the original error kept as `cause`).
- *    An error reading Studio's own storage files or the providers directory is the server's, and is raised as it is.
+ *    by name (`RESERVED_STORAGE_PATH`), then a path in the providers directory (`providersDirectoryCheck`) by its
+ *    own name (`RESERVED_PROVIDERS_PATH`), and then a path in a state directory a served engine record declares
+ *    (`reservedStateDirectoryCheck`) by its own name (`RESERVED_STATE_DIRECTORY_PATH`). A path the check cannot read,
+ *    where the filesystem answers anything but "no such file" (a path through a regular file, a symbolic link loop, a
+ *    directory the server cannot search), is refused by name too (`PATH_NOT_CHECKED`, followed by the filesystem's
+ *    message, the original error kept as `cause`). An error reading Studio's own storage files, the providers
+ *    directory or a state directory's root is the server's, and is raised as it is.
  * 9. Otherwise admitted as that absolute path.
  *
  * The copy is an object spread, so every other marker survives, and `database` and `connectionString` stay as the
@@ -149,7 +163,8 @@ export function admittedFileConnection<T extends DatabaseConnection>(connection:
  * `open` as `admittedFile`, in the package form: no provider named, the error code alone.
  *
  * @throws {DatabaseConfigError} For a name that is not text, a connection string that names no file after its scheme,
- * a NUL byte, one of Studio's own storage files, a path in a providers directory or a path the check cannot read.
+ * a NUL byte, one of Studio's own storage files, a path in a providers directory, a path in a declared state directory
+ * or a path the check cannot read.
  */
 export function admittedFile(engine: EngineRecord, connection: EngineConnection, form: FileRefusalForm): string | null {
   if (!engine.grants.opensLocalFile) return null;
@@ -157,7 +172,7 @@ export function admittedFile(engine: EngineRecord, connection: EngineConnection,
   if (file === null || file === IN_MEMORY) return file;
   if (file.includes("\0")) throw new DatabaseConfigError(NUL_IN_DATABASE_PATH, form.provider);
   const absolute = path.resolve(file);
-  const reserved = reservedOrUnchecked(absolute, form, "");
+  const reserved = reservedOrUnchecked(absolute, form, "", "database-file");
   if (reserved !== null) throw new DatabaseConfigError(reserved, form.provider);
   return absolute;
 }
@@ -225,6 +240,7 @@ function withoutAdmittedHostPaths<T extends DatabaseConnection>(connection: T): 
  *    by its own name (`<field>: ` and `RESERVED_PROVIDERS_PATH`), and a path the check cannot read is refused by name too
  *    (`<field>: ` and `PATH_NOT_CHECKED`, followed by the filesystem's message, the original error kept as `cause`).
  *    An error reading Studio's own storage files or the providers directory is the server's, and is raised as it is.
+ *    A path in a declared state directory is admitted: only a database file may not name one.
  * 6. Otherwise admitted as that absolute path; text of spaces only is a path, as the library would be handed it.
  *
  * The admitted paths are a frozen record on an object spread of the connection, so every other marker survives and the
@@ -247,33 +263,40 @@ export function admittedHostPathConnection<T extends DatabaseConnection>(connect
     if (named.includes("\0"))
       throw new DatabaseConfigError(`Invalid ${field}: NUL bytes are not allowed`, connection.type);
     const absolute = path.resolve(named);
-    const reserved = reservedOrUnchecked(absolute, legacyForm(connection), `${field}: `);
+    const reserved = reservedOrUnchecked(absolute, legacyForm(connection), `${field}: `, "host-path");
     if (reserved !== null) throw new DatabaseConfigError(`${field}: ${reserved}`, connection.type);
     admitted[field] = absolute;
   }
   return { ...connection, [ADMITTED_HOST_PATHS]: Object.freeze(admitted) };
 }
 
+/** Which admission asks `reservedOrUnchecked`: a connection's database file, or a host path field's file. */
+type Admission = "database-file" | "host-path";
+
 /**
- * The refusal of `absolute` when it is one of Studio's own storage files (`reservedStorageCheck`, `RESERVED_STORAGE_PATH`)
- * or a path in the providers directory (`providersDirectoryCheck`, `RESERVED_PROVIDERS_PATH`), in that order; null when
- * it is neither. An error reading Studio's own files or the providers directory is raised as it is, since it is the
- * server's fault and not the connection's. A filesystem error either check raises on the connection's path, one that
- * carries an error code, is raised again as a `DatabaseConfigError` naming `form.provider`, with `prefix` (the field's
- * name, for a host path field), then `PATH_NOT_CHECKED` and the filesystem's detail in `form`: its message with the
- * original as `cause`, or its error code alone. The connection is refused either way, and the caller is told why. Any
- * other error is raised as it is.
+ * The refusal of `absolute` when it is one of Studio's own storage files (`reservedStorageCheck`, `RESERVED_STORAGE_PATH`),
+ * a path in the providers directory (`providersDirectoryCheck`, `RESERVED_PROVIDERS_PATH`), or, for the database file
+ * admission only, a path in a declared state directory (`reservedStateDirectoryCheck`, `RESERVED_STATE_DIRECTORY_PATH`),
+ * in that order; null when it is none. An error reading Studio's own files, the providers directory or a state
+ * directory's root is raised as it is, since it is the server's fault and not the connection's. A filesystem error a
+ * check raises on the connection's path, one that carries an error code, is raised again as a `DatabaseConfigError`
+ * naming `form.provider`, with `prefix` (the field's name, for a host path field), then `PATH_NOT_CHECKED` and the
+ * filesystem's detail in `form`: its message with the original as `cause`, or its error code alone. The connection is
+ * refused either way, and the caller is told why. Any other error is raised as it is.
  */
 function reservedOrUnchecked(
   absolute: string,
   form: FileRefusalForm,
   prefix: string,
-): typeof RESERVED_STORAGE_PATH | typeof RESERVED_PROVIDERS_PATH | null {
+  admission: Admission,
+): typeof RESERVED_STORAGE_PATH | typeof RESERVED_PROVIDERS_PATH | typeof RESERVED_STATE_DIRECTORY_PATH | null {
   const isStorage = reservedStorageCheck();
   const isProviders = providersDirectoryCheck();
+  const isStateDirectory = admission === "database-file" ? reservedStateDirectoryCheck() : null;
   try {
     if (isStorage(absolute)) return RESERVED_STORAGE_PATH;
-    return isProviders(absolute) ? RESERVED_PROVIDERS_PATH : null;
+    if (isProviders(absolute)) return RESERVED_PROVIDERS_PATH;
+    return isStateDirectory?.(absolute) === true ? RESERVED_STATE_DIRECTORY_PATH : null;
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (typeof code !== "string") throw error;
@@ -286,58 +309,68 @@ function reservedOrUnchecked(
   }
 }
 
+/** The value of the variable `declared` names, trimmed, or undefined when it is unset. Read at each call. */
+function declaredValue(declared: StateDirectoryDeclaration): string | undefined {
+  return process.env[declared.environment]?.trim();
+}
+
 /**
- * The environment variable naming OPC UA's PKI root.
+ * The check of a connection's database file against the state directory of every served engine record that declares
+ * one (`servedEngines` in ./server-catalog, `EngineRecord.stateDirectory`): with none, nothing is reserved. For each
+ * declaration two roots are reserved, each the directory and everything in it (`directoryTreeCheck` in
+ * `@/lib/data-dir`, by folded key as configured and as real path, and by the identity of the candidate's existing
+ * ancestors):
  *
- * Read from the server's own environment rather than from a connection, because a private key is the installation's
- * identity and not one reader's setting: every connection from this Studio presents the same client certificate, which
- * is what a server administrator adds to a trust list once.
+ * - the default root, `<data directory>/<name>` under the storage location this process took, always, whether or not it
+ *   exists and whether or not the variable is set, since a file created at its name would keep the directory from being
+ *   made;
+ * - the variable's trimmed value, when it is set and absolute.
+ *
+ * A relative value reserves nothing and throws nothing here: no root is resolved from it, the declaring engine's own
+ * open refuses it by name (`stateDirectoryRoot`), and one engine's setting never stops another engine's connection.
+ * The roots are read here, and an error reading their identity other than "nothing there" is the server's and is thrown
+ * here; the check this returns reads only the candidate, so what it throws is about the candidate's path.
  */
-export const OPCUA_PKI_ROOT_ENV = "LIBREDB_OPCUA_PKI_ROOT";
-
-/** The directory under Studio's own data directory that holds OPC UA's client PKI by default. */
-export const OPCUA_PKI_DIRECTORY = "opcua-pki";
+function reservedStateDirectoryCheck(): (candidate: string) => boolean {
+  const { dataDirectory } = storageLocation();
+  const roots: string[] = [];
+  for (const engine of servedEngines().values()) {
+    const declared = engine.stateDirectory;
+    if (declared === null) continue;
+    roots.push(path.join(dataDirectory, declared.name));
+    const value = declaredValue(declared);
+    if (value !== undefined && value !== "" && path.isAbsolute(value)) roots.push(path.resolve(value));
+  }
+  const checks = roots.map((root) => directoryTreeCheck(root));
+  return (candidate) => {
+    if (checks.length === 0) return false;
+    const resolved = canonicalPath(path.resolve(candidate));
+    return checks.some((check) => check.byKey(resolved) || check.byIdentity(resolved));
+  };
+}
 
 /**
- * Where OPC UA keeps its client key pair and trust list: `LIBREDB_OPCUA_PKI_ROOT`, trimmed, when it is set and absolute;
- * `opcua-pki` under the data directory of the storage location this process took when it is unset, empty or blank; a
- * relative value is refused by name, naming `type`. Read at each OPC UA build, by OPC UA's build through
- * `LEGACY_PROVIDER_HOST`, which the legacy adapter's open (src/lib/provider-host/legacy-adapter/open.ts) hands every
- * build; the build hands the root to the provider.
- *
- * THE LIBRARY'S DEFAULT CANNOT WORK IN THE PRODUCT IMAGE, AND THAT IS MEASURED, NOT FEARED. On a first connect, even in
- * None mode, `node-opcua-client` generates a private key and a self-signed client certificate under the platform's own
- * config directory (`$HOME/.config/node-opcua-default-nodejs/PKI` on Linux). Measured on
- * `ghcr.io/libredb/libredb-studio:0.18.2`, the process runs as uid 1001 whose home is `/nonexistent`, and a `mkdir`
- * there fails `EACCES`; `src/lib/db/providers/industrial/opcua/pki.ts` keeps the measurement. So the root never falls
- * back to a setting that depends on `HOME`.
- *
- * THE DEFAULT IS STUDIO'S DATA DIRECTORY, AND IT IS THERE BECAUSE A BROWSER RUN SHOWED WHAT NO DEFAULT COST. Requiring
- * the variable was the first answer: measured end to end in a real browser, a reader who installed Studio, picked OPC
- * UA and pressed Test Connection was told the engine needs a directory nobody had told them about. The data directory
- * is the one Studio already owns and writes, beside the storage database, so it exists and is writable in every
- * deployment, and the deployments that mount it (the chart's PVC, a Docker volume) get a client identity that survives
- * a restart. The variable still overrides it, which is what a deployment sharing one identity between replicas sets.
+ * The root of the state directory `declared` names: the variable it declares, trimmed, when it is set and absolute; its
+ * `name` under the data directory of the storage location this process took when the variable is unset, empty or
+ * blank; a relative value is refused by name, naming `provider`. It creates and deletes nothing, and reads the variable
+ * at each call: the legacy adapter's open calls it once per build, so the root a build is handed survives a later
+ * change of the variable.
  *
  * `isAbsolute`, NOT `startsWith("/")`, and the difference is measured: on Windows the cross-platform run refused
  * `C:\Users\RUNNER~1\AppData\Local\Temp\...` as relative. A relative value is refused because it would resolve against
  * whatever directory the server happened to start in.
+ *
+ * @throws {DatabaseConfigError} When the variable is set to a relative path.
  */
-export function opcuaPkiRoot(type: DatabaseType): string {
-  const root = process.env[OPCUA_PKI_ROOT_ENV]?.trim();
-  if (root === undefined || root === "") return path.join(storageLocation().dataDirectory, OPCUA_PKI_DIRECTORY);
+export function stateDirectoryRoot(declared: StateDirectoryDeclaration, provider: DatabaseType | undefined): string {
+  const root = declaredValue(declared);
+  if (root === undefined || root === "") return path.join(storageLocation().dataDirectory, declared.name);
   if (!path.isAbsolute(root)) {
     throw new DatabaseConfigError(
-      `${OPCUA_PKI_ROOT_ENV} is an absolute path, and this one is relative: ${root}. A relative path would ` +
+      `${declared.environment} is an absolute path, and this one is relative: ${root}. A relative path would ` +
         "resolve against whatever directory the server happened to start in.",
-      type,
+      provider,
     );
   }
   return root;
 }
-
-/**
- * What the legacy adapter's open hands every legacy provider build as its host (`LegacyProviderHost` in `./types`):
- * core's decisions a build reads, frozen. Only OPC UA's build calls `opcuaPkiRoot`, when it constructs the provider.
- */
-export const LEGACY_PROVIDER_HOST: LegacyProviderHost = Object.freeze({ opcuaPkiRoot });

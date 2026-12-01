@@ -101,9 +101,10 @@ export class OpcuaProvider extends BaseDatabaseProvider {
 
   /**
    * The execution context third, the session opener fourth and the PKI root fifth: the context decides whether this
-   * handle answers agent reads, a test substitutes its own opener, and the root is the one Studio's provider factory
-   * decided (`opcuaPkiRoot` in `src/lib/db/provider-files.ts`), carried into every session's options as it is. A
-   * provider built without one opens no session through the library (`openReadOnlySession` refuses it by name).
+   * handle answers agent reads, a test substitutes its own opener, and the root is the one core resolved from the state
+   * directory this engine declares (`stateDirectoryRoot` in `src/lib/db/provider-files.ts`), carried into every
+   * session's options as it is. A provider built without one opens no session through the library
+   * (`openReadOnlySession` refuses it by name).
    */
   public constructor(
     config: DatabaseConnection,
@@ -648,9 +649,10 @@ export class OpcuaProvider extends BaseDatabaseProvider {
  * surfaced as an uncaught one. Constructing a provider must not depend on that, so the import happens when a session is
  * actually opened.
  *
- * The PKI root is core's decision (FND-2 slice 3): `LIBREDB_OPCUA_PKI_ROOT`, or `opcua-pki` under Studio's data
- * directory, which the host's `opcuaPkiRoot` reads at this build and hands over, so nothing the environment says at
- * connect reaches the provider; a relative variable is refused there, before the provider is built.
+ * The PKI root is core's decision (FND-2 slice 3): the state directory this engine's facets row declares
+ * (./engine-facets.ts), `LIBREDB_OPCUA_PKI_ROOT` or `opcua-pki` under Studio's data directory, which core resolves for
+ * this build and hands over as the host's `stateDirectory`, so nothing the environment says at connect reaches the
+ * provider; a relative variable is refused by core, before the provider is built.
  */
 export const OPCUA_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context, host) =>
   new OpcuaProvider(
@@ -661,5 +663,5 @@ export const OPCUA_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, 
       const { openLibrarySession } = await import("./library");
       return openLibrarySession(read);
     },
-    host.opcuaPkiRoot(connection.type),
+    host.stateDirectory,
   );

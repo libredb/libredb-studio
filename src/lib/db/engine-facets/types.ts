@@ -6,14 +6,20 @@
  * so neither opens a connection for an operation the engine does not offer. A legacy engine's record also composes its
  * client facts' query language, query dialect and explain format from its row's editor binding (`EngineFacets.editor`),
  * the three editor facts no generated module holds by engine, and its client facts' monitoring panels from its row's
- * `monitoring`, which the dashboard and the admin Operations page read from the engine's served catalog entry.
+ * `monitoring`, which the dashboard and the admin Operations page read from the engine's served catalog entry, and its
+ * state directory from its row's `stateDirectory`, where the row declares one.
  * Studio grants the agent readings from the engine's legacy row in the grant register (src/lib/db/claim-grants.ts),
  * never from a row here.
  *
  * This module loads nothing: a row module imports it only as types, and the one value here is the panel vocabulary.
  */
 
-import type { ExplainFormat, MaintenanceOperation, ProviderCapabilities } from "@/lib/db/types";
+import type {
+  ExplainFormat,
+  MaintenanceOperation,
+  ProviderCapabilities,
+  StateDirectoryDeclaration,
+} from "@/lib/db/types";
 
 /**
  * The seven monitoring panels, in the order the dashboard draws them. Each is the key of `MonitoringData` its read
@@ -66,6 +72,13 @@ export interface EngineFacets {
    * declaration. A connected provider may refine its explain format; the binding states the declared one.
    */
   readonly editor: EditorBinding;
+  /**
+   * The directory the engine's provider keeps its own state in across connections, where it keeps one: its name under
+   * Studio's data directory and the variable that moves it. The engine's legacy record copies it
+   * (`EngineRecord.stateDirectory`); core resolves its root for each build and refuses a database file in it. Absent for
+   * an engine that keeps none.
+   */
+  readonly stateDirectory?: StateDirectoryDeclaration;
 }
 
 /** One engine's editor binding, each fact typed by Studio's capability unions, so a misspelt value does not compile. */
