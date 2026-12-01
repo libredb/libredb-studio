@@ -128,23 +128,3 @@ export function harness(
     prepared: () => prepared,
   };
 }
-
-const SQLITE_STATISTICS = [
-  { table_name: "orders", index_name: "orders_customer_idx", stat: "1000 4" },
-  // ANALYZE writes no `sqlite_stat1` row for a table with no index, and the LEFT
-  // JOIN in the composed read is what keeps the table listed at all.
-  { table_name: "notes", index_name: null, stat: null },
-];
-
-/**
- * What a SQLite-dialect server answers the availability probe and the composed statistics read: the probe finds
- * `sqlite_stat1` only `withStatisticsTable`.
- */
-export function answerSqlite(withStatisticsTable: boolean): (sql: string) => Promise<QueryResult> {
-  return async (sql: string) => {
-    if (sql.includes("name = 'sqlite_stat1'")) {
-      return result(withStatisticsTable ? [{ name: "sqlite_stat1" }] : []);
-    }
-    return result(SQLITE_STATISTICS);
-  };
-}
