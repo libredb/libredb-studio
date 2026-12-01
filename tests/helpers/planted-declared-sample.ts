@@ -12,7 +12,7 @@
  * that needs it first hands `PLANTED_FIRST_ORDER`.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { samplePathVariable, sampleSeedId, sampleSwitchVariable } from "@/lib/seed/sample-names";
 import type { DeclaredSample, PackageSamples } from "@/lib/seed/samples";
@@ -39,13 +39,17 @@ export interface PlantedDeclaredSample {
 /**
  * Writes the planted sample's asset into `artifact` (created when absent) and answers it, offered to `roles`
  * (administrators only unless given, as Studio's grant offers a sample whose engine refuses a handle under a denied
- * file-access posture).
+ * file-access posture). The answer names the artifact by its real path, as admission does (`resolveArtifactDirectory`
+ * in src/lib/provider-host/provider-artifact.ts): the copy holds the asset's real path inside it, and a temporary
+ * directory is not always spelled by its real path (macOS reaches it through the /var link, and Windows may spell it
+ * with a short 8.3 name).
  */
 export function plantDeclaredSample(artifact: string, roles: readonly string[] = ["admin"]): PlantedDeclaredSample {
   const bytes = randomBytes(64);
   const asset = "sample/data.db";
   mkdirSync(path.join(artifact, "sample"), { recursive: true });
   writeFileSync(path.join(artifact, ...asset.split("/")), bytes);
+  const real = realpathSync.native(artifact);
   const declared: DeclaredSample = Object.freeze({
     engine: PLANTED_SAMPLE_ENGINE,
     name: PLANTED_SAMPLE_NAME,
@@ -54,7 +58,7 @@ export function plantDeclaredSample(artifact: string, roles: readonly string[] =
     sha256: createHash("sha256").update(bytes).digest("hex"),
     bytes: bytes.length,
     roles: Object.freeze([...roles]),
-    artifact,
+    artifact: real,
   });
   return { packages: { declared: [declared], refused: new Map() }, declared, bytes };
 }

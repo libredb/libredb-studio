@@ -28,6 +28,7 @@ import {
   refusalOf,
   rejection,
 } from "../helpers/served";
+import { MISSING_IN_PROCESS_WAL_READ_ONLY, titleUnless } from "../helpers/special-files";
 
 let dir: string;
 
@@ -126,9 +127,16 @@ describe("the agent read-only execution profile (#328)", () => {
  * One scratch directory for the describe, created as it is collected so the hostile corpus can name paths inside it: a
  * statement that writes elsewhere then leaves evidence where this describe can see it. The sessions run in process
  * (`LIBREDB_SQLITE_WORKER=0`), as the legacy describe forced: its subject is the engine's `query_only` boundary, not the
- * child transport, and the worker's child hung on Windows under the repeated pragma (Bun 1.4.x).
+ * child transport, and the worker's child hung on Windows under the repeated pragma (Bun 1.4.x). Under Bun on macOS the
+ * describe is skipped: the in-process driver there cannot read the WAL-mode file the seed leaves, so every read would
+ * fail and each "rejected" case would pass on that failure rather than on the engine's refusal.
  */
-describe("agent statement boundary, layer (b): SQLite refuses the same statements with the pipeline bypassed", () => {
+const LAYER_B = titleUnless(
+  "agent statement boundary, layer (b): SQLite refuses the same statements with the pipeline bypassed",
+  MISSING_IN_PROCESS_WAL_READ_ONLY,
+);
+
+describe.skipIf(MISSING_IN_PROCESS_WAL_READ_ONLY !== null)(LAYER_B, () => {
   const SCRATCH = mkdtempSync(join(tmpdir(), "sqlite-agent-security-"));
   const TARGET_DB = join(SCRATCH, "target.db");
   /** Paths the corpus tries to create. Nothing may ever exist at them. */

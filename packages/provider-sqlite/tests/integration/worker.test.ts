@@ -31,6 +31,7 @@ import {
   refusalOf,
   rejection,
 } from "../helpers/served";
+import { MISSING_IN_PROCESS_WAL_READ_ONLY, titleUnless } from "../helpers/special-files";
 
 /** A statement that cannot finish before it is killed: one billion recursive steps. */
 const SLOW =
@@ -38,17 +39,26 @@ const SLOW =
 
 const dir = mkdtempSync(join(tmpdir(), "sqlite-package-worker-"));
 
-afterAll(async () => {
-  // Windows keeps a WAL -shm memory mapping for a beat after SIGKILL ends its child, so the removal retries.
+/**
+ * Removes `path`, and everything under it, retrying while Windows still holds a file a killed child had open: it keeps
+ * a WAL -shm memory mapping for a beat after SIGKILL ends the child. The retry is this loop's own, since Bun's `rmSync`
+ * does not apply Node's `maxRetries`: on windows-latest a removal handed `maxRetries: 20` and `retryDelay: 50` failed
+ * with EBUSY in a case that took 187 ms in all.
+ */
+async function removeWhenReleased(path: string): Promise<void> {
   for (let attempt = 0; attempt < 20; attempt++) {
     try {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(path, { recursive: true, force: true });
       return;
     } catch {
       await Bun.sleep(200);
     }
   }
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(path, { recursive: true, force: true });
+}
+
+afterAll(async () => {
+  await removeWhenReleased(dir);
 });
 
 /** Starts a child on `name` under the suite's directory, handed the declared environment. */
@@ -335,10 +345,12 @@ describe("SQLite child-process worker", () => {
     expect(workerTimeoutMs(declaredEnv(declared("not-a-number")))).toBeUndefined();
     expect(workerTimeoutMs(declaredEnv(declared("-5")))).toBeUndefined();
     expect(workerTimeoutMs(declaredEnv(declared("50")))).toBe(50);
-    const client = await start("env-timeout.db", 50);
+    // The bound covers the child's open too, and a Windows child takes longer than 50 ms to start and open its file, so
+    // the client is started under a bound its open fits in and the statement still cannot.
+    const client = await start("env-timeout.db", 2_000);
     try {
       const killed = await outcome(client.all(SLOW));
-      expect(killed).toMatchObject({ message: "SQLite worker timed out after 50ms (all)", stop: "timed-out" });
+      expect(killed).toMatchObject({ message: "SQLite worker timed out after 2000ms (all)", stop: "timed-out" });
       expect(client.isAlive()).toBe(false);
     } finally {
       client.terminate();
@@ -551,6 +563,11 @@ describe("SQLite child-process worker", () => {
   });
 });
 
+const IN_PROCESS_PAST_DEADLINE = titleUnless(
+  "on the in-process driver a statement that ends past the deadline is refused with the time it took and the budget it was handed",
+  MISSING_IN_PROCESS_WAL_READ_ONLY,
+);
+
 describe("the worker through the provider", () => {
   test("100,000 rows and a BLOB come back whole through the worker", async () => {
     const { provider, handle } = await opened(join(dir, `big-${crypto.randomUUID()}.db`));
@@ -733,7 +750,7 @@ describe("the worker through the provider", () => {
     }
   });
 
-  test("on the in-process driver a statement that ends past the deadline is refused with the time it took and the budget it was handed", async () => {
+  test.skipIf(MISSING_IN_PROCESS_WAL_READ_ONLY !== null)(IN_PROCESS_PAST_DEADLINE, async () => {
     const { provider, handle, session } = await openedWithSession(await seeded("budget-in-process.db"), {
       policy: AGENT_STATEMENTS,
       env: { LIBREDB_SQLITE_WORKER: "0" },
@@ -757,11 +774,13 @@ describe("the worker through the provider", () => {
     const file = await seeded("restart-fails.db");
     const { provider, handle, session } = await openedWithSession(file, { policy: AGENT_STATEMENTS });
     try {
-      session.worker?.terminate();
-      // The read-only open creates nothing, so the restarted child cannot open a file that is gone. Windows keeps the
-      // killed child's handle for a beat, so the removal retries.
-      for (const path of [file, `${file}-wal`, `${file}-shm`])
-        rmSync(path, { force: true, maxRetries: 20, retryDelay: 50 });
+      const worker = session.worker;
+      if (worker === null) throw new Error("the read-only session runs no child");
+      const exited = once(childOf(worker), "exit");
+      worker.terminate();
+      await exited;
+      // The read-only open creates nothing, so the restarted child cannot open a file that is gone.
+      await Promise.all([file, `${file}-wal`, `${file}-shm`].map(removeWhenReleased));
       const refusal = refusalOf(await rejection(readOnlyOn(provider, handle, "SELECT v FROM t", 30_000)));
       expect(refusal.kind).toBe("database");
       expect(refusal.message).toContain("unable to open database file");

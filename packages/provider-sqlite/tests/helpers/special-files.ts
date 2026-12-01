@@ -35,6 +35,25 @@ export const MISSING_UNWRITABLE_FILE: string | null =
       : null;
 
 /**
+ * Null where the in-process driver reads a WAL-mode file through a read-only open, a reason elsewhere. Bun on macOS
+ * serves `node:sqlite` from Apple's system SQLite (Bun's macOS build loads /usr/lib/libsqlite3.dylib), and there a
+ * read-only handle's first read of a WAL-mode file with no `-wal` or `-shm` beside it fails "unable to open database
+ * file": oven-sh/bun#45171, open on 2026-12-01, which reads the same file through Bun's binding once a standard SQLite
+ * is loaded instead. Node reads it on every platform, so a file's child, which is always `node`, is unaffected; only a
+ * host that runs the package under Bun on macOS with the worker turned off meets it. Platform and runtime rather than a
+ * probe, as above.
+ */
+export const MISSING_IN_PROCESS_WAL_READ_ONLY: string | null =
+  process.platform === "darwin" && typeof process.versions.bun === "string"
+    ? "Bun's node:sqlite on macOS is Apple's SQLite, whose read-only handle cannot read a WAL-mode file without its -wal and -shm (oven-sh/bun#45171)"
+    : null;
+
+/** `title`, carrying the reason its cases are skipped when `missing` names one. */
+export function titleUnless(title: string, missing: string | null): string {
+  return missing === null ? title : `${title} [skipped: ${missing}]`;
+}
+
+/**
  * The child's hard limit. A child that opens the package's record and is refused at once reports in well under a
  * second, so only a blocked open comes near it, even on a loaded CI machine.
  */

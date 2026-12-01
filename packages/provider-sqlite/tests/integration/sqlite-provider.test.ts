@@ -41,9 +41,11 @@ import {
   CHILD_TEST_TIMEOUT_MS,
   MISSING_POSIX_SPECIAL_FILES,
   MISSING_UNWRITABLE_FILE,
+  MISSING_IN_PROCESS_WAL_READ_ONLY,
   makeFifo,
   runInChild,
   SERVED_MODULE,
+  titleUnless,
 } from "../helpers/special-files";
 
 let dir: string;
@@ -604,17 +606,23 @@ async function readOnly(
 
 /**
  * The two handles the profile opens: a file's child, and the in-process driver a host that turned the worker off runs
- * it on. Each opens the file under SQLite's read-only open and sets `query_only`, so every case below runs on both.
+ * it on. Each opens the file under SQLite's read-only open and sets `query_only`, so every case below runs on both,
+ * except where the in-process driver cannot read the WAL-mode file an editor session leaves (the third member).
  */
 const PROFILE_PLACEMENTS = [
-  ["a file's child process", {}],
-  ["the in-process driver (LIBREDB_SQLITE_WORKER=0)", { LIBREDB_SQLITE_WORKER: "0" }],
+  ["a file's child process", {}, null],
+  [
+    titleUnless("the in-process driver (LIBREDB_SQLITE_WORKER=0)", MISSING_IN_PROCESS_WAL_READ_ONLY),
+    { LIBREDB_SQLITE_WORKER: "0" },
+    MISSING_IN_PROCESS_WAL_READ_ONLY,
+  ],
 ] as const;
 
-describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s", (_label, env) => {
+describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s", (_label, env, missing) => {
+  const placementTest = test.skipIf(missing !== null);
   const profile: Opening = { policy: AGENT_STATEMENTS, env };
 
-  test("returns rows for a legitimate SELECT", async () => {
+  placementTest("returns rows for a legitimate SELECT", async () => {
     await withSession(
       await seededProfileFile(),
       async (provider, handle) => {
@@ -628,7 +636,7 @@ describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s",
     );
   });
 
-  test("PRAGMA query_only reads back enabled after open", async () => {
+  placementTest("PRAGMA query_only reads back enabled after open", async () => {
     await withSession(
       await seededProfileFile(),
       async (provider, handle) => {
@@ -638,7 +646,7 @@ describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s",
     );
   });
 
-  test("the database itself rejects a write through the profile", async () => {
+  placementTest("the database itself rejects a write through the profile", async () => {
     const file = await seededProfileFile();
     await withSession(
       file,
@@ -653,7 +661,7 @@ describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s",
     });
   });
 
-  test("the database itself rejects a schema change through the profile", async () => {
+  placementTest("the database itself rejects a schema change through the profile", async () => {
     await withSession(
       await seededProfileFile(),
       async (provider, handle) => {
@@ -671,13 +679,13 @@ describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s",
 
   // The read-only open is what creates nothing: `query_only` is set only after the open, which would already have
   // created the file under a read-write open.
-  test("a missing file in an existing directory is not created", async () => {
+  placementTest("a missing file in an existing directory is not created", async () => {
     const file = fileAt("profile-missing");
     await rejection(opened(file, profile));
     expect(existsSync(file)).toBe(false);
   });
 
-  test("query_only is re-asserted before every statement, so a disable cannot persist", async () => {
+  placementTest("query_only is re-asserted before every statement, so a disable cannot persist", async () => {
     await withSession(
       await seededProfileFile(),
       async (provider, handle) => {
@@ -689,7 +697,7 @@ describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s",
     );
   });
 
-  test("VACUUM INTO cannot copy the database to another path, even after disabling query_only", async () => {
+  placementTest("VACUUM INTO cannot copy the database to another path, even after disabling query_only", async () => {
     const target = fileAt("vacuum-into");
     await withSession(
       await seededProfileFile(),
@@ -704,7 +712,7 @@ describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s",
     expect(existsSync(target) ? statSync(target).size : 0).toBe(0);
   });
 
-  test("executes only the first statement of multi-statement input; the tail never runs", async () => {
+  placementTest("executes only the first statement of multi-statement input; the tail never runs", async () => {
     const file = await seededProfileFile();
     await withSession(
       file,
@@ -718,7 +726,7 @@ describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s",
     });
   });
 
-  test("enforces the row budget with a typed error instead of truncating", async () => {
+  placementTest("enforces the row budget with a typed error instead of truncating", async () => {
     await withSession(
       await seededProfileFile(),
       async (provider, handle) => {
@@ -734,7 +742,7 @@ describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s",
     );
   });
 
-  test("enforces the byte budget with a typed error instead of truncating", async () => {
+  placementTest("enforces the byte budget with a typed error instead of truncating", async () => {
     await withSession(
       await seededProfileFile(),
       async (provider, handle) => {
@@ -748,6 +756,11 @@ describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s",
     );
   });
 });
+
+const SYNCHRONOUS_PAST_BUDGET = titleUnless(
+  "under the synchronous driver a statement past the time budget has its result refused after it ends",
+  MISSING_IN_PROCESS_WAL_READ_ONLY,
+);
 
 describe("the agent read-only execution profile's boundary", () => {
   test("refuses an in-memory database under the read-only profile", async () => {
@@ -784,7 +797,7 @@ describe("the agent read-only execution profile's boundary", () => {
     );
   });
 
-  test("under the synchronous driver a statement past the time budget has its result refused after it ends", async () => {
+  test.skipIf(MISSING_IN_PROCESS_WAL_READ_ONLY !== null)(SYNCHRONOUS_PAST_BUDGET, async () => {
     // With the worker turned off nothing can interrupt the statement, so the deadline is checked once it has run. Two
     // million recursive steps take far longer than the 20 ms the call is given, on any machine.
     await withSession(
@@ -1361,25 +1374,26 @@ describe.each(HANDLES)("declared column types (#273), on %s", (_handle, target) 
 });
 
 describe("declared column types on the read-only profile (#273 + #328)", () => {
-  test.each(PROFILE_PLACEMENTS)(
-    "the agent's read-only path carries them exactly as the ordinary path does, on %s",
-    async (_placement, env) => {
-      const file = fileAt("profile-decl");
-      await withSession(file, async (provider, handle) => {
-        await query(provider, handle, "CREATE TABLE t (id INTEGER PRIMARY KEY, price REAL, v TEXT)");
-        await query(provider, handle, "INSERT INTO t VALUES (1, 1.5, 'seeded')");
-      });
-      await withSession(
-        file,
-        async (provider, handle) => {
-          const result = await readOnly(provider, handle, "SELECT id, price, v FROM t");
-          expect(result.rows).toEqual([{ id: 1, price: 1.5, v: "seeded" }]);
-          expect(declaredTypes(result.columns)).toEqual({ id: "INTEGER", price: "REAL", v: "TEXT" });
-          const computed = await readOnly(provider, handle, "SELECT COUNT(*) AS n FROM t");
-          expect(declaredTypes(computed.columns)).toBeUndefined();
-        },
-        { policy: AGENT_STATEMENTS, env },
-      );
-    },
-  );
+  for (const [placement, env, missing] of PROFILE_PLACEMENTS)
+    test.skipIf(missing !== null)(
+      `the agent's read-only path carries them exactly as the ordinary path does, on ${placement}`,
+      async () => {
+        const file = fileAt("profile-decl");
+        await withSession(file, async (provider, handle) => {
+          await query(provider, handle, "CREATE TABLE t (id INTEGER PRIMARY KEY, price REAL, v TEXT)");
+          await query(provider, handle, "INSERT INTO t VALUES (1, 1.5, 'seeded')");
+        });
+        await withSession(
+          file,
+          async (provider, handle) => {
+            const result = await readOnly(provider, handle, "SELECT id, price, v FROM t");
+            expect(result.rows).toEqual([{ id: 1, price: 1.5, v: "seeded" }]);
+            expect(declaredTypes(result.columns)).toEqual({ id: "INTEGER", price: "REAL", v: "TEXT" });
+            const computed = await readOnly(provider, handle, "SELECT COUNT(*) AS n FROM t");
+            expect(declaredTypes(computed.columns)).toBeUndefined();
+          },
+          { policy: AGENT_STATEMENTS, env },
+        );
+      },
+    );
 });
