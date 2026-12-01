@@ -26,7 +26,6 @@ import { getDBConfig } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { ConnectionError, ExecutionProfileError, QueryError, RowBudgetRefusal } from "@/lib/db/errors";
 import { ERROR_KINDS, type ErrorKind } from "@libredb/provider-sdk/errors";
-import { createDatabaseProvider } from "@/lib/db/factory";
 import { measureResultBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
@@ -217,29 +216,11 @@ const PG_INDEXES = [
   },
 ];
 
-const SQLITE_OBJECTS = [
-  {
-    name: "orders",
-    type: "table",
-    sql: "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers (id), total REAL)",
-  },
-  { name: "customers", type: "table", sql: "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT)" },
-];
-
-const SQLITE_INDEXES = [
-  { name: "orders_customer_idx", tbl_name: "orders", sql: "CREATE INDEX orders_customer_idx ON orders (customer_id)" },
-];
-
 function answerPostgres(sql: string): QueryResult {
   if (sql.includes("information_schema.columns")) return result(PG_COLUMNS);
   if (sql.includes("pg_constraint")) return result(PG_RELATIONS);
   return result(PG_INDEXES);
 }
-
-function answerSqlite(sql: string): QueryResult {
-  return result(sql.includes("'index'") ? SQLITE_INDEXES : SQLITE_OBJECTS);
-}
-
 interface Harness {
   readonly context: AgentToolContext;
   readonly queryReadOnly: ReturnType<typeof mock>;
@@ -254,8 +235,7 @@ function harness(
   answer?: (sql: string) => Promise<QueryResult>,
   declared?: ProviderCapabilities,
 ): Harness {
-  const fallback = type === "sqlite" ? answerSqlite : answerPostgres;
-  const queryReadOnly = mock(answer ?? (async (sql: string) => fallback(sql)));
+  const queryReadOnly = mock(answer ?? (async (sql: string) => answerPostgres(sql)));
   const provider = { type, queryReadOnly } as unknown as DatabaseProvider;
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
 
@@ -635,61 +615,6 @@ describe("captureContextSnapshot — the capture excludes each image's own exten
   }
 });
 
-describe("captureContextSnapshot — SQLite", () => {
-  test("takes two reads, because the table DDL carries the relations as well", async () => {
-    const h = harness("sqlite");
-
-    await captureContextSnapshot(h.context);
-
-    expect(h.statements()).toHaveLength(2);
-    expect(h.statements()[0]).toContain("'table', 'view'");
-    expect(h.statements()[1]).toContain("'index'");
-  });
-
-  test("reads columns, keys and relations out of the stored DDL", async () => {
-    const snapshot = await captured("sqlite");
-    const orders = snapshot.objects.find((table) => table.name === "orders");
-
-    expect(orders?.columns).toEqual([
-      { name: "id", type: "INTEGER", nullable: true, isPrimary: true },
-      { name: "customer_id", type: "INTEGER", nullable: false, isPrimary: false },
-      { name: "total", type: "REAL", nullable: true, isPrimary: false },
-    ]);
-    expect(orders?.foreignKeys).toEqual([
-      { columnName: "customer_id", referencedTable: "customers", referencedColumn: "id" },
-    ]);
-    expect(orders?.indexes).toEqual([{ name: "orders_customer_idx", columns: ["customer_id"], unique: false }]);
-  });
-
-  test("an index whose DDL cannot be read leaves the table's other indexes alone", async () => {
-    const h = harness("sqlite", async (sql: string) =>
-      sql.includes("'index'")
-        ? result([{ name: "broken", tbl_name: "orders", sql: "CREATE INDEX broken ON orders" }, ...SQLITE_INDEXES])
-        : result(SQLITE_OBJECTS),
-    );
-
-    const capture = await captureContextSnapshot(h.context);
-    if (capture.kind !== "captured") throw new Error("expected a snapshot");
-
-    expect(capture.snapshot.objects.find((table) => table.name === "orders")?.indexes).toEqual([
-      { name: "orders_customer_idx", columns: ["customer_id"], unique: false },
-    ]);
-  });
-
-  test("an index on a table the inventory does not carry is dropped, not invented", async () => {
-    const h = harness("sqlite", async (sql: string) =>
-      sql.includes("'index'")
-        ? result([{ name: "ghost_idx", tbl_name: "ghost", sql: "CREATE INDEX ghost_idx ON ghost (id)" }])
-        : result(SQLITE_OBJECTS),
-    );
-
-    const capture = await captureContextSnapshot(h.context);
-    if (capture.kind !== "captured") throw new Error("expected a snapshot");
-
-    expect(capture.snapshot.objects.map((table) => table.name)).toEqual(["customers", "orders"]);
-  });
-});
-
 describe("captureContextSnapshot — the fingerprint", () => {
   test("is stable across two identical builds", async () => {
     const first = await captured("postgres");
@@ -952,7 +877,7 @@ describe("captureContextSnapshot — an environment failure on the composed path
   });
 
   test("a credential the profile layer will not grant becomes an unavailable capture carrying the refusal, never a throw", async () => {
-    const h = harness("sqlite");
+    const h = harness("postgres");
 
     const capture = await captureContextSnapshot({
       ...h.context,
@@ -1098,7 +1023,7 @@ describe("captureContextSnapshot — an environment failure on the composed path
     const advice = capture.detail.split("so its schema was not read for this run. ")[1] ?? "";
     expect(advice).toContain("wire protocol");
     expect(advice).toContain("in-memory database");
-    // Not "opens empty": bun:sqlite refuses to open an anonymous database read-only at all (measured), so the claim
+    // Not "opens empty": Bun's SQLite driver refuses to open an anonymous database read-only at all (measured), so the claim
     // was false for one of the two engines that raise this code for an in-memory target.
     expect(advice).not.toContain("opens empty");
     const engines = [
@@ -1199,15 +1124,6 @@ describe("captureContextSnapshot — what the reading charged", () => {
     // The tracker's own figure and not a count of `plan.kinds`: a derived number would
     // state the reads this module intended rather than the ones the run paid for.
     expect(capture.charged?.statements).toBe(h.context.tracker.usage("run-1").executedStatements);
-  });
-
-  test("charges two on SQLite, because the dialect has two catalog reads and not three", async () => {
-    const h = harness("sqlite");
-
-    const capture = await captureContextSnapshot(h.context);
-
-    if (capture.kind !== "captured") throw new Error("expected a snapshot");
-    expect(capture.charged?.statements).toBe(2);
   });
 
   test("carries the span the tracker charged, not the engine's own elapsed time", async () => {
@@ -1379,15 +1295,21 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     };
   }
 
-  test("PostgreSQL and SQLite do not converge on it, and record no route of their own", async () => {
+  test("a composed catalog read does not converge on it, and records no route of its own", async () => {
     // The two paths are a deliberate asymmetry, and absence of `readVia` is what
     // makes a ledger written before #414 still readable: it reads as the composed
-    // catalog, which is what every such ledger came from.
+    // catalog, which is what every such ledger came from. Held on both routes to a
+    // composed read: a legacy dialect's catalog plan, and a package dialect's capture.
     const postgres = await captured("postgres");
-    const sqlite = await captured("sqlite");
-
     expect(postgres).not.toHaveProperty("readVia");
-    expect(sqlite).not.toHaveProperty("readVia");
+
+    const planted = plantedSqlOverlay({ capture: { kinds: ["columns"], kindWords: [], build: () => new Map() } });
+    await withCatalog(planted.catalog, async () => {
+      const capture = await captureContextSnapshot(plantedOverlayRun(planted).context);
+
+      if (capture.kind !== "captured") throw new Error(`expected a snapshot, got ${capture.kind}`);
+      expect(capture.snapshot).not.toHaveProperty("readVia");
+    });
   });
 
   test("an engine with no catalog plan is grounded from its provider, and says how it was read", async () => {
@@ -2920,13 +2842,6 @@ describe("captureContextSnapshot — the kind, composed on the catalog path", ()
     { id: "sequence", role: "config", label: "Sequence", labelPlural: "Sequences" },
   ];
 
-  /** The kinds `sqlite.ts` declares. */
-  const SQLITE_KINDS: readonly ObjectKindSpec[] = [
-    { id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true },
-    { id: "view", role: "relation", label: "View", labelPlural: "Views" },
-    { id: "index", role: "config", label: "Index", labelPlural: "Indexes" },
-  ];
-
   const withKinds = (kinds: readonly ObjectKindSpec[]): ProviderCapabilities => ({
     ...capabilities,
     objectKinds: kinds,
@@ -2953,14 +2868,6 @@ describe("captureContextSnapshot — the kind, composed on the catalog path", ()
 
   const answerKindedPostgres = async (sql: string): Promise<QueryResult> =>
     sql.includes("information_schema.columns") ? result(PG_KINDED_ROWS) : result([]);
-
-  const SQLITE_KINDED_ROWS = [
-    { name: "orders", type: "table", sql: "CREATE TABLE orders (id INTEGER PRIMARY KEY)" },
-    { name: "paid_orders", type: "view", sql: "CREATE VIEW paid_orders AS SELECT id FROM orders" },
-  ];
-
-  const answerKindedSqlite = async (sql: string): Promise<QueryResult> =>
-    result(sql.includes("'index'") ? [] : SQLITE_KINDED_ROWS);
 
   async function snapshotOf(
     type: DatabaseType,
@@ -3039,16 +2946,6 @@ describe("captureContextSnapshot — the kind, composed on the catalog path", ()
     expect(snapshot.kinds?.every((kind) => kind.derivedGroupings === undefined)).toBe(true);
   });
 
-  test("SQLite: sqlite_master's own word becomes the declared kind id", async () => {
-    const snapshot = await snapshotOf("sqlite", answerKindedSqlite, SQLITE_KINDS);
-
-    expect(kindById(snapshot)).toEqual({ orders: "table", paid_orders: "view" });
-    expect(snapshot.kinds).toEqual([
-      { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
-      { id: "view", role: "relation", label: "View", labelPlural: "Views" },
-    ]);
-  });
-
   test("a kind id this connection does not DECLARE is not applied to anything", async () => {
     // Ruling 5a of #789, at the join between the engine's vocabulary and the product's:
     // the ids are the PROVIDER's declaration, so a connection whose provider declares no
@@ -3111,8 +3008,7 @@ describe("captureContextSnapshot — the kind, composed on the catalog path", ()
  * each engine's `catalogCapture.kindWords` is therefore a copy of its provider's own mapping, and a copy
  * that nothing checks is a copy that drifts - which is why `POSTGRES_SYSTEM_SCHEMAS` is
  * pinned the same way in `composed-sql.test.ts`. The postgres arm stays source-level,
- * because the agent side must not import a provider module; the sqlite arm asks the
- * constructed provider instead (#981).
+ * because the agent side must not import a provider module.
  */
 describe("the composed kind vocabulary cannot drift from the provider's declaration", () => {
   const readSource = (relativePath: string): string => readFileSync(join(process.cwd(), relativePath), "utf8");
@@ -3121,29 +3017,6 @@ describe("the composed kind vocabulary cannot drift from the provider's declarat
     const capture = engineServerDialect(dialect).catalogCapture;
     return capture === "unsupported" ? {} : { ...capture.kindWords };
   };
-
-  /**
-   * The provider's own sqlite kind ids (#981). Asking the constructed provider rather than
-   * reading `sqlite.ts` as text is what makes the guard independent of how the declaration
-   * is laid out: the scrape it replaced matched a single-line entry only.
-   *
-   * Capabilities are type-driven, so this needs no socket - the same reason the
-   * `provider-meta` route can read them off a provider it never connects.
-   */
-  const declaredSqliteKindIds = async (): Promise<string[]> => {
-    const provider = await createDatabaseProvider({
-      id: "kind-vocabulary-guard",
-      name: "kind-vocabulary-guard",
-      type: "sqlite",
-      // The provider validates its config in the constructor and wants a file path, even
-      // though capabilities are read without ever connecting. `:memory:` is the documented
-      // way to satisfy that without naming a file.
-      database: ":memory:",
-      createdAt: new Date(0),
-    } satisfies DatabaseConnection);
-    return (provider.getCapabilities().objectKinds ?? []).map((kind) => kind.id);
-  };
-
   test("PostgreSQL: every relkind is mapped exactly as the provider's own CASE maps it", () => {
     // `COUNTS_RELATION_ARM` is the CASE `postgres.ts` takes its own folder counts and
     // listings from, so a relation this path calls a view is one its object browser
@@ -3159,29 +3032,6 @@ describe("the composed kind vocabulary cannot drift from the provider's declarat
     // comparison into a tautology.
     expect(Object.keys(providerMap).length).toBeGreaterThan(0);
     expect(composedMap("postgres")).toEqual(providerMap);
-  });
-
-  test("SQLite: the four words sqlite_schema types objects with are the four ids declared", async () => {
-    // Read through the provider rather than this file's text (#981). The scrape this
-    // replaced matched a single-line `{ id: "..."` entry only, so a kind declared across
-    // two lines left BOTH sides one word shorter and the guard passed over a kind nothing
-    // maps. The provider answers the same question without caring how the array is laid out.
-    const declaredIds = await declaredSqliteKindIds();
-
-    expect(declaredIds.length).toBeGreaterThan(0);
-    // The identity map, which is the claim: `sqlite_schema.type` and the declared kind
-    // ids are the same vocabulary, so neither side may gain a word alone.
-    expect(composedMap("sqlite")).toEqual(Object.fromEntries(declaredIds.map((id) => [id, id])));
-  });
-
-  test("a fifth declared kind that nothing maps fails the guard, however its entry is laid out", async () => {
-    const composed = composedMap("sqlite");
-    const declaredIds = await declaredSqliteKindIds();
-
-    // Control: the real declaration agrees, so the mutant below is the only difference.
-    expect(composed).toEqual(Object.fromEntries(declaredIds.map((id) => [id, id])));
-    // Mutant: one more declared kind, and the SAME comparison must stop holding.
-    expect(composed).not.toEqual(Object.fromEntries([...declaredIds, "fifth_kind"].map((id) => [id, id])));
   });
 });
 
