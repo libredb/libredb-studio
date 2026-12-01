@@ -14,8 +14,9 @@
  * edited in its file under src/lib/db/engine-declarations and regenerated with `bun run engines:generate`; a function
  * an engine needs of its own is added to `SQL_WRITING_FUNCTIONS` under its engine. `composeSharedSqlWriting` composes
  * the row of an engine Studio holds no function of its own for, a package's engine among them, from the shared
- * functions alone, reading no table keyed by engine id. The browser reads an engine's row from its catalog entry with
- * `sqlWritingOf`, never by its type.
+ * functions alone, reading no table keyed by engine id; such an engine's composite cells are written from the composite
+ * literal forms its declaration states (`compositeLiteralWriter`, ./composite-literals), which name no function. The
+ * browser reads an engine's row from its catalog entry with `sqlWritingOf`, never by its type.
  */
 import type { SharedSqlWritingFunction, SqlWritingSlot } from "@libredb/provider-sdk/sql";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
@@ -50,6 +51,7 @@ import {
   binaryUnhex,
   binaryZeroX,
 } from "./export-shared";
+import { compositeLiteralWriter } from "./composite-literals";
 import { NO_CONNECTION_SQL_WRITING } from "./no-connection";
 import {
   identifierBacktickBackslash,
@@ -348,13 +350,25 @@ function vocabularyOf(vocabulary: SqlWritingEntry["export"]["typeVocabulary"]): 
   });
 }
 
+/**
+ * The typed literal `facts` declares: its named function bound through `bind`, or where it states composite literal
+ * forms instead, the writer `compositeLiteralWriter` builds from them, the compiled `vocabulary` and its non-finite
+ * literals; none where it states neither. The manifest validator refuses the forms beside a named function.
+ */
+function typedLiteralOf(facts: SqlWritingEntry["export"], vocabulary: ExportTypeVocabulary, bind: Binder) {
+  const { typedLiteral, compositeLiterals } = facts;
+  if (typedLiteral !== null) return { typedLiteral: bind("typedLiteral", typedLiteral) };
+  if (compositeLiterals === undefined) return {};
+  return { typedLiteral: compositeLiteralWriter(compositeLiterals, vocabulary, Object.freeze({ ...facts.nonFinite })) };
+}
+
 /** The export hooks `facts` declares, each bound through `bind`, a hook stated as null left out. */
-function optionalHooksOf(facts: SqlWritingEntry["export"], bind: Binder) {
-  const { rewriteDeclared, declareFromSample, typedLiteral, columnWriters, createTableKey } = facts;
+function optionalHooksOf(facts: SqlWritingEntry["export"], vocabulary: ExportTypeVocabulary, bind: Binder) {
+  const { rewriteDeclared, declareFromSample, columnWriters, createTableKey } = facts;
   return {
     ...(rewriteDeclared === null ? {} : { rewriteDeclared: bind("rewriteDeclared", rewriteDeclared) }),
     ...(declareFromSample === null ? {} : { declareFromSample: bind("declareFromSample", declareFromSample) }),
-    ...(typedLiteral === null ? {} : { typedLiteral: bind("typedLiteral", typedLiteral) }),
+    ...typedLiteralOf(facts, vocabulary, bind),
     ...(columnWriters === null ? {} : { columnWriters: bind("columnWriters", columnWriters) }),
     ...(createTableKey === null
       ? {}
@@ -367,17 +381,21 @@ function optionalHooksOf(facts: SqlWritingEntry["export"], bind: Binder) {
   } satisfies Partial<ExportSpec>;
 }
 
-/** The export `facts` declares: its data as frozen copies in the declared member order, and its functions bound. */
+/**
+ * The export `facts` declares: its data as frozen copies in the declared member order, its functions bound, and its
+ * composite literal forms, where it states them, as its typed literal.
+ */
 function exportOf(facts: SqlWritingEntry["export"], bind: Binder): ExportSpec {
+  const typeVocabulary = vocabularyOf(facts.typeVocabulary);
   return Object.freeze({
     ddlTypes: Object.freeze({ ...facts.ddlTypes }),
     standsAlone: Object.freeze([...facts.standsAlone]),
     bareSpelling: Object.freeze(Object.fromEntries(facts.bareSpelling.map(({ name, spelling }) => [name, spelling]))),
-    typeVocabulary: vocabularyOf(facts.typeVocabulary),
+    typeVocabulary,
     binaryLiteral: bind("binaryLiteral", facts.binaryLiteral),
     nonFinite: Object.freeze({ ...facts.nonFinite }),
     insertForm: facts.insertForm,
-    ...optionalHooksOf(facts, bind),
+    ...optionalHooksOf(facts, typeVocabulary, bind),
   });
 }
 
