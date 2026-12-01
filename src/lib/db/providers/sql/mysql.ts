@@ -4,6 +4,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { connect as netConnect, isIP } from "node:net";
 import type { Readable } from "node:stream";
 import mysql, {
   type Pool,
@@ -100,9 +101,16 @@ import { measuredNullableAggregate } from "../../utils/measured-aggregate";
 import { CACHE_HIT_RATIO_UNAVAILABLE, formatCacheHitRatio, measuredNumber } from "@/lib/monitoring-cache-ratio";
 import { logger } from "@/lib/logger";
 import { unquoteLiteral } from "@/lib/sql/values";
-import type { QueryResultSet } from "@/lib/types";
+import { type QueryResultSet, type SSLMode, TUNNEL_FAR_END, type WithTunnelFarEnd } from "@/lib/types";
+import { type TlsIdentity, tlsIdentityOf } from "@/lib/db/http/node-transport";
 import { portableDefaultSql, showCreateColumnDefaults } from "./mysql-show-create";
 import { MYSQL_CREATE_TABLE } from "./mysql-create-table";
+
+/**
+ * The TLS modes that check the server's name as well as the chain, which mysql2 does under `verifyIdentity`. verify-ca
+ * checks the chain only, as MySQL's own VERIFY_CA does: a server's auto-generated certificate names no host.
+ */
+const CHECKS_SERVER_NAME: ReadonlySet<SSLMode> = new Set<SSLMode>(["verify-system", "verify-full"]);
 
 /**
  * MySQL's identity for the shared container-path renderer.
@@ -3222,6 +3230,9 @@ export class MySQLProvider extends SQLBaseProvider {
       return;
     }
 
+    // A name mysql2 cannot check is refused here, before any socket opens.
+    this.checkedServerName();
+
     try {
       // No pool `error` listener here, unlike the PostgreSQL and SQL Server providers
       // (#298): mysql2's pool has no pool-level `error` event to listen for. Audited in
@@ -3363,13 +3374,72 @@ export class MySQLProvider extends SQLBaseProvider {
 
     return {
       ...baseConfig,
-      host: this.config.host,
-      port: this.config.port ?? 3306,
+      ...this.dialTarget(baseConfig),
       user: this.config.user,
       password: this.config.password,
       database: this.config.database,
       ssl: this.buildSSLConfig(),
       timezone,
+    };
+  }
+
+  /**
+   * The name mysql2 checks the server's certificate against, when the panel's mode checks one (CHECKS_SERVER_NAME), or
+   * null: the host it dials directly, the SSH tunnel's far end through a tunnel (`tlsIdentityOf`), with mysql2's own
+   * default host, "localhost", for a record that names none. A pasted connection string carries its own TLS, so it has
+   * none here.
+   *
+   * An IP address is refused by name: mysql2 sends no server name for one and hands node:tls no host, so the check
+   * reads "localhost" on Node.js and the dialled address on Bun, never the address meant (measured on Node.js 24.22.1
+   * and Bun 1.4.4 with mysql2 3.24.6).
+   */
+  private checkedServerName(): TlsIdentity | null {
+    const mode = this.config.ssl?.mode;
+    if (this.config.connectionString || mode === undefined || !CHECKS_SERVER_NAME.has(mode)) return null;
+    const identity = tlsIdentityOf(
+      this.config as typeof this.config & WithTunnelFarEnd,
+      this.config.host || "localhost",
+    );
+    if (isIP(identity.name) !== 0) {
+      throw new DatabaseConfigError(
+        `TLS mode "${mode}" checks the server's name, and the MySQL driver cannot check that name for the IP address ` +
+          `${identity.name}. Use the host name the server's certificate carries, or verify-ca with the server's CA ` +
+          "certificate.",
+        "mysql",
+      );
+    }
+    return identity;
+  }
+
+  /**
+   * Where the structured form's pool connects. Directly, and through an SSH tunnel in a mode that checks no name, the
+   * record's host and port, which through a tunnel are the local forward core wrote there.
+   *
+   * Through a tunnel in a mode that checks the name, mysql2 checks it against its `host` and offers no other option
+   * for it, so `host` and `port` name the far end and every socket is dialled to the local forward through mysql2's
+   * documented `stream` option, with the keep-alive and no-delay mysql2 sets on a socket it dials itself
+   * (lib/base/connection.js).
+   */
+  private dialTarget(baseConfig: mysql.PoolOptions): Pick<mysql.PoolOptions, "host" | "port" | "stream"> {
+    const serverName = this.checkedServerName();
+    const farEnd = (this.config as typeof this.config & WithTunnelFarEnd)[TUNNEL_FAR_END];
+    if (serverName === null || farEnd === undefined) {
+      return { host: this.config.host, port: this.config.port ?? 3306 };
+    }
+    // Core writes the local forward into `host` and `port` whenever it sets the far end (`tunnelledConnection`).
+    const localHost = this.config.host as string;
+    const localPort = this.config.port as number;
+    return {
+      host: serverName.name,
+      port: farEnd.port,
+      stream: () => {
+        const socket = netConnect(localPort, localHost);
+        if (baseConfig.enableKeepAlive) {
+          socket.on("connect", () => socket.setKeepAlive(true, baseConfig.keepAliveInitialDelay));
+        }
+        socket.setNoDelay(true);
+        return socket;
+      },
     };
   }
 
@@ -3386,6 +3456,8 @@ export class MySQLProvider extends SQLBaseProvider {
         // the form. `require` is the one mode that encrypts without checking anything.
         rejectUnauthorized: connSSL.mode !== "require",
       };
+      // verify-system and verify-full also check the server's name, the one `dialTarget` hands mysql2 as its host.
+      if (connSSL.mode !== undefined && CHECKS_SERVER_NAME.has(connSSL.mode)) ssl.verifyIdentity = true;
 
       if (connSSL.caCert) ssl.ca = connSSL.caCert;
       if (connSSL.clientCert) ssl.cert = connSSL.clientCert;

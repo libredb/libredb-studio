@@ -286,9 +286,10 @@ export const ENVIRONMENT_LABELS: Record<ConnectionEnvironment, string> = {
  * (see `readBooleanTLS` in src/lib/db/connection-string/shared.ts for the rule).
  *
  * `verify-ca` checks the chain and `verify-full` also the server name. That split is honoured
- * only where the driver exposes the name check on its own - Oracle's `sslServerDNMatch` is
- * the one that does; the Node TLS drivers cannot separate the two, so both land on
- * `rejectUnauthorized: true` there and each provider doc says so. etcd's gRPC adapter could
+ * where the driver exposes the name check on its own - Oracle's `sslServerDNMatch` and
+ * mysql2's `verifyIdentity` do, and mysql2's also holds for `verify-system`; the other Node TLS
+ * drivers cannot separate the two, so both land on `rejectUnauthorized: true` there and each
+ * provider doc says so. etcd's gRPC adapter could
  * separate them and checks the name in both all the same, by decision, so that one mode means
  * one thing across engines (#1089 E5).
  *

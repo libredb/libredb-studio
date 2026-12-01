@@ -120,6 +120,7 @@ export const PROGRAMME_CONTROL_IDS = [
   "3.47",
   "3.48",
   "3.49",
+  "3.50",
 ];
 
 export const STATUSES = new Set(["Implemented", "Partial", "Not implemented"]);
