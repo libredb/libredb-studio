@@ -751,6 +751,63 @@ describe("useInlineEditing", () => {
       ]);
     });
 
+    test("a package SQL engine's key column type is read through the type wrapper it declares, and through no other", async () => {
+      // A wrapper around a declared type is the engine's fact, stated as its export type vocabulary's numericWrapper:
+      // `Opt(...)`, which this engine declares, comes off before the first word is read, so an `Opt(DATE)` key is an
+      // instant and refused; `Nullable(...)`, which it does not declare, stays on, so a `Nullable(DATE)` key is a
+      // type the engine names nothing about, asked about and written as it is.
+      const { catalog, engine } = plantedSqlEngine({
+        edit: (planted) => {
+          declaring("placeholderQuestion")(planted);
+          const writing = planted.sqlWriting as Record<string, Record<string, unknown>>;
+          writing.inlineEdit.instantTypeNames = ["date"];
+          (writing.export.typeVocabulary as Record<string, unknown>).numericWrapper = {
+            source: String.raw`^Opt\((.*)\)$`,
+            flags: "",
+          };
+        },
+      });
+      /** The hook over one row keyed by `key`, the result declaring the key column `declared`, its name edited. */
+      const editKeyedBy = async (key: unknown, declared: string) => {
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({
+                result: makeResult({
+                  rows: [{ id: key, name: "Alice", email: "alice@test.com" }],
+                  columnTypes: { id: declared, name: "TEXT" },
+                }),
+              }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "it's" }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      await editKeyedBy("2024-01-15", "Opt(DATE)");
+      expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+        description: expect.stringContaining("in 1 row you edited it is a date and time"),
+      });
+      expect(checks()).toEqual([]);
+
+      mockToastError.mockClear();
+      await editKeyedBy("2024-01-16", "Nullable(DATE)");
+      expect(mockToastError).not.toHaveBeenCalled();
+      expect(checks().map((body) => [body.sql, body.params])).toEqual([
+        ["SELECT `id`, COUNT(*) AS `key_rows` FROM users WHERE `id` IN (?) GROUP BY `id`", ["2024-01-16"]],
+      ]);
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", "2024-01-16"]],
+      ]);
+    });
+
     describe("a package SQL engine's exact decimal key that declares its width", () => {
       // A declared precision settles whether a double carries the decimal: fifteen significant digits or fewer cannot
       // round, so two such keys stay two doubles, and from sixteen two decimals one unit apart in the last place can

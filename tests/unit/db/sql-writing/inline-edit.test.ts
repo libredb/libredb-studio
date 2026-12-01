@@ -97,7 +97,6 @@ describe("mssql boundEdit", () => {
   test.each([
     ["2026-10-04 12:34:00", "smalldatetime", "2026-10-04T12:34:00"],
     ["2026-10-04 12:34:57", "DATETIME", "2026-10-04T12:34:57"],
-    ["2026-10-04 12:34:57", "Nullable(datetime)", "2026-10-04T12:34:57"],
   ] as const)("%p in %p is bound as %p", (text, declaredType, expected) => {
     expect(mssql(text, declaredType)).toEqual({ rhs: "@p1", bound: [expected] });
   });

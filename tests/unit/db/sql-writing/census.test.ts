@@ -9,13 +9,13 @@ import { binaryStandardHex, binaryTextBackslash } from "@/lib/db/sql-writing/exp
 import * as SHARED from "@/lib/db/sql-writing/shared";
 import {
   BARE_TYPE_FAMILY,
-  CLICKHOUSE_WRAPPER,
   EXACT_DECIMAL_TYPE_NAMES,
   EXACT_NUMERIC_TYPE,
   FLOAT64_TYPE_NAMES,
   FLOAT_TYPE,
   INSTANT_TYPE_NAMES,
   NO_BARE_SPELLING,
+  NO_TYPE_WRAPPER,
   NOTHING_STANDS_ALONE,
   literalBackslash,
   NULL_NON_FINITE,
@@ -32,6 +32,9 @@ import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 /** A pattern as its source and flags, the form a declaration states it in. */
 const patternOf = ({ source, flags }: RegExp) => ({ source, flags });
+
+/** The type wrapper every legacy declaration states as its own numericWrapper today: data, not a core constant. */
+const DECLARED_WRAPPER = /^\s*(?:Nullable|LowCardinality)\((.*)\)\s*$/;
 
 describe("SQL writing census", () => {
   test("one row per shipped type id", () => {
@@ -150,7 +153,7 @@ describe("SQL export census", () => {
       expect(vocabulary.bareTypeFamily).toEqual(BARE_TYPE_FAMILY);
       expect(patternOf(vocabulary.floatType)).toEqual(patternOf(FLOAT_TYPE));
       expect(patternOf(vocabulary.exactNumericType)).toEqual(patternOf(EXACT_NUMERIC_TYPE));
-      expect(patternOf(vocabulary.numericWrapper)).toEqual(patternOf(CLICKHOUSE_WRAPPER));
+      expect(patternOf(vocabulary.numericWrapper)).toEqual(patternOf(DECLARED_WRAPPER));
     });
 
     test(`${id}: the binary literal is today's form`, () => {
@@ -249,7 +252,7 @@ describe("SQL export census", () => {
       expect(spec.export.typeVocabulary.bareTypeFamily).toBe(BARE_TYPE_FAMILY);
       expect(spec.export.typeVocabulary.floatType).toBe(FLOAT_TYPE);
       expect(spec.export.typeVocabulary.exactNumericType).toBe(EXACT_NUMERIC_TYPE);
-      expect(spec.export.typeVocabulary.numericWrapper).toBe(CLICKHOUSE_WRAPPER);
+      expect(spec.export.typeVocabulary.numericWrapper).toBe(NO_TYPE_WRAPPER);
       expect(spec.export.binaryLiteral).toBe(binaryStandardHex);
       expect(spec.export.nonFinite).toBe(NULL_NON_FINITE);
       expect(spec.export.insertForm).toBe("values");
