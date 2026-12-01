@@ -1,3 +1,4 @@
+import type { FieldName } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -837,9 +838,10 @@ const PACKAGE_SEED_SCHEMAS: Readonly<Record<"resolved" | "literal", WeakMap<Engi
 /**
  * The seed schema of `engine`, a provider package's engine, for a file read in literal mode or not (`literalValues`),
  * composed from its record when an entry of it is first parsed in that mode and kept for the record's life, so a catalog installed later is never answered from an earlier composition:
- * - `members`: the common members (`COMMON_SEED_MEMBERS`), the declared connection fields (`connection.fields`) and the
- *   declared seed-only names (`connection.seedOnly.fields`, which need not be among the fields, clause M-11); every
- *   other key an entry writes is refused by its name (`seedEntrySchema`);
+ * - `members`: the common members (`COMMON_SEED_MEMBERS`) and the engine's own (`packageSeedFields`): its declared
+ *   connection fields, its declared seed-only names and `connectionString` where its record accepts one and grants
+ *   `opensLocalFile`; every other
+ *   key an entry writes is refused by its name (`seedEntrySchema`);
  * - `fields`: `PackageSeedFieldsSchema`, each member checked as `SeedConnectionSchema` checks it;
  * - `entry`: `fields` with the engine's own rules, in this order: its field rules in that mode (`refuseByFieldRules`), its
  *   declared choices of each select field in that mode (`refuseUndeclaredChoices`), its seed check (`refuseUnboundSeedCheck`), the agent credential and read-only refusals over the record's grants
@@ -863,14 +865,33 @@ function packageSeedSchema(engine: EngineRecord, literalValues: boolean): Packag
   const schema: PackageSeedSchema = Object.freeze({
     entry,
     fields: PackageSeedFieldsSchema,
-    members: new Set([
-      ...COMMON_SEED_MEMBERS,
-      ...engine.connection.fields,
-      ...(engine.connection.seedOnly?.fields ?? []),
-    ]),
+    members: new Set([...COMMON_SEED_MEMBERS, ...packageSeedFields(engine)]),
   });
   schemas.set(engine, schema);
   return schema;
+}
+
+/**
+ * The members of a seed entry of `engine`, a provider package's engine, beyond the common ones, without duplicates:
+ * its declared connection fields (`connection.fields`), its declared seed-only names (`connection.seedOnly.fields`,
+ * which need not be among the fields, clause M-11), and `connectionString` where its record accepts one
+ * (`connection.connectionStringAccepted`) and grants `opensLocalFile`, the pair under which the file admission
+ * (`namedFile` through `admittedFile` in src/lib/db/provider-files.ts) reads a connection string whether or not the
+ * engine lists the field. Elsewhere an unlisted connection string has no reader: the package is handed only its
+ * declared fields (`declaredValues` in src/lib/provider-host/open-context.ts), so the schema refuses it by name. The
+ * seed schema takes these members and the listed connection carries them (`projectPackageSeedConnection` in
+ * ./connection-filter), so a member the schema admits never vanishes before the open reads it.
+ */
+export function packageSeedFields(engine: EngineRecord): readonly FieldName[] {
+  return [
+    ...new Set<FieldName>([
+      ...engine.connection.fields,
+      ...(engine.connection.seedOnly?.fields ?? []),
+      ...(engine.connection.connectionStringAccepted && engine.grants.opensLocalFile
+        ? (["connectionString"] as const)
+        : []),
+    ]),
+  ];
 }
 
 /** The refusal of a key a seed entry of a provider package's engine writes that its engine does not declare. */

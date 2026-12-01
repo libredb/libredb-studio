@@ -15,7 +15,15 @@ import {
 } from "@/lib/seed/connection-filter";
 import { KUBERNETES_REVIEWED_ROLE } from "@/lib/seed/roles";
 import type { SeedConnection, SeedDefaults, UnavailableSeedEntry } from "@/lib/seed/types";
-import { admittedFor, admittedManifest, withEngineRecord, withSaslMechanismField } from "../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  opensLocalFile,
+  packageRow,
+  withCatalog,
+  withEngineRecord,
+  withSaslMechanismField,
+} from "../../helpers/package-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /** A planted package engine whose manifest declares core's SASL mechanism field. */
@@ -310,6 +318,44 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(result).toHaveLength(1);
     expect(result[0].region).toBe("eu-central-1");
     expect(none.region).toBeUndefined();
+  });
+
+  it("a package engine's listed seed carries its connection string exactly where its record accepts one and opens a local file", async () => {
+    const accepting = admittedFor("acme-filterstring", admittedManifest("acmefilterstring", opensLocalFile));
+    const refusing = admittedFor(
+      "acme-filternostring",
+      admittedManifest("acmefilternostring", (engine) => {
+        opensLocalFile(engine);
+        (engine.connection.connectionString as Record<string, unknown>).accepted = false;
+      }),
+    );
+    // Accepts a string but opens no local file: the file admission never reads it and the package is handed only its
+    // declared fields, so the string is no member of its seed.
+    const remote = admittedFor(
+      "acme-filterremotestring",
+      admittedManifest("acmefilterremotestring", (engine) => {
+        (engine.connection.connectionString as Record<string, unknown>).accepted = true;
+      }),
+    );
+    const catalog = composeServerCatalog(
+      [accepting, refusing, remote],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([
+        packageRow(accepting, "acmefilterstring", { opensLocalFile: true }),
+        packageRow(refusing, "acmefilternostring", { opensLocalFile: true }),
+        packageRow(remote, "acmefilterremotestring", { opensLocalFile: false }),
+      ]),
+    );
+    const seed = (type: string) =>
+      ({ id: type, name: type, type, connectionString: "file:/srv/acme/shop.db", roles: ["*"] }) as never;
+    const [accepted, refused, remoteListed] = await withCatalog(catalog, () =>
+      filterByRoles([seed("acmefilterstring"), seed("acmefilternostring"), seed("acmefilterremotestring")], ["user"]),
+    );
+    expect(accepted?.connectionString).toBe("file:/srv/acme/shop.db");
+    // Entries built in memory past the seed schema: an engine that accepts no string, or accepts one but opens no
+    // local file, lets none reach the listing.
+    expect(refused !== undefined && "connectionString" in refused).toBe(false);
+    expect(remoteListed !== undefined && "connectionString" in remoteListed).toBe(false);
   });
 
   it("leaves the mechanism absent on a seeded connection that names none", () => {

@@ -9,6 +9,7 @@ import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants"
 import { CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
 import { ETCD_MCP_ROOT_REFUSAL } from "@/lib/db/providers/keyvalue/etcd/connection-string";
+import { admittedFile } from "@/lib/db/provider-files";
 import {
   beginServerCatalogBoot,
   endServerCatalogBootUnfinished,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { filterByRoles } from "@/lib/seed/connection-filter";
 import {
   refuseInvalidAgentCredential,
   refuseMcpWhereNotOffered,
@@ -41,7 +43,9 @@ import {
 import {
   admittedFor,
   admittedManifest,
+  opensLocalFile,
   packageRow,
+  plantedAgentCredential,
   type EditableEngine,
   withEngineRecord,
   withFieldRules,
@@ -49,6 +53,7 @@ import {
   withSaslMechanismField,
   SASL_MECHANISMS,
 } from "../../helpers/package-catalog";
+import { takeReservedScratch } from "../../helpers/reserved-file-paths";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
@@ -2583,6 +2588,123 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
         "readOnly: true needs a managed connection, and this one has managed: false: an unmanaged seed is copied into the browser of every user its roles admit, with its password and TLS client key, and Duplicate turns that copy into a connection of the user's own whose readOnly can be cleared. Set managed: true on this connection, or remove readOnly.",
       ],
     ]);
+  });
+
+  it("a package engine that accepts a connection string loads a seed that sets it, and the admission reads the file from it", () => {
+    // The file is under the scratch's real directory, absolute on every platform, so the admission resolves it as it is.
+    const scratch = takeReservedScratch("libredb-seed-package-string-");
+    try {
+      install("acmeseedstring", opensLocalFile, { opensLocalFile: true });
+      expect(servedEngineRecord("acmeseedstring").connection.connectionStringAccepted).toBe(true);
+      const file = path.join(scratch.directory, "shop.db");
+      const entry = {
+        id: "shop",
+        name: "Shop",
+        type: "acmeseedstring",
+        connectionString: `file:${file}`,
+        roles: ["admin"],
+      };
+      const result = parsed([entry]);
+      expect(issues([entry])).toEqual([]);
+      expect(result.data?.connections).toEqual([entry]);
+      expect(LiteralSeedConfigSchema.safeParse({ version: "1", connections: [entry] }).data?.connections).toEqual([
+        entry,
+      ]);
+
+      // The listed connection carries the string, and the admission reads the file from it.
+      const [listed] = filterByRoles(result.data?.connections ?? [], ["admin"]);
+      expect(listed?.connectionString).toBe(`file:${file}`);
+      expect(
+        admittedFile(servedEngineRecord("acmeseedstring"), listed as never, {
+          provider: undefined,
+          filesystemDetail: "code",
+        }),
+      ).toBe(file);
+    } finally {
+      scratch.restore();
+    }
+  });
+
+  it("a package engine that accepts a connection string refuses it beside an agent credential as a bundled engine's entry is refused", () => {
+    const pair = plantedAgentCredential("pair");
+    install(
+      "acmeseedstringpair",
+      (engine) => {
+        opensLocalFile(engine);
+        engine.connection.fields = ["database", "user", "password"];
+        pair.edit(engine);
+      },
+      { opensLocalFile: true, ...pair.row },
+    );
+    const agentPassword = randomUUID();
+    const refused = issues([
+      {
+        id: "shop",
+        name: "Shop",
+        type: "acmeseedstringpair",
+        connectionString: "file:/srv/acme/shop.db",
+        agentUser: "agent",
+        agentPassword,
+        roles: ["admin"],
+      },
+    ]);
+    expect(refused).toEqual([
+      [
+        "connections.0.connectionString",
+        'Seed connection "shop" sets an agent credential beside connectionString, which the provider ignores for the agent: move the value into the separate fields a acmeseedstringpair seed takes (database, user, password), or remove the agent credential.',
+      ],
+    ]);
+    expect(JSON.stringify(refused)).not.toContain(agentPassword);
+  });
+
+  it("a package engine that accepts a connection string but opens no local file and lists no such field refuses the member by name", () => {
+    // The file admission is the only core reader of an unlisted connectionString, and it runs only where the row grants
+    // opensLocalFile; the package itself is handed its declared fields only, so the string would never be read.
+    install(
+      "acmeseedstringremote",
+      (engine) => {
+        (engine.connection.connectionString as Record<string, unknown>).accepted = true;
+      },
+      { opensLocalFile: false },
+    );
+    const record = servedEngineRecord("acmeseedstringremote");
+    expect(record.connection.connectionStringAccepted).toBe(true);
+    expect(record.connection.fields).not.toContain("connectionString");
+    expect(record.grants.opensLocalFile).toBe(false);
+    const value = `acme://${randomUUID()}.internal:9999/orders`;
+    const refused = issues([
+      { id: "prod", name: "Prod", type: "acmeseedstringremote", connectionString: value, roles: ["admin"] },
+    ]);
+    expect(refused).toEqual([
+      [
+        "connections.0.connectionString",
+        'Seed connection "prod": connectionString is refused: the acmeseedstringremote engine\'s provider package declares no such connection field, so its provider would never read it. Remove connectionString from this connection.',
+      ],
+    ]);
+    expect(JSON.stringify(refused)).not.toContain(value);
+  });
+
+  it("a package engine that accepts none refuses the member by name", () => {
+    install(
+      "acmeseednostring",
+      (engine) => {
+        opensLocalFile(engine);
+        (engine.connection.connectionString as Record<string, unknown>).accepted = false;
+      },
+      { opensLocalFile: true },
+    );
+    expect(servedEngineRecord("acmeseednostring").connection.connectionStringAccepted).toBe(false);
+    const value = `file:/srv/acme/${randomUUID()}.db`;
+    const refused = issues([
+      { id: "shop", name: "Shop", type: "acmeseednostring", connectionString: value, roles: ["admin"] },
+    ]);
+    expect(refused).toEqual([
+      [
+        "connections.0.connectionString",
+        'Seed connection "shop": connectionString is refused: the acmeseednostring engine\'s provider package declares no such connection field, so its provider would never read it. Remove connectionString from this connection.',
+      ],
+    ]);
+    expect(JSON.stringify(refused)).not.toContain(value);
   });
 
   it("a seed file naming a non-bundled type, read while boot has begun or after it ended unfinished, throws by name", () => {

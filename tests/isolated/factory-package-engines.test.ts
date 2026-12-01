@@ -624,6 +624,36 @@ describe("the factory's metadata session of a provider package's engine", () => 
     await clearProviderCache();
   });
 
+  test("a package engine's in-memory database reads its tree on the editor's session, and its file on a metadata session of its own", async () => {
+    await clearProviderCache();
+    hooks = packageHooks();
+    const engine = engineOf("acmefiled");
+    // Vacuity: the plant is a package engine granted a local file whose record names no reason to serve one session.
+    expect([engine.offers.legacyProvider, engine.grants.opensLocalFile, engine.grants.servesOneSession]).toEqual([
+      false,
+      true,
+      null,
+    ]);
+
+    seen.length = 0;
+    const memory = { id: `conn-${randomUUID()}`, name: "M", type: "acmefiled", database: ":memory:" };
+    const editor = await getOrCreateEditorSession(memory as unknown as EngineConnection, engine, ADMIN);
+    expect(await getOrCreateMetadataSession(memory as unknown as EngineConnection, engine, ADMIN)).toBe(editor);
+    expect(seen).toEqual(["open"]);
+
+    seen.length = 0;
+    const file = {
+      id: `conn-${randomUUID()}`,
+      name: "F",
+      type: "acmefiled",
+      database: path.join(scratch.directory, "tree.db"),
+    };
+    const fileEditor = await getOrCreateEditorSession(file as unknown as EngineConnection, engine, ADMIN);
+    expect(await getOrCreateMetadataSession(file as unknown as EngineConnection, engine, ADMIN)).not.toBe(fileEditor);
+    expect(seen).toEqual(["open", "open"]);
+    await clearProviderCache();
+  });
+
   test("a package engine's metadata session leaves with a removal, the idle sweep and the cache close, and is kept while a read runs", async () => {
     await clearProviderCache();
     hooks = packageHooks();

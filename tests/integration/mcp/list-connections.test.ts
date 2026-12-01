@@ -34,7 +34,13 @@ import {
 import { connectClient, handlerServe, testAuthInfo, type Negotiation } from "../../helpers/mcp-harness";
 import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
-import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  opensLocalFile,
+  packageRow,
+} from "../../helpers/package-catalog";
 import {
   legacyRegisterEngines,
   legacyRegisterTable,
@@ -645,7 +651,8 @@ describe("a connection of an engine an admitted provider package serves", () => 
 
   test("a package engine granted its own language is listed with that language's tool as its read tool", async () => {
     const data = acmereadData("acmelistlangql", "run_acmelistlang_read");
-    installServerCatalog(mcpPackageLanguageCatalog({ id: "acmelistlang", data }));
+    // Its row states that it opens no local file, so the database the assertion lists whole is no host file.
+    installServerCatalog(mcpPackageLanguageCatalog({ id: "acmelistlang", data, row: { opensLocalFile: false } }));
     expect(await listed([record("acmelistlang")])).toEqual([
       {
         id: "seed:acmelistlang",
@@ -655,6 +662,38 @@ describe("a connection of an engine an admitted provider package serves", () => 
         read_tool: data.agent?.mcp?.tool,
       },
     ]);
+  });
+
+  test("a package engine granted a local file is listed by its file name alone, a Windows path included", async () => {
+    const plant = (id: string, opens: boolean, declare?: (engine: EditableEngine) => void) => {
+      forgetServerCatalog();
+      const data = acmereadData(`${id}ql`, `run_${id}_read`);
+      installServerCatalog(mcpPackageLanguageCatalog({ id, data, declare, row: { opensLocalFile: opens } }));
+      return data.agent?.mcp?.tool;
+    };
+    // The path is text here and is never resolved, so both separators cut it on every platform.
+    const tool = plant("acmelistfile", true, opensLocalFile);
+    expect(await listed([record("acmelistfile", "/srv/acme/data/store.db")])).toEqual([
+      { id: "seed:acmelistfile", name: "Acme Store", engine: "acmelistfile", database: "store.db", read_tool: tool },
+    ]);
+    expect((await listed([record("acmelistfile", "C:\\data\\store.db")]))[0]?.database).toBe("store.db");
+
+    // Through a seed file, so the entry is the one the seed loader parses by its engine's record.
+    writeSeedFile(dir, [{ id: "acmestore", type: "acmelistfile", database: "/srv/acme/data/store.db" }]);
+    expect((await list()).structuredContent?.connections).toEqual([
+      { id: "seed:acmestore", name: "acmestore", engine: "acmelistfile", database: "store.db", read_tool: tool },
+    ]);
+
+    // An engine that declares further fields still reads its database as the file the admission reads.
+    plant("acmelistfields", true, (engine) => {
+      opensLocalFile(engine);
+      engine.connection.fields = ["database", "user"];
+    });
+    expect((await listed([record("acmelistfields")]))[0]?.database).toBe("store.db");
+
+    // A row that grants no local file lists the setting whole.
+    plant("acmelistnofile", false);
+    expect((await listed([record("acmelistnofile")]))[0]?.database).toBe("/srv/acme/store.db");
   });
 
   test("each listed database is cut to a file name exactly where the engine's record holds a host file, the same as before for every legacy engine", async () => {

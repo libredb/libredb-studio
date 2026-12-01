@@ -6,6 +6,7 @@ import {
   isBundledSeedConnection,
   type ManagedConnection,
   type PackageSeedConnection,
+  packageSeedFields,
   type SeedConnection,
   type SeedDefaults,
   type SeedFileConnection,
@@ -240,9 +241,10 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
 
 /**
  * The managed connection a seed connection of `engine`, a provider package's engine, becomes for a caller holding
- * `userRoles`, whether or not its roles select it: the members every seed carries, each field the engine declares
- * (`connection.fields`) and each seed-only name it declares (`connection.seedOnly.fields`) that the connection sets,
- * and nothing else, so no field of another engine reaches the listing or the open. Its roles are narrowed and
+ * `userRoles`, whether or not its roles select it: the members every seed carries, and each of the engine's own seed
+ * members (`packageSeedFields` in ./types: its declared fields, its declared seed-only names, and `connectionString`
+ * where its record accepts one and grants `opensLocalFile`) that the connection sets, and nothing else, so no field of another engine reaches the
+ * listing or the open. Its roles are narrowed and
  * `sharedWithNonAdminRoles` set as `projectSeedConnection` does, and it runs the same managed and supersession gates;
  * the bundled engines' seed-only gate (`assertSeedOnlyFieldsBelong`) is Studio's table of its own engines, which a
  * package's seed schema never reads.
@@ -260,7 +262,7 @@ function projectPackageSeedConnection(
   assertAgentCredentialSeedIsManaged(conn);
   assertAgentCredentialNotSuperseded(conn);
   const declared: Record<string, unknown> = {};
-  for (const field of [...engine.connection.fields, ...(engine.connection.seedOnly?.fields ?? [])]) {
+  for (const field of packageSeedFields(engine)) {
     if (conn[field] !== undefined) declared[field] = conn[field];
   }
   return {

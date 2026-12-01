@@ -166,10 +166,11 @@ export function admittedFile(engine: EngineRecord, connection: EngineConnection,
  * steps 2 to 5: the connection string, a leading `file:` removed, where the record accepts one
  * (`engine.connection.connectionStringAccepted`) and it is not empty, otherwise `database`; null when the name is absent
  * or empty. A name that is not text, and a connection string that is `file:` and nothing after it, are refused by name,
- * naming `provider`. The admission and `namesInMemoryDatabase` both read the name here, so the two never read it
+ * naming `provider`. The admission, `namesInMemoryDatabase` and the VS Code extension's local file rules
+ * (`checkLocalFile` in vscode-extension/src/backend/local-file.ts) all read the name here, so they never read it
  * differently.
  */
-function namedFile(
+export function namedFile(
   engine: EngineRecord,
   connection: EngineConnection,
   provider: DatabaseType | undefined,
@@ -188,14 +189,15 @@ function namedFile(
  * exactly `:memory:`, the one name `admittedFileConnection` admits as `:memory:`. Every other spelling is a file, as
  * the admission resolves it. An in-memory database is one database per handle, so the host serves such a connection's
  * tree from the editor's session (`sessionCapacity` in `./session-capacity`, docs/providers/CONTRACT.md, clause C-66).
- * A name the admission refuses is refused here by the same sentence.
+ * A name the admission refuses is refused here by the same sentence, naming `provider`: the connection's type where a
+ * legacy provider's entry point asks and none where a provider package's does, as the admission's two forms name it.
  *
  * @throws {UnknownProviderError} When the connection's type is absent, not text, or names no engine the server knows.
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
  */
-export function namesInMemoryDatabase(connection: DatabaseConnection): boolean {
+export function namesInMemoryDatabase(connection: EngineConnection, provider: DatabaseType | undefined): boolean {
   const engine = servedEngineRecord(connection.type);
-  return engine.grants.opensLocalFile && namedFile(engine, connection, connection.type) === IN_MEMORY;
+  return engine.grants.opensLocalFile && namedFile(engine, connection, provider) === IN_MEMORY;
 }
 
 /** The connection without admitted host paths: itself when it carries none, otherwise a copy without the caller's. */
