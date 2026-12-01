@@ -68,4 +68,8 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: [],
+  refusedConnectionFields: null,
+  credentialWarningKinds: ["no-secret"],
+  consoleRefusal: "refusal and bound",
+  editorLanguage: { id: "influxql", accent: "border-hue-green/40", formats: false, console: false },
 } satisfies EngineCensus;

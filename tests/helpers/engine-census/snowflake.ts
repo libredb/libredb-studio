@@ -99,4 +99,8 @@ export const census = {
     "src/lib/db/providers/sql/snowflake/sql-writing.ts",
     "src/lib/db/providers/sql/snowflake/typed-literals.ts",
   ],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

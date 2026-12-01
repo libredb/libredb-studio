@@ -14,6 +14,8 @@ import {
   SYNTHETIC_PASSWORD,
 } from "../../../helpers/synthetic-credential-warnings";
 import type { DatabaseType } from "@/lib/types";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const OTHER_PASSWORD = ["Other", "1"].join("");
 
@@ -38,24 +40,19 @@ const MANAGE_NO_EXP_URL_SAFE = "e30.eyJhY2Nlc3MiOiJtIiwic3ViIjoieHg_Pz8_Pz4-In0.
 type Credential = { user?: string; password?: string };
 
 describe("CREDENTIAL_WARNINGS", () => {
-  test("milvus, qdrant, weaviate, influxdb, influxdb3, oxia, databend, s3 and rabbitmq are the shipped types that declare credential warnings (vector-family spec 3.12, InfluxDB spec E12, SB3-1.5, Databend design 7.2)", () => {
-    expect(Object.keys(CREDENTIAL_WARNINGS)).toEqual([
-      "databend",
-      "influxdb",
-      "influxdb3",
-      "milvus",
-      "oxia",
-      "qdrant",
-      "rabbitmq",
-      "s3",
-      "weaviate",
-    ]);
-    expect(CREDENTIAL_WARNINGS.milvus?.map((entry) => entry.kind)).toEqual(["pair", "no-secret"]);
-    expect(CREDENTIAL_WARNINGS.qdrant?.map((entry) => entry.kind)).toEqual(["jwt", "no-secret"]);
-    expect(CREDENTIAL_WARNINGS.weaviate?.map((entry) => entry.kind)).toEqual(["no-secret"]);
-    expect(CREDENTIAL_WARNINGS.oxia?.map((entry) => entry.kind)).toEqual(["jwt"]);
-    expect(CREDENTIAL_WARNINGS.s3?.map((entry) => entry.kind)).toEqual(["pair", "pair"]);
-    expect(CREDENTIAL_WARNINGS.rabbitmq?.map((entry) => entry.kind)).toEqual(["pair"]);
+  test("the shipped types that declare credential warnings are the ones whose census states their kinds, each with those kinds (vector-family spec 3.12, InfluxDB spec E12, SB3-1.5, Databend design 7.2)", () => {
+    const stated = legacyEngineIds().flatMap((id) => {
+      const kinds = censusOf(id).credentialWarningKinds;
+      return kinds === null ? [] : [[id, kinds] as const];
+    });
+    expect(stated.length).toBeGreaterThan(0);
+    expect(Object.keys(CREDENTIAL_WARNINGS).sort()).toEqual(stated.map(([id]) => id).sort());
+    for (const [id, kinds] of stated) {
+      expect(
+        warningsOf(id as DatabaseType).map((entry) => entry.kind),
+        id,
+      ).toEqual([...kinds]);
+    }
   });
 });
 

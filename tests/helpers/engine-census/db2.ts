@@ -89,4 +89,8 @@ export const census = {
   exportDdlOverrides: { text: "CLOB" },
   exportBinaryLiteral: "binaryBinaryHex",
   sqlWritingModules: [],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

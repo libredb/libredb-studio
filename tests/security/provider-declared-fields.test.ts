@@ -38,6 +38,8 @@ import {
   type DatabaseType,
 } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
+import { censusOf } from "../helpers/engine-census";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 import { markersReachableFrom } from "../helpers/reachable-markers";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
@@ -202,51 +204,15 @@ describe("every provider is built from only the fields its engine declares (FND-
 
 /**
  * Each refused (type, field) with the sentence it is refused with: the words the engine's provider said before core
- * took the refusal over (FND-2 slice 6c), which each engine's provider doc quotes.
+ * took the refusal over (FND-2 slice 6c), which each engine's provider doc quotes, read from each legacy engine's
+ * census (`refusedConnectionFields`), in census order and each engine's fields in core's check order.
  */
-const OPENSEARCH_API_KEY =
-  "OpenSearch does not accept API key authentication. Elasticsearch publishes Authorization: ApiKey; nothing here has measured whether OpenSearch's security plugin accepts that scheme, so the pair is refused rather than sent as Basic or as a guessed header.";
-const REFUSED_SENTENCES: readonly (readonly [DatabaseType, ConnectionField, string])[] = [
-  ["opensearch", "apiKeyId", OPENSEARCH_API_KEY],
-  ["opensearch", "apiKeySecret", OPENSEARCH_API_KEY],
-  [
-    "qdrant",
-    "user",
-    "Qdrant has no user name: clear the connection's user, and put the API key or JWT in the password. Nothing was sent.",
-  ],
-  [
-    "weaviate",
-    "user",
-    "Weaviate takes no user name: clear the connection's user, and put the API key or OIDC access token in the password. Nothing was sent.",
-  ],
-  ["influxdb3", "user", "InfluxDB 3 has no user name: clear User and put the token in Token."],
-  ["oxia", "user", "Oxia has no user name: clear User. A bearer token goes under Token."],
-  [
-    "spark",
-    "user",
-    "Apache Spark connections take no user: every Studio request uses one fixed Spark Connect user id, and Token is the credential. Clear User. Nothing was sent.",
-  ],
-  [
-    "kubernetes",
-    "user",
-    "Kubernetes connections take no user name: basic authentication is refused. Clear User, and put a bearer token under Token or a client certificate under SSL / TLS. Nothing was sent.",
-  ],
-  [
-    "rabbitmq",
-    "database",
-    "RabbitMQ connections take no Database: Studio discovers the virtual hosts from the management API. Clear the field; nothing was sent.",
-  ],
-  [
-    "rabbitmq",
-    "namespaces",
-    "RabbitMQ connections take no Namespaces: Studio discovers the virtual hosts from the management API. Clear the field; nothing was sent.",
-  ],
-  [
-    "rabbitmq",
-    "tlsServerName",
-    "RabbitMQ connections take no TLS server name: the certificate is always checked against Host. Clear the field; nothing was sent.",
-  ],
-];
+const REFUSED_SENTENCES: readonly (readonly [DatabaseType, ConnectionField, string])[] = legacyEngineIds().flatMap(
+  (type) =>
+    Object.entries(censusOf(type).refusedConnectionFields ?? {}).map(
+      ([field, sentence]) => [type as DatabaseType, field as ConnectionField, sentence] as const,
+    ),
+);
 
 /** The census record of `type` with `field` set to `value`, or without it when `value` is undefined. */
 function refusedRecord(type: DatabaseType, field: string, value: unknown): DatabaseConnection {
@@ -265,14 +231,15 @@ async function buildOutcome(record: DatabaseConnection): Promise<unknown> {
 }
 
 describe("a field its engine refuses is refused by core, by name, before the provider is built (FND-2 slice 6c)", () => {
-  test("the entries are the eleven the row declares, each with the sentence its engine said", () => {
+  test("the entries are the ones each engine's census states, each with the sentence its engine said", () => {
     const declared = SHIPPED_DATABASE_TYPES.flatMap((type) =>
       Object.entries(REFUSED_CONNECTION_FIELDS[type]).map(([field, sentence]) => [type, field, sentence]),
     );
     const key = (entry: readonly unknown[]): string => `${String(entry[0])}.${String(entry[1])}`;
     const byKey = (entries: readonly (readonly unknown[])[]) =>
       [...entries].sort((left, right) => key(left).localeCompare(key(right))).map((entry) => entry.slice());
-    expect(declared.length).toBe(11);
+    expect(REFUSED_SENTENCES.length).toBeGreaterThan(0);
+    expect(declared.length).toBe(REFUSED_SENTENCES.length);
     expect(byKey(declared)).toEqual(byKey(REFUSED_SENTENCES));
   });
 

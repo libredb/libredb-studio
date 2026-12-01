@@ -56,4 +56,10 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: [],
+  refusedConnectionFields: {
+    user: "Weaviate takes no user name: clear the connection's user, and put the API key or OIDC access token in the password. Nothing was sent.",
+  },
+  credentialWarningKinds: ["no-secret"],
+  consoleRefusal: "refusal and bound",
+  editorLanguage: { id: "weaviate", accent: "border-hue-lime-alt/40", formats: true, console: true },
 } satisfies EngineCensus;

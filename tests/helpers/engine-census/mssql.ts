@@ -75,4 +75,8 @@ export const census = {
   },
   exportBinaryLiteral: "binaryZeroX",
   sqlWritingModules: ["src/lib/db/providers/sql/mssql-sql-writing.ts"],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

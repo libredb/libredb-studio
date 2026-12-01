@@ -25,12 +25,13 @@ import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.g
 import { MTC_CONSOLE_DIALECT, MTC_CONSOLE_ROUTES } from "@/lib/db/providers/industrial/mtconnect/routes";
 import { MILVUS_CONSOLE, MILVUS_ROUTES } from "@/lib/db/providers/vector/milvus/routes";
 import { QDRANT_CONSOLE, QDRANT_ROUTES as QDRANT_ROUTES_REAL } from "@/lib/db/providers/vector/qdrant/routes";
-import { WEAVIATE_CONSOLE, WEAVIATE_ROUTES } from "@/lib/languages/weaviateapi/routes";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { EditorLanguage as TabEditorLanguage } from "@/lib/editor/tab-language";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import { QDRANT_ROUTES, QDRANT_STAND_IN } from "../../helpers/console-stand-ins";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /** True only where the two types are the same type, checked by the compiler in `bun run typecheck`. */
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -55,6 +56,22 @@ function recordingMonaco() {
   return { monaco: { languages } as unknown as typeof Monaco, registered, completions };
 }
 
+/**
+ * The editor language each legacy engine's census states (`editorLanguage`), the rows besides core's own `sql` and
+ * `json`; the exact per-engine lists below are read from it.
+ */
+const STATED_LANGUAGES = legacyEngineIds().flatMap((id) => {
+  const language = censusOf(id).editorLanguage;
+  return language === null ? [] : [language];
+});
+
+/** The ids of `STATED_LANGUAGES` that `holds`, in ascending order. */
+function statedIds(holds: (language: (typeof STATED_LANGUAGES)[number]) => boolean = () => true): string[] {
+  return STATED_LANGUAGES.filter(holds)
+    .map((language) => language.id)
+    .sort();
+}
+
 const EMPTY_CONTEXT: EditorCompletionContext = {
   schemaCache: { tableItems: [], columnMap: new Map(), allColumns: new Map() },
   schemaObjects: [],
@@ -68,25 +85,9 @@ describe("EDITOR_LANGUAGES", () => {
     expect([fromRegistry, fromTabLanguage]).toEqual([true, true]);
   });
 
-  test("holds the sixteen languages a tab renders in, each keyed by its own Monaco id", () => {
-    expect(Object.keys(EDITOR_LANGUAGES)).toEqual([
-      "sql",
-      "json",
-      "libredb",
-      "redis",
-      "promql",
-      "etcd",
-      "oxia",
-      "s3",
-      "kubectl",
-      "firestore",
-      "graph-cypher",
-      "influxql",
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "mtconnect",
-    ]);
+  test("holds sql, json and the language each engine's census states, each keyed by its own Monaco id", () => {
+    expect(STATED_LANGUAGES.length).toBeGreaterThan(0);
+    expect(Object.keys(EDITOR_LANGUAGES).sort()).toEqual(["sql", "json", ...statedIds()].sort());
     for (const [key, language] of Object.entries(EDITOR_LANGUAGES)) expect(language.monacoId).toBe(key);
   });
 
@@ -106,24 +107,11 @@ describe("EDITOR_LANGUAGES", () => {
     }
   });
 
-  test("each language keeps the accent it had before the registry", () => {
+  test("each language keeps the accent its census states", () => {
     expect(Object.fromEntries(Object.entries(EDITOR_LANGUAGES).map(([key, row]) => [key, row.accent]))).toEqual({
       sql: "border-hue-blue/40",
       json: "border-hue-cyan/40",
-      redis: "border-hue-fuchsia/40",
-      libredb: "border-hue-violet/40",
-      promql: "border-hue-indigo/40",
-      etcd: "border-hue-sky/40",
-      "graph-cypher": "border-hue-purple/40",
-      milvus: "border-hue-teal/40",
-      qdrant: "border-hue-pink/40",
-      weaviate: "border-hue-lime-alt/40",
-      influxql: "border-hue-green/40",
-      oxia: "border-hue-purple-alt/40",
-      s3: "border-hue-indigo-alt/40",
-      kubectl: "border-hue-teal-alt/40",
-      firestore: "border-hue-pink-alt/40",
-      mtconnect: "border-hue-slate-alt/40",
+      ...Object.fromEntries(STATED_LANGUAGES.map((language) => [language.id, language.accent])),
     });
   });
 });
@@ -203,11 +191,12 @@ function sortedKeys(record: object): string[] {
 }
 
 describe("the formatters", () => {
-  test("only SQL, JSON and the Milvus, Qdrant and Weaviate consoles have a formatter", () => {
+  test("only SQL, JSON and the languages whose census states a formatter have one", () => {
     const formatted = Object.entries(EDITOR_LANGUAGES)
       .filter(([, language]) => language.format !== undefined)
       .map(([key]) => key);
-    expect(formatted).toEqual(["sql", "json", "milvus", "qdrant", "weaviate"]);
+    expect(statedIds((language) => language.formats).length).toBeGreaterThan(0);
+    expect(formatted.sort()).toEqual(["sql", "json", ...statedIds((language) => language.formats)].sort());
   });
 
   test("SQL formats with the options QueryEditor always passed sql-formatter", () => {
@@ -260,8 +249,6 @@ describe("the formatters", () => {
   });
 
   test("a console request formats through formatConsole bound to its own dialect", () => {
-    const weaviate = 'POST /v1/search/Article/bm25\n{"query":"vector","limit":5}';
-    expect(formatterForLanguage("weaviate")?.(weaviate)).toBe(formatConsole(WEAVIATE_CONSOLE, weaviate));
     const milvus = 'POST /v2/vectordb/entities/query\n{"collectionName":"docs_int64","limit":10}';
     expect(formatterForLanguage("milvus")?.(milvus)).toBe(formatConsole(MILVUS_CONSOLE, milvus));
     const qdrant = 'POST /collections/docs/points/scroll\n{"limit":1,"with_payload":true}';
@@ -278,11 +265,12 @@ describe("the formatters", () => {
 });
 
 describe("the console field", () => {
-  test("the four console rows carry their console languages, and no other row carries one", () => {
+  test("the rows whose census states a console carry their console languages, and no other row carries one", () => {
     const carrying = Object.entries(EDITOR_LANGUAGES)
       .filter(([, language]) => language.console !== undefined)
       .map(([key]) => key);
-    expect(carrying).toEqual(["milvus", "qdrant", "weaviate", "mtconnect"]);
+    expect(statedIds((language) => language.console).length).toBeGreaterThan(0);
+    expect(carrying.sort()).toEqual(statedIds((language) => language.console));
     // MTConnect's routes are DERIVED from the table its guard runs, so the identity checked here is
     // that the row carries that derived table and not a second hand-written one (#1722).
     expect(EDITOR_LANGUAGES.mtconnect.console?.spec).toBe(MTC_CONSOLE_DIALECT);
@@ -291,8 +279,6 @@ describe("the console field", () => {
     expect(EDITOR_LANGUAGES.milvus.console?.routes).toBe(MILVUS_ROUTES);
     expect(EDITOR_LANGUAGES.qdrant.console?.spec).toBe(QDRANT_CONSOLE);
     expect(EDITOR_LANGUAGES.qdrant.console?.routes).toBe(QDRANT_ROUTES_REAL);
-    expect(EDITOR_LANGUAGES.weaviate.console?.spec).toBe(WEAVIATE_CONSOLE);
-    expect(EDITOR_LANGUAGES.weaviate.console?.routes).toBe(WEAVIATE_ROUTES);
   });
 });
 
@@ -321,26 +307,16 @@ describe("registerEditorLanguages", () => {
     expect(registered.map((language) => language.id)).toEqual(["first-console", "custom"]);
   });
 
-  test("registers the shipped languages Monaco does not ship, in the registry's order, once each", () => {
+  test("registers the shipped languages Monaco does not ship, in the registry's order, once each, every console language after every other", () => {
     const { monaco, registered } = recordingMonaco();
     registerEditorLanguages(monaco);
     registerEditorLanguages(monaco);
-    expect(registered.map((language) => language.id)).toEqual([
-      "libredb",
-      "redis",
-      "promql",
-      "etcd",
-      "oxia",
-      "s3",
-      "kubectl",
-      "firestore",
-      "graph-cypher",
-      "influxql",
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "mtconnect",
-    ]);
+    const ids = registered.map((language) => language.id);
+    expect(ids).toEqual(Object.keys(EDITOR_LANGUAGES).filter((key) => key !== "sql" && key !== "json"));
+    expect([...ids].sort()).toEqual(statedIds());
+    const consoles = new Set(statedIds((language) => language.console));
+    expect(consoles.size).toBeGreaterThan(0);
+    expect(ids.findIndex((id) => consoles.has(id))).toBe(ids.length - consoles.size);
   });
 });
 

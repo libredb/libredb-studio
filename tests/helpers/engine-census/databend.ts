@@ -75,4 +75,8 @@ export const census = {
   exportDdlOverrides: { text: "VARCHAR", numeric: "DOUBLE", binary: "BINARY" },
   exportBinaryLiteral: "binaryUnhex",
   sqlWritingModules: ["src/lib/db/providers/sql/databend/typed-literals.ts"],
+  refusedConnectionFields: null,
+  credentialWarningKinds: ["pair"],
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

@@ -23,6 +23,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AgentEngineServerDialect } from "@/lib/agent/languages/pack";
 import type { AgentToolName } from "@/lib/agent/tools";
+import type { CredentialWarning } from "@/lib/db/credential-warnings";
 import type { SharedSqlWritingFunction } from "@libredb/provider-sdk/sql";
 import type { ExportSpec, InferredKind } from "@/lib/db/sql-writing/types";
 import type {
@@ -365,6 +366,33 @@ export interface EngineCensus {
    * empty where it holds no function of its own (tests/unit/db/sql-writing/seam.test.ts).
    */
   readonly sqlWritingModules: readonly string[];
+  /**
+   * Each connection field the engine's declaration refuses, in the order core checks them, with the sentence it is
+   * refused with, written out as users read it; null where it refuses none
+   * (tests/security/provider-declared-fields.test.ts, tests/unit/db/connection-fields/census.test.ts).
+   */
+  readonly refusedConnectionFields: Readonly<Record<string, string>> | null;
+  /**
+   * The kinds of the engine's declared credential warnings, in their declared order; null where it declares none
+   * (tests/unit/lib/db/credential-warnings.test.ts).
+   */
+  readonly credentialWarningKinds: readonly CredentialWarning["kind"][] | null;
+  /**
+   * What the engine's destructive vocabulary row declares of a statement refusal (`refuse`) and the console text bound
+   * (`maxTextBytes`): both, the refusal alone, or neither (null) (tests/unit/db/destructive-commands.test.ts).
+   */
+  readonly consoleRefusal: "refusal and bound" | "refusal alone" | null;
+  /**
+   * The Monaco language the engine's provider contributes to the editor language registry, keyed by its Monaco id,
+   * with its accent and whether it has a formatter and a console; null where it contributes none
+   * (tests/unit/editor/editor-language-registry.test.ts, tests/components/QueryEditor.test.tsx).
+   */
+  readonly editorLanguage: {
+    readonly id: string;
+    readonly accent: string;
+    readonly formats: boolean;
+    readonly console: boolean;
+  } | null;
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -420,6 +448,10 @@ const KEYS = {
   exportDdlOverrides: true,
   exportBinaryLiteral: true,
   sqlWritingModules: true,
+  refusedConnectionFields: true,
+  credentialWarningKinds: true,
+  consoleRefusal: true,
+  editorLanguage: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

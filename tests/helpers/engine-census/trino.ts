@@ -78,4 +78,8 @@ export const census = {
   exportDdlOverrides: { text: "VARCHAR", binary: "VARBINARY" },
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: ["src/lib/db/providers/sql/trino/typed-literals.ts"],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

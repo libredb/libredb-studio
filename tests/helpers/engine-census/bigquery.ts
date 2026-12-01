@@ -58,4 +58,8 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryTextBackslash",
   sqlWritingModules: [],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;
