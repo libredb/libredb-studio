@@ -16,6 +16,7 @@ import {
   forgetServerCatalog,
   type EngineRecord,
   installServerCatalog,
+  servedEngineRecord,
   servedEngines,
   serverCatalogInstalled,
 } from "@/lib/db/server-catalog";
@@ -189,7 +190,7 @@ describe("mcpStatementEngines", () => {
   });
 
   test("an engine MCP is not offered for is not served, whatever its MCP read row says", () => {
-    expect(servedIds("sql", withRow("exposable", "sqlite", false))).not.toContain("sqlite");
+    expect(servedIds("sql", withRow("exposable", "mssql", false))).not.toContain("mssql");
   });
 
   test("an engine agent mode does not execute on is not served, whatever its rows say", () => {
@@ -198,13 +199,13 @@ describe("mcpStatementEngines", () => {
 
   test("the gate reads the engine record's grants: an engine whose record grants exposure is served, and one whose record does not is not", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(servedIds("sql")).toContain("sqlite");
+    expect(servedIds("sql")).toContain("mssql");
     expect(servedIds("sql")).toContain("duckdb");
 
-    const catalog = craftedCatalog({ sqlite: { exposable: false }, duckdb: { statementRead: false } });
+    const catalog = craftedCatalog({ mssql: { exposable: false }, duckdb: { statementRead: false } });
     await withCatalog(catalog, () => {
       const served = servedIds("sql");
-      expect(served).not.toContain("sqlite");
+      expect(served).not.toContain("mssql");
       expect(served).not.toContain("duckdb");
       // Vacuity: an engine the crafted catalog leaves as it is is still served.
       expect(served).toContain("postgres");
@@ -215,14 +216,15 @@ describe("mcpStatementEngines", () => {
   test("the served set is composed from the installed catalog, not at module load", async () => {
     // The MCP modules loaded above, with nothing installed: the bundled set.
     const bundled = mcpStatementSurface();
-    expect(typesOf(bundled.arms.sql)).toContain("sqlite");
-    expect(mcpStatementToolFor("sqlite")).toBe("run_read_query");
-    expect(bundled.arms.sql?.description).toContain("SQLite");
-    await withCatalog(craftedCatalog({ sqlite: { exposable: false } }), () => {
+    const name = servedEngineRecord("mssql").displayName;
+    expect(typesOf(bundled.arms.sql)).toContain("mssql");
+    expect(mcpStatementToolFor("mssql")).toBe("run_read_query");
+    expect(bundled.arms.sql?.description).toContain(name);
+    await withCatalog(craftedCatalog({ mssql: { exposable: false } }), () => {
       const installed = mcpStatementSurface();
-      expect(typesOf(installed.arms.sql)).not.toContain("sqlite");
-      expect(mcpStatementToolFor("sqlite")).toBeNull();
-      expect(installed.arms.sql?.description).not.toContain("SQLite");
+      expect(typesOf(installed.arms.sql)).not.toContain("mssql");
+      expect(mcpStatementToolFor("mssql")).toBeNull();
+      expect(installed.arms.sql?.description).not.toContain(name);
       // Vacuity: an engine the crafted catalog leaves as it is is still served.
       expect(typesOf(installed.arms.sql)).toContain("postgres");
       expect(installed.arms.sql?.description).toContain("PostgreSQL");
@@ -231,7 +233,7 @@ describe("mcpStatementEngines", () => {
     });
     // Forgotten, as a new process would: the bundled set again, the one composed before.
     expect(mcpStatementSurface()).toBe(bundled);
-    expect(typesOf(mcpStatementSurface().arms.sql)).toContain("sqlite");
+    expect(typesOf(mcpStatementSurface().arms.sql)).toContain("mssql");
   });
 
   test("reading the served set before the catalog's install is a named host defect", () => {
@@ -325,16 +327,16 @@ describe("mcpStatementEngines", () => {
 
   test("the served set reads the record's execution profile offer, not its source", async () => {
     // A record that offers neither execution profiles nor a read-only statement session: the SQL arm also serves a
-    // record that holds read query forms through its read-only statement session, which sqlite's legacy offers hold.
-    const catalog = withEngineRecord(craftedCatalog({}), "sqlite", (engine) => ({
+    // record that holds read query forms through its read-only statement session, so the record withdraws both.
+    const catalog = withEngineRecord(craftedCatalog({}), "mssql", (engine) => ({
       ...engine,
       offers: Object.freeze({ ...engine.offers, executionProfiles: false, readOnlyStatements: false }),
     }));
     await withCatalog(catalog, () => {
-      expect(servedEngines().get("sqlite")?.source.package).toBeNull();
-      expect(servedIds("sql")).not.toContain("sqlite");
-      expect(typesOf(mcpStatementSurface().arms.sql)).not.toContain("sqlite");
-      expect(mcpStatementToolFor("sqlite")).toBeNull();
+      expect(servedEngines().get("mssql")?.source.package).toBeNull();
+      expect(servedIds("sql")).not.toContain("mssql");
+      expect(typesOf(mcpStatementSurface().arms.sql)).not.toContain("mssql");
+      expect(mcpStatementToolFor("mssql")).toBeNull();
       // Vacuity: a legacy record that keeps the offer is served.
       expect(servedIds("sql")).toContain("postgres");
     });
