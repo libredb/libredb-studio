@@ -29,6 +29,8 @@ import {
   type Listener,
   type ProxyListener,
   proxyListener,
+  type RawListener,
+  rawListener,
 } from "../helpers/net-fixtures";
 import { ADDRESS_IDENTITY, makeNetTlsMaterial, NAME_IDENTITY } from "../helpers/tls-material";
 
@@ -42,6 +44,7 @@ interface Deps {
 
 interface Plan {
   readonly plain: number;
+  readonly text: number;
   readonly byName: number;
   readonly byAddress: number;
   readonly ca: string;
@@ -64,6 +67,7 @@ interface Report {
   readonly refusalSameObject: readonly boolean[];
   readonly resolverFailure: Outcome & { readonly syscall?: string; readonly sameObject: boolean };
   readonly tls: Readonly<Record<string, Outcome>>;
+  readonly textPost: Outcome & { readonly headers?: Readonly<Record<string, string | null>> };
   readonly globalAgentCalls: { readonly duringCases: number; readonly withControl: number };
   readonly control: number;
 }
@@ -208,6 +212,32 @@ async function runCases(deps: Deps, plan: Plan): Promise<Report> {
     ),
   };
 
+  // A text body under its stated content type, answered with a named header repeated in two spellings.
+  const textOrigin = httpOrigin("http", "db.test", plan.text, refusal);
+  const textTransport = createTextTransport({
+    origin: textOrigin,
+    tls: null,
+    maxSockets: 1,
+    headers: {},
+    lookup: () => loopback,
+    failures,
+    responseHeaderNames: ["x-clickhouse-summary", "x-absent"],
+  });
+  let textPost: Report["textPost"];
+  try {
+    const answer = await textTransport.request({
+      method: "POST",
+      url: endpointUrl(textOrigin, "/text", refusal),
+      textBody: { contentType: "text/plain; charset=utf-8", text: "SELECT '\u00e7a\u011f'" },
+      signal: AbortSignal.timeout(10_000),
+      maxResponseBytes: 65_536,
+    });
+    textPost = { ok: true, status: answer.status, headers: answer.headers };
+  } catch (error) {
+    textPost = { ok: false, kind: (error as { kind?: string }).kind, message: (error as Error).message };
+  }
+  textTransport.close();
+
   const duringCases = globalCalls;
   const control = await new Promise<number>((resolve) => {
     http
@@ -225,6 +255,7 @@ async function runCases(deps: Deps, plan: Plan): Promise<Report> {
     refusalSameObject,
     resolverFailure,
     tls,
+    textPost,
     globalAgentCalls: { duringCases, withControl: globalCalls },
     control,
   };
@@ -239,6 +270,7 @@ const dir = mkdtempSync(join(tmpdir(), "provider-sdk-net-runtimes-"));
 const at = (file: string) => join(dir, file);
 let proxy: ProxyListener;
 let plain: Listener;
+let text: RawListener;
 let byName: Listener;
 let byAddress: Listener;
 
@@ -246,10 +278,18 @@ beforeAll(async () => {
   const material = makeNetTlsMaterial();
   proxy = await proxyListener();
   plain = await httpListener(jsonAnswer(200, "{}"));
+  text = await rawListener(() => ({
+    bytes: Buffer.from(
+      "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n" +
+        'X-ClickHouse-Summary: {"read_rows":"1"}\r\nx-clickhouse-summary: {"written_rows":"2"}\r\n\r\nok',
+    ),
+    end: true,
+  }));
   byName = await httpsListener(material.byName, jsonAnswer(200, "{}"));
   byAddress = await httpsListener(material.byAddress, jsonAnswer(200, "{}"));
   const plan: Plan = {
     plain: plain.port,
+    text: text.port,
     byName: byName.port,
     byAddress: byAddress.port,
     ca: material.ca,
@@ -307,6 +347,7 @@ interface ChildRun {
   readonly from: {
     readonly proxy: number;
     readonly plain: number;
+    readonly text: number;
     readonly byName: number;
     readonly byAddress: number;
   };
@@ -316,6 +357,7 @@ async function runChild(binary: string, useEnvProxy: boolean): Promise<ChildRun>
   const from = {
     proxy: proxy.requests.length,
     plain: plain.seen.length,
+    text: text.requests.length,
     byName: byName.seen.length,
     byAddress: byAddress.seen.length,
   };
@@ -418,6 +460,22 @@ for (const [label, binary, useEnvProxy] of RUNTIMES) {
         sameObject: failure?.sameObject,
       }).toEqual({ ok: false, kind: "network", syscall: "getaddrinfo", sameObject: false });
       expect(failure?.message).toMatch(NETWORK_FAILURE);
+    });
+
+    test("on each runtime a text body is sent with its byte length and a named response header, repeated, is answered joined", () => {
+      const sent = "SELECT '\u00e7a\u011f'";
+      expect(run?.report.textPost).toEqual({
+        ok: true,
+        status: 200,
+        headers: { "x-clickhouse-summary": '{"read_rows":"1"}, {"written_rows":"2"}', "x-absent": null },
+      });
+      const requests = text.requests.slice(run?.from.text);
+      expect(requests.length).toBe(1);
+      const lines = requests[0]?.lines.map((line) => line.toLowerCase()) ?? [];
+      expect(lines[0]).toBe("post /text http/1.1");
+      expect(lines).toContain("content-type: text/plain; charset=utf-8");
+      expect(lines).toContain(`content-length: ${Buffer.byteLength(sent, "utf8")}`);
+      expect(requests[0]?.body.toString("utf8")).toBe(sent);
     });
 
     test("on each runtime a stated verification refuses an untrusted certificate and checks the stated identity, not the address dialled", () => {

@@ -1,13 +1,16 @@
 /**
- * The header rules of a request: the connection's headers, a request's own, and a signer's, each read once as a plain
- * record and checked before any socket.
+ * The header rules of a request: the connection's headers, a request's own, a signer's and a text body's content type,
+ * each read once and checked before any socket; and the response headers a text transport answers, named when it is
+ * built.
  *
  * A name a transport sets for each request (Host, the framing headers, accept-encoding) is never a caller's; a
  * per-request name is one of a closed list checked when the transport is built; a value is visible ASCII or space of
- * at most 1024 bytes, or 8192 for a signer's, so no CR or LF splits a header. A refusal names a lower-case token at
- * most, never a value.
+ * at most 1024 bytes, or 8192 for a signer's, so no CR or LF splits a header. A response header is answered only when
+ * named, never one the transport reads or one that carries a credential or a cookie, and its value is visible ASCII or
+ * space of at most 8192 bytes or the response is refused unread, never cut. A refusal names a lower-case token at most,
+ * never a value.
  */
-import type { TransportFailures } from "./failures";
+import { responseHeaderOutsideAscii, responseHeaderTooLarge, type TransportFailures } from "./failures";
 
 const INVALID_HEADER_NAMES = "Invalid requestHeaderNames: expected lower-case header names";
 const UNLISTED_HEADER = "Invalid request headers: a header this transport does not list was given";
@@ -46,7 +49,10 @@ export interface SigningInput {
    * A frozen copy: a signer cannot add to what is sent through it.
    */
   readonly headers: Readonly<Record<string, string>>;
-  /** The exact payload text written, a JSON body or the serialised form; "" for none, and always "" on the byte transport. */
+  /**
+   * The exact payload text written, a JSON body, a text body or the serialised form; "" for none, and always "" on the
+   * byte transport.
+   */
   readonly body: string;
 }
 
@@ -325,4 +331,106 @@ export function signedHeaders(
   const record: unknown = checked.signer.sign(input);
   if (typeof record !== "object" || record === null) throw failures.refusal(SIGNATURE_NOT_A_RECORD);
   return checkedHeaderRecord(failures, record, checked.names, SIGNATURE_HEADER_REFUSALS);
+}
+
+/**
+ * A text body's content type: `text/` and a token subtype as written, optionally spaces, then `;` and parameters, every
+ * character visible ASCII or space, so no CR or LF splits the header and no control reaches a parameter.
+ */
+const TEXT_CONTENT_TYPE = /^text\/[A-Za-z0-9!#$%&'*+.^_`|~-]+ *(?:;[\x20-\x7e]*)?$/;
+
+/**
+ * Whether `value` is a content type a text body may be sent under: a string of at most 1024 bytes, the cap of a
+ * request's own header values, that TEXT_CONTENT_TYPE matches. Visible ASCII is one byte a character, so the length is
+ * the byte count.
+ */
+export function isTextContentType(value: unknown): value is string {
+  return typeof value === "string" && value.length <= MAX_HEADER_VALUE_BYTES && TEXT_CONTENT_TYPE.test(value);
+}
+
+const INVALID_RESPONSE_HEADER_NAMES =
+  "Invalid responseHeaderNames: expected an array of at most 8 lower-case header names";
+/** The most response headers one transport may name: a client reads a few, never the whole head. */
+const MAX_RESPONSE_HEADER_NAMES = 8;
+/**
+ * Response headers that carry a credential or a cookie, never answered to a caller; every `proxy-` name is refused by
+ * its prefix, as Proxy-Authenticate and Proxy-Authentication-Info are of this kind.
+ */
+const CREDENTIAL_RESPONSE_HEADERS: readonly string[] = Object.freeze([
+  "authorization",
+  "authentication-info",
+  "cookie",
+  "set-cookie",
+  "set-cookie2",
+  "www-authenticate",
+]);
+/**
+ * Response headers the text transport reads itself or frames with, beside the names a request may never set: the
+ * content type and Retry-After it answers, and Location, whose 3xx it refuses.
+ */
+const READ_RESPONSE_HEADERS: readonly string[] = Object.freeze(["retry-after", "location"]);
+
+/**
+ * The response headers a text transport answers, checked once when it is built: an array of at most eight lower-case
+ * tokens, counted as given, a repeat kept once. A list that is not that is refused without being repeated; a name that
+ * carries a credential or a cookie, or one the transport reads or sets, is refused by name, since it is a token.
+ * Undefined when none was named, so such a transport never reads a response header beyond its own.
+ */
+export function responseHeaderNamesOf(failures: TransportFailures, value: unknown): readonly string[] | undefined {
+  if (value === undefined) return undefined;
+  // One read of the list, checked and then kept, so a list changed after the build changes nothing.
+  const names: unknown[] | undefined = Array.isArray(value) ? Array.from(value as unknown[]) : undefined;
+  if (
+    names === undefined ||
+    names.length > MAX_RESPONSE_HEADER_NAMES ||
+    !names.every((name) => typeof name === "string" && HEADER_NAME.test(name))
+  ) {
+    throw failures.refusal(INVALID_RESPONSE_HEADER_NAMES);
+  }
+  const listed = [...new Set(names as string[])];
+  for (const name of listed) {
+    if (CREDENTIAL_RESPONSE_HEADERS.includes(name) || name.startsWith("proxy-")) {
+      throw failures.refusal(`Invalid responseHeaderNames: ${name} carries a credential or a cookie`);
+    }
+    if (isOwnedHeader(name) || READ_RESPONSE_HEADERS.includes(name)) {
+      throw failures.refusal(`Invalid responseHeaderNames: ${name} is read or set by the transport`);
+    }
+  }
+  return Object.freeze(listed);
+}
+
+/**
+ * The longest response header value answered, after a repeated header's values are joined: twice the 4 KiB a server
+ * summary of a few counters needs, the signer's value cap, and below the 16 KiB head both runtimes accept by default.
+ * The value is read as the runtime decoded it, latin1, one character a byte, so the length is the byte count.
+ */
+const MAX_RESPONSE_HEADER_VALUE_BYTES = 8192;
+
+/**
+ * The named response headers of one answer, read from `rawHeaders`, which keeps every line as received where
+ * `headers` joins or drops repeats, with names lower-cased. Every named header is an own key: null when the answer did
+ * not carry it, "" when it carried an empty value, and a repeated one its values joined with ", " in the order
+ * received (RFC 9110 section 5.3); an unnamed header is never a key. A value over MAX_RESPONSE_HEADER_VALUE_BYTES or
+ * outside visible ASCII and space is the failure returned instead, naming the header and never its value.
+ */
+export function answeredHeaders(
+  failures: TransportFailures,
+  rawHeaders: readonly string[],
+  names: readonly string[],
+): Readonly<Record<string, string | null>> | Error {
+  const values = new Map<string, string[]>(names.map((name) => [name, []]));
+  for (let index = 0; index + 1 < rawHeaders.length; index += 2) {
+    values.get(rawHeaders[index].toLowerCase())?.push(rawHeaders[index + 1]);
+  }
+  const entries: Array<[string, string | null]> = [];
+  for (const [name, received] of values) {
+    const value = received.length === 0 ? null : received.join(", ");
+    if (value !== null && value.length > MAX_RESPONSE_HEADER_VALUE_BYTES) {
+      return responseHeaderTooLarge(failures, name, MAX_RESPONSE_HEADER_VALUE_BYTES);
+    }
+    if (value !== null && !HEADER_VALUE.test(value)) return responseHeaderOutsideAscii(failures, name);
+    entries.push([name, value]);
+  }
+  // Own data properties, so a name such as __proto__ is an entry rather than a setter.
+  return Object.freeze(Object.fromEntries(entries));
 }

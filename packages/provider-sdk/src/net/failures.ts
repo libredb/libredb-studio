@@ -198,6 +198,25 @@ export function tooLarge(failures: TransportFailures, limit: number): Error {
   );
 }
 
+/**
+ * A named response header whose value, joined, passed its cap: the answer is destroyed and its body never read. The
+ * header is named, as a listed token, and its value never is.
+ */
+export function responseHeaderTooLarge(failures: TransportFailures, name: string, limit: number): Error {
+  return failures.failure(
+    "too-large",
+    `The response header ${name} exceeded the ${limit}-byte limit for one header value, so the response was not read`,
+  );
+}
+
+/** A named response header holding a character outside visible ASCII and space: refused unread, its value never named. */
+export function responseHeaderOutsideAscii(failures: TransportFailures, name: string): Error {
+  return failures.failure(
+    "encoding",
+    `The response header ${name} held a character outside visible ASCII and space, so the response was not read`,
+  );
+}
+
 /** A content-encoding token named in a refusal; anything else is described, never echoed. */
 const ENCODING_TOKEN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,31}$/;
 
