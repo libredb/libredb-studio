@@ -3,8 +3,8 @@
   "counters": {
     "enginesInPackages": 4,
     "coreHandwritten.distinctEngineIds": 39,
-    "coreHandwritten.filesNamingAnEngine": 85,
-    "coreHandwritten.linesNamingAnEngine": 577,
+    "coreHandwritten.filesNamingAnEngine": 84,
+    "coreHandwritten.linesNamingAnEngine": 576,
     "coreHandwritten.linesNamingASingleEngineLanguage": 368,
     "coreGenerated.lines": 10463,
     "statementLanguages.lines": 17535,

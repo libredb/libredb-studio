@@ -13,13 +13,13 @@
  *
  * The grammar is the declaration's facts in its member order, each fact a declaration states at the reading its absence
  * has left out (clause S-4), so a reader that reads an absent fact through `=== undefined` reads it as it always has,
- * and each trailing limit clause is compiled once, here. A declaration's grammar facts, its update target words and its
+ * and each trailing limit clause is compiled once, by the SDK's grammar compiler, `grammarFromFacts`, when this module
+ * composes the row. A declaration's grammar facts, its update target words and its
  * completion readers' names are therefore edited in its file under src/lib/db/engine-declarations and regenerated with
  * `bun run engines:generate`. The browser reads an engine's row from its catalog entry with `sqlTextOf`, never by its
  * type.
  */
-import type { SqlGrammar } from "@libredb/provider-sdk/sql";
-import { canonicalJsonText } from "@/lib/db/canonical-json";
+import { grammarFromFacts } from "@libredb/provider-sdk/sql";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
@@ -67,77 +67,13 @@ export const SQL_GRAMMAR_FUNCTIONS: SqlGrammarFunctions = Object.freeze({
 });
 
 /**
- * The reading each grammar fact a declaration must state has where the SDK's `SqlGrammar` may leave it out (clause
- * S-4): a declaration states the fact at this reading, and the composition leaves it out, as the readers default it.
- * The three facts whose absence is a reading no value of their type gives are null here. The script's
- * `terminatedStatements` is left out where it is empty, beside these.
+ * The grammar `facts` declare, compiled by the SDK's grammar compiler (packages/provider-sdk/src/sql/grammar-facts.ts):
+ * each fact at the reading its absence has left out, the script's empty terminated statements left out, and each
+ * trailing limit clause compiled once. It reads no row keyed by an engine, so the server catalog composes an admitted
+ * package's engine's grammar with it too (src/lib/db/server-catalog-compose.ts), and a provider package compiles its
+ * own manifest's facts with the same function.
  */
-const ABSENT_READINGS: Readonly<Record<string, unknown>> = Object.freeze({
-  tripleQuotedStrings: false,
-  backtickBackslashEscapes: false,
-  dollarTags: true,
-  doubleQuoteBackslashEscapes: null,
-  singleQuoteBackslashEscapes: null,
-  rawStrings: false,
-  hintsAreCode: false,
-  lineCommentBackslashContinues: false,
-  lineCommentEndsAtCarriageReturn: false,
-  nonNumericRowBounds: Object.freeze([]),
-  confirmForms: Object.freeze([]),
-  confirmCodeForms: Object.freeze([]),
-  confirmFormsWhen: Object.freeze([]),
-  confirmExemptForms: Object.freeze([]),
-  formatterLanguage: "postgresql",
-  completionWords: Object.freeze({ keywords: Object.freeze([]), functions: Object.freeze([]) }),
-  confirmConfigKeys: null,
-  explainExecutesWithAnalyze: false,
-});
-
-/**
- * Whether `value`, the fact `fact` as a declaration states it, is the reading its absence has. Both are data the JSON
- * of a declaration holds, so their canonical text is compared (src/lib/db/canonical-json.ts): a record whatever its
- * member order, since the browser's catalog is that text parsed back with every record's members sorted, and a list in
- * its order.
- */
-function atAbsentReading(fact: string, value: unknown): boolean {
-  return (
-    Object.hasOwn(ABSENT_READINGS, fact) &&
-    canonicalJsonText(value, "grammar fact") === canonicalJsonText(ABSENT_READINGS[fact], "grammar fact")
-  );
-}
-
-/** A declared script as the grammar reads it: its `terminatedStatements` left out where it is empty, frozen. */
-function scriptOf(script: SqlTextEntry["grammar"]["script"]): SqlGrammar["script"] {
-  const { blocks, separatorLine, unit, terminatedStatements } = script;
-  return Object.freeze({
-    blocks,
-    separatorLine,
-    unit,
-    ...(terminatedStatements.length === 0 ? {} : { terminatedStatements }),
-  });
-}
-
-/** The declared trailing limit clauses, each compiled from its source and flags, in a frozen list. */
-function clausesOf(clauses: SqlTextEntry["grammar"]["trailingLimitClauses"]): SqlGrammar["trailingLimitClauses"] {
-  return Object.freeze(clauses.map(({ source, flags }) => new RegExp(source, flags)));
-}
-
-/**
- * The grammar `facts` declare, in their member order: each fact at the reading its absence has left out, the script
- * and the clauses read by `scriptOf` and `clausesOf`, and every other fact as declared. The facts are the SDK's
- * `GrammarFacts`, one member per member of `SqlGrammar`, so the record built here is a `SqlGrammar`. It reads no row
- * keyed by an engine, so the server catalog composes an admitted package's engine's grammar with it too
- * (src/lib/db/server-catalog-compose.ts).
- */
-export function grammarFromFacts(facts: SqlTextEntry["grammar"]): SqlGrammar {
-  const grammar: Record<string, unknown> = {};
-  for (const [fact, value] of Object.entries(facts)) {
-    if (fact === "script") grammar.script = scriptOf(facts.script);
-    else if (fact === "trailingLimitClauses") grammar.trailingLimitClauses = clausesOf(facts.trailingLimitClauses);
-    else if (!atAbsentReading(fact, value)) grammar[fact] = value;
-  }
-  return Object.freeze(grammar) as unknown as SqlGrammar;
-}
+export { grammarFromFacts };
 
 /**
  * Engine `id`'s grammar row, composed from `entry`, its projected SQL text, and `functions`: the grammar by
@@ -240,7 +176,7 @@ const COMPOSED_SQL_TEXT = new WeakMap<object, Map<string, SqlGrammarSpec>>();
  * once per entry. A browser reader handed null reads the text with no grammar: it declines what it would read the text
  * for, by name where the reader has a surface to say so on, and never reads the text under another grammar. A bundled
  * engine's entry composes to its row of `SQL_GRAMMAR`, since the browser's catalog is the canonical text parsed back
- * and a fact's absent reading is compared whatever its member order (`atAbsentReading`).
+ * and the grammar compiler compares a fact with its absent reading whatever its member order (`grammarFromFacts`).
  *
  * @throws {Error} `composeSqlGrammar`'s sentence naming the engine and the name, for a completion reader Studio holds
  * no function for under the engine's id: a host defect, since admission refuses a package's engine that names one.

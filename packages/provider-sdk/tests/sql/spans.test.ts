@@ -1,8 +1,51 @@
 import { describe, test, expect } from "bun:test";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
-import { SQL_GRAMMAR } from "@/lib/db/sql-grammar";
-import { hasUnterminatedSpan, readSqlSpan, SPAN_GRAMMAR_FACTS, spanGrammarOf } from "@/lib/sql/spans";
+import {
+  DEFAULT_SQL_GRAMMAR,
+  hasUnterminatedSpan,
+  readSqlSpan,
+  SPAN_GRAMMAR_FACTS,
+  type SqlGrammar,
+  spanGrammarOf,
+} from "@libredb/provider-sdk/sql";
+
+/**
+ * Planted grammars: each states, over the compatibility default, the span facts of the Studio engine row its key names,
+ * the row these cases were first written against (measured on Studio's rows when the reader moved into the SDK). The
+ * span reader reads no other fact, so each reads a statement as that row did then; the SDK's tests read no Studio row,
+ * and Studio's own rows are read by Studio's tests of their readers.
+ */
+const ROW_FACTS = {
+  mysql: { ...DEFAULT_SQL_GRAMMAR, hash: "comment" },
+  postgres: { ...DEFAULT_SQL_GRAMMAR, hash: "code", bracket: "subscript", blockComment: "nesting" },
+  mssql: { ...DEFAULT_SQL_GRAMMAR, hash: "code", blockComment: "nesting" },
+  clickhouse: {
+    ...DEFAULT_SQL_GRAMMAR,
+    hash: "comment",
+    bracket: "subscript",
+    blockComment: "nesting",
+    doubleSlashComment: true,
+  },
+  oracle: { ...DEFAULT_SQL_GRAMMAR, hash: "code", alternateQuoting: true },
+  cassandra: {
+    ...DEFAULT_SQL_GRAMMAR,
+    hash: "code",
+    bracket: "subscript",
+    doubleSlashComment: true,
+    lineCommentEndsAtCarriageReturn: true,
+  },
+  trino: { ...DEFAULT_SQL_GRAMMAR, hash: "code", bracket: "subscript" },
+  spark: {
+    ...DEFAULT_SQL_GRAMMAR,
+    hash: "code",
+    bracket: "subscript",
+    blockComment: "nesting",
+    backslashAlwaysEscapes: true,
+    rawStrings: true,
+    hintsAreCode: true,
+    lineCommentBackslashContinues: true,
+    lineCommentEndsAtCarriageReturn: true,
+  },
+} as const satisfies Readonly<Record<string, SqlGrammar>>;
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -141,8 +184,8 @@ describe("readSqlSpan", () => {
   // to, and after #292 that is all of them.
 
   describe("a named dialect decides what `#` means", () => {
-    const MYSQL = resolveSqlGrammar("mysql");
-    const POSTGRES = resolveSqlGrammar("postgres");
+    const MYSQL = ROW_FACTS.mysql;
+    const POSTGRES = ROW_FACTS.postgres;
 
     test("a comment grammar reads an operator-tailed hash as a comment", () => {
       expect(spanOf("#- note\nSELECT 1", 0, MYSQL)).toBe("line-comment|#- note\n");
@@ -195,11 +238,11 @@ describe("readSqlSpan", () => {
   // the operator commented out.
 
   describe("a named dialect decides where a block comment ends", () => {
-    const POSTGRES = resolveSqlGrammar("postgres");
-    const MSSQL = resolveSqlGrammar("mssql");
-    const CLICKHOUSE_G = resolveSqlGrammar("clickhouse");
-    const MYSQL = resolveSqlGrammar("mysql");
-    const ORACLE_G = resolveSqlGrammar("oracle");
+    const POSTGRES = ROW_FACTS.postgres;
+    const MSSQL = ROW_FACTS.mssql;
+    const CLICKHOUSE_G = ROW_FACTS.clickhouse;
+    const MYSQL = ROW_FACTS.mysql;
+    const ORACLE_G = ROW_FACTS.oracle;
 
     const NESTED = "/* a /* b */ c */ SELECT 1";
 
@@ -434,7 +477,7 @@ describe("readSqlSpan", () => {
 
     test.each<[string, SqlGrammar]>([
       ["the default grammar", DEFAULT_SQL_GRAMMAR],
-      ["the postgres row", resolveSqlGrammar("postgres")],
+      ["the postgres row", ROW_FACTS.postgres],
     ])("%s still reads the tagged run as a dollar string", (_label, grammar) => {
       expect(readSqlSpan("$t$x$t$", 0, grammar)).toEqual({ kind: "dollar-string", end: 7, terminated: true });
       expect(readSqlSpan("$t$ body", 0, grammar)).toEqual({ kind: "dollar-string", end: 8, terminated: false });
@@ -454,7 +497,7 @@ describe("readSqlSpan", () => {
   // followed by an ordinary string, which is what they are there.
 
   describe("alternate quoting (`q'…'`, Oracle)", () => {
-    const ORACLE = resolveSqlGrammar("oracle");
+    const ORACLE = ROW_FACTS.oracle;
 
     // The delimiter pairs node-oracledb's own tokenizer accepts: the four bracket
     // forms close with their partner, every other character with itself.
@@ -500,7 +543,7 @@ describe("readSqlSpan", () => {
       ["the national-charset tag", "nq'{it's}' x"],
     ])("a grammar without the form reads %s as code", (_label, sql) => {
       expect(readSqlSpan(sql, 0)).toBeNull();
-      expect(readSqlSpan(sql, 0, resolveSqlGrammar("postgres"))).toBeNull();
+      expect(readSqlSpan(sql, 0, ROW_FACTS.postgres)).toBeNull();
     });
 
     // The tag has to START a token. Oracle's lexer reads a name greedily, so
@@ -617,8 +660,8 @@ describe("readSqlSpan: bracket-quoted identifiers", () => {
 // comes from the dialect.
 
 describe("readSqlSpan: bracketed subscripts", () => {
-  const CLICKHOUSE = resolveSqlGrammar("clickhouse");
-  const MSSQL = resolveSqlGrammar("mssql");
+  const CLICKHOUSE = ROW_FACTS.clickhouse;
+  const MSSQL = ROW_FACTS.mssql;
 
   test("reads an array literal as one span", () => {
     expect(spanOf("[1,2] AS a", 0, CLICKHOUSE)).toBe("subscript|[1,2]");
@@ -712,7 +755,7 @@ describe("hasUnterminatedSpan", () => {
     const unbalanced = "WITH [[1,2] AS x DELETE FROM t";
 
     expect(hasUnterminatedSpan(unbalanced)).toBe(false);
-    expect(hasUnterminatedSpan(unbalanced, resolveSqlGrammar("clickhouse"))).toBe(true);
+    expect(hasUnterminatedSpan(unbalanced, ROW_FACTS.clickhouse)).toBe(true);
 
     // And the other direction on a nested array that IS balanced: the name reading
     // takes the trailing `]]` for an escape and never closes the run, while
@@ -722,7 +765,7 @@ describe("hasUnterminatedSpan", () => {
     const nested = "WITH [[1,2],[3,4]] AS x DELETE FROM t";
 
     expect(hasUnterminatedSpan(nested)).toBe(true);
-    expect(hasUnterminatedSpan(nested, resolveSqlGrammar("clickhouse"))).toBe(false);
+    expect(hasUnterminatedSpan(nested, ROW_FACTS.clickhouse)).toBe(false);
   });
 
   test("the dialect decides whether a nested comment resolves", () => {
@@ -733,14 +776,14 @@ describe("hasUnterminatedSpan", () => {
     const unclosed = "/* a /* b */ DROP TABLE users";
 
     expect(hasUnterminatedSpan(unclosed)).toBe(false);
-    expect(hasUnterminatedSpan(unclosed, resolveSqlGrammar("mysql"))).toBe(false);
-    expect(hasUnterminatedSpan(unclosed, resolveSqlGrammar("postgres"))).toBe(true);
+    expect(hasUnterminatedSpan(unclosed, ROW_FACTS.mysql)).toBe(false);
+    expect(hasUnterminatedSpan(unclosed, ROW_FACTS.postgres)).toBe(true);
 
     // Balanced, so a nesting dialect resolves it - and the gate then has to find
     // the DROP by reading the statement rather than by giving up on the text.
     const balanced = "/* a /* b */ c */ DROP TABLE users";
 
-    expect(hasUnterminatedSpan(balanced, resolveSqlGrammar("postgres"))).toBe(false);
+    expect(hasUnterminatedSpan(balanced, ROW_FACTS.postgres)).toBe(false);
   });
 
   test("answers in bounded time on a deeply nested comment", () => {
@@ -748,7 +791,7 @@ describe("hasUnterminatedSpan", () => {
     // Unbalanced on purpose: the answer has to be reached by scanning to the end.
     const deep = `${"/*".repeat(20000)} SELECT 1`;
 
-    const { result: unresolved, elapsed } = bestOfTen(() => hasUnterminatedSpan(deep, resolveSqlGrammar("postgres")));
+    const { result: unresolved, elapsed } = bestOfTen(() => hasUnterminatedSpan(deep, ROW_FACTS.postgres));
 
     expect(unresolved).toBe(true);
     expect(elapsed, `took ${elapsed.toFixed(1)}ms`).toBeLessThan(200);
@@ -760,7 +803,7 @@ describe("hasUnterminatedSpan", () => {
     const alternateQuoted = "SELECT q'{it's}' FROM dual";
 
     expect(hasUnterminatedSpan(alternateQuoted)).toBe(true);
-    expect(hasUnterminatedSpan(alternateQuoted, resolveSqlGrammar("oracle"))).toBe(false);
+    expect(hasUnterminatedSpan(alternateQuoted, ROW_FACTS.oracle)).toBe(false);
   });
 
   test("answers in bounded time on a large input", () => {
@@ -790,10 +833,10 @@ describe("hasUnterminatedSpan", () => {
 // `grammar.test.ts`, SQLite's in tests/unit/db/sqlite/sql-grammar.test.ts.
 
 describe("readSqlSpan: `//` line comments", () => {
-  const CASSANDRA = resolveSqlGrammar("cassandra");
-  const CLICKHOUSE_SLASH = resolveSqlGrammar("clickhouse");
-  const POSTGRES_SLASH = resolveSqlGrammar("postgres");
-  const TRINO = resolveSqlGrammar("trino");
+  const CASSANDRA = ROW_FACTS.cassandra;
+  const CLICKHOUSE_SLASH = ROW_FACTS.clickhouse;
+  const POSTGRES_SLASH = ROW_FACTS.postgres;
+  const TRINO = ROW_FACTS.trino;
 
   test.each<[string, SqlGrammar]>([
     ["cassandra", CASSANDRA],
@@ -867,7 +910,7 @@ describe("hasUnterminatedSpan: `//`", () => {
   test("a comment carrying an apostrophe is resolvable where the dialect has the form", () => {
     const sql = "SELECT id FROM probe.customers // it's fine\n";
 
-    expect(hasUnterminatedSpan(sql, resolveSqlGrammar("cassandra"))).toBe(false);
+    expect(hasUnterminatedSpan(sql, ROW_FACTS.cassandra)).toBe(false);
     expect(hasUnterminatedSpan(sql, DEFAULT_SQL_GRAMMAR)).toBe(true);
   });
 });
@@ -1186,7 +1229,7 @@ describe("readSqlSpan: line comments a backslash continues", () => {
 
   test("absent: the comment ends at the first line feed", () => {
     expect(spanOf("-- a \\\nb\nSELECT 1", 0)).toBe("line-comment|-- a \\\n");
-    expect(spanOf("-- a \\\nb\nSELECT 1", 0, resolveSqlGrammar("postgres"))).toBe("line-comment|-- a \\\n");
+    expect(spanOf("-- a \\\nb\nSELECT 1", 0, ROW_FACTS.postgres)).toBe("line-comment|-- a \\\n");
   });
 });
 
@@ -1194,7 +1237,7 @@ describe("readSqlSpan: line comments a backslash continues", () => {
 // feed right after it ends the comment with it, and a backslash before it continues nothing (`SIMPLE_COMMENT` in
 // Spark v4.2.0's `SqlBaseLexer.g4`: the body takes neither `\r` nor `\n`, and `'\r'? '\n'?` closes it).
 describe("readSqlSpan: line comments a carriage return ends", () => {
-  const SPARK = resolveSqlGrammar("spark");
+  const SPARK = ROW_FACTS.spark;
 
   test("a lone carriage return ends the comment, under the fact and under Spark's row", () => {
     const CR_ENDS: SqlGrammar = { ...DEFAULT_SQL_GRAMMAR, lineCommentEndsAtCarriageReturn: true };
@@ -1249,7 +1292,7 @@ describe("the span grammar", () => {
   test("spanGrammarOf keeps exactly the facts a grammar states, as it states them", () => {
     const grammars: [string, SqlGrammar][] = [
       ["the compatibility default", DEFAULT_SQL_GRAMMAR],
-      ...Object.entries(SQL_GRAMMAR).map(([id, row]): [string, SqlGrammar] => [id, row.grammar]),
+      ...Object.entries(ROW_FACTS).map(([id, grammar]): [string, SqlGrammar] => [id, grammar]),
     ];
     for (const [, grammar] of grammars) {
       const span = spanGrammarOf(grammar);

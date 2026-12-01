@@ -1,6 +1,20 @@
 import { describe, test, expect } from "bun:test";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { type CodeWordQuery, findCodeWord, indexCodeWords, readSqlWord } from "@/lib/sql/words";
+import {
+  type CodeWordQuery,
+  DEFAULT_SQL_GRAMMAR,
+  findCodeWord,
+  indexCodeWords,
+  readSqlWord,
+  type SqlGrammar,
+} from "@libredb/provider-sdk/sql";
+
+/**
+ * Planted grammars for the cases that read a `#`: one where it always opens a comment and one where it never does, the
+ * two readings the cases were first written against with Studio's engine rows. The word reader reads a grammar only
+ * through the span reader, so the hash fact is the only one these cases turn on.
+ */
+const COMMENT_HASH: SqlGrammar = { ...DEFAULT_SQL_GRAMMAR, hash: "comment" };
+const CODE_HASH: SqlGrammar = { ...DEFAULT_SQL_GRAMMAR, hash: "code" };
 
 /** The word at an index as its text alone - the shape most assertions want. */
 function wordAt(sql: string, index = 0): string | null {
@@ -132,8 +146,8 @@ describe("findCodeWord", () => {
   test("a hash hides a write under a comment grammar and does not under a code grammar", () => {
     const sql = "SELECT 1 # UPDATE t SET x";
 
-    expect(findCodeWord(sql, "UPDATE", 0, resolveSqlGrammar("mysql"))).toBeNull();
-    expect(findCodeWord(sql, "UPDATE", 0, resolveSqlGrammar("postgres"))).toEqual({ start: 11, end: 17 });
+    expect(findCodeWord(sql, "UPDATE", 0, COMMENT_HASH)).toBeNull();
+    expect(findCodeWord(sql, "UPDATE", 0, CODE_HASH)).toEqual({ start: 11, end: 17 });
   });
 
   // ── Shape of the scan ──────────────────────────────────────────────────
@@ -232,10 +246,8 @@ describe("indexCodeWords", () => {
 
   test("reads the text under the dialect it is given", () => {
     const sql = "SELECT 1 # UPDATE t SET x";
-    expect(indexCodeWords(sql, QUERY, resolveSqlGrammar("mysql")).occurrences("UPDATE")).toEqual([]);
-    expect(indexCodeWords(sql, QUERY, resolveSqlGrammar("postgres")).occurrences("UPDATE")).toEqual([
-      { start: 11, end: 17 },
-    ]);
+    expect(indexCodeWords(sql, QUERY, COMMENT_HASH).occurrences("UPDATE")).toEqual([]);
+    expect(indexCodeWords(sql, QUERY, CODE_HASH).occurrences("UPDATE")).toEqual([{ start: 11, end: 17 }]);
   });
 
   test("throws when asked about a word, a prefix or quoted names the query did not name", () => {

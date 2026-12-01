@@ -15,7 +15,7 @@
  *
  * - a keyword a statement merely MENTIONS — inside a string, a quoted
  *   identifier, a comment, a dollar-quoted body — is not the statement doing it
- *   (`words.ts` records four defects of exactly that kind), so a legitimate
+ *   (the SDK's `words.ts` records four defects of exactly that kind), so a legitimate
  *   read like `SELECT 'insert into t' AS note` must stay allowed;
  * - a keyword hidden BEHIND trivia or a CTE list is still the statement doing
  *   it, so `/* SELECT *\/ INSERT …` and `WITH x AS (…) UPDATE …` must be
