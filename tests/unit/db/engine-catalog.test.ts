@@ -30,6 +30,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { FieldName } from "@libredb/provider-sdk/manifest";
+import { SHARED_MIGRATION_DDL_FUNCTIONS } from "@libredb/provider-sdk/sql";
 import {
   admittedDeclarations,
   authoredDeclarations,
@@ -62,6 +63,15 @@ import {
   renderSqlWriting,
   renderStatementLanguageData,
 } from "../../../scripts/generate-engine-catalog";
+import {
+  LEGACY_ENGINE_FACETS_MODULE,
+  LEGACY_MIGRATION_DDL_MODULE,
+  legacyModuleOf,
+  projectLegacyModules,
+  providerFiles,
+  renderLegacyEngineFacets,
+  renderLegacyMigrationDdl,
+} from "../../../scripts/legacy-module-index";
 import { EXTERNAL_DATABASE_TYPES, isExternalDatabaseType, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BUNDLED_CATALOG } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_CLAIM_REQUESTS } from "@/lib/db/engine-catalog/claims.generated";
@@ -118,7 +128,7 @@ import {
   rawManifest,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
-import { shippedEngines } from "../../helpers/shipped-engines";
+import { packageEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCRIPT = path.join(ROOT, "scripts/generate-engine-catalog.ts");
@@ -1006,7 +1016,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       begin: "BEGIN TRANSACTION;",
       commit: "COMMIT;",
     });
-    expect(ddls.postgres?.tableDdl === "written" && ddls.postgres.dropIndex).toBe("dropIndex");
+    expect(ddls.postgres?.tableDdl === "written" && ddls.postgres.dropIndex).toBe("dropIndexStandard");
     expect(ddls.cassandra?.tableDdl === "written" && ddls.cassandra.createTable).toEqual({
       kind: "refused",
       createTableRefusal: "createTableRefusal",
@@ -1950,8 +1960,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const sqlGenerators = path.join(dir, "sql-generators.generated.ts");
       const claims = path.join(dir, "claims.generated.ts");
       const statementLanguage = path.join(dir, "statement-language.generated.ts");
+      const legacyFacets = path.join(dir, "legacy-engine-facets.generated.ts");
+      const legacyDdl = path.join(dir, "legacy-migration-ddl.generated.ts");
       expect(written.stdout.toString()).toBe(
-        `Wrote ${catalog}\nWrote ${connection}\nWrote ${flags}\nWrote ${form}\nWrote ${strings}\nWrote ${editor}\nWrote ${queryEditor}\nWrote ${sqlText}\nWrote ${sqlWriting}\nWrote ${migrationDdl}\nWrote ${sqlGenerators}\nWrote ${claims}\nWrote ${statementLanguage}\n`,
+        `Wrote ${catalog}\nWrote ${connection}\nWrote ${flags}\nWrote ${form}\nWrote ${strings}\nWrote ${editor}\nWrote ${queryEditor}\nWrote ${sqlText}\nWrote ${sqlWriting}\nWrote ${migrationDdl}\nWrote ${sqlGenerators}\nWrote ${claims}\nWrote ${statementLanguage}\nWrote ${legacyFacets}\nWrote ${legacyDdl}\n`,
       );
       expect(readFileSync(connection, "utf8")).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_MODULE), "utf8"));
       expect(readFileSync(flags, "utf8")).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_FLAGS_MODULE), "utf8"));
@@ -1959,7 +1971,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const current = run("--check", "--out", dir);
       expect(current.exitCode).toBe(0);
       expect(current.stdout.toString()).toBe(
-        `${catalog} is up to date\n${connection} is up to date\n${flags} is up to date\n${form} is up to date\n${strings} is up to date\n${editor} is up to date\n${queryEditor} is up to date\n${sqlText} is up to date\n${sqlWriting} is up to date\n${migrationDdl} is up to date\n${sqlGenerators} is up to date\n${claims} is up to date\n${statementLanguage} is up to date\n`,
+        `${catalog} is up to date\n${connection} is up to date\n${flags} is up to date\n${form} is up to date\n${strings} is up to date\n${editor} is up to date\n${queryEditor} is up to date\n${sqlText} is up to date\n${sqlWriting} is up to date\n${migrationDdl} is up to date\n${sqlGenerators} is up to date\n${claims} is up to date\n${statementLanguage} is up to date\n${legacyFacets} is up to date\n${legacyDdl} is up to date\n`,
       );
 
       const text = readFileSync(connection, "utf8");
@@ -3144,4 +3156,297 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       expect(isExternalDatabaseType(value as DatabaseType)).toBe(false);
     }
   });
+});
+
+/** The specifier the generated index imports a provider file by: `@/` and its path under src/, with no extension. */
+const specifierOf = (file: string) => `@/${file.slice("src/".length, -".ts".length)}`;
+
+/**
+ * `base`, a declaration of the committed set, as planted engine `id` whose migration DDL is `migrationDdl`. The index
+ * reads only `id` and `migrationDdl`, so the planted declaration is not admitted: a package's validator would refuse an
+ * engine's own function name, which is what these cases plant.
+ */
+function plantedLegacy(id: string, migrationDdl: BundledDeclaration["migrationDdl"]): BundledDeclaration {
+  return { ...planted(id), migrationDdl };
+}
+
+/** A written migration DDL naming every slot by its vocabulary name, so it names no function of its own. */
+function vocabularyDdl(): Extract<BundledDeclaration["migrationDdl"], { readonly tableDdl: "written" }> {
+  return {
+    tableDdl: "written",
+    transactionWrapper: null,
+    createTable: {
+      kind: "written",
+      primaryKey: "createTablePrimaryKeyStandard",
+      foreignKey: "createTableForeignKeyStandard",
+    },
+    columnDef: "columnDefStandard",
+    createIndex: "createIndexStandard",
+    dropIndex: "dropIndexStandard",
+    addForeignKey: "addForeignKeyStandard",
+    dropForeignKey: "dropForeignKeyStandard",
+    addColumn: "addColumnStandard",
+    dropColumn: "dropColumnStandard",
+    modifyColumn: "modifyColumnStandard",
+    dropTable: "dropTableStandard",
+    reasons: [],
+  };
+}
+
+describe("the legacy module index, projected from the declarations and the provider directory's file paths", () => {
+  const FILES = providerFiles(ROOT);
+
+  test("a legacy engine's module is found at exactly one of the three placements, and none or two are refused by name", () => {
+    const nested = "src/lib/db/providers/sql/acmefoo/engine-facets.ts";
+    const flat = "src/lib/db/providers/sql/acmefoo-engine-facets.ts";
+    const shared = "src/lib/db/providers/sql/search/acmefoo-engine-facets.ts";
+    // Near misses: another engine's name that holds the id, a module one directory deeper, a test and a declaration file.
+    const decoys = [
+      "src/lib/db/providers/sql/acmefoo3-engine-facets.ts",
+      "src/lib/db/providers/sql/xacmefoo-engine-facets.ts",
+      "src/lib/db/providers/sql/acmefoo/console/engine-facets.ts",
+      "src/lib/db/providers/sql/acmefoo/engine-facets.test.ts",
+      "src/lib/db/providers/sql/acmefoo-engine-facets.d.ts",
+      "src/lib/db/providers/sql/acmefoo/migration-ddl.ts",
+    ];
+    for (const file of [nested, flat, shared]) {
+      expect(legacyModuleOf("acmefoo", "engine-facets", [...decoys, file])).toEqual({
+        path: file,
+        specifier: specifierOf(file),
+      });
+    }
+    expect(legacyModuleOf("acmefoo", "migration-ddl", decoys)).toEqual({
+      path: "src/lib/db/providers/sql/acmefoo/migration-ddl.ts",
+      specifier: "@/lib/db/providers/sql/acmefoo/migration-ddl",
+    });
+
+    expect(() => legacyModuleOf("acmefoo", "engine-facets", decoys)).toThrow(
+      "acmefoo has no engine-facets module: src/lib/db/providers holds none of <family>/acmefoo/engine-facets.ts, <family>/acmefoo-engine-facets.ts and <family>/<directory>/acmefoo-engine-facets.ts.",
+    );
+    expect(() => legacyModuleOf("acmefoo", "engine-facets", [flat, ...decoys, nested])).toThrow(
+      `acmefoo has more than one engine-facets module, ${flat} and ${nested}: keep exactly one.`,
+    );
+    // The listing joins with `/` on every platform, so a backslash is a listing defect, never a path to compare.
+    const windows = "src\\lib\\db\\providers\\sql\\acmefoo\\engine-facets.ts";
+    expect(() => legacyModuleOf("acmefoo", "engine-facets", [nested, windows])).toThrow(
+      `${windows} is not a repository-relative path joined with /.`,
+    );
+  });
+
+  test("the legacy module index names each legacy declaration's modules, and no package engine", () => {
+    const index = projectLegacyModules(ADMITTED, FILES);
+    const ids = ADMITTED.map(({ id }) => id).sort();
+
+    expect(index.engineFacets.map(({ id }) => id)).toEqual(ids);
+    for (const entry of index.engineFacets) {
+      expect(FILES).toContain(entry.path);
+      expect(entry.specifier).toBe(specifierOf(entry.path));
+      expect(entry.exportName).toBe(`${entry.id.toUpperCase()}_ENGINE_FACETS`);
+    }
+    const own = Object.values(index.migrationDdl).flat();
+    expect(own.length).toBeGreaterThan(0);
+    for (const entry of own) {
+      expect(ids).toContain(entry.id);
+      expect(FILES).toContain(entry.path);
+      expect(entry.specifier).toBe(specifierOf(entry.path));
+    }
+    // No row and no module of an engine served from a provider package, read from the packages, never typed here.
+    const packages = packageEngineIds();
+    expect(packages.length).toBeGreaterThan(0);
+    for (const entry of [...index.engineFacets, ...own]) {
+      for (const id of packages) {
+        expect(entry.id).not.toBe(id);
+        expect(entry.specifier.includes(id)).toBe(false);
+      }
+    }
+  });
+
+  test("the migration DDL index holds an engine's own function only at a slot where its declaration names the slot's own name, and every slot is present", () => {
+    const files = [
+      "src/lib/db/providers/sql/acmeown/engine-facets.ts",
+      "src/lib/db/providers/sql/acmeown/migration-ddl.ts",
+      "src/lib/db/providers/sql/acmerefused-engine-facets.ts",
+      "src/lib/db/providers/sql/acmerefused-migration-ddl.ts",
+      "src/lib/db/providers/sql/acmenone-engine-facets.ts",
+      "src/lib/db/providers/sql/acmeddl-engine-facets.ts",
+    ];
+    const own = plantedLegacy("acmeown", {
+      ...vocabularyDdl(),
+      createTable: { kind: "written", primaryKey: "createTablePrimaryKey", foreignKey: "createTableForeignKeyInside" },
+      createIndex: { decline: "-- Acme: Cannot create an index." },
+      // Neither the slot's own name nor a vocabulary name: no function here, and the composition refuses it by name.
+      dropIndex: "dropIndexOfAcme",
+      dropTable: "dropTable",
+    });
+    const refusedCreate = plantedLegacy("acmerefused", {
+      ...vocabularyDdl(),
+      createTable: { kind: "refused", createTableRefusal: "createTableRefusal" },
+    });
+    // A declaration naming only vocabulary names needs no migration DDL module.
+    const vocabulary = plantedLegacy("acmenone", vocabularyDdl());
+    const index = projectLegacyModules([refusedCreate, plantedRefusedDdl(), vocabulary, own], files);
+
+    expect(Object.keys(index.migrationDdl)).toEqual(Object.keys(SHARED_MIGRATION_DDL_FUNCTIONS));
+    const named = Object.fromEntries(
+      Object.entries(index.migrationDdl).map(([slot, entries]) => [
+        slot,
+        entries.map(({ id, exportName, specifier }) => `${id} ${exportName} ${specifier}`),
+      ]),
+    );
+    expect(named).toEqual({
+      createTablePrimaryKey: ["acmeown ACMEOWN_CREATE_TABLE_PRIMARY_KEY @/lib/db/providers/sql/acmeown/migration-ddl"],
+      createTableForeignKey: [],
+      createTableRefusal: [
+        "acmerefused ACMEREFUSED_CREATE_TABLE_REFUSAL @/lib/db/providers/sql/acmerefused-migration-ddl",
+      ],
+      columnDef: [],
+      createIndex: [],
+      dropIndex: [],
+      addForeignKey: [],
+      dropForeignKey: [],
+      addColumn: [],
+      dropColumn: [],
+      modifyColumn: [],
+      dropTable: ["acmeown ACMEOWN_DROP_TABLE @/lib/db/providers/sql/acmeown/migration-ddl"],
+    });
+
+    // A slot's own name on an engine with no migration DDL module is refused, naming the slot's path.
+    const orphan = plantedLegacy("acmenone", { ...vocabularyDdl(), modifyColumn: "modifyColumn" });
+    expect(() => projectLegacyModules([orphan], files)).toThrow(
+      "acmenone has no migration-ddl module for migrationDdl.modifyColumn: src/lib/db/providers holds none of <family>/acmenone/migration-ddl.ts, <family>/acmenone-migration-ddl.ts and <family>/<directory>/acmenone-migration-ddl.ts.",
+    );
+    const orphanKey = plantedLegacy("acmenone", {
+      ...vocabularyDdl(),
+      createTable: {
+        kind: "written",
+        primaryKey: "createTablePrimaryKeyStandard",
+        foreignKey: "createTableForeignKey",
+      },
+    });
+    expect(() => projectLegacyModules([orphanKey], files)).toThrow(
+      "acmenone has no migration-ddl module for migrationDdl.createTable.foreignKey:",
+    );
+  });
+
+  test("the committed legacy module index modules are what the generator renders from the admitted declarations and the provider files", () => {
+    const index = projectLegacyModules(ADMITTED, FILES);
+    const facets = readFileSync(path.join(ROOT, LEGACY_ENGINE_FACETS_MODULE), "utf8");
+    const ddl = readFileSync(path.join(ROOT, LEGACY_MIGRATION_DDL_MODULE), "utf8");
+
+    expect(facets).toBe(renderLegacyEngineFacets(index));
+    expect(ddl).toBe(renderLegacyMigrationDdl(index));
+    for (const text of [facets, ddl]) {
+      expect(text).toContain("bun run engines:generate");
+      expect(text).toContain("never edit it by hand");
+    }
+    expect([...facets.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual(["LEGACY_ENGINE_FACETS"]);
+    expect([...ddl.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual([
+      "LEGACY_MIGRATION_DDL_FUNCTIONS",
+    ]);
+    // One import line or block per module, in ascending id order.
+    const imported = [...facets.matchAll(/^import \{ (\w+) \} from "([^"]+)";$/gm)].map((match) => match[2]);
+    expect(imported).toEqual(index.engineFacets.map(({ specifier }) => specifier));
+  });
+
+  test("--check names a stale legacy module index module, and --write writes every projected module", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "engine-legacy-index-module-"));
+    const run = (...args: string[]) =>
+      Bun.spawnSync([process.execPath, SCRIPT, ...args], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+    try {
+      const written = run("--write", "--out", dir);
+      expect(written.exitCode).toBe(0);
+      for (const generated of [LEGACY_ENGINE_FACETS_MODULE, LEGACY_MIGRATION_DDL_MODULE]) {
+        const file = path.join(dir, path.basename(generated));
+        expect(written.stdout.toString()).toContain(`Wrote ${file}\n`);
+        const text = readFileSync(file, "utf8");
+        expect(text).toBe(readFileSync(path.join(ROOT, generated), "utf8"));
+
+        // A row edited by hand in the generated module is named, and only that module.
+        writeFileSync(file, text.replace("Object.freeze({", "Object.freeze({\n  // edited by hand"));
+        const stale = run("--check", "--out", dir);
+        expect(stale.exitCode).toBe(1);
+        expect(stale.stderr.toString()).toBe(
+          `${file} is not what the engine declarations project\nrun: bun run engines:generate\n`,
+        );
+
+        rmSync(file);
+        const missing = run("--check", "--out", dir);
+        expect(missing.exitCode).toBe(1);
+        expect(missing.stderr.toString()).toBe(
+          `${file} is not what the engine declarations project\nrun: bun run engines:generate\n`,
+        );
+
+        expect(run("--write", "--out", dir).exitCode).toBe(0);
+        expect(readFileSync(file, "utf8")).toBe(text);
+      }
+      expect(run("--check", "--out", dir).exitCode).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // Each run admits every declaration, a fraction of a second; well inside ten times that.
+  }, 20000);
+
+  test("deleting a legacy engine's declaration and its modules and rerunning the catalog generator leaves the engine facets and migration DDL tables loading over the remaining engines, with no hand-written file changed", () => {
+    // The subject is chosen by shape, never by name: the first engine naming a migration DDL function of its own. Once
+    // no legacy engine names one, the first engine of the facets index stands in, and the case then holds the facets
+    // table alone; it leaves with the index when the last legacy engine moves.
+    const index = projectLegacyModules(ADMITTED, FILES);
+    const ownIds = [...new Set(Object.values(index.migrationDdl).flatMap((entries) => entries.map(({ id }) => id)))];
+    const subject = ownIds.sort()[0] ?? index.engineFacets[0]?.id;
+    if (subject === undefined) throw new Error("the legacy module index holds no engine");
+    const modules = [...index.engineFacets, ...Object.values(index.migrationDdl).flat()]
+      .filter(({ id }) => id === subject)
+      .map(({ path: file }) => file);
+    const copy = generatingCopy();
+    try {
+      rmSync(path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, `${subject}.json`));
+      for (const file of new Set(modules)) rmSync(path.join(copy.root, file));
+      const generated = Bun.spawnSync([process.execPath, "scripts/generate-engine-catalog.ts", "--write"], {
+        cwd: copy.root,
+        env: { ...process.env, SEED_CONFIG_PATH: "" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(generated.stderr.toString()).toBe("");
+      expect(generated.exitCode).toBe(0);
+
+      // A child process loads both tables from the copy; its output is parsed as JSON, so a CRLF line end on Windows
+      // changes nothing, and the case relies on no file mode or link target but the copy's node_modules junction.
+      writeFileSync(
+        path.join(copy.root, "probe.ts"),
+        [
+          'import { ENGINE_FACETS } from "@/lib/db/engine-facets";',
+          'import { MIGRATION_DDL, MIGRATION_DDL_FUNCTIONS } from "@/lib/db/migration-ddl";',
+          'const own = Object.entries(MIGRATION_DDL_FUNCTIONS).filter(([kind]) => kind !== "shared");',
+          "console.log(JSON.stringify({",
+          "  facets: Object.keys(ENGINE_FACETS),",
+          "  ddl: Object.keys(MIGRATION_DDL),",
+          "  own: [...new Set(own.flatMap(([, table]) => Object.keys(table)))],",
+          "}));",
+          "",
+        ].join("\n"),
+      );
+      const probe = Bun.spawnSync([process.execPath, "probe.ts"], {
+        cwd: copy.root,
+        env: { ...process.env, SEED_CONFIG_PATH: "" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(probe.stderr.toString()).toBe("");
+      expect(probe.exitCode).toBe(0);
+      const loaded = JSON.parse(probe.stdout.toString()) as { facets: string[]; ddl: string[]; own: string[] };
+      const remaining = ADMITTED.map(({ id }) => id)
+        .filter((id) => id !== subject)
+        .sort();
+      expect(loaded.facets).toEqual(remaining);
+      expect(loaded.ddl).toEqual(remaining);
+      expect(loaded.own).not.toContain(subject);
+      for (const file of ["src/lib/db/engine-facets/index.ts", "src/lib/db/migration-ddl/index.ts"]) {
+        expect(readFileSync(path.join(copy.root, file), "utf8")).toBe(readFileSync(path.join(ROOT, file), "utf8"));
+      }
+    } finally {
+      copy.remove();
+    }
+    // Copying the sources, one generator run and one child load take a few seconds; well inside ten times that.
+  }, 60000);
 });

@@ -179,6 +179,12 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
     destination: projected("editor.commitKeyword and editor.consentDeadline"),
   },
   {
+    module: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
+    name: "LEGACY_ENGINE_FACETS",
+    destination:
+      "core-owned: the legacy module index, each legacy engine's facets row imported from the module beside its provider and read by ENGINE_FACETS; it leaves with the last legacy engine's move",
+  },
+  {
     module: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
     name: "BUNDLED_MIGRATION_DDL",
     destination: projected("migrationDdl"),

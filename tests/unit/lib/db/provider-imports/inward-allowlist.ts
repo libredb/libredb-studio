@@ -198,7 +198,7 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     ],
   },
   {
-    file: "src/lib/db/engine-facets/index.ts",
+    file: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
     modules: [
       "document/couchbase/engine-facets.ts",
       "document/firestore/engine-facets.ts",
@@ -242,11 +242,7 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     ],
   },
   {
-    file: "src/lib/db/graph-policy-profiles.ts",
-    modules: ["graph/neo4j/profile.ts"],
-  },
-  {
-    file: "src/lib/db/migration-ddl/index.ts",
+    file: "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts",
     modules: [
       "sql/bigquery/migration-ddl.ts",
       "sql/cassandra/migration-ddl.ts",
@@ -262,6 +258,10 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/sqlite-migration-ddl.ts",
       "sql/trino/migration-ddl.ts",
     ],
+  },
+  {
+    file: "src/lib/db/graph-policy-profiles.ts",
+    modules: ["graph/neo4j/profile.ts"],
   },
   {
     file: "src/lib/db/operations/cypher-admission.ts",

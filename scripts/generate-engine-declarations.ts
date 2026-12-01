@@ -43,7 +43,7 @@
  * functions of its own.
  *
  * A function a table holds is named, never carried, and named by the slot it fills, one convention for every engine, a
- * shared SQL writing function apart (below): written by hand in the authored connection string members, `urlTls` for
+ * shared SQL writing or migration DDL function apart (below): written by hand in the authored connection string members, `urlTls` for
  * the connection string's URL TLS reader, `pasteReader` for its paste reader (one name for the reader's claims, names
  * and parse) and `seedCheck` for its seed load check, which Studio's connection string function table in
  * src/lib/db/connection-string/index.ts binds, and, written by hand in the authored connection form members,
@@ -77,7 +77,8 @@
  * catalog generator projects it into src/lib/db/engine-catalog/migration-ddl.generated.ts, from which Studio composes
  * each engine's migration DDL row (clause M-80). A refused form is its refusal line, its null transaction wrapper and
  * its reasons; a written form is its transaction wrapper as `{ begin, commit }` or null, its CREATE TABLE by its kind,
- * each function named by its slot, `createTablePrimaryKey` and `createTableForeignKey` for a written CREATE TABLE's
+ * each shared function named by its vocabulary name, the SDK's `SHARED_MIGRATION_DDL_FUNCTIONS`, and each function of
+ * the engine's own by its slot, `createTablePrimaryKey` and `createTableForeignKey` for a written CREATE TABLE's
  * key writers, `createTableRefusal` for a refused one's line, and `columnDef`, `createIndex`, `dropIndex`,
  * `addForeignKey`, `dropForeignKey`, `addColumn`, `dropColumn`, `modifyColumn` and `dropTable` for the statement
  * writers, each bound by Studio's migration DDL function table in src/lib/db/migration-ddl/index.ts, and its reasons.

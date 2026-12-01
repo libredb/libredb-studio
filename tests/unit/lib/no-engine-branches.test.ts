@@ -134,9 +134,16 @@ export const REGISTRIES: readonly Listed[] = [
   ...[["src/lib/db/engine-facets/index.ts", "ENGINE_FACETS"]].map(([path, declaration]) => ({
     path,
     declaration,
-    count: 2,
+    count: 1,
     reason: CONTRACT,
   })),
+  {
+    path: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
+    declaration: "LEGACY_ENGINE_FACETS",
+    count: 1,
+    reason:
+      "each legacy engine's facets row, imported by the generated legacy module index and compile-enforced over the bundled ids",
+  },
   {
     path: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
     declaration: "BUNDLED_MIGRATION_DDL",
