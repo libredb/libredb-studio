@@ -892,6 +892,33 @@ describe("the published library's session-backed provider", () => {
     expect((bare as { cancelQuery?: unknown }).cancelQuery).toBeUndefined();
   });
 
+  test("a connected session whose open withdraws console.cancel and runs its statements on the host's thread answers those run controls through getCapabilities, as POST /api/db/provider-meta does, and its cancelQuery is refused as not offered, not-sent, before the package is called", async () => {
+    const seen = hooksFor(FULL, {
+      open: () =>
+        Promise.resolve({
+          handle: { session: randomUUID() },
+          refine: { calls: { console: { cancel: "not-offered" } }, runsStatements: "on-host-thread" },
+        }),
+    });
+    const provider = await createDatabaseProvider(connectionOf(FULL));
+    // Before the open the record's declared calls answer, as provider-meta answers them before any open.
+    expect(provider.getCapabilities().supportsQueryCancel).toBe(true);
+    expect(provider.getCapabilities().blocksServerWhileRunning).toBeUndefined();
+    await provider.connect();
+    expect(provider.getCapabilities()).toMatchObject({ supportsQueryCancel: false, blocksServerWhileRunning: true });
+    // The member stays, since the provider's shape is fixed when it is built from the record, which offers the cancel.
+    if (!supportsQueryCancel(provider)) throw new Error("the record offers console.cancel, so the member is present");
+    const refused = await rejection(() => provider.cancelQuery(randomUUID()));
+    expect(refused).toBeInstanceOf(FacetNotOfferedError);
+    expect((refused as FacetNotOfferedError).facet).toBe("console");
+    expect((refused as FacetNotOfferedError).operation).toBe("cancel");
+    expect(notSent(refused)).toBe(true);
+    expect(names(seen)).toEqual(["open"]);
+    await provider.disconnect();
+    // Closed again, the record's declared calls answer.
+    expect(provider.getCapabilities().supportsQueryCancel).toBe(true);
+  });
+
   test("an out-of-range describeObjects limit or scanKeysPage count is refused in the routes' words, not-sent, before the package is called", async () => {
     const seen = hooksFor(FULL);
     const provider = await createDatabaseProvider(connectionOf(FULL));

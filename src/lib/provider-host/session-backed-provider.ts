@@ -44,8 +44,9 @@
  * cancels, so the package's `console.cancel` is sent the run id `query` sent; `queryReadOnly` through `runReadOnlyExecute`; the tree reads through `objectTree`; `readObjectSource`
  * through `objectSource`; `scanKeysPage` through `keyScanPage`; `getHealth`, `getMonitoringData` and each panel
  * member through `providerMonitoring`; `runMaintenance` and `previewMaintenance` through `providerMaintenance`.
- * `getCapabilities` answers what `POST /api/db/provider-meta` answers for the record before any open (`recordCapabilities`
- * of its declared model, calls and maintenance), `getLabels` the record's declared labels, `engineUser` the engine user the
+ * `getCapabilities` answers what `POST /api/db/provider-meta` answers: for the record before any open (`recordCapabilities`
+ * of its declared model, calls and maintenance), and while a session is held, with that session's own run controls
+ * (`sessionRunControls`), since its open may withdraw `console.cancel` or state that it runs on the host's thread; `getLabels` the record's declared labels, `engineUser` the engine user the
  * open answered, and `testConnectionWarnings` the cautions it answered (`packageCautions` in src/lib/api/test-connection.ts), read once
  * per open, so a refused list is logged once, as Test Connection logs it. `prepareQuery` answers what the query route's
  * page writer prepares: on an engine whose record states that Studio writes its pages (`EngineRecord.paging`), the
@@ -56,7 +57,8 @@
  * An optional member of the published shape is present exactly where the session's declared calls offer its call:
  * `readObjectSource` where they offer `objects.source`, `scanKeysPage` `objects.keyScan`, `previewMaintenance`
  * `maintenance.preview`, `cancelQuery` `console.cancel`, so `supportsQueryCancel` (src/lib/db/query-cancel.ts) answers
- * what `getCapabilities` answers, `queryReadOnly` where the record offers `readOnlyStatements`, and `testConnectionWarnings`
+ * what `getCapabilities` answers before an open (a held session whose open withdrew the cancel keeps the member, which
+ * then refuses, while `getCapabilities` answers `supportsQueryCancel` false), `queryReadOnly` where the record offers `readOnlyStatements`, and `testConnectionWarnings`
  * where it offers `testCautions`. A required member whose call the session does not offer is refused before the
  * package is called, `FacetNotOfferedError` naming the call, not-sent. No member backed by no contract call is present
  * (`connectWarnings`, `hasRunsInFlight`, the agent's readings, `endOpenQueryTransaction`, `inventoryNeedsConfiguration`,
@@ -67,6 +69,8 @@
  * not built as a read-only statement session answers the legacy providers' `QueryError` sentence, not-sent;
  * `getLabels` of an engine that declares no labels answers `PackageEngineUnsupportedError`; `scanKeysPage` with a
  * numbered database or a level answers `FacetNotOfferedError`, not-sent, since a package's key scan takes neither;
+ * `cancelQuery` on a held session whose open withdrew `console.cancel` answers `FacetNotOfferedError` naming the cancel,
+ * not-sent, as `POST /api/db/cancel` refuses it;
  * `runMaintenance` of an operation the record's maintenance does not list answers `FacetNotOfferedError` naming it,
  * not-sent, before any maintenance session is asked for, as `POST /api/db/maintenance` refuses it
  * (`assertMaintenanceOffered`); a `scanKeysPage` count outside the batch sizes the engine declares answers a
@@ -153,7 +157,7 @@ import {
   type TargetEntry,
 } from "@/lib/api/session-target";
 import { packageCautions } from "@/lib/api/test-connection";
-import { recordCapabilities } from "@/lib/db/client-capabilities";
+import { recordCapabilities, sessionRunControls } from "@/lib/db/client-capabilities";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import {
   buildPhase,
@@ -242,6 +246,13 @@ const NO_READ_ONLY_EXECUTE =
  * so none is refused for its size.
  */
 const LIMIT_NOT_POSITIVE = '"limit" must be a positive integer';
+
+/**
+ * Studio's sentence for `cancelQuery` on a session whose open withdrew `console.cancel`, which its record offers, as
+ * the cancel route refuses it.
+ */
+const CANCEL_WITHDRAWN =
+  "This connection's provider package session does not offer a cancel, so nothing was cancelled and nothing was sent.";
 
 /** Studio's sentence for `getLabels` of an engine whose declaration states no labels. */
 const NO_LABELS =
@@ -666,12 +677,9 @@ function providerOver(
         } catch (error) {
           throw answered("cancel", error, "cancelQuery");
         }
-        // The member is present only where the session offers console.cancel, so a cancel not offered is a defect.
-        if (!answer.offered) {
-          throw new Error(
-            `The engine ${quoteTypeId(engine.id)} offers console.cancel and its session refused the cancel as not offered: a host defect.`,
-          );
-        }
+        // The member is present where the record offers console.cancel; a session's open may withdraw it, and then the
+        // cancel is refused as the cancel route refuses it, and getCapabilities answers supportsQueryCancel false.
+        if (!answer.offered) throw notSent(new FacetNotOfferedError(CANCEL_WITHDRAWN, undefined, "console", "cancel"));
         return answer.cancelled;
       },
     }),
@@ -851,7 +859,14 @@ function providerOver(
         return scrubProviderWarnings(scrub, warnings);
       },
     }),
-    getCapabilities: () => recordCapabilities(engine, declaredSessionModel(engine), served.session),
+    getCapabilities: () => {
+      const capabilities = recordCapabilities(engine, declaredSessionModel(engine), served.session);
+      const current = hold.held();
+      // While a session is held, its own run controls answer, as POST /api/db/provider-meta answers them after an open.
+      return current === null
+        ? capabilities
+        : { ...capabilities, ...sessionRunControls(entryConsoleTarget(current, connection).session) };
+    },
     getLabels: () => {
       const labels = engine.presentation?.labels;
       if (labels === undefined) throw new PackageEngineUnsupportedError(NO_LABELS, engine.id);
