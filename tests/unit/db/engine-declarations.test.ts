@@ -3251,6 +3251,8 @@ describe("the census", () => {
     ).toEqual([]);
   });
 
+  // The census reads every provider's capabilities: about 1.3 s idle, and it timed out at 5,003 ms on CI beside a 4-job
+  // shard (run 46584628025), so it states 60 s, about twelve times that.
   test("the census reads each provider's capabilities in its stated environment, so a variable set where it runs changes none", async () => {
     const ambient = process.env[FIRESTORE_EMULATOR_VARIABLE];
     process.env[FIRESTORE_EMULATOR_VARIABLE] = "127.0.0.1:1";
@@ -3269,7 +3271,7 @@ describe("the census", () => {
       if (ambient === undefined) delete process.env[FIRESTORE_EMULATOR_VARIABLE];
       else process.env[FIRESTORE_EMULATOR_VARIABLE] = ambient;
     }
-  });
+  }, 60_000);
 
   test("every declared explain format has Studio's strategy for it", () => {
     const formats = SHIPPED_DATABASE_TYPES.map((type) => declared(type).editor.explainFormat).filter(
