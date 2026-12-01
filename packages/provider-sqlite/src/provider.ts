@@ -55,6 +55,7 @@ import type {
 } from "@libredb/provider-sdk/calls";
 import { rowsSource } from "@libredb/provider-sdk/calls";
 import { uniqueFieldNames } from "@libredb/provider-sdk/rows";
+import { declaredColumnTypes } from "@libredb/provider-sdk/sql";
 import * as path from "node:path";
 import { loadSQLiteDriver, type SQLiteDatabase, type SQLiteDeclaredColumn } from "./driver";
 import {
@@ -342,13 +343,16 @@ async function open(ctx: OpenContext): Promise<OpenAnswer<SQLiteSession>> {
     : { handle: session };
 }
 
-/** The columns of a result: each unique name, with the type SQLite declared for it where it declared one. */
+/**
+ * The columns of a result: each unique name, with the type SQLite declared for it where it declared one. The declared
+ * types are collected by the SDK's `declaredColumnTypes`, the collector the legacy providers name their result columns'
+ * types with, each type paired with its column by position, so a repeated name keeps its own type.
+ */
 function columnsOf(declared: readonly SQLiteDeclaredColumn[]): Column[] {
   const names = uniqueFieldNames(declared.map(([name]) => name));
-  return names.map((name, index) => {
-    const type = declared[index]?.[1];
-    return type === undefined ? { name } : { name, type };
-  });
+  const { columnTypes = {} } = declaredColumnTypes(names.map((name, index) => [name, declared[index]?.[1]] as const));
+  // Own members only: a column may be named after a member of Object.prototype.
+  return names.map((name) => (Object.hasOwn(columnTypes, name) ? { name, type: columnTypes[name] } : { name }));
 }
 
 /** The milliseconds left until the call's deadline, at least one. */

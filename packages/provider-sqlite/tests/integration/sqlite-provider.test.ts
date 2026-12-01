@@ -1154,3 +1154,170 @@ describe("on a database file this process cannot write", () => {
     }
   });
 });
+
+/**
+ * Declared column types (#273): each result column carries the type SQLite declared for it (`Column.type`), which
+ * Studio's host answers as the result's `columnTypes`, absent where no column declared one. Ported by title from the
+ * legacy suite's "declared column types (#273)", "declared column types on the read-only profile (#273 + #328)" and
+ * "what the row editor reads off a SQLite result (#273)", on both handles a statement runs on, where the legacy suite
+ * ran the bun driver alone.
+ */
+const DECLARATION_FIXTURE = [
+  "CREATE TABLE decl (id INTEGER PRIMARY KEY, price REAL, label TEXT, payload BLOB, flag BOOLEAN, bare)",
+  "INSERT INTO decl VALUES (1, 1.5, 'first', x'0011', 1, 'anything')",
+  "CREATE VIEW decl_view AS SELECT id, price, label FROM decl",
+];
+
+/** The declared types of a result as Studio's host answers them: by column name, absent when none was declared. */
+function declaredTypes(columns: readonly { readonly name: string; readonly type?: string }[]) {
+  const typed = columns.filter((column) => column.type !== undefined);
+  return typed.length > 0 ? Object.fromEntries(typed.map((column) => [column.name, column.type])) : undefined;
+}
+
+describe.each(HANDLES)("declared column types (#273), on %s", (_handle, target) => {
+  /**
+   * What SQLite declares for each shape a result column can have. SQLite declares a type for a column that came out of
+   * a table and for nothing else, so a computed column, a literal, an aggregate, a function call, every PRAGMA column
+   * and a column created with no type at all carry none.
+   */
+  test.each([
+    ["a plain column", "SELECT id, price, label FROM decl", { id: "INTEGER", price: "REAL", label: "TEXT" }],
+    ["an alias", "SELECT id AS ident, price AS ratio FROM decl", { ident: "INTEGER", ratio: "REAL" }],
+    ["a view column", "SELECT id, label FROM decl_view", { id: "INTEGER", label: "TEXT" }],
+    ["an expression", "SELECT id + 1 AS e, price * 2 AS e2 FROM decl", undefined],
+    ["a literal", "SELECT 1 AS one, 'x' AS ex", undefined],
+    ["an aggregate", "SELECT COUNT(*) AS c, SUM(id) AS s FROM decl", undefined],
+    ["a function call", "SELECT upper(label) AS u, sqlite_version() AS v FROM decl", undefined],
+    ["a PRAGMA column", "PRAGMA table_info(decl)", undefined],
+    ["an undeclared column", "SELECT bare FROM decl", undefined],
+  ])("%s", async (_shape, sql, expected) => {
+    await withSession(target(), async (provider, handle) => {
+      for (const statement of DECLARATION_FIXTURE) await query(provider, handle, statement);
+      const result = await query(provider, handle, sql);
+      expect(declaredTypes(result.columns)).toEqual(expected);
+      for (const column of result.columns) expect(result.fields).toContain(column.name);
+    });
+  });
+
+  test("a result mixing a table column with a computed one declares only the table column", async () => {
+    await withSession(target(), async (provider, handle) => {
+      for (const statement of DECLARATION_FIXTURE) await query(provider, handle, statement);
+      const result = await query(provider, handle, "SELECT id, COUNT(*) AS n FROM decl GROUP BY id");
+      expect(result.fields).toEqual(["id", "n"]);
+      expect(declaredTypes(result.columns)).toEqual({ id: "INTEGER" });
+    });
+  });
+
+  test("a result that matched no rows is still described", async () => {
+    await withSession(target(), async (provider, handle) => {
+      for (const statement of DECLARATION_FIXTURE) await query(provider, handle, statement);
+      const result = await query(provider, handle, "SELECT id, price FROM decl WHERE id = -1");
+      expect(result.rows).toEqual([]);
+      expect(result.fields).toEqual(["id", "price"]);
+      expect(declaredTypes(result.columns)).toEqual({ id: "INTEGER", price: "REAL" });
+    });
+  });
+
+  test("a write declares nothing, because it has no result columns", async () => {
+    await withSession(target(), async (provider, handle) => {
+      for (const statement of DECLARATION_FIXTURE) await query(provider, handle, statement);
+      const result = await query(provider, handle, "UPDATE decl SET label = 'first' WHERE id = 1");
+      expect(result.rowCount).toBe(1);
+      expect(result.columns).toEqual([]);
+    });
+  });
+
+  test("two result columns of one name each keep their own value and type", async () => {
+    await withSession(target(), async (provider, handle) => {
+      for (const statement of DECLARATION_FIXTURE) await query(provider, handle, statement);
+      const result = await query(provider, handle, "SELECT label AS c, 1 AS c, id AS c FROM decl");
+      // Each is named apart and keyed by position, so the undeclared literal declares none and the third column is not
+      // shown the first's type.
+      expect(result.fields).toEqual(["c", "c (2)", "c (3)"]);
+      expect(result.rows).toEqual([{ c: "first", "c (2)": 1, "c (3)": 1 }]);
+      expect(declaredTypes(result.columns)).toEqual({ c: "TEXT", "c (3)": "INTEGER" });
+    });
+  });
+
+  test("the types are the ones the schema declares, not the storage classes of the values", async () => {
+    await withSession(target(), async (provider, handle) => {
+      for (const statement of DECLARATION_FIXTURE) await query(provider, handle, statement);
+      const result = await query(provider, handle, "SELECT id, price, label, payload, flag, bare FROM decl");
+      expect(declaredTypes(result.columns)).toEqual({
+        id: "INTEGER",
+        price: "REAL",
+        label: "TEXT",
+        payload: "BLOB",
+        flag: "BOOLEAN",
+      });
+      // `bare` was created with no type, so it is the one column of the six with none.
+      expect(result.columns.find((column) => column.name === "bare")).toEqual({ name: "bare" });
+    });
+  });
+
+  test("a 64-bit id that left the provider as digits is still declared INTEGER", async () => {
+    await withSession(target(), async (provider, handle) => {
+      await query(provider, handle, "CREATE TABLE big_decl (id INTEGER PRIMARY KEY, label TEXT)");
+      await query(provider, handle, "INSERT INTO big_decl VALUES (9007199254740993, 'target')");
+      const result = await query(provider, handle, "SELECT id, label FROM big_decl");
+      expect(result.rows).toEqual([{ id: "9007199254740993", label: "target" }]);
+      expect(declaredTypes(result.columns)).toEqual({ id: "INTEGER", label: "TEXT" });
+    });
+  });
+
+  test("a 64-bit float key arrives declared, so the editor's float64 rule can see it", async () => {
+    await withSession(target(), async (provider, handle) => {
+      await query(provider, handle, "CREATE TABLE dbl (id DOUBLE, note TEXT)");
+      await query(provider, handle, "INSERT INTO dbl VALUES (1.5, 'first')");
+      const result = await query(provider, handle, "SELECT id, note FROM dbl");
+      expect(result.rows).toEqual([{ id: 1.5, note: "first" }]);
+      expect(declaredTypes(result.columns)).toEqual({ id: "DOUBLE", note: "TEXT" });
+    });
+  });
+
+  test("a text key that merely LOOKS like an instant arrives declared TEXT", async () => {
+    await withSession(target(), async (provider, handle) => {
+      await query(provider, handle, "CREATE TABLE txt (id TEXT, note TEXT)");
+      await query(provider, handle, "INSERT INTO txt VALUES ('2026-01-01T10:00:00.123Z', 'first')");
+      const result = await query(provider, handle, "SELECT id, note FROM txt");
+      expect(result.rows).toEqual([{ id: "2026-01-01T10:00:00.123Z", note: "first" }]);
+      expect(declaredTypes(result.columns)).toEqual({ id: "TEXT", note: "TEXT" });
+    });
+  });
+
+  test("a REAL key is declared REAL, and the engine really does answer for it", async () => {
+    await withSession(target(), async (provider, handle) => {
+      await query(provider, handle, "CREATE TABLE rl (id REAL, note TEXT)");
+      await query(provider, handle, "INSERT INTO rl VALUES (1.5, 'first'), (2.5, 'second')");
+      const result = await query(provider, handle, "SELECT id, note FROM rl");
+      expect(declaredTypes(result.columns)).toEqual({ id: "REAL", note: "TEXT" });
+      expect((await query(provider, handle, "SELECT note FROM rl WHERE id = ?", [1.5])).rows).toEqual([
+        { note: "first" },
+      ]);
+    });
+  });
+});
+
+describe("declared column types on the read-only profile (#273 + #328)", () => {
+  test.each(PROFILE_PLACEMENTS)(
+    "the agent's read-only path carries them exactly as the ordinary path does, on %s",
+    async (_placement, env) => {
+      const file = fileAt("profile-decl");
+      await withSession(file, async (provider, handle) => {
+        await query(provider, handle, "CREATE TABLE t (id INTEGER PRIMARY KEY, price REAL, v TEXT)");
+        await query(provider, handle, "INSERT INTO t VALUES (1, 1.5, 'seeded')");
+      });
+      await withSession(
+        file,
+        async (provider, handle) => {
+          const result = await readOnly(provider, handle, "SELECT id, price, v FROM t");
+          expect(result.rows).toEqual([{ id: 1, price: 1.5, v: "seeded" }]);
+          expect(declaredTypes(result.columns)).toEqual({ id: "INTEGER", price: "REAL", v: "TEXT" });
+          const computed = await readOnly(provider, handle, "SELECT COUNT(*) AS n FROM t");
+          expect(declaredTypes(computed.columns)).toBeUndefined();
+        },
+        { policy: AGENT_STATEMENTS, env },
+      );
+    },
+  );
+});
