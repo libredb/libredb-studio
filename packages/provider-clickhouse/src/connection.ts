@@ -85,9 +85,22 @@ function secureForScheme(url: URL, configured: boolean): boolean {
   return configured;
 }
 
-/** A URL component percent-decoded, or undefined where it is empty. */
-function decoded(component: string): string | undefined {
-  const text = decodeURIComponent(component);
+/**
+ * The URL's `name` component, `component`, percent-decoded, or undefined where it is empty.
+ *
+ * @throws {ClickHouseConfigError} Naming the component, never its text (it may be the credential), for a `%` that
+ * starts no escape or an escape that decodes to no UTF-8 text: the URL parser keeps such a component as written.
+ */
+function decoded(component: string, name: "user" | "password" | "database"): string | undefined {
+  let text: string;
+  try {
+    text = decodeURIComponent(component);
+  } catch (error) {
+    if (!(error instanceof URIError)) throw error;
+    throw new ClickHouseConfigError(
+      `The ClickHouse connection string's ${name} holds a malformed percent escape, so nothing was sent`,
+    );
+  }
   return text === "" ? undefined : text;
 }
 
@@ -143,9 +156,9 @@ export function resolveConnection(ctx: Pick<OpenContext, "connection" | "tls" | 
   const urlPort = url.port === "" ? undefined : Number(url.port);
   const resolvedHost = tunnelled ? host : url.hostname || host;
   const resolvedPort = tunnelled ? port : (urlPort ?? port);
-  const resolvedUser = decoded(url.username) ?? user;
-  const credential = decoded(url.password) ?? password;
-  const resolvedDatabase = decoded(url.pathname.slice(1)) ?? database;
+  const resolvedUser = decoded(url.username, "user") ?? user;
+  const credential = decoded(url.password, "password") ?? password;
+  const resolvedDatabase = decoded(url.pathname.slice(1), "database") ?? database;
   return {
     host: resolvedHost || DEFAULT_HOST,
     port: resolvedPort ?? (secure ? DEFAULT_TLS_PORT : DEFAULT_PORT),

@@ -137,6 +137,23 @@ describe("ClickHouse validation", () => {
       "The ClickHouse connection's user is not text",
     );
   });
+
+  test("a malformed percent escape in a typed URL is refused by the component's name, never its text", () => {
+    // `%` followed by no two hex digits: the URL parser keeps it as written, and percent-decoding it fails.
+    const marker = randomUUID();
+    for (const [component, connectionString] of [
+      ["user", `http://${marker}%ZZ@${DB_HOST}:8123/demo`],
+      ["password", `http://reader:${marker}%E0%A4%A@${DB_HOST}:8123/demo`],
+      ["database", `http://${DB_HOST}:8123/${marker}%`],
+    ] as const) {
+      const error = refusal(() => resolveConnection({ connection: { connectionString } }));
+
+      expect(error.message).toBe(
+        `The ClickHouse connection string's ${component} holds a malformed percent escape, so nothing was sent`,
+      );
+      expect(error.message).not.toContain(marker);
+    }
+  });
 });
 
 describe("a connection string beside an SSH tunnel", () => {
