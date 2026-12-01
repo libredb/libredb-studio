@@ -113,6 +113,7 @@ function run(name: string, timeoutMs = 20_000): RequestReaderRun {
 }
 
 describe("the request reader check", () => {
+  // Six children run one after another, which takes a slow runner longer than bun's default 5 s.
   test("the check fails a reader that throws, one that changes its answer and one over the budget, in a bounded child", () => {
     const passing = run("passing");
     if (passing.kind !== "checked") throw new Error(`the passing child ended: ${JSON.stringify(passing)}`);
@@ -134,8 +135,9 @@ describe("the request reader check", () => {
       if (text !== undefined) expect(found?.text).toBe(text);
       if (kind === "over-budget") expect((found?.text.length ?? 0) > 32).toBe(true);
     }
-  });
+  }, 60_000);
 
+  // The spinning child's 3 s limit and the allocating child's run together pass bun's default 5 s on a slow runner.
   test("a reader that never returns ends by the child's time limit", () => {
     const start = performance.now();
     const spinning = run("spinning", 3_000);
@@ -147,7 +149,7 @@ describe("the request reader check", () => {
 
     const allocating = run("allocating");
     expect(allocating).toMatchObject({ kind: "ended", reason: "exit" });
-  });
+  }, 30_000);
 
   test("one seed builds one corpus", () => {
     const once = requestReaderCorpus({ ...OPTIONS, seed: 7 });
