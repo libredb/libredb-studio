@@ -67,6 +67,7 @@ const CLIENT_KEYS = [
 const CONNECTION_KEYS = [
   "connectionStringAccepted",
   "credentialWarnings",
+  "declaredFields",
   "dialogOffersUri",
   "fields",
   "form",
@@ -441,6 +442,7 @@ describe("client engine facts", () => {
       catalog: projectCatalog(declarations)[id],
       form: projectConnectionForms(declarations)[id],
       fields: tables.fields[id],
+      declaredFields: [],
       refused: tables.refused[id],
       credentialWarnings: [],
       connectionStringAccepted: tables.connectionStringAccepted[id],

@@ -18,7 +18,7 @@ import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import { servedClientPacks } from "@/lib/agent/languages/server";
-import type { ClientAgentRail } from "@/lib/catalog/client-catalog";
+import { type ClientAgentRail, readClientCatalog } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { loginShowcaseOf, readShowcaseOrder, SHOWCASE_ORDER_FILE } from "@/lib/catalog/login-showcase";
 import {
@@ -51,6 +51,7 @@ import {
   plantedPresentation,
   presenting,
   withCatalog,
+  withDeclaredFields,
   withDeclaredRelative,
   withEngineRecord,
 } from "../../../helpers/package-catalog";
@@ -69,6 +70,7 @@ const CLIENT_GRANT_KEYS = [
   "agentExecution",
   "agentReadings",
   "confirmExemptForms",
+  "connectionFieldClasses",
   "decidesAlone",
   "maskingExemptColumns",
   "readsSqlText",
@@ -375,6 +377,42 @@ describe("served client catalog", () => {
     const withoutMigrationDdl = JSON.stringify(unserved);
     expect(text.includes('"migrationDdl"')).toBe(true);
     expect([text.includes(marker), withoutMigrationDdl.includes('"reasons"')]).toEqual([false, false]);
+  });
+
+  test("the client catalog serves each declared field's granted class beside the engine's other grants", () => {
+    const manifest = admittedManifest(
+      "acmecatfields",
+      withDeclaredFields([
+        { name: "plannedRoute", class: "identity" },
+        { name: "shownNote", class: "public" },
+        { name: "ungrantedNote", class: "public" },
+        { name: "tenantPhrase", class: "secret" },
+      ]),
+    );
+    const pkg = admittedFor("acme-cat-fields", manifest);
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmecatfields", {
+        connectionFieldClasses: [
+          { field: "plannedRoute", class: "identity" },
+          { field: "shownNote", class: "public" },
+        ],
+      }),
+    ]);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+    const { catalog } = servedClientCatalog();
+    // The body the browser parses: a JSON round trip, read as the store reads it.
+    const read = readClientCatalog(JSON.parse(JSON.stringify(catalog)));
+    const entry = read.engines.find(({ id }) => id === "acmecatfields");
+
+    expect(entry?.grants.connectionFieldClasses).toEqual([
+      { field: "plannedRoute", class: "identity" },
+      { field: "shownNote", class: "public" },
+      { field: "ungrantedNote", class: "secret" },
+      { field: "tenantPhrase", class: "secret" },
+    ]);
+    for (const engine of read.engines.filter(({ id }) => id !== "acmecatfields")) {
+      expect([engine.id, engine.grants.connectionFieldClasses]).toEqual([engine.id, []]);
+    }
   });
 
   test("the login facts count the served engines agent mode executes on and the external engines, a package's included", () => {

@@ -42,7 +42,9 @@ import {
  * (`GateGrants` in src/lib/db/statement-language-row.ts): whether the engine's statement language decides the gate's
  * answer alone and whether its text is read as SQL, which stand beside the declared confirmation part of its client facts
  * (`languageConfirmation`), whether its register row reviewed the grammar it declares, and the exempt forms it grants,
- * empty for every engine whose grammar no register row reviewed.
+ * empty for every engine whose grammar no register row reviewed; and the storage class granted to each field the engine
+ * declares for itself (`connectionFieldClasses`, in declaration order), which the connection dialog reads to mask and
+ * require a declared secret, empty for an engine that declares none.
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,
@@ -56,6 +58,7 @@ export type ClientEngineGrants = Pick<
   | "readsSqlText"
   | "reviewedGrammar"
   | "confirmExemptForms"
+  | "connectionFieldClasses"
 >;
 
 /**

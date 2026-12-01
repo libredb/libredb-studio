@@ -189,6 +189,9 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
       catalog: BUNDLED_CATALOG[id],
       form: BUNDLED_CONNECTION_FORMS[id],
       fields: connection.fields,
+      // The generator refuses a legacy declaration that declares a field of its own (`legacyDeclaredFields` in
+      // scripts/generate-engine-catalog.ts).
+      declaredFields: Object.freeze([]),
       refused: connection.refused,
       credentialWarnings: connection.credentialWarnings,
       connectionStringAccepted: connection.connectionStringAccepted,
