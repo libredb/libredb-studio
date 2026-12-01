@@ -75,7 +75,7 @@ describe("writePackageRequest", () => {
       expect(logged).not.toHaveBeenCalled();
 
       const cases: [string, ProviderFunction, PackageFunctionError["kind"]][] = [
-        ["over its bound", () => `${marker}${"x".repeat(16_384)}`, "over-bound"],
+        ["over its bound", () => `${marker}${"x".repeat(4_096)}`, "over-bound"],
         ["holding a tab", () => `walk\t${marker}`, "control-character"],
         ["a promise", () => Promise.resolve(`walk ${marker}`), "thenable"],
         [

@@ -163,12 +163,13 @@ export type RequestReading =
   | { readonly admitted: false; readonly refusal: string };
 
 /**
- * The most UTF-8 bytes a dialect's request function may answer: a request a tree click runs or Generate Query writes,
- * the bound of a composed statement, `COMPOSED_STATEMENT_MAX_BYTES`, about a hundred times the longest request the six
- * legacy generators of Studio's industrial and network engines wrote over their captured paths, 159 bytes, measured
- * 2026-12-02 (tests/fixtures/dialect-requests/legacy-generator-requests.json).
+ * The most UTF-8 bytes a dialect's request function may answer: a request a tree click runs or Generate Query writes.
+ * It is the bound the provider packages' declared agent request forms state for a request of the same kind
+ * (`maxCharacters` 4,096), about 25 times the longest request the six legacy generators of Studio's industrial and
+ * network engines wrote over their captured paths, 159 bytes, measured 2026-12-02
+ * (tests/fixtures/dialect-requests/legacy-generator-requests.json).
  */
-export const DIALECT_REQUEST_MAX_BYTES = 16_384;
+export const DIALECT_REQUEST_MAX_BYTES = 4_096;
 
 /**
  * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema

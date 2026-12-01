@@ -227,13 +227,13 @@ describe("checkFunctionAnswer", () => {
     expect(read).toEqual({ kind: "read", answer: "SELECT 1" });
   });
 
-  test("a request answer is a text of 1 to 16,384 bytes with no control character but a line feed, or null", () => {
-    expect(DIALECT_REQUEST_MAX_BYTES).toBe(16_384);
+  test("a request answer is a text of 1 to 4,096 bytes with no control character but a line feed, or null", () => {
+    expect(DIALECT_REQUEST_MAX_BYTES).toBe(4_096);
     for (const slot of [TREE_CLICK, GENERATE_QUERY] as const) {
       expect(FUNCTION_ANSWER_FORMS[slot]).toBe("request");
       const within = {
         one: verdict(slot, "x"),
-        bound: verdict(slot, "x".repeat(DIALECT_REQUEST_MAX_BYTES)),
+        bound: verdict(slot, "x".repeat(4_096)),
         lineFeed: verdict(slot, '{\n  "read": ["coil"]\n}'),
         decline: verdict(slot, null),
       };
@@ -244,7 +244,7 @@ describe("checkFunctionAnswer", () => {
       const wide = "\u00e9".repeat(DIALECT_REQUEST_MAX_BYTES / 2 + 1);
       expect(wide.length).toBeLessThan(DIALECT_REQUEST_MAX_BYTES);
       expect({
-        past: verdict(slot, "x".repeat(DIALECT_REQUEST_MAX_BYTES + 1)),
+        past: verdict(slot, "x".repeat(4_097)),
         wide: verdict(slot, wide),
         empty: verdict(slot, ""),
         number: verdict(slot, 42),

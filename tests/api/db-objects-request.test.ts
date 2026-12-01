@@ -128,7 +128,7 @@ describe("the object request route", () => {
       ).toEqual({ status: 422, body: { error: PACKAGE_REQUEST_DECLINED_SENTENCE } });
       expect(logged).not.toHaveBeenCalled();
 
-      const over = catalogWriting(() => `${marker}${"x".repeat(16_384)}`);
+      const over = catalogWriting(() => `${marker}${"x".repeat(4_096)}`);
       const answer = await post(over, { connection: planted, form: "select", path: ["u1", marker] });
       const refusal = new PackageFunctionError(
         PLANTED_EDITOR_ENGINE_ID,
