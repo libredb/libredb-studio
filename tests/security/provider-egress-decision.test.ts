@@ -12,14 +12,13 @@
  *
  * The list of engines is a test-side list, each engine's `egressGuarded` in its census module: it holds every engine
  * whose connections pass the shared egress guard, and a new provider that passes it joins it. Since FND-2 slice
- * 2b-4 the node transports take the decision too, so the composed cases cover the socket dial (NETCONF) and the name
- * lookup (SNMP), and, for a provider package, the SDK's text transport (tests/security/package-egress-dial.test.ts); a
- * provider handed a blocking decision refusing on the fetch path is held by
+ * 2b-4 the node transports take the decision too, so the composed cases cover the socket dial (NETCONF) and, for a
+ * provider package, the SDK's text transport (tests/security/package-egress-dial.test.ts); SNMP's name lookup is held in
+ * tests/unit/db/snmp/egress-decision.test.ts; a provider handed a blocking decision refusing on the fetch path is held by
  * tests/unit/db/http/egress-policy-providers.test.ts.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
-import { createSocket, type Socket } from "node:dgram";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo, createServer as createTcpServer, type Socket as TcpSocket } from "node:net";
 import { egressDecision } from "@/lib/db/egress-decision";
@@ -28,7 +27,6 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import type { DatabaseConnection, ProviderExecutionContext } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
-import { FIXTURE_COMMUNITY } from "../fixtures/snmp/identity";
 import { censusConnection } from "../helpers/census-connection";
 import { censusOf } from "../helpers/engine-census";
 import { ALLOWS_PRIVATE_HOSTS } from "../helpers/egress-decisions";
@@ -132,38 +130,6 @@ describe("a guarded provider is built with the egress decision core took (FND-2 
     } finally {
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve, reject) => listener.close((error) => (error ? reject(error) : resolve())));
-    }
-  });
-
-  test("an SNMP connection built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true is refused at 127.0.0.1 and sends no datagram", async () => {
-    setEgressFlag("true");
-    let received = 0;
-    const agent: Socket = createSocket("udp4");
-    agent.on("message", () => {
-      received += 1;
-    });
-    await new Promise<void>((resolve) => agent.bind(0, "127.0.0.1", () => resolve()));
-    try {
-      const connection = {
-        id: "egress-census-snmp",
-        name: "egress census snmp",
-        type: "snmp",
-        host: "127.0.0.1",
-        port: (agent.address() as AddressInfo).port,
-        password: FIXTURE_COMMUNITY,
-        createdAt: new Date(),
-      } as DatabaseConnection;
-      const failure = await createDatabaseProvider(connection)
-        .then((provider) => provider.connect())
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
-      expect(failure).toBeInstanceOf(DatabaseConfigError);
-      expect((failure as Error).message).toBe(BLOCKED_HOST);
-      expect(received).toBe(0);
-    } finally {
-      agent.close();
     }
   });
 });
