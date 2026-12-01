@@ -7,9 +7,10 @@
  * Under tests/isolated because it replaces the postgres and spark provider modules with `mock.module()` before it
  * imports the factory, which holds only while this file is the first in its bun process to evaluate them: the
  * replacement records its construction and connects without a network, so a case reads whether a build or an open got
- * through. SQLite is the real provider, opened in-process on a file in a scratch directory. Each case installs a
- * catalog of its own and forgets it, and clears the factory's caches, in `finally`. Every fabricated secret is generated
- * at run time. The file paths are joined with node:path, so the cases reach the same steps on Linux, macOS and Windows.
+ * through; the single-writer case names a file in a scratch directory, which the recorded provider never opens. Each
+ * case installs a catalog of its own and forgets it, and clears the factory's caches, in `finally`. Every fabricated
+ * secret is generated at run time. The file paths are joined with node:path, so the cases reach the same steps on Linux,
+ * macOS and Windows.
  */
 import { afterAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -183,11 +184,12 @@ describe("the factory reads the installed record of a legacy engine", () => {
   });
 
   test("the single-writer registration and borrow read the record's grants", async () => {
-    const sqlite = (): DatabaseConnection =>
+    const file = (): DatabaseConnection =>
       ({
-        id: "lite",
-        name: "lite",
-        type: "sqlite",
+        id: "single-writer",
+        name: "single-writer",
+        type: "postgres",
+        host: "db.internal",
         database: path.join(scratch, "single-writer.db"),
         createdAt: new Date(0),
       }) as DatabaseConnection;
@@ -195,25 +197,25 @@ describe("the factory reads the installed record of a legacy engine", () => {
     // A record that keeps one handle per file and reads no posture: the handle registers its file, and a caller of
     // either posture borrows it.
     await crafted(async () => {
-      installCrafted("sqlite", { grants: { singleWriterFile: true, readsFileAccessPosture: false } });
-      const provider = await getOrCreateProvider(sqlite(), {}, { allowExternalFileAccess: true });
-      expect(isSingleWriterFileOpen(sqlite())).toBe(true);
-      expect(findOpenSingleWriterProvider(sqlite(), false)).toBe(provider);
-      expect(findOpenSingleWriterProvider(sqlite(), true)).toBe(provider);
+      installCrafted("postgres", { grants: { singleWriterFile: true, readsFileAccessPosture: false } });
+      const provider = await getOrCreateProvider(file(), {}, { allowExternalFileAccess: true });
+      expect(isSingleWriterFileOpen(file())).toBe(true);
+      expect(findOpenSingleWriterProvider(file(), false)).toBe(provider);
+      expect(findOpenSingleWriterProvider(file(), true)).toBe(provider);
     });
 
     // The same record reading the posture: only a caller of the handle's own posture borrows it.
     await crafted(async () => {
-      installCrafted("sqlite", { grants: { singleWriterFile: true, readsFileAccessPosture: true } });
-      const provider = await getOrCreateProvider(sqlite(), {}, { allowExternalFileAccess: true });
-      expect(findOpenSingleWriterProvider(sqlite(), false)).toBeNull();
-      expect(findOpenSingleWriterProvider(sqlite(), true)).toBe(provider);
+      installCrafted("postgres", { grants: { singleWriterFile: true, readsFileAccessPosture: true } });
+      const provider = await getOrCreateProvider(file(), {}, { allowExternalFileAccess: true });
+      expect(findOpenSingleWriterProvider(file(), false)).toBeNull();
+      expect(findOpenSingleWriterProvider(file(), true)).toBe(provider);
     });
 
-    // Studio's own row keeps no single handle for SQLite, so nothing registers.
+    // Studio's own row keeps no single handle for PostgreSQL, so nothing registers.
     await crafted(async () => {
-      await getOrCreateProvider(sqlite(), {}, { allowExternalFileAccess: true });
-      expect(isSingleWriterFileOpen(sqlite())).toBe(false);
+      await getOrCreateProvider(file(), {}, { allowExternalFileAccess: true });
+      expect(isSingleWriterFileOpen(file())).toBe(false);
     });
   });
 
