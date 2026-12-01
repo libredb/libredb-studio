@@ -79,7 +79,7 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  *   `admittedFileConnection()` in `src/lib/db/provider-files.ts` (SQLite's file),
  *   `MongoDBProvider.buildConnectionString()` in `src/lib/db/providers/document/mongodb/index.ts`,
  *   `resolveConnection()` in libSQL's provider package,
- *   `src/lib/db/providers/sql/clickhouse/index.ts`, and
+ *   ClickHouse's provider's connection resolution, and
  *   `CouchbaseProvider.hostFromConnectionString()` in
  *   `src/lib/db/providers/document/couchbase/index.ts`. PostgreSQL is the LIVE population: it
  *   declares two editable kinds.
