@@ -26,6 +26,8 @@ import { SAMPLED_MARKER, sampledSchema } from "../fixtures/sampled-schema";
 import { generatorEngine } from "../helpers/generator-engine";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { isDangerousQuery as entryIsDangerousQuery } from "@/lib/sql/dangerous-query";
+import { TRIGGER_BODY_SCRIPT } from "../helpers/planted-sql-grammar";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 
 function createStreamResponse({
   chunks,
@@ -1440,9 +1442,15 @@ describe("isDangerousQuery", () => {
   // BEGIN or CREATE. The writes inside it still ask, as they did when the splitter cut them.
   test("a write inside a procedural body still asks", () => {
     expect(isDangerousQuery("BEGIN x := 1; DELETE FROM emp; END;", "oracle")).toBe(true);
-    expect(isDangerousQuery("CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; DELETE FROM b; END", "sqlite")).toBe(
-      true,
-    );
+    // An engine whose grammar reads a trigger body: the DELETE inside the body asks.
+    const triggers = plantedSqlEngine({
+      edit: (planted) => {
+        (planted.sqlText.grammar as Record<string, unknown>).script = TRIGGER_BODY_SCRIPT;
+      },
+    });
+    expect(
+      entryIsDangerousQuery("CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; DELETE FROM b; END", triggers.engine),
+    ).toBe(true);
     expect(isDangerousQuery("BEGIN x := 1; SELECT 1 INTO y FROM dual; END;", "oracle")).toBe(false);
   });
 
@@ -1943,16 +1951,6 @@ describe("isDangerousQuery", () => {
   });
 
   /**
-   * The same class on SQLite, because the shared name reading honours SQL Server's
-   * doubled `]` for it: the escape swallows the real closer, so the run never
-   * terminates and the statement asks. SQLite rejects the text either way - recorded
-   * in `docs/providers/sqlite.md` beside the bound that divergence already cost.
-   */
-  test("prompts for a SQLite name whose doubled bracket swallows its closer", () => {
-    expect(isDangerousQuery("SELECT [a]] FROM t", "sqlite")).toBe(true);
-  });
-
-  /**
    * Both execution paths ask about whatever is in the editor, so this predicate is
    * handed MongoDB documents and Redis commands too - and the unresolvable-run rule
    * must not fire on them. Their text is not SQL, so a SQL span reader's verdict
@@ -2292,7 +2290,6 @@ describe("isDangerousQuery", () => {
 
     expect(isDangerousQuery(query)).toBe(false);
     expect(isDangerousQuery(query, "mysql")).toBe(false);
-    expect(isDangerousQuery(query, "sqlite")).toBe(false);
   });
 
   // One opener too many: the comment never closes under a nesting grammar, so the
@@ -3543,47 +3540,6 @@ describe("MySQL's statements that overwrite rows through an INSERT ask", () => {
   test.each(["postgres", "mssql", "oracle"] as const)("%s keeps its verdicts", (type) => {
     expect(isDangerousQuery("SELECT REPLACE(v, 'a', 'b') FROM t", type)).toBe(false);
     expect(isDangerousQuery("INSERT INTO t VALUES (1, 'a') ON DUPLICATE KEY UPDATE v = 'b'", type)).toBe(false);
-  });
-});
-
-describe("SQLite's statements that overwrite rows through an INSERT ask", () => {
-  // REPLACE INTO and INSERT OR REPLACE delete the row a new one collides with on a primary or unique key, and so a
-  // different row than the one the key names. OR ROLLBACK, OR ABORT and OR FAIL refuse the new row with an error and
-  // OR IGNORE skips it, so none of them changes a row that is there (measured through bun:sqlite on SQLite 3.53.4).
-  const ENGINES = ["sqlite"] as const;
-  const pairs = (statements: readonly string[]) =>
-    ENGINES.flatMap((type) => statements.map((sql) => [type, sql] as const));
-
-  test.each(
-    pairs([
-      "REPLACE INTO t (id, v) VALUES (1, 'a')",
-      "INSERT OR REPLACE INTO t (id, v) VALUES (1, 'a')",
-      "replace into t values (1, 'a')",
-      "insert or replace into t values (1, 'a')",
-      "INSERT /* c */ OR -- d\nREPLACE INTO t VALUES (1, 'a')",
-      "WITH c AS (SELECT 1 AS id) REPLACE INTO t SELECT id, 'a' FROM c",
-      "WITH c AS (SELECT 1 AS id) INSERT OR REPLACE INTO t SELECT id, 'a' FROM c",
-      "SELECT 1; REPLACE INTO t VALUES (1, 'a')",
-      "BEGIN; INSERT OR REPLACE INTO t VALUES (1, 'a'); COMMIT;",
-    ]),
-  )("%s asks for %j", (type, sql) => {
-    expect(isDangerousQuery(sql, type)).toBe(true);
-  });
-
-  test.each(
-    pairs([
-      "INSERT INTO t (id, v) VALUES (1, 'a')",
-      "INSERT INTO t SELECT id, v FROM u",
-      "INSERT OR IGNORE INTO t VALUES (1, 'a')",
-      "INSERT OR ABORT INTO t VALUES (1, 'a')",
-      "INSERT OR FAIL INTO t VALUES (1, 'a')",
-      "INSERT OR ROLLBACK INTO t VALUES (1, 'a')",
-      "SELECT replace(v, 'a', 'b') FROM t",
-      "BEGIN; SELECT replace(v, 'a', 'b') FROM t; COMMIT;",
-      "SELECT 'INSERT OR REPLACE INTO t' AS note",
-    ]),
-  )("%s does not ask for %j", (type, sql) => {
-    expect(isDangerousQuery(sql, type)).toBe(false);
   });
 });
 
