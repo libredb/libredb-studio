@@ -137,6 +137,8 @@ export interface ClickHouseEndpoint {
   readonly secure: boolean;
   /** The name the server's certificate is checked against: the host, or the SSH tunnel's far end. */
   readonly identity: string;
+  /** True when `host` and `port` are an SSH tunnel's local forward, so `identity` is the far end it forwards to. */
+  readonly tunnelled: boolean;
   readonly user?: string;
   readonly password?: string;
   /** The database every statement runs in, unless a statement names another. */

@@ -187,6 +187,7 @@ export async function openSession(
         port: resolved.port,
         secure: resolved.secure,
         identity: certificateIdentity(ctx.tunnelFarEnd?.host ?? resolved.host),
+        tunnelled: ctx.tunnelFarEnd !== undefined,
         ...(resolved.user === undefined ? {} : { user: resolved.user }),
         ...(resolved.password === undefined ? {} : { password: resolved.password }),
         ...(resolved.database === undefined ? {} : { database: resolved.database }),

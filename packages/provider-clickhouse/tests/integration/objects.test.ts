@@ -72,7 +72,7 @@ function planted(kind: Partial<ObjectKind> & Pick<ObjectKind, "id" | "role" | "l
 class ObjectProvider {
   readonly #reader: objects.ClickHouseObjectReader = {
     transport: server.openTransport(
-      { host: DB_HOST, port: 8123, secure: false, identity: DB_HOST, database: OBJECT_DATABASE },
+      { host: DB_HOST, port: 8123, secure: false, identity: DB_HOST, tunnelled: false, database: OBJECT_DATABASE },
       // The scripted server dials nothing, so no lookup is asked for.
       () => null,
     ),

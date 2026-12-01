@@ -194,6 +194,7 @@ describe("ClickHouse lifecycle", () => {
         port: 8123,
         secure: false,
         identity: DB_HOST,
+        tunnelled: false,
         user: "libredb",
         password: context.connection.password as string,
         database: DATABASE,
@@ -282,7 +283,12 @@ describe("ClickHouse lifecycle", () => {
       }),
     );
 
-    expect(server.endpoints[0]).toMatchObject({ host: "127.0.0.1", port: 40123, identity: "2001:db8::1" });
+    expect(server.endpoints[0]).toMatchObject({
+      host: "127.0.0.1",
+      port: 40123,
+      identity: "2001:db8::1",
+      tunnelled: true,
+    });
   });
 });
 

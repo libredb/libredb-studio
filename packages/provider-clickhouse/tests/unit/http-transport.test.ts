@@ -78,6 +78,7 @@ function endpoint(overrides: Partial<ClickHouseEndpoint> = {}): ClickHouseEndpoi
     port: server.port,
     secure: false,
     identity: "127.0.0.1",
+    tunnelled: false,
     user: "libredb",
     password: secret,
     database: "demo",

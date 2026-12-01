@@ -66,6 +66,30 @@ function failed(message: string): string {
   return `ClickHouse request failed: ${message}`;
 }
 
+/** Node's code, which Bun's TLS layer raises too, for a certificate that does not name the host it was checked against. */
+const CERTIFICATE_NAME_MISMATCH = "ERR_TLS_CERT_ALTNAME_INVALID";
+
+function ownCode(value: unknown): unknown {
+  return typeof value === "object" && value !== null ? (value as { code?: unknown }).code : undefined;
+}
+
+/** Whether what the runtime raised, or the error it wraps, is a certificate that does not name the host checked. */
+function isCertificateNameMismatch(cause: unknown): boolean {
+  const wrapped = typeof cause === "object" && cause !== null ? (cause as { cause?: unknown }).cause : undefined;
+  return ownCode(cause) === CERTIFICATE_NAME_MISMATCH || ownCode(wrapped) === CERTIFICATE_NAME_MISMATCH;
+}
+
+/**
+ * The refusal of a certificate that does not name the SSH tunnel's far end, worded as the legacy provider worded it
+ * (its `TunnelCertificateNameError`): the socket dialled the tunnel's local forward, which is gone once the call ends,
+ * so a sentence naming the address dialled would point at the wrong host. This one names the host the certificate was
+ * checked against, and only it, since the runtime's own reason lists the names the certificate carries, which come
+ * from the server.
+ */
+function tunnelCertificateSentence(farEnd: string): string {
+  return `the server's certificate does not name ${farEnd}, the host the SSH tunnel forwards to (${CERTIFICATE_NAME_MISMATCH})`;
+}
+
 /**
  * The SDK request's failures, built as the seam's own errors (the SDK's `TransportFailures`), so every throw out of the
  * seam is a `ClickHouseTransportError` but a refused configuration:
@@ -75,17 +99,22 @@ function failed(message: string): string {
  * - an answer, or a named header's value, past its bound is a `ClickHouseBodyLimitError`, refused unread;
  * - a refused redirect is the SDK's sentence alone, naming the status and the target's origin, as a connection failure;
  * - a deadline while the socket was still connecting names the address, as a connection that never opened;
- * - a TLS or network failure is worded by `describeFetchFailure` over what the runtime raised, as the legacy provider's
- *   `fetch` failures were, and carries the runtime's failure kind where it named one; a body the server cut short, a
- *   cancel and a refused encoding carry the SDK's sentence and no kind.
+ * - through an SSH tunnel, a certificate that does not name the far end (`tunnelFarEnd`) is worded by
+ *   `tunnelCertificateSentence`, naming that far end, as a TLS failure;
+ * - any other TLS or network failure is worded by `describeFetchFailure` over what the runtime raised, as the legacy
+ *   provider's `fetch` failures were, and carries the runtime's failure kind where it named one; a body the server cut
+ *   short, a cancel and a refused encoding carry the SDK's sentence and no kind.
  */
-function clickhouseFailures(originUrl: string): TransportFailures {
+function clickhouseFailures(originUrl: string, tunnelFarEnd: string | undefined): TransportFailures {
   return {
     refusal: (message) => new ClickHouseConfigError(message),
     failure: (kind: TransportFailureKind, message: string, detail?: TransportFailureDetail) => {
       if (kind === "timeout") return new ClickHouseDeadlineError(failed(message));
       if (kind === "too-large") return new ClickHouseBodyLimitError(failed(message));
       if (kind === "redirect") return new ClickHouseTransportError(message, 0, undefined, "redirect");
+      if (kind === "tls" && tunnelFarEnd !== undefined && isCertificateNameMismatch(detail?.cause)) {
+        return new ClickHouseTransportError(failed(tunnelCertificateSentence(tunnelFarEnd)), 0, undefined, "tls");
+      }
       if ((kind === "tls" || kind === "network") && detail?.cause !== undefined && detail.truncated !== true) {
         const failure = kind === "tls" ? "tls" : networkFailureKind(detail.cause);
         return new ClickHouseTransportError(
@@ -137,7 +166,10 @@ class ClickHouseHttpTransport implements ClickHouseTransport {
       lookup,
       reportsUnreachable: true,
       responseHeaderNames: RESPONSE_HEADERS,
-      failures: clickhouseFailures(endpointUrl(this.origin, "/", refusal)),
+      failures: clickhouseFailures(
+        endpointUrl(this.origin, "/", refusal),
+        endpoint.tunnelled ? endpoint.identity : undefined,
+      ),
     });
   }
 

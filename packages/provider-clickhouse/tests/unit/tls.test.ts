@@ -44,10 +44,16 @@ beforeAll(async () => {
   const caFile = join(caDir, "ca.pem");
   writeFileSync(caFile, material.ca);
   const cases: TlsCase[] = [
-    { name: "a name the certificate carries", port, identity: "localhost" },
+    { name: "a name the certificate carries", port, identity: "localhost", tunnelled: false },
     // Through a tunnel the socket dials the local forward, 127.0.0.1, which the certificate also names: the identity
     // is the far end's name, and only it decides.
-    { name: "a tunnel's far end the certificate does not carry", port, identity: "db.example.test" },
+    { name: "a tunnel's far end the certificate does not carry", port, identity: "db.example.test", tunnelled: true },
+    {
+      name: "a host dialled directly the certificate does not carry",
+      port,
+      identity: "db.example.test",
+      tunnelled: false,
+    },
   ];
   const child = Bun.spawn([process.execPath, CHILD, JSON.stringify(cases)], {
     stdout: "pipe",
@@ -72,7 +78,7 @@ afterAll(async () => {
 describe("TLS on ClickHouse's request", () => {
   test("a server whose certificate the runtime does not trust is refused as a TLS failure, never read", async () => {
     const transport = openHttpTransport(
-      { host: "127.0.0.1", port, secure: true, identity: "localhost" },
+      { host: "127.0.0.1", port, secure: true, identity: "localhost", tunnelled: false },
       LOOPBACK_LOOKUP,
     );
     try {
@@ -93,8 +99,19 @@ describe("TLS on ClickHouse's request", () => {
     expect(trusted["a name the certificate carries"]).toEqual({ ok: true });
   });
 
-  test("through a tunnel the name checked is the far end's, not the local forward's", () => {
+  test("through a tunnel the name checked is the far end's, and the refusal names it, not the local forward", () => {
     const refused = trusted["a tunnel's far end the certificate does not carry"];
+
+    expect(refused).toMatchObject({ ok: false, failure: "tls" });
+    // The legacy provider's sentence (TunnelCertificateNameError): the local forward is gone once the call ends, so
+    // the refusal names the host the certificate was checked against.
+    expect(refused?.ok === false && refused.message).toBe(
+      "ClickHouse request failed: the server's certificate does not name db.example.test, the host the SSH tunnel forwards to (ERR_TLS_CERT_ALTNAME_INVALID)",
+    );
+  });
+
+  test("dialled directly, a certificate that does not carry the host is refused naming the address dialled", () => {
+    const refused = trusted["a host dialled directly the certificate does not carry"];
 
     expect(refused).toMatchObject({ ok: false, failure: "tls" });
     expect(refused?.ok === false && refused.message).toBe(

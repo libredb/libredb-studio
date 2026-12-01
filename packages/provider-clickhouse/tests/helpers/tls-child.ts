@@ -3,18 +3,19 @@
  * only when it starts: each case dials 127.0.0.1 over HTTPS through the package's request, its certificate checked
  * against the case's identity, and the child prints every case's outcome as one line of JSON.
  *
- * Usage: bun tls-child.ts '<JSON list of { name, port, identity }>'
+ * Usage: bun tls-child.ts '<JSON list of { name, port, identity, tunnelled }>'
  */
 import { lookup as dnsLookup } from "node:dns";
 import type { LookupFunction } from "node:net";
 import { openHttpTransport } from "../../src/http-transport";
 import { ClickHouseTransportError } from "../../src/transport";
 
-/** One dial: the listener's port and the name its certificate is checked against. */
+/** One dial: the listener's port, the name its certificate is checked against, and whether that is a tunnel's far end. */
 export interface TlsCase {
   readonly name: string;
   readonly port: number;
   readonly identity: string;
+  readonly tunnelled: boolean;
 }
 
 /** What one dial answered: the statement's answer, or the failure's kind and words. */
@@ -26,7 +27,7 @@ const cases = JSON.parse(process.argv[2] ?? "[]") as TlsCase[];
 const outcomes: Record<string, TlsOutcome> = {};
 for (const one of cases) {
   const transport = openHttpTransport(
-    { host: "127.0.0.1", port: one.port, secure: true, identity: one.identity },
+    { host: "127.0.0.1", port: one.port, secure: true, identity: one.identity, tunnelled: one.tunnelled },
     () => dnsLookup as unknown as LookupFunction,
   );
   try {

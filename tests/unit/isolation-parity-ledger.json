@@ -1648,15 +1648,6 @@
       "legacy": "A connection sending host \"\" beside a connectionString connected through the URL (ClickHouseProvider's connection resolution in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6).",
       "now": "It is refused before anything is sent, 400 CONFIG_ERROR, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address. The web form sends no host in connection-string mode, so only an API caller or a hand-written seed meets it.",
       "why": "Core's open check holds a package record's host field, when set, to validateHost (assertHostAndPort in src/lib/db/open-check.ts)."
-    },
-    {
-      "id": "clickhouse/tunnelCertificateSentence",
-      "engine": "clickhouse",
-      "surface": "tunnelCertificateSentence",
-      "openedBy": "#2880",
-      "legacy": "Through an SSH tunnel, a far end whose certificate does not carry its name was refused naming it: the server's certificate does not name <far end>, the host the SSH tunnel forwards to (ERR_TLS_CERT_ALTNAME_INVALID), from src/lib/db/http/egress-policy.ts@a2b360bb6.",
-      "now": "It is refused as before, 503 CONNECTION_ERROR, but the sentence names the tunnel's local end: TLS connection to 127.0.0.1:<local port> failed (ERR_TLS_CERT_ALTNAME_INVALID).",
-      "why": "The package dials through the SDK's request, whose failure sentence names the address it dialled, the tunnel's local end, not the name the certificate was checked against."
     }
   ]
 }
