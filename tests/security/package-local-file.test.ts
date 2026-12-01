@@ -153,13 +153,15 @@ function doorCalls(files: readonly string[]): Record<string, string[]> {
 }
 
 describe("the local file of a provider package's engine", () => {
+  // The census parses every source file under src and vscode-extension/src: about 1.2 s idle, and it timed out at
+  // 5,128 ms on CI beside a 4-job shard (run 46575612213), so it states 60 s, about twelve times that.
   test("only the one open function's package arm builds a package's open context, and only the contract session calls a package's open", () => {
     expect(doorCalls([...sources("src"), ...sources("vscode-extension/src")])).toEqual({
       packageOpenContext: ["src/lib/provider-host/open-engine.ts"],
       openContractSession: ["src/lib/provider-host/open-engine.ts"],
       "impl.open": ["src/lib/provider-host/core/contract-session.ts"],
     });
-  });
+  }, 60_000);
 
   test("a package engine's file connection is refused Studio's storage file at the route, not-sent, before its open", async () => {
     seen.length = 0;
