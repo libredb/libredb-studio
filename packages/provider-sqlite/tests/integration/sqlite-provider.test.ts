@@ -3,8 +3,8 @@
  * driver, and for a file the real child process, against files in a temporary directory.
  *
  * Ported by title from Studio's legacy suite (tests/integration/db/sqlite-provider.test.ts at the parent of the move,
- * f4b581dfe); the move's case table in the lane's ledger names each legacy title's home here, and each title the port
- * has not carried yet. A legacy title that asked `getCapabilities()` asks the manifest or the open's refinement here;
+ * f4b581dfe), with the other files of tests/integration; the move's case table in the lane's ledger names each
+ * legacy title's home, or the reason it has none. A legacy title that asked `getCapabilities()` asks the manifest or the open's refinement here;
  * one that asked a `DatabaseError` class asks the error record's kind, as the host reads it.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";

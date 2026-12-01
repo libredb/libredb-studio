@@ -4,8 +4,8 @@
  * environment.
  *
  * Ported by title from Studio's legacy suite (tests/integration/db/sqlite-worker.test.ts at the parent of the move,
- * f4b581dfe); the move's case table in the lane's ledger names each legacy title's home here, and each title the port
- * has not carried yet. No case awaits a timer and then asserts a rejection a later timer settles: each outcome is
+ * f4b581dfe); the move's case table in the lane's ledger names each legacy title's home, here or elsewhere, or the
+ * reason it has none. No case awaits a timer and then asserts a rejection a later timer settles: each outcome is
  * captured with a handler attached before the kill, which is what keeps windows-latest from spinning (PR 2331).
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
@@ -150,6 +150,68 @@ function outcome<T>(promise: Promise<T>): Promise<T | unknown> {
 }
 
 describe("SQLite child-process worker", () => {
+  test("values of every tag survive a bound round trip through the worker", async () => {
+    // Seeded, so a failure names a case that replays: mulberry32 over fixed seeds.
+    const mulberry32 = (seed: number) => {
+      let state = seed >>> 0;
+      return () => {
+        state = (state + 0x6d2b79f5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    };
+    const MIN_I64 = -(BigInt(2) ** BigInt(63));
+    const SPAN_I64 = BigInt(2) ** BigInt(64);
+    const client = await start("tags.db");
+    try {
+      for (const seed of [1, 7, 42]) {
+        const random = mulberry32(seed);
+        const params: unknown[] = [];
+        const expected: unknown[] = [];
+        for (let n = 0; n < 40; n++) {
+          const kind = Math.floor(random() * 5);
+          if (kind === 0) {
+            let acc = BigInt(0);
+            for (let i = 0; i < 2; i++) acc = (acc << BigInt(32)) | BigInt(Math.floor(random() * 2 ** 32));
+            const value = MIN_I64 + (acc % SPAN_I64);
+            params.push(value);
+            const asNumber = Number(value);
+            expected.push(Number.isSafeInteger(asNumber) ? asNumber : value.toString());
+          } else if (kind === 1) {
+            const bytes = Uint8Array.from({ length: Math.floor(random() * 20) }, () => Math.floor(random() * 256));
+            params.push(bytes);
+            expected.push(Buffer.from(bytes));
+          } else if (kind === 2) {
+            const value = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN][Math.floor(random() * 3)];
+            params.push(value);
+            // SQLite stores no NaN: it binds as NULL.
+            expected.push(Number.isNaN(value) ? null : value);
+          } else if (kind === 3) {
+            const value = ["$", "i64", "obj", "__libredb_sqlite_bigint", "__libredb_sqlite_bytes", "x"][
+              Math.floor(random() * 6)
+            ];
+            params.push(value);
+            expected.push(value);
+          } else {
+            const value = (random() - 0.5) * 1e6;
+            params.push(value);
+            expected.push(value);
+          }
+        }
+        const read = await client.queryRows(`SELECT ${params.map((_, index) => `?${index + 1}`).join(", ")}`, params);
+        expect(read.values, `seed ${seed}`).toEqual([expected]);
+        for (const [index, cell] of (read.values[0] ?? []).entries()) {
+          if (expected[index] instanceof Uint8Array)
+            expect(Buffer.isBuffer(cell), `seed ${seed}, cell ${index}`).toBe(true);
+        }
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   test("cancelling a running statement rejects the statement queued behind it", async () => {
     const client = await start("queue.db");
     try {
@@ -490,6 +552,34 @@ describe("SQLite child-process worker", () => {
 });
 
 describe("the worker through the provider", () => {
+  test("100,000 rows and a BLOB come back whole through the worker", async () => {
+    const { provider, handle } = await opened(join(dir, `big-${crypto.randomUUID()}.db`));
+    try {
+      await query(provider, handle, "CREATE TABLE big (id INTEGER PRIMARY KEY, v TEXT)");
+      await query(
+        provider,
+        handle,
+        "WITH RECURSIVE r(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM r WHERE i < 100000) INSERT INTO big (id, v) SELECT i, 'row-' || i FROM r",
+      );
+      const started = Date.now();
+      const result = await query(provider, handle, "SELECT id, v FROM big ORDER BY id");
+      const elapsed = Date.now() - started;
+      expect(result.rows.length).toBe(100_000);
+      expect(result.rows[0]).toEqual({ id: 1, v: "row-1" });
+      expect(result.rows[99_999]).toEqual({ id: 100_000, v: "row-100000" });
+      // The parent scans only each new chunk, so a quadratic whole-buffer rescan would blow this bound.
+      expect(elapsed).toBeLessThan(30_000);
+      await query(provider, handle, "CREATE TABLE blobs (id INTEGER PRIMARY KEY, b BLOB)");
+      await query(provider, handle, "INSERT INTO blobs (id, b) VALUES (1, X'DEADBEEF00FF')");
+      const blob = (await query(provider, handle, "SELECT b FROM blobs WHERE id = 1")).rows[0]?.b;
+      // Bytes cross the value codec as bytes: the host reads a Uint8Array, where Studio's provider handed it a Buffer.
+      expect(blob).toBeInstanceOf(Uint8Array);
+      expect([...(blob as Uint8Array)]).toEqual([0xde, 0xad, 0xbe, 0xef, 0x00, 0xff]);
+    } finally {
+      await provider.close(handle, callContext());
+    }
+  });
+
   /** A file holding `t` with one row, written by an editor session. */
   async function seeded(name: string): Promise<string> {
     const file = join(dir, name);
