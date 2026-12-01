@@ -233,7 +233,7 @@ describe("the manifest schema", () => {
       .engineDeclaration;
     const optional = Object.keys(declaration.properties).filter((member) => !declaration.required.includes(member));
 
-    expect(optional.sort()).toEqual(["cautions", "grants", "objects", "presentation"]);
+    expect(optional.sort()).toEqual(["cautions", "grants", "objects", "presentation", "sample"]);
   });
 
   test("an engine's SQL writing, editor, object model and icon shapes leave out only the members an engine may state alone", () => {
