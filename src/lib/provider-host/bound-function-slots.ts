@@ -1,11 +1,12 @@
 /**
  * The function table slots Studio calls a package's function for (docs/providers/CONTRACT.md, clauses M-32 and M-68):
  * of the thirteen slots of an engine's agent overlay the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the
- * eight `callPackageFunction` (./package-functions) binds: the four catalog composers, the schema fold, the two profile
- * shape tests and the statistics builder, each a slot whose answer form the SDK states (`FUNCTION_ANSWER_FORMS`).
+ * nine `callPackageFunction` (./package-functions) binds: the four catalog composers, the schema fold, the two profile
+ * shape tests, the statistics builder and the capture builder, each a slot whose answer form the SDK states
+ * (`FUNCTION_ANSWER_FORMS`).
  *
- * A package engine that states a name at any other slot of the table, a retry, a row mapper, a capture builder or a
- * grounding derivation, is refused at admission's step 3, before any of its code runs, as `PROVIDER_SCHEMA_INVALID`,
+ * A package engine that states a name at any other slot of the table, a retry, a row mapper or a grounding derivation,
+ * is refused at admission's step 3, before any of its code runs, as `PROVIDER_SCHEMA_INVALID`,
  * `value-not-allowed` at the slot: Studio would never call that function, so the surface the manifest declares would be
  * lost without a word. The engine that first states one binds its slot here.
  *
@@ -24,6 +25,7 @@ export const BOUND_FUNCTION_SLOTS: readonly AnsweredFunctionSlot[] = Object.free
   "/agent/overlay/dialect/profileComposition/shapeTests/email",
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun",
   "/agent/overlay/dialect/statistics/build",
+  "/agent/overlay/dialect/catalogCapture/build",
 ]);
 
 /**

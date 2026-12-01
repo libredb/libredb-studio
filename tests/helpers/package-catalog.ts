@@ -363,7 +363,7 @@ export function packageRow(
  * An object model stating each kind `kindWords` names and nothing else: no container level, no row action, every kind
  * a relation with columns. A kind a catalog capture's kind word names is one the engine's model states.
  */
-function kindWordsModel(kindWords: readonly { readonly kind: string }[]): Record<string, unknown> {
+export function kindWordsModel(kindWords: readonly { readonly kind: string }[]): Record<string, unknown> {
   const kinds = [...new Set(kindWords.map(({ kind }) => kind))];
   return {
     containerLevels: [],
@@ -400,8 +400,9 @@ function kindWordsModel(kindWords: readonly { readonly kind: string }[]): Record
  * The loosest request of every claim the SDK's validator admits for an engine, each opposite its restrictive value:
  * postgres's agent segment and monitoring panels, read from its declaration, so its statement language is `sql`, with
  * its catalog read requested as a command, and an object model stating the kinds its catalog capture's kind words name
- * (`kindWordsModel`). The agent segment states as null each overlay slot Studio binds no function for (its retry and its
- * capture, docs/providers/CONTRACT.md, clause M-68), which admission refuses a package stating.
+ * (`kindWordsModel`). The agent segment states its retry and its capture as null: Studio binds no function for a retry
+ * (docs/providers/CONTRACT.md, clause M-68), which admission refuses a package stating, and an engine planted with these
+ * claims exports no function table, so a capture builder it named would be refused as missing.
  */
 export function withLoosestClaims(engine: EditableEngine): void {
   const postgres = JSON.parse(

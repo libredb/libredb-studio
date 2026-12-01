@@ -1,0 +1,45 @@
+/**
+ * The function table slots Studio binds (`BOUND_FUNCTION_SLOTS`): a name an engine states at a bound slot is admitted
+ * to the table, and a name at any other slot of the table is answered as unbound, the pointer admission refuses.
+ */
+import { describe, expect, test } from "bun:test";
+import { FUNCTION_ANSWER_FORMS, FUNCTION_TABLE_SLOTS, readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { BOUND_FUNCTION_SLOTS, unboundFunctionPointers } from "@/lib/provider-host/bound-function-slots";
+
+/** An engine stating a name at the capture builder and at each slot Studio still refuses. */
+function statingEngine(): unknown {
+  return {
+    agent: {
+      overlay: {
+        dialect: {
+          catalogRead: {
+            compose: { columns: "columns", relations: "relations", indexes: "indexes", statistics: "statistics" },
+            retry: { matches: "retryMatches", rewrite: "retryRewrite" },
+            mapRows: "mapRows",
+          },
+          catalogCapture: { kinds: ["columns"], build: "captureBuild", kindWords: [] },
+        },
+        grounding: "grounding",
+      },
+    },
+  };
+}
+
+describe("the bound function slots", () => {
+  test("a capture builder is a bound slot, and a retry, a row mapper and a grounding derivation are still refused", () => {
+    const { names, unread } = readFunctionSlots(statingEngine());
+    expect(unread).toEqual([]);
+    expect(unboundFunctionPointers(names)).toEqual([
+      "/agent/overlay/dialect/catalogRead/retry/matches",
+      "/agent/overlay/dialect/catalogRead/retry/rewrite",
+      "/agent/overlay/dialect/catalogRead/mapRows",
+      "/agent/overlay/grounding",
+    ]);
+    // Every bound slot is one of the table's, in its order, and one whose answer form the SDK states.
+    const tableSlots: readonly string[] = FUNCTION_TABLE_SLOTS;
+    const bound: readonly string[] = BOUND_FUNCTION_SLOTS;
+    expect(bound).toEqual(tableSlots.filter((slot) => bound.includes(slot)));
+    expect([...bound].sort()).toEqual(Object.keys(FUNCTION_ANSWER_FORMS).sort());
+    expect(bound).toContain("/agent/overlay/dialect/catalogCapture/build");
+  });
+});

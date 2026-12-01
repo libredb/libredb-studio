@@ -1401,7 +1401,7 @@ describe("the import and the record", () => {
   });
 });
 
-/** The names of the eight overlay functions Studio binds, as `withSqlOverlay` states them, each once. */
+/** The names of eight of the nine overlay functions Studio binds, as `withSqlOverlay` states them, each once. */
 const BOUND_NAMES = [
   "catalogColumns",
   "catalogIndexes",
@@ -1413,8 +1413,8 @@ const BOUND_NAMES = [
 ] as const;
 
 /**
- * `manifest`'s one engine as an SQL engine naming the eight overlay functions Studio binds, its column and relation
- * composers one function under one name, changed by `change` on the dialect.
+ * `manifest`'s one engine as an SQL engine naming eight of the nine overlay functions Studio binds, its column and
+ * relation composers one function under one name, changed by `change` on the dialect.
  */
 function withSqlOverlay(
   manifest: Manifest,
@@ -1504,6 +1504,49 @@ describe("the function table", () => {
     expect([noneRefusal.rule, noneRefusal.more]).toEqual(["function-missing", 7]);
   });
 
+  test("a capture builder the manifest names is admitted with its function, refused as function-missing without it, and a function exported under no stated name is refused as function-undeclared", async () => {
+    const withCapture = (manifest: Manifest): Manifest =>
+      withSqlOverlay(manifest, (dialect) => {
+        dialect.catalogCapture = { kinds: ["columns"], build: "captureBuild", kindWords: [] };
+      });
+
+    const stated = names();
+    const statedAnswer = await admit(
+      verified(
+        write({
+          ...stated,
+          manifest: withCapture(manifestFor(stated.id)),
+          edit: tableEdit(stated.id, [...BOUND_NAMES, "captureBuild"]),
+        }),
+      ),
+    );
+    expect(statedAnswer.admitted).toBe(true);
+    if (!statedAnswer.admitted) return;
+    expect(Object.keys(statedAnswer.record.functions[stated.id] ?? {}).sort()).toEqual(
+      [...BOUND_NAMES, "captureBuild"].sort(),
+    );
+
+    const missing = names();
+    const missingRefusal = refusalOf(
+      await admit(
+        verified(write({ ...missing, manifest: withCapture(manifestFor(missing.id)), edit: tableEdit(missing.id) })),
+      ),
+    );
+    expect([missingRefusal.code, missingRefusal.rule, missingRefusal.more]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-missing",
+      0,
+    ]);
+
+    const undeclared = names();
+    const undeclaredWritten = write({
+      ...undeclared,
+      manifest: withSqlOverlay(manifestFor(undeclared.id)),
+      edit: tableEdit(undeclared.id, [...BOUND_NAMES, "captureBuild"]),
+    });
+    expect(await outcome(verified(undeclaredWritten))).toBe("PROVIDER_RECORD_INVALID function-undeclared");
+  });
+
   test("an admitted table is Studio's own null-prototype frozen copy, so a later write to the package's table is never called", async () => {
     const own = names();
     const written = write({
@@ -1591,15 +1634,6 @@ describe("the function table", () => {
             (dialect.catalogRead as Record<string, unknown>).mapRows = "mapRows";
           }),
         `${DIALECT_AT}/catalogRead/mapRows`,
-        0,
-      ],
-      [
-        "catalogCapture",
-        (manifest) =>
-          withSqlOverlay(manifest, (dialect) => {
-            dialect.catalogCapture = { kinds: ["columns"], build: "captureBuild", kindWords: [] };
-          }),
-        `${DIALECT_AT}/catalogCapture/build`,
         0,
       ],
       [

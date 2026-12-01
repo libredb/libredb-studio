@@ -9,11 +9,18 @@
  *
  * The call is synchronous, with `this` undefined, and hands frozen copies: a plain record argument (a selector) as a
  * frozen shallow copy, a list argument (a statistics read's rows) as a frozen list of frozen shallow copies of its plain
- * records, and anything else (a text, a number, Studio's literal writer) as it is. So a function that writes into what
- * it was handed fails, and the run's own values are left as they were.
+ * records, a map argument (a capture's rows by kind) as a new map of such lists, and anything else (a text, a number,
+ * Studio's literal writer) as it is. So a function that writes into what it was handed fails or writes into its own
+ * copy, and the run's own values are left as they were.
  *
  * The answer is held to its slot's form and bound by the SDK's `checkFunctionAnswer`, after a Proxy answer is refused
- * before anything reads it, and the value answered is the check's: a statistics read's estimates are Studio's own copy.
+ * before anything reads it, and the value answered is the check's: a statistics read's estimates and a catalog
+ * capture's tables are Studio's own copy.
+ *
+ * A catalog capture's builder is called through `callCaptureBuilder`, which hands it a resolver of its own that answers
+ * the run's resolver's answer only until the builder returns or throws and throws a `TypeError` from then on, and
+ * refuses as `wrong-form` an answer holding a table whose kind that resolver did not answer during the call: a builder
+ * keeps neither argument past its return, and names no kind the connection does not declare.
  * A promise is refused as `thenable`; a native one is first given a rejection handler that does nothing, so a rejected
  * answer never becomes an unhandled rejection of the process, which nothing here awaits.
  *
@@ -37,6 +44,7 @@ import {
   type AgentCatalogSelector,
   type AgentComposedSqlDenyCode,
   AgentComposedSqlError,
+  type CapturedTable,
   type CatalogRows,
   type ComposedKindResolver,
 } from "@libredb/provider-sdk/agent";
@@ -127,10 +135,16 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** `value` as a function is handed it: a plain record or a list of them as frozen copies, anything else as it is. */
+/**
+ * `value` as a function is handed it: a plain record or a list of them as frozen copies, a map as a new map of such
+ * copies of its values, anything else as it is.
+ */
 function handedCopy(value: unknown): unknown {
   if (Array.isArray(value)) {
     return Object.freeze(value.map((item: unknown) => (isPlainRecord(item) ? Object.freeze({ ...item }) : item)));
+  }
+  if (types.isMap(value)) {
+    return new Map([...value].map(([key, item]: [unknown, unknown]) => [key, handedCopy(item)]));
   }
   return isPlainRecord(value) ? Object.freeze({ ...value }) : value;
 }
@@ -214,4 +228,45 @@ export function callPackageFunction<Slot extends AnsweredFunctionSlot>(
   }
   if (check.kind === "refused") throw failure(engine.id, slot, check.refusal);
   return check.answer;
+}
+
+/** The slot of a catalog capture's builder. */
+const CAPTURE_SLOT = "/agent/overlay/dialect/catalogCapture/build";
+
+/**
+ * Calls the catalog capture builder the package serving `engine` exports, through `callPackageFunction`, with `rows`
+ * and a resolver of its own: it answers what `kindOf` answers until the builder returns or throws, and throws a
+ * `TypeError` from then on, so a builder that keeps it, for a later call included, fails there. Answers the tables the
+ * check copied, once every table's kind is absent or one that resolver answered during the call.
+ *
+ * @throws {PackageFunctionError} For a throw, for an answer the check refuses, and, as `wrong-form`, for a table whose
+ * kind the resolver did not answer during the call.
+ * @throws {AgentComposedSqlError} Of the code a builder threw as its own `reasonCode`, as `callPackageFunction` does.
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s.
+ */
+export function callCaptureBuilder(
+  engine: EngineRecord,
+  rows: CatalogRows,
+  kindOf: ComposedKindResolver,
+): ReadonlyMap<string, CapturedTable> {
+  const answered = new Set<string>();
+  let open = true;
+  const resolver: ComposedKindResolver = (word) => {
+    if (!open) {
+      throw new TypeError("A catalog capture's kind resolver answers only during the call it was handed to.");
+    }
+    const kind = kindOf(word);
+    if (kind !== undefined) answered.add(kind);
+    return kind;
+  };
+  let tables: ReadonlyMap<string, CapturedTable>;
+  try {
+    tables = callPackageFunction(engine, CAPTURE_SLOT, [rows, resolver]);
+  } finally {
+    open = false;
+  }
+  for (const table of tables.values()) {
+    if (table.kind !== undefined && !answered.has(table.kind)) throw failure(engine.id, CAPTURE_SLOT, "wrong-form");
+  }
+  return tables;
 }
