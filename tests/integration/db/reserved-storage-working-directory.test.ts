@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,8 +6,17 @@ import * as path from "node:path";
 import { forgetStorageLocation, storageLocation } from "@/lib/data-dir";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
-import type { DatabaseConnection } from "@/lib/types";
+import { ADMITTED_FILE, type DatabaseConnection, type WithAdmittedFile } from "@/lib/types";
+import {
+  builtLegacyStandIn,
+  FakeLegacyProvider,
+  fakeLegacyModule,
+  LEGACY_STAND_IN,
+} from "../../helpers/fake-legacy-provider";
+import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 import { markersReachableFrom } from "../../helpers/reachable-markers";
+
+mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 /**
  * The files Studio protects, and the file a provider opens, are decided against what this process held when they were
@@ -16,6 +25,11 @@ import { markersReachableFrom } from "../../helpers/reachable-markers";
  * directory T, as a boot does, then moves to another, U, as a module loaded into Studio's process could. Everything it
  * changes is restored in `afterAll`. Both directories are real paths, since on macOS the temporary directory is a
  * symbolic link.
+ *
+ * The engine granted a local file that a case builds is the legacy stand-in (tests/helpers/fake-legacy-provider.ts), its
+ * provider module mounted with the fake legacy provider and its record crafted to open a local file (`FILED`) inside
+ * `withCatalog`, build by build; outside it the same engine is Studio's own record, an engine that opens no file. The
+ * fake opens no file, so a case reads the file core admitted (`ADMITTED_FILE`).
  */
 const originalDirectory = process.cwd();
 const originalStoragePath = process.env.STORAGE_SQLITE_PATH;
@@ -54,11 +68,21 @@ function connection(type: DatabaseConnection["type"], fields: Partial<DatabaseCo
   return { id: `cwd-${type}`, name: `cwd ${type}`, type, createdAt: new Date(0), ...fields } as DatabaseConnection;
 }
 
+/** The legacy stand-in, read under `FILED` as an engine granted a local file. */
+const STAND_IN = LEGACY_STAND_IN.type;
+
+/** Studio's catalog with the stand-in's record crafted to open a local file, its other grants its own. */
+const FILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: true } });
+
+test("the provider the factory built is the fake", async () => {
+  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+});
+
 describe("the files Studio protects and the file a provider opens do not move with the working directory (FND-2 slice 3)", () => {
-  test("after the working directory changes, SQLite, DuckDB and LibreDB connections to Studio's storage database, its sidecars and the bootstrap file are refused by absolute path before the provider is built", async () => {
+  test("after the working directory changes, DuckDB and LibreDB connections to Studio's storage database, its sidecars and the bootstrap file are refused by absolute path before the provider is built", async () => {
     process.chdir(later);
     const answers: [string, string, string | null][] = [];
-    for (const type of ["sqlite", "duckdb", "libredb"] as const) {
+    for (const type of ["duckdb", "libredb"] as const) {
       for (const name of [
         "libredb-storage.db",
         "libredb-storage.db-wal",
@@ -78,17 +102,18 @@ describe("the files Studio protects and the file a provider opens do not move wi
     expect(fs.existsSync(path.join(first, "data", "auth-bootstrap.json"))).toBe(false);
   });
 
-  test("a SQLite connection built with a relative path opens the file it named when it was built, after the working directory changes", async () => {
+  test("a connection of an engine granted a local file, built with a relative path, is handed the file it named when it was built, after the working directory changes", async () => {
     process.chdir(first);
-    const provider = await createDatabaseProvider(connection("sqlite", { database: "user.db" }));
+    const provider = await withCatalog(FILED, () =>
+      createDatabaseProvider(connection(STAND_IN, { database: "user.db" })),
+    );
     process.chdir(later);
     try {
       await provider.connect();
-      await provider.query("CREATE TABLE t (value INTEGER)");
+      expect((provider.config as WithAdmittedFile)[ADMITTED_FILE]).toBe(path.join(first, "user.db"));
     } finally {
       await provider.disconnect();
     }
-    expect(fs.existsSync(path.join(first, "user.db"))).toBe(true);
     expect(fs.existsSync(path.join(later, "user.db"))).toBe(false);
   });
 
@@ -125,21 +150,24 @@ describe("the first provider built takes the storage location, whatever its engi
     storageLocation();
   });
 
+  // The postgres row is built on Studio's own record, an engine that opens no file; the other row and the refused
+  // target are the stand-in under `FILED`.
   test.each([
-    ["a postgres connection", { type: "postgres", host: "127.0.0.1", port: 1, database: "app" }],
-    ["a SQLite :memory: connection", { type: "sqlite", database: ":memory:" }],
+    ["a postgres connection", false, { type: "postgres", host: "127.0.0.1", port: 1, database: "app" }],
+    ["a :memory: connection of an engine granted a local file", true, { type: STAND_IN, database: ":memory:" }],
   ] as const)(
     "after %s is built first and the working directory changes, a connection to the storage database is still refused",
-    async (_label, fields) => {
+    async (_label, granted, fields) => {
       process.chdir(first);
       forgetStorageLocation();
-      await createDatabaseProvider(connection(fields.type, fields as Partial<DatabaseConnection>));
+      const build = () => createDatabaseProvider(connection(fields.type, fields as Partial<DatabaseConnection>));
+      await (granted ? withCatalog(FILED, build) : build());
       process.chdir(later);
-      const refused = await createDatabaseProvider(
-        connection("sqlite", { database: path.join(first, "data", "libredb-storage.db") }),
-      ).then(
-        () => null,
-        (error: unknown) => (error as Error).message,
+      const refused = await withCatalog(FILED, () =>
+        createDatabaseProvider(connection(STAND_IN, { database: path.join(first, "data", "libredb-storage.db") })).then(
+          () => null,
+          (error: unknown) => (error as Error).message,
+        ),
       );
       expect(refused).toBe(RESERVED_STORAGE_PATH);
     },

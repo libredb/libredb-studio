@@ -11,7 +11,9 @@ import {
   SSL_FIELDS,
 } from "@/lib/storage/connection-secrets";
 import { type DatabaseConnection, type DatabaseType, LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
+import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy, shapeOfRefusal } from "../../../helpers/outside-the-union";
+import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
 
 /**
  * The read-only mode in the provider cache key, and in nothing else (#1089).
@@ -369,11 +371,13 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
     database: "/srv/data/warehouse.duckdb",
     createdAt: new Date(0),
   };
-  const sqlite: DatabaseConnection = {
+  /** A connection of the legacy stand-in, whose record a case crafts to read the file-access posture. */
+  const posture: DatabaseConnection = {
     id: "local",
     name: "Local",
-    type: "sqlite",
-    database: "/srv/data/local.db",
+    type: LEGACY_STAND_IN.type,
+    host: "db.example.test",
+    database: "app",
     createdAt: new Date(0),
   };
 
@@ -387,10 +391,12 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
     // The owner is the last part, framed like every other one, so two subjects never answer one key.
     expect(await providerCacheKey(base, undefined, "alice-subject")).toBe(`${today}19:owner:alice-subject`);
     expect(await providerCacheKey(base, true, "f:ldap-1:bob")).toBe(`${today}18:owner:f:ldap-1:bob`);
-    // After the file-access posture, on an engine that reads one.
-    expect(await providerCacheKey(sqlite, false, "alice-subject")).toBe(
-      `${await providerCacheKey(sqlite, false)}19:owner:alice-subject`,
-    );
+    // After the file-access posture, on an engine whose record reads one.
+    await withCatalog(craftedCatalog({ [LEGACY_STAND_IN.type]: { readsFileAccessPosture: true } }), async () => {
+      const denied = await providerCacheKey(posture, false);
+      expect(denied.endsWith("-deny-file-access")).toBe(true);
+      expect(await providerCacheKey(posture, false, "alice-subject")).toBe(`${denied}19:owner:alice-subject`);
+    });
 
     for (const connection of [duck, libredb]) {
       for (const posture of [true, false]) {
@@ -440,14 +446,20 @@ describe("a type outside the union is refused by name, never read as another eng
   });
 });
 
-test("SQLite denied callers cannot reuse an administrator's handle", async () => {
+test("a denied caller of an engine that reads the posture cannot reuse an administrator's handle", async () => {
   const connection: DatabaseConnection = {
-    id: "sqlite-posture",
-    name: "SQLite",
-    type: "sqlite",
-    database: ":memory:",
+    id: "posture",
+    name: "Posture",
+    type: LEGACY_STAND_IN.type,
+    host: "db.example.test",
+    database: "app",
     createdAt: new Date(0),
   };
-  expect(await providerCacheKey(connection, false)).not.toBe(await providerCacheKey(connection, true));
-  expect((await providerCacheKey(connection, false)).endsWith("23:sqlite-deny-file-access")).toBe(true);
+  const segment = `${connection.type}-deny-file-access`;
+  await withCatalog(craftedCatalog({ [connection.type]: { readsFileAccessPosture: true } }), async () => {
+    expect(await providerCacheKey(connection, false)).not.toBe(await providerCacheKey(connection, true));
+    expect((await providerCacheKey(connection, false)).endsWith(`${segment.length}:${segment}`)).toBe(true);
+  });
+  // Studio's own row of the stand-in reads no posture, so both callers share one key.
+  expect(await providerCacheKey(connection, false)).toBe(await providerCacheKey(connection, true));
 });

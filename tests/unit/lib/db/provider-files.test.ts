@@ -35,7 +35,9 @@ import {
   type WithAdmittedHostPaths,
 } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
+import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
+import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
 
 const opensLocalFile = legacyRegisterTable("opensLocalFile");
 const hostPathFields = legacyRegisterTable("hostPathFields");
@@ -45,8 +47,19 @@ const hostPathFields = legacyRegisterTable("hostPathFields");
  * (FND-2 slice 3, the provider plugins design section 0.1): `admittedFileConnection` and `opcuaPkiRoot` in
  * `src/lib/db/provider-files.ts`. Each test here runs against a storage location under its own scratch directory, taken
  * again in `beforeAll`, so no file of this checkout is reserved or created.
+ *
+ * A connection string that names the file is read on the legacy stand-in (tests/helpers/fake-legacy-provider.ts), whose
+ * record accepts a connection string, crafted to open a local file (`FILED`) inside `withCatalog`, case by case:
+ * outside it the same engine is Studio's own record, an engine that opens no local file. No case builds a provider on
+ * it; every refusal comes before the build.
  */
-const FILE_TYPES = ["sqlite", "duckdb", "libredb"] as const satisfies readonly DatabaseType[];
+const FILE_TYPES = ["duckdb", "libredb"] as const satisfies readonly DatabaseType[];
+
+/** The legacy stand-in, read under `FILED` as an engine granted a local file that accepts a connection string. */
+const STAND_IN = LEGACY_STAND_IN.type;
+
+/** Studio's catalog with the stand-in's record crafted to open a local file, its other grants its own. */
+const FILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: true } });
 
 const originalStoragePath = process.env.STORAGE_SQLITE_PATH;
 const originalPkiRoot = process.env.LIBREDB_OPCUA_PKI_ROOT;
@@ -120,20 +133,22 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
     },
   );
 
-  test("SQLite's connection string names the file before database, with a leading file: removed, and DuckDB and LibreDB read database", () => {
-    const viaScheme = admittedFileConnection(
-      connection("sqlite", { database: "ignored.db", connectionString: `file:${path.join(scratch, "a.db")}` }),
-    );
-    expect(admitted(viaScheme)).toBe(path.join(scratch, "a.db"));
-    expect(viaScheme.connectionString).toBe(`file:${path.join(scratch, "a.db")}`);
-    const plain = admittedFileConnection(
-      connection("sqlite", { database: "ignored.db", connectionString: path.join(scratch, "b.db") }),
-    );
-    expect(admitted(plain)).toBe(path.join(scratch, "b.db"));
-    const emptyString = admittedFileConnection(
-      connection("sqlite", { database: path.join(scratch, "c.db"), connectionString: "" }),
-    );
-    expect(admitted(emptyString)).toBe(path.join(scratch, "c.db"));
+  test("a connection string names the file before database, with a leading file: removed, and DuckDB and LibreDB read database", async () => {
+    await withCatalog(FILED, () => {
+      const viaScheme = admittedFileConnection(
+        connection(STAND_IN, { database: "ignored.db", connectionString: `file:${path.join(scratch, "a.db")}` }),
+      );
+      expect(admitted(viaScheme)).toBe(path.join(scratch, "a.db"));
+      expect(viaScheme.connectionString).toBe(`file:${path.join(scratch, "a.db")}`);
+      const plain = admittedFileConnection(
+        connection(STAND_IN, { database: "ignored.db", connectionString: path.join(scratch, "b.db") }),
+      );
+      expect(admitted(plain)).toBe(path.join(scratch, "b.db"));
+      const emptyString = admittedFileConnection(
+        connection(STAND_IN, { database: path.join(scratch, "c.db"), connectionString: "" }),
+      );
+      expect(admitted(emptyString)).toBe(path.join(scratch, "c.db"));
+    });
     for (const type of ["duckdb", "libredb"] as const) {
       const record = connection(type, {
         database: path.join(scratch, `${type}.db`),
@@ -143,22 +158,24 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
     }
   });
 
-  test("exactly :memory: is admitted as :memory:, and :MEMORY: and a padded :memory: are paths", () => {
+  test("exactly :memory: is admitted as :memory:, and :MEMORY: and a padded :memory: are paths", async () => {
     process.chdir(scratch);
-    expect(admitted(admittedFileConnection(connection("sqlite", { database: ":memory:" })))).toBe(":memory:");
-    expect(admitted(admittedFileConnection(connection("sqlite", { connectionString: "file::memory:" })))).toBe(
-      ":memory:",
-    );
+    await withCatalog(FILED, () => {
+      expect(admitted(admittedFileConnection(connection(STAND_IN, { database: ":memory:" })))).toBe(":memory:");
+      expect(admitted(admittedFileConnection(connection(STAND_IN, { connectionString: "file::memory:" })))).toBe(
+        ":memory:",
+      );
+      expect(admitted(admittedFileConnection(connection(STAND_IN, { database: ":MEMORY:" })))).toBe(
+        path.join(scratch, ":MEMORY:"),
+      );
+    });
     expect(admitted(admittedFileConnection(connection("duckdb", { database: ":memory:" })))).toBe(":memory:");
-    expect(admitted(admittedFileConnection(connection("sqlite", { database: ":MEMORY:" })))).toBe(
-      path.join(scratch, ":MEMORY:"),
-    );
     expect(admitted(admittedFileConnection(connection("duckdb", { database: " :memory: " })))).toBe(
       path.join(scratch, " :memory: "),
     );
   });
 
-  test("an absent or empty name is admitted without a file, a caller's own removed, and the provider refuses it with today's sentence", async () => {
+  test("an absent or empty name is admitted without a file, a caller's own removed", () => {
     for (const type of FILE_TYPES) {
       const bare = connection(type);
       expect(admittedFileConnection(bare)).toBe(bare);
@@ -168,51 +185,51 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
       expect(ADMITTED_FILE in copy).toBe(false);
       expect(admitted(marked)).toBe("/caller/chose.db");
     }
-    const refused = await createDatabaseProvider(connection("sqlite", { database: "" })).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(refused).toBeInstanceOf(DatabaseConfigError);
-    expect((refused as Error).message).toContain("Database file path is required for SQLite");
   });
 
-  test("a SQLite connection string that names no file after file: is refused by name when the provider is built, with or without a database", async () => {
-    for (const fields of [{ connectionString: "file:" }, { connectionString: "file:", database: "x.db" }]) {
-      // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-      const refused = await createDatabaseProvider(connection("sqlite", fields)).then(
-        () => null,
-        (error: unknown) => error,
-      );
-      expect(refused).toBeInstanceOf(DatabaseConfigError);
-      expect((refused as DatabaseConfigError).message).toBe(NO_FILE_AFTER_SCHEME);
-      expect((refused as DatabaseConfigError).provider).toBe("sqlite");
-    }
+  test("a connection string that names no file after file: is refused by name when the provider is built, with or without a database", async () => {
+    await withCatalog(FILED, async () => {
+      for (const fields of [{ connectionString: "file:" }, { connectionString: "file:", database: "x.db" }]) {
+        // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
+        const refused = await createDatabaseProvider(connection(STAND_IN, fields)).then(
+          () => null,
+          (error: unknown) => error,
+        );
+        expect(refused).toBeInstanceOf(DatabaseConfigError);
+        expect((refused as DatabaseConfigError).message).toBe(NO_FILE_AFTER_SCHEME);
+        expect((refused as DatabaseConfigError).provider).toBe(STAND_IN);
+      }
+    });
   });
 
   test("the refusal of a connection string that is file: holds no form of that connection string", () => {
     expect(holdsSecretForm(NO_FILE_AFTER_SCHEME, secretForms(["file:"]))).toBe(false);
   });
 
-  test("a name that is not text is refused by name", () => {
+  test("a name that is not text is refused by name", async () => {
     for (const type of FILE_TYPES) {
       const refused = refusalOf(connection(type, { database: 5 as unknown as string }));
       expect(refused).toBeInstanceOf(DatabaseConfigError);
       expect((refused as DatabaseConfigError).message).toBe(FILE_NAME_NOT_TEXT);
       expect((refused as DatabaseConfigError).provider).toBe(type);
     }
-    const refused = refusalOf(connection("sqlite", { connectionString: { file: "x" } as unknown as string }));
-    expect((refused as DatabaseConfigError).message).toBe(FILE_NAME_NOT_TEXT);
+    await withCatalog(FILED, () => {
+      const refused = refusalOf(connection(STAND_IN, { connectionString: { file: "x" } as unknown as string }));
+      expect((refused as DatabaseConfigError).message).toBe(FILE_NAME_NOT_TEXT);
+    });
   });
 
-  test("a NUL byte is refused by name with today's SQLite and DuckDB sentence, which LibreDB now shares", () => {
+  test("a NUL byte is refused by name with today's SQLite and DuckDB sentence, which LibreDB now shares", async () => {
     for (const type of FILE_TYPES) {
       const refused = refusalOf(connection(type, { database: "a\0b.db" }));
       expect(refused).toBeInstanceOf(DatabaseConfigError);
       expect((refused as DatabaseConfigError).message).toBe(NUL_IN_DATABASE_PATH);
       expect((refused as DatabaseConfigError).provider).toBe(type);
     }
-    const viaString = refusalOf(connection("sqlite", { connectionString: "file:a\0b.db" }));
-    expect((viaString as DatabaseConfigError).message).toBe(NUL_IN_DATABASE_PATH);
+    await withCatalog(FILED, () => {
+      const viaString = refusalOf(connection(STAND_IN, { connectionString: "file:a\0b.db" }));
+      expect((viaString as DatabaseConfigError).message).toBe(NUL_IN_DATABASE_PATH);
+    });
   });
 
   test("one of Studio's own files is refused by name with the reserved sentence and the connection's own type", () => {
@@ -370,26 +387,28 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
     },
   );
 
-  test("an error the reserved check raises without a filesystem error code is raised as it is", () => {
+  test("an error the reserved check raises without a filesystem error code is raised as it is", async () => {
     const fault = new TypeError("not a filesystem answer");
     const check = spyOn(dataDir, "reservedStorageCheck").mockImplementation(() => () => {
       throw fault;
     });
     try {
-      expect(refusalOf(connection("sqlite", { database: path.join(scratch, "any.db") }))).toBe(fault);
+      await withCatalog(FILED, () => {
+        expect(refusalOf(connection(STAND_IN, { database: path.join(scratch, "any.db") }))).toBe(fault);
+      });
     } finally {
       check.mockRestore();
     }
   });
 
-  test("a caller-set ADMITTED_FILE on a local-file connection is replaced by core's, other markers survive, and the record is never written", () => {
+  test("a caller-set ADMITTED_FILE on a local-file connection is replaced by core's, other markers survive, and the record is never written", async () => {
     const farEnd = { host: "db.internal", port: 5432 };
     const record = Object.freeze({
-      ...connection("sqlite", { database: path.join(scratch, "mine.db") }),
+      ...connection(STAND_IN, { database: path.join(scratch, "mine.db") }),
       [ADMITTED_FILE]: "/caller/chose.db",
       [TUNNEL_FAR_END]: farEnd,
     });
-    const copy = admittedFileConnection(record);
+    const copy = await withCatalog(FILED, () => admittedFileConnection(record));
     expect(admitted(copy)).toBe(path.join(scratch, "mine.db"));
     expect((copy as { [TUNNEL_FAR_END]?: unknown })[TUNNEL_FAR_END]).toBe(farEnd);
     expect(admitted(record)).toBe("/caller/chose.db");
