@@ -325,18 +325,25 @@ function setOwn(target: Record<string, unknown>, key: string, value: unknown): v
 }
 
 /**
- * The root keys of `connection` no walk can classify under `classes`: with null, the keys core's map does not name that
- * hold text, which only the record's engine could classify (a field it declares, or a stray value); none with classes.
- * The store keeps a record that holds one exactly as stored (./connection-secrets.ts), since its sealed values are bound
- * to an identity projection that may include them.
+ * The members an editable seed copy is stored with beyond `DatabaseConnection`: the managed payload's `roles` list and
+ * `mcp` flag (`ManagedConnection` in src/lib/seed/types.ts). Core reads them itself, no engine declares a field under
+ * either name (the SDK's `connectionRecordMember`), and neither is ever bound into a sealed value.
+ */
+const STORED_RECORD_MEMBERS: ReadonlySet<string> = new Set(["roles", "mcp"]);
+
+/**
+ * The root keys of `connection` no walk can classify under `classes`: with null, every key core's map does not name
+ * except the stored record members core reads itself (`roles`, `mcp`), whatever its value's type, since only the
+ * record's engine could classify it (a field it declares, a number or a flag a typed save stored as such, or a stray
+ * value); none with classes. The store keeps a record that holds one exactly as stored (./connection-secrets.ts), since
+ * its sealed values are bound to an identity projection that may include it.
  */
 export function unclassifiedFields<T extends SecretFieldRecord>(
   connection: T,
   classes: DeclaredFieldClasses | null,
 ): string[] {
   if (classes !== null) return [];
-  const record = connection as unknown as Record<string, unknown>;
-  return Object.keys(record).filter((key) => !isCoreField(key) && typeof record[key] === "string");
+  return Object.keys(connection).filter((key) => !isCoreField(key) && !STORED_RECORD_MEMBERS.has(key));
 }
 
 /**

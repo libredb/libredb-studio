@@ -902,8 +902,11 @@ describe("declared connection fields", () => {
   const STATE = "v1-accepted" as const;
 
   /** Installs a catalog serving the planted engine, under a row granting `granted` (none when null). */
-  function serve(granted: readonly { field: string; class: "public" | "identity" }[] | null): void {
-    const pkg = admittedFor("acme-store", admittedManifest(ENGINE, withDeclaredFields(DECLARED)));
+  function serve(
+    granted: readonly { field: string; class: "public" | "identity" }[] | null,
+    declared: readonly { name: string; class: "secret" | "public" | "identity" }[] = DECLARED,
+  ): void {
+    const pkg = admittedFor("acme-store", admittedManifest(ENGINE, withDeclaredFields(declared)));
     const register =
       granted === null
         ? STUDIO_GRANT_REGISTER
@@ -1056,6 +1059,31 @@ describe("declared connection fields", () => {
     expect(
       String(encryptConnections(OWNER, [coreOnly], storedFieldClasses)[0]?.password).startsWith(`${ENVELOPE_VERSION}:`),
     ).toBe(true);
+  });
+
+  test("a record of an unserved engine whose identity field holds a value that is not text is kept as stored, opened by nobody and named", () => {
+    // A declared identity field a typed save stores as a number is bound into every sealed value of its record, so the
+    // record cannot be opened while its engine is away, whatever the type of that field's value.
+    const declared = [{ name: "plannedPort", class: "identity" }] as const;
+    serve([{ field: "plannedPort", class: "identity" }], declared);
+    const record = {
+      ...fullConnection(),
+      type: ENGINE as DatabaseConnection["type"],
+      plannedPort: 5672,
+    } as DatabaseConnection & Record<string, unknown>;
+    const stored = asStored(encryptConnections(OWNER, [record], storedFieldClasses)[0] as DatabaseConnection);
+    expect(decryptConnections(OWNER, [stored], STATE, storedFieldClasses).omitted).toEqual([]);
+    forgetServerCatalog();
+
+    const read = decryptConnections(OWNER, [stored], STATE, storedFieldClasses);
+    expect(read.connections[0]).toEqual(stored);
+    expect(read.omitted).toEqual([{ id: record.id, path: "plannedPort", reason: "engine-unserved" }]);
+    // Written back as read, it is stored unchanged; served again, every value opens.
+    expect(encryptConnections(OWNER, [stored], storedFieldClasses)).toEqual([stored]);
+    serve([{ field: "plannedPort", class: "identity" }], declared);
+    const again = decryptConnections(OWNER, [stored], STATE, storedFieldClasses);
+    expect(again.omitted).toEqual([]);
+    expect(again.connections[0]).toEqual(asStored(record));
   });
 
   test("a record of an unserved engine that holds only core fields opens as before", () => {

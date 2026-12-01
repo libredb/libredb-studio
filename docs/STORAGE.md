@@ -594,7 +594,7 @@ Eleven fields on a saved connection, and an account's two second-factor fields (
 
 A connection may also hold a field its engine declares for itself, in its declaration or its provider package's manifest (`connection.declaredFields`).
 Such a field is sealed unless Studio's grant of the engine lists it as readable (`public` or `identity`), and any other field of a stored connection that holds text and that neither core nor the engine names is sealed too.
-The classes are read from the server's record of the connection's engine (`src/lib/db/stored-field-classes.ts`); a stored connection whose engine the server does not serve, holding such a field, is kept exactly as stored and named `engine-unserved` in the server log until its engine is served again.
+The classes are read from the server's record of the connection's engine (`src/lib/db/stored-field-classes.ts`); a stored connection whose engine the server does not serve, holding any field core does not name (an editable seed copy's `roles` and `mcp` aside), whatever its value's type, is kept exactly as stored and named `engine-unserved` in the server log until its engine is served again.
 
 Everything else stays readable, deliberately: `host`, `port`, `user`, `agentUser`, `database`,
 `name` and the TLS certificates (`ssl.caCert`, `ssl.clientCert` — certificates are public by
@@ -621,6 +621,7 @@ Five more rules hold for every connection, on read, on write and in the re-seal 
   It is omitted as `mixed`, whatever the store's envelope state, and the re-seal leaves and names it.
 - A connection whose `id` or identity fields nest deeper than 32 levels has no binding, since no connection does: its secrets are omitted as `unbindable`, a write of it is refused with a `400` that names the list index, and the re-seal leaves and names it.
 - A connection whose engine the server does not serve, and that holds a field only its engine can classify, is bound to identity fields only that engine names: it is read back exactly as stored with each such field named `engine-unserved`, a write of it is kept exactly as given when each of core's secret fields is empty or sealed and otherwise refused with a `400` that names the list index, and the re-seal leaves and names it.
+  The server cannot tell which of those fields are secret while the engine is away, so such a write keeps their values as given, a plaintext one included: a field its engine declares secret is sealed only once a write reaches the server while the engine is served.
 
 The place is the value's AES-256-GCM additional authenticated data: the UTF-8 of the RFC 8785 canonical JSON of `{d, f, o, r, s, t}` (`src/lib/storage/envelope-binding.ts`):
 

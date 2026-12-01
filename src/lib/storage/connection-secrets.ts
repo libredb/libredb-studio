@@ -128,10 +128,11 @@ function unsealedCorePaths(connection: DatabaseConnection): string[] {
  * password `v2:hunter2`, or a corrupted three-segment value). This path is fed from `localStorage`
  * through `useStorageSync`, which holds plaintext by design, so a value reaching here is
  * overwhelmingly a real credential, and the write path never opens a version 1 value. Never returns
- * a connection with a plaintext credential in it.
+ * a connection with a plaintext value in a field it classifies as secret.
  *
  * A record of an engine the server does not serve that holds a field core does not classify is kept exactly as given
- * (the rules above), its core secrets each empty or a well-formed v2 envelope.
+ * (the rules above), its core secrets each empty or a well-formed v2 envelope. Its other fields are kept as given too,
+ * a plaintext value included: which of them its engine declares secret cannot be known while the engine is away.
  *
  * Throws `ConnectionWriteRefused`, naming the list index, for a record with a secret that is not text, a record that has
  * no binding (`connectionBindingProblem`), and an opaque record with a core secret that is not sealed: none can be
