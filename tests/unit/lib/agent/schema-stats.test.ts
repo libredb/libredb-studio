@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { type ExecuteAnswer, type ExecuteRequest, rowsSource } from "@libredb/provider-sdk/calls";
 import { composeCatalogRead, composeStatisticsAvailabilityProbe } from "@/lib/agent/composed-sql";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -20,8 +21,13 @@ import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/i
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
 import { withCatalog } from "../../../helpers/package-catalog";
-import { plantedAnswer, plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
-import { answerSqlite, frozenClock, type Harness, harness, result } from "../../../helpers/schema-stats-harness";
+import {
+  plantedAnswer,
+  plantedOverlayRun,
+  type PlantedSqlOverlay,
+  plantedSqlOverlay,
+} from "../../../helpers/planted-sql-overlay";
+import { frozenClock, type Harness, harness, result } from "../../../helpers/schema-stats-harness";
 
 const statementLanguage = legacyStatementLanguageTable();
 
@@ -244,68 +250,66 @@ describe("readSchemaStatistics — PostgreSQL", () => {
   });
 });
 
-describe("readSchemaStatistics — SQLite", () => {
-  test("probes for sqlite_stat1 first, and only then reads it", async () => {
-    const h = harness("sqlite", answerSqlite(true));
+/**
+ * A dialect that states a statistics availability probe (a provider package's, here a planted one whose probe and
+ * answers the test states): the probe is sent first, and only what it answers decides whether the read is sent.
+ */
+describe("readSchemaStatistics: a dialect's availability probe", () => {
+  /** What the planted session answers its probe with: no row, as a database whose statistics table is absent. */
+  const probeAnswersNoRow =
+    (planted: PlantedSqlOverlay) =>
+    async (request: ExecuteRequest): Promise<ExecuteAnswer> =>
+      request.statement === planted.probe
+        ? {
+            results: [rowsSource([{ name: "name", type: "text" }], [])],
+            warnings: [],
+            executionTimeMs: 1,
+            pageApplied: false,
+          }
+        : plantedAnswer(planted, request, 1);
 
-    await readOf(h);
+  test("a dialect's probe that answers no row is reported as having no statistics, not as a failure", async () => {
+    const planted = plantedSqlOverlay();
+    await withCatalog(planted.catalog, async () => {
+      const run = plantedOverlayRun(planted, { answer: probeAnswersNoRow(planted) });
 
-    expect(h.statements()).toHaveLength(2);
-    expect(h.statements()[0]).toContain("name = 'sqlite_stat1'");
-    expect(h.statements()[1]).toContain("sqlite_stat1");
-  });
+      const statistics = await readOf(run);
 
-  test("a database that has never been ANALYZEd is reported as having no statistics, not as a failure", async () => {
-    const h = harness("sqlite", answerSqlite(false));
-
-    const statistics = await readOf(h);
-
-    expect(statistics).toEqual({ kind: "unavailable", reasonCode: "STATISTICS_NEVER_COLLECTED" });
-    // And the read that would have failed to PREPARE was never sent: this is the
-    // whole reason the probe is a separate statement.
-    expect(h.statements()).toHaveLength(1);
-  });
-
-  test("a refused probe is a refusal, not an absence — the two are different facts", async () => {
-    const h = harness("sqlite", async () => {
-      throw new QueryError("database is locked", "sqlite");
+      expect(statistics).toEqual({ kind: "unavailable", reasonCode: "STATISTICS_NEVER_COLLECTED" });
+      // And the read that would have failed to PREPARE was never sent: this is the
+      // whole reason the probe is a separate statement.
+      expect(run.requests.map((request) => request.statement)).toEqual([String(planted.probe)]);
     });
+  });
 
-    expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "STATISTICS_READ_REFUSED" });
+  test("a refused probe is a refusal, not an absence: the two are different facts", async () => {
+    const planted = plantedSqlOverlay();
+    await withCatalog(planted.catalog, async () => {
+      const run = plantedOverlayRun(planted, {
+        answer: async () => {
+          throw new QueryError("database is locked");
+        },
+      });
+
+      expect(await readOf(run)).toEqual({ kind: "unavailable", reasonCode: "STATISTICS_READ_REFUSED" });
+      expect(run.requests.map((request) => request.statement)).toEqual([String(planted.probe)]);
+    });
   });
 
   test("a probe whose rows the run no longer holds is not read as an absent statistics table", async () => {
-    const h = harness("sqlite", answerSqlite(true));
-    const original = h.artifacts.put.bind(h.artifacts);
-    h.artifacts.put = ((artifact: Parameters<typeof original>[0], nowMs: number) => {
-      original(artifact, nowMs);
-      h.artifacts.releaseRun("run-1");
-    }) as typeof original;
+    const planted = plantedSqlOverlay();
+    await withCatalog(planted.catalog, async () => {
+      const run = plantedOverlayRun(planted);
+      const artifacts = run.context.artifacts;
+      const original = artifacts.put.bind(artifacts);
+      artifacts.put = ((artifact: Parameters<typeof original>[0], nowMs: number) => {
+        original(artifact, nowMs);
+        artifacts.releaseRun(run.context.runId);
+      }) as typeof original;
 
-    expect(await readOf(h)).toEqual({ kind: "unavailable", reasonCode: "STATISTICS_RESULT_UNAVAILABLE" });
-  });
-
-  test("takes the row estimate from the first field of stat, and holds no column statistics at all", async () => {
-    const statistics = await readOf(harness("sqlite", answerSqlite(true)));
-
-    if (statistics.kind !== "read") throw new Error("expected a reading");
-    expect(statistics.byTable.get("orders")).toEqual({ estimatedRows: 1000, columns: [] });
-    // The index-less table has a row in the reading and no estimate in it. Listing
-    // it is what lets the packing say its size is unknown rather than omit it.
-    expect(statistics.byTable.get("notes")).toEqual({ estimatedRows: null, columns: [] });
-  });
-
-  test("a stat string that does not begin with a number yields no estimate rather than a wrong one", async () => {
-    const h = harness("sqlite", async (sql) =>
-      sql.includes("name = 'sqlite_stat1'")
-        ? result([{ name: "sqlite_stat1" }])
-        : result([{ table_name: "orders", index_name: "i", stat: "unordered" }]),
-    );
-
-    const statistics = await readOf(h);
-
-    if (statistics.kind !== "read") throw new Error("expected a reading");
-    expect(statistics.byTable.get("orders")?.estimatedRows).toBeNull();
+      expect(await readOf(run)).toEqual({ kind: "unavailable", reasonCode: "STATISTICS_RESULT_UNAVAILABLE" });
+      expect(run.requests.map((request) => request.statement)).toEqual([String(planted.probe)]);
+    });
   });
 });
 
@@ -397,10 +401,7 @@ describe("readSchemaStatistics: the profile it reads under", () => {
     expect(h.methods()).toEqual(["queryReadOnly"]);
   });
 
-  test.each([
-    ["postgres", answerPostgres, 1],
-    ["sqlite", answerSqlite(true), 2],
-  ] as const)(
+  test.each([["postgres", answerPostgres, 1]] as const)(
     "%s reads its composed catalog under the read-only profile, so its statistics are unchanged",
     async (type, answer, sent) => {
       const h = harness(type, answer);
@@ -745,15 +746,18 @@ describe("packSchemaStatistics", () => {
   });
 
   test("names the engine's own limits where they are absolute, rather than leaving a gap to be guessed at", async () => {
-    const statistics = await statisticsOf(harness("sqlite", answerSqlite(true)));
+    const planted = plantedSqlOverlay();
+    await withCatalog(planted.catalog, async () => {
+      const statistics = await readOf(plantedOverlayRun(planted));
 
-    const packed = packSchemaStatistics(
-      { objects: [{ name: "orders", columns: [], indexes: [], foreignKeys: [] }] },
-      statistics,
-    );
+      const packed = packSchemaStatistics(
+        { objects: [{ name: "orders", columns: [], indexes: [], foreignKeys: [] }] },
+        statistics,
+      );
 
-    expect(packed).toContain("orders: roughly 1000 row(s), estimated");
-    expect(packed).toContain("no per-column distinct count or null fraction at all");
+      expect(packed).toContain("orders: roughly 42 row(s), estimated");
+      expect(packed).toContain(planted.limitNote);
+    });
   });
 
   test("database-derived text is fenced, because a table name is writable by whoever can write to the database", async () => {
@@ -912,11 +916,14 @@ describe("packSchemaStatistics", () => {
     expect(packed).not.toContain("column(s)");
   });
 
-  test("SQLite's per-column gap is not mentioned to a reader that gets no column either way", async () => {
-    const statistics = await statisticsOf(harness("sqlite", answerSqlite(true)));
+  test("an engine's per-column gap is not mentioned to a reader that gets no column either way", async () => {
+    const planted = plantedSqlOverlay();
+    await withCatalog(planted.catalog, async () => {
+      const statistics = await readOf(plantedOverlayRun(planted));
 
-    expect(packSchemaStatistics(TABLES, statistics)).toContain("records no per-column distinct count");
-    expect(packSchemaStatistics(TABLES, statistics, { detail: "rows" })).not.toContain("per-column");
+      expect(packSchemaStatistics(TABLES, statistics)).toContain(planted.limitNote);
+      expect(packSchemaStatistics(TABLES, statistics, { detail: "rows" })).not.toContain(planted.limitNote);
+    });
   });
 
   test("with no statistics at all, a prose reader is not told what not to rest a STATEMENT on", async () => {

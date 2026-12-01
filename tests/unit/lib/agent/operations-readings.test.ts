@@ -25,6 +25,7 @@ import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
+import { legacyEngineGrants } from "@/lib/db/claim-grants";
 
 /**
  * The curated readings agent mode is offered (FND-4 slice 3): `inspect_operations` offers each run exactly the kinds
@@ -103,7 +104,7 @@ describe("the inspect_operations definition a run is offered", () => {
     expect(descriptions.filter((description) => /every engine/i.test(description))).toEqual([]);
   });
 
-  test("selectAgentTools hands one run the same frozen array on every call", () => {
+  test("selectAgentTools hands one run the same frozen array on every call", async () => {
     const first = selectAgentTools(operationsRun("duckdb"));
     const second = selectAgentTools({ ...operationsRun("duckdb") });
 
@@ -112,7 +113,11 @@ describe("the inspect_operations definition a run is offered", () => {
     expect(Object.isFrozen(inspectOperationsOf(operationsRun("duckdb")))).toBe(true);
     expect(selectAgentTools(operationsRun("postgres"))).not.toBe(first);
     // Two engines with one list are handed one set: the tools depend on the readings alone, never on the type id.
-    expect(selectAgentTools(operationsRun("sqlite"))).toBe(first);
+    // MySQL's record, crafted to offer DuckDB's readings.
+    const readings = legacyEngineGrants("duckdb").agentReadings;
+    await withCatalog(craftedCatalog({ mysql: { agentReadings: readings } }), () => {
+      expect(selectAgentTools(operationsRun("mysql"))).toBe(selectAgentTools(operationsRun("duckdb")));
+    });
   });
 
   test("a run in another workflow is handed its variant's tools, with no inspect_operations to narrow", () => {

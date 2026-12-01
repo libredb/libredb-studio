@@ -1299,9 +1299,9 @@ describe("planted violations yield exactly their findings", () => {
 
   test("an engine id as a property name fails R8b", () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(prepend(posture, "const T = { postgres: 1, sqlite: 2 };"))).toEqual([
+    expect(boundaryFindings(prepend(posture, "const T = { postgres: 1, mysql: 2 };"))).toEqual([
+      `${posture}#T: R8b mysql`,
       `${posture}#T: R8b postgres`,
-      `${posture}#T: R8b sqlite`,
     ]);
     // A total map keyed by every engine id has no exemption either: the manifest declaring one fails once per key.
     const map = `const ENGINE_MAP = { ${SHIPPED_DATABASE_TYPES.map((type) => `${type}: null`).join(", ")} };`;
@@ -1326,8 +1326,8 @@ describe("planted violations yield exactly their findings", () => {
 
   test("a plan format id, an engine-prefixed literal or an engine alias fails R8d", () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(plantInFunction(TOOLS, "readCatalog", 'if (format === "sqlite-queryplan") {}'))).toEqual([
-      `${TOOLS}#readCatalog: R8d "sqlite-queryplan"`,
+    expect(boundaryFindings(plantInFunction(TOOLS, "readCatalog", 'if (format === "postgres-json") {}'))).toEqual([
+      `${TOOLS}#readCatalog: R8d "postgres-json"`,
     ]);
     // A format id with no engine in its first word is still a format: the union is read, not guessed at.
     expect(boundaryFindings(prepend(posture, 'type F = "mysql-json" | "druid-native";'))).toEqual([
@@ -1341,8 +1341,8 @@ describe("planted violations yield exactly their findings", () => {
       `${posture}#PG_SCAN_NODE: R8d PG_SCAN_NODE`,
     ]);
     // An engine id spelled in an identifier stays R8c's, and a word that only contains an alias is no alias.
-    expect(boundaryFindings(prepend(posture, "const SQLITE_SCAN_STEP = 1;"))).toEqual([
-      `${posture}#SQLITE_SCAN_STEP: R8c SQLITE_SCAN_STEP`,
+    expect(boundaryFindings(prepend(posture, "const MYSQL_SCAN_STEP = 1;"))).toEqual([
+      `${posture}#MYSQL_SCAN_STEP: R8c MYSQL_SCAN_STEP`,
     ]);
     expect(boundaryFindings(prepend(posture, "const pgnLimit = 1; const upgrade = 2;"))).toEqual([]);
   });
@@ -1593,15 +1593,15 @@ describe("planted violations yield exactly their findings", () => {
   }, 60_000);
 
   test("the statistics reader imported at run time by an engine overlay closes a cycle", () => {
-    const sqlite = `${LANGUAGES}/sql/engines/sqlite.ts`;
+    const mssql = `${LANGUAGES}/sql/engines/mssql.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
     const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const stats = `${AGENT}/schema-stats.ts`;
-    expect(layeringFindings(prepend(sqlite, 'import "../../../schema-stats";'))).toEqual([
-      `R3 cycle: ${generated} -> ${sqlite} -> ${stats} -> ${server} -> ${generated}`,
+    expect(layeringFindings(prepend(mssql, 'import "../../../schema-stats";'))).toEqual([
+      `R3 cycle: ${generated} -> ${mssql} -> ${stats} -> ${server} -> ${generated}`,
     ]);
     // The overlays read the reader's types through a type-only import, which loads nothing.
-    expect(read(sqlite)).toContain(
+    expect(read(mssql)).toContain(
       'import type { AgentStatisticsReading, AgentTableEstimate } from "../../../schema-stats";',
     );
   }, 60_000);
