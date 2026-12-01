@@ -2691,6 +2691,24 @@ describe("SQLiteProvider object surface (#789)", () => {
     expect(detail.foreignKeys).toEqual([{ columnName: "a", referencedTable: "no_pk", referencedColumn: "" }]);
   });
 
+  test("a composite foreign key describes as one row per column pair, in key order", async () => {
+    // inspect_schema answers a composite key as the rows the describe hands it (src/lib/mcp/tools/inspect-schema.ts),
+    // so the pairs are SQLite's to answer: `pragma_foreign_key_list` gives one row per column of the constraint.
+    objects = new SQLiteProvider(makeSQLiteConfig());
+    await objects.connect();
+    await objects.query("CREATE TABLE orders (id INTEGER, rev INTEGER, PRIMARY KEY (id, rev))");
+    await objects.query(
+      "CREATE TABLE line_items (id INTEGER PRIMARY KEY, order_id INTEGER, order_rev INTEGER, FOREIGN KEY (order_id, order_rev) REFERENCES orders (id, rev))",
+    );
+
+    const detail = await objects.describeObject(["line_items"], "table");
+
+    expect(detail.foreignKeys).toEqual([
+      { columnName: "order_id", referencedTable: "orders", referencedColumn: "id" },
+      { columnName: "order_rev", referencedTable: "orders", referencedColumn: "rev" },
+    ]);
+  });
+
   test("an index and a trigger describe as three empty arrays, without a round trip", async () => {
     objects = await connectedWithObjects();
 
