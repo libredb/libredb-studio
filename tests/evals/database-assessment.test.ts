@@ -13,10 +13,18 @@ import { chatToolCallStream } from "../isolated/fixtures/agent-transport";
 import { ConnectionError, QueryError } from "@/lib/db/errors";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { admitEvalPackageEngine, forgetEvalPackageEngine } from "../isolated/fixtures/agent-eval-package";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
-beforeAll(() => installHostCore(createHostCore(), "test"));
-afterAll(forgetHostCore);
+// The package engine is admitted once for the file, beside it.
+beforeAll(async () => {
+  installHostCore(createHostCore(), "test");
+  await admitEvalPackageEngine();
+});
+afterAll(async () => {
+  await forgetEvalPackageEngine();
+  forgetHostCore();
+});
 
 /**
  * The `database-assessment` template, driven end to end on both reference engines
@@ -75,7 +83,7 @@ const assessmentArc = (table: string) => [
 ];
 
 describe("the assessment arc, on both reference engines", () => {
-  for (const engine of ["postgres", "sqlite"] as const) {
+  for (const engine of ["postgres", "package"] as const) {
     test(`${engine}: profiles a table, records findings, and answers`, async () => {
       const run = await open(engine);
 
@@ -152,7 +160,7 @@ describe("the bar this workflow is judged against is stated to the model", () =>
   */
   test("a run is told which tool it must call before it reports", async () => {
     const prompts: string[] = [];
-    const run = await open("sqlite");
+    const run = await open("package");
 
     await run.drive([
       (turn) => {
@@ -169,7 +177,7 @@ describe("the bar this workflow is judged against is stated to the model", () =>
     // The other half, so the rule above is stated because it is enforced rather than
     // as decoration. Both directions are asserted for the reason the operations
     // verifier test gives: an arm that only ever fires would fail every accurate run.
-    const run = await open("sqlite");
+    const run = await open("package");
 
     // Citing the inventory the server captured, which is the shape a live run took:
     // a report about the data resting on the list of table names alone.
@@ -278,7 +286,7 @@ describe("a profile can only be aimed at a table the run has inventoried", () =>
 });
 
 describe("THE GATE: the verifier fails the run when the template's own artifact is absent", () => {
-  for (const engine of ["postgres", "sqlite"] as const) {
+  for (const engine of ["postgres", "package"] as const) {
     test(`${engine}: a cited report written from the schema alone does not assess the data`, async () => {
       const run = await open(engine);
 
@@ -472,7 +480,7 @@ describe("the verdict is previewed before the report lands, not after the run di
     notice: 8 of 25 models on this surface, four of them having called no tool at all.
   */
   test("an assessment reporting without a profile is held back and told which tool to call", async () => {
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       callsTool("run_read_query", { sql: "SELECT count(*) FROM engineering", rationale: "counting by hand" }),
@@ -502,7 +510,7 @@ describe("the verdict is previewed before the report lands, not after the run di
       `compose_report`: it can fix the thing it was asked to fix, or say nothing.
     */
     const named: string[][] = [];
-    const run = await open("sqlite");
+    const run = await open("package");
 
     await run.drive([
       callsTool("run_read_query", { sql: "SELECT count(*) FROM engineering", rationale: "by hand" }),
@@ -524,7 +532,7 @@ describe("the verdict is previewed before the report lands, not after the run di
   test("a run that ignores it still reports, and still fails the bar honestly", async () => {
     // The guarantee every notice here keeps: offered once, then out of the way. Trading
     // `no-table-profile` for `no-report` would be the worse outcome, not a smaller one.
-    const run = await open("sqlite");
+    const run = await open("package");
 
     // Three reports: the run is held twice — a model that ignored the first ask gets a
     // second — and the third is let through so the gate can close on it.
@@ -555,7 +563,7 @@ describe("the verdict is previewed before the report lands, not after the run di
       is or is not — a default this loop never states is a default nobody notices.
     */
     const seen: unknown[] = [];
-    const run = await open("sqlite");
+    const run = await open("package");
 
     await run.drive([
       (turn) => {
@@ -569,7 +577,7 @@ describe("the verdict is previewed before the report lands, not after the run di
   });
 
   test("a report that already meets its bar is not delayed by a turn", async () => {
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive(assessmentArc("engineering"));
 
@@ -607,7 +615,7 @@ describe("a run that reports past the notice is asked again, up to a bound", () 
     same verdict it was going to get.
   */
   test("a second report without a profile is held too", async () => {
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       callsTool("run_read_query", { sql: "SELECT count(*) FROM engineering", rationale: "by hand" }),
@@ -643,7 +651,7 @@ describe("a run that reports past the notice is asked again, up to a bound", () 
       on — which is exactly why the evals never caught it. Reporting on a later table is what
       makes the two candidates different.
     */
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       callsTool("run_read_query", { sql: "SELECT count(*) FROM research", rationale: "by hand" }),
@@ -658,7 +666,7 @@ describe("a run that reports past the notice is asked again, up to a bound", () 
   });
 
   test("the asking stops, so a model that will not profile still gets its honest verdict", async () => {
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       callsTool("run_read_query", { sql: "SELECT count(*) FROM engineering", rationale: "by hand" }),

@@ -12,10 +12,18 @@ import {
 import { chatToolCallStream, chatTwoToolCallStream } from "../isolated/fixtures/agent-transport";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { admitEvalPackageEngine, forgetEvalPackageEngine } from "../isolated/fixtures/agent-eval-package";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
-beforeAll(() => installHostCore(createHostCore(), "test"));
-afterAll(forgetHostCore);
+// The package engine is admitted once for the file, beside it.
+beforeAll(async () => {
+  installHostCore(createHostCore(), "test");
+  await admitEvalPackageEngine();
+});
+afterAll(async () => {
+  await forgetEvalPackageEngine();
+  forgetHostCore();
+});
 
 /**
  * The `query-optimization` template, driven end to end on both reference engines
@@ -48,18 +56,18 @@ const FAST = "SELECT emp_no FROM employee WHERE last_name = 'Facello'";
  * two engines that answer a composed statement at all — this workflow is offered on
  * no other.
  */
-const PLANS: Readonly<Record<"postgres" | "sqlite", (sql: string) => Record<string, unknown>[]>> = {
+const PLANS: Readonly<Record<"postgres" | "package", (sql: string) => Record<string, unknown>[]>> = {
   postgres: (sql) =>
     sql.includes("emp_no FROM")
       ? [{ "QUERY PLAN": [{ Plan: { "Node Type": "Index Only Scan", "Total Cost": 8.3, "Plan Rows": 1 } }] }]
       : [{ "QUERY PLAN": [{ Plan: { "Node Type": "Seq Scan", "Total Cost": 210.5, "Plan Rows": 1000 } }] }],
-  sqlite: (sql) =>
+  package: (sql) =>
     sql.includes("emp_no FROM")
       ? [{ id: 2, parent: 0, notused: 0, detail: "SEARCH employee USING COVERING INDEX ix_last (last_name=?)" }]
       : [{ id: 2, parent: 0, notused: 0, detail: "SCAN employee" }],
 };
 
-async function open(engine: "postgres" | "sqlite"): Promise<EvalRun> {
+async function open(engine: "postgres" | "package"): Promise<EvalRun> {
   const run = await openEvalRun({
     engine,
     workflowType: "query-optimization",
@@ -109,7 +117,7 @@ const optimizationArc = () => [
 ];
 
 describe("the optimization arc, on both reference engines", () => {
-  for (const engine of ["postgres", "sqlite"] as const) {
+  for (const engine of ["postgres", "package"] as const) {
     test(`${engine}: inspects both plans, compares them, recommends, and answers`, async () => {
       const run = await open(engine);
 
@@ -169,19 +177,21 @@ describe("the optimization arc, on both reference engines", () => {
     });
   }
 
-  test("postgres carries the engine's estimates; SQLite reports none, and none is invented", async () => {
+  test("postgres carries the engine's estimates; an engine whose plans state none reports none, and none is invented", async () => {
     const postgres = await open("postgres");
-    const sqlite = await open("sqlite");
+    const packaged = await open("package");
 
     const pgComparison = (await postgres.drive(optimizationArc())).events.find((e) => e.kind === "plan-comparison");
-    const liteComparison = (await sqlite.drive(optimizationArc())).events.find((e) => e.kind === "plan-comparison");
+    const packageComparison = (await packaged.drive(optimizationArc())).events.find(
+      (e) => e.kind === "plan-comparison",
+    );
 
-    if (pgComparison?.kind !== "plan-comparison" || liteComparison?.kind !== "plan-comparison") {
+    if (pgComparison?.kind !== "plan-comparison" || packageComparison?.kind !== "plan-comparison") {
       throw new Error("expected both comparisons");
     }
     expect(pgComparison.before.summary).toEqual({ access: "full-scan", estimatedRows: 1000, estimatedCost: 210.5 });
-    // `EXPLAIN QUERY PLAN` reports no cost and no row estimate at all.
-    expect(liteComparison.before.summary).toEqual({ access: "full-scan" });
+    // The package engine's plan rows report no cost and no row estimate at all.
+    expect(packageComparison.before.summary).toEqual({ access: "full-scan" });
   });
 });
 
@@ -195,7 +205,7 @@ describe("the optimization arc, on both reference engines", () => {
  * be. This block is that run, both ways round.
  */
 describe("an index answers on the plan it diagnosed", () => {
-  for (const engine of ["postgres", "sqlite"] as const) {
+  for (const engine of ["postgres", "package"] as const) {
     test(`${engine}: one plan, an index citing it, and a cited report is an answer`, async () => {
       const run = await open(engine);
 
@@ -279,7 +289,7 @@ describe("an index answers on the plan it diagnosed", () => {
 });
 
 describe("THE GATE: the verifier fails the run when the template's own artifact is absent", () => {
-  for (const engine of ["postgres", "sqlite"] as const) {
+  for (const engine of ["postgres", "package"] as const) {
     test(`${engine}: a competent, fully cited report that proposes nothing does not answer`, async () => {
       const run = await open(engine);
 
@@ -328,7 +338,7 @@ describe("THE GATE: the verifier fails the run when the template's own artifact 
   */
   test("a run is told that one plan is not enough, and what would be", async () => {
     const prompts: string[] = [];
-    const run = await open("sqlite");
+    const run = await open("package");
 
     await run.drive([
       (turn: Turn) => {
@@ -360,7 +370,7 @@ describe("a run holding two plans and reporting without comparing them is asked 
     because it cannot.
   */
   test("the report is held back, the two plan ids are named, and the run may still finish", async () => {
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       callsTool("inspect_plan", { sql: SLOW }, "call_plan_before"),
@@ -396,7 +406,7 @@ describe("a run holding two plans and reporting without comparing them is asked 
       the nudge and not the
       rule.
     */
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       callsTool("inspect_plan", { sql: SLOW }, "call_plan_before"),
@@ -434,7 +444,7 @@ describe("a run holding two plans and reporting without comparing them is asked 
       above holds the two-plan case, where `compareBeforeReportNotice` names the ids. It
       asks for the reading, which is the one call that can start the arc.
     */
-    const run = await open("sqlite");
+    const run = await open("package");
 
     // Citing the inventory, because a run that read nothing has nothing else to cite.
     const drive = await run.drive([
@@ -450,7 +460,7 @@ describe("a run holding two plans and reporting without comparing them is asked 
   });
 
   test("a run that already compared is not asked again", async () => {
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       callsTool("inspect_plan", { sql: SLOW }, "call_plan_before"),
@@ -476,7 +486,7 @@ describe("an index recommended on no plan at all is asked for one", () => {
     is the point of that mechanism: a new shortfall costs a sentence, not a design.
   */
   test("the report is held back and the run is told to inspect the plan first", async () => {
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       (turn: Turn) =>
@@ -520,7 +530,7 @@ describe("an index recommended on no plan at all is asked for one", () => {
       has already done the work and stopped one call short. A run that inspected nothing has
       no ids to be named, and needs to be sent to the reading instead.
     */
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       reportCitingWhatWasOffered("The listing is slow because it scans."),
@@ -607,7 +617,7 @@ describe("the bar a plan is judged against arrives with the plan, not with the r
     what makes it safe to send early rather than at the one moment that is always too late.
   */
   test("a run that has read a plan is told on the next turn what its report will be judged on", async () => {
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       callsTool("inspect_plan", { sql: SLOW }, "call_plan_before"),
@@ -632,7 +642,7 @@ describe("the bar a plan is judged against arrives with the plan, not with the r
       `no-plan-comparison` already speaks to, with a different sentence that sends it to the
       reading rather than naming a bar it holds nothing for.
     */
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       callsTool("inspect_schema", { schema: "public" }, "call_schema"),
@@ -662,7 +672,7 @@ describe("the bar a plan is judged against arrives with the plan, not with the r
       So the bar is announced after the turn's results are all in, not between them. One call per
       turn - what every other test here scripts - cannot reach the fault, which is why it shipped.
     */
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       () =>
@@ -701,7 +711,7 @@ describe("the bar a plan is judged against arrives with the plan, not with the r
       once the run has spent tool calls on this workflow without touching a plan, while there are
       still turns to use it.
     */
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       callsTool("inspect_schema", { schema: "public" }, "call_s1"),
@@ -718,7 +728,7 @@ describe("the bar a plan is judged against arrives with the plan, not with the r
   });
 
   test("it is said once, however many plans the run goes on to read", async () => {
-    const run = await open("sqlite");
+    const run = await open("package");
 
     const drive = await run.drive([
       callsTool("inspect_plan", { sql: SLOW }, "call_plan_before"),
