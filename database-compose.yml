@@ -259,8 +259,8 @@ services:
         exit 1
   clickhouse:
     # Pinned to the exact build the provider was live-verified against, so the status
-    # codes, header names and mid-stream-failure trailer recorded in
-    # docs/providers/clickhouse.md stay reproducible for the next person.
+    # codes, header names and mid-stream-failure trailer recorded in ClickHouse's
+    # provider doc stay reproducible for the next person.
     image: clickhouse/clickhouse-server:26.7.1.1315
     container_name: libredb-clickhouse
     restart: unless-stopped
