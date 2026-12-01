@@ -64,7 +64,7 @@ describe("the agent readers of a grant", () => {
     expect(agentEnginePack("postgres").id).toBe("sql");
     expect(RUN_HEADER_VOCABULARY.hasReading("spark")).toBe(true);
     expect(agentReadingsOf("spark" as DatabaseType).length).toBeGreaterThan(0);
-    expect(thrownBy(() => assertStatementsReviewed("sqlite"))).toBeNull();
+    expect(thrownBy(() => assertStatementsReviewed("mysql"))).toBeNull();
     expectNotReviewed(
       thrownBy(() => assertStatementsReviewed("spark")),
       "spark",
@@ -72,7 +72,7 @@ describe("the agent readers of a grant", () => {
 
     const catalog = craftedCatalog({
       postgres: { statementLanguage: null },
-      sqlite: { agentExecution: false },
+      mysql: { agentExecution: false },
       spark: { agentExecution: true, agentReadings: Object.freeze([]) },
     });
     await withCatalog(catalog, () => {
@@ -82,8 +82,8 @@ describe("the agent readers of a grant", () => {
       expect(RUN_HEADER_VOCABULARY.hasReading("spark")).toBe(false);
       expect(agentReadingsOf("spark" as DatabaseType)).toEqual([]);
       expectNotReviewed(
-        thrownBy(() => assertStatementsReviewed("sqlite")),
-        "sqlite",
+        thrownBy(() => assertStatementsReviewed("mysql")),
+        "mysql",
       );
       expect(thrownBy(() => assertStatementsReviewed("spark"))).toBeNull();
       // Vacuity: an engine the crafted catalog leaves as it is reads its own grant.

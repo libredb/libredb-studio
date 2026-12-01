@@ -52,6 +52,7 @@ import {
   withCatalog,
   withLoosestClaims,
 } from "../../../helpers/package-catalog";
+import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
 import { type AgentDialectCensus, censusOf } from "../../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
@@ -497,7 +498,8 @@ describe("engineServerDialect", () => {
         censusDialect(type).relationReadIsColumnRead,
       ]);
     }
-    expect(censusStating(({ relationReadIsColumnRead }) => relationReadIsColumnRead).length).toBeGreaterThan(0);
+    // Only the false variant is bounded here: the per-engine equality above holds the true one for each engine whose
+    // census states it, and no shared set of engines need state it.
     expect(censusStating(({ relationReadIsColumnRead }) => !relationReadIsColumnRead).length).toBeGreaterThan(0);
   });
 
@@ -510,7 +512,15 @@ describe("engineServerDialect", () => {
     for (const member of ["declaredSchema", "retry", "mapRows", "commandShaped"] as const) {
       const stating = censusStating(({ catalogReadMembers }) => catalogReadMembers.includes(member));
       expect([member, supplied(member)]).toEqual([member, stating]);
-      expect(stating.length).toBeGreaterThan(0);
+    }
+    // A declared schema is bounded on the package arm instead, by "a package dialect supplies declaredSchema exactly
+    // where its manifest names the function, and folds MAIN as that function answers", below; a legacy one is held by
+    // the per-engine equalities here, for each engine whose census states it.
+    for (const member of ["retry", "mapRows", "commandShaped"] as const) {
+      expect([
+        member,
+        censusStating(({ catalogReadMembers }) => catalogReadMembers.includes(member)).length > 0,
+      ]).toEqual([member, true]);
     }
     for (const type of SQL_ENGINES) {
       const catalogRead = engineServerDialect(type).catalogRead;
@@ -528,6 +538,30 @@ describe("engineServerDialect", () => {
     expect(postgres.retry?.matches("permission denied for table orders")).toBe(false);
     expect(postgres.retry?.rewrite).toBe(POSTGRES.withoutExtensionOwnershipTest);
   });
+  test("a package dialect supplies declaredSchema exactly where its manifest names the function, and folds MAIN as that function answers", async () => {
+    const named = plantedSqlOverlay({
+      functions: { declaredSchema: (schema: string) => `${schema.toLowerCase()}_folded` },
+    });
+    await withCatalog(named.catalog, async () => {
+      const catalogRead = engineServerDialect(named.id).catalogRead;
+      if (catalogRead === "unsupported") throw new Error("the planted dialect states a catalog read");
+      expect(catalogRead.declaredSchema?.("MAIN")).toBe("main_folded");
+      expect(named.calls).toEqual([{ name: "declaredSchema", args: ["MAIN"] }]);
+    });
+
+    const unnamed = plantedSqlOverlay({
+      edit: (engine) => {
+        const overlay = (engine.agent as { overlay: { dialect: { catalogRead: Record<string, unknown> } } }).overlay;
+        overlay.dialect.catalogRead.declaredSchema = null;
+      },
+    });
+    await withCatalog(unnamed.catalog, async () => {
+      const catalogRead = engineServerDialect(unnamed.id).catalogRead;
+      if (catalogRead === "unsupported") throw new Error("the planted dialect states a catalog read");
+      expect(catalogRead).not.toHaveProperty("declaredSchema");
+    });
+  });
+
   test("statistics is supplied on exactly the engines whose census states it, each with the probe and limit note it states and a builder of its own", () => {
     const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).statistics !== "unsupported");
     expect(supplied).toEqual(censusStating(({ statistics }) => statistics !== "unsupported"));

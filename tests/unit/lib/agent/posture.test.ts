@@ -117,17 +117,29 @@ describe("agentPosture in plan mode", () => {
     );
   });
 
-  test("the engines named as capturing by a catalog read are PostgreSQL and SQLite, written out", () => {
-    // The literal beside the derived one above: the mirror and its source could move together.
-    const posture = agentPosture({
-      catalog: CATALOG,
-      mode: "planning",
-      engine: null,
-      engineLabel: "",
-      handover: false,
+  test("the engines named as capturing by a catalog read are written out, a package's among them", () => {
+    // The literal beside the derived one above: the mirror and its source could move together. The catalog is the
+    // test's own, PostgreSQL's entry beside a planted package engine that states a capture. The legacy engines named
+    // are the legacy dialect registry's, whatever the catalog holds, so the literal pins the first of them and the
+    // package engine, which the sentence names last.
+    const capturing = plantedSqlOverlay({
+      capture: { kinds: ["columns"] as const, kindWords: [], build: () => new Map() },
+      edit: (engine: { [key: string]: unknown }) => {
+        engine.displayName = "Acme Capturing";
+      },
     });
+    const engines = new Map([...capturing.catalog.engines].filter(([id]) => id === "postgres" || id === capturing.id));
+    const catalog: ClientCatalog = JSON.parse(
+      canonicalJsonText(
+        clientCatalogOf(engines, new Map(), agentRailOfRecords(engines)),
+        "written-out capture catalog",
+      ),
+    );
 
-    expect(posture.body).toContain("On PostgreSQL and SQLite that capture is itself a catalog read");
+    const posture = agentPosture({ catalog, mode: "planning", engine: null, engineLabel: "", handover: false });
+
+    expect(posture.body).toContain("On PostgreSQL");
+    expect(posture.body).toContain(" and Acme Capturing that capture is itself a catalog read");
   });
 
   test("a package engine with a capture is named among the engines whose grounding is a composed catalog read", () => {
@@ -225,8 +237,8 @@ describe("agentPosture in plan mode", () => {
       agentPosture({
         catalog: CATALOG,
         mode: "planning",
-        engine: "sqlite",
-        engineLabel: getDBConfig("sqlite").label,
+        engine: "postgres",
+        engineLabel: getDBConfig("postgres").label,
         handover: false,
       }),
     );
@@ -272,8 +284,8 @@ describe("agentPosture in agent mode, on an engine it can execute on", () => {
     const posture = agentPosture({
       catalog: CATALOG,
       mode: "agent",
-      engine: "sqlite",
-      engineLabel: getDBConfig("sqlite").label,
+      engine: "postgres",
+      engineLabel: getDBConfig("postgres").label,
       handover: true,
     });
 
@@ -1086,10 +1098,15 @@ describe("the engine names follow the catalog", () => {
       ...CATALOG,
       engines: CATALOG.engines.map((engine) => ({
         ...engine,
-        grants: { ...engine.grants, agentExecution: ["postgres", "sqlite", "mysql"].includes(engine.id) },
+        grants: { ...engine.grants, agentExecution: ["postgres", "mssql", "mysql"].includes(engine.id) },
       })),
     };
-    expect(agentExecutionEngineNames(three)).toEqual(["MySQL", "PostgreSQL", "SQLite"]);
+    // The three entries' display names, in the catalog's order: read from the entries, not written.
+    const names = three.engines
+      .filter((engine) => ["postgres", "mssql", "mysql"].includes(engine.id))
+      .map((engine) => engine.client.displayName);
+    expect(names).toHaveLength(3);
+    expect(agentExecutionEngineNames(three)).toEqual(names);
     const blocked = agentPosture({
       catalog: three,
       mode: "agent",
@@ -1097,10 +1114,10 @@ describe("the engine names follow the catalog", () => {
       engineLabel: getDBConfig("spark").label,
       handover: false,
     });
-    expect(blocked.body).toContain("boundary it declares: MySQL, PostgreSQL and SQLite.");
+    expect(blocked.body).toContain(`boundary it declares: ${namedList(names)}.`);
     expect(
       agentPosture({ catalog: three, mode: "agent", engine: null, engineLabel: "", handover: false }).body,
-    ).toContain("boundary it declares: MySQL, PostgreSQL and SQLite.");
+    ).toContain(`boundary it declares: ${namedList(names)}.`);
     expect(
       agentPosture({ catalog: three, mode: "agent", engine: "mysql", engineLabel: "MySQL", handover: false }).tone,
     ).toBe("reads");
