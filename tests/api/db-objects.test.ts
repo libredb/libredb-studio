@@ -748,7 +748,7 @@ describe("POST /api/db/objects/counts", () => {
 
   test("an engine with no container level accepts only the empty container", async () => {
     const countObjects = mock(async () => ({}));
-    activeProvider = objectProvider({ type: "sqlite", containerLevels: [], countObjects });
+    activeProvider = objectProvider({ type: "mssql", containerLevels: [], countObjects });
 
     const named = await countsRoute.POST(
       createMockRequest("/api/db/objects/counts", {
@@ -758,7 +758,7 @@ describe("POST /api/db/objects/counts", () => {
     );
     expect(named.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(named)).toEqual({
-      error: 'sqlite accepts "container" as empty, received ["main"]',
+      error: 'mssql accepts "container" as empty, received ["main"]',
       outcome: "not-sent",
     });
     expect(countObjects).toHaveBeenCalledTimes(0);

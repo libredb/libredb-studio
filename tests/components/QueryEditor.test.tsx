@@ -3449,7 +3449,7 @@ describe("QueryEditor", () => {
 });
 
 describe("QueryEditor completion dialect", () => {
-  test.each(["mysql", "sqlite", "duckdb", "mssql", "oracle"] as const)(
+  test.each(["mysql", "duckdb", "mssql", "oracle"] as const)(
     "disposes and replaces completions when switching PostgreSQL to %s and back",
     (dialect) => {
       mockUseMonacoReturn = { Range: class {} };

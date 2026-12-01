@@ -371,7 +371,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
 
   // H8.
   test("a type LIBREDB_ENABLED_PROVIDERS leaves out answers 400 CONFIG_ERROR", async () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "sqlite";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "mysql";
 
     expect(await analyze({ connectionId: "seed:orders-pg", text: TWO, ...at(19) })).toEqual({
       status: 400,
