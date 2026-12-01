@@ -2499,7 +2499,8 @@ behaviour can only be enforced by something that exercises model behaviour.
   directory, so a resumed run can only know what the previous one wrote down.
 - **The database is scripted**, on both reference engines. These scenarios measure model
   strategy; a real engine would make the same scenario answer differently on two machines.
-  `tests/isolated/agent-investigation-e2e.test.ts` is where real engines are driven.
+  `tests/isolated/agent-investigation-e2e.test.ts` drives real provider code instead: PostgreSQL's
+  provider over a server double, and a provider package's SQL engine admitted at boot.
 - **A scripted engine's answers must agree with the inventory that same run handed out, and
   with each other.** A world that contradicts itself measures the contradiction: three
   real-model cases answered every question with the same three department rows against an
