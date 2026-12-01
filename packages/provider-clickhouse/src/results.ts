@@ -68,13 +68,19 @@ const EXCEPTION_CODE_HEADER = "x-clickhouse-exception-code";
  */
 const EXCEPTION_TAG_HEADER = "x-clickhouse-exception-tag";
 
-/** Every header `readResponse` reads, so the request that answers it names them and no other. */
-export const RESPONSE_HEADERS: readonly string[] = Object.freeze([
+/**
+ * Every header `readResponse` reads, a literal list, so the request that answers it names exactly these and no other,
+ * and its answer is typed by these four names.
+ */
+export const RESPONSE_HEADERS = Object.freeze([
   SUMMARY_HEADER,
   FORMAT_HEADER,
   EXCEPTION_CODE_HEADER,
   EXCEPTION_TAG_HEADER,
-]);
+] as const);
+
+/** One of the four response headers a result is read with. */
+export type ResponseHeaderName = (typeof RESPONSE_HEADERS)[number];
 
 const UNPARSABLE_JSON = "ClickHouse announced a JSON result the client could not parse";
 
@@ -115,7 +121,7 @@ const INTEGER_HEADER = /^\s*(\d+)\s*$/;
 export interface ClickHouseResponse {
   readonly status: number;
   /** The named header's value, or undefined where the response carried none. */
-  readonly header: (name: string) => string | undefined;
+  readonly header: (name: ResponseHeaderName) => string | undefined;
   readonly text: string;
 }
 

@@ -143,7 +143,8 @@ export async function openSession(
 ): Promise<OpenAnswer<ClickHouseSession>> {
   try {
     const resolved = resolveConnection(ctx);
-    if (ctx.socketEgress === undefined) throw new ClickHouseConfigError(CLICKHOUSE_NO_EGRESS_SERVICE);
+    const egress = ctx.socketEgress;
+    if (egress === undefined) throw new ClickHouseConfigError(CLICKHOUSE_NO_EGRESS_SERVICE);
     const readOnlyProfile = ctx.policy.readOnly && ctx.policy.sendsStatements;
     const database = pinnedDatabase(resolved);
     const transport = openTransport(
@@ -156,7 +157,7 @@ export async function openSession(
         ...(resolved.password === undefined ? {} : { password: resolved.password }),
         ...(resolved.database === undefined ? {} : { database: resolved.database }),
       },
-      ctx,
+      (host) => egress.lookup(host),
     );
     try {
       await transport.query(CONNECT_PROBE_SQL, { signal: ctx.signal });

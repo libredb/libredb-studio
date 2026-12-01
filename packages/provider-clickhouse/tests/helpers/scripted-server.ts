@@ -115,7 +115,7 @@ export function scriptedServer(replyFor: (sql: string) => Reply | Promise<Reply>
     openTransport: (endpoint) => {
       server.endpoints.push(endpoint);
       const transport: ClickHouseTransport = {
-        async query(sql: string, options: ClickHouseQueryOptions = {}): Promise<ClickHouseQueryResult> {
+        async query(sql: string, options: ClickHouseQueryOptions): Promise<ClickHouseQueryResult> {
           server.sent.push({ sql, options, endpoint });
           server.sqls.push(sql);
           if (server.failure !== null) throw server.failure;

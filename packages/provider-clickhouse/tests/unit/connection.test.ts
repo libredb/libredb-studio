@@ -3,9 +3,10 @@
  * request is HTTPS, the credential sent and the database every statement runs in.
  *
  * Ported by title from Studio's tests/integration/db/clickhouse-provider.test.ts at the parent of the move
- * (4ea90e7c0), which asserted the URL and the Basic credential the legacy `fetch` was handed. The package's request
- * takes the resolved endpoint instead, so the same facts are asserted on it here. Every host is a reserved example
- * name and every credential is made up at run time.
+ * (4ea90e7c0), which asserted the URL and the Basic credential the legacy `fetch` was handed, and the endpoint defaults
+ * from Studio's tests/unit/db/clickhouse/http-transport.test.ts, which asserted the origin the legacy transport built.
+ * The package's request takes the resolved endpoint instead, so the same facts are asserted on it here. Every host is a
+ * reserved example name and every credential is made up at run time.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -153,6 +154,42 @@ describe("ClickHouse validation", () => {
       );
       expect(error.message).not.toContain(marker);
     }
+  });
+});
+
+describe("ClickHouse endpoint defaults", () => {
+  // The transport dials exactly what resolution answers, so the defaults the legacy transport applied are resolution's.
+  test("defaults to the documented HTTP port on localhost", () => {
+    // A URL typed with no host and no port is the one way a connection reaches the server's own defaults.
+    expect(resolveConnection({ connection: { connectionString: "clickhouse://" } })).toEqual({
+      host: "localhost",
+      port: 8123,
+      secure: false,
+    });
+  });
+
+  test("uses the TLS port and scheme when the connection asks for SSL", () => {
+    expect(resolveConnection({ connection: { host: DB_HOST }, tls: { mode: "require" } })).toEqual({
+      host: DB_HOST,
+      port: 8443,
+      secure: true,
+    });
+  });
+
+  test("keeps plain HTTP when SSL is explicitly disabled", () => {
+    expect(resolveConnection({ connection: { host: DB_HOST }, tls: { mode: "disable" } })).toEqual({
+      host: DB_HOST,
+      port: 8123,
+      secure: false,
+    });
+  });
+
+  test("an explicit port wins over the scheme's default", () => {
+    expect(resolveConnection({ connection: { host: DB_HOST, port: 9000 }, tls: { mode: "verify-full" } })).toEqual({
+      host: DB_HOST,
+      port: 9000,
+      secure: true,
+    });
   });
 });
 

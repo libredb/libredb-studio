@@ -168,12 +168,12 @@ describe("ClickHouseTransportError.isMonitoringUnavailable", () => {
 describe("the ClickHouseTransport contract", () => {
   /** A transport built out of nothing but the neutral types, proving they suffice. */
   class RecordingTransport implements ClickHouseTransport {
-    readonly calls: { sql: string; opts?: ClickHouseQueryOptions }[] = [];
+    readonly calls: { sql: string; opts: ClickHouseQueryOptions }[] = [];
     closed = false;
 
     constructor(private readonly result: ClickHouseQueryResult) {}
 
-    async query(sql: string, opts?: ClickHouseQueryOptions): Promise<ClickHouseQueryResult> {
+    async query(sql: string, opts: ClickHouseQueryOptions): Promise<ClickHouseQueryResult> {
       this.calls.push({ sql, opts });
       return this.result;
     }
@@ -184,6 +184,8 @@ describe("the ClickHouseTransport contract", () => {
   }
 
   const rows: ClickHouseRow[] = [{ id: 1, big: "18446744073709551615" }];
+  // Every statement is sent with the call's signal: the seam takes none without one.
+  const signal = new AbortController().signal;
 
   const jsonResult: ClickHouseQueryResult = {
     rows,
@@ -198,7 +200,7 @@ describe("the ClickHouseTransport contract", () => {
   test("a result describes its rows, their order and their declared types", async () => {
     const transport = new RecordingTransport(jsonResult);
 
-    const result = await transport.query("SELECT id, big FROM probe", { database: "demo" });
+    const result = await transport.query("SELECT id, big FROM probe", { database: "demo", signal });
 
     expect(result.rows).toEqual(rows);
     expect(result.fieldNames).toEqual(["id", "big"]);
@@ -209,10 +211,14 @@ describe("the ClickHouseTransport contract", () => {
   test("options retarget the database and add per-statement settings", async () => {
     const transport = new RecordingTransport(jsonResult);
 
-    await transport.query("SELECT 1", { database: "other", settings: { max_execution_time: 5, readonly: true } });
+    await transport.query("SELECT 1", {
+      database: "other",
+      settings: { max_execution_time: 5, readonly: true },
+      signal,
+    });
 
     expect(transport.calls).toEqual([
-      { sql: "SELECT 1", opts: { database: "other", settings: { max_execution_time: 5, readonly: true } } },
+      { sql: "SELECT 1", opts: { database: "other", settings: { max_execution_time: 5, readonly: true }, signal } },
     ]);
   });
 
@@ -228,7 +234,7 @@ describe("the ClickHouseTransport contract", () => {
       rawText: "1\n",
     });
 
-    const result = await transport.query("SELECT 1 FORMAT TSV");
+    const result = await transport.query("SELECT 1 FORMAT TSV", { signal });
 
     expect(result.rawText).toBe("1\n");
     expect(result.rows).toEqual([]);

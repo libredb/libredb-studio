@@ -8,12 +8,11 @@
  * not against how one source encodes it. Anything the HTTP interface invented -
  * its response envelope, its parameter names, its summary fields - stays inside
  * the module that reads a response (`results.ts`) and the one that sends a
- * request.
+ * request (`http-transport.ts`).
  *
  * Apart from the error types this file is purely structural: no I/O.
  */
-import type { OpenContext } from "@libredb/provider-sdk/calls";
-import type { NetworkFailureKind } from "@libredb/provider-sdk/net";
+import type { LookupSource, NetworkFailureKind } from "@libredb/provider-sdk/net";
 
 /**
  * One result row, keyed by the names in `fieldNames`.
@@ -100,9 +99,9 @@ export interface ClickHouseQueryOptions {
    * that stops arriving part-way, which a server-side execution limit cannot
    * bound because it starts counting only once the server accepted the
    * statement. The call's own signal, or one composed with a bound of the
-   * caller's.
+   * caller's. Required: no statement is sent without one.
    */
-  signal?: AbortSignal;
+  signal: AbortSignal;
 
   /**
    * The id this statement runs under on the server, so it can be stopped later
@@ -113,9 +112,9 @@ export interface ClickHouseQueryOptions {
 
   /**
    * The most bytes this statement's answer may carry. The implementation stops
-   * reading at the first chunk that crosses it, closes the exchange, and throws,
-   * so a result larger than the caller can use is never held whole in memory.
-   * Left out, the answer is read whole.
+   * reading at the first chunk that crosses it, closes the exchange, and throws
+   * `ClickHouseBodyLimitError`, so a result larger than the caller can use is
+   * never held whole in memory. Left out, the implementation's own bound applies.
    */
   maxBodyBytes?: number;
 }
@@ -126,7 +125,7 @@ export interface ClickHouseQueryOptions {
  * entry point beside `query()`.
  */
 export interface ClickHouseTransport {
-  query(sql: string, opts?: ClickHouseQueryOptions): Promise<ClickHouseQueryResult>;
+  query(sql: string, opts: ClickHouseQueryOptions): Promise<ClickHouseQueryResult>;
   close(): void;
 }
 
@@ -145,10 +144,10 @@ export interface ClickHouseEndpoint {
 }
 
 /**
- * Builds the transport of one session: the request over ClickHouse's HTTP interface, which resolves every host it
- * dials through the open's egress service and checks the server's certificate as the open's TLS settings say.
+ * Builds the transport of one session: the request over ClickHouse's HTTP interface (`http-transport.ts`), which
+ * resolves every host it dials through the lookup `lookup` answers, the open's egress service.
  */
-export type OpenClickHouseTransport = (endpoint: ClickHouseEndpoint, ctx: OpenContext) => ClickHouseTransport;
+export type OpenClickHouseTransport = (endpoint: ClickHouseEndpoint, lookup: LookupSource) => ClickHouseTransport;
 
 /**
  * The exception codes the provider branches on, read back from the live
@@ -176,6 +175,13 @@ export type ClickHouseErrorName = keyof typeof CLICKHOUSE_ERROR_CODES;
  * spoken.
  */
 export const CLICKHOUSE_UNKNOWN_ERROR_NAME = "CLICKHOUSE_ERROR";
+
+/**
+ * How a request that never got an answer failed, where that is a reason to report a connection failure: the runtime's
+ * network failure kinds (a refused socket, a name that does not resolve, a connect that timed out, a reset, a TLS
+ * failure), and a redirect, which is refused unfollowed.
+ */
+export type ClickHouseFailureKind = NetworkFailureKind | "redirect";
 
 /**
  * Codes that mean "this surface is not available here", as opposed to "this
@@ -208,7 +214,7 @@ export class ClickHouseTransportError extends Error {
     message: string,
     public readonly code: number,
     name: string = CLICKHOUSE_UNKNOWN_ERROR_NAME,
-    public readonly failure?: NetworkFailureKind,
+    public readonly failure?: ClickHouseFailureKind,
   ) {
     super(message);
     this.name = name;
@@ -225,5 +231,29 @@ export class ClickHouseTransportError extends Error {
   /** True when a monitoring read should degrade to empty instead of surfacing this. */
   isMonitoringUnavailable(): boolean {
     return MONITORING_UNAVAILABLE_CODES.includes(this.code);
+  }
+}
+
+/**
+ * An answer that ran past `ClickHouseQueryOptions.maxBodyBytes`, or one whose named response header ran past the
+ * SDK's bound for one header value: refused unread rather than cut. A transport error like every other throw out of
+ * the seam, with code 0 because the server named nothing: the client stopped reading. Its message is the request's
+ * own, naming the bound and, for a header, the header, never a value.
+ */
+export class ClickHouseBodyLimitError extends ClickHouseTransportError {
+  constructor(message: string) {
+    super(message, 0);
+    Object.setPrototypeOf(this, ClickHouseBodyLimitError.prototype);
+  }
+}
+
+/**
+ * A statement whose signal ended at its deadline before the answer was read: the client stopped waiting, so the
+ * server named nothing (code 0). Studio reads it as a timeout, never as a connection failure.
+ */
+export class ClickHouseDeadlineError extends ClickHouseTransportError {
+  constructor(message: string) {
+    super(message, 0);
+    Object.setPrototypeOf(this, ClickHouseDeadlineError.prototype);
   }
 }

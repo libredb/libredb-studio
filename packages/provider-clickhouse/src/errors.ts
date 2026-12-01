@@ -11,7 +11,7 @@
  * are the legacy provider's sentences unchanged, and none holds the connection's credential.
  */
 import { type ProviderErrorKind, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
-import { ClickHouseTransportError } from "./transport";
+import { ClickHouseDeadlineError, ClickHouseTransportError } from "./transport";
 
 /** The contract kinds the package raises. */
 export type ClickHouseErrorKind = Extract<
@@ -139,14 +139,16 @@ const TIMEOUT_CODES: readonly number[] = [
  * reads as a server fault) and its message says "Not enough privileges" (so reading for "access denied" misses it).
  * The code is the only discrete thing the server reports.
  *
- * A failure with no server code is the request's own: one the runtime named a network failure for (a refused socket,
- * a name that does not resolve, a reset, a TLS failure, a connection that never opened) is a connection error, and
- * one it named none for (an answer that is not the envelope it announced) is a database error in its own words.
+ * A failure with no server code is the request's own: a deadline the client reached before the answer was read is a
+ * timeout, one the runtime named a network failure for (a refused socket, a name that does not resolve, a reset, a TLS
+ * failure, a connection that never opened) or a refused redirect is a connection error, and one it named none for (an
+ * answer that is not the envelope it announced, one past its bound, a cancel) is a database error in its own words.
  * Anything that is not the seam's failure passes as it is: the package's own error, the egress service's refusal, or a
  * defect.
  */
 export function mapClickHouseError(error: unknown): unknown {
   if (!(error instanceof ClickHouseTransportError)) return error;
+  if (error instanceof ClickHouseDeadlineError) return new ClickHouseError(error.message, "timeout");
 
   if (error.is("AUTHENTICATION_FAILED") || error.is("ACCESS_DENIED")) {
     return new ClickHouseAuthenticationError(error.message);
