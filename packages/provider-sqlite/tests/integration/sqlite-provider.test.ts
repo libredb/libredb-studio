@@ -13,8 +13,16 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, sta
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { ProviderImpl } from "@libredb/provider-sdk/calls";
+import {
+  checkRefinement,
+  type ProviderImpl,
+  type Refinement,
+  runsStatementsOnHostThread,
+  sessionCalls,
+} from "@libredb/provider-sdk/calls";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import type { ServedHandle } from "@libredb/provider-sdk/testing";
+import manifest from "../../libredb-provider.json" with { type: "json" };
 import { sqliteProviderImpl } from "../../src/provider";
 import { SQLiteWorkerClient } from "../../src/worker";
 import {
@@ -66,6 +74,15 @@ async function withSession<T>(
     await provider.close(handle, callContext());
   }
 }
+
+/**
+ * What an open answers beside a session whose statements run in process (`:memory:`, or a file with the worker
+ * off): they run on the host's thread, and nothing can stop one, so the session withdraws cancel.
+ */
+const IN_PROCESS_REFINEMENT: Refinement = {
+  calls: { console: { cancel: "not-offered" } },
+  runsStatements: "on-host-thread",
+};
 
 /** Both handles a statement can run on: a file's child, and the in-process driver of `:memory:`. */
 const HANDLES = [
@@ -127,7 +144,7 @@ describe("open and close", () => {
     expect(onFile.answer.refine).toBeUndefined();
     await onFile.provider.close(onFile.handle, callContext());
     const inMemory = await opened(":memory:");
-    expect(inMemory.answer.refine).toEqual({ calls: { console: { cancel: "not-offered" } } });
+    expect(inMemory.answer.refine).toEqual(IN_PROCESS_REFINEMENT);
     await inMemory.provider.close(inMemory.handle, callContext());
   });
 
@@ -142,8 +159,53 @@ describe("open and close", () => {
       { env: { LIBREDB_SQLITE_WORKER: "0" } },
     );
     const { provider, answer, handle } = await opened(file, { env: { LIBREDB_SQLITE_WORKER: "off" } });
-    expect(answer.refine).toEqual({ calls: { console: { cancel: "not-offered" } } });
+    expect(answer.refine).toEqual(IN_PROCESS_REFINEMENT);
     await provider.close(handle, callContext());
+  });
+
+  test("an admitted :memory: keeps the in-process capabilities, and one admitted to a file keeps the worker answers", async () => {
+    // The legacy provider's blocksServerWhileRunning and supportsQueryCancel, read as the host reads them: the open's
+    // refinement states where the session's statements run and narrows the manifest's calls.
+    const declared = (manifest as unknown as ProviderManifest).calls;
+    const controls = (refine: Refinement | undefined) => [
+      runsStatementsOnHostThread(refine),
+      sessionCalls(declared, refine).console?.cancel,
+    ];
+    const inMemory = await opened(":memory:");
+    expect(controls(inMemory.answer.refine)).toEqual([true, "not-offered"]);
+    await inMemory.provider.close(inMemory.handle, callContext());
+    const file = fileAt("controls");
+    const onFile = await opened(file);
+    expect(controls(onFile.answer.refine)).toEqual([false, "offered"]);
+    await onFile.provider.close(onFile.handle, callContext());
+    const workerOff = await opened(file, { env: { LIBREDB_SQLITE_WORKER: "0" } });
+    expect(controls(workerOff.answer.refine)).toEqual([true, "not-offered"]);
+    await workerOff.provider.close(workerOff.handle, callContext());
+  });
+
+  test("returns correct SQLite capabilities", async () => {
+    // The legacy answer for :memory:, each member where the package states it: the manifest's declaration and calls,
+    // and the open's refinement for the two the session answers.
+    const [engine] = manifest.engines;
+    expect(engine?.connection.opensLocalFile).toBe(true);
+    expect(engine?.editor.explainFormat).toBe("sqlite-queryplan");
+    expect(engine?.sqlWriting.forms).toMatchObject({ inlineRowEdit: "offered", testData: "offered" });
+    expect(engine?.sqlText.paging).toEqual({ clause: "limit-offset", unpagedEndings: [] });
+    expect(engine?.objects.declaresForeignKeys).toBe(true);
+    expect(engine?.facets.maintenance).toEqual(["vacuum", "analyze", "reindex", "check"]);
+    // No transaction call: the package holds no session for one, so Studio offers no transaction controls.
+    expect(manifest.calls.console.transaction).toBe("not-offered");
+    // A statement on :memory: runs on the host's thread, so the editor disables Cancel rather than offering it.
+    const { provider, answer, handle } = await opened(":memory:");
+    try {
+      expect(checkRefinement((manifest as unknown as ProviderManifest).calls, answer.refine)).toEqual([]);
+      expect(runsStatementsOnHostThread(answer.refine)).toBe(true);
+      expect(sessionCalls((manifest as unknown as ProviderManifest).calls, answer.refine).console?.cancel).toBe(
+        "not-offered",
+      );
+    } finally {
+      await provider.close(handle, callContext());
+    }
   });
 });
 

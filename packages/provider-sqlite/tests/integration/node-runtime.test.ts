@@ -74,7 +74,10 @@ describe("the in-process handle under Node", () => {
       expect(run.exitCode).toBe(0);
       const answer = JSON.parse(run.stdout.toString().trim());
       expect(answer.runtime).toBe("undefined");
-      expect(answer.refine).toEqual({ calls: { console: { cancel: "not-offered" } } });
+      expect(answer.refine).toEqual({
+        calls: { console: { cancel: "not-offered" } },
+        runsStatements: "on-host-thread",
+      });
       expect(answer.inserted.rowCount).toBe(2);
       expect(answer.read.rows).toEqual([
         ["9007199254740993", "far", [0, 255]],

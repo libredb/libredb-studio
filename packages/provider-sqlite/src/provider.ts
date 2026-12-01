@@ -17,8 +17,10 @@
  * WHERE A STATEMENT RUNS. A file's statements run in a child process (./worker.ts), so a long one does not block the
  * host and a cancel or a deadline can stop it by killing the child. `:memory:` stays in process, since a child cannot
  * share an in-memory database, and so does a file when `LIBREDB_SQLITE_WORKER` turns the worker off (`0`, `false`,
- * `no` or `off`), the escape for a runtime where the child cannot run. In process a statement cannot be stopped, so such
- * a session withdraws `console.cancel` in its open's refinement.
+ * `no` or `off`), the escape for a runtime where the child cannot run. In process a statement holds the host's thread
+ * while it runs and cannot be stopped, so such a session's open states in its refinement that its statements run on the
+ * host's thread (`runsStatements`, which the editor reads to disable Cancel rather than offer it) and withdraws
+ * `console.cancel`.
  *
  * THE AGENT READ-ONLY PROFILE. A session opened with `policy.readOnly` opens the file under SQLite's own read-only open
  * (writes refused by the engine, a missing file never created) AND sets `PRAGMA query_only`, read back at open and
@@ -337,9 +339,10 @@ async function open(ctx: OpenContext): Promise<OpenAnswer<SQLiteSession>> {
     await session.close();
     throw toThrown(error instanceof SQLiteError ? error : describeOpenFailure(error, attempt));
   }
-  // A statement that runs in process cannot be stopped, so such a session offers no cancel.
+  // A statement that runs in process holds the host's thread while it runs and cannot be stopped, so such a session
+  // says so and offers no cancel.
   return session.worker === null
-    ? { handle: session, refine: { calls: { console: { cancel: "not-offered" } } } }
+    ? { handle: session, refine: { calls: { console: { cancel: "not-offered" } }, runsStatements: "on-host-thread" } }
     : { handle: session };
 }
 
