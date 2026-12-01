@@ -38,6 +38,30 @@ function saslCatalog(): ClientCatalog {
   return plantedClientCatalog([SASL_ENGINE], [], { [SASL_ENGINE]: (engine) => withSaslMechanismField(engine) }).client;
 }
 
+/** A planted package engine that opens a local file: its one field is the database, and it states no TLS mode. */
+const FILE_ENGINE = "acmeimportfile";
+
+/** The bundled catalog beside {@link FILE_ENGINE}, as the browser reads it. */
+function fileCatalog(): ClientCatalog {
+  return plantedClientCatalog([FILE_ENGINE], [], {
+    [FILE_ENGINE]: (engine) => {
+      const connection = engine.connection as Record<string, unknown>;
+      connection.fields = ["database"];
+      connection.defaults = {};
+      connection.opensLocalFile = true;
+      connection.tls = { modes: [] };
+      connection.sshTunnel = {
+        offered: false,
+        refusal: "This engine opens a file, so there is no address to forward.",
+      };
+      const dialog = connection.dialog as Record<string, unknown>;
+      dialog.labels = [];
+      dialog.hints = [];
+      dialog.placeholders = [];
+    },
+  }).client;
+}
+
 function entry(overrides: Partial<ImportedContext> = {}): ImportedContext {
   return {
     name: "staging",
@@ -350,8 +374,8 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
   });
 
   test("an SSL setting for a file-based type, whose dialog draws no SSL panel", () => {
-    const { result } = renderForm();
-    act(() => result.current.setType("sqlite"));
+    const { result } = renderForm(null, fileCatalog());
+    act(() => result.current.setType(FILE_ENGINE as DatabaseType));
     act(() =>
       result.current.applyImported(
         entry({ fields: { database: "/tmp/app.db" }, ssl: { mode: "verify-full", caCert: MARKER } }),
