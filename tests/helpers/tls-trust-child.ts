@@ -7,7 +7,7 @@
  *
  * When LIBREDB_TLS_CHILD_TUNNEL_PORT names a port, the SSH tunnel pool is stood in by `fakeTunnel` forwarding to
  * 127.0.0.1 at that port, through bun's `mock.module`, which a plain bun process honours for a module imported after
- * it; so the factory is imported only after the stand-in is in place.
+ * it (measured on Bun 1.4.4); so the factory is imported only after the stand-in is in place.
  */
 import { mock } from "bun:test";
 import { writeFileSync } from "node:fs";

@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 test("the wrapped dial reaches the local peer through the guarded path", async () => {
-  const response = await httpTransportFetch(`http://db.example.com:${port}/query`, {}, BLOCKS_PRIVATE_HOSTS);
+  const response = await httpTransportFetch(`http://db.example.com:${port}/query`, {}, BLOCKS_PRIVATE_HOSTS, null);
   expect([response.status, await response.text()]).toEqual([200, "ok"]);
 });
 
@@ -81,6 +81,7 @@ test.each(["upgrade", "upgrade-close"] as const)(
         `http://db.example.com:${port}/query`,
         { method: "POST", body: "{}" },
         BLOCKS_PRIVATE_HOSTS,
+        null,
       );
     } catch (error) {
       failure = error;

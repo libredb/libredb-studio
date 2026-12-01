@@ -233,6 +233,8 @@ async function sendPlain(request: OutboundRequest, egress: EgressDecision): Prom
         signal: request.signal,
       },
       egress,
+      // Plaintext only: TLS takes sendOverTls, so there is no certificate to check here.
+      null,
     );
   } catch (error) {
     throw failureFrom(error, request.signal);

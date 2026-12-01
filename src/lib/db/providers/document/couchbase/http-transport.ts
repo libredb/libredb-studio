@@ -355,6 +355,8 @@ async function fetchJson(url: string, init: JsonRequestInit, egress: EgressDecis
         redirect: "manual",
       },
       egress,
+      // Plaintext only: a TLS cluster takes the node:https path, so there is no certificate to check here.
+      null,
     );
     // Read under the cap and inside this try, so a body that passes the cap or stops mid-read is a named failure.
     text = await readBoundedText(response, COUCHBASE_RESPONSE_CAP_BYTES);

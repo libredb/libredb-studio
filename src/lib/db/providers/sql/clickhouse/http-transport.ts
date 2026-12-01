@@ -24,7 +24,8 @@
 
 import { endpointUrl, type HttpOrigin, httpOrigin, rejectRedirect } from "@/lib/db/http/endpoint";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { httpTransportFetch } from "@/lib/db/http/egress-policy";
+import { type HttpTransportTls, httpTransportFetch } from "@/lib/db/http/egress-policy";
+import { tlsIdentityOf } from "@/lib/db/http/node-transport";
 import { describeFetchFailure, networkFailureKind } from "@/lib/db/http/fetch-failure";
 import type { DatabaseConnection, EgressDecision } from "@/lib/db/types";
 import { uniqueFieldNames } from "@/lib/db/utils/result-fields";
@@ -539,12 +540,19 @@ export class ClickHouseHttpTransport implements ClickHouseTransport {
   private readonly authorization: string | undefined;
   /** The egress decision the provider was built with, handed to the guarded fetch on every request. */
   private readonly egress: EgressDecision;
+  /** Through an SSH tunnel, the far end the certificate is checked against; null directly (`httpTransportFetch`). */
+  private readonly tls: HttpTransportTls | null;
 
   constructor(config: DatabaseConnection, egress: EgressDecision) {
     this.egress = egress;
     const secure = config.ssl !== undefined && config.ssl.mode !== "disable";
     const port = config.port ?? (secure ? DEFAULT_TLS_PORT : DEFAULT_PORT);
-    this.origin = httpOrigin(secure ? "https" : "http", config.host ?? DEFAULT_HOST, port, egress);
+    const host = config.host ?? DEFAULT_HOST;
+    this.origin = httpOrigin(secure ? "https" : "http", host, port, egress);
+    // Through an SSH tunnel the URL names the tunnel's local forward, so the certificate is checked against the far
+    // end; directly the request checks it against the URL's host.
+    const identity = secure ? tlsIdentityOf(config, host) : null;
+    this.tls = identity?.throughTunnel ? { identity: identity.name } : null;
     this.database = config.database;
     // Live-verified: an EMPTY Basic username fails hard - "Got an empty user name
     // from Authorization HTTP header", code 516 - while sending no header at all
@@ -625,6 +633,7 @@ export class ClickHouseHttpTransport implements ClickHouseTransport {
           ...(signal ? { signal } : {}),
         },
         this.egress,
+        this.tls,
       );
       text = maxBodyBytes === undefined ? await response.text() : await readCappedBody(response, maxBodyBytes);
     } catch (error) {

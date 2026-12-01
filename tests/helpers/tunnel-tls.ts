@@ -44,8 +44,8 @@ export function tunnelTlsCertificates(): TunnelTlsCertificates {
  * which asks for TLS when its capability flags carry CLIENT_SSL (an SSLRequest, 4 header bytes and 32 payload bytes);
  * mysql2 sends its ClientHello right behind it, possibly in the same chunk. `postgres`: the client's SSLRequest (an
  * 8-byte packet with the code 80877103), answered `S`, after which the client starts its handshake. `none`: the
- * handshake from the first byte, as Redis, MongoDB and Modbus/TCP Security speak it. A client that asks for no TLS is
- * closed.
+ * handshake from the first byte, as Redis, MongoDB, Modbus/TCP Security and an HTTPS server speak it. A client that
+ * asks for no TLS is closed.
  */
 export type ListenerPreamble = "mysql" | "postgres" | "none";
 

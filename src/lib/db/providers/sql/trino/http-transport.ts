@@ -45,7 +45,8 @@
 import { endpointUrl, type HttpOrigin, httpOrigin, rejectForeignLink, rejectRedirect } from "@/lib/db/http/endpoint";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { BodyLimitExceededError, readBoundedText } from "@/lib/db/http/bounded-body";
-import { httpTransportFetch } from "@/lib/db/http/egress-policy";
+import { type HttpTransportTls, httpTransportFetch } from "@/lib/db/http/egress-policy";
+import { tlsIdentityOf } from "@/lib/db/http/node-transport";
 import type { DatabaseConnection, EgressDecision } from "@/lib/db/types";
 // A `bigint` column arrives as an UNQUOTED JSON number and this protocol has no
 // setting that would quote it, so the raw body is rewritten before it is parsed.
@@ -758,6 +759,8 @@ export class TrinoHttpTransport implements TrinoTransport {
   private readonly authorization: string | undefined;
   /** The egress decision the provider was built with, handed to the guarded fetch on every request. */
   private readonly egress: EgressDecision;
+  /** Through an SSH tunnel, the far end the certificate is checked against; null directly (`httpTransportFetch`). */
+  private readonly tls: HttpTransportTls | null;
 
   constructor(dialect: TrinoDialect, config: DatabaseConnection, egress: EgressDecision) {
     this.dialect = dialect;
@@ -766,12 +769,12 @@ export class TrinoHttpTransport implements TrinoTransport {
     // `connectionFields`, and an explicit `disable` has to turn TLS OFF as well as
     // an explicit mode turns it on (the #264 lesson).
     const secure = config.ssl !== undefined && config.ssl.mode !== "disable";
-    this.origin = httpOrigin(
-      secure ? "https" : "http",
-      config.host ?? DEFAULT_HOST,
-      config.port ?? dialect.defaultPort,
-      egress,
-    );
+    const host = config.host ?? DEFAULT_HOST;
+    this.origin = httpOrigin(secure ? "https" : "http", host, config.port ?? dialect.defaultPort, egress);
+    // Through an SSH tunnel the URL names the tunnel's local forward, so the certificate is checked against the far
+    // end; directly the request checks it against the URL's host.
+    const identity = secure ? tlsIdentityOf(config, host) : null;
+    this.tls = identity?.throughTunnel ? { identity: identity.name } : null;
     this.user = config.user ?? DEFAULT_USER;
     // The connection's `database` holds the CATALOG, the way a PostgreSQL
     // connection pins one database. It is a default for unqualified names, not a
@@ -1084,6 +1087,7 @@ export class TrinoHttpTransport implements TrinoTransport {
           url,
           { ...init, redirect: "manual", ...(signal ? { signal } : {}) },
           this.egress,
+          this.tls,
         );
         text = await (budget === undefined
           ? response.text()

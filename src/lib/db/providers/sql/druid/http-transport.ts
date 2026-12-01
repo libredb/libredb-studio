@@ -31,7 +31,8 @@
 
 import { endpointUrl, httpOrigin, rejectRedirect } from "@/lib/db/http/endpoint";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { httpTransportFetch } from "@/lib/db/http/egress-policy";
+import { type HttpTransportTls, httpTransportFetch } from "@/lib/db/http/egress-policy";
+import { tlsIdentityOf } from "@/lib/db/http/node-transport";
 import { describeFetchFailure, networkFailureKind } from "@/lib/db/http/fetch-failure";
 import type { DatabaseConnection, EgressDecision } from "@/lib/db/types";
 // Shared with `lib/explain/druid-native.ts`, which parses the EXPLAIN plan columns:
@@ -556,6 +557,8 @@ export class DruidHttpTransport implements DruidTransport {
   private readonly authorization: string | undefined;
   /** The egress decision the provider was built with, handed to the guarded fetch on every request. */
   private readonly egress: EgressDecision;
+  /** Through an SSH tunnel, the far end the certificate is checked against; null directly (`httpTransportFetch`). */
+  private readonly tls: HttpTransportTls | null;
 
   constructor(config: DatabaseConnection, egress: EgressDecision) {
     this.egress = egress;
@@ -563,12 +566,12 @@ export class DruidHttpTransport implements DruidTransport {
     // `connectionFields`, and an explicit `disable` has to turn TLS OFF as well as
     // an explicit mode turns it on (the #264 lesson).
     const secure = config.ssl !== undefined && config.ssl.mode !== "disable";
-    this.origin = httpOrigin(
-      secure ? "https" : "http",
-      config.host ?? DEFAULT_HOST,
-      config.port ?? DEFAULT_PORT,
-      egress,
-    );
+    const host = config.host ?? DEFAULT_HOST;
+    this.origin = httpOrigin(secure ? "https" : "http", host, config.port ?? DEFAULT_PORT, egress);
+    // Through an SSH tunnel the URL names the tunnel's local forward, so the certificate is checked against the far
+    // end; directly the request checks it against the URL's host.
+    const identity = secure ? tlsIdentityOf(config, host) : null;
+    this.tls = identity?.throughTunnel ? { identity: identity.name } : null;
     this.endpoint = endpointUrl(this.origin, SQL_PATH);
     // Spec section 1, live-verified: a default install loads no security extension
     // and IGNORES this header entirely - a bogus Basic header still answers 200 -
@@ -641,6 +644,7 @@ export class DruidHttpTransport implements DruidTransport {
           signal,
         },
         this.egress,
+        this.tls,
       );
       text = await response.text();
     } catch (error) {
@@ -714,6 +718,7 @@ export class DruidHttpTransport implements DruidTransport {
           ...(signal ? { signal } : {}),
         },
         this.egress,
+        this.tls,
       );
       text = bounds === undefined ? await response.text() : await readCapped(response, bounds.maxResponseBytes);
     } catch (error) {
