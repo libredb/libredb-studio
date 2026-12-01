@@ -2301,7 +2301,7 @@ export function newQueryCallScope(): string {
  * A runtime shape check, the same one `POST /api/db/transaction` uses for the interactive
  * session: the method is optional on `DatabaseProvider` because only a provider that can
  * name the session its statements ran on can answer truthfully (`endOpenQueryTransaction`'s
- * declaration argues why). `postgres`, `sqlite`, `duckdb`, `redis` and `spark` implement
+ * declaration argues why). `postgres`, `duckdb`, `redis` and `spark` implement
  * it; on the rest a caller leaves the handle exactly as it found it, because inventing a
  * rollback there would be guessing at another engine's state. On `spark` it releases the
  * scope's Spark session and answers `"none"`, since Spark has no transaction across
@@ -2499,8 +2499,9 @@ export interface DatabaseProvider {
    *
    * OPTIONAL, for the reason `queryReadOnly` is: only a provider that can name the session
    * its own `query()` ran on can answer truthfully, and a provider that cannot must say
-   * nothing rather than guess. `postgres`, `sqlite`, `duckdb`, `redis` and `spark` implement
-   * it: the first three are the engines D71 was measured on, and `redis` was added by D75,
+   * nothing rather than guess. `postgres`, `duckdb`, `redis` and `spark` implement
+   * it: the first two are engines D71 was measured on (its third, SQLite, ends its scope in
+   * its provider package since its move), and `redis` was added by D75,
    * which walked every remaining type-id and wrote the absence down where it could not. On
    * `spark` it releases the scope's Spark session and answers `"none"`, since Spark has no
    * transaction across statements. A caller shape-checks for it; there is no default,
@@ -2521,8 +2522,8 @@ export interface DatabaseProvider {
    * the same string it passed to every `query()` it made, and nothing this scope did not
    * run on can be ended here. A scope that left nothing open answers `"none"`.
    *
-   * An implementer that holds ONE session for the whole provider — `sqlite`, `duckdb` and
-   * `redis` do — has nothing to disambiguate and takes no argument at all, which is exactly
+   * An implementer that holds ONE session for the whole provider, as `duckdb` and `redis`
+   * do, has nothing to disambiguate and takes no argument at all, which is exactly
    * assignable to this declaration. The parameter is required rather than optional because
    * an unnamed call on a POOLED implementer has no truthful answer, and answering `"none"`
    * there would certify an absence nobody read.
@@ -2937,7 +2938,7 @@ export interface ProviderExecutionContext {
    * SQLite refuses only an explicit `false`. `getOrCreateProvider` reads an absent posture as
    * `false`, and so does `executionContextFor`, which carries the requester's posture into
    * every execution profile; `createDatabaseProvider` called without a context opens SQLite
-   * with the trusted reach (docs/providers/sqlite.md).
+   * with the trusted reach (packages/provider-sqlite/docs/sqlite.md).
    */
   allowExternalFileAccess?: boolean;
   /**

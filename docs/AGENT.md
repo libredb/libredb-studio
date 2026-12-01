@@ -31,7 +31,7 @@ Three properties frame everything below, and each of them is load-bearing rather
 - **Agent mode requires PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B or Trino, except the `operations` workflow, which runs on every engine that offers agent mode a curated reading.**
   They are the only providers implementing `queryReadOnly`:
   [`postgres.ts`](../src/lib/db/providers/sql/postgres.ts),
-  [`sqlite.ts`](../src/lib/db/providers/sql/sqlite.ts),
+  [`provider-sqlite/src/provider.ts`](../packages/provider-sqlite/src/provider.ts),
   [`duckdb/index.ts`](../src/lib/db/providers/sql/duckdb/index.ts),
   [`mssql.ts`](../src/lib/db/providers/sql/mssql.ts),
   [`mysql.ts`](../src/lib/db/providers/sql/mysql.ts),
@@ -3189,7 +3189,6 @@ src/lib/agent/
 ├── composed-sql.ts # the type-keyed entry points to the SQL the SERVER writes, each dispatched to an engine's dialect: the engines `enginesSupporting("catalogRead", "planEstimate")` answers
 ├── languages/            # the statement language packs, their resolvers and their evidence events (see Language packs)
 ├── languages/sql/engines/ # each SQL engine's own compositions, read through `engineServerDialect`
-├── languages/sql/engines/sqlite-ddl.ts # reading SQLite's stored DDL back into an inventory
 ├── execution-policy.ts   # the frozen policy and the run-level ceilings
 ├── deadline.ts           # the wall-clock deadline and the timeout clamp
 ├── repair-ledger.ts      # the bounded repair loop and its statement fingerprint
@@ -3452,4 +3451,4 @@ need a work item to hold that record.
 - [`docs/SECURITY.md`](./SECURITY.md) — controls 3.4 and 3.5, and the reasons they read as they do.
 - The backlog — the deferrals above, in full.
 - [`docs/providers/postgres.md`](./providers/postgres.md) and
-  [`docs/providers/sqlite.md`](./providers/sqlite.md) — the agent execution profile per engine.
+  [`packages/provider-sqlite/docs/sqlite.md`](../packages/provider-sqlite/docs/sqlite.md): the agent execution profile per engine.

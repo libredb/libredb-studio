@@ -837,9 +837,9 @@ describe("generateMigrationSQL: Cassandra spells ADD and DROP without the COLUMN
     // Measured on 5.0.9: `BEGIN;` answers "line 1:5 mismatched input ';' expecting
     // K_BATCH" and `COMMIT;` answers "no viable alternative at input 'COMMIT'". CQL's
     // only grouping is `BEGIN BATCH ... APPLY BATCH`, which is not a transaction and
-    // takes no DDL. The shared wrapper is gated on `!== "sqlite"` alone, so Cassandra
-    // inherited it the moment the type id existed - putting a statement the server
-    // refuses on the first line of a migration whose ALTERs otherwise run.
+    // takes no DDL. The shared wrapper was once gated on the SQLite type id alone, so
+    // Cassandra inherited it the moment the type id existed - putting a statement the
+    // server refuses on the first line of a migration whose ALTERs otherwise run.
     const sql = generateMigrationSQL(makeModifiedTableDiff(), "cassandra");
 
     expect(sql).not.toContain("BEGIN;");
@@ -855,7 +855,7 @@ describe("generateMigrationSQL: Cassandra spells ADD and DROP without the COLUMN
     // what makes this worth a branch: `SchemaDiff.tsx` takes the dialect from the CURRENT
     // connection and the diff from a snapshot that may belong to a DIFFERENT one, so a
     // Cassandra connection compared against a PostgreSQL snapshot carries foreign keys
-    // into this generator. The sqlite branch beside it declines the same way.
+    // into this generator. SQLite's provider package declares the same decline.
     const sql = generateMigrationSQL(makeModifiedTableDiff(), "cassandra");
 
     expect(sql).not.toContain("FOREIGN KEY");

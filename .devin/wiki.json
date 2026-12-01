@@ -53,10 +53,10 @@
     },
     {
       "title": "SQL Database Providers",
-      "purpose": "Document the SQL database providers: PostgreSQL (src/lib/db/providers/sql/postgres.ts), MySQL (src/lib/db/providers/sql/mysql.ts), SQLite (src/lib/db/providers/sql/sqlite.ts), Oracle (src/lib/db/providers/sql/oracle/index.ts), and SQL Server/MSSQL (src/lib/db/providers/sql/mssql.ts). Cover connection handling, query execution, schema introspection, and provider-specific features and limitations. Each extends SQLBaseProvider.",
+      "purpose": "Document the SQL database providers: PostgreSQL (src/lib/db/providers/sql/postgres.ts), MySQL (src/lib/db/providers/sql/mysql.ts), SQLite (packages/provider-sqlite/src/provider.ts), Oracle (src/lib/db/providers/sql/oracle/index.ts), and SQL Server/MSSQL (src/lib/db/providers/sql/mssql.ts). Cover connection handling, query execution, schema introspection, and provider-specific features and limitations. Each extends SQLBaseProvider, except SQLite, which is served from its provider package.",
       "parent": "Database Provider System",
       "page_notes": [
-        "SQLite has two distinct layers: bun:sqlite is the DB provider driver, while better-sqlite3 is used by the storage layer - do not conflate them.",
+        "SQLite has two distinct layers: Node's node:sqlite is the provider package's driver, while better-sqlite3 is used by the storage layer - do not conflate them.",
         "Each provider has a dedicated reference doc under docs/providers/<type-id>.md (e.g. postgres.md, mssql.md) carrying provider-specific behaviours and Known Limitations; mirror those rather than inventing capabilities.",
         "Note the type-id naming: the SQL Server provider's type-id is mssql (not sqlserver)."
       ]

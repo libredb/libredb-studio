@@ -3570,7 +3570,7 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
   /**
    * The engine messages below are run through `mapDatabaseError` rather than having
    * a class picked for them, because that is the function every profiled provider
-   * routes its driver errors through (`sqlite.ts`, `postgres.ts`). Hand-constructing
+   * routes its driver errors through (`postgres.ts`, as SQLite's legacy provider did). Hand-constructing
    * a `QueryError` — which every other test in this describe does — is precisely the
    * mock-fidelity gap that hid a real defect: `mapDatabaseError`'s fall-through is
    * the BASE `DatabaseError`, so the most canonical failing identifier there is

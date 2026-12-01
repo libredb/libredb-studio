@@ -129,7 +129,7 @@ export function PerformanceTab({ data, loading, history = [] }: PerformanceTabPr
 
   // Optional for the same reason: Trino "holds no buffer pool" and "takes no locks, so
   // there are no deadlocks to count" (providers/sql/trino/introspect.ts), Cassandra and
-  // Druid omit both fields, and sqlite.ts sets bufferPoolUsage undefined outright. A
+  // Druid omit both fields, and SQLite's legacy provider set bufferPoolUsage undefined outright. A
   // "0 %" bar rated "Poor", or a zero deadlock count badged "Healthy", is a verdict on a
   // measurement nobody made - and the deadlock one is a clean bill of health for an
   // operation the engine does not perform. A measured 0 (mongodb, mysql, sqlite) is a

@@ -109,7 +109,7 @@ A connection that sets `connectionString` on a type whose provider does not read
 Earlier versions accepted such a file and the provider ignored the string, so the connection opened whatever the other fields said; a file that relied on that no longer loads.
 An mssql seed that carried only a `connectionString`, for example, loaded and opened `localhost`, and is now refused.
 The types whose provider reads it are clickhouse, couchbase, db2, libsql, mongodb, mysql, oracle, postgres and sqlite.
-sqlite reads it as the database file path, with a `file:` prefix removed, although its provider's capability flag says it does not ([docs/providers/sqlite.md](./providers/sqlite.md)).
+sqlite reads it as the database file path, with a `file:` prefix removed ([packages/provider-sqlite/docs/sqlite.md](../packages/provider-sqlite/docs/sqlite.md)).
 mssql does not read it, although its provider's capability flag says it does: the flag covers the connection form, which splits a pasted URI into fields, and the provider builds from those fields only ([docs/providers/mssql.md](./providers/mssql.md#44-connection-string-nuance)).
 The 34 that refuse it are bigquery, cassandra, databend, druid, duckdb, elasticsearch, etcd, firestore, influxdb, influxdb3, kafka, kubernetes, libredb, milvus, modbus, mqtt, mssql, mtconnect, neo4j, netconf, opcua, opensearch, oxia, prometheus, qdrant, rabbitmq, redis, s3, snmp, snowflake, spark, sparkplug, trino and weaviate.
 To fix a refused file, move the value into `host`, `port`, `user`, `password` and `database`, and remove `connectionString`.
@@ -1775,9 +1775,9 @@ Standalone deployments also get two built-in sample connections.
 None of this has any effect when embedded in libredb-platform: it is not part of the published `@libredb/studio` package surface.
 A sample's facts come from one of two places: a row of the table `SAMPLES` in `src/lib/seed/samples.ts`, for an engine whose provider has not moved into its provider package, or the `sample` member of the manifest of a provider package Studio's distribution bundles ([A sample a provider package declares](#a-sample-a-provider-package-declares)).
 The samples are listed in the order `distribution/sample-order.json` states; a sample whose engine it does not list follows the listed ones.
-Both samples below are rows of the table:
+The first sample below is declared by SQLite's provider package, and the second is a row of the table:
 
-- **Sample (Employees)**, a SQLite database: the employees sample from [bytebase/employee-sample-database](https://github.com/bytebase/employee-sample-database) `dataset_small`, originally [datacharmer/test_db](https://github.com/datacharmer/test_db) (see `seed-assets/sqlite/ATTRIBUTION.md`), copied to `<data dir>/sample-employees.db`.
+- **Sample (Employees)**, a SQLite database: the employees sample from [bytebase/employee-sample-database](https://github.com/bytebase/employee-sample-database) `dataset_small`, originally [datacharmer/test_db](https://github.com/datacharmer/test_db) (see `sample/ATTRIBUTION.md` in the package), copied to `<data dir>/sample-employees.db`.
 - **Sample (LibreDB)**, a LibreDB database with a `users` table, an `articles` document collection and two key-value entries, one per LibreDB lens, copied to `<data dir>/sample.libredb`.
 
 The SQLite sample is listed first, because a client with no saved active connection opens the first one listed, and the SQLite sample offers every agent workflow.
@@ -1785,10 +1785,10 @@ An operator's own seed connections are listed before both.
 
 ### How a sample is created
 
-Each sample is a committed file in the seed assets directory, `SEED_ASSETS_DIR`.
+Each sample of the table is a committed file in the seed assets directory, `SEED_ASSETS_DIR`; a sample a provider package declares is read from the package's admitted artifact instead ([A sample a provider package declares](#a-sample-a-provider-package-declares)).
 Every launcher sets it to the `seed-assets` directory its payload ships beside `server.js`, and in a source checkout `bun dev` and `bun start` set it to the checkout's own ([DISTRIBUTION.md](DISTRIBUTION.md#built-in-sample-assets)).
 The server never takes it from its working directory: with `SEED_ASSETS_DIR` unset or blank, an enabled, admitted sample whose file is not at its target yet is listed unavailable as `asset-directory-unset`, and one whose file is already there is listed as usual.
-Each file is the output of a committed script, held by a test that reruns it, and the sample table pins its size and SHA-256 digest; `seed-assets/README.md` lists them.
+Each file is the output of a committed script, held by a test that reruns it, and the sample table or the package's manifest pins its size and SHA-256 digest; `seed-assets/README.md` lists the table's.
 At boot, `src/lib/seed/sample-copy.ts` copies each enabled sample's file into the data directory and opens no database:
 
 - a target that already exists is never touched, so a user's edits survive every restart;
@@ -1799,7 +1799,7 @@ At boot, `src/lib/seed/sample-copy.ts` copies each enabled sample's file into th
 
 Both copies are asynchronous: boot never waits for them.
 While a copy is in flight, `GET /api/connections/managed` lists the sample's seed id in `pendingSeeds`, and the client polls (1s, max 30 attempts; the interval constant is inlined at build time, so `NEXT_PUBLIC_MANAGED_POLL_MS` only affects source builds and tests, not packaged artifacts) so the connection appears without a page refresh.
-The SQLite sample is committed in WAL journal mode, so the first opens of a fresh sample, made by several requests at once, have no journal switch to race ([`docs/providers/sqlite.md` §4.1](providers/sqlite.md#41-embedded-sample-database-standalone-mode)).
+The SQLite sample is committed in WAL journal mode, so the first opens of a fresh sample, made by several requests at once, have no journal switch to race ([`packages/provider-sqlite/docs/sqlite.md`, The built-in sample](../packages/provider-sqlite/docs/sqlite.md#the-built-in-sample)).
 
 ### A sample a provider package declares
 

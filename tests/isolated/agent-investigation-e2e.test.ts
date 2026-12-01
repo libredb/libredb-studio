@@ -77,8 +77,8 @@ afterAll(forgetHostCore);
  *
  * No arc here carries a failure text an engine genuinely produced: such an arc needs an
  * engine running in the test process, a core test may open one only where the program
- * does not move it into a package, and none is left. SQLite's real database file arc lives in SQLite's own suite
- * (`tests/unit/db/sqlite/agent-investigation-e2e.test.ts`) until its package holds it.
+ * does not move it into a package, and none is left. The engine's half of SQLite's real database file arc lives in
+ * its provider package (`packages/provider-sqlite/tests/integration/read-only-profile.test.ts`).
  *
  * The arc is the acceptance bar's, beat for beat: a drafted statement, a failure on a
  * wrong identifier, a repair informed by the schema tool, a verified statement, stored

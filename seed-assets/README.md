@@ -10,9 +10,8 @@ The server reads it only from `SEED_ASSETS_DIR`, which every launcher sets to th
 
 | Asset | Sample connection | Made by | Attribution |
 |-------|-------------------|---------|-------------|
-| `sqlite/employee.db` | Sample (Employees) | `scripts/generate-sqlite-sample.mjs` | [`sqlite/ATTRIBUTION.md`](sqlite/ATTRIBUTION.md) (CC BY-SA 3.0) |
 | `libredb/sample.libredb` | Sample (LibreDB) | `scripts/generate-libredb-sample.mjs` | Written for this repository |
 
 The files are never edited by hand: a change is a rerun of the script that made the file.
 `SAMPLES` in `src/lib/seed/samples.ts` pins each file's size and SHA-256 digest, and the server refuses to copy a file that does not match.
-`tests/unit/seed/sqlite-sample-asset.test.ts` and `tests/unit/seed/libredb-sample-asset.test.ts` rerun each script and fail when the committed file or its pin differs from what the script makes.
+`tests/unit/seed/libredb-sample-asset.test.ts` reruns the script and fails when the committed file or its pin differs from what the script makes.

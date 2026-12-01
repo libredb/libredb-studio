@@ -1,8 +1,8 @@
 /**
  * The pieces a test of `useInlineEditing` (src/hooks/use-inline-editing.ts) renders the hook with: a connection, a
  * result and a tab to edit, the engine's answer to the key check an apply makes before it writes, an engine that
- * records each key check it is asked, and one edit applied to a row keyed by a given value. tests/hooks/
- * use-inline-editing.test.ts and SQLite's own cases (tests/unit/db/sqlite/inline-edit.test.ts) both read them.
+ * records each key check it is asked, and one edit applied to a row keyed by a given value.
+ * tests/hooks/use-inline-editing.test.ts reads them.
  *
  * A test file imports tests/setup-dom.ts before this module, as every hook test does.
  */

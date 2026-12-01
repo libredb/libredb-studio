@@ -18,7 +18,7 @@
  *    instead. The asymmetry is real and documented on the tool: PostgreSQL yields
  *    a structured column inventory, SQLite yields each object's own DDL text.
  * 2. **The profiled providers bind nothing.** `queryReadOnly(sql, budget)` takes no
- *    parameters (`postgres.ts`, `sqlite.ts`), so a selector cannot be bound and has
+ *    parameters (`postgres.ts`, as SQLite's legacy provider did), so a selector cannot be bound and has
  *    to be quoted with the shared `quoteLiteral`. Selectors are therefore validated
  *    here as well as quoted — see `assertSelector` in `composed-sql-primitives.ts`
  *    for the one character that is refused rather than quoted, and why.
@@ -48,8 +48,8 @@ import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
  * The statement that answers "does this database hold any statistics at all?", or
  * `null` when the dialect needs no such question asked.
  *
- * Only SQLite needs one, for the prepare-time reason documented on
- * `composeSqliteStatistics` in `languages/sql/engines/sqlite.ts`. PostgreSQL's
+ * Only SQLite needs one, for the prepare-time reason documented on its statistics
+ * builder in its provider package (`packages/provider-sqlite/src/overlay.ts`). PostgreSQL's
  * `pg_class` and `pg_stats` are part of every
  * installation, so absence there is per-table and already expressed IN the statistics
  * read as NULL statistics columns — a probe would answer a question that read has

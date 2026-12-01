@@ -103,8 +103,8 @@ export const AGENT_HANDOVER_PROFILE: ExecutionProfile = "agent-handover";
  * 32-bit limit for the setting, and the same figure the check tops out at — which is
  * a little over 24 days. Nothing a user waits for reaches it, so the promise holds in
  * practice; what does not hold is the word "no", and that is stated here rather than
- * implied. On SQLite the field is a post-execution reading rather than a preemption
- * (`sqlite.ts` has no interrupt to call), so at this value it never refuses either.
+ * implied. On SQLite's in-process sessions the field is a post-execution reading rather than a
+ * preemption (the driver has no interrupt to call), so at this value it never refuses either.
  */
 const HANDOVER_STATEMENT_TIMEOUT_MS = 2_147_483_647;
 

@@ -1,11 +1,10 @@
 /**
  * The SQLite object-surface fixture, read and applied (#789).
  *
- * Two callers and one reader. `tests/integration/db/sqlite-provider.test.ts` calls
- * `readFixtureStatements()` and replays the result into an in-memory database, so the
- * objects its object-surface and Source assertions reason about are created BY
- * `01-object-fixture.sql`; running this file as a script replays the same statements into a
- * database FILE a person can open in Studio. A fixture that only a test can apply is the
+ * Running this file as a script replays `01-object-fixture.sql` into a database FILE a person
+ * can open in Studio. SQLite's provider package, which reads nothing of Studio's tree, holds
+ * the same statements in its object-surface test
+ * (`packages/provider-sqlite/tests/integration/objects.test.ts`), copied at its move. A fixture that only a test can apply is the
  * shape standing ruling 5i forbids, and a fixture that lives only as a fenced block in a
  * provider doc is the same defect one step further away from the code.
  *
@@ -55,8 +54,8 @@ export const DEFAULT_FIXTURE_PATH = ".sqlite-fixture/object-fixture.sqlite";
  * A line whose first non-blank characters are `--` is a comment and is dropped whole; there
  * is no `--` inside a string literal in either fixture, and a splitter that pretended
  * otherwise would be claiming a lexer it does not have. A trailing comment on a statement
- * line would survive here and SQLite would drop it from `sqlite_schema.sql` anyway, which is
- * measured in `docs/providers/sqlite.md`, so neither fixture writes one.
+ * line would survive here and SQLite would drop it from `sqlite_schema.sql` anyway, so neither
+ * fixture writes one.
  *
  * THROWS when the file yields no statement at all. A fixture reader that answers an empty
  * array builds an EMPTY database and every count assertion downstream then reads zero
