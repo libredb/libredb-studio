@@ -751,6 +751,69 @@ describe("useInlineEditing", () => {
       ]);
     });
 
+    describe("a package SQL engine's exact decimal key that declares its width", () => {
+      // A declared precision settles whether a double carries the decimal: fifteen significant digits or fewer cannot
+      // round, so two such keys stay two doubles, and from sixteen two decimals one unit apart in the last place can
+      // land on one double, which then addresses the neighbouring row. A planted engine that names `decimal` its exact
+      // decimal type and no type float64 reaches that rule; the width is the only thing the two cases change.
+      const decimalKeyed = () =>
+        plantedSqlEngine({
+          edit: (planted) => {
+            declaring("placeholderQuestion")(planted);
+            const inlineEdit = (planted.sqlWriting as Record<string, Record<string, unknown>>).inlineEdit;
+            inlineEdit.instantTypeNames = [];
+            inlineEdit.exactDecimalTypeNames = ["decimal"];
+            inlineEdit.float64TypeNames = [];
+          },
+        });
+      /** The hook over one row keyed by `key`, the result declaring the key column `declared`, its name edited. */
+      const editKeyedBy = async (key: number, declared: string) => {
+        const { catalog, engine } = decimalKeyed();
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({
+                result: makeResult({
+                  rows: [{ id: key, name: "Alice", email: "alice@test.com" }],
+                  columnTypes: { id: declared, name: "TEXT" },
+                }),
+              }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "it's" }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      test("a key whose declared width is fifteen digits is written", async () => {
+        await editKeyedBy(123456789.012345, "DECIMAL(15, 6)");
+
+        expect(mockToastError).not.toHaveBeenCalled();
+        expect(checks().map((body) => [body.sql, body.params])).toEqual([
+          ["SELECT `id`, COUNT(*) AS `key_rows` FROM users WHERE `id` IN (?) GROUP BY `id`", [123456789.012345]],
+        ]);
+        expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual(
+          [["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", 123456789.012345]]],
+        );
+      });
+
+      test("a key whose declared width is sixteen digits is refused before the engine is asked", async () => {
+        await editKeyedBy(9999999999.999998, "DECIMAL(16, 6)");
+
+        expect(checks()).toEqual([]);
+        expect(updateCalls()).toHaveLength(0);
+        expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+          description: expect.stringContaining("it is a fractional number the driver rounded to fit"),
+        });
+      });
+    });
+
     test("a package engine that declares its inline row edit is offered it, and its edit is written under its declared SQL writing with every key float64", async () => {
       const offering = (inlineRowEdit: "offered" | "not-offered") =>
         plantedSqlEngine({
