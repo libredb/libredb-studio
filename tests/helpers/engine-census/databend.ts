@@ -69,4 +69,6 @@ export const census = {
   declaredUnreadFields: [],
   sshTunnelRefusal: null,
   exportNonFinite: { NaN: "'NaN'::FLOAT", Infinity: "'inf'::DOUBLE", "-Infinity": "'-inf'::FLOAT" },
+  unservedAgentOffers: [],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

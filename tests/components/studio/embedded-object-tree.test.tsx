@@ -31,9 +31,21 @@ mock.module("@/components/ui/resizable", () => {
   };
 });
 
-import { StudioWorkspace } from "@/workspace/StudioWorkspace";
 import type { WorkspaceObjectReader } from "@/workspace/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { plantedEngineId } from "../../helpers/generator-engine";
+import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+
+// The connection's engine is a planted package engine the library's build carries: the workspace draws a connection
+// only of an engine in `LIBRARY_CATALOG`, which src/workspace/library-catalog.ts composes from the legacy engines and
+// `LIBRARY_PACKAGE_ENGINES`, so this file states that module's one export with the planted entry. StudioWorkspace is
+// imported after the mock and dynamically: a static import is evaluated before this module's body runs, so it would
+// compose `LIBRARY_CATALOG` from the real module, which a checkout composes empty (measured: all nine cases then fail).
+const PLANTED = plantedEngineId();
+const plantedEntry = plantedClientCatalog([PLANTED]).client.engines.find((engine) => engine.id === PLANTED);
+if (plantedEntry === undefined) throw new Error(`the planted client catalog holds no entry of ${PLANTED}`);
+mock.module("@/workspace/library-package-engines", () => ({ LIBRARY_PACKAGE_ENGINES: Object.freeze([plantedEntry]) }));
+const { StudioWorkspace } = await import("@/workspace/StudioWorkspace");
 
 /**
  * `hasColumns` is declared on purpose, and the non-regression pin below is why (#789).
@@ -65,7 +77,7 @@ function installFetch(): string[] {
 function renderWorkspace(reader: WorkspaceObjectReader) {
   return render(
     <StudioWorkspace
-      connections={[{ id: "host-conn-1", name: "Adopter DB", type: "clickhouse", capabilities }]}
+      connections={[{ id: "host-conn-1", name: "Adopter DB", type: PLANTED as never, capabilities }]}
       onQueryExecute={async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 })}
       onSchemaFetch={async () => []}
       onObjectsFetch={reader}

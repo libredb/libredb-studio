@@ -64,4 +64,7 @@ export const census = {
   sshTunnelRefusal:
     "Couchbase does not run through an SSH tunnel: the tunnel forwards one port, and queries go to the query service, on another port, at the address the cluster's node map advertises. Turn the tunnel off.",
   exportNonFinite: null,
+  // The catalog-only workflows open on Couchbase and offer both; the agent path sends only a SELECT, never an EXPLAIN.
+  unservedAgentOffers: ["inspect_plan", "profile_table"],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

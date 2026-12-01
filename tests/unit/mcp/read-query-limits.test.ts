@@ -104,7 +104,6 @@ const OWN_LIMIT_MSSQL =
 describe("the texts", () => {
   test("are the design's words", () => {
     expect(inSqlPaging("postgres")).toBe("Page it in SQL: LIMIT n OFFSET m.");
-    expect(inSqlPaging("clickhouse")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("influxdb3")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("opensearch")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("couchbase")).toBe("Page it in SQL: LIMIT n OFFSET m.");
@@ -172,9 +171,7 @@ describe("the texts", () => {
 /**
  * The statements each served engine takes, among those the fence admits, as measured on 2026-10-27: SQL Server 2022
  * refuses `TABLE` and a bare `VALUES` and has no `EXPLAIN`, and MariaDB 11.8
- * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. ClickHouse
- * 26.7.1.1315, measured on 2026-11-01, answers a bare `VALUES` and `TABLE` with a syntax error (code 62) and runs
- * `EXPLAIN`. InfluxDB 3 Core 3.12.0, measured on 2026-11-01 through the agent read-only path, runs a bare `VALUES`
+ * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. InfluxDB 3 Core 3.12.0, measured on 2026-11-01 through the agent read-only path, runs a bare `VALUES`
  * and `EXPLAIN` (`VERBOSE` too), answers `TABLE` with a parser error, and runs `EXPLAIN ANALYZE`, which the fence refuses. Elasticsearch
  * 9.1.4, measured on 2026-11-01 through the agent read-only path, runs a `SELECT` and `EXPLAIN`, parses a `WITH` but
  * reads a name it defines as an index ("Unknown index"), and refuses `VALUES`, `TABLE` and `EXPLAIN ANALYZE` in its
@@ -199,7 +196,6 @@ describe("the accepted forms each engine's refusal names", () => {
     ["duckdb", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
     ["mssql", "a SELECT (a WITH is fine)"],
     ["mysql", "a SELECT (a WITH is fine), VALUES, TABLE (MySQL, not MariaDB), or EXPLAIN without ANALYZE"],
-    ["clickhouse", "a SELECT (a WITH is fine), or EXPLAIN without ANALYZE"],
     ["influxdb3", "a SELECT (a WITH is fine), VALUES, or EXPLAIN without ANALYZE"],
     [
       "elasticsearch",
@@ -337,12 +333,6 @@ describe("the offset rule", () => {
       "SELECT id FROM numbers",
       "mssql",
       "This query cannot be paged with offset. Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.",
-    ],
-    ["SELECT id FROM numbers LIMIT 5", "clickhouse", OWN_LIMIT],
-    [
-      "SELECT id FROM numbers SETTINGS max_threads = 1",
-      "clickhouse",
-      "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
     ],
     ["SELECT room FROM home ORDER BY time LIMIT 2 OFFSET 1", "influxdb3", OWN_LIMIT],
     ["SELECT room FROM home", "influxdb3", "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m."],
@@ -601,7 +591,7 @@ describe("a failure is answered by its class", () => {
     expect(classifyReadQueryFailure(new RowBudgetRefusal(words(), "oracle"), 1_000, deadline, texts)).toEqual(
       tooLarge(texts.rows ?? ""),
     );
-    for (const type of ["postgres", "mssql", "clickhouse", "opensearch"] as const) {
+    for (const type of ["postgres", "mssql", "opensearch"] as const) {
       expect(tooLargeTextsOf(type)).toEqual({});
     }
   });

@@ -5,6 +5,7 @@
  */
 
 import { afterAll, beforeAll, describe, test, expect, mock } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { databaseContentNotice } from "@/lib/mcp/output";
 import { databaseRequiredAnswer, McpDatabaseChoiceError, providerInDatabase } from "@/lib/mcp/tools/database-choice";
 import { DatabaseConfigError } from "@/lib/db/errors";
@@ -12,6 +13,10 @@ import type { DatabaseProvider } from "@/lib/db/types";
 import type { TreeRequest } from "@libredb/provider-sdk/calls";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { plantedEngineId } from "../../helpers/generator-engine";
+import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -132,22 +137,31 @@ describe("providerInDatabase", () => {
   });
 
   test("a provider that declares catalog sessions on an engine Studio's record does not hold is read as it is, and a database is refused by name", async () => {
+    // A package engine whose record grants no catalog sessions, served only from the catalog composed here.
+    const id = plantedEngineId();
+    const catalog = composeServerCatalog(
+      [admittedFor(`acme-${randomUUID()}`, admittedManifest(id))],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
     const listContainers = mock(async () => []);
     const forCatalog = mock(async () => pinned());
     const provider = {
-      type: "clickhouse",
-      config: { id: "c", name: "c", type: "clickhouse", database: "" },
+      type: id,
+      config: { id: "c", name: "c", type: id, database: "" },
       getCapabilities: () => ({ catalogSessions: true }),
       listContainers,
       forCatalog,
     } as unknown as DatabaseProvider;
-    expect(await choose(provider, undefined)).toEqual({ kind: "chosen", provider });
-    expect(listContainers).not.toHaveBeenCalled();
-    const refusal = await choose(provider, "shop").catch((error: unknown) => error);
-    expect(refusal).toBeInstanceOf(McpDatabaseChoiceError);
-    expect((refusal as Error).message).toBe(
-      "This connection reads only its own database: its provider declares a session per database, which Studio grants no clickhouse connection; call again without database.",
-    );
+    await withCatalog(catalog, async () => {
+      expect(await choose(provider, undefined)).toEqual({ kind: "chosen", provider });
+      expect(listContainers).not.toHaveBeenCalled();
+      const refusal = await choose(provider, "shop").catch((error: unknown) => error);
+      expect(refusal).toBeInstanceOf(McpDatabaseChoiceError);
+      expect((refusal as Error).message).toBe(
+        `This connection reads only its own database: its provider declares a session per database, which Studio grants no ${id} connection; call again without database.`,
+      );
+    });
     expect(forCatalog).not.toHaveBeenCalled();
   });
 

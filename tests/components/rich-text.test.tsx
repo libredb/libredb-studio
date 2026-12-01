@@ -160,7 +160,6 @@ describe("renderProse code hand-off to the editor", () => {
       "mssql",
       "libredb",
       "couchbase",
-      "clickhouse",
       "druid",
       "trino",
       "prometheus",

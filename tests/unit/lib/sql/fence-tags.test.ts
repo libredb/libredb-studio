@@ -26,7 +26,6 @@ describe("fenceTagEngine", () => {
       "mssql",
       "libredb",
       "couchbase",
-      "clickhouse",
       "druid",
       "trino",
       "cassandra",

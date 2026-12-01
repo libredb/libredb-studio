@@ -5,9 +5,7 @@
  * across the network the tunnel was meant to protect.
  *
  * PostgreSQL, MySQL, MongoDB and Oracle read their whole address from the string, in four formats, so each refuses
- * such a connection by name before any socket opens. ClickHouse keeps the rule its package states: the tunnel's local
- * end is dialled, and a URL whose host is not the tunnel's far end is refused by name. Without a tunnel, a connection
- * string is dialled as it was.
+ * such a connection by name before any socket opens. Without a tunnel, a connection string is dialled as it was.
  *
  * Every case opens a connection through the real `getOrCreateProvider`, the way Test Connection and the editor reach
  * it. The SSH tunnel pool is stood in for the whole file (tests/helpers/tunnel-tls.ts): its local end is one plain TCP
@@ -79,11 +77,6 @@ const NAMED_TWICE =
   "This connection names its server twice: in Host and Port, which the SSH tunnel forwards to, and in its " +
   "connection string, which would be dialled past the tunnel. Remove the connection string, or turn the tunnel off.";
 
-/** The sentence ClickHouse's package refuses the same connection with, so its switch carries no answer change. */
-const CLICKHOUSE_OTHER_HOST =
-  "This connection's SSH tunnel forwards to its Host field, but its connection string names another host, so " +
-  "nothing was sent. Make the connection string's host the Host field's, or remove the connection string.";
-
 /** Each engine whose provider reads its whole address from the connection string, with a string naming `port`. */
 const REFUSING: readonly (readonly [DatabaseType, (port: number) => string])[] = [
   ["postgres", (port) => `postgres://reader@127.0.0.1:${port}/app`],
@@ -153,43 +146,4 @@ describe("a connection string beside an SSH tunnel", () => {
       expect(accepted.string).toBeGreaterThanOrEqual(1);
     }, 30_000);
   }
-
-  test("clickhouse: through an SSH tunnel, a URL that names another host is refused by name before anything is sent", async () => {
-    let error: Error | undefined;
-    const accepted = await acceptedDuring(async () => {
-      error = await failedOpen(
-        record("clickhouse", {
-          port: 8123,
-          connectionString: `http://127.0.0.1:${stringTarget.port}/`,
-          sshTunnel: tunnelOn(),
-        }),
-      );
-    });
-    expect(error).toBeInstanceOf(DatabaseConfigError);
-    expect(error?.message).toBe(CLICKHOUSE_OTHER_HOST);
-    expect(accepted).toEqual({ tunnel: 0, string: 0 });
-  });
-
-  test("clickhouse: through an SSH tunnel, a URL that names the far end is dialled at the tunnel's local end", async () => {
-    const accepted = await acceptedDuring(() =>
-      failedOpen(
-        record("clickhouse", {
-          port: 8123,
-          connectionString: `http://${FAR_END_HOST.toUpperCase()}:${stringTarget.port}/`,
-          sshTunnel: tunnelOn(),
-        }),
-      ),
-    );
-    expect(accepted.string).toBe(0);
-    expect(accepted.tunnel).toBeGreaterThanOrEqual(1);
-    expect(tunnel.dials.at(-1)).toEqual({ host: FAR_END_HOST, port: 8123 });
-  });
-
-  test("clickhouse: without a tunnel, a URL is dialled as it was", async () => {
-    const accepted = await acceptedDuring(() =>
-      failedOpen(record("clickhouse", { port: 8123, connectionString: `http://127.0.0.1:${stringTarget.port}/` })),
-    );
-    expect(accepted.tunnel).toBe(0);
-    expect(accepted.string).toBeGreaterThanOrEqual(1);
-  });
 });

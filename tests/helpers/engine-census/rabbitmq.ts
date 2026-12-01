@@ -57,4 +57,6 @@ export const census = {
   sshTunnelRefusal:
     "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two.",
   exportNonFinite: null,
+  unservedAgentOffers: [],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

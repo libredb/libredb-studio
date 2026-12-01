@@ -12,8 +12,9 @@
  *
  * The list of engines is a test-side list, each engine's `egressGuarded` in its census module: it holds every engine
  * whose connections pass the shared egress guard, and a new provider that passes it joins it. Since FND-2 slice
- * 2b-4 the node transports take the decision too, so the composed cases cover the fetch (ClickHouse), the socket dial
- * (NETCONF), the name lookup (SNMP) and the node transport (Qdrant).
+ * 2b-4 the node transports take the decision too, so the composed cases cover the socket dial (NETCONF), the name
+ * lookup (SNMP) and the node transport (Qdrant); a provider handed a blocking decision refusing on the fetch path is
+ * held by tests/unit/db/http/egress-policy-providers.test.ts.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -94,68 +95,6 @@ describe("a guarded provider is built with the egress decision core took (FND-2 
       expect(pathsToObject(provider, ALLOWS_PRIVATE_HOSTS)).toEqual([]);
     },
   );
-
-  test("a ClickHouse connection to localhost built with a caller's allowing egress is refused, with DB_HTTP_BLOCK_PRIVATE_HOSTS true, and sends nothing", async () => {
-    setEgressFlag("true");
-    let hits = 0;
-    const server = createServer((_request, response) => {
-      hits += 1;
-      response.end("unexpected request");
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    try {
-      const connection: DatabaseConnection = {
-        id: "egress-census-clickhouse-caller",
-        name: "egress census clickhouse caller",
-        type: "clickhouse",
-        host: "localhost",
-        port: (server.address() as AddressInfo).port,
-        createdAt: new Date(),
-      };
-      const failure = await createDatabaseProvider(connection, {}, callerContext)
-        .then((provider) => provider.connect())
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
-      expect(failure).toBeInstanceOf(DatabaseConfigError);
-      expect((failure as Error).message).toBe(BLOCKED_HOST);
-      expect(hits).toBe(0);
-    } finally {
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-    }
-  });
-
-  test("a ClickHouse connection built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true is refused at 127.0.0.1 and sends nothing", async () => {
-    setEgressFlag("true");
-    let hits = 0;
-    const server = createServer((_request, response) => {
-      hits += 1;
-      response.end("unexpected request");
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    try {
-      const connection: DatabaseConnection = {
-        id: "egress-census-clickhouse",
-        name: "egress census clickhouse",
-        type: "clickhouse",
-        host: "127.0.0.1",
-        port: (server.address() as AddressInfo).port,
-        createdAt: new Date(),
-      };
-      const failure = await createDatabaseProvider(connection)
-        .then((provider) => provider.connect())
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
-      expect(failure).toBeInstanceOf(DatabaseConfigError);
-      expect((failure as Error).message).toBe(BLOCKED_HOST);
-      expect(hits).toBe(0);
-    } finally {
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-    }
-  });
 
   test("a NETCONF connection built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true is refused at 127.0.0.1 and the listener accepts nothing", async () => {
     setEgressFlag("true");

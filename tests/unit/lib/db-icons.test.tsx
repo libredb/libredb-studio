@@ -11,7 +11,6 @@ import {
   MSSQLIcon,
   LibreDBIcon,
   CouchbaseIcon,
-  ClickHouseIcon,
   DruidIcon,
   ElasticsearchIcon,
   OpenSearchIcon,
@@ -41,7 +40,6 @@ describe("db-icons", () => {
     { name: "MSSQLIcon", Component: MSSQLIcon },
     { name: "LibreDBIcon", Component: LibreDBIcon },
     { name: "CouchbaseIcon", Component: CouchbaseIcon },
-    { name: "ClickHouseIcon", Component: ClickHouseIcon },
     { name: "DruidIcon", Component: DruidIcon },
     // This list is hand-written and NOT enforced by any type, so a new provider's
     // icon is only covered because its name was added here (#424 Phase 1).

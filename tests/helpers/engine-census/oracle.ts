@@ -74,4 +74,8 @@ export const census = {
     Infinity: "BINARY_DOUBLE_INFINITY",
     "-Infinity": "-BINARY_DOUBLE_INFINITY",
   },
+  // The catalog-only workflows open on Oracle and offer both; its EXPLAIN PLAN writes into PLAN_TABLE, refused to its
+  // read-only user.
+  unservedAgentOffers: ["inspect_plan", "profile_table"],
+  declaresInlineRowEdit: true,
 } satisfies EngineCensus;

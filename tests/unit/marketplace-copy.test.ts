@@ -29,6 +29,8 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { DB_UI_CONFIG, getDBConfig } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
+import { censusOf } from "../helpers/engine-census";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 
 const REPO_ROOT = join(import.meta.dir, "../..");
 const PROVIDER_ROOT = join(REPO_ROOT, "src/lib/db/providers");
@@ -282,20 +284,16 @@ describe("no listing claims data management on an engine that cannot edit", () =
       "Apache Druid, Elasticsearch, OpenSearch, Apache Trino and Apache Cassandra.";
     const claims = manageDataClaims(submitted);
     expect(claims).toHaveLength(1);
-    // The nine it named, by id. Pinned rather than read from `notEditable`, which grows with every
-    // engine that ships unable to edit: Prometheus (#1085) is in that set and was never in this
-    // sentence, which predates it.
-    expect(overclaimed(claims[0])).toEqual([
-      "cassandra",
-      "clickhouse",
-      "couchbase",
-      "druid",
-      "elasticsearch",
-      "mongodb",
-      "opensearch",
-      "redis",
-      "trino",
-    ]);
+    // The engines it named that cannot edit, by id: the legacy engines whose census states their provider declares no
+    // inline row editing (`declaresInlineRowEdit`, tests/helpers/engine-census/) and whose label the sentence names.
+    // Read from the transcribed census rather than from `notEditable`, which the provider files derive, so the two
+    // halves are independent; and filtered by the sentence, since `notEditable` grows with every engine that ships
+    // unable to edit: Prometheus (#1085) is in that set and was never in this sentence, which predates it.
+    const named = legacyEngineIds()
+      .filter((type) => !censusOf(type).declaresInlineRowEdit && submitted.includes(getDBConfig(type).label))
+      .sort();
+    expect(named.length).toBeGreaterThan(0);
+    expect(overclaimed(claims[0])).toEqual(named);
     expect(notEditable).toContain("prometheus");
   });
 

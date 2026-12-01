@@ -65,4 +65,6 @@ export const census = {
   declaredUnreadFields: [],
   sshTunnelRefusal: null,
   exportNonFinite: { NaN: "nan", Infinity: "inf", "-Infinity": "-inf" },
+  unservedAgentOffers: ["profile_table"],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

@@ -51,4 +51,6 @@ export const census = {
   sshTunnelRefusal:
     "LibreDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
   exportNonFinite: null,
+  unservedAgentOffers: [],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

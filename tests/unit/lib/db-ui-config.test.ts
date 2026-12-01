@@ -166,19 +166,6 @@ describe("db-ui-config", () => {
       ]);
     });
 
-    test("clickhouse exposes its label, HTTP port and connection fields", () => {
-      expect(getDBConfig("clickhouse").label).toBe("ClickHouse");
-      expect(getDBConfig("clickhouse").defaultPort).toBe("8123");
-      expect(getDBConfig("clickhouse").connectionFields).toEqual([
-        "host",
-        "port",
-        "user",
-        "password",
-        "database",
-        "connectionString",
-      ]);
-    });
-
     test("druid exposes its label, Router port and connection fields", () => {
       expect(getDBConfig("druid").label).toBe("Apache Druid");
       expect(getDBConfig("druid").defaultPort).toBe("8888");
@@ -454,7 +441,6 @@ describe("db-ui-config", () => {
       expect(isFileBased(getDBConfig("oracle"))).toBe(false);
       expect(isFileBased(getDBConfig("mssql"))).toBe(false);
       expect(isFileBased(getDBConfig("couchbase"))).toBe(false);
-      expect(isFileBased(getDBConfig("clickhouse"))).toBe(false);
       expect(isFileBased(getDBConfig("druid"))).toBe(false);
       expect(isFileBased(getDBConfig("prometheus"))).toBe(false);
       expect(isFileBased(getDBConfig("influxdb"))).toBe(false);

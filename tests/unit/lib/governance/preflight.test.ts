@@ -361,7 +361,7 @@ describe("governance/preflight verifyGovernanceEnvAtBoot", () => {
       GOVERNANCE_POSTGRES_SCHEMA: ["", "bridge", "governance"],
       GOVERNANCE_REFRESH_MS: ["1000", "120000"],
       GOVERNANCE_MAX_STALENESS_MS: ["30000", "3600000"],
-      GOVERNANCE_ALLOWED_ENGINES: ["", "postgres", "postgres, clickhouse"],
+      GOVERNANCE_ALLOWED_ENGINES: ["", "postgres", "postgres, mysql"],
     };
     for (const [variable, values] of Object.entries(accepted)) {
       for (const value of values) {

@@ -71,4 +71,7 @@ export const census = {
   declaredUnreadFields: [],
   sshTunnelRefusal: null,
   exportNonFinite: null,
+  // The catalog-only workflows open on Trino and offer both; the agent path sends only a SELECT, never an EXPLAIN.
+  unservedAgentOffers: ["inspect_plan", "profile_table"],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

@@ -1,9 +1,14 @@
 import { describe, test, expect, mock } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { providerTreeTarget } from "@/lib/api/session-target";
 import { assertNotWholeServer, catalogChoice, catalogSessionConnection, scopeToCatalog } from "@/lib/db/catalog-scope";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { DatabaseConfigError, UnknownProviderError } from "@/lib/db/errors";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
+import { plantedEngineId } from "../../helpers/generator-engine";
+import { admittedFor, admittedManifest, craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 
 /** Running a request in one catalog of a server-level connection (#1530). */
 describe("catalog scope", () => {
@@ -21,7 +26,15 @@ describe("catalog scope", () => {
 /** The catalog sessions a provider declares, honoured only where Studio's record bounds them (M-57). */
 describe("catalog choice bounded by Studio's record (M-57)", () => {
   const postgres = { id: "c", name: "c", type: "postgres", host: "h", database: "" } as DatabaseConnection;
-  const clickhouse = { id: "c", name: "c", type: "clickhouse", host: "h", database: "" } as DatabaseConnection;
+  // A package engine Studio's record does not hold for catalog sessions: its record grants none, and it is served only
+  // from the catalog composed here, which the cases that read it install.
+  const plantedId = plantedEngineId();
+  const plantedCatalog = composeServerCatalog(
+    [admittedFor(`acme-${randomUUID()}`, admittedManifest(plantedId))],
+    [],
+    STUDIO_GRANT_REGISTER,
+  );
+  const planted = { id: "c", name: "c", type: plantedId, host: "h", database: "" } as unknown as DatabaseConnection;
   const declared: ProviderCapabilities = { catalogSessions: true } as ProviderCapabilities;
   const absent = {} as ProviderCapabilities;
 
@@ -37,16 +50,18 @@ describe("catalog choice bounded by Studio's record (M-57)", () => {
     return { built, forCatalog, session };
   }
 
-  test("catalogChoice honours catalog sessions only where the provider declares them, Studio's record holds the engine, and the connection names no database", () => {
+  test("catalogChoice honours catalog sessions only where the provider declares them, Studio's record holds the engine, and the connection names no database", async () => {
     expect(catalogChoice(postgres, declared)).toBe("honoured");
     expect(catalogChoice({ ...postgres, database: undefined }, absent)).toBe("not-declared");
     expect(catalogChoice({ ...postgres, database: "app" }, declared)).toBe("names-database");
     expect(catalogChoice({ ...postgres, database: undefined, connectionString: "postgresql://h/app" }, declared)).toBe(
       "names-database",
     );
-    expect(catalogChoice(clickhouse, declared)).toBe("engine-not-recorded");
-    expect(catalogChoice({ ...clickhouse, database: "app" }, absent)).toBe("not-declared");
-    expect(catalogChoice({ ...clickhouse, database: "app" }, declared)).toBe("engine-not-recorded");
+    await withCatalog(plantedCatalog, () => {
+      expect(catalogChoice(planted, declared)).toBe("engine-not-recorded");
+      expect(catalogChoice({ ...planted, database: "app" }, absent)).toBe("not-declared");
+      expect(catalogChoice({ ...planted, database: "app" }, declared)).toBe("engine-not-recorded");
+    });
   });
 
   test("catalogChoice refuses a type that names no provider, by name", () => {
@@ -65,11 +80,13 @@ describe("catalog choice bounded by Studio's record (M-57)", () => {
   });
 
   test("a provider that declares catalog sessions on an engine Studio's record does not hold is refused a catalog by name, and no session opens", async () => {
-    const { built, forCatalog } = provider(clickhouse, declared);
-    const refusal = await scopeToCatalog(built, "shop").catch((error: unknown) => error);
+    const { built, forCatalog } = provider(planted, declared);
+    const refusal = await withCatalog(plantedCatalog, () =>
+      scopeToCatalog(built, "shop").catch((error: unknown) => error),
+    );
     expect(refusal).toBeInstanceOf(DatabaseConfigError);
     expect((refusal as Error).message).toBe(
-      'This clickhouse connection runs every request in its own database and cannot run one in "shop": its provider declares a session per database, which Studio grants no clickhouse connection',
+      `This ${plantedId} connection runs every request in its own database and cannot run one in "shop": its provider declares a session per database, which Studio grants no ${plantedId} connection`,
     );
     expect(forCatalog).not.toHaveBeenCalled();
   });
@@ -80,11 +97,17 @@ describe("catalog choice bounded by Studio's record (M-57)", () => {
     expect(forCatalog).toHaveBeenCalledWith("shop");
   });
 
-  test("assertNotWholeServer refuses a provider that declares catalog sessions, whatever Studio's record and the connection say", () => {
-    const naming = { ...clickhouse, database: "app" };
-    expect(() => assertNotWholeServer(providerTreeTarget(provider(naming, declared).built))).toThrow(
-      DatabaseConfigError,
-    );
-    expect(() => assertNotWholeServer(providerTreeTarget(provider(naming, absent).built))).not.toThrow();
+  test("assertNotWholeServer refuses a provider that declares catalog sessions, whatever Studio's record and the connection say", async () => {
+    // The target is built over a bridged legacy console, so a legacy engine carries the case: postgres on Studio's own
+    // record, which holds catalog sessions, and on a crafted record that holds none.
+    const naming = { ...postgres, database: "app" };
+    const assertBoth = () => {
+      expect(() => assertNotWholeServer(providerTreeTarget(provider(naming, declared).built))).toThrow(
+        DatabaseConfigError,
+      );
+      expect(() => assertNotWholeServer(providerTreeTarget(provider(naming, absent).built))).not.toThrow();
+    };
+    assertBoth();
+    await withCatalog(craftedCatalog({ postgres: { serverLevelAtCatalogChoice: false } }), assertBoth);
   });
 });

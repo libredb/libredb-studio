@@ -751,6 +751,69 @@ describe("useInlineEditing", () => {
       ]);
     });
 
+    describe("a package SQL engine's exact decimal key that declares its width", () => {
+      // A declared precision settles whether a double carries the decimal: fifteen significant digits or fewer cannot
+      // round, so two such keys stay two doubles, and from sixteen two decimals one unit apart in the last place can
+      // land on one double, which then addresses the neighbouring row. A planted engine that names `decimal` its exact
+      // decimal type and no type float64 reaches that rule; the width is the only thing the two cases change.
+      const decimalKeyed = () =>
+        plantedSqlEngine({
+          edit: (planted) => {
+            declaring("placeholderQuestion")(planted);
+            const inlineEdit = (planted.sqlWriting as Record<string, Record<string, unknown>>).inlineEdit;
+            inlineEdit.instantTypeNames = [];
+            inlineEdit.exactDecimalTypeNames = ["decimal"];
+            inlineEdit.float64TypeNames = [];
+          },
+        });
+      /** The hook over one row keyed by `key`, the result declaring the key column `declared`, its name edited. */
+      const editKeyedBy = async (key: number, declared: string) => {
+        const { catalog, engine } = decimalKeyed();
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({
+                result: makeResult({
+                  rows: [{ id: key, name: "Alice", email: "alice@test.com" }],
+                  columnTypes: { id: declared, name: "TEXT" },
+                }),
+              }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "it's" }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      test("a key whose declared width is fifteen digits is written", async () => {
+        await editKeyedBy(123456789.012345, "DECIMAL(15, 6)");
+
+        expect(mockToastError).not.toHaveBeenCalled();
+        expect(checks().map((body) => [body.sql, body.params])).toEqual([
+          ["SELECT `id`, COUNT(*) AS `key_rows` FROM users WHERE `id` IN (?) GROUP BY `id`", [123456789.012345]],
+        ]);
+        expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual(
+          [["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", 123456789.012345]]],
+        );
+      });
+
+      test("a key whose declared width is sixteen digits is refused before the engine is asked", async () => {
+        await editKeyedBy(9999999999.999998, "DECIMAL(16, 6)");
+
+        expect(checks()).toEqual([]);
+        expect(updateCalls()).toHaveLength(0);
+        expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+          description: expect.stringContaining("it is a fractional number the driver rounded to fit"),
+        });
+      });
+    });
+
     test("a package engine that declares its inline row edit is offered it, and its edit is written under its declared SQL writing with every key float64", async () => {
       const offering = (inlineRowEdit: "offered" | "not-offered") =>
         plantedSqlEngine({
@@ -1350,17 +1413,27 @@ describe("useInlineEditing", () => {
   });
 
   test("quotes the value dialect-aware where the dialect has no positional bind form", async () => {
-    // ClickHouse's provider refuses positional parameters outright, so a statement
-    // built for it has to carry its values as literals — quoted the way ClickHouse
-    // reads them, backslash included. Its `supportsInlineRowEdit` is false today, so
-    // this is the guard that keeps issue #279 from re-opening #290 when a dialect
-    // like it gains row editing.
-    const { result } = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "clickhouse" }),
-        currentTab: makeTab(),
-        executeQuery: mockExecuteQuery as (sql: string) => void,
-      }),
+    // An engine whose provider refuses positional parameters outright has its statement carry its values as literals,
+    // quoted the way its dialect reads them, backslash included: a planted SQL engine that states no placeholder and a
+    // literal writer that doubles the quote and the backslash. This is the guard that keeps issue #279 from re-opening
+    // #290 when a dialect like it gains row editing.
+    const { catalog, engine } = plantedSqlEngine({
+      edit: (planted) => {
+        const writing = planted.sqlWriting as Record<string, unknown>;
+        writing.escapeLiteral = "literalDoubleAndBackslash";
+        writing.unescapeLiteral = "unquoteDoubleAndBackslash";
+        writing.quoteIdentifier = "identifierDoubleQuoted";
+        writing.placeholder = null;
+      },
+    });
+    const { result } = renderHook(
+      () =>
+        useInlineEditing({
+          activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+          currentTab: makeTab(),
+          executeQuery: mockExecuteQuery as (sql: string) => void,
+        }),
+      { catalog },
     );
 
     act(() => {
@@ -3253,71 +3326,6 @@ describe("useInlineEditing", () => {
     });
   });
 
-  test("a ClickHouse Decimal key is written when the column declares a width a double carries", async () => {
-    // MEASURED 2026-09-19 on ClickHouse 26.8.6.5. `zz_s(k Decimal(15,6))` holding
-    // 123456789.012345 and ...346: the two stay two doubles through JSON.parse, the grouped
-    // check answered two groups of one, `WHERE k = 123456789.012345` matched ONE row - its
-    // own - and the UPDATE changed that row alone.
-    //
-    // ClickHouse is the engine that NAMES its precision, which is the fact Oracle withholds:
-    // fifteen digits or fewer cannot round, so nothing here is a rounding of another row's
-    // key and refusing it would take away an edit the engine performs correctly.
-    const seen = countAsks();
-    await applyKeyedBy(123456789.012345, "clickhouse", "Decimal(15, 6)");
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
-  test("a narrow ClickHouse Decimal is written, and the old message would have been false about it", async () => {
-    // `Decimal(9, 2)` cannot hold a value a double rounds, so the refusal's own sentence -
-    // that the column holds more digits than a 64-bit float carries - was untrue of it.
-    const seen = countAsks();
-    await applyKeyedBy(1234567.89, "clickhouse", "Decimal(9, 2)");
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
-  test("a ClickHouse Decimal wider than a double is still refused, because two rows land on one number", async () => {
-    // Same session, `zz_f(k Decimal(18,6))` holding 123456789012.345678 and ...679: both
-    // arrive as the double 123456789012.34567, and that value matched BOTH rows. The
-    // declared width is what tells this case from the one above.
-    const seen = countAsks();
-    await applyKeyedBy(123456789012.34567, "clickhouse", "Decimal(18, 6)");
-
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("it is a fractional number the driver rounded to fit"),
-    });
-  });
-
-  test("a ClickHouse Decimal(16, 6) is refused, which is where two decimals first land on one double", async () => {
-    // MEASURED 2026-09-19 on ClickHouse 26.8.6.5, `zzn16(k Decimal(16,6)) ENGINE=MergeTree
-    // ORDER BY tuple()` holding 9999999999.999998 and 9999999999.999999. The JSON body spells
-    // both out in full, `JSON.parse` lands BOTH on the double 9999999999.999998, and
-    // `SELECT count(), groupArray(toString(k)) FROM zzn16 WHERE k = 9999999999.999998`
-    // answered `1 ['9999999999.999998']` - the NEIGHBOUR of the row whose last digit was
-    // rounded away. The grouped guard sees its one row, the UPDATE lands on the wrong row and
-    // reports success: the Oracle defect, on a second engine, at precision SIXTEEN.
-    //
-    // Sixteen is exactly where it starts. Measured over the same shape at scale 6, precisions
-    // 10 to 15 keep their two doubles apart and 16 to 20 do not, so fifteen is the last width
-    // that cannot round and this pins the UPPER edge of `DOUBLE_EXACT_DIGITS`. Without this
-    // case, raising that constant from 15 to 16 leaves every other test in this file green.
-    const seen = countAsks();
-    await applyKeyedBy(9999999999.999998, "clickhouse", "Decimal(16, 6)");
-
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("it is a fractional number the driver rounded to fit"),
-    });
-  });
-
   test("a decimal that declares no width is still refused, which is the Oracle case", async () => {
     // A declaration with no parameters answers nothing, so it stays on the closed side. This
     // is what keeps Oracle NUMBER refused now that a parameterised declaration can pass.
@@ -3598,18 +3606,6 @@ describe("useInlineEditing", () => {
     expect(seen).toHaveLength(1);
     expect(updateCalls()).toHaveLength(1);
     expect(mockToastError).not.toHaveBeenCalled();
-  });
-
-  test("a wrapped ClickHouse DateTime64 is read through its wrappers", async () => {
-    // ClickHouse spells a nullable column by WRAPPING the real type, so the wrappers come
-    // off before the first word is read.
-    const seen = countAsks();
-    await applyKeyedBy("2026-01-01 10:00:00.123456", "clickhouse", "Nullable(DateTime64(6, 'UTC'))");
-
-    expect(seen).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("in 1 row you edited it is a date and time"),
-    });
   });
 
   test("a column called constructor declares nothing rather than inheriting one", async () => {
