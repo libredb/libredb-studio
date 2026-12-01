@@ -52,16 +52,15 @@
  *   An import of `workflowToolRules` from `languages/server.ts`, a family projection of one, or a member of that name
  *   of a namespace import of that module, is R9 too.
  * - R3: the tiers, each finding the first forbidden module a chain meets, not every module past it. The server modules never reach the execution tier; the client packs never reach a server module, an
- *   execution module or a `node:`/`bun:` builtin; the language verifiers and `goal-claims.ts` never reach
- *   `goal-verifier.ts`; `goal-verifier.ts`, `goal-claims.ts` and every verifier module never reach `tools.ts` or a
- *   server, adapter or definitions module; the MCP facets, `languages/mcp.ts` and each pack's `mcp.ts`, never reach the
+ *   execution module or a `node:`/`bun:` builtin, and neither does the generated client overlay index; the language
+ *   verifiers and `goal-claims.ts` never reach `goal-verifier.ts`; `goal-verifier.ts`, `goal-claims.ts` and every
+ *   verifier module never reach `tools.ts` or a server, adapter or definitions module; the MCP facets, `languages/mcp.ts` and each pack's `mcp.ts`, never reach the
  *   execution tier or a module under `src/lib/mcp/`, which reads them; and no runtime cycle among the agent modules passes through `languages/` or
  *   a shared module. A dynamic `import("x")` or `require("x")` with a literal specifier counts as an import, for R2
  *   and R3 alike.
  * - R6: every `*_SERVER_OVERLAY` and `*_CLIENT_OVERLAY` an engine module under `languages/<family>/engines/` declares,
- *   exported or not, is declared `satisfies` its overlay type, `AgentEngineServerOverlay<...>`,
- *   `AgentEngineClientOverlay<...>` or `{ dialect: ClientDialectOf<...> }`, so the excess-property check holds every
- *   overlay to its family's dialect; an export list gives an overlay's name to nothing but such a declaration of the
+ *   exported or not, is declared `satisfies` its overlay type, `AgentEngineServerOverlay<...>` or
+ *   `AgentEngineClientOverlay<...>`, so the excess-property check holds every overlay to its family's dialect; an export list gives an overlay's name to nothing but such a declaration of the
  *   same file, whatever its local name, so a re-export from another module fails; no engine module writes `export *`;
  *   and no binding pattern binds an overlay's name.
  * - R7: no core file declares a name of a dialect table the engine overlays absorbed (`CATALOG_PLANS` and the rest of
@@ -806,7 +805,11 @@ function layeringFindings(planted: Planted = {}): string[] {
   };
   const files = sourcesUnder(AGENT);
   for (const file of [...SERVER_SIDE, ...files.filter(isEngineServerModule)]) forbid(file, isExecution, "server");
-  for (const file of files.filter((path) => new RegExp(`^${LANGUAGES}/(.+/)?client\\.ts$`).test(path))) {
+  for (const file of files.filter(
+    (path) =>
+      new RegExp(`^${LANGUAGES}/(.+/)?client\\.ts$`).test(path) ||
+      path === `${LANGUAGES}/engines/legacy-client-overlays.generated.ts`,
+  )) {
     forbid(file, isClientForbidden, "client");
   }
   for (const file of [
@@ -860,7 +863,7 @@ function plantInTypeAlias(file: string, name: string, member: string): Planted {
 const prepend = (file: string, code: string): Planted => ({ [file]: `${code}\n${read(file)}` });
 
 /** The overlay types an engine overlay may be declared `satisfies`, as written. */
-const OVERLAY_TYPE = /^(AgentEngine(Server|Client)Overlay<[\s\S]+>|\{\s*dialect: ClientDialectOf<[\s\S]+>;?\s*\})$/;
+const OVERLAY_TYPE = /^AgentEngine(Server|Client)Overlay<[\s\S]+>$/;
 
 const OVERLAY_NAME = /_(SERVER|CLIENT)_OVERLAY$/;
 
@@ -1024,15 +1027,13 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
     const exported = sourcesUnder(LANGUAGES)
       .filter((file) => new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file))
       .flatMap((file) => Array.from(read(file).matchAll(/^export const (\w+_(SERVER|CLIENT)_OVERLAY)\b/gm)));
-    // Each engine's module exports its server overlay and its language's client module its client overlay.
+    // Each engine's module exports its server overlay alone: its client row is generated from its declaration.
     const engineModules = sourcesUnder(LANGUAGES).filter(
       (file) =>
-        new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file) &&
-        !file.endsWith("/client.ts") &&
-        /^export const \w+_SERVER_OVERLAY\b/m.test(read(file)),
+        new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file) && /^export const \w+_SERVER_OVERLAY\b/m.test(read(file)),
     );
     expect(engineModules.length).toBeGreaterThan(0);
-    expect(exported).toHaveLength(2 * engineModules.length);
+    expect(exported).toHaveLength(engineModules.length);
   });
 
   test("an overlay that drops its satisfies fails R6", () => {
@@ -1044,10 +1045,11 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
   });
 
   test("an overlay declared satisfies another type fails R6", () => {
-    const client = `${LANGUAGES}/mongo/engines/client.ts`;
-    const text = read(client);
-    const planted = { [client]: text.replace('satisfies AgentEngineClientOverlay<"mongo">', "satisfies object") };
-    expect(overlayShapeFindings(planted)).toEqual([`${client}#MONGODB_CLIENT_OVERLAY: R6`]);
+    const mongodb = `${LANGUAGES}/mongo/engines/mongodb.ts`;
+    const text = read(mongodb);
+    const planted = { [mongodb]: text.replace('satisfies AgentEngineServerOverlay<"mongo">', "satisfies object") };
+    expect(planted[mongodb]).not.toBe(text);
+    expect(overlayShapeFindings(planted)).toEqual([`${mongodb}#MONGODB_SERVER_OVERLAY: R6`]);
   });
 
   test("an overlay declared without export and exported by name still fails R6", () => {
@@ -1088,9 +1090,9 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
   });
 
   test("a name exported as an overlay that is no shaped overlay declaration fails R6", () => {
-    const client = `${LANGUAGES}/mongo/engines/client.ts`;
-    const planted = { [client]: `${read(client)}\nconst loose = {};\nexport { loose as LOOSE_CLIENT_OVERLAY };\n` };
-    expect(overlayShapeFindings(planted)).toEqual([`${client}#LOOSE_CLIENT_OVERLAY: R6`]);
+    const mongodb = `${LANGUAGES}/mongo/engines/mongodb.ts`;
+    const planted = { [mongodb]: `${read(mongodb)}\nconst loose = {};\nexport { loose as LOOSE_SERVER_OVERLAY };\n` };
+    expect(overlayShapeFindings(planted)).toEqual([`${mongodb}#LOOSE_SERVER_OVERLAY: R6`]);
   });
 });
 
@@ -1522,7 +1524,7 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("the engine server resolver imported by a client overlay fails the client tier", () => {
-    const client = `${LANGUAGES}/sql/engines/client.ts`;
+    const client = `${LANGUAGES}/engines/legacy-client-overlays.generated.ts`;
     const engines = `${LANGUAGES}/engines/client.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
     const claims = `${AGENT}/goal-claims.ts`;
@@ -1533,7 +1535,7 @@ describe("planted violations yield exactly their findings", () => {
     // The server registry composes its availability tables over the manifest's requirement engines, so one closes there
     // too.
     const toCard = `${toServer} -> ${LANGUAGES}/server.ts`;
-    expect(layeringFindings(prepend(client, 'import "../../engines/server";'))).toEqual([
+    expect(layeringFindings(prepend(client, 'import "./server";'))).toEqual([
       `R3 client: ${engines} reaches ${server} through ${engines} -> ${client} -> ${server}`,
       `R3 client: ${client} reaches ${server} through ${client} -> ${server}`,
       `R3 cycle: ${toCard} -> ${AGENT}/agent-manifest.ts`,
@@ -1551,12 +1553,13 @@ describe("planted violations yield exactly their findings", () => {
   test("the execution tier imported by an engine server overlay fails the server tier and closes a cycle", () => {
     const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
+    const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const index = `${LANGUAGES}/sql/index.ts`;
     const profile = `${AGENT}/table-profile.ts`;
     const composed = `${AGENT}/composed-sql.ts`;
-    const toIndex = `${server} -> ${postgres} -> ${index}`;
+    const toIndex = `${server} -> ${generated} -> ${postgres} -> ${index}`;
     expect(layeringFindings(prepend(postgres, 'import "../index";'))).toEqual([
-      `R3 cycle: ${server} -> ${postgres} -> ${index} -> ${TOOLS} -> ${server}`,
+      `R3 cycle: ${generated} -> ${postgres} -> ${index} -> ${TOOLS} -> ${server} -> ${generated}`,
       `R3 server: ${composed} reaches ${index} through ${composed} -> ${toIndex}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${toIndex}`,
       `R3 server: ${server} reaches ${index} through ${toIndex}`,
@@ -1570,9 +1573,10 @@ describe("planted violations yield exactly their findings", () => {
   test("a core reader of the resolver imported at run time by an engine overlay closes a cycle", () => {
     const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
+    const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const profile = `${AGENT}/table-profile.ts`;
     expect(layeringFindings(prepend(postgres, 'import "../../../table-profile";'))).toEqual([
-      `R3 cycle: ${server} -> ${postgres} -> ${profile} -> ${server}`,
+      `R3 cycle: ${generated} -> ${postgres} -> ${profile} -> ${server} -> ${generated}`,
     ]);
     // The overlays read the core through type-only imports, which load nothing.
     expect(read(postgres)).toContain('import type { AgentProfileComposition } from "../../../table-profile";');
@@ -1581,18 +1585,20 @@ describe("planted violations yield exactly their findings", () => {
   test("the plan dispatcher imported at run time by an engine overlay closes a cycle", () => {
     const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
+    const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const composed = `${AGENT}/composed-sql.ts`;
     expect(layeringFindings(prepend(postgres, 'import "../../../composed-sql";'))).toEqual([
-      `R3 cycle: ${composed} -> ${server} -> ${postgres} -> ${composed}`,
+      `R3 cycle: ${composed} -> ${server} -> ${generated} -> ${postgres} -> ${composed}`,
     ]);
   }, 60_000);
 
   test("the statistics reader imported at run time by an engine overlay closes a cycle", () => {
     const sqlite = `${LANGUAGES}/sql/engines/sqlite.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
+    const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const stats = `${AGENT}/schema-stats.ts`;
     expect(layeringFindings(prepend(sqlite, 'import "../../../schema-stats";'))).toEqual([
-      `R3 cycle: ${server} -> ${sqlite} -> ${stats} -> ${server}`,
+      `R3 cycle: ${generated} -> ${sqlite} -> ${stats} -> ${server} -> ${generated}`,
     ]);
     // The overlays read the reader's types through a type-only import, which loads nothing.
     expect(read(sqlite)).toContain(
@@ -1603,9 +1609,10 @@ describe("planted violations yield exactly their findings", () => {
   test("the grounding capture imported at run time by an engine overlay closes a cycle", () => {
     const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
     const server = `${LANGUAGES}/engines/server.ts`;
+    const generated = `${LANGUAGES}/engines/legacy-server-overlays.generated.ts`;
     const snapshot = `${AGENT}/context-snapshot.ts`;
     expect(layeringFindings(prepend(postgres, 'import "../../../context-snapshot";'))).toEqual([
-      `R3 cycle: ${snapshot} -> ${server} -> ${postgres} -> ${snapshot}`,
+      `R3 cycle: ${snapshot} -> ${server} -> ${generated} -> ${postgres} -> ${snapshot}`,
     ]);
   }, 60_000);
 

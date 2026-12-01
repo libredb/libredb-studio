@@ -7,7 +7,7 @@ import type { AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseProvider } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
 import * as DUCKDB from "@/lib/agent/languages/sql/engines/duckdb";
-import * as SQL_CLIENT_OVERLAYS from "@/lib/agent/languages/sql/engines/client";
+import * as LEGACY_CLIENT from "@/lib/agent/languages/engines/legacy-client-overlays.generated";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
@@ -22,10 +22,10 @@ afterAll(forgetHostCore);
  * `queryReadOnly`, the catalog read reaches the model as the rows the mapper wrote, and the workflow whose verdict
  * needs a plan stays refused for the reason it always was.
  *
- * No shipped engine is that engine yet, so this file substitutes DuckDB's engine modules with a double that declares
- * exactly that dialect. `mock.module` is process-wide, so the substitution is made before anything that reaches the
- * engine registry is loaded: every such module is imported dynamically below it, and the runner gives this file its
- * own process.
+ * No shipped engine is that engine yet, so this file substitutes DuckDB's agent leg and its generated client row with a
+ * double that declares exactly that dialect. `mock.module` is process-wide, so the substitution is made before
+ * anything that reaches the engine registry is loaded: every such module is imported dynamically below it, and the
+ * runner gives this file its own process.
  */
 
 /** The statement the double composes for each kind, and the engine's own column names it answers under. */
@@ -60,7 +60,7 @@ const CATALOG_READ: AgentCatalogRead = Object.freeze({
 
 // Captured as plain objects before the substitution: a namespace follows its replacement.
 const REAL_DUCKDB = { ...DUCKDB };
-const REAL_SQL_CLIENT_OVERLAYS = { ...SQL_CLIENT_OVERLAYS };
+const REAL_LEGACY_CLIENT_OVERLAYS = { ...LEGACY_CLIENT.LEGACY_CLIENT_OVERLAYS };
 mock.module("@/lib/agent/languages/sql/engines/duckdb", () => ({
   ...REAL_DUCKDB,
   DUCKDB_SERVER_OVERLAY: {
@@ -73,11 +73,20 @@ mock.module("@/lib/agent/languages/sql/engines/duckdb", () => ({
     }),
   },
 }));
-mock.module("@/lib/agent/languages/sql/engines/client", () => ({
-  ...REAL_SQL_CLIENT_OVERLAYS,
-  DUCKDB_CLIENT_OVERLAY: {
-    dialect: Object.freeze({ catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" }),
-  },
+mock.module("@/lib/agent/languages/engines/legacy-client-overlays.generated", () => ({
+  LEGACY_CLIENT_OVERLAYS: Object.freeze({
+    ...REAL_LEGACY_CLIENT_OVERLAYS,
+    duckdb: Object.freeze({
+      family: "sql",
+      overlay: Object.freeze({
+        dialect: Object.freeze({
+          catalogRead: "supported",
+          planEstimate: "unsupported",
+          catalogCapture: "unsupported",
+        }),
+      }),
+    }),
+  }),
 }));
 
 const { workflowAvailability } = await import("../../../helpers/bundled-agent-registry");

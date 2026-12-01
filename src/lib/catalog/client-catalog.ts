@@ -113,8 +113,8 @@ export interface ClientEngine {
    * Whether the engine's package declares a catalog capture on the dialect its register row grants (declared data,
    * `grantedDialect` in src/lib/db/granted-dialect.ts), which is exactly where the server composes the engine's
    * grounding as a composed catalog read. False for a bundled engine, whose capture is its row of the client registry
-   * (src/lib/agent/languages/sql/engines/client.ts) until it moves into its package. Plan mode's posture names the
-   * engines whose grounding is a composed catalog read from it.
+   * (src/lib/agent/languages/engines/legacy-client-overlays.generated.ts) until it moves into its package. Plan mode's
+   * posture names the engines whose grounding is a composed catalog read from it.
    */
   readonly declaredCatalogCapture: boolean;
   /**

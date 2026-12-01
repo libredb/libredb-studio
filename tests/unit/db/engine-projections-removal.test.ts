@@ -43,12 +43,18 @@ import {
   renderStatementLanguageData,
 } from "../../../scripts/generate-engine-catalog";
 import {
+  agentLanguageFiles,
+  LEGACY_CLIENT_OVERLAYS_MODULE,
   LEGACY_ENGINE_FACETS_MODULE,
   LEGACY_MIGRATION_DDL_MODULE,
+  LEGACY_SERVER_OVERLAYS_MODULE,
+  projectLegacyAgentOverlays,
   projectLegacyModules,
   providerFiles,
+  renderLegacyClientOverlays,
   renderLegacyEngineFacets,
   renderLegacyMigrationDdl,
+  renderLegacyServerOverlays,
 } from "../../../scripts/legacy-module-index";
 import { defaultConnection, savedConnectionNotice, shownConnection } from "@/lib/connection-availability";
 import { readGrantRegister } from "@libredb/grant-register";
@@ -494,6 +500,55 @@ describe("each projection of the admitted declarations, built with and without a
       expect(JSON.stringify(index)).toBe(JSON.stringify(built));
       expect(renderLegacyEngineFacets(index)).toBe(renderLegacyEngineFacets(built));
       expect(renderLegacyMigrationDdl(index)).toBe(renderLegacyMigrationDdl(built));
+    }
+  });
+
+  test("the legacy agent overlay index built with the fixture engine holds its leg and client row, and with it removed is exactly a fresh build from the remaining set and the committed modules", () => {
+    const files = agentLanguageFiles(ROOT);
+    // The fixture's agent leg, planted in the file listing only: the index reads paths, never a file's text. Its
+    // overlay is postgres's, copied by the fixture declaration.
+    const leg = "src/lib/agent/languages/sql/engines/acmefoo.ts";
+    const shipped = projectLegacyAgentOverlays(ADMITTED, files);
+    const withFixture = projectLegacyAgentOverlays([...ADMITTED, FIXTURE], [...files, leg]);
+
+    expect(withFixture.server.find(({ id }) => id === "acmefoo")).toEqual({
+      id: "acmefoo",
+      path: leg,
+      specifier: "@/lib/agent/languages/sql/engines/acmefoo",
+      exportName: "ACMEFOO_SERVER_OVERLAY",
+    });
+    const postgres = shipped.client.find(({ id }) => id === "postgres");
+    if (postgres === undefined) throw new Error("the agent overlay index holds no postgres row");
+    expect(withFixture.client.find(({ id }) => id === "acmefoo")).toEqual({ ...postgres, id: "acmefoo" });
+    expect(withFixture.server).toHaveLength(shipped.server.length + 1);
+    expect(renderLegacyServerOverlays(withFixture)).toContain("acmefoo: Object.freeze({ ...ACMEFOO_SERVER_OVERLAY }),");
+
+    const removed = projectLegacyAgentOverlays(
+      [...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id),
+      [...files, leg].filter((file) => file !== leg),
+    );
+    expect(removed).toEqual(shipped);
+    expect(renderLegacyServerOverlays(removed)).toBe(
+      readFileSync(path.join(ROOT, LEGACY_SERVER_OVERLAYS_MODULE), "utf8"),
+    );
+    expect(renderLegacyClientOverlays(removed)).toBe(
+      readFileSync(path.join(ROOT, LEGACY_CLIENT_OVERLAYS_MODULE), "utf8"),
+    );
+  });
+
+  test("the legacy agent overlay index is the same whatever order the declarations and the agent files are given in", () => {
+    const files = agentLanguageFiles(ROOT);
+    const built = projectLegacyAgentOverlays(ADMITTED, files);
+
+    for (const [declarations, listing] of [
+      [[...ADMITTED].reverse(), [...files].reverse()],
+      [shuffled(ADMITTED), shuffled(files)],
+    ] as const) {
+      const index = projectLegacyAgentOverlays(declarations, listing);
+      expect(index).toEqual(built);
+      expect(JSON.stringify(index)).toBe(JSON.stringify(built));
+      expect(renderLegacyServerOverlays(index)).toBe(renderLegacyServerOverlays(built));
+      expect(renderLegacyClientOverlays(index)).toBe(renderLegacyClientOverlays(built));
     }
   });
 

@@ -2,9 +2,11 @@
  * The engines' server dialects (#1821): the one way the core reaches an engine's dialect-bound members.
  *
  * Server tier. The registry is total over `AgentEngineType`, so an engine that speaks a statement language does not
- * compile until it registers an overlay here, and it keeps each engine module's overlay whole: its `dialect`, and any
+ * compile until its agent leg has a row, and it keeps each engine module's overlay whole: its `dialect`, and any
  * member `ENGINE_OVERRIDABLE_SERVER_MEMBERS` names, which `runServerPack` lays over the family pack. The type allows no
- * other member, since every other consumer reads the family pack and an override of it would reach no reader.
+ * other member, since every other consumer reads the family pack and an override of it would reach no reader. Its rows
+ * are generated: `bun run engines:generate` writes each legacy engine's row, imported from its agent leg, into
+ * `legacy-server-overlays.generated.ts` (scripts/legacy-module-index.ts), so this module imports no engine module.
  *
  * `engineServerDialect` is total over the served engines: a package engine granted SQL reads its record's dialect
  * (`packageServerDialect`, M-67); any other with no overlay dialect answers `NO_SERVER_DIALECT`, as grounding and
@@ -15,26 +17,6 @@
  * read back to it by the census, tests/unit/db/engine-declarations.test.ts (docs/providers/CONTRACT.md, clause M-67).
  */
 import { type EngineId, servedEngineRecord } from "@/lib/db/server-catalog";
-import { INFLUXDB_SERVER_OVERLAY } from "../influxql/engines/influxdb";
-import { KUBERNETES_SERVER_OVERLAY } from "../kubectl/engines/kubernetes";
-import { LIBREDB_SERVER_OVERLAY } from "../libredbkv/engines/libredb";
-import { MONGODB_SERVER_OVERLAY } from "../mongo/engines/mongodb";
-import { WEAVIATE_SERVER_OVERLAY } from "../weaviateapi/engines/weaviate";
-import { QDRANT_SERVER_OVERLAY } from "../qdrantapi/engines/qdrant";
-import { NEO4J_SERVER_OVERLAY } from "../cypher/engines/neo4j";
-import { MILVUS_SERVER_OVERLAY } from "../milvusrpc/engines/milvus";
-import { REDIS_SERVER_OVERLAY } from "../rediscli/engines/redis";
-import { ETCD_SERVER_OVERLAY } from "../etcdctl/engines/etcd";
-import { OXIA_SERVER_OVERLAY } from "../oxiacli/engines/oxia";
-import { RABBITMQ_SERVER_OVERLAY } from "../rabbitread/engines/rabbitmq";
-import { S3_SERVER_OVERLAY } from "../s3api/engines/s3";
-import { FIRESTORE_SERVER_OVERLAY } from "../fsquery/engines/firestore";
-import { SNMP_SERVER_OVERLAY } from "../snmpget/engines/snmp";
-import { NETCONF_SERVER_OVERLAY } from "../netconfrpc/engines/netconf";
-import { MODBUS_SERVER_OVERLAY } from "../modbusread/engines/modbus";
-import { PROMETHEUS_SERVER_OVERLAY } from "../promql/engines/prometheus";
-import { OPCUA_SERVER_OVERLAY } from "../opcuaread/engines/opcua";
-import { MTCONNECT_SERVER_OVERLAY } from "../mtconnectread/engines/mtconnect";
 import type { AgentStatementLanguageId } from "../../agent-manifest";
 import { statementFamilyOf } from "../client";
 import { defineOverlay } from "../overlay";
@@ -47,61 +29,11 @@ import type {
   FacetOverrides,
 } from "../pack";
 import { languageServerPack, servedClientPacks } from "../server";
-import { CASSANDRA_SERVER_OVERLAY } from "../sql/engines/cassandra";
-import { CLICKHOUSE_SERVER_OVERLAY } from "../sql/engines/clickhouse";
-import { COUCHBASE_SERVER_OVERLAY } from "../sql/engines/couchbase";
-import { DB2_SERVER_OVERLAY } from "../sql/engines/db2";
-import { DRUID_SERVER_OVERLAY } from "../sql/engines/druid";
-import { DUCKDB_SERVER_OVERLAY } from "../sql/engines/duckdb";
-import { ELASTICSEARCH_SERVER_OVERLAY } from "../sql/engines/elasticsearch";
-import { INFLUXDB3_SERVER_OVERLAY } from "../sql/engines/influxdb3";
-import { MSSQL_SERVER_OVERLAY } from "../sql/engines/mssql";
-import { MYSQL_SERVER_OVERLAY } from "../sql/engines/mysql";
-import { OPENSEARCH_SERVER_OVERLAY } from "../sql/engines/opensearch";
-import { ORACLE_SERVER_OVERLAY } from "../sql/engines/oracle";
-import { POSTGRES_SERVER_OVERLAY } from "../sql/engines/postgres";
-import { SQLITE_SERVER_OVERLAY } from "../sql/engines/sqlite";
-import { TRINO_SERVER_OVERLAY } from "../sql/engines/trino";
 import { packageServerDialect, servedPackageDialects } from "../../package-dialect";
 import { engineFamily } from "./client";
+import { LEGACY_SERVER_OVERLAYS } from "./legacy-server-overlays.generated";
 
-const SERVER_OVERLAYS: AgentEngineServerOverlays = Object.freeze({
-  postgres: Object.freeze({ ...POSTGRES_SERVER_OVERLAY }),
-  sqlite: Object.freeze({ ...SQLITE_SERVER_OVERLAY }),
-  duckdb: Object.freeze({ ...DUCKDB_SERVER_OVERLAY }),
-  mssql: Object.freeze({ ...MSSQL_SERVER_OVERLAY }),
-  mysql: Object.freeze({ ...MYSQL_SERVER_OVERLAY }),
-  clickhouse: Object.freeze({ ...CLICKHOUSE_SERVER_OVERLAY }),
-  influxdb3: Object.freeze({ ...INFLUXDB3_SERVER_OVERLAY }),
-  elasticsearch: Object.freeze({ ...ELASTICSEARCH_SERVER_OVERLAY }),
-  opensearch: Object.freeze({ ...OPENSEARCH_SERVER_OVERLAY }),
-  oracle: Object.freeze({ ...ORACLE_SERVER_OVERLAY }),
-  db2: Object.freeze({ ...DB2_SERVER_OVERLAY }),
-  cassandra: Object.freeze({ ...CASSANDRA_SERVER_OVERLAY }),
-  couchbase: Object.freeze({ ...COUCHBASE_SERVER_OVERLAY }),
-  druid: Object.freeze({ ...DRUID_SERVER_OVERLAY }),
-  trino: Object.freeze({ ...TRINO_SERVER_OVERLAY }),
-  mongodb: Object.freeze({ ...MONGODB_SERVER_OVERLAY }),
-  kubernetes: Object.freeze({ ...KUBERNETES_SERVER_OVERLAY }),
-  libredb: Object.freeze({ ...LIBREDB_SERVER_OVERLAY }),
-  influxdb: Object.freeze({ ...INFLUXDB_SERVER_OVERLAY }),
-  weaviate: Object.freeze({ ...WEAVIATE_SERVER_OVERLAY }),
-  qdrant: Object.freeze({ ...QDRANT_SERVER_OVERLAY }),
-  neo4j: Object.freeze({ ...NEO4J_SERVER_OVERLAY }),
-  milvus: Object.freeze({ ...MILVUS_SERVER_OVERLAY }),
-  redis: Object.freeze({ ...REDIS_SERVER_OVERLAY }),
-  etcd: Object.freeze({ ...ETCD_SERVER_OVERLAY }),
-  oxia: Object.freeze({ ...OXIA_SERVER_OVERLAY }),
-  rabbitmq: Object.freeze({ ...RABBITMQ_SERVER_OVERLAY }),
-  s3: Object.freeze({ ...S3_SERVER_OVERLAY }),
-  firestore: Object.freeze({ ...FIRESTORE_SERVER_OVERLAY }),
-  snmp: Object.freeze({ ...SNMP_SERVER_OVERLAY }),
-  netconf: Object.freeze({ ...NETCONF_SERVER_OVERLAY }),
-  modbus: Object.freeze({ ...MODBUS_SERVER_OVERLAY }),
-  prometheus: Object.freeze({ ...PROMETHEUS_SERVER_OVERLAY }),
-  opcua: Object.freeze({ ...OPCUA_SERVER_OVERLAY }),
-  mtconnect: Object.freeze({ ...MTCONNECT_SERVER_OVERLAY }),
-} satisfies AgentEngineServerOverlays);
+const SERVER_OVERLAYS: AgentEngineServerOverlays = LEGACY_SERVER_OVERLAYS;
 
 /** What an engine with no dialect answers: every member unsupported. */
 const NO_SERVER_DIALECT: AgentEngineServerDialect = Object.freeze({

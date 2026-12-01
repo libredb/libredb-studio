@@ -29,7 +29,7 @@ import { MTCONNECTREAD_PACK } from "@/lib/agent/languages/mtconnectread/index";
 import { KUBECTL_PACK } from "@/lib/agent/languages/kubectl/index";
 import { LIBREDBKV_PACK } from "@/lib/agent/languages/libredbkv/index";
 import { MONGO_PACK } from "@/lib/agent/languages/mongo/index";
-import { defineOverlay, dialectOnly, ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "@/lib/agent/languages/overlay";
+import { defineOverlay, ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "@/lib/agent/languages/overlay";
 import type { AgentEngineClientDialect, AgentEngineServerDialect } from "@/lib/agent/languages/pack";
 import { languageServerPack } from "@/lib/agent/languages/server";
 import * as POSTGRES from "@/lib/agent/languages/sql/engines/postgres";
@@ -107,8 +107,8 @@ const CLIENT_DIALECT_MEMBERS: readonly (keyof AgentEngineClientDialect)[] = [
 /** Studio's statement language modules, each with its engine overlay modules under its `engines/` directory. */
 const LANGUAGES = path.resolve(import.meta.dir, "../../../../src/lib/agent/languages");
 
-/** An overlay module's source exports a server or client overlay by name; a helper beside it (a DDL reader) does not. */
-const EXPORTS_AN_OVERLAY = /^export const \w+_(SERVER|CLIENT)_OVERLAY\b/m;
+/** An overlay module's source exports a server overlay by name; a helper beside it (a DDL reader) does not. */
+const EXPORTS_AN_OVERLAY = /^export const \w+_SERVER_OVERLAY\b/m;
 
 /**
  * Every engine overlay module the tree holds, keyed `<language>/engines/<module>`: each module under
@@ -137,7 +137,7 @@ const exportedOverlays = (): readonly (readonly [string, object])[] =>
     .flatMap(([module, exports]) =>
       Object.entries(exports).map(([name, overlay]) => [`${module}#${name}`, overlay as object] as const),
     )
-    .filter(([name]) => /_(SERVER|CLIENT)_OVERLAY$/.test(name));
+    .filter(([name]) => /_SERVER_OVERLAY$/.test(name));
 
 const without = (facet: object, key: string): Record<string, unknown> =>
   Object.fromEntries(Object.entries(facet).filter(([name]) => name !== key));
@@ -188,22 +188,22 @@ describe("the engine registry", () => {
     );
   });
 
-  test("every engine module's server overlay holds a dialect and overridable members, its client one a dialect alone (ruling 2)", () => {
+  test("every engine module's server overlay holds a dialect and overridable members (ruling 2)", () => {
     const exported = exportedOverlays();
-    // Each engine's module exports its server overlay and its language's client module its client overlay.
-    const engineModules = Object.keys(ENGINE_MODULES).filter((module) => !module.endsWith("/client"));
+    // Each engine's module exports its server overlay; its client row is generated from its declaration.
+    const engineModules = Object.keys(ENGINE_MODULES);
     expect(engineModules.length).toBeGreaterThan(0);
-    expect(exported).toHaveLength(2 * engineModules.length);
+    expect(exported).toHaveLength(engineModules.length);
     // The one other export is the PostgreSQL retry's rewrite, which its tests call directly.
     expect(
       Object.entries(ENGINE_MODULES)
         .flatMap(([module, exports]) => Object.keys(exports).map((name) => `${module}#${name}`))
-        .filter((name) => !/_(SERVER|CLIENT)_OVERLAY$/.test(name)),
+        .filter((name) => !/_SERVER_OVERLAY$/.test(name)),
     ).toEqual(["sql/engines/postgres#withoutExtensionOwnershipTest"]);
     const overridable: readonly string[] = ENGINE_OVERRIDABLE_SERVER_MEMBERS;
     for (const [name, overlay] of exported) {
       const others = Object.keys(overlay).filter((key) => key !== "dialect");
-      expect(others.filter((key) => !(name.endsWith("_SERVER_OVERLAY") && overridable.includes(key)))).toEqual([]);
+      expect({ name, others: others.filter((key) => !overridable.includes(key)) }).toEqual({ name, others: [] });
     }
   });
 
@@ -650,15 +650,18 @@ describe("the client dialect", () => {
     }
   });
 
-  test("enginesSupporting answers frozen, in one registry order, the engines supplying every member asked", () => {
+  test("enginesSupporting answers frozen, in ascending id order, the engines supplying every member asked", () => {
     const stating = (holds: (dialect: AgentDialectCensus) => boolean) => censusStating(holds).sort();
     const catalog = enginesSupporting("catalogRead");
+    expect(catalog).toEqual([...catalog].sort());
     expect([...catalog].sort()).toEqual(stating(() => true));
     const composers = enginesSupporting("catalogRead", "planEstimate");
+    expect(composers).toEqual([...composers].sort());
     expect([...composers].sort()).toEqual(stating(({ planEstimate }) => planEstimate !== "unsupported"));
     expect(composers).toEqual(catalog.filter((type) => composers.includes(type)));
     expect(Object.isFrozen(composers)).toBe(true);
     const capture = enginesSupporting("catalogCapture");
+    expect(capture).toEqual([...capture].sort());
     expect([...capture].sort()).toEqual(stating(({ catalogCapture }) => catalogCapture !== "unsupported"));
     expect(Object.isFrozen(capture)).toBe(true);
     expect(enginesSupporting("catalogRead", "catalogCapture")).toEqual(capture);
@@ -774,27 +777,13 @@ describe("defineOverlay", () => {
   });
 });
 
-describe("dialectOnly", () => {
-  test("keeps an overlay's dialect by reference and drops every other key, frozen", () => {
-    const dialect = Object.freeze({ catalogRead: "supported" as const });
-    const kept = dialectOnly({ dialect, copy: "an engine copy the registries never read" });
-    expect(kept).toEqual({ dialect });
-    expect(kept.dialect).toBe(dialect);
-    expect(Object.isFrozen(kept)).toBe(true);
-  });
-
-  test("an overlay with no dialect gives an empty, frozen one", () => {
-    const empty = dialectOnly({});
-    expect(empty).toEqual({});
-    expect(Object.isFrozen(empty)).toBe(true);
-  });
-});
-
 describe("the resolvers and their readers load alone", () => {
   // A module the overlays reach at load, through a runtime cycle, would read a binding in its temporal dead zone here.
   test.each([
     "src/lib/agent/languages/engines/client.ts",
     "src/lib/agent/languages/engines/server.ts",
+    "src/lib/agent/languages/engines/legacy-client-overlays.generated.ts",
+    "src/lib/agent/languages/engines/legacy-server-overlays.generated.ts",
     "src/lib/agent/languages/engines/index.ts",
     "src/lib/agent/composed-sql.ts",
     "src/lib/agent/table-profile.ts",

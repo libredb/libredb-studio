@@ -23,15 +23,36 @@
  * declined change, a refused table DDL and a refused CREATE TABLE's key slots give no row; any other name gives none
  * either, and the composition refuses it by name when `MIGRATION_DDL` is composed.
  *
+ * The legacy agent overlay index does the same for the agent engine registries, from the declarations and the file
+ * paths of src/lib/agent/languages: src/lib/agent/languages/engines/legacy-server-overlays.generated.ts holds each
+ * legacy engine's server overlay, imported from its agent leg, which `engines/server.ts` reads, and
+ * src/lib/agent/languages/engines/legacy-client-overlays.generated.ts holds each one's family and client dialect as
+ * data, which `engines/client.ts` reads. Neither registry imports an engine module itself, so a legacy engine's move
+ * deletes its declaration and its agent leg, reruns `bun run engines:generate`, and edits neither registry.
+ *
+ * The agent placement rule: engine X's agent overlay module is the one file `<language>/engines/X.ts` under
+ * src/lib/agent/languages, the language one path segment and the file name compared whole, so `X3.ts`, `X-ddl.ts`,
+ * `X.test.ts`, `<language>/X.ts`, a module one directory deeper and `engines/X.ts` are no module of X. None is no agent
+ * leg, and X gets no row; more than one, and a listed path joined with a backslash, are refused by name. The row's
+ * family is the language directory its leg lives in, so no claim is read: `agent.statementLanguage` is a claim, and the
+ * generated records are typed `satisfies AgentEngineServerOverlays` and `AgentEngineClientOverlays`, total over the
+ * engines whose generated claim request names a module language and typed with each engine's requested family, so a
+ * leg missing, extra or in another language's directory fails the typecheck at its generated row. Each leg exports
+ * `X_SERVER_OVERLAY`, X the id in upper case. The client row is a projection of the declaration's
+ * `agent.overlay.dialect`, which the declaration generator writes from the server overlay: `"supported"` where the
+ * declaration states the member and `"unsupported"` where it states null, the catalog read read as its composition,
+ * `catalogRead.compose`, which the schema requires on every catalog read; an overlay with no dialect gives an empty
+ * one. A leg found for a declaration whose `agent.overlay` is null is refused by name.
+ *
  * The index reads paths only, never a provider file's text: an export a module lacks fails the typecheck at the
  * generated import and every importer at load. Two declarations of one id are refused by the catalog projection, which
- * the generator runs first. The index is transitional: this file, its two modules and its tests are deleted with the
+ * the generator runs first. The index is transitional: this file, its four modules and its tests are deleted with the
  * last legacy engine's move.
  */
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { type MigrationDdlSlot, SHARED_MIGRATION_DDL_FUNCTIONS } from "@libredb/provider-sdk/sql";
-import type { MigrationDdlEntry } from "../src/lib/db/engine-catalog/projection";
+import type { AuthoredAgent, MigrationDdlEntry } from "../src/lib/db/engine-catalog/projection";
 
 /** The legacy providers' directory in the repository. */
 export const PROVIDERS_DIRECTORY = "src/lib/db/providers";
@@ -41,6 +62,15 @@ export const LEGACY_ENGINE_FACETS_MODULE = "src/lib/db/engine-catalog/legacy-eng
 
 /** The generated migration DDL index module in the repository, which `MIGRATION_DDL_FUNCTIONS` reads. */
 export const LEGACY_MIGRATION_DDL_MODULE = "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts";
+
+/** Studio's agent statement languages' directory in the repository, each language's engine legs under it. */
+export const AGENT_LANGUAGES_DIRECTORY = "src/lib/agent/languages";
+
+/** The generated agent server overlay index module in the repository, which `engines/server.ts` reads. */
+export const LEGACY_SERVER_OVERLAYS_MODULE = "src/lib/agent/languages/engines/legacy-server-overlays.generated.ts";
+
+/** The generated agent client overlay index module in the repository, which `engines/client.ts` reads. */
+export const LEGACY_CLIENT_OVERLAYS_MODULE = "src/lib/agent/languages/engines/legacy-client-overlays.generated.ts";
 
 /** A kind of module a legacy engine keeps beside its provider and the index imports. */
 export type LegacyModuleKind = "engine-facets" | "migration-ddl";
@@ -72,16 +102,50 @@ export interface LegacyDeclaration {
   readonly migrationDdl: MigrationDdlEntry;
 }
 
+/** An engine's agent overlay module as the agent index imports it: its file, its `@/` specifier and its language. */
+export interface AgentOverlayModule extends LegacyModule {
+  readonly language: string;
+}
+
+/** What a client row says of a SQL engine's catalog read, plan estimate and catalog capture: present or not. */
+export interface LegacyClientDialect {
+  readonly catalogRead: "supported" | "unsupported";
+  readonly planEstimate: "supported" | "unsupported";
+  readonly catalogCapture: "supported" | "unsupported";
+}
+
+/** One engine's client row: its family, the language directory of its leg, and its client dialect, or null for none. */
+export interface LegacyClientRow {
+  readonly id: string;
+  readonly family: string;
+  readonly dialect: LegacyClientDialect | null;
+}
+
+/** The legacy agent overlay index: every legacy engine with an agent leg, in ascending id order, server and client. */
+export interface LegacyAgentOverlayIndex {
+  readonly server: readonly LegacyModuleExport[];
+  readonly client: readonly LegacyClientRow[];
+}
+
+/** What the agent index reads of a declaration: its id and its agent overlay. */
+export interface LegacyAgentDeclaration {
+  readonly id: string;
+  readonly agent: Pick<AuthoredAgent, "overlay">;
+}
+
 /** The formatter's line width (biome.json), within which an import stays on one line. */
 const LINE_WIDTH = 120;
 
-const HEADER = [
-  "// Generated by scripts/generate-engine-catalog.ts from src/lib/db/engine-declarations and the file paths under",
-  `// ${PROVIDERS_DIRECTORY}; never edit it by hand. Move a provider module or a declaration and run: bun run engines:generate`,
-];
+/** The header of a generated index module whose file paths are read under `directory`. */
+function header(directory: string): string[] {
+  return [
+    "// Generated by scripts/generate-engine-catalog.ts from src/lib/db/engine-declarations and the file paths under",
+    `// ${directory}; never edit it by hand. Move a provider module or a declaration and run: bun run engines:generate`,
+  ];
+}
 
-/** Every `.ts` file under `root`'s provider directory, repository-relative, joined with `/` and sorted. */
-export function providerFiles(root: string): string[] {
+/** Every `.ts` file under `directory` of `root`, repository-relative, joined with `/` and sorted. */
+function filesUnder(root: string, directory: string): string[] {
   const files: string[] = [];
   const walk = (segments: readonly string[]): void => {
     for (const entry of readdirSync(path.join(root, ...segments), { withFileTypes: true })) {
@@ -89,8 +153,18 @@ export function providerFiles(root: string): string[] {
       else if (entry.isFile() && entry.name.endsWith(".ts")) files.push([...segments, entry.name].join("/"));
     }
   };
-  walk(PROVIDERS_DIRECTORY.split("/"));
+  walk(directory.split("/"));
   return files.sort(compareText);
+}
+
+/** Every `.ts` file under `root`'s provider directory, repository-relative, joined with `/` and sorted. */
+export function providerFiles(root: string): string[] {
+  return filesUnder(root, PROVIDERS_DIRECTORY);
+}
+
+/** Every `.ts` file under `root`'s agent languages directory, repository-relative, joined with `/` and sorted. */
+export function agentLanguageFiles(root: string): string[] {
+  return filesUnder(root, AGENT_LANGUAGES_DIRECTORY);
 }
 
 /** Code-unit order, the order every generated module keys its records in. */
@@ -254,7 +328,7 @@ function memberLines(bindings: readonly LegacyModuleExport[], indent: string): s
  */
 export function renderLegacyEngineFacets(index: LegacyModuleIndex): string {
   return [
-    ...HEADER,
+    ...header(PROVIDERS_DIRECTORY),
     'import type { EngineFacets } from "@/lib/db/engine-facets/types";',
     'import type { BundledEngineId } from "./catalog.generated";',
     ...importLines(index.engineFacets),
@@ -278,7 +352,7 @@ export function renderLegacyMigrationDdl(index: LegacyModuleIndex): string {
     .flat()
     .sort((a, b) => compareText(a.id, b.id));
   return [
-    ...HEADER,
+    ...header(PROVIDERS_DIRECTORY),
     ...importLines(all),
     "",
     "/** Each legacy engine's own migration DDL functions by slot, read by `MIGRATION_DDL_FUNCTIONS`. */",
@@ -289,6 +363,148 @@ export function renderLegacyMigrationDdl(index: LegacyModuleIndex): string {
         : [`  ${slot}: Object.freeze({`, ...memberLines(bindings, "    "), "  }),"],
     ),
     "});",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Engine `id`'s agent overlay module among `files` by the agent placement rule, or null where it has none.
+ *
+ * @throws {Error} Naming the path, for a listed path joined with a backslash; naming the engine and the files, where
+ *   more than one has the placement.
+ */
+export function agentOverlayModuleOf(id: string, files: readonly string[]): AgentOverlayModule | null {
+  const prefix = `${AGENT_LANGUAGES_DIRECTORY}/`;
+  const candidates: { file: string; language: string }[] = [];
+  for (const file of files) {
+    if (file.includes("\\")) throw new Error(`${file} is not a repository-relative path joined with /.`);
+    if (!file.startsWith(prefix)) continue;
+    const segments = file.slice(prefix.length).split("/");
+    const [language, engines, name] = segments;
+    if (segments.length === 3 && engines === "engines" && name === `${id}.ts`) {
+      candidates.push({ file, language: language as string });
+    }
+  }
+  if (candidates.length === 0) return null;
+  if (candidates.length > 1) {
+    throw new Error(
+      `${id} has more than one agent overlay module, ${candidates
+        .map(({ file }) => file)
+        .sort(compareText)
+        .join(" and ")}: keep exactly one.`,
+    );
+  }
+  const [{ file, language }] = candidates as [{ file: string; language: string }];
+  return { path: file, specifier: `@/${file.slice("src/".length, -".ts".length)}`, language };
+}
+
+/** Whether a declared dialect member is stated: `"supported"`, or `"unsupported"` where it is null. */
+function presence(stated: boolean): "supported" | "unsupported" {
+  return stated ? "supported" : "unsupported";
+}
+
+/**
+ * The legacy agent overlay index of `declarations` over the agent language `files`: the same whatever order either is
+ * given in.
+ *
+ * @throws {Error} `agentOverlayModuleOf`'s sentence; and naming the engine and its leg, for a leg found for a
+ *   declaration whose `agent.overlay` is null.
+ */
+export function projectLegacyAgentOverlays(
+  declarations: readonly LegacyAgentDeclaration[],
+  files: readonly string[],
+): LegacyAgentOverlayIndex {
+  const ordered = [...declarations].sort((a, b) => compareText(a.id, b.id));
+  const server: LegacyModuleExport[] = [];
+  const client: LegacyClientRow[] = [];
+  for (const { id, agent } of ordered) {
+    const found = agentOverlayModuleOf(id, files);
+    if (found === null) continue;
+    const { overlay } = agent;
+    if (overlay === null) {
+      throw new Error(
+        `${id} states agent.overlay as null, so ${found.path} has no place: an engine that speaks no statement language keeps no agent leg.`,
+      );
+    }
+    server.push(
+      Object.freeze({
+        id,
+        path: found.path,
+        specifier: found.specifier,
+        exportName: `${id.toUpperCase()}_SERVER_OVERLAY`,
+      }),
+    );
+    const { dialect } = overlay;
+    client.push(
+      Object.freeze({
+        id,
+        family: found.language,
+        dialect:
+          dialect === null
+            ? null
+            : Object.freeze({
+                catalogRead: presence(dialect.catalogRead?.compose !== undefined),
+                planEstimate: presence(dialect.planEstimate !== null),
+                catalogCapture: presence(dialect.catalogCapture !== null),
+              }),
+      }),
+    );
+  }
+  return Object.freeze({ server: Object.freeze(server), client: Object.freeze(client) });
+}
+
+/**
+ * The text of the generated agent server overlay index module: a header, the registry's type, one import per legacy
+ * engine's agent leg in ascending id order, and one frozen record of each engine's overlay copied whole, as the server
+ * registry keeps it, typed `satisfies AgentEngineServerOverlays`, so a leg missing, extra or in another family's
+ * directory fails the typecheck here.
+ */
+export function renderLegacyServerOverlays(index: LegacyAgentOverlayIndex): string {
+  return [
+    ...header(AGENT_LANGUAGES_DIRECTORY),
+    'import type { AgentEngineServerOverlays } from "@/lib/agent/languages/pack";',
+    ...importLines(index.server),
+    "",
+    "/** Each legacy engine's agent server overlay, imported from its agent leg, read by `engines/server.ts`. */",
+    "export const LEGACY_SERVER_OVERLAYS = Object.freeze({",
+    ...index.server.map(({ id, exportName }) => `  ${id}: Object.freeze({ ...${exportName} }),`),
+    "} satisfies AgentEngineServerOverlays);",
+    "",
+  ].join("\n");
+}
+
+/** The lines of one client row, laid out as the formatter lays it out. */
+function clientRowLines({ id, family, dialect }: LegacyClientRow): string[] {
+  if (dialect === null) return [`  ${id}: Object.freeze({ family: "${family}", overlay: Object.freeze({}) }),`];
+  const members = Object.entries(dialect).map(([member, value]) => `${member}: "${value}"`);
+  const line = `      dialect: Object.freeze({ ${members.join(", ")} }),`;
+  return [
+    `  ${id}: Object.freeze({`,
+    `    family: "${family}",`,
+    "    overlay: Object.freeze({",
+    ...(line.length <= LINE_WIDTH
+      ? [line]
+      : ["      dialect: Object.freeze({", ...members.map((member) => `        ${member},`), "      }),"]),
+    "    }),",
+    "  }),",
+  ];
+}
+
+/**
+ * The text of the generated agent client overlay index module: a header, the registry's type, and one frozen record of
+ * each legacy engine's family and client dialect in ascending id order, data only, so a browser bundle that reads it
+ * loads no engine module, typed `satisfies AgentEngineClientOverlays`, so a row whose family is not the engine's
+ * requested one fails the typecheck here.
+ */
+export function renderLegacyClientOverlays(index: LegacyAgentOverlayIndex): string {
+  return [
+    ...header(AGENT_LANGUAGES_DIRECTORY),
+    'import type { AgentEngineClientOverlays } from "@/lib/agent/languages/pack";',
+    "",
+    "/** Each legacy engine's family and client dialect, projected from its declaration, read by `engines/client.ts`. */",
+    "export const LEGACY_CLIENT_OVERLAYS = Object.freeze({",
+    ...index.client.flatMap(clientRowLines),
+    "} satisfies AgentEngineClientOverlays);",
     "",
   ].join("\n");
 }

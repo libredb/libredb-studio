@@ -100,8 +100,9 @@ function rendered(tone: AgentPostureTone, headline: string, copy: AgentPostureCo
  *
  * Read from the engines' client dialects rather than the server one, and for the reason this
  * module exists at all: the server dialect reaches the composed reads and the tool layer, so
- * importing it would put the agent's server tree behind a browser bundle. Each client overlay
- * is typed from its server overlay, so the two cannot disagree, and
+ * importing it would put the agent's server tree behind a browser bundle. Each client row is
+ * generated from the dialect the engine's declaration states, which the declaration generator
+ * writes from its server overlay, so the two cannot disagree, and
  * `tests/unit/lib/agent/posture.test.ts` reads the server dialect to hold the copy to it. A
  * provider package's engine is no row here: its catalog entry states whether it declares a
  * capture (`ClientEngine.declaredCatalogCapture`), read by `catalogCaptureNames` on every call.
