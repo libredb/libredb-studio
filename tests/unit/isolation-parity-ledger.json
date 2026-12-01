@@ -1558,6 +1558,105 @@
       "legacy": "getOrCreateProvider in src/lib/db/factory.ts@a2b360bb6 read only the execution context's fields for ClickHouse, so a class instance as the context was accepted.",
       "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent: The execution context must be a plain object of data fields; no provider was built.",
       "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "clickhouse/cancelRace",
+      "engine": "clickhouse",
+      "surface": "cancelRace",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseProvider.query in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 sent the editor's statement on a request the browser's abort did not reach, so the KILL the editor's Cancel posted next found the statement and POST /api/db/cancel answered cancelled true (measured on clickhouse/clickhouse-server 26.7.1.1315: a read, a write and an aggregation, the Cancel 0.3 s to 6 s after the run started).",
+      "now": "The request carries the call's signal, so the browser's abort, which the editor sends before its cancel, ends the request and the server ends the statement; the KILL that follows matches no statement and POST /api/db/cancel answers cancelled false, so the editor says the cancel was not confirmed, while the statement has stopped (system.processes no longer listed it 1.5 s later).",
+      "why": "A package's request carries the call's signal (executeEditor in the package's provider.ts), and the editor aborts before it asks the cancel."
+    },
+    {
+      "id": "clickhouse/explainAnalyzeConfirmation",
+      "engine": "clickhouse",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#2880",
+      "legacy": "The confirmation gate read ClickHouse's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@a2b360bb6), so EXPLAIN ANALYZE DELETE under confirmation ask was sent without a confirmation, and the server answered a syntax error (400 QUERY_ERROR, code 62).",
+      "now": "The gate asks first: 428 CONFIRMATION_REQUIRED, nothing sent until the user confirms.",
+      "why": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either in src/lib/db/server-catalog-compose.ts), since neither value is the restrictive one."
+    },
+    {
+      "id": "clickhouse/providerMetaCapabilities",
+      "engine": "clickhouse",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseProvider.getCapabilities in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6: defaultPort 8123, supportsConnectionString true, supportsExternalQueryLimiting true and containerPathShapes exact, answered by POST /api/db/provider-meta as its capabilities alone, and by the library's getCapabilities() with no supportsQueryCancel member.",
+      "now": "defaultPort null, supportsConnectionString false and supportsExternalQueryLimiting false, and containerPathShapes left out, from recordCapabilities in src/lib/db/client-capabilities.ts; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls session, and the library's getCapabilities() answers supportsQueryCancel true and labels carrying vacuumActionOperation optimize, as the web route's labels already did.",
+      "why": "The connection dialog fills the port from the catalog, not from provider-meta, and no Studio code reads supportsConnectionString or supportsExternalQueryLimiting; the container facts are the body's objectModel."
+    },
+    {
+      "id": "clickhouse/connectionFailureSentence",
+      "engine": "clickhouse",
+      "surface": "connectionFailureSentence",
+      "openedBy": "#2880",
+      "legacy": "A connection failure was mapped twice on the legacy route (mapDatabaseError in src/lib/db/map-database-error.ts@a2b360bb6), so a refused port read Failed to connect to ClickHouse: Failed to connect to clickhouse database: ClickHouse request failed: connection refused at <host>:<port>, and the runtime's fetch named its own failures: fetch failed: bad port for port 1, UND_ERR_SOCKET for a reset connection and ERR_SSL_WRONG_VERSION_NUMBER for TLS to a plain port.",
+      "now": "Failed to connect to ClickHouse: ClickHouse request failed: connection refused at <host>:<port>, with the SDK's request naming the socket's code: connection refused at <host>:1 for port 1, ECONNRESET for a reset connection and EPROTO for TLS to a plain port.",
+      "why": "The package dials through the SDK's request (fetch-failure.ts in packages/provider-sdk/src/net), not the runtime's fetch, and its connection error crosses the host once."
+    },
+    {
+      "id": "clickhouse/multiStatementBound",
+      "engine": "clickhouse",
+      "surface": "multiStatementBound",
+      "openedBy": "#2880",
+      "legacy": "SQLBaseProvider.prepareQuery in src/lib/db/providers/sql/sql-base.ts@a2b360bb6 wrote the page's LIMIT into the last statement of a text of several statements that leads with a SELECT, so the server's refusal quoted it: Syntax error (Multi-statements are not allowed): ... ; SELECT 2 LIMIT 501.",
+      "now": "Studio writes no page into a text of several statements, so it is sent as written and the server's refusal quotes it unchanged: ... ; SELECT 2. The server refuses it either way (code 62).",
+      "why": "Studio writes a package engine's page through its paging record (hostPagedStatement in src/lib/api/session-target.ts), which bounds one statement only."
+    },
+    {
+      "id": "clickhouse/unwrittenOffset",
+      "engine": "clickhouse",
+      "surface": "unwrittenOffset",
+      "openedBy": "#2880",
+      "legacy": "SQLBaseProvider.prepareQuery in src/lib/db/providers/sql/sql-base.ts@a2b360bb6 sent a statement it wrote no page into (its own LIMIT larger than the page, LIMIT BY followed by LIMIT, a FORMAT ending) whatever the request's offset, and answered its rows from the first with the offset echoed and hasMore false.",
+      "now": "A non-zero offset on a statement Studio wrote no page into is refused before anything is sent, 400 studio-offset-refusal, not-sent: Studio did not write a page into this statement, so it did not send it at offset <n>: its first rows would have been answered as the page that offset names. The editor never asks it, since such a page answers hasMore false.",
+      "why": "unwrittenOffsetRefusal in src/lib/db/host-paging.ts refuses an offset a package engine's statement would not honour."
+    },
+    {
+      "id": "clickhouse/editPlanRefusal",
+      "engine": "clickhouse",
+      "surface": "editPlanRefusal",
+      "openedBy": "#2880",
+      "legacy": "POST /api/db/objects/edit-plan on a ClickHouse view was refused after the session opened, by requireEditableKind (src/lib/db/object-kinds.ts@a2b360bb6): 400 QUERY_ERROR, outcome unknown, clickhouse does not apply an edited definition for the kind \"view\".",
+      "now": "It is refused before any session opens: 400 FACET_NOT_OFFERED, not-sent, This connection's engine offers no object edit plan in this LibreDB Studio, so Studio opened nothing. The Source tab offers no edit on either, so only a hand-made request meets it.",
+      "why": "The package offers no object edit plan, so the route answers the record's facet refusal (src/lib/api/object-route.ts)."
+    },
+    {
+      "id": "clickhouse/engineListOrder",
+      "engine": "clickhouse",
+      "surface": "engineListOrder",
+      "openedBy": "#2880",
+      "legacy": "The engines agent mode executes on were listed in the bundled catalog's order, ClickHouse second: run_read_query's description and its refusals (Runs on Apache Cassandra, ClickHouse, Couchbase, ...) and the posture's executing engines (agentExecutionEngineNames in src/lib/agent/posture.ts@a2b360bb6).",
+      "now": "ClickHouse is listed among the provider package engines, after PostgreSQL and before libSQL and SQLite: Runs on Apache Cassandra, Couchbase, ..., PostgreSQL, ClickHouse, libSQL and SQLite.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order."
+    },
+    {
+      "id": "clickhouse/readOnlySwitchSentence",
+      "engine": "clickhouse",
+      "surface": "readOnlySwitchSentence",
+      "openedBy": "#2880",
+      "legacy": "assertReadOnlyHonoured in src/lib/db/open-check.ts@a2b360bb6 named ClickHouse's provider: readOnly: true is refused for clickhouse: its provider does not enforce a read-only mode, so the connection would open able to write.",
+      "now": "readOnly: true is refused for clickhouse: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write; the rest of the sentence is unchanged.",
+      "why": "The open check names a provider package's engine in its own words."
+    },
+    {
+      "id": "clickhouse/emptyHostBesideUrl",
+      "engine": "clickhouse",
+      "surface": "emptyHostBesideUrl",
+      "openedBy": "#2880",
+      "legacy": "A connection sending host \"\" beside a connectionString connected through the URL (ClickHouseProvider's connection resolution in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6).",
+      "now": "It is refused before anything is sent, 400 CONFIG_ERROR, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address. The web form sends no host in connection-string mode, so only an API caller or a hand-written seed meets it.",
+      "why": "Core's open check holds a package record's host field, when set, to validateHost (assertHostAndPort in src/lib/db/open-check.ts)."
+    },
+    {
+      "id": "clickhouse/tunnelCertificateSentence",
+      "engine": "clickhouse",
+      "surface": "tunnelCertificateSentence",
+      "openedBy": "#2880",
+      "legacy": "Through an SSH tunnel, a far end whose certificate does not carry its name was refused naming it: the server's certificate does not name <far end>, the host the SSH tunnel forwards to (ERR_TLS_CERT_ALTNAME_INVALID), from src/lib/db/http/egress-policy.ts@a2b360bb6.",
+      "now": "It is refused as before, 503 CONNECTION_ERROR, but the sentence names the tunnel's local end: TLS connection to 127.0.0.1:<local port> failed (ERR_TLS_CERT_ALTNAME_INVALID).",
+      "why": "The package dials through the SDK's request, whose failure sentence names the address it dialled, the tunnel's local end, not the name the certificate was checked against."
     }
   ]
 }
