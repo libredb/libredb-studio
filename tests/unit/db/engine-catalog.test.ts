@@ -1141,12 +1141,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectClaimRequests answers each declaration's policy, MCP, connection and agent mode claims as it authors them, frozen, in ascending id order", () => {
-    // A planted engine that opens a local file, refuses a tunnel and a denied file access, and takes no agent
-    // credential, each with a sentence of its own.
+    // A planted engine that opens a local file, refuses a tunnel and a denied file access, takes no agent credential
+    // and exempts a column from masking, each with a sentence of its own.
     const refusals = {
       tunnel: `Acme opens a file on the Studio server ${crypto.randomUUID()}`,
       file: `Acme connections require an administrator ${crypto.randomUUID()}`,
     };
+    const exemption = { column: "^acme_id$", reason: `An opaque id no rule needs to mask ${crypto.randomUUID()}` };
     const claims = planted("acmeclaims", (engine) => {
       engine.connection = {
         ...engine.connection,
@@ -1154,9 +1155,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         opensLocalFile: true,
         agentCredential: null,
       };
-      engine.policy = { ...engine.policy, readsFileAccessPosture: true, deniedFileAccessRefusal: refusals.file };
+      engine.policy = {
+        ...engine.policy,
+        readsFileAccessPosture: true,
+        deniedFileAccessRefusal: refusals.file,
+        maskingExemptColumns: exemption,
+      };
     });
-    const set = [claims, ...["modbus", "etcd", "s3", "opcua", "elasticsearch", "postgres", "bigquery"].map(admitted)];
+    const set = [claims, ...["etcd", "s3", "opcua", "elasticsearch", "postgres", "bigquery"].map(admitted)];
     const requests = projectClaimRequests(set);
     const expected = (declaration: BundledDeclaration) => ({
       policy: declaration.policy,
@@ -1180,7 +1186,6 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       "bigquery",
       "elasticsearch",
       "etcd",
-      "modbus",
       "opcua",
       "postgres",
       "s3",
@@ -1215,10 +1220,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(requests.etcd?.policy.agentCredentialForm).toBe("pair");
     expect(requests.etcd?.policy.writeReach).toBe("guarded");
     expect(requests.acmeclaims?.policy.deniedFileAccessRefusal).toBe(refusals.file);
-    expect(requests.modbus?.policy.maskingExemptColumns).toEqual({
-      column: expect.any(String),
-      reason: expect.any(String),
-    });
+    expect(requests.acmeclaims?.policy.maskingExemptColumns).toEqual(exemption);
     expect(requests.s3?.mcp.agentCredentialRequired).toBe(true);
     // The same answer for the set reversed, and for every committed declaration in any order.
     expect(JSON.stringify(projectClaimRequests([...set].reverse()))).toBe(JSON.stringify(requests));
@@ -1229,16 +1231,16 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(requests)).toBe(true);
-    const modbus = structuredClone(admitted("modbus"));
-    const copied = projectClaimRequests([modbus]);
-    (modbus.policy as { writeReach: string }).writeReach = "open";
-    (modbus.policy.maskingExemptColumns as { column: string }).column = "^x$";
-    (modbus.connection as { opensLocalFile: boolean }).opensLocalFile = true;
-    (modbus.facets.agentReadings as string[]).push("storage");
-    expect(copied.modbus?.policy.writeReach).toBe(admitted("modbus").policy.writeReach);
-    expect(copied.modbus?.facets.agentReadings).toEqual(admitted("modbus").facets.agentReadings);
-    expect(copied.modbus?.connection.opensLocalFile).toBe(false);
-    expect(copied.modbus?.policy.maskingExemptColumns).toEqual(admitted("modbus").policy.maskingExemptColumns);
+    const mutable = structuredClone(claims);
+    const copied = projectClaimRequests([mutable]);
+    (mutable.policy as { writeReach: string }).writeReach = "none";
+    (mutable.policy.maskingExemptColumns as { column: string }).column = "^x$";
+    (mutable.connection as { opensLocalFile: boolean }).opensLocalFile = false;
+    (mutable.facets.agentReadings as string[]).push("storage");
+    expect(copied.acmeclaims?.policy.writeReach).toBe(claims.policy.writeReach);
+    expect(copied.acmeclaims?.facets.agentReadings).toEqual(claims.facets.agentReadings);
+    expect(copied.acmeclaims?.connection.opensLocalFile).toBe(true);
+    expect(copied.acmeclaims?.policy.maskingExemptColumns).toEqual(exemption);
   });
 
   test("the claim requests read only the members a declaration authors", () => {

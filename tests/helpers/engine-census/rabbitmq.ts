@@ -74,4 +74,5 @@ export const census = {
   credentialWarningKinds: ["pair"],
   consoleRefusal: null,
   editorLanguage: null,
+  maskingExemptReach: null,
 } satisfies EngineCensus;

@@ -5,9 +5,15 @@ import { UnknownProviderError } from "@/lib/db/errors";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
-import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { withCatalog } from "../../helpers/package-catalog";
+import {
+  PLANTED_CAPABILITY_ENGINES,
+  PLANTED_MASKING_EXEMPTION,
+  plantedCapabilitiesCatalog,
+} from "../../helpers/package-engine-capabilities";
 
-const maskingExemptColumns = legacyRegisterTable("maskingExemptColumns");
+/** The planted package engine whose register row grants `PLANTED_MASKING_EXEMPTION`. */
+const MASKED = PLANTED_CAPABILITY_ENGINES.masked as DatabaseType;
 
 /** Capabilities with members other than the exemption, so a test can see every one of them kept. */
 const DECLARED = Object.freeze({
@@ -33,27 +39,23 @@ describe("clientCapabilities", () => {
     expect(answered).toEqual(DECLARED);
   });
 
-  test("answers Studio's grant of the masking exemption where the provider declares none or another", () => {
-    expect(legacyEngineGrants("modbus").maskingExemptColumns).not.toBeNull();
-    // The grant is Studio's record's exemption for every shipped engine, so the answer is the one Studio gave before.
-    expect(legacyEngineGrants("modbus").maskingExemptColumns).toEqual(maskingExemptColumns.modbus);
-
-    expect(clientCapabilities("modbus", DECLARED).maskingExemptColumns).toBe(
-      legacyEngineGrants("modbus").maskingExemptColumns!,
-    );
-    expect(clientCapabilities("modbus", declaring({ column: ".*", reason: WIDE_REASON })).maskingExemptColumns).toBe(
-      legacyEngineGrants("modbus").maskingExemptColumns!,
-    );
+  test("answers Studio's grant of the masking exemption where the provider declares none or another", async () => {
+    await withCatalog(plantedCapabilitiesCatalog(), () => {
+      expect(clientCapabilities(MASKED, DECLARED).maskingExemptColumns).toEqual(PLANTED_MASKING_EXEMPTION);
+      expect(clientCapabilities(MASKED, declaring({ column: ".*", reason: WIDE_REASON })).maskingExemptColumns).toEqual(
+        PLANTED_MASKING_EXEMPTION,
+      );
+    });
   });
 
-  test("keeps every other capability as the provider declared it and leaves the provider's object as it was", () => {
+  test("keeps every other capability as the provider declared it and leaves the provider's object as it was", async () => {
     const provider = declaring({ column: ".*", reason: WIDE_REASON });
     const before = { ...provider };
 
-    const answered = clientCapabilities("modbus", provider);
+    const answered = await withCatalog(plantedCapabilitiesCatalog(), () => clientCapabilities(MASKED, provider));
 
     expect(answered).not.toBe(provider);
-    expect(answered).toEqual({ ...DECLARED, maskingExemptColumns: legacyEngineGrants("modbus").maskingExemptColumns! });
+    expect(answered).toEqual({ ...DECLARED, maskingExemptColumns: { ...PLANTED_MASKING_EXEMPTION } });
     expect(provider).toEqual(before);
     expect(Object.isFrozen(provider)).toBe(true);
   });

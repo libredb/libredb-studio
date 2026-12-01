@@ -84,4 +84,5 @@ export const census = {
   credentialWarningKinds: ["no-secret"],
   consoleRefusal: null,
   editorLanguage: null,
+  maskingExemptReach: null,
 } satisfies EngineCensus;

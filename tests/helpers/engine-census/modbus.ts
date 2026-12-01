@@ -85,4 +85,7 @@ export const census = {
   credentialWarningKinds: null,
   consoleRefusal: null,
   editorLanguage: null,
+  // The register row's exemption, `^address$`, was accepted for the one protected name it reaches: the column a read
+  // answers is the PDU register number, not a postal address.
+  maskingExemptReach: ["address"],
 } satisfies EngineCensus;

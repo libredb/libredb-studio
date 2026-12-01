@@ -71,4 +71,5 @@ export const census = {
   credentialWarningKinds: ["jwt", "no-secret"],
   consoleRefusal: "refusal and bound",
   editorLanguage: { id: "qdrant", accent: "border-hue-pink/40", formats: true, console: true },
+  maskingExemptReach: null,
 } satisfies EngineCensus;

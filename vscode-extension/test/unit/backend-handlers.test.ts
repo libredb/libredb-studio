@@ -36,6 +36,8 @@ import {
   servedEngines,
   servedPackage,
 } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { type TypeIdRefusal, typeIdRefusal } from "@/lib/db/type-id";
 import { generateTableQuery } from "@/lib/query-generators";
@@ -541,15 +543,24 @@ describe("connection/open", () => {
   });
 
   it("the description answers Studio's record of the masking exemption where the provider declares none", async () => {
-    const { handlers } = backend();
-    const connection = { ...WIRE, type: "modbus", port: 502 };
-    const { description } = await handlers.openConnection({ connection, posture: POSTURE });
-    assert.deepEqual(
-      description.capabilities.maskingExemptColumns,
-      servedEngineRecord("modbus").grants.maskingExemptColumns,
+    // The record of the connection's engine is a frozen copy granting a planted exemption, installed as the sibling
+    // cases install the planted package catalog, so the grant read is the record's and never the provider's.
+    const exemption = Object.freeze({ column: "^acme_id$", reason: "An opaque id no rule needs to mask." });
+    const studio = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
+    const engines = new Map(studio.engines);
+    const record = servedEngineRecord(WIRE.type);
+    engines.set(
+      WIRE.type,
+      Object.freeze({ ...record, grants: Object.freeze({ ...record.grants, maskingExemptColumns: exemption }) }),
     );
-    // Vacuity: the engine's grant is an exemption, not the null a provider declaring none would also answer.
-    assert.ok(description.capabilities.maskingExemptColumns);
+    installServerCatalog(Object.freeze({ engines, unavailable: studio.unavailable }));
+    try {
+      const { handlers } = backend();
+      const { description } = await handlers.openConnection({ connection: WIRE, posture: POSTURE });
+      assert.deepEqual(description.capabilities.maskingExemptColumns, exemption);
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   it("answers the editor language of the provider it opened, read from its capabilities", async () => {

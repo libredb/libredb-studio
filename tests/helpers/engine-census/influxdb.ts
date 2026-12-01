@@ -72,4 +72,5 @@ export const census = {
   credentialWarningKinds: ["no-secret"],
   consoleRefusal: "refusal and bound",
   editorLanguage: { id: "influxql", accent: "border-hue-green/40", formats: false, console: false },
+  maskingExemptReach: null,
 } satisfies EngineCensus;

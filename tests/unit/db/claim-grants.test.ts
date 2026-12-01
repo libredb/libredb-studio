@@ -60,7 +60,9 @@ import {
 } from "../../helpers/legacy-register";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../helpers/package-catalog";
 import { type Input, moduleOf, valueInputs } from "../../helpers/value-inputs";
-import { shippedEngines } from "../../helpers/shipped-engines";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
+import { censusOf } from "../../helpers/engine-census";
+import { PLANTED_MASKING_EXEMPTION } from "../../helpers/package-engine-capabilities";
 import {
   claim,
   ENGINE_TABLE_INVENTORY,
@@ -219,17 +221,17 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).singleWriterFile).length).toBeGreaterThan(
       0,
     );
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).maskingExemptColumns !== null)).toEqual([
-      "modbus",
-    ]);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).maskingExemptColumns !== null)).toEqual(
+      legacyEngineIds().filter((id) => censusOf(id).maskingExemptReach !== null),
+    );
   });
 
   test("a write reach request is capped at the grant, and read open where no record exists", () => {
     const etcd = (writeReach: PolicyClaims["writeReach"]) => grantOf("etcd", request({ writeReach }));
-    const modbus = (writeReach: PolicyClaims["writeReach"]) => grantOf("modbus", request({ writeReach }));
+    const recordedNone = (writeReach: PolicyClaims["writeReach"]) =>
+      grantOf(UNRECORDED, request({ writeReach }), rowWith(UNRECORDED, { writeReach: "none" }));
 
     expect(legacyRegisterTable("writeReach").etcd).toBe("guarded");
-    expect(legacyRegisterTable("writeReach").modbus).toBe("none");
     expect(legacyRegisterTable("writeReach").postgres).toBe("open");
     expect(etcd("none").writeReach).toBe("guarded");
     expect(etcd("guarded").writeReach).toBe("guarded");
@@ -237,8 +239,8 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(
       grantOf("postgres", request({ writeReach: "open" }), rowWith("postgres", { writeReach: "none" })).writeReach,
     ).toBe("open");
-    expect(modbus("none").writeReach).toBe("none");
-    expect(modbus("guarded").writeReach).toBe("guarded");
+    expect(recordedNone("none").writeReach).toBe("none");
+    expect(recordedNone("guarded").writeReach).toBe("guarded");
     for (const writeReach of ["none", "guarded", "open"] as const) {
       expect(grantOf(UNRECORDED, request({ writeReach })).writeReach).toBe("open");
     }
@@ -353,15 +355,18 @@ describe("Studio's grant of each policy and MCP claim", () => {
   });
 
   test("a masking exemption request equal to the record's row is granted, and any other, or one with no record, is read as null", () => {
-    const row = legacyRegisterTable("maskingExemptColumns").modbus;
-    if (row === null) throw new Error("modbus exempts no column in Studio's record");
-    const of = (engine: string, maskingExemptColumns: PolicyClaims["maskingExemptColumns"]) =>
-      grantOf(engine, request({ maskingExemptColumns })).maskingExemptColumns;
+    const row = PLANTED_MASKING_EXEMPTION;
+    const exempting = rowWith(UNRECORDED, { maskingExemptColumns: { ...row } });
+    const of = (
+      engine: string,
+      maskingExemptColumns: PolicyClaims["maskingExemptColumns"],
+      against: RegisterRow | null = shippedRow(engine),
+    ) => grantOf(engine, request({ maskingExemptColumns }), against).maskingExemptColumns;
 
-    expect(of("modbus", { column: row.column, reason: row.reason })).toEqual(row);
-    expect(of("modbus", { column: "^(?:address|value)$", reason: row.reason })).toBeNull();
-    expect(of("modbus", { column: row.column, reason: "Another reason." })).toBeNull();
-    expect(of("modbus", null)).toBeNull();
+    expect(of(UNRECORDED, { column: row.column, reason: row.reason }, exempting)).toEqual(row);
+    expect(of(UNRECORDED, { column: "^(?:acme_id|value)$", reason: row.reason }, exempting)).toBeNull();
+    expect(of(UNRECORDED, { column: row.column, reason: "Another reason." }, exempting)).toBeNull();
+    expect(of(UNRECORDED, null, exempting)).toBeNull();
     expect(of("postgres", { column: row.column, reason: row.reason })).toBeNull();
     expect(of("postgres", null)).toBeNull();
     expect(of(UNRECORDED, { column: row.column, reason: row.reason })).toBeNull();
@@ -427,7 +432,10 @@ describe("Studio's grant of each policy and MCP claim", () => {
       ),
     ).toEqual([]);
     expect(grantOf("etcd", request({ writeReach: "guarded" })).readOnlyEnforced).toBe(true);
-    expect(grantOf("modbus", request({ writeReach: "none" })).readOnlyEnforced).toBe(true);
+    expect(
+      grantOf(UNRECORDED, request({ writeReach: "none" }), rowWith(UNRECORDED, { writeReach: "none" }))
+        .readOnlyEnforced,
+    ).toBe(true);
     expect(grantOf("etcd", request({ writeReach: "open" })).readOnlyEnforced).toBe(false);
     expect(grantOf(UNRECORDED, request({ writeReach: "none" })).readOnlyEnforced).toBe(false);
   });
