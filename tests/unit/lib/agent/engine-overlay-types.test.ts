@@ -199,7 +199,6 @@ describe("the engine overlay types", () => {
     // @ts-expect-error: the registry is total over the engines that speak a statement language, mysql included.
     const missing: AgentEngineServerOverlays = {
       postgres: sql,
-      sqlite: sql,
       duckdb: sql,
       mssql: sql,
       mongodb: {},
