@@ -21,7 +21,6 @@ describe("quoteLiteral", () => {
   test("doubles an embedded single quote where doubling is the escape", () => {
     expect(quoteLiteral("O'Brien", "postgres")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "mysql")).toBe("'O''Brien'");
-    expect(quoteLiteral("O'Brien", "sqlite")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "oracle")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "clickhouse")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "druid")).toBe("'O''Brien'");
@@ -94,7 +93,6 @@ describe("quoteLiteral", () => {
 
   test("leaves a backslash alone where it is data", () => {
     expect(quoteLiteral("a\\b", "postgres")).toBe("'a\\b'");
-    expect(quoteLiteral("a\\b", "sqlite")).toBe("'a\\b'");
     expect(quoteLiteral("a\\b", "oracle")).toBe("'a\\b'");
     expect(quoteLiteral("a\\b", "druid")).toBe("'a\\b'");
     // Measured on Trino 476: `SELECT 'a\b' AS a` answers the two characters `a\b`, so
@@ -168,7 +166,6 @@ describe("positionalPlaceholder", () => {
     expect(positionalPlaceholder("postgres", 2)).toBe("$2");
     expect(positionalPlaceholder("mysql", 1)).toBe("?");
     expect(positionalPlaceholder("mysql", 2)).toBe("?");
-    expect(positionalPlaceholder("sqlite", 1)).toBe("?");
     expect(positionalPlaceholder("oracle", 1)).toBe(":1");
     expect(positionalPlaceholder("oracle", 2)).toBe(":2");
     // mssql binds `request.input("p1", ...)`, so the statement must say `@p1`.

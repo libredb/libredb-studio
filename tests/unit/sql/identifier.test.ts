@@ -10,7 +10,6 @@ import { quoteIdentifier } from "@/lib/sql/identifier";
 describe("quoteIdentifier", () => {
   test("wraps a name in the quoting characters the dialect uses", () => {
     expect(quoteIdentifier("name", "postgres")).toBe('"name"');
-    expect(quoteIdentifier("name", "sqlite")).toBe('"name"');
     expect(quoteIdentifier("name", "oracle")).toBe('"name"');
     expect(quoteIdentifier("name", "clickhouse")).toBe('"name"');
     // Trino, measured on 476: `SELECT "nationkey" FROM tpch.sf1.nation LIMIT 1` returns

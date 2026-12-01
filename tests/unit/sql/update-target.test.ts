@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { sqlGrammarFor } from "@/lib/db/sql-grammar";
+import { sqlGrammarFor, sqlTextOf } from "@/lib/db/sql-grammar";
 import { resolveUpdateTarget as resolveWithRow, selectsPlainColumn as plainWithRow } from "@/lib/sql/update-target";
 import type { DatabaseType } from "@/lib/types";
+import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 
 // Each case reads the statement under a type's row of Studio's grammar table, the no-connection row where it names
 // none, as a browser caller hands the reader the row its engine's catalog entry composes (`sqlTextOf`).
@@ -139,7 +140,10 @@ describe("resolveUpdateTarget", () => {
       expect(refused("SELECT p.id, (WITH x AS (SELECT 1) SELECT 1) AS n FROM products p")).toBe(true);
       expect(table("SELECT coalesce(values, '') AS c, id FROM users", "postgres")).toBe("users");
       expect(table("SELECT coalesce(values, '') AS c, id FROM users", "duckdb")).toBe("users");
-      expect(table("SELECT coalesce(with, '') AS c, id FROM users", "sqlite")).toBe("users");
+      // A package engine's grammar row reads `with` the same way: a word followed by a comma opens no query.
+      expect(
+        resolveWithRow("SELECT coalesce(with, '') AS c, id FROM users", sqlTextOf(plantedSqlEngine().engine)),
+      ).toEqual({ kind: "table", table: "users" });
       // A word that opens a query on DuckDB is an ordinary column name elsewhere, so it is
       // only asked about there.
       expect(refused("SELECT p.id, (PIVOT orders ON k USING max(note)) AS n FROM products p", "duckdb")).toBe(true);
@@ -405,7 +409,6 @@ describe("resolveUpdateTarget", () => {
       // list (`FROM products limit (a, b), orders`) holds its own commas below the top
       // level and would put the one that matters out of the scan.
       expect(table("SELECT * FROM users LIMIT 0, 50", "mysql")).toBe("users");
-      expect(table("SELECT * FROM users limit 0, 50", "sqlite")).toBe("users");
       expect(refused("SELECT * FROM products limit, orders")).toBe(true);
       expect(refused("SELECT * FROM products AS limit, orders")).toBe(true);
       expect(refused("SELECT * FROM products limit (a, b), orders")).toBe(true);

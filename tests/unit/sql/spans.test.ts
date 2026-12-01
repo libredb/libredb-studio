@@ -199,7 +199,6 @@ describe("readSqlSpan", () => {
     const MSSQL = resolveSqlGrammar("mssql");
     const CLICKHOUSE_G = resolveSqlGrammar("clickhouse");
     const MYSQL = resolveSqlGrammar("mysql");
-    const SQLITE = resolveSqlGrammar("sqlite");
     const ORACLE_G = resolveSqlGrammar("oracle");
 
     const NESTED = "/* a /* b */ c */ SELECT 1";
@@ -214,7 +213,6 @@ describe("readSqlSpan", () => {
 
     test.each<[string, SqlGrammar | undefined]>([
       ["mysql", MYSQL],
-      ["sqlite", SQLITE],
       ["oracle", ORACLE_G],
       ["no dialect at all", undefined],
     ])("a flat grammar (%s) closes it at the first delimiter", (_label, grammar) => {
@@ -789,7 +787,7 @@ describe("hasUnterminatedSpan", () => {
 // Measured 2026-08-25: a line comment on Cassandra 5.0.9, ScyllaDB 2026.2.4 and
 // ClickHouse 26.7.1; refused outright by PostgreSQL 18, MySQL 26.7.0, Oracle Free,
 // SQL Server 2022, Trino 476 and SQLite. The rows and their probes are in
-// `grammar.test.ts`.
+// `grammar.test.ts`, SQLite's in tests/unit/db/sqlite/sql-grammar.test.ts.
 
 describe("readSqlSpan: `//` line comments", () => {
   const CASSANDRA = resolveSqlGrammar("cassandra");
