@@ -73,7 +73,12 @@ import type {
   ScriptGrammar,
   SqlGrammar,
 } from "@libredb/provider-sdk/sql";
-import { SHARED_SQL_WRITING_FUNCTIONS, type SqlWritingSlot } from "@libredb/provider-sdk/sql";
+import {
+  type MigrationDdlSlot,
+  SHARED_MIGRATION_DDL_FUNCTIONS,
+  SHARED_SQL_WRITING_FUNCTIONS,
+  type SqlWritingSlot,
+} from "@libredb/provider-sdk/sql";
 import type { BundledDeclaration } from "../../../scripts/generate-engine-catalog";
 import {
   AUTHORED_MEMBERS,
@@ -625,6 +630,20 @@ const MIGRATION_DDL_SLOT_KINDS: Readonly<Record<string, Exclude<keyof MigrationD
   modifyColumn: "modifyColumns",
   dropTable: "dropTables",
 };
+
+/**
+ * The function Studio's migration DDL function table binds `name` to at the `migrationDdl` path `path`: the shared
+ * function of that vocabulary name at the path's slot, which binds with no engine, else the engine's own function under
+ * its slot's own name.
+ */
+function migrationDdlBinding(type: DatabaseType, path: string, name: string): unknown {
+  const slot = slotNameAt("MIGRATION_DDL", path) as MigrationDdlSlot | undefined;
+  const kind = MIGRATION_DDL_SLOT_KINDS[path];
+  if (slot === undefined || kind === undefined) return undefined;
+  const shared = MIGRATION_DDL_FUNCTIONS.shared[slot] as Readonly<Record<string, unknown>>;
+  if ((SHARED_MIGRATION_DDL_FUNCTIONS[slot] as readonly string[]).includes(name)) return shared[name];
+  return MIGRATION_DDL_FUNCTIONS[kind][type]?.[name];
+}
 
 /** Every function name a declaration's `migrationDdl` states, with the dotted path it is stated at. */
 function migrationDdlNames(d: BundledDeclaration): (readonly [path: string, name: string])[] {
@@ -3866,32 +3885,41 @@ describe("the census", () => {
     expect(sorted([...new Set(kinds)])).toEqual(["refused", "written"]);
   });
 
-  test("every name a migration DDL declaration states is its member's slot, and Studio's migration DDL function table binds it there to the function the engine's row runs", () => {
+  test("every name a migration DDL declaration states is a shared function's vocabulary name or its member's slot, and Studio's migration DDL function table binds it there to the function the engine's row runs", () => {
     const slots = DECLARED_SLOTS as Readonly<Record<string, { readonly table: SlotTable; readonly path: string }>>;
+    const sharedAt = (path: string, name: string) => {
+      const slot = slotNameAt("MIGRATION_DDL", path) as MigrationDdlSlot | undefined;
+      return slot !== undefined && (SHARED_MIGRATION_DDL_FUNCTIONS[slot] as readonly string[]).includes(name);
+    };
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
         migrationDdlNames(declared(type)).flatMap(([path, name]) => {
           const held = valueAt(MIGRATION_DDL[type], path);
-          const kind = MIGRATION_DDL_SLOT_KINDS[path];
-          const bound = kind === undefined ? undefined : MIGRATION_DDL_FUNCTIONS[kind][type]?.[name];
+          const bound = migrationDdlBinding(type, path, name);
           const isSlot = slots[name]?.table === "MIGRATION_DDL" && slots[name]?.path === path;
-          return isSlot && typeof bound === "function" && bound === held ? [] : [`${type}:${path}=${name}`];
+          return (isSlot || sharedAt(path, name)) && typeof bound === "function" && bound === held
+            ? []
+            : [`${type}:${path}=${name}`];
         }),
       ),
     ).toEqual([]);
     // Vacuity: the schema states every migration DDL slot of the table as a function member, and the declarations name
-    // them.
+    // them, some by a shared function's vocabulary name and the rest by the slot's own name.
     expect(sorted(MIGRATION_DDL_FUNCTION_PATHS)).toEqual(sorted(tablePaths("MIGRATION_DDL")));
     expect(sorted(Object.keys(MIGRATION_DDL_SLOT_KINDS))).toEqual(sorted(tablePaths("MIGRATION_DDL")));
-    expect(SHIPPED_DATABASE_TYPES.flatMap((type) => migrationDdlNames(declared(type))).length).toBeGreaterThan(0);
+    const names = SHIPPED_DATABASE_TYPES.flatMap((type) => migrationDdlNames(declared(type)));
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(0);
+    expect(names.filter(([path, name]) => slots[name]?.path === path).length).toBeGreaterThan(0);
   });
 
   test("every function a migration DDL row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named", () => {
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
         functionPaths(MIGRATION_DDL[type], "").flatMap((path) => {
-          const name = slotNameAt("MIGRATION_DDL", path);
-          return name !== undefined && valueAt(declared(type).migrationDdl, path) === name ? [] : [`${type}:${path}`];
+          const name = valueAt(declared(type).migrationDdl, path);
+          const held = valueAt(MIGRATION_DDL[type], path);
+          return typeof name === "string" && migrationDdlBinding(type, path, name) === held ? [] : [`${type}:${path}`];
         }),
       ),
     ).toEqual([]);

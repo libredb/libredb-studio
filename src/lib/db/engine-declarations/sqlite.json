@@ -419,18 +419,18 @@
     "transactionWrapper": null,
     "createTable": {
       "kind": "written",
-      "primaryKey": "createTablePrimaryKey",
+      "primaryKey": "createTablePrimaryKeyStandard",
       "foreignKey": "createTableForeignKey"
     },
-    "columnDef": "columnDef",
-    "createIndex": "createIndex",
-    "dropIndex": "dropIndex",
+    "columnDef": "columnDefStandard",
+    "createIndex": "createIndexStandard",
+    "dropIndex": "dropIndexStandard",
     "addForeignKey": "addForeignKey",
     "dropForeignKey": "dropForeignKey",
-    "addColumn": "addColumn",
+    "addColumn": "addColumnStandard",
     "dropColumn": "dropColumn",
     "modifyColumn": "modifyColumn",
-    "dropTable": "dropTable",
+    "dropTable": "dropTableStandard",
     "reasons": [
       "A foreign key is declarable only as a CREATE TABLE constraint; recreate the table and copy the rows.",
       "Requires table recreation."

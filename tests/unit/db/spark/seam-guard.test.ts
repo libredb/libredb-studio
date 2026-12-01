@@ -53,8 +53,8 @@ const OUTSIDE_IMPORTERS_ALLOWED: readonly string[] = ["src/lib/provider-host/leg
 /** Each per-engine contract's registry, with the one Spark module, the engine's declaration, it may import. */
 const CONTRACT_REGISTRIES: Readonly<Record<string, string>> = {
   "src/lib/db/connection-string/index.ts": `${SPARK}/connection-string`,
-  "src/lib/db/engine-facets/index.ts": `${SPARK}/engine-facets`,
-  "src/lib/db/migration-ddl/index.ts": `${SPARK}/migration-ddl`,
+  "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts": `${SPARK}/engine-facets`,
+  "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts": `${SPARK}/migration-ddl`,
   "src/lib/db/sql-writing/index.ts": `${SPARK}/typed-literals`,
 };
 /** The one module under src/lib/db/providers/ outside the directory a Spark file may import. */
@@ -340,7 +340,7 @@ describe("isolation", () => {
   });
 
   test("a contract registry may import the Spark module that declares its contract, and no other", () => {
-    const registry = "src/lib/db/migration-ddl/index.ts";
+    const registry = "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts";
     const own = 'import { SPARK_MODIFY_COLUMN } from "@/lib/db/providers/sql/spark/migration-ddl";\n';
     expect(outsideImportFindings(replaced(SOURCES, registry, own))).toEqual([]);
     const other = 'import { quoteSparkName } from "@/lib/db/providers/sql/spark/namespace";\n';

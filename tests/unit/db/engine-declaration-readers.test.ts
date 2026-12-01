@@ -302,6 +302,18 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     reason: "each engine's execution UI and the fence aliases, generated from the admitted declarations",
   },
   {
+    path: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
+    members: ["id"],
+    reason:
+      "the legacy module index: each legacy engine's facets row, keyed by its declaration's id and imported from the module beside its provider",
+  },
+  {
+    path: "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts",
+    members: ["id", ...MIGRATION_DDL_MEMBERS],
+    reason:
+      "the legacy module index: each legacy engine's own migration DDL functions, at each slot its declaration names by the slot's own name",
+  },
+  {
     path: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
     members: MIGRATION_DDL_MEMBERS,
     reason: "each engine's migration DDL, generated from the admitted declarations",

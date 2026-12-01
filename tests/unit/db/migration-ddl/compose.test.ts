@@ -178,9 +178,9 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       shared: Object.fromEntries(Object.keys(MIGRATION_DDL_FUNCTIONS.shared).map((slot) => [slot, {}])),
     } as unknown as MigrationDdlFunctions;
     expect(composeMigrationDdl("etcd", etcd, empty)).toEqual(MIGRATION_DDL.etcd);
-    // A written entry does not.
+    // A written entry does not, even one naming only shared functions by their vocabulary names.
     expect(() => composeMigrationDdl("postgres", writtenEntry("postgres"), empty)).toThrow(
-      'postgres names the function "createTablePrimaryKey", which Studio holds no function for.',
+      'postgres names the function "createTablePrimaryKeyStandard", which Studio holds no function for.',
     );
   });
 
@@ -251,10 +251,10 @@ describe("Studio's migration DDL, composed from the declarations", () => {
         MIGRATION_DDL_FUNCTIONS,
       ),
     ).toThrow('cassandra names the function "createTablePrimaryKey", which Studio holds no function for.');
-    // A refused engine holds no function at any slot.
+    // A refused engine holds no function of its own at any slot: mysql's first own name, its index drop, is refused.
     const etcd = BUNDLED_MIGRATION_DDL.etcd;
     expect(() => composeMigrationDdl("etcd", { ...mysql, reasons: etcd.reasons }, MIGRATION_DDL_FUNCTIONS)).toThrow(
-      'etcd names the function "createTablePrimaryKey", which Studio holds no function for.',
+      'etcd names the function "dropIndex", which Studio holds no function for.',
     );
   });
 
@@ -262,11 +262,13 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     const tableNames = (table: Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>>) =>
       Object.fromEntries(Object.entries(table).map(([id, slots]) => [id, Object.keys(slots ?? {})]));
     expect(Object.keys(MIGRATION_DDL_FUNCTIONS)).toEqual(["shared", ...Object.keys(SLOT_NAMES)]);
+    // A declaration names a shared function by its vocabulary name, which binds in `shared`, and its own by the slot's.
+    const vocabulary = new Set<string>(Object.values(SHARED_MIGRATION_DDL_FUNCTIONS).flat());
     for (const kind of Object.keys(SLOT_NAMES) as OwnKind[]) {
       const named = Object.fromEntries(
         IDS.flatMap((id) => {
           const name = SLOT_NAMES[kind](BUNDLED_MIGRATION_DDL[id]);
-          return name === null ? [] : [[id, [name]]];
+          return name === null || vocabulary.has(name) ? [] : [[id, [name]]];
         }),
       );
       expect({ kind, names: tableNames(MIGRATION_DDL_FUNCTIONS[kind]) }).toEqual({ kind, names: named });
@@ -279,12 +281,20 @@ describe("Studio's migration DDL, composed from the declarations", () => {
         });
       }
     }
-    // The bindings are over exactly the legacy engines whose committed declaration writes table DDL.
+    // The bindings are over exactly the legacy engines whose committed declaration names a function of its own.
     const bindings = (Object.keys(SLOT_NAMES) as OwnKind[]).flatMap((kind) =>
       Object.keys(MIGRATION_DDL_FUNCTIONS[kind]),
     );
     const writing = shippedEngines()
-      .filter(({ layout, declaration }) => layout === "legacy" && declaration.migrationDdl?.tableDdl === "written")
+      .filter(
+        ({ layout, declaration }) =>
+          layout === "legacy" &&
+          (Object.keys(SLOT_NAMES) as OwnKind[]).some((kind) => {
+            const ddl = declaration.migrationDdl;
+            const name = ddl === null ? null : SLOT_NAMES[kind](ddl);
+            return name !== null && !vocabulary.has(name);
+          }),
+      )
       .map(({ id }) => id);
     expect(writing.length).toBeGreaterThan(0);
     expect(bindings.length).toBeGreaterThan(writing.length);
@@ -294,7 +304,9 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     );
     expect(MIGRATION_DDL_FUNCTIONS.dropIndexes.mysql?.dropIndex).toBe(MYSQL_DROP_INDEX);
     expect(MIGRATION_DDL_FUNCTIONS.dropTables.oracle?.dropTable).toBe(ORACLE_DROP_TABLE);
-    expect(MIGRATION_DDL_FUNCTIONS.dropTables.postgres?.dropTable).toBe(standardDropTable);
+    // An engine naming only shared functions has no row: its row binds them by their vocabulary names.
+    expect(Object.hasOwn(MIGRATION_DDL_FUNCTIONS.dropTables, "postgres")).toBe(false);
+    expect(writtenRow("postgres")?.dropTable).toBe(standardDropTable);
     expect(frozenThrough(MIGRATION_DDL_FUNCTIONS)).toBe(true);
   });
 });

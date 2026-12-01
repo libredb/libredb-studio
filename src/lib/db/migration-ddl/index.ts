@@ -11,7 +11,10 @@
  * transaction wrapper, its CREATE TABLE form and its nine statement writers, each bound through the table. A
  * declaration's migration DDL facts and the names of its functions are therefore edited in its file under
  * src/lib/db/engine-declarations and regenerated with `bun run engines:generate`; a function an engine needs of its own
- * is added to `MIGRATION_DDL_FUNCTIONS`, from a module beside its provider.
+ * is exported from the migration DDL module beside its provider, under its id and slot in upper snake case, and named
+ * by the slot's own name in the declaration, and the same command writes it into the legacy module index,
+ * src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts (scripts/legacy-module-index.ts), which
+ * `MIGRATION_DDL_FUNCTIONS` reads, so this module imports no provider module.
  *
  * The schema diff reads no row by type: it reads an engine's row from its catalog entry with `migrationDdlOf`, which
  * composes the entry's declared migration DDL once per entry under the engine's id, so a bundled engine and a provider
@@ -25,95 +28,10 @@ import type {
   SharedMigrationDdlFunction,
 } from "@libredb/provider-sdk/sql";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { LEGACY_MIGRATION_DDL_FUNCTIONS } from "@/lib/db/engine-catalog/legacy-migration-ddl.generated";
 import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import type { MigrationDdlEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
-import {
-  BIGQUERY_ADD_FOREIGN_KEY,
-  BIGQUERY_CREATE_INDEX,
-  BIGQUERY_CREATE_TABLE_FOREIGN_KEY,
-  BIGQUERY_CREATE_TABLE_PRIMARY_KEY,
-  BIGQUERY_DROP_FOREIGN_KEY,
-  BIGQUERY_DROP_INDEX,
-  BIGQUERY_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/bigquery/migration-ddl";
-import {
-  CASSANDRA_ADD_COLUMN,
-  CASSANDRA_ADD_FOREIGN_KEY,
-  CASSANDRA_COLUMN_DEF,
-  CASSANDRA_CREATE_TABLE_REFUSAL,
-  CASSANDRA_DROP_COLUMN,
-  CASSANDRA_DROP_FOREIGN_KEY,
-  CASSANDRA_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/cassandra/migration-ddl";
-import {
-  CLICKHOUSE_ADD_FOREIGN_KEY,
-  CLICKHOUSE_COLUMN_DEF,
-  CLICKHOUSE_CREATE_INDEX,
-  CLICKHOUSE_CREATE_TABLE_FOREIGN_KEY,
-  CLICKHOUSE_DROP_FOREIGN_KEY,
-  CLICKHOUSE_DROP_INDEX,
-  CLICKHOUSE_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/clickhouse/migration-ddl";
-import {
-  DATABEND_ADD_FOREIGN_KEY,
-  DATABEND_CREATE_INDEX,
-  DATABEND_CREATE_TABLE_FOREIGN_KEY,
-  DATABEND_CREATE_TABLE_PRIMARY_KEY,
-  DATABEND_DROP_FOREIGN_KEY,
-  DATABEND_DROP_INDEX,
-  DATABEND_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/databend/migration-ddl";
-import { DB2_DROP_FOREIGN_KEY, DB2_DROP_INDEX, DB2_MODIFY_COLUMN } from "@/lib/db/providers/sql/db2/migration-ddl";
-import {
-  DUCKDB_ADD_FOREIGN_KEY,
-  DUCKDB_CREATE_TABLE_FOREIGN_KEY,
-  DUCKDB_DROP_FOREIGN_KEY,
-} from "@/lib/db/providers/sql/duckdb/migration-ddl";
-import { MSSQL_ADD_COLUMN, MSSQL_DROP_INDEX, MSSQL_MODIFY_COLUMN } from "@/lib/db/providers/sql/mssql-migration-ddl";
-import {
-  MYSQL_DROP_FOREIGN_KEY,
-  MYSQL_DROP_INDEX,
-  MYSQL_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/mysql-migration-ddl";
-import {
-  ORACLE_ADD_COLUMN,
-  ORACLE_COLUMN_DEF,
-  ORACLE_DROP_FOREIGN_KEY,
-  ORACLE_DROP_INDEX,
-  ORACLE_DROP_TABLE,
-  ORACLE_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/oracle-migration-ddl";
-import {
-  SNOWFLAKE_CREATE_INDEX,
-  SNOWFLAKE_DROP_INDEX,
-  SNOWFLAKE_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/snowflake/migration-ddl";
-import {
-  SPARK_ADD_FOREIGN_KEY,
-  SPARK_CREATE_INDEX,
-  SPARK_CREATE_TABLE_FOREIGN_KEY,
-  SPARK_CREATE_TABLE_PRIMARY_KEY,
-  SPARK_DROP_FOREIGN_KEY,
-  SPARK_DROP_INDEX,
-  SPARK_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/spark/migration-ddl";
-import {
-  SQLITE_ADD_FOREIGN_KEY,
-  SQLITE_CREATE_TABLE_FOREIGN_KEY,
-  SQLITE_DROP_COLUMN,
-  SQLITE_DROP_FOREIGN_KEY,
-  SQLITE_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/sqlite-migration-ddl";
-import {
-  TRINO_ADD_FOREIGN_KEY,
-  TRINO_CREATE_INDEX,
-  TRINO_CREATE_TABLE_FOREIGN_KEY,
-  TRINO_CREATE_TABLE_PRIMARY_KEY,
-  TRINO_DROP_FOREIGN_KEY,
-  TRINO_DROP_INDEX,
-  TRINO_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/trino/migration-ddl";
 import {
   declinedLine,
   insideCreateTableForeignKey,
@@ -207,11 +125,12 @@ function frozenSlots<T extends object>(table: T): T {
 
 /**
  * The functions the declarations name: in `shared`, the building blocks of ./shared.ts, each under its vocabulary name,
- * which binds with no engine; and in each slot kind, the functions the committed declarations name, each the one
- * Studio's source holds for that engine at that slot: 92 of them a building block of ./shared.ts, and 72 an engine's
- * own, from the module beside its provider. Every committed declaration names each function by its slot's own name
- * (clause M-31), so each kind is built by `slotFunctionTable`, and tests/unit/db/migration-ddl/compose.test.ts holds the
- * shared table to the SDK's vocabulary and the engine tables to exactly the names the committed declarations give.
+ * which binds with no engine; and in each slot kind, the engines' own functions the committed declarations name, each
+ * the one the module beside the engine's provider exports for that slot, read from the legacy module index. A committed
+ * declaration names a shared function by its vocabulary name and its own function by the slot's own name, so each kind
+ * is built by `slotFunctionTable` from the index's record at its slot, typed here at the slot's function type, and
+ * tests/unit/db/migration-ddl/compose.test.ts holds the shared table to the SDK's vocabulary and the engine tables to
+ * exactly the own names the committed declarations give.
  *
  * Every migration DDL function runs in the browser, in the schema diff panel, so only Studio's own functions are bound
  * here (clause S-19): a package's engine names shared functions only, which the manifest validator holds it to, or
@@ -235,183 +154,39 @@ export const MIGRATION_DDL_FUNCTIONS: MigrationDdlFunctions = Object.freeze({
     modifyColumn: { modifyColumnStandard: standardModifyColumn },
     dropTable: { dropTableStandard: standardDropTable },
   }),
-  createTablePrimaryKeys: slotFunctionTable("createTablePrimaryKey", {
-    bigquery: BIGQUERY_CREATE_TABLE_PRIMARY_KEY,
-    clickhouse: standardPrimaryKey,
-    databend: DATABEND_CREATE_TABLE_PRIMARY_KEY,
-    db2: standardPrimaryKey,
-    duckdb: standardPrimaryKey,
-    mssql: standardPrimaryKey,
-    mysql: standardPrimaryKey,
-    oracle: standardPrimaryKey,
-    postgres: standardPrimaryKey,
-    snowflake: standardPrimaryKey,
-    spark: SPARK_CREATE_TABLE_PRIMARY_KEY,
-    sqlite: standardPrimaryKey,
-    trino: TRINO_CREATE_TABLE_PRIMARY_KEY,
-  }),
-  createTableForeignKeys: slotFunctionTable("createTableForeignKey", {
-    bigquery: BIGQUERY_CREATE_TABLE_FOREIGN_KEY,
-    clickhouse: CLICKHOUSE_CREATE_TABLE_FOREIGN_KEY,
-    databend: DATABEND_CREATE_TABLE_FOREIGN_KEY,
-    db2: standardCreateTableForeignKey,
-    duckdb: DUCKDB_CREATE_TABLE_FOREIGN_KEY,
-    mssql: standardCreateTableForeignKey,
-    mysql: standardCreateTableForeignKey,
-    oracle: standardCreateTableForeignKey,
-    postgres: standardCreateTableForeignKey,
-    snowflake: standardCreateTableForeignKey,
-    spark: SPARK_CREATE_TABLE_FOREIGN_KEY,
-    sqlite: SQLITE_CREATE_TABLE_FOREIGN_KEY,
-    trino: TRINO_CREATE_TABLE_FOREIGN_KEY,
-  }),
-  createTableRefusals: slotFunctionTable("createTableRefusal", {
-    cassandra: CASSANDRA_CREATE_TABLE_REFUSAL,
-  }),
-  columnDefs: slotFunctionTable("columnDef", {
-    bigquery: standardColumnDef,
-    cassandra: CASSANDRA_COLUMN_DEF,
-    clickhouse: CLICKHOUSE_COLUMN_DEF,
-    databend: standardColumnDef,
-    db2: standardColumnDef,
-    duckdb: standardColumnDef,
-    mssql: standardColumnDef,
-    mysql: standardColumnDef,
-    oracle: ORACLE_COLUMN_DEF,
-    postgres: standardColumnDef,
-    snowflake: standardColumnDef,
-    spark: standardColumnDef,
-    sqlite: standardColumnDef,
-    trino: standardColumnDef,
-  }),
-  createIndexes: slotFunctionTable("createIndex", {
-    bigquery: BIGQUERY_CREATE_INDEX,
-    cassandra: standardCreateIndex,
-    clickhouse: CLICKHOUSE_CREATE_INDEX,
-    databend: DATABEND_CREATE_INDEX,
-    db2: standardCreateIndex,
-    duckdb: standardCreateIndex,
-    mssql: standardCreateIndex,
-    mysql: standardCreateIndex,
-    oracle: standardCreateIndex,
-    postgres: standardCreateIndex,
-    snowflake: SNOWFLAKE_CREATE_INDEX,
-    spark: SPARK_CREATE_INDEX,
-    sqlite: standardCreateIndex,
-    trino: TRINO_CREATE_INDEX,
-  }),
-  dropIndexes: slotFunctionTable("dropIndex", {
-    bigquery: BIGQUERY_DROP_INDEX,
-    cassandra: standardDropIndex,
-    clickhouse: CLICKHOUSE_DROP_INDEX,
-    databend: DATABEND_DROP_INDEX,
-    db2: DB2_DROP_INDEX,
-    duckdb: standardDropIndex,
-    mssql: MSSQL_DROP_INDEX,
-    mysql: MYSQL_DROP_INDEX,
-    oracle: ORACLE_DROP_INDEX,
-    postgres: standardDropIndex,
-    snowflake: SNOWFLAKE_DROP_INDEX,
-    spark: SPARK_DROP_INDEX,
-    sqlite: standardDropIndex,
-    trino: TRINO_DROP_INDEX,
-  }),
-  addForeignKeys: slotFunctionTable("addForeignKey", {
-    bigquery: BIGQUERY_ADD_FOREIGN_KEY,
-    cassandra: CASSANDRA_ADD_FOREIGN_KEY,
-    clickhouse: CLICKHOUSE_ADD_FOREIGN_KEY,
-    databend: DATABEND_ADD_FOREIGN_KEY,
-    db2: standardAddForeignKey,
-    duckdb: DUCKDB_ADD_FOREIGN_KEY,
-    mssql: standardAddForeignKey,
-    mysql: standardAddForeignKey,
-    oracle: standardAddForeignKey,
-    postgres: standardAddForeignKey,
-    snowflake: standardAddForeignKey,
-    spark: SPARK_ADD_FOREIGN_KEY,
-    sqlite: SQLITE_ADD_FOREIGN_KEY,
-    trino: TRINO_ADD_FOREIGN_KEY,
-  }),
-  dropForeignKeys: slotFunctionTable("dropForeignKey", {
-    bigquery: BIGQUERY_DROP_FOREIGN_KEY,
-    cassandra: CASSANDRA_DROP_FOREIGN_KEY,
-    clickhouse: CLICKHOUSE_DROP_FOREIGN_KEY,
-    databend: DATABEND_DROP_FOREIGN_KEY,
-    db2: DB2_DROP_FOREIGN_KEY,
-    duckdb: DUCKDB_DROP_FOREIGN_KEY,
-    mssql: standardDropForeignKey,
-    mysql: MYSQL_DROP_FOREIGN_KEY,
-    oracle: ORACLE_DROP_FOREIGN_KEY,
-    postgres: standardDropForeignKey,
-    snowflake: standardDropForeignKey,
-    spark: SPARK_DROP_FOREIGN_KEY,
-    sqlite: SQLITE_DROP_FOREIGN_KEY,
-    trino: TRINO_DROP_FOREIGN_KEY,
-  }),
-  addColumns: slotFunctionTable("addColumn", {
-    bigquery: standardAddColumn,
-    cassandra: CASSANDRA_ADD_COLUMN,
-    clickhouse: standardAddColumn,
-    databend: standardAddColumn,
-    db2: standardAddColumn,
-    duckdb: standardAddColumn,
-    mssql: MSSQL_ADD_COLUMN,
-    mysql: standardAddColumn,
-    oracle: ORACLE_ADD_COLUMN,
-    postgres: standardAddColumn,
-    snowflake: standardAddColumn,
-    spark: standardAddColumn,
-    sqlite: standardAddColumn,
-    trino: standardAddColumn,
-  }),
-  dropColumns: slotFunctionTable("dropColumn", {
-    bigquery: standardDropColumn,
-    cassandra: CASSANDRA_DROP_COLUMN,
-    clickhouse: standardDropColumn,
-    databend: standardDropColumn,
-    db2: standardDropColumn,
-    duckdb: standardDropColumn,
-    mssql: standardDropColumn,
-    mysql: standardDropColumn,
-    oracle: standardDropColumn,
-    postgres: standardDropColumn,
-    snowflake: standardDropColumn,
-    spark: standardDropColumn,
-    sqlite: SQLITE_DROP_COLUMN,
-    trino: standardDropColumn,
-  }),
-  modifyColumns: slotFunctionTable("modifyColumn", {
-    bigquery: BIGQUERY_MODIFY_COLUMN,
-    cassandra: CASSANDRA_MODIFY_COLUMN,
-    clickhouse: CLICKHOUSE_MODIFY_COLUMN,
-    databend: DATABEND_MODIFY_COLUMN,
-    db2: DB2_MODIFY_COLUMN,
-    duckdb: standardModifyColumn,
-    mssql: MSSQL_MODIFY_COLUMN,
-    mysql: MYSQL_MODIFY_COLUMN,
-    oracle: ORACLE_MODIFY_COLUMN,
-    postgres: standardModifyColumn,
-    snowflake: SNOWFLAKE_MODIFY_COLUMN,
-    spark: SPARK_MODIFY_COLUMN,
-    sqlite: SQLITE_MODIFY_COLUMN,
-    trino: TRINO_MODIFY_COLUMN,
-  }),
-  dropTables: slotFunctionTable("dropTable", {
-    bigquery: standardDropTable,
-    cassandra: standardDropTable,
-    clickhouse: standardDropTable,
-    databend: standardDropTable,
-    db2: standardDropTable,
-    duckdb: standardDropTable,
-    mssql: standardDropTable,
-    mysql: standardDropTable,
-    oracle: ORACLE_DROP_TABLE,
-    postgres: standardDropTable,
-    snowflake: standardDropTable,
-    spark: standardDropTable,
-    sqlite: standardDropTable,
-    trino: standardDropTable,
-  }),
+  createTablePrimaryKeys: slotFunctionTable<SlotFunction<"createTablePrimaryKey">>(
+    "createTablePrimaryKey",
+    LEGACY_MIGRATION_DDL_FUNCTIONS.createTablePrimaryKey,
+  ),
+  createTableForeignKeys: slotFunctionTable<SlotFunction<"createTableForeignKey">>(
+    "createTableForeignKey",
+    LEGACY_MIGRATION_DDL_FUNCTIONS.createTableForeignKey,
+  ),
+  createTableRefusals: slotFunctionTable<SlotFunction<"createTableRefusal">>(
+    "createTableRefusal",
+    LEGACY_MIGRATION_DDL_FUNCTIONS.createTableRefusal,
+  ),
+  columnDefs: slotFunctionTable<SlotFunction<"columnDef">>("columnDef", LEGACY_MIGRATION_DDL_FUNCTIONS.columnDef),
+  createIndexes: slotFunctionTable<SlotFunction<"createIndex">>(
+    "createIndex",
+    LEGACY_MIGRATION_DDL_FUNCTIONS.createIndex,
+  ),
+  dropIndexes: slotFunctionTable<SlotFunction<"dropIndex">>("dropIndex", LEGACY_MIGRATION_DDL_FUNCTIONS.dropIndex),
+  addForeignKeys: slotFunctionTable<SlotFunction<"addForeignKey">>(
+    "addForeignKey",
+    LEGACY_MIGRATION_DDL_FUNCTIONS.addForeignKey,
+  ),
+  dropForeignKeys: slotFunctionTable<SlotFunction<"dropForeignKey">>(
+    "dropForeignKey",
+    LEGACY_MIGRATION_DDL_FUNCTIONS.dropForeignKey,
+  ),
+  addColumns: slotFunctionTable<SlotFunction<"addColumn">>("addColumn", LEGACY_MIGRATION_DDL_FUNCTIONS.addColumn),
+  dropColumns: slotFunctionTable<SlotFunction<"dropColumn">>("dropColumn", LEGACY_MIGRATION_DDL_FUNCTIONS.dropColumn),
+  modifyColumns: slotFunctionTable<SlotFunction<"modifyColumn">>(
+    "modifyColumn",
+    LEGACY_MIGRATION_DDL_FUNCTIONS.modifyColumn,
+  ),
+  dropTables: slotFunctionTable<SlotFunction<"dropTable">>("dropTable", LEGACY_MIGRATION_DDL_FUNCTIONS.dropTable),
 });
 
 type WrittenEntry = Extract<MigrationDdlEntry, { readonly tableDdl: "written" }>;

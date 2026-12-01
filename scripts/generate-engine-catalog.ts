@@ -31,6 +31,14 @@
  * confirmation row and holds on each legacy record, whose data the agent's server registries compose the declared
  * languages from, so no reader of another module loads the languages' text.
  *
+ * It also writes the legacy module index, which `projectLegacyModules` (scripts/legacy-module-index.ts) projects from
+ * the declarations and the file paths of src/lib/db/providers rather than from the declarations alone:
+ * src/lib/db/engine-catalog/legacy-engine-facets.generated.ts, each legacy engine's facets row imported from the module
+ * beside its provider, which only src/lib/db/engine-facets/index.ts reads, and
+ * src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts, each legacy engine's own migration DDL functions, which
+ * only src/lib/db/migration-ddl/index.ts reads. They import provider modules by value, so unlike every other module here
+ * they are not literals and type imports only; each mode writes or checks them as it does the rest.
+ *
  * Admission happens here, once for every module, in `--check`: every `.json` file of src/lib/db/engine-declarations is
  * parsed and admitted through the SDK's `compileManifestValidator`, which checks the SHA-256 of the schema's bytes
  * before it compiles them, and each module is held to the projection of the admitted set with `projectCatalog`,
@@ -119,6 +127,14 @@ import {
   projectSqlWriting,
   projectStatementLanguageData,
 } from "../src/lib/db/engine-catalog/projection";
+import {
+  LEGACY_ENGINE_FACETS_MODULE,
+  LEGACY_MIGRATION_DDL_MODULE,
+  projectLegacyModules,
+  providerFiles,
+  renderLegacyEngineFacets,
+  renderLegacyMigrationDdl,
+} from "./legacy-module-index";
 
 /** The declarations' directory in the repository. */
 export const ENGINE_DECLARATIONS_DIRECTORY = "src/lib/db/engine-declarations";
@@ -968,6 +984,7 @@ function main(argv: readonly string[]): number {
   const declarations: readonly SqlFamilyDeclaration[] =
     mode === "--check" ? admittedDeclarations() : authoredDeclarations();
   const tables = projectConnectionTables(declarations);
+  const legacyModules = projectLegacyModules(declarations, providerFiles(REPO_ROOT));
   const modules = [
     { file: fileOf(ENGINE_CATALOG_MODULE), text: renderCatalog(projectCatalog(declarations)) },
     { file: fileOf(ENGINE_CONNECTION_MODULE), text: renderConnectionTables(tables) },
@@ -991,6 +1008,8 @@ function main(argv: readonly string[]): number {
       file: fileOf(ENGINE_STATEMENT_LANGUAGE_MODULE),
       text: renderStatementLanguageData(projectStatementLanguageData(declarations)),
     },
+    { file: fileOf(LEGACY_ENGINE_FACETS_MODULE), text: renderLegacyEngineFacets(legacyModules) },
+    { file: fileOf(LEGACY_MIGRATION_DDL_MODULE), text: renderLegacyMigrationDdl(legacyModules) },
   ];
 
   if (mode === "--check") {

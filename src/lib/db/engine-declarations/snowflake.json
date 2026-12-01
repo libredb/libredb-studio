@@ -763,18 +763,18 @@
     "transactionWrapper": null,
     "createTable": {
       "kind": "written",
-      "primaryKey": "createTablePrimaryKey",
-      "foreignKey": "createTableForeignKey"
+      "primaryKey": "createTablePrimaryKeyStandard",
+      "foreignKey": "createTableForeignKeyStandard"
     },
-    "columnDef": "columnDef",
+    "columnDef": "columnDefStandard",
     "createIndex": "createIndex",
     "dropIndex": "dropIndex",
-    "addForeignKey": "addForeignKey",
-    "dropForeignKey": "dropForeignKey",
-    "addColumn": "addColumn",
-    "dropColumn": "dropColumn",
+    "addForeignKey": "addForeignKeyStandard",
+    "dropForeignKey": "dropForeignKeyStandard",
+    "addColumn": "addColumnStandard",
+    "dropColumn": "dropColumnStandard",
     "modifyColumn": "modifyColumn",
-    "dropTable": "dropTable",
+    "dropTable": "dropTableStandard",
     "reasons": [
       "Snowflake: Cannot generate index DDL. Snowflake has indexes only on hybrid tables; write the index change by hand.",
       "ALTER COLUMN sets a default only to a sequence's NEXTVAL; recreate the column with its default."

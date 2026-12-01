@@ -1,6 +1,6 @@
 /**
- * The three hand-written tables of bundled rows, `DB_UI_CONFIG`, `ENGINE_FACETS` and `READ_QUERY_FORMS`, each keyed by
- * `BundledEngineId`: a served engine no declaration bundles, a provider package's, has
+ * The three tables of bundled rows, `DB_UI_CONFIG` and `READ_QUERY_FORMS`, written by hand, and `ENGINE_FACETS`, read
+ * from the generated legacy module index, each keyed by `BundledEngineId`: a served engine no declaration bundles, a provider package's, has
  * no row of its own in any of them, so every surface that draws or refuses it reads its record instead.
  */
 import { expect } from "bun:test";

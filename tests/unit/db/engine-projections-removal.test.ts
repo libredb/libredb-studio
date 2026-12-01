@@ -42,6 +42,14 @@ import {
   renderSqlWriting,
   renderStatementLanguageData,
 } from "../../../scripts/generate-engine-catalog";
+import {
+  LEGACY_ENGINE_FACETS_MODULE,
+  LEGACY_MIGRATION_DDL_MODULE,
+  projectLegacyModules,
+  providerFiles,
+  renderLegacyEngineFacets,
+  renderLegacyMigrationDdl,
+} from "../../../scripts/legacy-module-index";
 import { defaultConnection, savedConnectionNotice, shownConnection } from "@/lib/connection-availability";
 import { readGrantRegister } from "@libredb/grant-register";
 import {
@@ -432,6 +440,60 @@ describe("each projection of the admitted declarations, built with and without a
       expect(ddls).toEqual(built);
       expect(Object.keys(ddls)).toEqual(Object.keys(built));
       expect(JSON.stringify(ddls)).toBe(JSON.stringify(built));
+    }
+  });
+
+  test("the legacy module index built with the fixture engine holds its modules, and with it removed is exactly a fresh build from the remaining set and the committed modules", () => {
+    const files = providerFiles(ROOT);
+    // The fixture's modules, planted in the file listing only: the index reads paths, never a file's text.
+    const planted = [
+      "src/lib/db/providers/sql/acmefoo/engine-facets.ts",
+      "src/lib/db/providers/sql/acmefoo/migration-ddl.ts",
+    ];
+    // The fixture as an engine naming a migration DDL function of its own, so it adds a row there too.
+    if (POSTGRES.migrationDdl.tableDdl !== "written") throw new Error("postgres's migration DDL writes no table DDL");
+    const fixture: BundledDeclaration = {
+      ...FIXTURE,
+      migrationDdl: { ...POSTGRES.migrationDdl, dropTable: "dropTable" },
+    };
+    const shipped = projectLegacyModules(ADMITTED, files);
+    const withFixture = projectLegacyModules([...ADMITTED, fixture], [...files, ...planted]);
+
+    expect(withFixture.engineFacets.find(({ id }) => id === "acmefoo")).toEqual({
+      id: "acmefoo",
+      path: planted[0],
+      specifier: "@/lib/db/providers/sql/acmefoo/engine-facets",
+      exportName: "ACMEFOO_ENGINE_FACETS",
+    });
+    expect(withFixture.engineFacets).toHaveLength(ADMITTED.length + 1);
+    expect(withFixture.migrationDdl.dropTable.find(({ id }) => id === "acmefoo")?.exportName).toBe(
+      "ACMEFOO_DROP_TABLE",
+    );
+    expect(renderLegacyEngineFacets(withFixture)).toContain("acmefoo: ACMEFOO_ENGINE_FACETS,");
+    expect(renderLegacyMigrationDdl(withFixture)).toContain("acmefoo: ACMEFOO_DROP_TABLE,");
+
+    const removed = projectLegacyModules(
+      [...ADMITTED, fixture].filter((d) => d.id !== FIXTURE.id),
+      [...files, ...planted].filter((file) => !planted.includes(file)),
+    );
+    expect(removed).toEqual(shipped);
+    expect(renderLegacyEngineFacets(removed)).toBe(readFileSync(path.join(ROOT, LEGACY_ENGINE_FACETS_MODULE), "utf8"));
+    expect(renderLegacyMigrationDdl(removed)).toBe(readFileSync(path.join(ROOT, LEGACY_MIGRATION_DDL_MODULE), "utf8"));
+  });
+
+  test("the legacy module index is the same whatever order the declarations and the provider files are given in", () => {
+    const files = providerFiles(ROOT);
+    const built = projectLegacyModules(ADMITTED, files);
+
+    for (const [declarations, listing] of [
+      [[...ADMITTED].reverse(), [...files].reverse()],
+      [shuffled(ADMITTED), shuffled(files)],
+    ] as const) {
+      const index = projectLegacyModules(declarations, listing);
+      expect(index).toEqual(built);
+      expect(JSON.stringify(index)).toBe(JSON.stringify(built));
+      expect(renderLegacyEngineFacets(index)).toBe(renderLegacyEngineFacets(built));
+      expect(renderLegacyMigrationDdl(index)).toBe(renderLegacyMigrationDdl(built));
     }
   });
 

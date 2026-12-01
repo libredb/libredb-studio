@@ -346,18 +346,18 @@
     "transactionWrapper": null,
     "createTable": {
       "kind": "written",
-      "primaryKey": "createTablePrimaryKey",
-      "foreignKey": "createTableForeignKey"
+      "primaryKey": "createTablePrimaryKeyStandard",
+      "foreignKey": "createTableForeignKeyStandard"
     },
-    "columnDef": "columnDef",
-    "createIndex": "createIndex",
+    "columnDef": "columnDefStandard",
+    "createIndex": "createIndexStandard",
     "dropIndex": "dropIndex",
-    "addForeignKey": "addForeignKey",
+    "addForeignKey": "addForeignKeyStandard",
     "dropForeignKey": "dropForeignKey",
-    "addColumn": "addColumn",
-    "dropColumn": "dropColumn",
+    "addColumn": "addColumnStandard",
+    "dropColumn": "dropColumnStandard",
     "modifyColumn": "modifyColumn",
-    "dropTable": "dropTable",
+    "dropTable": "dropTableStandard",
     "reasons": [
       "Db2 changes a column with ALTER COLUMN ... SET DATA TYPE and may leave the table REORG-pending; write the change by hand."
     ]

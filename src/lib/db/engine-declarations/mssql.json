@@ -412,18 +412,18 @@
     },
     "createTable": {
       "kind": "written",
-      "primaryKey": "createTablePrimaryKey",
-      "foreignKey": "createTableForeignKey"
+      "primaryKey": "createTablePrimaryKeyStandard",
+      "foreignKey": "createTableForeignKeyStandard"
     },
-    "columnDef": "columnDef",
-    "createIndex": "createIndex",
+    "columnDef": "columnDefStandard",
+    "createIndex": "createIndexStandard",
     "dropIndex": "dropIndex",
-    "addForeignKey": "addForeignKey",
-    "dropForeignKey": "dropForeignKey",
+    "addForeignKey": "addForeignKeyStandard",
+    "dropForeignKey": "dropForeignKeyStandard",
     "addColumn": "addColumn",
-    "dropColumn": "dropColumn",
+    "dropColumn": "dropColumnStandard",
     "modifyColumn": "modifyColumn",
-    "dropTable": "dropTable",
+    "dropTable": "dropTableStandard",
     "reasons": []
   },
   "sqlGenerators": {
