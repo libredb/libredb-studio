@@ -1336,6 +1336,10 @@ jobs:
           path: dist-payload
 
       - name: Run engine smoke (${{ matrix.tier }})
+        env:
+          # The owner's boot budget (OQ-3): 90% of the chart's resources.requests.memory
+          # (256Mi = 262144 KiB), rounded down; scripts/lib/read-idle-memory.sh compares it.
+          BOOT_BUDGET_KIB: "235929"
         run: bash scripts/engine-smoke.sh dist-payload/libredb-studio-standalone-*.tar.gz ${{ matrix.tier }}
 
   # SIGTERM and SIGINT sent to the built standalone server, with and without
