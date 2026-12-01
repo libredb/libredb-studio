@@ -69,7 +69,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
     "role",
   ] as const),
   spark: Object.freeze(["host", "port", "password", "database", "schema"] as const),
-  sqlite: Object.freeze(["database"] as const),
   trino: Object.freeze(["host", "port", "user", "password", "database", "schema"] as const),
   weaviate: Object.freeze(["host", "port", "password"] as const),
 }) satisfies Readonly<Record<BundledEngineId, readonly FieldName[]>>;
@@ -144,7 +143,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   snmp: null,
   snowflake: null,
   spark: null,
-  sqlite: null,
   trino: null,
   weaviate: null,
 });
@@ -205,7 +203,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   spark: Object.freeze({
     user: "Apache Spark connections take no user: every Studio request uses one fixed Spark Connect user id, and Token is the credential. Clear User. Nothing was sent.",
   }),
-  sqlite: Object.freeze({}),
   trino: Object.freeze({}),
   weaviate: Object.freeze({
     user: "Weaviate takes no user name: clear the connection's user, and put the API key or OIDC access token in the password. Nothing was sent.",

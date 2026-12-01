@@ -47,32 +47,6 @@ export const MySQLIcon: React.FC<IconProps> = ({ className, ...props }) => (
   </svg>
 );
 
-/** SQLite feather/document logo (simplified) */
-export const SQLiteIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-    <polyline points="14 2 14 8 20 8" />
-    <path d="M9 13h6" />
-    <path d="M9 17h3" />
-    <circle cx="12" cy="11" r="0" />
-    <path
-      d="M8 10c1-2 3-3 4.5-2.5S14 10 13.5 12 11 15 9.5 14.5 7 12 8 10z"
-      fill="currentColor"
-      opacity="0.15"
-      stroke="none"
-    />
-  </svg>
-);
-
 /** MongoDB leaf logo */
 export const MongoDBIcon: React.FC<IconProps> = ({ className, ...props }) => (
   <svg
@@ -367,8 +341,7 @@ export const CassandraIcon: React.FC<IconProps> = ({ className, ...props }) => (
  * yellow. This is the house idiom instead - one stroke at weight 1.5 - and what it
  * draws is the two halves of the id rather than the brand: a duck's head and bill
  * above a database cylinder, because the engine is a database FILE this process
- * opens and not a server it dials. The cylinder is what tells it apart from the
- * SQLite document outline above; the head is what tells it apart from every other
+ * opens and not a server it dials. The head is what tells it apart from every other
  * cylinder on the page. It still reads at 14px, where the eye is the only fill.
  */
 export const DuckDBIcon: React.FC<IconProps> = ({ className, ...props }) => (

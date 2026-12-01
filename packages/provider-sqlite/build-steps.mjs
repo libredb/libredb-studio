@@ -87,7 +87,11 @@ export async function buildPackage({ outdir, metafile }) {
   refuseDependencies(result.metafile);
   writeFileSync(
     path.join(outdir, "THIRD_PARTY_NOTICES.txt"),
-    renderNotices(result.metafile, here, { name: owner.name, license: owner.license }),
+    renderNotices(result.metafile, here, {
+      name: owner.name,
+      license: owner.license,
+      sample: manifest.engines[0].sample.asset,
+    }),
   );
   copySample(manifest.engines[0].sample.asset, outdir);
   if (metafile !== undefined) writeFileSync(metafile, JSON.stringify(result.metafile));

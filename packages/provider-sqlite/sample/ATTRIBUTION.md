@@ -14,7 +14,6 @@
 
 - Removed the import-verification tables that ship with the dataset (`expected_value`, `found_value`, `tchecksum`) and compacted the file with `VACUUM`: those tables exist to verify a full-dataset install and are not sample content.
 - Set header bytes 18 and 19 (the file format write and read versions) from 1 to 2, which opens the file in WAL journal mode; no page changed.
-  `tests/unit/sample-asset.test.ts` holds that it is the only change from the rollback template.
 
 Shipped tables: `employee`, `department`, `dept_emp`, `dept_manager`, `salary`, `title`; views `current_dept_emp`, `dept_emp_latest_date`.
 

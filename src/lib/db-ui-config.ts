@@ -2,7 +2,6 @@ import type { LucideIcon } from "lucide-react";
 import {
   PostgreSQLIcon,
   MySQLIcon,
-  SQLiteIcon,
   MongoDBIcon,
   RedisIcon,
   OracleIcon,
@@ -97,7 +96,6 @@ function branded<F extends object>(form: F, icon: DBIcon, color: string): F & { 
 export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> = {
   postgres: branded(CONNECTION_FORM.postgres, PostgreSQLIcon, "text-hue-blue"),
   mysql: branded(CONNECTION_FORM.mysql, MySQLIcon, "text-hue-amber"),
-  sqlite: branded(CONNECTION_FORM.sqlite, SQLiteIcon, "text-hue-cyan"),
   // DuckDB's own mark is a bright yellow (#FFF000), and `hue-yellow` is already
   // ClickHouse's. `-alt` is the second step of that hue, kept apart from its base
   // in both palettes; the distinct-colour assertion in

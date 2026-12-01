@@ -40,7 +40,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   snmp: Object.freeze({ location: "external", connectBudgetMs: null }),
   snowflake: Object.freeze({ location: "external", connectBudgetMs: 80000 }),
   spark: Object.freeze({ location: "external", connectBudgetMs: null }),
-  sqlite: Object.freeze({ location: "external", connectBudgetMs: null }),
   trino: Object.freeze({ location: "external", connectBudgetMs: null }),
   weaviate: Object.freeze({ location: "external", connectBudgetMs: null }),
 }) satisfies Readonly<Record<string, CatalogEntry>>;

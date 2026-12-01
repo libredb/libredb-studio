@@ -7,6 +7,10 @@
  * (licence)`, followed by the text of each of its files named LICENSE, LICENCE, NOTICE or COPYING, in any case and with
  * any extension. A licence outside `LICENSE_ALLOWLIST`, or a package with no such file, fails the build, naming it.
  * The package's own code and the bundled `@libredb/provider-sdk` are LibreDB's, which the header says.
+ *
+ * The artifact also carries data that is not LibreDB's: the built-in sample's asset, the manifest's `sample.asset`,
+ * derived from a CC BY-SA 3.0 work. Its entry names the file, the license it is redistributed under and the
+ * ATTRIBUTION.md the build copies beside it, which names its sources and the changes made to it.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -60,21 +64,33 @@ function entryOf(directory) {
   return { name: manifest.name, title: `${id} (${manifest.license})`, texts: texts.join("") };
 }
 
+/** The entry of the built-in sample's `asset`, a package-relative POSIX path, and of its attribution beside it. */
+function sampleEntry(asset) {
+  const attribution = path.posix.join(path.posix.dirname(asset), "ATTRIBUTION.md");
+  return (
+    `\nData the artifact carries that is not LibreDB's:\n\n${asset}\n\n` +
+    "The built-in sample's data, derived from the Employees Sample Database, is redistributed under\n" +
+    "Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0), https://creativecommons.org/licenses/by-sa/3.0/.\n" +
+    `${attribution}, beside it in this artifact, names its sources and the changes made to it.\n`
+  );
+}
+
 /**
  * The notices text for every package that contributed an input to `metafile`, its input paths relative to
- * `workingDir`, under a header naming `owner`, the package's own name and licence from its package.json.
+ * `workingDir`, under a header naming `owner`, the package's own name and licence from its package.json, followed by
+ * the entry of the built-in sample's `owner.sample`, the asset path the manifest states.
  */
 export function renderNotices(metafile, workingDir, owner) {
   const header =
     `Third-party notices for ${owner.name}\n\n` +
     `The code of ${owner.name} and of @libredb/provider-sdk, which its bundle includes, is LibreDB's, under the ${owner.license} licence.\n` +
     "Each entry below names another package whose code the bundle includes, its version and its licence,\n" +
-    "followed by the text of the package's licence and notice files.\n";
+    "followed by the text of the package's licence and notice files, and then the data the artifact carries that is not LibreDB's.\n";
   const directories = new Set();
   for (const input of Object.keys(metafile.inputs)) {
     const directory = packageDirectory(input, workingDir);
     if (directory !== undefined) directories.add(directory);
   }
   const entries = [...directories].map(entryOf).sort((a, b) => compare(a.name, b.name) || compare(a.title, b.title));
-  return `${header}${entries.map((entry) => `\n${"-".repeat(80)}\n${entry.title}\n${entry.texts}`).join("")}`;
+  return `${header}${entries.map((entry) => `\n${"-".repeat(80)}\n${entry.title}\n${entry.texts}`).join("")}${sampleEntry(owner.sample)}`;
 }

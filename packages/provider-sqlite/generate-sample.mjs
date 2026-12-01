@@ -1,19 +1,20 @@
 #!/usr/bin/env node
 /**
- * Writes seed-assets/sqlite/employee.db in WAL journal mode: the vendored Employees template (seed-assets/sqlite/
- * ATTRIBUTION.md) with bytes 18 and 19 of its file header set from 1 to 2.
+ * Writes sample/employee.db, the asset the manifest's `sample` member names, in WAL journal mode: the vendored
+ * Employees template (sample/ATTRIBUTION.md) with bytes 18 and 19 of its file header set from 1 to 2.
  *
  * The SQLite file format defines those two bytes, the file format write and read versions: 1 for rollback journalling,
  * 2 for WAL. Setting them changes no page, so the result is the same on every platform and every SQLite version.
  * `PRAGMA journal_mode = WAL` is not: it also stamps the change counter and the version number of the library that
  * wrote it, so its output would differ between the runtimes this repository tests on.
  *
- * The output is committed and never edited by hand; a change is a rerun. tests/unit/seed/sqlite-sample-asset.test.ts
- * holds the committed file to the digest SAMPLES pins (src/lib/seed/samples.ts), holds this script to be a fixed
+ * The output is committed and never edited by hand; a change is a rerun, and a new digest and size in the manifest's
+ * `sample`. tests/unit/sample-asset.test.ts holds the committed file to that digest, holds this script to be a fixed
  * point on it, proves that only the two header bytes differ from the rollback template, and runs this command in a
- * node child process that writes only into a temporary directory.
+ * node child process that writes only into a temporary directory. The script is the package's own and is not part of
+ * its build: the artifact carries the asset, not its generator.
  *
- * Run: node scripts/generate-sqlite-sample.mjs [--out <file>]
+ * Run, from the package directory: node generate-sample.mjs [--out <file>]
  * With no argument it rewrites the committed file in place (through a temporary file and a rename). With --out it
  * writes the same bytes to <file>, resolved against the working directory, and leaves the committed file alone.
  */
@@ -21,7 +22,7 @@ import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } fro
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const SQLITE_SAMPLE_FILE = path.resolve(import.meta.dirname, "../seed-assets/sqlite/employee.db");
+export const SQLITE_SAMPLE_FILE = path.resolve(import.meta.dirname, "sample", "employee.db");
 
 /** The 16 bytes every SQLite 3 database file starts with. */
 const SQLITE_MAGIC = Buffer.from("SQLite format 3\0", "latin1");
@@ -51,7 +52,7 @@ export function walHeader(bytes) {
   return output;
 }
 
-const USAGE = "Usage: node scripts/generate-sqlite-sample.mjs [--out <file>]";
+const USAGE = "Usage: node generate-sample.mjs [--out <file>]";
 
 /**
  * The file the command writes: the committed file when it is given no argument, or the file `--out <file>` names,

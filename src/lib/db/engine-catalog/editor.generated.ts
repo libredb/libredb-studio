@@ -41,14 +41,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   snmp: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   snowflake: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   spark: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  sqlite: Object.freeze({
-    commitKeyword: "COMMIT",
-    consentDeadline: Object.freeze({
-      chip: "SQLite: killed at its timeout",
-      sentence:
-        "On SQLite a read that runs past its timeout is now killed mid-flight; the in-memory database is the exception and still blocks this application until the read finishes.",
-    }),
-  }),
   trino: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   weaviate: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
 });
@@ -83,6 +75,5 @@ export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = 
   rediscli: "redis",
   s3api: "s3",
   snmpget: "snmp",
-  sqlite3: "sqlite",
   weaviateapi: "weaviate",
 });

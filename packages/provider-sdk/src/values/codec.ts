@@ -41,11 +41,11 @@
  * No Node-only global is used (base64 is written and read through lookup tables), so the module
  * loads in the browser and the VS Code webview as well as on the server.
  *
- * The SQLite worker's child runs from `node -e` and cannot import this module, so its
+ * The SQLite package's worker child runs from `node -e` and cannot import this module, so its
  * bootstrap carries a plain-JavaScript copy restricted to what the child binds and reads
- * (`ser` and `deser` in `src/lib/db/providers/sql/sqlite-worker.ts`). Its agreement with
+ * (`ser` and `deser` in `packages/provider-sqlite/src/worker.ts`). Its agreement with
  * this module is held by round trips through the real child in
- * `tests/integration/db/sqlite-worker.test.ts`.
+ * `packages/provider-sqlite/tests/integration/worker.test.ts`.
  */
 
 /** A value as it stands on the wire: plain JSON. */

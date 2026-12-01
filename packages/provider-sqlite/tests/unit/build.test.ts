@@ -132,6 +132,19 @@ describe("the build", () => {
     BUILD_BOUND_MS,
   );
 
+  test(
+    "THIRD_PARTY_NOTICES.txt names the sample the artifact carries, its CC BY-SA 3.0 license and the attribution beside it",
+    () => {
+      const asset = manifest.engines[0]?.sample?.asset;
+      if (asset === undefined) throw new Error("The manifest states no sample.");
+      expect(notices).toContain(`\n${asset}\n`);
+      expect(notices).toContain("Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0)");
+      expect(notices).toContain("https://creativecommons.org/licenses/by-sa/3.0/");
+      expect(notices).toContain(`${path.posix.dirname(asset)}/ATTRIBUTION.md`);
+    },
+    BUILD_BOUND_MS,
+  );
+
   test.each([
     ["no argument", []],
     ["a relative --outdir", ["--outdir", "out"]],

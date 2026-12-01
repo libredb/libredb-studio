@@ -10,14 +10,19 @@
  * WAL journal mode is bytes 18 and 19 of the file header (the file format write and read versions) set to 2: the SQLite
  * file format defines them, so the claim holds on every platform and every SQLite version. A copy is opened, never the
  * committed file, so an open never writes a sidecar into the tree.
+ *
+ * The asset is exactly what the package's generate-sample.mjs makes of the rollback template: this file holds the
+ * script to be a fixed point on the committed bytes, and runs its command in a node child process that writes only into
+ * a temporary directory.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { SQLITE_SAMPLE_FILE, walHeader } from "../../generate-sample.mjs";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
@@ -26,6 +31,7 @@ const sample = engine?.sample;
 if (sample === undefined) throw new Error("The manifest states no sample.");
 const ASSET = path.join(PACKAGE, ...sample.asset.split("/"));
 const ATTRIBUTION = path.join(path.dirname(ASSET), "ATTRIBUTION.md");
+const SCRIPT = path.join(PACKAGE, "generate-sample.mjs");
 
 /** The vendored template as Studio first committed it, in rollback journal mode. */
 const ROLLBACK_TEMPLATE_SHA256 = "67c8c566f0a9f85801ec3f3b3b1eb0ec5bc48bc65cf7f7d0de2a3fe1e3750bb6";
@@ -38,11 +44,15 @@ afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-/** A copy of the committed asset in a temporary directory. */
-function committedCopy(): string {
+function temporaryDirectory(): string {
   const directory = mkdtempSync(path.join(tmpdir(), "sqlite-sample-asset-"));
   temporaryDirectories.push(directory);
-  const file = path.join(directory, "employee.db");
+  return directory;
+}
+
+/** A copy of the committed asset in a temporary directory. */
+function committedCopy(): string {
+  const file = path.join(temporaryDirectory(), "employee.db");
   copyFileSync(ASSET, file);
   return file;
 }
@@ -99,5 +109,77 @@ describe("the package's sample asset", () => {
     expect(attribution).toContain("https://github.com/datacharmer/test_db");
     expect(attribution).toContain("https://creativecommons.org/licenses/by-sa/3.0/");
     expect(attribution).toContain("redistributed under the same CC BY-SA 3.0 license");
+  });
+});
+
+describe("the sample's generator", () => {
+  test("the script names the committed file", () => {
+    expect(SQLITE_SAMPLE_FILE).toBe(ASSET);
+  });
+
+  test("the script is a fixed point on the committed file, so a change is a rerun", () => {
+    const bytes = readFileSync(ASSET);
+    expect(Buffer.from(walHeader(bytes)).equals(bytes)).toBe(true);
+  });
+
+  test("the script turns the rollback template into the committed bytes", () => {
+    const rollback = Buffer.from(readFileSync(ASSET));
+    rollback[18] = 1;
+    rollback[19] = 1;
+    expect(sha256(rollback)).toBe(ROLLBACK_TEMPLATE_SHA256);
+    expect(Buffer.from(walHeader(rollback)).equals(readFileSync(ASSET))).toBe(true);
+  });
+
+  test("the script refuses a file that is not SQLite 3 and a header version it does not know", () => {
+    expect(() => walHeader(Buffer.from("not a database at all, just some text"))).toThrow("is not a SQLite 3 database");
+    const unknown = Buffer.from(readFileSync(ASSET));
+    unknown[18] = 1;
+    unknown[19] = 2;
+    expect(() => walHeader(unknown)).toThrow("header bytes 18 and 19 are 1 and 2");
+    unknown[18] = 3;
+    unknown[19] = 3;
+    expect(() => walHeader(unknown)).toThrow("header bytes 18 and 19 are 3 and 3");
+  });
+
+  test("the script returns a copy and leaves its input alone", () => {
+    const rollback = Buffer.from(readFileSync(ASSET));
+    rollback[18] = 1;
+    rollback[19] = 1;
+    const out = walHeader(rollback);
+    expect(out).not.toBe(rollback);
+    expect([...rollback.subarray(18, 20)]).toEqual([1, 1]);
+  });
+
+  test("the CLI with --out writes the same bytes into a temp dir only", () => {
+    // Read before any stat, so nothing reads the committed file after checking it.
+    const committed = readFileSync(ASSET);
+    const committedModified = statSync(ASSET).mtimeMs;
+    const directory = temporaryDirectory();
+    const child = Bun.spawnSync(["node", SCRIPT, "--out", "out.db"], {
+      cwd: directory,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(child.stderr.toString()).toBe("");
+    expect(child.exitCode).toBe(0);
+    // The script prints a path relative to the working directory with "/" between segments, so the line is the same
+    // on every platform; console.log ends it with "\n" on Windows too.
+    expect(child.stdout.toString()).toBe("Wrote out.db\n");
+    expect(readdirSync(directory)).toEqual(["out.db"]);
+    expect(readFileSync(path.join(directory, "out.db")).equals(committed)).toBe(true);
+    expect(statSync(ASSET).mtimeMs).toBe(committedModified);
+  });
+
+  test("the CLI refuses any other argument list with its usage line and writes nothing", () => {
+    const directory = temporaryDirectory();
+    for (const args of [["--out"], ["--out", "-x"], ["--output", "a.db"], ["a.db"], ["--out", "a.db", "b.db"]]) {
+      const child = Bun.spawnSync(["node", SCRIPT, ...args], { cwd: directory, stdout: "pipe", stderr: "pipe" });
+      expect({ args, exitCode: child.exitCode, stderr: child.stderr.toString() }).toEqual({
+        args,
+        exitCode: 2,
+        stderr: "Usage: node generate-sample.mjs [--out <file>]\n",
+      });
+    }
+    expect(readdirSync(directory)).toEqual([]);
   });
 });

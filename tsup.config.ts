@@ -118,8 +118,6 @@ export default defineConfig({
     "pg",
     "mysql2",
     "better-sqlite3",
-    "bun:sqlite", // Bun-runtime builtin (SQLite DB provider driver under Bun)
-    "node:sqlite", // Node-runtime builtin (SQLite DB provider driver under Node)
     "oracledb",
     "mssql",
     // The DuckDB driver ends in a native `require('.../duckdb.node')`; both the

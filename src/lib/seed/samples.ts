@@ -105,25 +105,10 @@ export const SAMPLE_ORDER: readonly string[] = readSampleOrder(sampleOrderFile);
  * variables follow the rule of ./sample-names, which tests/unit/seed/sample-names.test.ts holds the rows to; they are
  * listed in `SAMPLE_ORDER`, which lists every row in the table's order.
  *
- * Each asset is the output of a committed script, held by a test that reruns it: scripts/generate-sqlite-sample.mjs
- * (tests/unit/seed/sqlite-sample-asset.test.ts) and scripts/generate-libredb-sample.mjs
+ * Each asset is the output of a committed script, held by a test that reruns it: scripts/generate-libredb-sample.mjs
  * (tests/unit/seed/libredb-sample-asset.test.ts). A change to an asset is a rerun and a new pin here.
  */
 export const SAMPLES: ReadonlyMap<DatabaseType, SampleSpec> = new Map<DatabaseType, SampleSpec>([
-  [
-    "sqlite",
-    {
-      seedId: "sqlite-embedded-sample",
-      name: "Sample (Employees)",
-      roles: ["admin"],
-      fileName: "sample-employees.db",
-      asset: "sqlite/employee.db",
-      sha256: "e640f759c20119081cbe7493f4bb2f812f965970aacc636fdfd4e8f8b5142acb",
-      bytes: 815104,
-      switchVariable: "SQLITE_EMBEDDED_SAMPLE",
-      pathVariable: "SQLITE_EMBEDDED_SAMPLE_PATH",
-    },
-  ],
   [
     "libredb",
     {

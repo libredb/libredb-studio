@@ -1070,39 +1070,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     facets: Object.freeze({ agentReadings: Object.freeze(["health"] as const) }),
     agent: Object.freeze({ statementLanguage: null, catalogReadCommandShaped: false }),
   }),
-  sqlite: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "open",
-      readsFileAccessPosture: true,
-      deniedFileAccessRefusal:
-        "SQLite connections require an administrator because this driver cannot confine statement-level file access",
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({
-        offered: false,
-        refusal:
-          "SQLite opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-      }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: true,
-      serverLevelWithoutDatabase: false,
-      agentCredential: null,
-    }),
-    facets: Object.freeze({
-      agentReadings: Object.freeze(["table-stats", "index-stats", "storage", "health"] as const),
-    }),
-    agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
-  }),
   trino: Object.freeze({
     policy: Object.freeze({
       writeReach: "open",

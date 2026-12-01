@@ -467,28 +467,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "Spark accepts a primary key only as an informational NOT ENFORCED constraint, in a catalog that implements constraints.",
     ] as const),
   }),
-  sqlite: Object.freeze({
-    tableDdl: "written",
-    transactionWrapper: null,
-    createTable: Object.freeze({
-      kind: "written",
-      primaryKey: "createTablePrimaryKeyStandard",
-      foreignKey: "createTableForeignKey",
-    }),
-    columnDef: "columnDefStandard",
-    createIndex: "createIndexStandard",
-    dropIndex: "dropIndexStandard",
-    addForeignKey: "addForeignKey",
-    dropForeignKey: "dropForeignKey",
-    addColumn: "addColumnStandard",
-    dropColumn: "dropColumn",
-    modifyColumn: "modifyColumn",
-    dropTable: "dropTableStandard",
-    reasons: Object.freeze([
-      "A foreign key is declarable only as a CREATE TABLE constraint; recreate the table and copy the rows.",
-      "Requires table recreation.",
-    ] as const),
-  }),
   trino: Object.freeze({
     tableDdl: "written",
     transactionWrapper: null,
