@@ -10,7 +10,8 @@
 // plain JSON, every tree request one container and one object of the one kind its model states, and every cancel that
 // the run was not cancelled. A call whose cue (`PLANTED_FAILURE_CUES`) is a failure cue
 // rejects instead, in `PLANTED_FAILURE_WORDS`: with a kind raised as data, as the SDK's `providerError` builds it, or
-// with a plain `Error`.
+// with a plain `Error`. An open whose connection's user is `PLANTED_HOST_THREAD_USER` answers a refinement that
+// withdraws `console.cancel` and states that its statements run on the host's own thread.
 // The repository's own helpers (tests/helpers/provider-artifacts.ts, package-session-fixture.ts) read import.meta.dir
 // or the lock command's Bun-run scanner, so the unit and integration legs, which run under Node, have this one. The
 // import record of an entry that imports nothing is empty, which is what the lock command's scanner answers for it.
@@ -89,6 +90,12 @@ const PLANTED_CELL_ROW_SOURCE = [
  * id for a cancel. `kind` rejects with the kind of `PLANTED_FAILURE_KINDS` raised as data, `plain` with a plain `Error`.
  */
 export const PLANTED_FAILURE_CUES = Object.freeze({ kind: "planted-fail-kind", plain: "planted-fail-plain" });
+
+/**
+ * The connection user under which a planted open answers a refinement that withdraws `console.cancel` and states that
+ * the session's statements run on the host's own thread; every other user's open answers no refinement.
+ */
+export const PLANTED_HOST_THREAD_USER = "planted-host-thread";
 
 /** The kind each planted call raises as data on the `kind` cue. */
 const PLANTED_FAILURE_KINDS = Object.freeze({
@@ -175,6 +182,8 @@ function entryOf(manifest: Record<string, unknown>): string {
     `const rows = ${JSON.stringify(PLANTED_ROWS)};`,
     `const cues = ${JSON.stringify(PLANTED_FAILURE_CUES)};`,
     `const kinds = ${JSON.stringify(PLANTED_FAILURE_KINDS)};`,
+    `const hostThreadUser = ${JSON.stringify(PLANTED_HOST_THREAD_USER)};`,
+    "const hostThread = { calls: { console: { cancel: 'not-offered' } }, runsStatements: 'on-host-thread' };",
     `const words = ${JSON.stringify(PLANTED_FAILURE_WORDS)};`,
     // The record the SDK's providerError puts on its error, under the same registered symbol, since the entry imports
     // nothing.
@@ -236,7 +245,11 @@ function entryOf(manifest: Record<string, unknown>): string {
     "  }",
     "}",
     "const impl = {",
-    "  open: (ctx) => answering(ctx.connection.user, kinds.open, () => ({ handle: { session: 'planted' } })),",
+    "  open: (ctx) =>",
+    "    answering(ctx.connection.user, kinds.open, () => ({",
+    "      handle: { session: 'planted' },",
+    "      ...(ctx.connection.user === hostThreadUser ? { refine: hostThread } : {}),",
+    "    })),",
     "  close: () => Promise.resolve(),",
     "  health: () => Promise.resolve({}),",
     "  console: {",

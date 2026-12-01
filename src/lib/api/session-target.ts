@@ -294,7 +294,7 @@ export interface ConsoleTarget extends SessionTarget<ConsoleSession> {
   /**
    * The capabilities the target's session is read under, read when asked: the data profile's gate, its statements and
    * its names read them. A legacy provider's are its own; a provider package's are composed from its engine's record
-   * (`recordCapabilities` in src/lib/db/client-capabilities.ts), the answer provider-meta gives for it.
+   * (`recordCapabilities` in src/lib/db/client-capabilities.ts), the answer provider-meta gives for it before any open.
    */
   capabilities(): ProviderCapabilities;
   /**
@@ -764,7 +764,7 @@ function packageScriptUnit(
  * (`packageStatement`, `packageScriptUnit`), the editor's units' warnings by how the entry's engine record grants the
  * package its own words (`packageWarningsByGrant`), the plan its engine's record supports
  * (`recordExplainSupport` in src/lib/db/client-capabilities.ts), the one provider-meta answers, and the capabilities its
- * record composes (`recordCapabilities`), provider-meta's answer too, calling nothing on the session. The data profile's
+ * record composes (`recordCapabilities`), provider-meta's answer before any open, calling nothing on the session. The data profile's
  * composed read is the composed statement form (`composedStatement`), sent exactly as composed and never paged, and its
  * sample the statement form of an unmarked run asked a page of its rows (`packageStatement`): the bound Studio wrote
  * where the record states paging, the session's page otherwise, one row past the page either way; each answers the

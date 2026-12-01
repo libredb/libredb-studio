@@ -81,7 +81,8 @@ export interface InitializeResult {
 export interface ProviderDescription {
   /**
    * The opened provider's capabilities where the engine's record offers per-connection declarations, else the
-   * record's own, as POST /api/db/provider-meta answers each.
+   * record's own with the run controls of the editor session the open opened (`sessionRunControls`), as
+   * POST /api/db/provider-meta answers each once that session is open.
    */
   capabilities: ProviderCapabilities & { supportsQueryCancel: boolean };
   /** The opened provider's labels, or null where the record answers none per connection, a package engine's. */

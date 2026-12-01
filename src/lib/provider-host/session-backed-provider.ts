@@ -44,8 +44,8 @@
  * cancels, so the package's `console.cancel` is sent the run id `query` sent; `queryReadOnly` through `runReadOnlyExecute`; the tree reads through `objectTree`; `readObjectSource`
  * through `objectSource`; `scanKeysPage` through `keyScanPage`; `getHealth`, `getMonitoringData` and each panel
  * member through `providerMonitoring`; `runMaintenance` and `previewMaintenance` through `providerMaintenance`.
- * `getCapabilities` answers what `POST /api/db/provider-meta` answers for the record (`recordCapabilities` of its
- * declared model, calls and maintenance), `getLabels` the record's declared labels, `engineUser` the engine user the
+ * `getCapabilities` answers what `POST /api/db/provider-meta` answers for the record before any open (`recordCapabilities`
+ * of its declared model, calls and maintenance), `getLabels` the record's declared labels, `engineUser` the engine user the
  * open answered, and `testConnectionWarnings` the cautions it answered (`packageCautions` in src/lib/api/test-connection.ts), read once
  * per open, so a refused list is logged once, as Test Connection logs it. `prepareQuery` answers what the query route's
  * page writer prepares: on an engine whose record states that Studio writes its pages (`EngineRecord.paging`), the

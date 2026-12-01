@@ -14,9 +14,10 @@
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { sessionCalls } from "@libredb/provider-sdk/calls";
 import type { Calls, ObjectModel } from "@libredb/provider-sdk/manifest";
 import { servesSqlText } from "@/lib/catalog/client-catalog-of";
-import { clientCapabilities, recordCapabilities } from "@/lib/db/client-capabilities";
+import { clientCapabilities, recordCapabilities, sessionRunControls } from "@/lib/db/client-capabilities";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -173,7 +174,10 @@ const CLASSIFICATION = {
   supportsResultPagination: paging(
     "true exactly where the record states the paging Studio writes, absent otherwise: a legacy record states none, since its provider's own prepare pages it and provider-meta answers it from that provider",
   ),
-  blocksServerWhileRunning: absent("absence claims no blocking; answered per connection", true),
+  blocksServerWhileRunning: absent(
+    "absence claims no blocking before any open; an opened session's own claim is answered by sessionRunControls",
+    true,
+  ),
   implicitCommitStatements: absent("absence names none beyond the universal three"),
   implicitCommitExceptions: absent("absence names none"),
   declaresForeignKeys: declared("the declared model's claim; absence keeps the hedge, the weaker claim"),
@@ -996,6 +1000,29 @@ describe("record capabilities", () => {
     expect(
       Object.hasOwn(recordCapabilities(planted, declaredSessionModel(planted), treeOffered), "supportsObjectTree"),
     ).toBe(false);
+  });
+
+  test("an opened session answers its cancel offer and its blocking claim, and nothing else", () => {
+    const declared = servedPackage(plantedRecord(plantedCapabilitiesCatalog(), PLANTED_CAPABILITY_ENGINES.cancel))
+      .session.calls;
+    const withdrawn = sessionCalls(declared, { calls: { console: { cancel: "not-offered" } } });
+    const cases: [Parameters<typeof sessionRunControls>[0], ReturnType<typeof sessionRunControls>][] = [
+      [{ calls: sessionCalls(declared, undefined) }, { supportsQueryCancel: true }],
+      [{ calls: withdrawn }, { supportsQueryCancel: false }],
+      [
+        { calls: withdrawn, runsStatementsOnHostThread: true },
+        { supportsQueryCancel: false, blocksServerWhileRunning: true },
+      ],
+      [
+        { calls: sessionCalls(declared, undefined), runsStatementsOnHostThread: true },
+        { supportsQueryCancel: true, blocksServerWhileRunning: true },
+      ],
+    ];
+    for (const [session, expected] of cases) {
+      const answer = sessionRunControls(session);
+      expect(answer).toStrictEqual(expected);
+      expect(JSON.parse(JSON.stringify(answer))).toStrictEqual(answer);
+    }
   });
 
   test("a package engine's key scan shape reaches provider-meta", () => {

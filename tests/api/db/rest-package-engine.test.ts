@@ -1179,6 +1179,7 @@ describe("the record readers on a provider package's engine", () => {
       body: {
         engine: { id: MODELLED, displayName: expect.any(String) },
         objectModel: DECLARED_MODEL,
+        runControls: "declared",
         capabilities: {
           ...notOffered,
           // Its session offers the object tree and neither cancel nor transactions.
@@ -1194,6 +1195,7 @@ describe("the record readers on a provider package's engine", () => {
       body: {
         engine: { id: REST, displayName: expect.any(String) },
         objectModel: null,
+        runControls: "declared",
         // Its session offers cancel and transactions, and no object tree.
         capabilities: {
           ...notOffered,
@@ -1205,6 +1207,74 @@ describe("the record readers on a provider package's engine", () => {
     });
     // The record's body is read without opening a session or keeping a cache entry.
     expect([names(seen), names(plain), factory.getProviderCacheStats().size]).toEqual([[], [], before]);
+  });
+
+  test("a package session that withdrew cancel and stated the blocking claim is answered as such once it is open, and before any open the declared calls answer", async () => {
+    const lines = loggedLines();
+    /** Hooks whose open answers `refine` beside a fresh handle. */
+    const opening = (refine?: Record<string, unknown>) =>
+      hooksFor(REST, {
+        open: () => Promise.resolve({ handle: { session: randomUUID() }, ...(refine === undefined ? {} : { refine }) }),
+      });
+    const withdrawn = { calls: { console: { cancel: "not-offered" } } };
+    /** The run controls provider-meta answers for `connection`: its source and the two members, present or absent. */
+    const controls = async (connection: Record<string, unknown>) => {
+      const { status, body } = await post("provider-meta", { connection });
+      const { runControls, capabilities } = body as {
+        runControls: unknown;
+        capabilities: Record<string, unknown>;
+      };
+      return [status, runControls, capabilities.supportsQueryCancel, capabilities.blocksServerWhileRunning];
+    };
+
+    try {
+      // Before any open the declared calls answer: the record offers cancel and states no blocking claim.
+      const blocking = connectionOf(REST);
+      const seen = opening({ ...withdrawn, runsStatements: "on-host-thread" });
+      expect(await controls(blocking)).toEqual([200, "declared", true, undefined]);
+      expect(names(seen)).toEqual([]);
+
+      // Once a query opened the editor's session, its own answer: no cancel, and the claim; nothing more is opened.
+      expect((await post("query", { connection: blocking, sql: "SELECT 1" })).status).toBe(200);
+      const cached = factory.getProviderCacheStats().size;
+      expect(await controls(blocking)).toEqual([200, "session", false, true]);
+      expect(names(seen)).toEqual(["open", "execute"]);
+      expect(factory.getProviderCacheStats().size).toBe(cached);
+
+      // The cancel route answers the withdrawn session its one refusal, calling nothing.
+      expect(await post("cancel", { connection: blocking, queryId: randomUUID() })).toEqual({
+        status: 400,
+        body: { error: "Query cancellation is not supported for this database type", cancelled: false },
+      });
+      expect(names(seen)).toEqual(["open", "execute"]);
+
+      // A session whose open states neither keeps the declared offer; one that withdraws cancel alone states no claim.
+      for (const [refine, cancel] of [
+        [undefined, true],
+        [withdrawn, false],
+      ] as const) {
+        const connection = connectionOf(REST);
+        opening(refine);
+        expect((await post("query", { connection, sql: "SELECT 1" })).status).toBe(200);
+        expect(await controls(connection)).toEqual([200, "session", cancel, undefined]);
+      }
+
+      // A disconnect closes the session, and the declared calls answer again.
+      expect((await post("disconnect", { connection: blocking })).status).toBe(200);
+      expect(await controls(blocking)).toEqual([200, "declared", true, undefined]);
+
+      // A claim outside the form is the open's defect: nothing is sent or cached, and its value is in no answer.
+      const planted = `planted-${randomUUID()}`;
+      const defective = connectionOf(REST);
+      opening({ runsStatements: planted });
+      const refused = await post("query", { connection: defective, sql: "SELECT 1" });
+      const body = refused.body as Record<string, unknown>;
+      expect([refused.status, body.code, body.outcome]).toEqual([503, "CONNECTION_ERROR", "not-sent"]);
+      expect(await controls(defective)).toEqual([200, "declared", true, undefined]);
+      expect(JSON.stringify([refused.body, lines()])).not.toContain(planted);
+    } finally {
+      hooksFor(REST);
+    }
   });
 
   test("provider-meta refuses a package engine's connection that core's open check refuses, by name, before anything is answered", async () => {
