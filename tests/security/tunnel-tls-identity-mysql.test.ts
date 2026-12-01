@@ -1,7 +1,8 @@
 /**
  * MySQL checks its server's certificate against the server Studio means: the connection's host directly, the SSH
  * tunnel's far end through a tunnel, never the tunnel's local forward. verify-system and verify-full check the name as
- * well as the chain; verify-ca checks the chain only, as MySQL's own VERIFY_CA does; require checks nothing.
+ * well as the chain; verify-ca checks the chain only, as MySQL's own VERIFY_CA does; require checks nothing. A panel
+ * with no mode, which a seed file may write, reads as verify-full.
  *
  * Every case opens a connection through the real `getOrCreateProvider`, the way Test Connection and the editor reach
  * it, against a local listener that greets as a MySQL server does and then completes the TLS handshake with a leaf of
@@ -81,6 +82,14 @@ function verifying(mode: SSLConfig["mode"]): SSLConfig {
   return { mode, caCert: certificates.ca };
 }
 
+/**
+ * A panel with no mode, as a seed file may write one: the seed schema makes the mode optional and the seed filter hands
+ * the panel on as an SSLConfig (src/lib/seed/connection-filter.ts), so the record type's required mode is not there.
+ */
+function panelWithNoMode(): SSLConfig {
+  return { caCert: certificates.ca } as SSLConfig;
+}
+
 /** Opens `record` and answers the error the open raised; the listeners close every connection, so none opens. */
 async function failedOpen(record: DatabaseConnection): Promise<Error> {
   try {
@@ -137,6 +146,15 @@ describe("MySQL TLS identity, directly", () => {
     expect(taken).toBe(1);
   });
 
+  test("mysql: a panel with no mode checks the name as verify-full does, refusing a certificate that does not name the host", async () => {
+    let error: Error | undefined;
+    const taken = await applicationDataDuring(directFar, async () => {
+      error = await failedOpen(mysqlRecord({ port: directFar.port, ssl: panelWithNoMode() }));
+    });
+    expect(taken).toBe(0);
+    expect(error?.message).toContain("Host: localhost.");
+  });
+
   test("mysql: verify-ca checks the chain only, as MySQL's VERIFY_CA does", async () => {
     const taken = await applicationDataDuring(directFar, () =>
       failedOpen(mysqlRecord({ port: directFar.port, ssl: verifying("verify-ca") })),
@@ -178,6 +196,30 @@ describe("MySQL TLS identity, through an SSH tunnel", () => {
     expect(taken).toBe(1);
     expect(tunnelledFar.accepted() - before).toBe(1);
     expect(tunnel.dials.at(-1)).toEqual({ host: FAR_END_HOST, port: 3306 });
+  });
+
+  test("mysql: through an SSH tunnel, a panel with no mode checks the far end's name as verify-full does", async () => {
+    tunnel.forwardTo(tunnelledLocal.port);
+    let error: Error | undefined;
+    const takenLocal = await applicationDataDuring(tunnelledLocal, async () => {
+      error = await failedOpen(mysqlRecord({ host: FAR_END_HOST, sshTunnel: tunnelOn(), ssl: panelWithNoMode() }));
+    });
+    expect(takenLocal).toBe(0);
+    expect(error?.message).toContain(`Host: ${FAR_END_HOST}.`);
+    tunnel.forwardTo(tunnelledFar.port);
+    const takenFar = await applicationDataDuring(tunnelledFar, () =>
+      failedOpen(mysqlRecord({ host: FAR_END_HOST, sshTunnel: tunnelOn(), ssl: panelWithNoMode() })),
+    );
+    expect(takenFar).toBe(1);
+  });
+
+  test("mysql: a panel with no mode to an IP address is refused by name as verify-full is", async () => {
+    tunnel.forwardTo(tunnelledFar.port);
+    const before = tunnelledFar.accepted();
+    const error = await failedOpen(mysqlRecord({ host: "10.0.0.5", sshTunnel: tunnelOn(), ssl: panelWithNoMode() }));
+    expect(error).toBeInstanceOf(DatabaseConfigError);
+    expect(error.message).toBe(IP_REFUSAL("verify-full", "10.0.0.5"));
+    expect(tunnelledFar.accepted()).toBe(before);
   });
 
   test("mysql: through an SSH tunnel whose far end is an IP address, verify-full is refused by name before any socket opens", async () => {

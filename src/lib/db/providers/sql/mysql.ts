@@ -101,7 +101,7 @@ import { measuredNullableAggregate } from "../../utils/measured-aggregate";
 import { CACHE_HIT_RATIO_UNAVAILABLE, formatCacheHitRatio, measuredNumber } from "@/lib/monitoring-cache-ratio";
 import { logger } from "@/lib/logger";
 import { unquoteLiteral } from "@/lib/sql/values";
-import { type QueryResultSet, type SSLMode, TUNNEL_FAR_END, type WithTunnelFarEnd } from "@/lib/types";
+import { type QueryResultSet, type SSLConfig, type SSLMode, TUNNEL_FAR_END, type WithTunnelFarEnd } from "@/lib/types";
 import { type TlsIdentity, tlsIdentityOf } from "@/lib/db/http/node-transport";
 import { portableDefaultSql, showCreateColumnDefaults } from "./mysql-show-create";
 import { MYSQL_CREATE_TABLE } from "./mysql-create-table";
@@ -111,6 +111,15 @@ import { MYSQL_CREATE_TABLE } from "./mysql-create-table";
  * checks the chain only, as MySQL's own VERIFY_CA does: a server's auto-generated certificate names no host.
  */
 const CHECKS_SERVER_NAME: ReadonlySet<SSLMode> = new Set<SSLMode>(["verify-system", "verify-full"]);
+
+/**
+ * The mode a panel connects under. A panel with no mode reads as verify-full, as nodeTlsMaterial and the gRPC panel
+ * reader read it, since a seed file's panel may omit the mode (src/lib/seed/types.ts) and reaches the provider as an
+ * SSLConfig all the same.
+ */
+function panelMode(ssl: Partial<Pick<SSLConfig, "mode">>): SSLMode {
+  return ssl.mode ?? "verify-full";
+}
 
 /**
  * MySQL's identity for the shared container-path renderer.
@@ -3394,8 +3403,9 @@ export class MySQLProvider extends SQLBaseProvider {
    * and Bun 1.4.4 with mysql2 3.24.6).
    */
   private checkedServerName(): TlsIdentity | null {
-    const mode = this.config.ssl?.mode;
-    if (this.config.connectionString || mode === undefined || !CHECKS_SERVER_NAME.has(mode)) return null;
+    if (this.config.connectionString || !this.config.ssl) return null;
+    const mode = panelMode(this.config.ssl);
+    if (!CHECKS_SERVER_NAME.has(mode)) return null;
     const identity = tlsIdentityOf(
       this.config as typeof this.config & WithTunnelFarEnd,
       this.config.host || "localhost",
@@ -3457,7 +3467,7 @@ export class MySQLProvider extends SQLBaseProvider {
         rejectUnauthorized: connSSL.mode !== "require",
       };
       // verify-system and verify-full also check the server's name, the one `dialTarget` hands mysql2 as its host.
-      if (connSSL.mode !== undefined && CHECKS_SERVER_NAME.has(connSSL.mode)) ssl.verifyIdentity = true;
+      if (CHECKS_SERVER_NAME.has(panelMode(connSSL))) ssl.verifyIdentity = true;
 
       if (connSSL.caCert) ssl.ca = connSSL.caCert;
       if (connSSL.clientCert) ssl.cert = connSSL.clientCert;
