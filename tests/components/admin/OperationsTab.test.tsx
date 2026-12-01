@@ -3436,17 +3436,14 @@ describe("OperationsTab", () => {
     expect(view!.queryByTestId("operations-nothing-offered")).toBeNull();
   });
 
-  test("says the same of SNMP, whose rows are derived groupings and which offers no table statistics", async () => {
-    expect(ENGINE_FACETS.snmp.monitoring.tables).toBe("not-offered");
-    expect(ENGINE_FACETS.snmp.monitoring.activeSessions).toBe("not-offered");
-    mockConnectionsList = [connectionOfType("snmp")];
-    mockActiveConnectionId = "c-facets";
+  test("says the same of an engine whose rows are derived groupings and which offers no table statistics", async () => {
+    savedConnectionOf(NONE_ID);
     mockMetadata = {
       capabilities: { supportsMaintenance: false, maintenanceOperations: [], tablesAreDerivedGroupings: true },
     };
     let view: ReturnType<typeof render>;
     await act(async () => {
-      view = render(<OperationsTab />);
+      view = render(<OperationsTab />, { catalog: plantedCatalog() });
     });
     expect(view!.getByTestId("operations-nothing-offered").textContent).toBe(
       "This engine offers no maintenance, no session list and no table statistics in LibreDB Studio.",

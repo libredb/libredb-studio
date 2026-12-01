@@ -12,8 +12,8 @@
  * own `stroke="none"`, never the data's text. The SVG attributes besides the frame's come only from Studio's own call
  * sites.
  *
- * tests/components/icons/DeclaredIcon.test.tsx holds the drawing equal to a bundled mark of the same shapes, holds that a
- * key the form does not name never reaches the markup, and holds an unstroked shape drawn with none.
+ * tests/components/icons/DeclaredIcon.test.tsx holds the drawing of every member inside the frame and stroke written out,
+ * holds that a key the form does not name never reaches the markup, and holds an unstroked shape drawn with none.
  */
 import React from "react";
 import type { IconShape, PresentationIcon } from "@libredb/provider-sdk/manifest";

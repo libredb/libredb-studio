@@ -35,6 +35,9 @@ export const census = {
   createTable: null,
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
+  // BigQuery always speaks HTTPS to googleapis.com with the system trust store, so an SSL mode is read
+  // by nothing.
+  sslPanelWithheld: true,
   objectModelVariants: { "server level": "refused", "agent profile": "same" },
   agentDialect: null,
   inlineEditTypeNames: "shared words",

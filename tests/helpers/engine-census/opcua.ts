@@ -53,6 +53,11 @@ export const census = {
   createTable: null,
   scriptReadingClass: null,
   keyScan: true,
+  // OPC UA's transport security is its own: a security mode of None, Sign or SignAndEncrypt and a pinned server
+  // certificate, with the client's key pair in the installation's PKI directory. The shared panel's vocabulary
+  // names nothing a server offers, and a reader who chose `require` there was refused with a word this engine
+  // does not know (#1677).
+  sslPanelWithheld: true,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
   agentDialect: null,
   inlineEditTypeNames: "shared words",

@@ -46,6 +46,7 @@ export const census = {
   createTable: null,
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
+  sslPanelWithheld: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
   agentDialect: {
     profileComposition: "unsupported",

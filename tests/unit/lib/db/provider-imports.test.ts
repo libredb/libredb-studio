@@ -458,7 +458,14 @@ describe("the decision record", () => {
     ]);
     expect(
       inwardRecordFindings(
-        [["src/lib/b.ts", "1 milvus reader", "PR 8b, PR 10c, PR 12, snmp native PR, PR 11 agent", "core"]],
+        [
+          [
+            "src/lib/b.ts",
+            "1 milvus reader",
+            `PR 8b, PR 10c, PR 12, ${SHIPPED_DATABASE_TYPES[0]} native PR, PR 11 agent`,
+            "core",
+          ],
+        ],
         [{ file: "src/lib/b.ts", modules: ["vector/milvus/index.ts"] }],
       ),
     ).toEqual([]);

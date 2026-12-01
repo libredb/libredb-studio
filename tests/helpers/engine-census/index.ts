@@ -253,6 +253,12 @@ export interface EngineCensus {
    */
   readonly keyScan: boolean;
   /**
+   * Whether the engine's connection form withholds the shared SSL panel (`showSslPanel: false`, from a declaration
+   * whose `tls` lists no mode), with the reason written above the value where it does
+   * (tests/unit/lib/db-ui-config.test.ts).
+   */
+  readonly sslPanelWithheld: boolean;
+  /**
    * What each connection variant does to the object model an unconnected provider projects
    * (tests/unit/db/object-model-declarations.test.ts), so a variant that drops out of reach fails by name.
    */
@@ -454,6 +460,7 @@ const KEYS = {
   createTable: true,
   scriptReadingClass: true,
   keyScan: true,
+  sslPanelWithheld: true,
   objectModelVariants: true,
   agentDialect: true,
   inlineEditTypeNames: true,

@@ -35,6 +35,7 @@ export const census = {
   createTable: POSTGRES_CREATE_TABLE,
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
+  sslPanelWithheld: false,
   objectModelVariants: { "server level": "differs", "agent profile": "same" },
   agentDialect: {
     profileComposition: "supplied",
