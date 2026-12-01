@@ -95,14 +95,16 @@ function rendered(tone: AgentPostureTone, headline: string, copy: AgentPostureCo
 }
 
 /**
- * The dialects whose grounding capture is a COMPOSED CATALOG READ rather than a request that
- * the provider describe its own schema: the engines whose server `catalogCapture` is supplied.
+ * The bundled dialects whose grounding capture is a COMPOSED CATALOG READ rather than a request
+ * that the provider describe its own schema: the engines whose server `catalogCapture` is supplied.
  *
  * Read from the engines' client dialects rather than the server one, and for the reason this
  * module exists at all: the server dialect reaches the composed reads and the tool layer, so
  * importing it would put the agent's server tree behind a browser bundle. Each client overlay
  * is typed from its server overlay, so the two cannot disagree, and
- * `tests/unit/lib/agent/posture.test.ts` reads the server dialect to hold the copy to it.
+ * `tests/unit/lib/agent/posture.test.ts` reads the server dialect to hold the copy to it. A
+ * provider package's engine is no row here: its catalog entry states whether it declares a
+ * capture (`ClientEngine.declaredCatalogCapture`), read by `catalogCaptureNames` on every call.
  */
 const CATALOG_CAPTURE_ENGINES: readonly DatabaseType[] = enginesSupporting("catalogCapture");
 
@@ -118,15 +120,6 @@ const CATALOG_CAPTURE_ENGINES: readonly DatabaseType[] = enginesSupporting("cata
  * workflow, never to edit a digit.
  */
 const STATEMENT_BOUNDS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
-
-/**
- * Engines named as the product names them.
- *
- * The join is `namedList` and not `join(" and ")`: with three execution engines the local
- * join printed "PostgreSQL and SQLite and DuckDB" here and on the login hero, which had a
- * copy of the same line. One helper serves both.
- */
-const engineNames = (types: readonly DatabaseType[]): string => namedList(types.map((type) => getDBConfig(type).label));
 
 /**
  * The engines agent mode can execute on: the display names of the engines of `catalog` whose grants hold agent
@@ -275,12 +268,25 @@ export function agentRailOf(
   });
 }
 
-/** The plan words every engine reads unless its language says its own. */
-function sharedPlanCopy(): AgentPostureCopy {
+/**
+ * The engines whose grounding is a composed catalog read, as the product names them: the bundled ones by their labels,
+ * then each engine of `catalog` whose entry declares a catalog capture by its display name, in the catalog's order.
+ * The join is `namedList` and not `join(" and ")`: with three engines a local join printed "PostgreSQL and SQLite and
+ * DuckDB" here and on the login hero, which had a copy of the same line. One helper serves both.
+ */
+function catalogCaptureNames(catalog: ClientCatalog): string {
+  const declared = catalog.engines
+    .filter((engine) => engine.declaredCatalogCapture)
+    .map((engine) => engine.client.displayName);
+  return namedList([...CATALOG_CAPTURE_ENGINES.map((type) => getDBConfig(type).label), ...declared]);
+}
+
+/** The plan words every engine reads unless its language says its own, naming the capturing engines of `catalog`. */
+function sharedPlanCopy(catalog: ClientCatalog): AgentPostureCopy {
   return {
     qualifier: "one schema read grounds it, nothing else reaches the database",
     title: "Plan mode drafts, and never runs what it drafted",
-    body: `Plan mode never executes the statement it wrote, on any engine — production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. On ${engineNames(CATALOG_CAPTURE_ENGINES)} that capture is itself a catalog read; on every other engine it asks the provider to describe its own schema.`,
+    body: `Plan mode never executes the statement it wrote, on any engine — production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. On ${catalogCaptureNames(catalog)} that capture is itself a catalog read; on every other engine it asks the provider to describe its own schema.`,
   };
 }
 
@@ -289,14 +295,14 @@ function sharedPlanCopy(): AgentPostureCopy {
  * shared ones are not true of it (a module language's pack's `posture.plan`, Modbus's among them, or the plan words a
  * declared language's catalog entry carries). Safe either way, because plan mode never executes what it drafts.
  */
-function planPosture(language: RailLanguage | null): AgentPosture {
+function planPosture(language: RailLanguage | null, catalog: ClientCatalog): AgentPosture {
   const own =
     language === null
       ? undefined
       : language.module === null
         ? language.plan
         : languageClientPack(language.module).posture.plan?.();
-  return rendered("safe", "Executes nothing it drafts", own ?? sharedPlanCopy());
+  return rendered("safe", "Executes nothing it drafts", own ?? sharedPlanCopy(catalog));
 }
 
 /**
@@ -494,7 +500,8 @@ function readsPosture(language: RailLanguage): AgentPosture {
  * Whether the engine executes is its grants' answer, read from its entry in `catalog`, the page's engine catalog:
  * `statementLanguage` and then `agentExecution`, in the order the start route refuses from them
  * (`workflowAvailability`), so the strip and the refusal cannot disagree about an engine. The engines it names as
- * executing are the catalog's too (`agentExecutionEngineNames`). Both are read on every call, not folded into a
+ * executing are the catalog's too (`agentExecutionEngineNames`), and so are the package engines plan mode names as
+ * grounded by a composed catalog read (`catalogCaptureNames`). All are read on every call, not folded into a
  * constant at module load, so the copy follows the catalog the page holds. The language is also what the executing arms
  * speak in, so a cluster's posture names Studio's allowlist and RBAC where a SQL engine's names the database's
  * read-only session.
@@ -519,7 +526,7 @@ export function agentPosture(input: {
 }): AgentPosture {
   const engine = input.engine === null ? null : servedEngine(input.catalog, input.engine);
   const language = engine === null ? null : railLanguageOf(engine);
-  if (input.mode === "planning") return planPosture(language);
+  if (input.mode === "planning") return planPosture(language, input.catalog);
   if (engine === null) return unresolvedPosture(input.catalog);
   if (language === null) return unsupportedPosture(engine, input.engineLabel, input.catalog);
   if (!engine.grants.agentExecution) return notReviewedPosture(engine, input.engineLabel);

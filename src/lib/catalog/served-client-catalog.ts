@@ -6,16 +6,18 @@
  *   served engine, legacy or package alike and in the catalog's order, with its id, its client facts as its record
  *   holds them (`EngineRecord.client`, declared data) and the grants the browser reads, each Studio's grant from the
  *   record (`ClientEngineGrants` in ./client-catalog), its declared SQL text and explain reading where the record's
- *   grant says a register row reviewed its grammar (`ClientSqlText`), and its declared relatives and presentation as
- *   its record holds them (`EngineRecord.relatives` and `EngineRecord.presentation`, declared data);
+ *   grant says a register row reviewed its grammar (`ClientSqlText`), its declared relatives and presentation as
+ *   its record holds them (`EngineRecord.relatives` and `EngineRecord.presentation`, declared data), and whether its
+ *   package declares a catalog capture on the dialect its register row grants (`ClientEngine.declaredCatalogCapture`);
  *   then every id only refused packages name, with the codes they were refused with and no package name. Each served
  *   engine granted a statement language declared as data carries its agent rail's words (`ClientAgentRail`), the
  *   reads arm of the language's client facet filled with the per-statement bounds agent mode runs under, and its plan
  *   arm where the language states one, composed by
  *   `agentRailOf` (src/lib/agent/posture.ts) over the server's registry of client facets,
  *   `clientPacksOf(composeDeclaredLanguages(servedLanguageData()))`, the very registry object `servedClientPacks()`
- *   answers (both are memoized per list), without loading the server packs; every other engine carries null. It never
- *   reads a record's source, its offers, its composed grammar, its statement language data or any other grant, so the
+ *   answers (both are memoized per list), without loading the server packs; every other engine carries null. It reads
+ *   a record's source only for that one boolean of its granted dialect, and never its offers, its composed grammar, its
+ *   statement language data or any other grant, so the
  *   body holds no package name, version, digest or code, no register row, no claim request, no redaction, no grammar
  *   or SQL text no register row reviews, no agent text of a language but the rail's posture words of an engine's
  *   granted declared language, and no MCP or request-form text. It composes with `clientCatalogOf` (./client-catalog-of), the pure composer the published

@@ -85,8 +85,8 @@ export interface ClientSqlText {
 
 /**
  * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its SQL
- * text where a register row reviewed its grammar, its agent rail's words, its declared relatives and its declared
- * presentation.
+ * text where a register row reviewed its grammar, its agent rail's words, its declared relatives, its declared
+ * presentation and whether its package declares a catalog capture.
  */
 export interface ClientEngine {
   readonly id: string;
@@ -109,6 +109,14 @@ export interface ClientEngine {
    * engine, whose icon and colour are its `DB_UI_CONFIG` row (src/lib/db-ui-config.ts) until it moves into its package.
    */
   readonly presentation: EngineRecord["presentation"];
+  /**
+   * Whether the engine's package declares a catalog capture on the dialect its register row grants (declared data,
+   * `grantedDialect` in src/lib/db/granted-dialect.ts), which is exactly where the server composes the engine's
+   * grounding as a composed catalog read. False for a bundled engine, whose capture is its row of the client registry
+   * (src/lib/agent/languages/sql/engines/client.ts) until it moves into its package. Plan mode's posture names the
+   * engines whose grounding is a composed catalog read from it.
+   */
+  readonly declaredCatalogCapture: boolean;
   /**
    * Null where the engine is granted no statement language or a module language, whose words are Studio's code.
    * The published library's catalog (`LIBRARY_CATALOG` in src/workspace/library-catalog.ts) serves null for every

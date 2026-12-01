@@ -36,6 +36,7 @@ import type {
   ComposedKindResolver,
 } from "@libredb/provider-sdk/agent";
 import type { ProfileTypePattern, SqlDialect } from "@libredb/provider-sdk/manifest";
+import { grantedDialect } from "@/lib/db/granted-dialect";
 import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { callCaptureBuilder, callPackageFunction } from "@/lib/provider-host/package-functions";
 import type { AgentEngineServerDialect } from "./languages/pack";
@@ -57,20 +58,9 @@ function compiled(pattern: ProfileTypePattern): RegExp {
 }
 
 /**
- * The dialect `engine`'s admitted declaration states, where `engine` is a provider package's engine whose register row
- * grants the statement language its declaration requests; undefined otherwise. The SDK's validator admits a dialect only
- * on an engine of the SQL family (`agent-dialect-unspoken`), so a stated dialect names that family.
- */
-function grantedDialect(engine: EngineRecord): NonNullable<SqlDialect> | undefined {
-  const agent = engine.source.package?.record.manifest.engines.find(({ id }) => id === engine.id)?.agent;
-  const granted = engine.grants.statementLanguage;
-  if (agent === undefined || granted === null || granted !== agent.statementLanguage) return undefined;
-  return agent.overlay?.dialect ?? undefined;
-}
-
-/**
  * The server dialect of `engine` where it is a provider package's engine whose register row grants the statement
- * language its declaration requests and whose declaration states a dialect (`grantedDialect`), composed from that
+ * language its declaration requests and whose declaration states a dialect (`grantedDialect` in
+ * src/lib/db/granted-dialect.ts), composed from that
  * dialect once per record; undefined for any other engine.
  *
  * @throws {Error} A host defect, for a dialect stated beside no SQL writing, which the SDK's validator refuses before

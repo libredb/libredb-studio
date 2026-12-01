@@ -130,6 +130,30 @@ describe("agentPosture in plan mode", () => {
     expect(posture.body).toContain("On PostgreSQL and SQLite that capture is itself a catalog read");
   });
 
+  test("a package engine with a capture is named among the engines whose grounding is a composed catalog read", () => {
+    const capture = { kinds: ["columns"] as const, kindWords: [], build: () => new Map() };
+    const named = (displayName: string) => (engine: { [key: string]: unknown }) => {
+      engine.displayName = displayName;
+    };
+    const capturing = plantedSqlOverlay({ capture, edit: named("Acme Capturing") });
+    const ungranted = plantedSqlOverlay({ capture, grantsLanguage: false, edit: named("Acme Ungranted") });
+    const plain = plantedSqlOverlay({ edit: named("Acme Plain") });
+    const engines = new Map([...capturing.catalog.engines, ...ungranted.catalog.engines, ...plain.catalog.engines]);
+    const catalog: ClientCatalog = JSON.parse(
+      canonicalJsonText(clientCatalogOf(engines, new Map(), agentRailOfRecords(engines)), "planted capture catalog"),
+    );
+
+    const posture = agentPosture({ catalog, mode: "planning", engine: null, engineLabel: "", handover: false });
+
+    // The bundled engines by their labels, as on the bundled catalog, then the package engine by its display name.
+    const bundled = catalogPlanDialects().map((type) => getDBConfig(type as DatabaseType).label);
+    expect(posture.body).toContain(
+      `On ${namedList([...bundled, "Acme Capturing"])} that capture is itself a catalog read`,
+    );
+    expect(posture.body).not.toContain("Acme Ungranted");
+    expect(posture.body).not.toContain("Acme Plain");
+  });
+
   test("an engine agent mode cannot execute on gets the identical plan posture", () => {
     const onMongo = agentPosture({
       catalog: CATALOG,
