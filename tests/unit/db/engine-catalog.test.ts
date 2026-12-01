@@ -145,6 +145,10 @@ import { packageEngineIds, shippedEngines } from "../../helpers/shipped-engines"
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCRIPT = path.join(ROOT, "scripts/generate-engine-catalog.ts");
 const USAGE = "Usage: bun scripts/generate-engine-catalog.ts --write | --check [--out <directory>]";
+// The 120 s given to each test that spawns the generator several times, each run admitting every declaration.
+// Measured 2026-12-01 under heavy: the slowest of them, the editor module's, takes 3.7 s alone, with or without
+// coverage, and the whole file 38 s; on CI's coverage shard the file took 160.7 s and that test passed its former 20 s
+// limit (run 46649117233). 120 s is six times the limit it passed there.
 const DIRECTORY = path.join(ROOT, ENGINE_DECLARATIONS_DIRECTORY);
 
 /** The admitted set, read once: admission compiles the schema and validates every declaration. */
@@ -1972,8 +1976,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    // Each run admits every declaration, a fraction of a second; well inside ten times that.
-  }, 20000);
+    // The generator's runs: see the 120 s note beside USAGE.
+  }, 120_000);
 
   test("--check names a stale connection module, and --write writes every projected module", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "engine-connection-module-"));
@@ -2039,7 +2043,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 20000);
+    // The generator's runs: see the 120 s note beside USAGE.
+  }, 120_000);
 
   test("--check names a stale connection form module, and --write writes every projected module", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "engine-connection-form-module-"));
@@ -2072,8 +2077,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    // Each run admits every declaration, a fraction of a second; well inside ten times that.
-  }, 20000);
+    // The generator's runs: see the 120 s note beside USAGE.
+  }, 120_000);
 
   test("--check names a stale connection string module, and --write writes every projected module", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "engine-connection-string-module-"));
@@ -2110,8 +2115,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    // Each run admits every declaration, a fraction of a second; well inside ten times that.
-  }, 20000);
+    // The generator's runs: see the 120 s note beside USAGE.
+  }, 120_000);
 
   test("--check names a stale editor module, and --write writes every projected module", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "engine-editor-module-"));
@@ -2258,8 +2263,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    // Each run admits every declaration, a fraction of a second; well inside ten times that.
-  }, 20000);
+    // The generator's runs: see the 120 s note beside USAGE.
+  }, 120_000);
 
   test("--check names a stale claim requests module, and --write writes every projected module", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "engine-claims-module-"));
@@ -2297,8 +2302,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    // Each run admits every declaration, a fraction of a second; well inside ten times that.
-  }, 20000);
+    // The generator's runs: see the 120 s note beside USAGE.
+  }, 120_000);
 
   test("bun run engines:generate regenerates an authored connection.fields and connection.dialog change in one run: a placeable field added and a placed one removed", () => {
     const copy = generatingCopy();
@@ -3427,8 +3432,8 @@ describe("the legacy module index, projected from the declarations and the provi
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    // Each run admits every declaration, a fraction of a second; well inside ten times that.
-  }, 20000);
+    // The generator's runs: see the 120 s note beside USAGE.
+  }, 120_000);
 
   test("deleting a legacy engine's declaration and its modules and rerunning the catalog generator leaves the engine facets and migration DDL tables loading over the remaining engines, and the legacy adapter's open loading unedited, with no hand-written file changed", () => {
     // The subject is chosen by shape, never by name: the first engine naming a migration DDL function of its own. Once
