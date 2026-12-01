@@ -130,7 +130,12 @@ export default function Studio() {
   // 2. Connection Manager + Provider Metadata
   const conn = useConnectionManager(storageReady);
   const engineCatalog = useEngineCatalog();
-  const { metadata, error: metadataError, retry: retryMetadata } = useProviderMetadata(conn.activeConnection);
+  const {
+    metadata,
+    error: metadataError,
+    retry: retryMetadata,
+    readRunControls,
+  } = useProviderMetadata(conn.activeConnection);
   // After the metadata, because the declaration decides whether a health check may be sent at all.
   const connectionPulse = useConnectionPulse(conn.activeConnection, metadata);
   // A connection the page opened by itself reads nothing while every request to it can resume billed compute, until
@@ -445,6 +450,7 @@ export default function Studio() {
     onObjectsChanged: objectsChanged,
     onTransactionEnded: txn.markTransactionEnded,
     onStatementSent: conn.markActiveUsed,
+    readRunControls,
     queryEditorRef,
   });
   const { executeQuery, cancelQuery } = queryExec;

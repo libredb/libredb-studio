@@ -104,6 +104,13 @@ interface UseQueryExecutionParams {
    * connection whose requests resume billed compute (`useConnectionManager`, CL-CORE-2).
    */
   onStatementSent?: () => void;
+  /**
+   * Reads the connection's run controls again where they are still the declared ones (`readRunControls` of
+   * `useProviderMetadata`), so the Cancel control of a run sent after a provider package's session opened is the one
+   * that session states. Awaited once per run, after `onStatementSent` and before the run's first request; it never
+   * rejects.
+   */
+  readRunControls?: () => Promise<void>;
   queryEditorRef: RefObject<QueryEditorRef | null>;
 }
 
@@ -279,6 +286,7 @@ export function useQueryExecution({
   onObjectsChanged,
   onTransactionEnded,
   onStatementSent,
+  readRunControls,
   queryEditorRef,
 }: UseQueryExecutionParams) {
   /**
@@ -753,6 +761,8 @@ export function useQueryExecution({
 
       onStatementSent?.();
       try {
+        // Awaited only where a reader is handed, so a run with none sends its first request in the same turn.
+        if (readRunControls !== undefined) await readRunControls();
         if (isPlaygroundRun) {
           const beginRes = await appFetch("/api/db/transaction", {
             method: "POST",
@@ -1283,6 +1293,7 @@ export function useQueryExecution({
       onObjectsChanged,
       onTransactionEnded,
       onStatementSent,
+      readRunControls,
       metadata,
       transactionActive,
       activeCatalog,

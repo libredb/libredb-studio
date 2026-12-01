@@ -24,6 +24,38 @@ export interface ProviderMetadata {
    * declared required.
    */
   labels?: ProviderLabels;
+  /**
+   * Which answer `capabilities.supportsQueryCancel` and `capabilities.blocksServerWhileRunning` are, as
+   * `/api/db/provider-meta` states it for a provider package's engine: `"session"` where they are the run controls of
+   * the connection's open editor session, `"declared"` where no such session was open and they are its declared
+   * calls'. Absent for a legacy engine, whose provider answers both before any open, and in the embedded shell, whose
+   * host declares them. `readRunControls` asks again only while it is `"declared"`.
+   */
+  runControls?: "declared" | "session";
+}
+
+/**
+ * `held` with the run controls `answer` states, `supportsQueryCancel` and `blocksServerWhileRunning` (removed where
+ * `answer` states none), and its `runControls`; every other member stays as held. The `capabilities` object is kept
+ * where neither control changed, and `held` itself where the source did not change either, so a re-read that changes
+ * nothing re-renders nothing.
+ */
+function withRunControls(held: ProviderMetadata, answer: ProviderMetadata): ProviderMetadata {
+  const { supportsQueryCancel, blocksServerWhileRunning } = answer.capabilities;
+  const same =
+    held.capabilities.supportsQueryCancel === supportsQueryCancel &&
+    held.capabilities.blocksServerWhileRunning === blocksServerWhileRunning;
+  if (same && held.runControls === answer.runControls) return held;
+  let { capabilities } = held;
+  if (!same) {
+    const { blocksServerWhileRunning: _held, ...rest } = held.capabilities;
+    capabilities = {
+      ...rest,
+      supportsQueryCancel,
+      ...(blocksServerWhileRunning === undefined ? {} : { blocksServerWhileRunning }),
+    };
+  }
+  return { ...held, capabilities, runControls: answer.runControls };
 }
 
 /**
@@ -43,6 +75,18 @@ export interface ProviderMetadataState {
   error: string | null;
   /** Read this connection's declaration again. */
   retry: () => void;
+  /**
+   * Read the connection's run controls again, where the held answer's `runControls` is `"declared"`, so a run sent
+   * after a session opened draws the control that session states. Stable across renders.
+   *
+   * It resolves at once and sends nothing with no connection, no held answer, or a held answer whose `runControls` is
+   * not `"declared"`. Otherwise it posts the first read's payload under the first read's 10 s abort, one request in
+   * flight per read key, so a second call while one is in flight answers the same promise. An answer for the read key
+   * still current takes `runControls` and the two controls (`withRunControls`); a failure, a refused read or an answer
+   * for a read key no longer current changes nothing and sets no `error`, since the held answer is still the route's,
+   * and a failure logs the hook's warning. It never rejects.
+   */
+  readRunControls: () => Promise<void>;
 }
 
 export function useProviderMetadata(connection: DatabaseConnection | null): ProviderMetadataState {
@@ -59,6 +103,13 @@ export function useProviderMetadata(connection: DatabaseConnection | null): Prov
    */
   const [attempt, setAttempt] = useState(0);
   const lastReadKey = useRef<string | null>(null);
+  /** The connection and the answer held for the read key `lastReadKey` names, as the last commit left them. */
+  const heldRef = useRef<{ connection: DatabaseConnection | null; metadata: ProviderMetadata | null }>({
+    connection: null,
+    metadata: null,
+  });
+  /** The run controls read in flight, and the read key it was sent for. */
+  const controlsRead = useRef<{ key: string; promise: Promise<void> } | null>(null);
 
   const retry = useCallback(() => setAttempt((previous) => previous + 1), []);
 
@@ -166,6 +217,43 @@ export function useProviderMetadata(connection: DatabaseConnection | null): Prov
       });
   }, [connection, readKey]);
 
+  useEffect(() => {
+    heldRef.current = { connection, metadata: metadataState };
+  }, [connection, metadataState]);
+
+  const readRunControls = useCallback((): Promise<void> => {
+    const key = lastReadKey.current;
+    const { connection: held, metadata } = heldRef.current;
+    if (key === null || held === null || metadata?.runControls !== "declared") return Promise.resolve();
+    if (controlsRead.current?.key === key) return controlsRead.current.promise;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const promise = appFetch("/api/db/provider-meta", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildConnectionPayload(held)),
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`The connection's run controls could not be read (HTTP ${res.status})`);
+        const data = (await res.json()) as ProviderMetadata;
+        if (lastReadKey.current !== key) return;
+        setMetadata((previous) => (previous === null ? previous : withRunControls(previous, data)));
+      })
+      .catch((err) => {
+        logger.warn("Provider metadata request failed", {
+          route: "use-provider-metadata",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      })
+      .finally(() => {
+        clearTimeout(timeoutId);
+        if (controlsRead.current?.key === key) controlsRead.current = null;
+      });
+    controlsRead.current = { key, promise };
+    return promise;
+  }, []);
+
   // Derived, not reset in the effect: with no connection there is nothing to
   // describe and nothing can have failed, and answering null during render costs no
   // extra pass. The state itself is still cleared at request time (see above) so a
@@ -176,5 +264,6 @@ export function useProviderMetadata(connection: DatabaseConnection | null): Prov
     isLoading,
     error: noConnection ? null : error,
     retry,
+    readRunControls,
   };
 }

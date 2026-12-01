@@ -21,6 +21,10 @@ import { Button } from "@/components/ui/button";
  *
  * Read on `=== false` / `=== true` only: an embedded host declares its own capabilities, and
  * one that says nothing keeps the Cancel it always had.
+ *
+ * A provider package's engine answers both members from its declared calls until its editor
+ * session is open, and from that session's own answer once it is (`runControls` in
+ * `ProviderMetadata`, read again before a run).
  */
 export type CancelControlMode = "cancel" | "stop-waiting" | "unavailable";
 
