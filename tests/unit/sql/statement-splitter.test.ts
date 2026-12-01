@@ -519,19 +519,18 @@ describe("reads spans under the caller's dialect", () => {
 
 describe("splitStatements: a `//` comment hides the boundary where the dialect has one", () => {
   const CASSANDRA = resolveSqlGrammar("cassandra");
-  const CLICKHOUSE = resolveSqlGrammar("clickhouse");
   const POSTGRES = resolveSqlGrammar("postgres");
 
-  test.each<[string, ReturnType<typeof resolveSqlGrammar>]>([
-    ["cassandra", CASSANDRA],
-    ["clickhouse", CLICKHOUSE],
-  ])("no bare DROP is manufactured on %s", (_label, grammar) => {
-    const buffer = "SELECT id FROM probe.customers // note; DROP TABLE probe.customers";
-    const result = splitStatements(buffer, grammar);
+  test.each<[string, ReturnType<typeof resolveSqlGrammar>]>([["cassandra", CASSANDRA]])(
+    "no bare DROP is manufactured on %s",
+    (_label, grammar) => {
+      const buffer = "SELECT id FROM probe.customers // note; DROP TABLE probe.customers";
+      const result = splitStatements(buffer, grammar);
 
-    expect(sqlsOf(result)).toEqual([buffer]);
-    expect(isMultiStatement(buffer, grammar)).toBe(false);
-  });
+      expect(sqlsOf(result)).toEqual([buffer]);
+      expect(isMultiStatement(buffer, grammar)).toBe(false);
+    },
+  );
 
   // The other direction, and it is the reason this is a per-dialect fact rather
   // than a widened reading: `//` is an OPERATOR NAME in PostgreSQL (measured on 18,

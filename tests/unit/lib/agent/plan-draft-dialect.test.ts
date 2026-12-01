@@ -11,6 +11,19 @@ import { plantedEngineId } from "../../../helpers/generator-engine";
 import { admittedFor, admittedManifest, type EditableEngine, withCatalog } from "../../../helpers/package-catalog";
 import { PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, plantedFenceCatalog } from "../../../helpers/planted-fence-alias";
 
+/** A served catalog of one planted package engine, its declared grammar edited by `grammar`, and its record. */
+function plantedDraftEngine(grammar: (engine: EditableEngine) => void): {
+  readonly catalog: ServerCatalog;
+  readonly engine: EngineRecord;
+} {
+  const id = plantedEngineId();
+  const manifest = admittedManifest(id, grammar);
+  const catalog = composeServerCatalog([admittedFor(`acme-${id}`, manifest)], [], STUDIO_GRANT_REGISTER);
+  const engine = catalog.engines.get(id);
+  if (engine === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return { catalog, engine };
+}
+
 /**
  * The unfenced reader's SQL cut is a dialect question, and it was asking it without one.
  *
@@ -29,23 +42,8 @@ import { PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, plantedFenceCatalog } from "
  * perfectly good statement.
  */
 describe("the unfenced cut reads the connection's own dialect", () => {
-  // ClickHouse first, because there the whole line is not merely one statement to the
-  // splitter but a statement the server runs: measured on 26.7.1,
-  // `SELECT 1 AS a // note; SELECT 999` answers `1` with no error, while
-  // `SELECT 1; DROP TABLE nope` is refused with "Multi-statements are not allowed".
-  test("a `//` comment carrying a semicolon does not end the statement on ClickHouse", () => {
-    const text = "SELECT count() FROM events // rows; not a second statement";
-
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("clickhouse"))).toEqual({
-      kind: "statement",
-      sql: "SELECT count() FROM events // rows; not a second statement",
-      tag: undefined,
-    });
-  });
-
-  // The sharper shape, because the dialect-blind reading here does not merely keep too
-  // much - it throws the FROM clause away and records `SELECT id` as what the run
-  // delivered.
+  // The dialect-blind reading here does not merely keep too much - it throws the FROM
+  // clause away and records `SELECT id` as what the run delivered.
   test("a wrapped statement whose comment hides a semicolon survives on Cassandra", () => {
     const text = "SELECT id\nFROM probe.customers // note; DROP TABLE probe.customers";
 
@@ -99,14 +97,20 @@ describe("the unfenced cut reads the connection's own dialect", () => {
 
   // The fenced path was already dialect-aware and must stay untouched by the threading:
   // a tag naming ANOTHER engine is still rejected, so the relaxed unfenced reading below
-  // it is what answers.
-  test("threading the dialect changes nothing about the fenced path", () => {
+  // it is what answers. The connection is a planted package engine whose grammar reads
+  // `//` as a line comment.
+  test("threading the dialect changes nothing about the fenced path", async () => {
     const fenced = "```sql\nSELECT count() FROM events // rows; tail\n```";
+    const slashes = plantedDraftEngine((engine) => {
+      (engine.sqlText.grammar as Record<string, unknown>).doubleSlashComment = true;
+    });
 
-    expect(readPlanStatement(fenced, BUNDLED_FENCE_TAGS, bundledDraftConnection("clickhouse"))).toEqual({
-      kind: "statement",
-      sql: "SELECT count() FROM events // rows; tail",
-      tag: "sql",
+    await withCatalog(slashes.catalog, () => {
+      expect(readServedPlanStatement(fenced, slashes.engine)).toEqual({
+        kind: "statement",
+        sql: "SELECT count() FROM events // rows; tail",
+        tag: "sql",
+      });
     });
   });
 });
@@ -150,19 +154,6 @@ describe("plan mode's draft reads the served catalog's fence tags", () => {
   compatibility reading.
 */
 describe("a package SQL engine's plan draft reads its record's grammar", () => {
-  /** A served catalog of one planted package engine, its declared grammar edited by `grammar`, and its record. */
-  function plantedDraftEngine(grammar: (engine: EditableEngine) => void): {
-    readonly catalog: ServerCatalog;
-    readonly engine: EngineRecord;
-  } {
-    const id = plantedEngineId();
-    const manifest = admittedManifest(id, grammar);
-    const catalog = composeServerCatalog([admittedFor(`acme-${id}`, manifest)], [], STUDIO_GRANT_REGISTER);
-    const engine = catalog.engines.get(id);
-    if (engine === undefined) throw new Error(`the planted catalog serves no ${id}`);
-    return { catalog, engine };
-  }
-
   test("a package SQL engine's draft is cut under its record's grammar", async () => {
     const text = "SELECT id FROM t // note; DROP TABLE t";
     const slashes = plantedDraftEngine((engine) => {

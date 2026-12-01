@@ -582,93 +582,6 @@ describe("parseConnectionString", () => {
     });
   });
 
-  // ── ClickHouse ──────────────────────────────────────────────────────────
-
-  describe("clickhouse://, http:// and https:// URLs", () => {
-    test("parses a full clickhouse:// URL", () => {
-      const result = parseConnectionString("clickhouse://libredb:password123@127.0.0.1:8123/demo");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("clickhouse");
-      expect(result!.host).toBe("127.0.0.1");
-      expect(result!.port).toBe("8123");
-      expect(result!.user).toBe("libredb");
-      expect(result!.password).toBe("password123");
-      expect(result!.database).toBe("demo");
-    });
-
-    test("uses the HTTP port 8123 when clickhouse:// omits it, not the native 9000", () => {
-      const result = parseConnectionString("clickhouse://libredb:pass@ch-host/demo");
-      expect(result!.type).toBe("clickhouse");
-      expect(result!.host).toBe("ch-host");
-      expect(result!.port).toBe("8123");
-    });
-
-    test("parses a plain http:// endpoint as ClickHouse", () => {
-      const result = parseConnectionString("http://libredb:password123@localhost:18123/demo");
-      expect(result!.type).toBe("clickhouse");
-      expect(result!.port).toBe("18123");
-      expect(result!.database).toBe("demo");
-    });
-
-    test("uses 8123 for an http:// endpoint with no port", () => {
-      const result = parseConnectionString("http://ch-host/demo");
-      expect(result!.type).toBe("clickhouse");
-      expect(result!.port).toBe("8123");
-      expect(result!.user).toBeUndefined();
-      expect(result!.password).toBeUndefined();
-    });
-
-    test("uses 8443 for an https:// endpoint with no port", () => {
-      const result = parseConnectionString("https://ch.example.clickhouse.cloud/default");
-      expect(result!.type).toBe("clickhouse");
-      expect(result!.host).toBe("ch.example.clickhouse.cloud");
-      expect(result!.port).toBe("8443");
-      expect(result!.database).toBe("default");
-    });
-
-    test("respects an explicit port on an https:// endpoint", () => {
-      const result = parseConnectionString("https://user:pass@ch.example.clickhouse.cloud:9440/default");
-      expect(result!.port).toBe("9440");
-    });
-
-    // Without this the fields alone cannot express TLS, so a pasted ClickHouse Cloud
-    // URL would connect as plaintext HTTP to an https port and fail opaquely.
-    test("carries the TLS intent of an https:// endpoint", () => {
-      expect(parseConnectionString("https://ch.example.clickhouse.cloud/default")!.sslMode).toBe("require");
-    });
-
-    // http:// is an explicit choice, not an absent one: pasting it must be able to
-    // turn TLS OFF, or a form still holding "require" from a previous edit would
-    // send HTTPS to a plaintext endpoint.
-    test("carries the plaintext intent of an http:// endpoint", () => {
-      expect(parseConnectionString("http://ch-host:8123/demo")!.sslMode).toBe("disable");
-    });
-
-    // clickhouse:// names no transport, so it is the one scheme that must defer to
-    // whatever TLS setting the form already carries.
-    test("leaves the TLS intent unset for the scheme-neutral clickhouse:// form", () => {
-      expect(parseConnectionString("clickhouse://ch-host:8123/demo")!.sslMode).toBeUndefined();
-    });
-
-    test("leaves the database undefined when the URL carries no path", () => {
-      const result = parseConnectionString("clickhouse://ch-host:8123");
-      expect(result!.type).toBe("clickhouse");
-      expect(result!.database).toBeUndefined();
-    });
-
-    test("decodes URL-encoded credentials", () => {
-      const result = parseConnectionString("https://user%40corp:p%40ss%23word@ch-host/demo");
-      expect(result!.user).toBe("user@corp");
-      expect(result!.password).toBe("p@ss#word");
-    });
-
-    test("returns null for a malformed ClickHouse URL", () => {
-      expect(parseConnectionString("clickhouse://:::bad")).toBeNull();
-      expect(parseConnectionString("http://:::bad")).toBeNull();
-      expect(parseConnectionString("https://:::bad")).toBeNull();
-    });
-  });
-
   // ── Apache Druid: deliberately no scheme (issue #265) ───────────────────
 
   describe("Druid has no connection-string form", () => {
@@ -681,15 +594,6 @@ describe("parseConnectionString", () => {
     test("does not invent a druid:// scheme", () => {
       expect(parseConnectionString("druid://localhost:8888")).toBeNull();
       expect(detectConnectionStringType("druid://localhost:8888")).toBeNull();
-    });
-
-    test("http:// and https:// stay ClickHouse, even on Druid's Router port", () => {
-      // The consequence of the decision above, recorded rather than hidden: the generic
-      // HTTP schemes were claimed by ClickHouse first (issue #264), so pasting a Druid
-      // Router URL selects ClickHouse. A Druid connection is made through the form
-      // fields instead, which is why its form has no paste toggle at all.
-      expect(detectConnectionStringType("http://localhost:8888")).toBe("clickhouse");
-      expect(parseConnectionString("http://localhost:8888")!.type).toBe("clickhouse");
     });
   });
 
@@ -710,15 +614,6 @@ describe("parseConnectionString", () => {
     test("does not read Trino's own JDBC URL", () => {
       expect(parseConnectionString("jdbc:trino://localhost:8080/tpch/sf1")).toBeNull();
       expect(detectConnectionStringType("jdbc:trino://localhost:8080/tpch/sf1")).toBeNull();
-    });
-
-    test("http:// and https:// stay ClickHouse, even on the coordinator port", () => {
-      // Same consequence Druid records: the generic HTTP schemes were claimed by
-      // ClickHouse first (issue #264), and two engines cannot own one scheme. A Trino
-      // connection is made through the form fields, which is why its form has no paste
-      // toggle at all.
-      expect(detectConnectionStringType("http://localhost:8080")).toBe("clickhouse");
-      expect(parseConnectionString("http://localhost:8080")!.type).toBe("clickhouse");
     });
   });
 
@@ -897,17 +792,6 @@ describe("detectConnectionStringType", () => {
 
   test("detects couchbases://", () => {
     expect(detectConnectionStringType("couchbases://cb.abc123.cloud.couchbase.com")).toBe("couchbase");
-  });
-
-  test("detects clickhouse://", () => {
-    expect(detectConnectionStringType("clickhouse://host")).toBe("clickhouse");
-  });
-
-  test("detects a bare http:// and https:// endpoint as clickhouse", () => {
-    // ClickHouse is the only provider addressed over plain HTTP, so the generic
-    // schemes are unambiguous.
-    expect(detectConnectionStringType("http://host:8123/demo")).toBe("clickhouse");
-    expect(detectConnectionStringType("https://ch.example.clickhouse.cloud")).toBe("clickhouse");
   });
 
   test("detects ADO.NET Server= format", () => {
@@ -1265,10 +1149,6 @@ describe("parseConnectionString: TLS parameters", () => {
   describe("engines whose scheme already decides", () => {
     test("a rediss:// query string does not override the scheme's require", () => {
       expect(parseConnectionString("rediss://host:6379?sslmode=disable")!.sslMode).toBe("require");
-    });
-
-    test("an https:// ClickHouse URL keeps require", () => {
-      expect(parseConnectionString("https://host/default?sslmode=prefer")!.sslMode).toBe("require");
     });
 
     // D26: the driver reads `tls=true` as TLS WITH chain verification, and `verify-system`
@@ -1947,19 +1827,17 @@ describe("parseConnectionString: Snowflake URLs, decomposed into fields and neve
     expect(result!.notice).toBe("Not applied: authenticator.");
   });
 
-  test("every other https:// paste still resolves to ClickHouse", () => {
-    const clickhouse = parseConnectionString("https://myacct.clickhouse.cloud:8443");
-    expect(clickhouse!.type).toBe("clickhouse");
-    expect(clickhouse!.host).toBe("myacct.clickhouse.cloud");
-    expect(parseConnectionString("https://snowflakecomputing.com.evil.example/")!.type).toBe("clickhouse");
-    expect(parseConnectionString("https://app.snowflake.com.evil.example/a/b")!.type).toBe("clickhouse");
+  test("a look-alike of a Snowflake or Snowsight host is not read as Snowflake", () => {
+    for (const text of ["https://snowflakecomputing.com.evil.example/", "https://app.snowflake.com.evil.example/a/b"]) {
+      expect(detectConnectionStringType(text)).not.toBe("snowflake");
+      expect(parseConnectionString(text)?.type).not.toBe("snowflake");
+    }
   });
 
   test("detectConnectionStringType names snowflake for the same forms", () => {
     expect(detectConnectionStringType("https://xy12345.us-east-2.aws.snowflakecomputing.com")).toBe("snowflake");
     expect(detectConnectionStringType("jdbc:snowflake://a.snowflakecomputing.com/")).toBe("snowflake");
     expect(detectConnectionStringType("snowflake://u@acct/d")).toBe("snowflake");
-    expect(detectConnectionStringType("https://ch.example.clickhouse.cloud")).toBe("clickhouse");
   });
 });
 
@@ -1999,7 +1877,6 @@ describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
     ["MSSQL", "mssql", "1433"],
     ["SQLSERVER", "mssql", "1433"],
     ["DB2", "db2", "50000"],
-    ["CLICKHOUSE", "clickhouse", "8123"],
   ] as const)("parses %s:// URLs without regard to scheme case", (scheme, type, port) => {
     const uri = `${scheme}://User:PaSS@Host/MyDB`;
     expect(parseConnectionString(uri)).toMatchObject({
@@ -2131,23 +2008,6 @@ describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
       connectionString: `${scheme.toLowerCase()}${suffix}`,
       sslMode,
     });
-  });
-
-  test.each([
-    ["HTTP", "8123", "disable"],
-    ["HTTPS", "8443", "require"],
-  ])("parses %s:// as ClickHouse when the host is not Snowflake's", (scheme, port, sslMode) => {
-    const uri = `${scheme}://User:PaSS@ch-host/MyDB`;
-    expect(parseConnectionString(uri)).toMatchObject({
-      type: "clickhouse",
-      host: "ch-host",
-      port,
-      user: "User",
-      password: "PaSS",
-      database: "MyDB",
-      sslMode,
-    });
-    expect(detectConnectionStringType(uri)).toBe("clickhouse");
   });
 
   test("HTTPS:// with a Snowflake host stays Snowflake ahead of ClickHouse", () => {

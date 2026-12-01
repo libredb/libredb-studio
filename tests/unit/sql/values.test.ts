@@ -22,7 +22,6 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("O'Brien", "postgres")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "mysql")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "oracle")).toBe("'O''Brien'");
-    expect(quoteLiteral("O'Brien", "clickhouse")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "druid")).toBe("'O''Brien'");
     // Measured on Trino 476: `SELECT 'O''Brien' AS a` answers the row `O'Brien`.
     expect(quoteLiteral("O'Brien", "trino")).toBe("'O''Brien'");
@@ -73,7 +72,6 @@ describe("quoteLiteral", () => {
 
   test("doubles a backslash where the dialect reads it as an escape", () => {
     expect(quoteLiteral("a\\b", "mysql")).toBe("'a\\\\b'");
-    expect(quoteLiteral("a\\b", "clickhouse")).toBe("'a\\\\b'");
     expect(quoteLiteral("a\\b", "couchbase")).toBe("'a\\\\b'");
   });
 
@@ -200,11 +198,9 @@ describe("positionalPlaceholder", () => {
   });
 
   test("returns null where this repo knows there is no positional bind form", () => {
-    // ClickHouse's provider refuses positional parameters outright, and the other
-    // three declare `queryLanguage: "json"`, so no SQL statement binds anything for
-    // them. Null is the signal to quote the value instead — never to emit an
+    // These three declare `queryLanguage: "json"`, so no SQL statement binds anything
+    // for them. Null is the signal to quote the value instead, never to emit an
     // unbound placeholder.
-    expect(positionalPlaceholder("clickhouse", 1)).toBeNull();
     expect(positionalPlaceholder("mongodb", 1)).toBeNull();
     expect(positionalPlaceholder("redis", 1)).toBeNull();
     expect(positionalPlaceholder("libredb", 1)).toBeNull();
@@ -303,16 +299,7 @@ describe("unquoteLiteral", () => {
   // third, half-right copy of the escape rules from being written somewhere else.
   test("round-trips every value quoteLiteral can produce, on every dialect", () => {
     const values = ["", "abc", "it's", "a''b", "a\\b", "a\\", "'", "\\", "a\nb", "a\tb", "a\u0000b", "O'Brien\\"];
-    const dialects: DatabaseType[] = [
-      "postgres",
-      "mysql",
-      "mssql",
-      "couchbase",
-      "duckdb",
-      "clickhouse",
-      "trino",
-      "databend",
-    ];
+    const dialects: DatabaseType[] = ["postgres", "mysql", "mssql", "couchbase", "duckdb", "trino", "databend"];
     for (const dialect of dialects) {
       for (const value of values) {
         expect(unquoteLiteral(quoteLiteral(value, dialect), dialect)).toBe(value);

@@ -16,6 +16,7 @@ import { QueryError } from "@/lib/db/errors";
 import { SQL_GRAMMAR } from "@/lib/db/sql-grammar";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { DatabaseType } from "@/lib/types";
+import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
 
 // ─── analyzeQuery ───────────────────────────────────────────────────────────
 
@@ -1278,31 +1279,35 @@ describe("applyQueryLimit: bracket-quoted identifiers", () => {
 // ─── `[…]` is read per dialect (#295) ────────────────────────────────────────
 //
 // The reading above is a NAME, which is right for SQL Server and SQLite and wrong
-// for ClickHouse, where the same characters are an array or a subscript: they nest
+// for a dialect that reads the same characters as an array or a subscript: they nest
 // and nothing inside them is escaped. Read as a name, a `]` written inside a
 // string ends the run early and the CTE element around it cannot be crossed, so
-// the statement loses its bound - on the engine whose whole point is scanning more
-// rows than a browser can hold. The two readings are mutually exclusive, so this
-// is the dialect's answer and both sides are asserted on the emitted text.
+// the statement loses its bound (#295 measured it on ClickHouse, the engine whose
+// whole point is scanning more rows than a browser can hold). The two readings are
+// mutually exclusive, so this is the dialect's answer and both sides are asserted
+// on the emitted text; the rows read a planted grammar that states the subscript reading.
 
 describe("applyQueryLimit: the bracket grammar", () => {
-  test.each<[string, string, "clickhouse", string]>([
+  /** A planted grammar that reads `[…]` as an array or a subscript, and `#` as a comment. */
+  const SUBSCRIPT = plantedSqlGrammar((facts) => {
+    facts.bracket = "subscript";
+    facts.hash = "comment";
+  });
+
+  test.each<[string, string, string]>([
     [
       "a map subscript whose key carries a close bracket",
       "WITH m['a]b'] AS v SELECT v FROM t",
-      "clickhouse",
       "WITH m['a]b'] AS v SELECT v FROM t LIMIT 500",
     ],
     [
       "a nested array element",
       "WITH [[1,2],[3,4]] AS a SELECT arrayJoin(a)",
-      "clickhouse",
       "WITH [[1,2],[3,4]] AS a SELECT arrayJoin(a) LIMIT 500",
     ],
     [
       "a nested array in the select list",
       "SELECT [[1,2],[3,4]] AS a FROM t",
-      "clickhouse",
       "SELECT [[1,2],[3,4]] AS a FROM t LIMIT 500",
     ],
     // The bound goes after the run and before the trailing comment: a subscript is
@@ -1313,18 +1318,16 @@ describe("applyQueryLimit: the bracket grammar", () => {
     [
       "an array literal before a trailing hash comment",
       "SELECT [[1,2],[3]] AS a FROM t # daily",
-      "clickhouse",
       "SELECT [[1,2],[3]] AS a FROM t LIMIT 500 # daily",
     ],
-    ["a subscript that ends the statement", "SELECT m['a]b']", "clickhouse", "SELECT m['a]b'] LIMIT 500"],
+    ["a subscript that ends the statement", "SELECT m['a]b']", "SELECT m['a]b'] LIMIT 500"],
     [
       "a nested array that ends the statement, before a comment",
       "SELECT [[1,2],[3,4]] # daily",
-      "clickhouse",
       "SELECT [[1,2],[3,4]] LIMIT 500 # daily",
     ],
-  ])("%s is bounded under the subscript grammar, emitted intact", (_label, sql, type, expected) => {
-    const result = applyQueryLimit(sql, 500, 0, {}, type);
+  ])("%s is bounded under the subscript grammar, emitted intact", (_label, sql, expected) => {
+    const result = applyLimitUnderGrammar(sql, 500, 0, SUBSCRIPT);
 
     expect(result.sql).toBe(expected);
     expect(result.wasLimited).toBe(true);
@@ -1349,16 +1352,16 @@ describe("applyQueryLimit: the bracket grammar", () => {
   test("a subscript with no literal in it, and a literal with no close bracket, keep their answers", () => {
     // Neither reading moves for these, and that is worth pinning: it is what says
     // the change is confined to the runs where the two grammars disagree.
-    expect(applyQueryLimit("SELECT a[1] FROM t", 500, 0, {}, "clickhouse").sql).toBe("SELECT a[1] FROM t LIMIT 500");
+    expect(applyLimitUnderGrammar("SELECT a[1] FROM t", 500, 0, SUBSCRIPT).sql).toBe("SELECT a[1] FROM t LIMIT 500");
     expect(applyQueryLimit("SELECT a[1] FROM t", 500).sql).toBe("SELECT a[1] FROM t LIMIT 500");
-    expect(applyQueryLimit("SELECT 'a[b' FROM t", 500, 0, {}, "clickhouse").sql).toBe("SELECT 'a[b' FROM t LIMIT 500");
+    expect(applyLimitUnderGrammar("SELECT 'a[b' FROM t", 500, 0, SUBSCRIPT).sql).toBe("SELECT 'a[b' FROM t LIMIT 500");
     expect(applyQueryLimit("SELECT 'a[b' FROM t", 500).sql).toBe("SELECT 'a[b' FROM t LIMIT 500");
   });
 
   test("a run the subscript grammar cannot close is not rewritten", () => {
     const sql = "SELECT [1,2 AS a FROM t";
 
-    expect(applyQueryLimit(sql, 500, 0, {}, "clickhouse")).toMatchObject({ sql, wasLimited: false });
+    expect(applyLimitUnderGrammar(sql, 500, 0, SUBSCRIPT)).toMatchObject({ sql, wasLimited: false });
   });
 });
 
@@ -2023,7 +2026,7 @@ describe("a dialect's declared non-numeric LIMIT and OFFSET values are bounds (S
   });
 
   test("every other dialect reads these forms exactly as before: a LIMIT is appended", () => {
-    for (const type of ["postgres", "mysql", "clickhouse", "duckdb", "trino", "databend", "bigquery"] as const) {
+    for (const type of ["postgres", "mysql", "duckdb", "trino", "databend", "bigquery"] as const) {
       for (const tail of ["LIMIT NULL", "LIMIT ''", "LIMIT 2 OFFSET NULL", "OFFSET NULL", "OFFSET $$$$"]) {
         const result = applyQueryLimit(`${read} ${tail}`, 501, 0, {}, type);
         expect(result.sql).toBe(`${read} ${tail} LIMIT 501`);
@@ -2082,7 +2085,7 @@ describe("PostgreSQL's LIMIT ALL is the statement's own unlimited bound (#1926)"
   });
 
   test("every other dialect keeps reading LIMIT ALL as before: a LIMIT is appended", () => {
-    for (const type of ["mysql", "clickhouse", "duckdb", "trino", "databend", "bigquery", "snowflake"] as const) {
+    for (const type of ["mysql", "duckdb", "trino", "databend", "bigquery", "snowflake"] as const) {
       const result = applyQueryLimit(`${read} LIMIT ALL`, 501, 0, {}, type);
       expect(result.sql).toBe(`${read} LIMIT ALL LIMIT 501`);
       expect(analyzeQuery(`${read} LIMIT ALL`, type).hasLimit).toBe(false);
@@ -2344,7 +2347,7 @@ describe("MySQL and MariaDB locking clauses follow the row bound (#1981)", () =>
     // "bound before the clause" reading has since arrived (#1964) and is covered
     // by its own block below. The rest have no locking clause at all, and the
     // words read as ordinary trailing words.
-    for (const type of ["clickhouse", "duckdb", "trino"] as const) {
+    for (const type of ["duckdb", "trino"] as const) {
       const result = applyQueryLimit(`${read} FOR UPDATE`, 500, 0, {}, type);
       expect(result.sql).toBe(`${read} FOR UPDATE LIMIT 500`);
     }
@@ -2487,7 +2490,7 @@ describe("PostgreSQL locking clauses take the row bound before them (#1964)", ()
     // MySQL declares its own locking tails (#1981), so the postgres declaration
     // changes nothing there; the rest have no locking clause and the words read
     // as ordinary trailing words the engine refuses bound or unbound.
-    for (const type of ["clickhouse", "duckdb", "trino"] as const) {
+    for (const type of ["duckdb", "trino"] as const) {
       const result = applyQueryLimit(`${read} FOR UPDATE`, 500, 0, {}, type);
       expect(result.sql).toBe(`${read} FOR UPDATE LIMIT 500`);
     }

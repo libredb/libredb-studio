@@ -538,14 +538,6 @@
       "statement_fingerprint": "b46e0ae0386e820491cb42210df2184abc8d3bdf5af7341f87872b774e1bced7"
     },
     {
-      "name": "clickhouse: a SQL engine without an established name quote masks every quoted run",
-      "engine": "clickhouse",
-      "form": "quoted-name",
-      "input": "SELECT \"user\", count() FROM events WHERE kind = 'click' // by hour\nFORMAT JSON",
-      "statement": "SELECT ?, count() FROM events WHERE kind = ? ? FORMAT JSON",
-      "statement_fingerprint": "117b6528106d645dc91dee4b6f21255d2b1f10f193bb306ee96bbeefa89eca35"
-    },
-    {
       "name": "couchbase: a SQL engine without a grammar row keeps nothing",
       "engine": "couchbase",
       "form": "opaque",

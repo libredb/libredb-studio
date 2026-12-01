@@ -3044,8 +3044,9 @@ describe("the census", () => {
 
     expect(sorted(CONNECTION_STRING_PASTE_ORDER)).toEqual(sorted(readers));
     expect(new Set(CONNECTION_STRING_PASTE_ORDER).size).toBe(CONNECTION_STRING_PASTE_ORDER.length);
-    expect(firstCatchAll).toBeGreaterThan(0);
-    expect(catchAlls.slice(firstCatchAll).every(Boolean)).toBe(true);
+    // Every catch-all after the rest, whether or not a declaration names one: the paste tests hold the walk with a
+    // planted catch-all (tests/unit/db/connection-string/paste.test.ts).
+    expect(firstCatchAll === -1 || catchAlls.slice(firstCatchAll).every(Boolean)).toBe(true);
     expect(
       CONNECTION_STRING_PASTE_OVERLAPS.filter(
         ({ first, second }) => pasteOf(first) === null || pasteOf(second) === null,

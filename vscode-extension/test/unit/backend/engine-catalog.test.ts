@@ -172,7 +172,12 @@ describe("engines/list's projection", () => {
     const formats = pasteFormatsText(LEGACY_ENGINES.values());
     assert.equal(engineCatalog(LEGACY_ENGINES, V0).pasteFormats, formats);
     assert.equal(engineCatalog(LEGACY_ENGINES, null).pasteFormats, formats);
-    assert.ok(formats.startsWith("sc://, clickhouse://, "));
+    // The list starts with the formats of the first engine in the picker's order that names any.
+    const first = inPickerOrder(LEGACY_ENGINES.values())
+      .map((record) => record.client.connectionString.paste?.formats ?? [])
+      .find((named) => named.length > 0);
+    assert.ok(first !== undefined, "no engine of the picker names a paste format");
+    assert.ok(formats.startsWith(`${first.join(", ")}, `));
   });
 
   it("keeps the picker's order whatever order the enabled list has", () => {

@@ -139,7 +139,6 @@ describe("a declared URL form", () => {
     const rows = servedPasteRows([catchAll, ...LEGACY_ENGINES.values(), source]);
     const bundled = CONNECTION_STRING_PASTES.map(({ type }) => type);
     const bundledCatchAlls = CONNECTION_STRING_PASTES.filter(({ paste }) => paste.catchAll).map(({ type }) => type);
-    expect(bundledCatchAlls.length).toBeGreaterThan(0);
     expect(rows.map(({ type }) => type)).toEqual([
       ...bundled.filter((type) => !bundledCatchAlls.includes(type)),
       "acmeurlthree",

@@ -843,11 +843,11 @@ export interface ColumnSchema {
    * nobody wrote (#795). SQLite, libSQL and DuckDB report it the same way MariaDB does and
    * decode it the same way (#1029).
    *
-   * ClickHouse is neither. `readDefault` in `clickhouse/introspect.ts` answers the bare
-   * expression for kind `DEFAULT` and CONSTRUCTS `MATERIALIZED a + b` for the other kinds,
-   * so the field there names its own clause and is not pasteable after the word DEFAULT.
-   * The migration generator has `clickhouseDefaultKind` for exactly that, and the half of it
-   * that was never applied is issue #1032.
+   * ClickHouse is neither. Its provider answers the bare expression for kind `DEFAULT` and
+   * CONSTRUCTS `MATERIALIZED a + b` for the other kinds, so the field there names its own
+   * clause and is not pasteable after the word DEFAULT. The migration generator reads that
+   * clause back out of the field for exactly that, and the half of it that was never applied
+   * is issue #1032.
    *
    * Decoding is why {@link defaultExpression} exists: once a provider decodes, this field is
    * no longer something a reader can paste after the word DEFAULT, so the provider that

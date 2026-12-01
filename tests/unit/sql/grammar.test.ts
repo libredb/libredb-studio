@@ -28,7 +28,6 @@ describe("resolveSqlGrammar", () => {
   //   on every dialect, because none of them can open a statement with one - and it
   //   pins that in the MySQL provider suite (`# note\nSELECT …` is bounded), which
   //   is what #275 closed.
-  // - ClickHouse: `#` and `#!` open a line comment (ClickHouse syntax reference).
   // - PostgreSQL: the only comment forms are `--` and `/* */`; `#` is an operator
   //   character (`#>`, `#-`, `##`, integer XOR).
   // - Oracle: node-oracledb's own SQL tokenizer (`lib/thin/statement.js`) accepts
@@ -36,7 +35,6 @@ describe("resolveSqlGrammar", () => {
 
   test.each<[DatabaseType, "comment" | "code"]>([
     ["mysql", "comment"],
-    ["clickhouse", "comment"],
     ["postgres", "code"],
     ["oracle", "code"],
     ["mssql", "code"],
@@ -112,7 +110,6 @@ describe("resolveSqlGrammar", () => {
 
   test.each<DatabaseType>([
     "mysql",
-    "clickhouse",
     "postgres",
     "mssql",
     "trino",
@@ -136,10 +133,6 @@ describe("resolveSqlGrammar", () => {
   //   written doubled. This repo's own quoter emits exactly that
   //   (`src/lib/sql/identifier.ts`), and the MSSQL provider's
   //   `escapeIdentifier` is pinned on it.
-  // - ClickHouse: `[…]` is an array literal or a subscript, it NESTS, and it has
-  //   no doubling escape; identifiers there are quoted with backticks or double
-  //   quotes (`identifier.ts` falls back to the standard form for it). So the two
-  //   readings are mutually exclusive rather than two spellings of one rule.
   // - PostgreSQL: `expression[subscript]` and `expression[lower:upper]` are how it
   //   reads an element and a slice (manual 4.2.3 Subscripts), and array
   //   constructors nest - the manual's own example is `SELECT ARRAY[[1,2],[3,4]]`
@@ -148,7 +141,6 @@ describe("resolveSqlGrammar", () => {
   //   one the dialect has.
   test.each<[DatabaseType, BracketGrammar]>([
     ["mssql", "quoted-identifier"],
-    ["clickhouse", "subscript"],
     ["postgres", "subscript"],
     // Trino, probed on 476, and BOTH halves of the rule were measured rather than one
     // inferred from the other. It subscripts: `SELECT ARRAY[1,2][1]` answers 1. It
@@ -207,8 +199,6 @@ describe("resolveSqlGrammar", () => {
   // - SQL Server: nested comments are supported - a `/*` anywhere inside a comment
   //   opens a nested one and needs its own `*/` (T-SQL "Slash Star (Block
   //   Comment)").
-  // - ClickHouse: C-style comments can be nested (ClickHouse SQL syntax
-  //   reference, which gives a nested example).
   // - MySQL/MariaDB: nested comments are NOT supported and are deprecated (MySQL
   //   reference manual, 11.7 Comments), so the first `*/` ends the run.
   // - Oracle: node-oracledb's own tokenizer (`_parseMultiLineComment`) stops at the
@@ -218,7 +208,6 @@ describe("resolveSqlGrammar", () => {
   test.each<[DatabaseType, BlockCommentGrammar]>([
     ["postgres", "nesting"],
     ["mssql", "nesting"],
-    ["clickhouse", "nesting"],
     ["mysql", "flat"],
     ["oracle", "flat"],
     // Trino, probed on 476: `SELECT /* a /* b */ 1 AS a` returns the column, so the
@@ -254,7 +243,7 @@ describe("resolveSqlGrammar", () => {
   // through the surface the provider itself uses, because "it is documented" is not
   // the same claim as "it is what the server does".
   //
-  // A comment: two engines, and both halves measured rather than one inferred.
+  // A comment, both halves measured rather than one inferred.
   //  - `cassandra` (Apache Cassandra 5.0.9 and ScyllaDB 2026.2.4, which shares this
   //    type-id, both over the native protocol):
   //    `SELECT release_version FROM system.local // note; DROP KEYSPACE nope\n`
@@ -264,13 +253,6 @@ describe("resolveSqlGrammar", () => {
   //    1:68 mismatched character '<EOF>' expecting set null", which is the SECOND
   //    CQL fact - a line comment needs a newline to close it - and that one still
   //    has no field here (see `CASSANDRA_GRAMMAR`).
-  //  - `clickhouse` (26.7.1, over HTTP): `SELECT 1 AS a // note; SELECT 999`
-  //    answers `1` with no error, while `SELECT 1; DROP TABLE nope` is refused with
-  //    "Syntax error (Multi-statements are not allowed)" - so the `;` was inside the
-  //    comment rather than ignored. `SELECT 1 AS a // note\n, 2 AS b` answers TWO
-  //    columns, so the run ends at the NEWLINE: it is a LINE comment, not a
-  //    to-end-of-input one. Unlike CQL, end of input closes it (`SELECT 1 AS a //
-  //    note` answers 1).
   //
   // Code: five engines, each refusing the characters outright, so
   // nothing on that line is hidden - which is the only thing these readers ask.
@@ -284,7 +266,6 @@ describe("resolveSqlGrammar", () => {
   //  - `trino` (476, `POST /v1/statement`): "line 1:15: mismatched input '/'".
   test.each<[DatabaseType, boolean]>([
     ["cassandra", true],
-    ["clickhouse", true],
     // Druid (37.0.0, `POST /druid/v2/sql`): `SELECT 4 // 2 AS a` answers 4, so the rest
     // of the line is hidden, and Calcite's line comment token is `("//"|"--")…`.
     ["druid", true],
@@ -512,7 +493,7 @@ describe("script", () => {
     });
   });
 
-  test.each<DatabaseType>(["postgres", "mysql", "db2", "duckdb", "clickhouse", "trino", "cassandra", "influxdb3"])(
+  test.each<DatabaseType>(["postgres", "mysql", "db2", "duckdb", "trino", "cassandra", "influxdb3"])(
     "%s keeps the default: every code `;` ends a statement",
     (type) => {
       expect(resolveSqlGrammar(type).script).toEqual(DEFAULT_SQL_GRAMMAR.script);

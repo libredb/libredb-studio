@@ -28,6 +28,7 @@ import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { isDangerousQuery as entryIsDangerousQuery } from "@/lib/sql/dangerous-query";
 import { TRIGGER_BODY_SCRIPT } from "../helpers/planted-sql-grammar";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 
 function createStreamResponse({
   chunks,
@@ -2181,34 +2182,42 @@ describe("isDangerousQuery", () => {
   });
 
   // The bracket grammar reaches this predicate for the same reason (#295): under
-  // ClickHouse's reading a nested array closes, so the keyword after the CTE list
+  // the subscript reading a nested array closes, so the keyword after the CTE list
   // is read and asked about, where the quoted-name reading took the closing `]]`
   // for an escape and never closed the run.
   //
-  // Both readings ask now, and for two different reasons - ClickHouse's because it
-  // read the `DELETE`, the name reading because it could not read the statement at
-  // all (#297), which is also what the dialog then tells the operator. Which
-  // reading resolves that text is pinned in the "hasUnterminatedSpan" describe of
-  // packages/provider-sdk/tests/sql/spans.test.ts.
+  // Both readings ask now, and for two different reasons - the subscript reading
+  // because it read the `DELETE`, the name reading because it could not read the
+  // statement at all (#297), which is also what the dialog then tells the operator.
+  // Which reading resolves that text is pinned in the "hasUnterminatedSpan" describe
+  // of packages/provider-sdk/tests/sql/spans.test.ts. The subscript reading is a
+  // planted engine whose grammar states it.
+  const subscriptEngine = (): ClientEngine =>
+    plantedSqlEngine({
+      edit: (planted) => {
+        (planted.sqlText.grammar as Record<string, unknown>).bracket = "subscript";
+      },
+    }).engine;
+
   test("prompts for a DELETE a nested array hid, whether or not the dialect is named", () => {
     const query = "WITH [[1,2],[3,4]] AS x DELETE FROM t";
 
     expect(isDangerousQuery(query)).toBe(true);
-    expect(isDangerousQuery(query, "clickhouse")).toBe(true);
+    expect(entryIsDangerousQuery(query, subscriptEngine())).toBe(true);
   });
 
   /**
    * The narrowing #295 recorded here, now closed by #297's rule rather than left
    * pinned: bracket text that does not balance is undeterminable under the subscript
-   * reading, so naming ClickHouse used to LOSE this prompt (the name reading happened
-   * to close its run at the inner `]` and read the `DELETE`). Both readings ask now -
-   * one because it read the statement, the other because it could not.
+   * reading, so naming a subscript dialect used to LOSE this prompt (the name reading
+   * happened to close its run at the inner `]` and read the `DELETE`). Both readings
+   * ask now - one because it read the statement, the other because it could not.
    */
   test("asks for bracket text no reader can resolve, under either reading", () => {
     const query = "WITH [[1,2] AS x DELETE FROM t";
 
     expect(isDangerousQuery(query)).toBe(true);
-    expect(isDangerousQuery(query, "clickhouse")).toBe(true);
+    expect(entryIsDangerousQuery(query, subscriptEngine())).toBe(true);
   });
 
   // ── `//` is a line comment on two engines and an operator on the rest (S1) ──
@@ -2226,7 +2235,7 @@ describe("isDangerousQuery", () => {
   // whether there IS a second fragment to ask about - which is what makes the answer
   // differ by dialect for one identical string.
 
-  test.each<["cassandra" | "clickhouse"]>([["cassandra"], ["clickhouse"]])(
+  test.each<["cassandra"]>([["cassandra"]])(
     "stays silent on %s, where the destructive half is commented out",
     (type) => {
       expect(isDangerousQuery("SELECT 1 // note; DROP TABLE users", type)).toBe(false);
@@ -2265,7 +2274,7 @@ describe("isDangerousQuery", () => {
   // statement written after a nested comment ran with no confirmation at all on
   // every dialect that nests - which is PostgreSQL, SQL Server and ClickHouse.
 
-  test.each<["postgres" | "mssql" | "clickhouse"]>([["postgres"], ["mssql"], ["clickhouse"]])(
+  test.each<["postgres" | "mssql"]>([["postgres"], ["mssql"]])(
     "prompts on %s for a destructive statement a nested comment hid",
     (type) => {
       const query = "/* outer /* inner */ still a note */ DROP TABLE users";
