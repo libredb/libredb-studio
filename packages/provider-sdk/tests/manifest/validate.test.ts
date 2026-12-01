@@ -4278,9 +4278,21 @@ describe("rules the schema cannot state", () => {
       refusal("pattern-mismatch", `${DECLARED}/0/name`),
       refusal("no-variant", "/engines/0/connection/fields/5"),
     ]);
-    // A name core already owns: a connection field, a seed-only field, a member of the stored record, and a name of
-    // Object.prototype, each refused at the entry's name.
-    for (const name of ["region", "agentReadRoots", "sshTunnel", "roles", "constructor", "toString"]) {
+    // A name core already owns: a connection field, a seed-only field, a member of the stored record, a server marker
+    // core sets on a listed connection in code, and a name of Object.prototype, each refused at the entry's name.
+    for (const name of [
+      "region",
+      "agentReadRoots",
+      "sshTunnel",
+      "roles",
+      "literal",
+      "kubernetesSecret",
+      "sharedWithNonAdminRoles",
+      "access",
+      "grantLevel",
+      "constructor",
+      "toString",
+    ]) {
       const reserved = manifest((m) => {
         if (!m.engines[0].connection.fields.includes(name)) m.engines[0].connection.fields.push(name);
         m.engines[0].connection.declaredFields = [{ name, class: "public" }];
@@ -4294,7 +4306,7 @@ describe("rules the schema cannot state", () => {
       });
     }
     expect(refusalSentence(refusal("declared-field-reserved", `${DECLARED}/0/name`))).toBe(
-      `The declared field name at ${DECLARED}/0/name is a name core reads itself: a connection field, a seed-only field, a member of a stored connection or a name of Object.prototype.`,
+      `The declared field name at ${DECLARED}/0/name is a name core reads itself: a connection field, a seed-only field, a member or server marker of a stored or listed connection, or a name of Object.prototype.`,
     );
     // A name declared twice is refused at the second entry.
     expect(

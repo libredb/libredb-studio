@@ -1724,7 +1724,7 @@
       "additionalProperties": false
     },
     "connectionRecordMember": {
-      "description": "The members of a stored connection that are no connection field: names core reads itself, which no engine declares as a field of its own.",
+      "description": "The members of a stored or listed connection that are no connection field: names core reads itself, the server markers core sets on a listed connection in code included, which no engine declares as a field of its own.",
       "type": "string",
       "enum": [
         "id",
@@ -1744,7 +1744,12 @@
         "agentUser",
         "agentPassword",
         "mcp",
-        "roles"
+        "roles",
+        "literal",
+        "kubernetesSecret",
+        "sharedWithNonAdminRoles",
+        "access",
+        "grantLevel"
       ]
     },
     "seedOnlyFieldName": {

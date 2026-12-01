@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "4c57eb3888a9c918d826e9ac490bbf9271fb26eb8ac53f264e773afde09481e6";
+export const MANIFEST_SCHEMA_SHA256 = "b1cfb78883e5452a2846489f1cd153af3117c0b38735d19e0f5a677ce76961be";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -652,7 +652,7 @@ export interface DeclaredConnectionField {
   readonly class: "secret" | "public" | "identity";
 }
 
-/** The members of a stored connection that are no connection field: names core reads itself, which no engine declares as a field of its own. */
+/** The members of a stored or listed connection that are no connection field: names core reads itself, the server markers core sets on a listed connection in code included, which no engine declares as a field of its own. */
 export type ConnectionRecordMember =
   | "id"
   | "name"
@@ -671,7 +671,12 @@ export type ConnectionRecordMember =
   | "agentUser"
   | "agentPassword"
   | "mcp"
-  | "roles";
+  | "roles"
+  | "literal"
+  | "kubernetesSecret"
+  | "sharedWithNonAdminRoles"
+  | "access"
+  | "grantLevel";
 
 /** The field names only a seed file or an embedder's own code sets, which no connection dialog draws. */
 export type SeedOnlyFieldName =

@@ -1744,8 +1744,9 @@ const PROTOTYPE_NAMES: readonly string[] = Object.freeze(Object.getOwnPropertyNa
 
 /**
  * The rules of the fields an engine declares for itself the schema cannot state, at pointers under `at`: a declared
- * name is none of the contract's field names, the seed-only field names, the members of a stored connection core reads
- * itself and the names of `Object.prototype` (`declared-field-reserved`), and is declared once
+ * name is none of the contract's field names, the seed-only field names, the members of a stored or listed connection
+ * core reads itself (the server markers it sets on a listed connection in code included) and the names of
+ * `Object.prototype` (`declared-field-reserved`), and is declared once
  * (`declared-field-duplicate`); every declared name is one of the engine's `fields` (`declared-field-unlisted`), and
  * every name of `fields` outside the contract's field names has an entry (`field-not-declared`).
  */
@@ -2144,7 +2145,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "field-not-declared":
       return `The connection field at ${at} is not a field of the provider contract and no entry of the engine's declaredFields declares it.`;
     case "declared-field-reserved":
-      return `The declared field name at ${at} is a name core reads itself: a connection field, a seed-only field, a member of a stored connection or a name of Object.prototype.`;
+      return `The declared field name at ${at} is a name core reads itself: a connection field, a seed-only field, a member or server marker of a stored or listed connection, or a name of Object.prototype.`;
     case "declared-field-duplicate":
       return `The declared field name at ${at} is declared by an earlier entry.`;
     case "declared-field-unlisted":
