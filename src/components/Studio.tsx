@@ -62,6 +62,7 @@ import { useConnectionGroups } from "@/hooks/use-connection-groups";
 import { useAuth } from "@/hooks/use-auth";
 import { useConnectionManager } from "@/hooks/use-connection-manager";
 import { type RunTabStatement, useTabManager } from "@/hooks/use-tab-manager";
+import { httpServerRequestWriter } from "@/hooks/server-request";
 import { useTabSummaries } from "@/hooks/use-tab-summaries";
 import { useTransactionControl } from "@/hooks/use-transaction-control";
 import { useQueryExecution } from "@/hooks/use-query-execution";
@@ -155,10 +156,17 @@ export default function Studio() {
   };
 
   // 3. Tab Manager
+  // A package engine whose requests its package writes on Studio's server: the tab manager fetches them from this
+  // shell's own route for the active connection.
+  const writeServerRequest = useMemo(
+    () => (conn.activeConnection === null ? undefined : httpServerRequestWriter(conn.activeConnection)),
+    [conn.activeConnection],
+  );
   const tabMgr = useTabManager({
     activeConnection: conn.activeConnection,
     metadata,
     schema: conn.schema,
+    writeServerRequest,
   });
 
   // A live scan estimate, only where the connection's explain strategy declares its plan request a free dry run.

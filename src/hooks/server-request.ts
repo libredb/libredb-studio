@@ -1,0 +1,28 @@
+import { buildConnectionPayload } from "@/hooks/use-connection-payload";
+import type { ServerRequestWriter } from "@/hooks/use-tab-manager";
+import { appFetch } from "@/lib/config/base-path";
+import type { DatabaseConnection } from "@/lib/types";
+
+/**
+ * The standalone shell's `writeServerRequest` for `connection`: posts the connection's payload (`buildConnectionPayload`,
+ * a managed seed by id and anything else in full, as every db route is called), the request form and the object's path
+ * to `POST /api/db/objects/request`, and answers the text the route wrote. Rejects with the route's sentence where it
+ * refused, with the status where it answered no sentence, and where its body holds no text.
+ */
+export function httpServerRequestWriter(connection: DatabaseConnection): ServerRequestWriter {
+  return async (form, path) => {
+    const response = await appFetch("/api/db/objects/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...buildConnectionPayload(connection), form, path }),
+    });
+    const body = (await response.json()) as { readonly error?: unknown; readonly text?: unknown };
+    if (!response.ok) {
+      throw new Error(
+        typeof body.error === "string" ? body.error : `The object request failed with HTTP ${response.status}`,
+      );
+    }
+    if (typeof body.text !== "string") throw new Error("The object request answered no text.");
+    return body.text;
+  };
+}
