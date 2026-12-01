@@ -668,6 +668,55 @@ describe("a session opened on a provider package", () => {
     expect(getter).toMatchObject({ kind: "refused", called: true, refusals: [{ rule: "refinement-unreadable" }] });
   });
 
+  test("an opened session keeps the claim its open stated, and a value outside the form is the open's defect", async () => {
+    const handle = { session: randomUUID() };
+    const offersCancel = callsOf(["console.cancel"]);
+    const claimed = await sessionOf(
+      implOf(
+        async () => ({
+          handle,
+          refine: { calls: { console: { cancel: NOT } }, runsStatements: "on-host-thread" },
+        }),
+        [],
+      ),
+      offersCancel,
+    );
+    const plain = await sessionOf(
+      implOf(async () => ({ handle }), []),
+      offersCancel,
+    );
+
+    expect(claimed.runsStatementsOnHostThread).toBe(true);
+    expect(claimed.calls.console.cancel).toBe(NOT);
+    expect(Object.isFrozen(claimed)).toBe(true);
+    expect(Object.hasOwn(plain, "runsStatementsOnHostThread")).toBe(false);
+    expect(plain.calls.console.cancel).toBe(OFFERED);
+
+    const planted = `planted-${randomUUID()}`;
+    for (const value of [true, planted]) {
+      const log: Recorded[] = [];
+      const start = Date.now();
+      const record = await openContractSession(
+        implOf(async () => ({ handle, refine: { runsStatements: value } }), log),
+        contextOf(),
+        declared(offersCancel),
+        onLate,
+      );
+      expect(record).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "refinement-unreadable", pointer: "/runsStatements" }],
+      });
+      expect(JSON.stringify(record)).not.toContain(planted);
+      const closes = log.filter(({ name }) => name === "close");
+      expect(closes).toHaveLength(1);
+      const [close] = closes;
+      if (close === undefined) throw new Error("the refused open's handle was not closed");
+      expect(close.args[0]).toBe(handle);
+      expect((close.args[1] as CallContext).deadline).toBeGreaterThanOrEqual(start + CLEANUP_DEADLINE_MS);
+    }
+  });
+
   test("the host core's execute, cancel, endScope, tree, source, panel, pool statistics and health run on the session unchanged", async () => {
     const core = createHostCore();
     const log: Recorded[] = [];
