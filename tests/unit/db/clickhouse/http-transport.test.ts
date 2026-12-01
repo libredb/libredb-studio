@@ -20,6 +20,7 @@ import {
   ClickHouseTransportError,
 } from "@/lib/db/providers/sql/clickhouse/transport";
 import { ConnectionError, DatabaseConfigError } from "@/lib/db/errors";
+import { TunnelCertificateNameError } from "@/lib/db/http/egress-policy";
 import type { DatabaseConnection, DatabaseType } from "@/lib/db/types";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 
@@ -1160,6 +1161,20 @@ describe("ClickHouseHttpTransport transport failures", () => {
     };
     expect((await captureError(() => makeTransport().query("SELECT 1"))).message).toBe(
       "ClickHouse request failed: connection refused at 127.0.0.1:18123",
+    );
+  });
+
+  // Through an SSH tunnel the certificate name check fails with a sentence naming the far end and no code.
+  test("a certificate that does not name the tunnel's far end is a TLS failure that keeps its sentence", async () => {
+    handler = () => {
+      throw new TunnelCertificateNameError("db.far.test");
+    };
+
+    const error = await captureError(() => makeTransport().query("SELECT 1"));
+
+    expect(error.failure).toBe("tls");
+    expect(error.message).toBe(
+      "ClickHouse request failed: the server's certificate does not name db.far.test, the host the SSH tunnel forwards to (ERR_TLS_CERT_ALTNAME_INVALID)",
     );
   });
 

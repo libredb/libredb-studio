@@ -24,7 +24,7 @@
 
 import { endpointUrl, type HttpOrigin, httpOrigin, rejectRedirect } from "@/lib/db/http/endpoint";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { type HttpTransportTls, httpTransportFetch } from "@/lib/db/http/egress-policy";
+import { type HttpTransportTls, httpTransportFetch, TunnelCertificateNameError } from "@/lib/db/http/egress-policy";
 import { tlsIdentityOf } from "@/lib/db/http/node-transport";
 import { describeFetchFailure, networkFailureKind } from "@/lib/db/http/fetch-failure";
 import type { DatabaseConnection, EgressDecision } from "@/lib/db/types";
@@ -524,7 +524,8 @@ function transportError(cause: unknown, url: string): ClickHouseTransportError {
     `ClickHouse request failed: ${describeFetchFailure(cause, url)}`,
     0,
     undefined,
-    networkFailureKind(cause),
+    // The tunnel certificate name error carries no code, so its sentence keeps the far end it names.
+    cause instanceof TunnelCertificateNameError ? "tls" : networkFailureKind(cause),
   );
 }
 
