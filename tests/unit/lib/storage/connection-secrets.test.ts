@@ -298,7 +298,7 @@ describe("the classification is exhaustive by construction", () => {
 
 describe("encryptConnections", () => {
   test("no canary survives anywhere in the serialized result", () => {
-    const serialized = JSON.stringify(encryptConnections(OWNER, [fullConnection()], storedFieldClasses));
+    const serialized = JSON.stringify(encryptConnections(OWNER, [fullConnection()], storedFieldClasses, null));
 
     for (const canary of CANARIES) {
       expect({ canary, present: serialized.includes(canary) }).toEqual({ canary, present: false });
@@ -306,7 +306,7 @@ describe("encryptConnections", () => {
   });
 
   test("every secret field becomes a versioned envelope", () => {
-    const [encrypted] = encryptConnections(OWNER, [fullConnection()], storedFieldClasses);
+    const [encrypted] = encryptConnections(OWNER, [fullConnection()], storedFieldClasses, null);
     const prefix = `${ENVELOPE_VERSION}:`;
 
     expect(prefix).toBe("v2:");
@@ -322,7 +322,7 @@ describe("encryptConnections", () => {
   });
 
   test("leaves the fields an operator needs to identify the deployment readable", () => {
-    const [encrypted] = encryptConnections(OWNER, [fullConnection()], storedFieldClasses);
+    const [encrypted] = encryptConnections(OWNER, [fullConnection()], storedFieldClasses, null);
 
     expect(encrypted.host).toBe("db.internal");
     expect(encrypted.user).toBe("app");
@@ -333,15 +333,15 @@ describe("encryptConnections", () => {
 
   test("does not mutate the caller's object", () => {
     const original = fullConnection();
-    encryptConnections(OWNER, [original], storedFieldClasses);
+    encryptConnections(OWNER, [original], storedFieldClasses, null);
 
     expect(original.password).toBe("CANARY-DB-PASSWORD");
     expect(original.sshTunnel?.privateKey).toBe("CANARY-SSH-PRIVATE-KEY");
   });
 
   test("does not double-envelope a value that is already sealed", () => {
-    const once = encryptConnections(OWNER, [fullConnection()], storedFieldClasses);
-    const twice = encryptConnections(OWNER, once, storedFieldClasses);
+    const once = encryptConnections(OWNER, [fullConnection()], storedFieldClasses, null);
+    const twice = encryptConnections(OWNER, once, storedFieldClasses, null);
 
     expect(twice).toEqual(once);
   });
@@ -355,20 +355,20 @@ describe("encryptConnections", () => {
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
     };
 
-    expect(encryptConnections(OWNER, [minimal], storedFieldClasses)).toEqual([minimal]);
+    expect(encryptConnections(OWNER, [minimal], storedFieldClasses, null)).toEqual([minimal]);
   });
 
   test("leaves an empty-string secret alone rather than enveloping nothing", () => {
     const blank = { ...fullConnection(), password: "" };
 
-    expect(encryptConnections(OWNER, [blank], storedFieldClasses)[0].password).toBe("");
+    expect(encryptConnections(OWNER, [blank], storedFieldClasses, null)[0].password).toBe("");
   });
 
   test("encrypts a real password shaped like an envelope, rather than writing it verbatim", () => {
     // A user whose actual password is shaped "v2:<text>" produces a two-segment string matching the envelope version
     // tag. It does not open, so the write path seals it as the text it is instead of storing it in the clear.
     const lookalike = { ...fullConnection(), password: `v2:${randomUUID()}` };
-    const [sealed] = encryptConnections(OWNER, [lookalike], storedFieldClasses);
+    const [sealed] = encryptConnections(OWNER, [lookalike], storedFieldClasses, null);
 
     expect(sealed.password).not.toBe(lookalike.password);
     expect(openSecret(sealed.password as string, bindingOf(OWNER, sealed, "password")).kind).toBe("v2");
@@ -379,7 +379,7 @@ describe("encryptConnections", () => {
 
   test("encrypts a corrupted three-segment envelope claim rather than writing it verbatim", () => {
     const corrupted = { ...fullConnection(), password: "v1:not-base64url-iv:not-base64url-body" };
-    const [sealed] = encryptConnections(OWNER, [corrupted], storedFieldClasses);
+    const [sealed] = encryptConnections(OWNER, [corrupted], storedFieldClasses, null);
 
     expect(sealed.password).not.toBe(corrupted.password);
     expect(openSecret(sealed.password as string, bindingOf(OWNER, sealed, "password")).kind).toBe("v2");
@@ -391,7 +391,7 @@ describe("decryptConnections", () => {
     const original = fullConnection();
     const result = decryptConnections(
       OWNER,
-      encryptConnections(OWNER, [original], storedFieldClasses),
+      encryptConnections(OWNER, [original], storedFieldClasses, null),
       "v1-retired",
       storedFieldClasses,
     );
@@ -422,7 +422,7 @@ describe("decryptConnections", () => {
 
   test("a version 1 or unsealed value beside a v2 value of its record is omitted as mixed, in either state", () => {
     const { connection, values } = generatedConnection();
-    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses);
+    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses, null);
     const unsealedValue = randomUUID();
     const mixed = { ...sealed, connectionString: unsealedValue, agentPassword: sealVersionOne(randomUUID()) };
 
@@ -440,7 +440,7 @@ describe("decryptConnections", () => {
 
   test("a secret that is neither text nor null is omitted as not-text on read and refused on write by index and path", () => {
     const { connection, values } = generatedConnection();
-    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses);
+    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses, null);
     const nonTextRecord = {
       ...sealed,
       connectionString: [randomUUID()],
@@ -472,6 +472,7 @@ describe("decryptConnections", () => {
         OWNER,
         [connection, { ...connection, privateKey: { pem: randomUUID() } } as never],
         storedFieldClasses,
+        null,
       ),
     ).toThrow("connections[1] holds a value that is not text at privateKey; a credential is text.");
   });
@@ -480,7 +481,7 @@ describe("decryptConnections", () => {
     const { connection, values } = generatedConnection();
     const list = [null, 7, "text", [connection], connection] as unknown as DatabaseConnection[];
 
-    const written = encryptConnections(OWNER, list, storedFieldClasses);
+    const written = encryptConnections(OWNER, list, storedFieldClasses, null);
     expect(written.slice(0, 4)).toEqual(list.slice(0, 4));
     const read = decryptConnections(OWNER, JSON.parse(JSON.stringify(written)), "v1-retired", storedFieldClasses);
     expect(read.connections.slice(0, 4)).toEqual(JSON.parse(JSON.stringify(list.slice(0, 4))));
@@ -492,7 +493,7 @@ describe("decryptConnections", () => {
     let deep: unknown = "db.internal";
     for (let level = 0; level < 3000; level++) deep = { inner: deep };
     const { connection } = generatedConnection();
-    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses);
+    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses, null);
     const unbindableRecord = { ...sealed, host: deep } as unknown as DatabaseConnection;
 
     const read = decryptConnections(OWNER, [unbindableRecord], "v1-accepted", storedFieldClasses);
@@ -501,12 +502,12 @@ describe("decryptConnections", () => {
     expect(read.connections[0].name).toBe("Prod");
 
     expect(() =>
-      encryptConnections(OWNER, [connection, { ...connection, host: deep } as never], storedFieldClasses),
+      encryptConnections(OWNER, [connection, { ...connection, host: deep } as never], storedFieldClasses, null),
     ).toThrow("connections[1] cannot be stored: The connection's id or identity fields nest deeper than 32 levels");
   });
 
   test("omits an unreadable secret, keeps the record, and names the loss", () => {
-    const encrypted = encryptConnections(OWNER, [fullConnection()], storedFieldClasses);
+    const encrypted = encryptConnections(OWNER, [fullConnection()], storedFieldClasses, null);
 
     process.env.JWT_SECRET = randomBytes(32).toString("base64url");
     resetStorageEncryptionKey();
@@ -531,6 +532,7 @@ describe("decryptConnections", () => {
       OWNER,
       [fullConnection(), { ...fullConnection(), id: "c2" }],
       storedFieldClasses,
+      null,
     );
 
     process.env.JWT_SECRET = randomBytes(32).toString("base64url");
@@ -599,7 +601,7 @@ describe("the binding", () => {
   test("a value written and read back for the same owner, connection and identity opens, for every secret path", () => {
     const { connection, values } = generatedConnection();
     expect(Object.keys(values).sort()).toEqual([...SECRET_PATHS].sort());
-    const stored = JSON.parse(JSON.stringify(encryptConnections(OWNER, [connection], storedFieldClasses)));
+    const stored = JSON.parse(JSON.stringify(encryptConnections(OWNER, [connection], storedFieldClasses, null)));
 
     const read = decryptConnections(OWNER, stored, "v1-retired", storedFieldClasses);
 
@@ -614,6 +616,7 @@ describe("the binding", () => {
       OWNER,
       [first.connection, second.connection],
       storedFieldClasses,
+      null,
     );
     const moved = { ...sealedSecond, password: sealedFirst.password };
 
@@ -626,7 +629,7 @@ describe("the binding", () => {
 
   test("a value moved to another field does not open", () => {
     const { connection } = generatedConnection();
-    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses);
+    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses, null);
     const moved = withAt(sealed, "sshTunnel.password", sealed.password);
 
     const read = decryptConnections(OWNER, [moved], "v1-accepted", storedFieldClasses);
@@ -636,7 +639,7 @@ describe("the binding", () => {
 
   test("a value moved into another owner's row does not open", () => {
     const { connection } = generatedConnection();
-    const sealed = encryptConnections(OWNER, [connection], storedFieldClasses);
+    const sealed = encryptConnections(OWNER, [connection], storedFieldClasses, null);
 
     const read = decryptConnections(`other-${randomUUID()}`, sealed, "v1-accepted", storedFieldClasses);
 
@@ -646,7 +649,7 @@ describe("the binding", () => {
 
   test("a value whose connection changed an identity field does not open, for every identity field", () => {
     const { connection } = generatedConnection();
-    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses);
+    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses, null);
     const outcomes: Record<string, number> = {};
     for (const [map, container] of [
       [CONNECTION_FIELDS, ""],
@@ -667,7 +670,7 @@ describe("the binding", () => {
 
   test("a value whose connection changed only a public field still opens", () => {
     const { connection, values } = generatedConnection();
-    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses);
+    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses, null);
     const failures: string[] = [];
     for (const [map, container] of [
       [CONNECTION_FIELDS, ""],
@@ -694,20 +697,21 @@ describe("the binding", () => {
 
   test("the write keeps a v2 value that opens for the record as written and seals anything else as text, a v1 envelope and another connection's v2 envelope included", () => {
     const { connection } = generatedConnection();
-    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses);
+    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses, null);
     const [elsewhere] = encryptConnections(
       OWNER,
       [generatedConnection({ id: "elsewhere" }).connection],
       storedFieldClasses,
+      null,
     );
     const versionOne = sealVersionOne(randomUUID());
     const claim = `v2:${randomUUID()}`;
 
-    const [kept] = encryptConnections(OWNER, [sealed], storedFieldClasses);
+    const [kept] = encryptConnections(OWNER, [sealed], storedFieldClasses, null);
     expect(kept.password).toBe(sealed.password);
 
     for (const submitted of [versionOne, elsewhere.password as string, claim]) {
-      const [written] = encryptConnections(OWNER, [{ ...sealed, password: submitted }], storedFieldClasses);
+      const [written] = encryptConnections(OWNER, [{ ...sealed, password: submitted }], storedFieldClasses, null);
       expect(written.password).not.toBe(submitted);
       expect(decryptConnections(OWNER, [written], "v1-retired", storedFieldClasses).connections[0].password).toBe(
         submitted,
@@ -750,7 +754,7 @@ describe("the binding", () => {
       password: sealVersionOne(values.password),
       apiKeyId: unopenable,
     } as DatabaseConnection;
-    const [sealed] = encryptConnections(OWNER, [{ ...connection, id: "c2" }], storedFieldClasses);
+    const [sealed] = encryptConnections(OWNER, [{ ...connection, id: "c2" }], storedFieldClasses, null);
 
     const result = resealConnections(OWNER, [previous, sealed], storedFieldClasses);
 
@@ -788,7 +792,7 @@ describe("the binding", () => {
 
   test("resealConnections leaves and names a value beside a v2 value of its record, and a value that is not text, without sealing either", () => {
     const { connection } = generatedConnection();
-    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses);
+    const [sealed] = encryptConnections(OWNER, [connection], storedFieldClasses, null);
     const unsealedValue = randomUUID();
     const envelope = sealVersionOne(randomUUID());
     const stored = { ...sealed, connectionString: unsealedValue, agentPassword: envelope, apiKeyId: [randomUUID()] };
@@ -944,7 +948,7 @@ describe("declared connection fields", () => {
     const record = plantedRecord();
     // The store reads the record under its engine's classes, with its other text key as a secret.
     const classes = storedRecordClasses(record, storedFieldClasses(ENGINE));
-    const [sealed] = encryptConnections(OWNER, [record], storedFieldClasses) as (DatabaseConnection &
+    const [sealed] = encryptConnections(OWNER, [record], storedFieldClasses, null) as (DatabaseConnection &
       Record<string, unknown>)[];
 
     // Readable: the granted identity and public fields. Sealed: the password, the field asking identity with no grant,
@@ -988,7 +992,7 @@ describe("declared connection fields", () => {
   test("a declared class looser than secret is honoured only under the engine's grant", () => {
     serve(null);
     const record = plantedRecord();
-    const [sealed] = encryptConnections(OWNER, [record], storedFieldClasses) as (DatabaseConnection &
+    const [sealed] = encryptConnections(OWNER, [record], storedFieldClasses, null) as (DatabaseConnection &
       Record<string, unknown>)[];
 
     expect(storedFieldClasses(ENGINE)?.map((granted) => granted.class)).toEqual([
@@ -1010,7 +1014,7 @@ describe("declared connection fields", () => {
   test("an undeclared value that is not text is left as it is and never refused", () => {
     // An editable seed copy is stored with the managed payload's roles (a list) and its MCP flag (a boolean).
     const copy = { ...fullConnection(), roles: ["analyst"], mcp: true } as DatabaseConnection & Record<string, unknown>;
-    const sealed = encryptConnections(OWNER, [copy], storedFieldClasses);
+    const sealed = encryptConnections(OWNER, [copy], storedFieldClasses, null);
     const stored = asStored(sealed[0] as DatabaseConnection) as DatabaseConnection & Record<string, unknown>;
 
     expect([stored.roles, stored.mcp]).toEqual([["analyst"], true]);
@@ -1022,7 +1026,7 @@ describe("declared connection fields", () => {
   test("a record whose engine is not served is kept as stored, opened by nobody and named", () => {
     serve(GRANTED);
     const record = plantedRecord();
-    const stored = asStored(encryptConnections(OWNER, [record], storedFieldClasses)[0] as DatabaseConnection);
+    const stored = asStored(encryptConnections(OWNER, [record], storedFieldClasses, null)[0] as DatabaseConnection);
     forgetServerCatalog();
 
     expect(storedFieldClasses(ENGINE)).toBeNull();
@@ -1044,12 +1048,15 @@ describe("declared connection fields", () => {
 
   test("a record of an unserved engine written back as read is stored unchanged, and a plaintext secret in it is refused by index", () => {
     serve(GRANTED);
-    const stored = asStored(encryptConnections(OWNER, [plantedRecord()], storedFieldClasses)[0] as DatabaseConnection);
+    const stored = asStored(
+      encryptConnections(OWNER, [plantedRecord()], storedFieldClasses, null)[0] as DatabaseConnection,
+    );
     forgetServerCatalog();
 
-    expect(encryptConnections(OWNER, [stored], storedFieldClasses)).toEqual([stored]);
+    // Its readable declared values are plaintext as stored, and the store already holds each of them.
+    expect(encryptConnections(OWNER, [stored], storedFieldClasses, [stored])).toEqual([stored]);
     const typed = { ...stored, password: randomUUID() };
-    expect(() => encryptConnections(OWNER, [fullConnection(), typed], storedFieldClasses)).toThrow(
+    expect(() => encryptConnections(OWNER, [fullConnection(), typed], storedFieldClasses, [stored])).toThrow(
       new ConnectionWriteRefused(
         "connections[1] cannot be stored: its engine acmestore is not served here, so its fields cannot be bound, and password holds a value that is not sealed.",
       ),
@@ -1057,8 +1064,78 @@ describe("declared connection fields", () => {
     // A record of an unserved engine that holds no field core does not classify is sealed as before.
     const coreOnly = { ...fullConnection(), type: ENGINE as DatabaseConnection["type"] };
     expect(
-      String(encryptConnections(OWNER, [coreOnly], storedFieldClasses)[0]?.password).startsWith(`${ENVELOPE_VERSION}:`),
+      String(encryptConnections(OWNER, [coreOnly], storedFieldClasses, null)[0]?.password).startsWith(
+        `${ENVELOPE_VERSION}:`,
+      ),
     ).toBe(true);
+  });
+
+  test("a record of an unserved engine is refused by index when a field core does not classify holds text the store does not already hold there", () => {
+    serve(GRANTED);
+    const stored = asStored(
+      encryptConnections(OWNER, [plantedRecord()], storedFieldClasses, null)[0] as DatabaseConnection,
+    ) as DatabaseConnection & Record<string, unknown>;
+    forgetServerCatalog();
+    const refusal = (fields: string) =>
+      new ConnectionWriteRefused(
+        `connections[1] cannot be stored: its engine acmestore is not served here, so which of its fields are secret cannot be known, and ${fields} that is neither sealed nor the value the store holds there.`,
+      );
+
+    // A changed value of a field its engine may declare secret: the stored one is sealed, the written one plaintext.
+    const changed = { ...stored, tenantToken: randomUUID() };
+    expect(() => encryptConnections(OWNER, [fullConnection(), changed], storedFieldClasses, [stored])).toThrow(
+      refusal("tenantToken holds text"),
+    );
+    // A changed value of a field stored readable.
+    const edited = { ...stored, plannedRoute: `route-${randomUUID()}` };
+    expect(() => encryptConnections(OWNER, [fullConnection(), edited], storedFieldClasses, [stored])).toThrow(
+      refusal("plannedRoute holds text"),
+    );
+    // A new key holding plaintext.
+    const added = { ...stored, accessToken: randomUUID() };
+    expect(() => encryptConnections(OWNER, [fullConnection(), added], storedFieldClasses, [stored])).toThrow(
+      refusal("accessToken holds text"),
+    );
+    // The value the store holds, but under another record's id.
+    const elsewhere = { ...stored, id: `c-${randomUUID()}` };
+    expect(() => encryptConnections(OWNER, [fullConnection(), elsewhere], storedFieldClasses, [stored])).toThrow(
+      refusal("plannedRoute, shownNote hold text"),
+    );
+    // Nothing stored: no readable value is held yet either.
+    expect(() => encryptConnections(OWNER, [fullConnection(), stored], storedFieldClasses, null)).toThrow(
+      refusal("plannedRoute, shownNote hold text"),
+    );
+  });
+
+  test("a record of an unserved engine keeps an empty value and a well-formed v2 envelope in a field core does not classify", () => {
+    serve(GRANTED);
+    const stored = asStored(
+      encryptConnections(OWNER, [plantedRecord()], storedFieldClasses, null)[0] as DatabaseConnection,
+    ) as DatabaseConnection & Record<string, unknown>;
+    forgetServerCatalog();
+
+    // Emptied readable fields, and a sealed value moved to a new key: neither stores a plaintext value.
+    const written = { ...stored, plannedRoute: "", shownNote: "", movedToken: stored.tenantToken };
+    expect(encryptConnections(OWNER, [written], storedFieldClasses, [stored])).toEqual([written]);
+    expect(encryptConnections(OWNER, [{ ...written, id: `c-${randomUUID()}` }], storedFieldClasses, null)).toEqual([
+      { ...written, id: expect.any(String) },
+    ]);
+  });
+
+  test("a served engine's record is sealed under its classes whatever the store holds", () => {
+    serve(GRANTED);
+    const record = plantedRecord();
+    const stored = asStored(encryptConnections(OWNER, [record], storedFieldClasses, null)[0] as DatabaseConnection);
+    const changed = { ...record, tenantToken: randomUUID(), addedToken: randomUUID() };
+
+    const [written] = encryptConnections(OWNER, [changed], storedFieldClasses, [stored]) as (DatabaseConnection &
+      Record<string, unknown>)[];
+    for (const key of ["tenantToken", "addedToken", "ungrantedRoute", "strayText", "password"]) {
+      expect({ key, sealed: String(written?.[key]).startsWith(`${ENVELOPE_VERSION}:`) }).toEqual({ key, sealed: true });
+    }
+    expect(
+      decryptConnections(OWNER, [asStored(written as DatabaseConnection)], STATE, storedFieldClasses).connections,
+    ).toEqual([asStored(changed)]);
   });
 
   test("a record of an unserved engine whose identity field holds a value that is not text is kept as stored, opened by nobody and named", () => {
@@ -1071,7 +1148,7 @@ describe("declared connection fields", () => {
       type: ENGINE as DatabaseConnection["type"],
       plannedPort: 5672,
     } as DatabaseConnection & Record<string, unknown>;
-    const stored = asStored(encryptConnections(OWNER, [record], storedFieldClasses)[0] as DatabaseConnection);
+    const stored = asStored(encryptConnections(OWNER, [record], storedFieldClasses, null)[0] as DatabaseConnection);
     expect(decryptConnections(OWNER, [stored], STATE, storedFieldClasses).omitted).toEqual([]);
     forgetServerCatalog();
 
@@ -1079,7 +1156,7 @@ describe("declared connection fields", () => {
     expect(read.connections[0]).toEqual(stored);
     expect(read.omitted).toEqual([{ id: record.id, path: "plannedPort", reason: "engine-unserved" }]);
     // Written back as read, it is stored unchanged; served again, every value opens.
-    expect(encryptConnections(OWNER, [stored], storedFieldClasses)).toEqual([stored]);
+    expect(encryptConnections(OWNER, [stored], storedFieldClasses, [stored])).toEqual([stored]);
     serve([{ field: "plannedPort", class: "identity" }], declared);
     const again = decryptConnections(OWNER, [stored], STATE, storedFieldClasses);
     expect(again.omitted).toEqual([]);
@@ -1089,7 +1166,7 @@ describe("declared connection fields", () => {
   test("a record of an unserved engine that holds only core fields opens as before", () => {
     serve(GRANTED);
     const coreOnly = { ...fullConnection(), type: ENGINE as DatabaseConnection["type"] };
-    const stored = asStored(encryptConnections(OWNER, [coreOnly], storedFieldClasses)[0] as DatabaseConnection);
+    const stored = asStored(encryptConnections(OWNER, [coreOnly], storedFieldClasses, null)[0] as DatabaseConnection);
     forgetServerCatalog();
 
     const read = decryptConnections(OWNER, [stored], STATE, storedFieldClasses);

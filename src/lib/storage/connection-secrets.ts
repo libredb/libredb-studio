@@ -50,8 +50,10 @@ import type { DatabaseConnection } from "@/lib/types";
  * - A record whose engine the server does not serve, and that holds a field core does not classify
  *   (`unclassifiedFields`), is bound to an identity projection only its engine can compute, so nothing here opens or
  *   seals it: read, it is handed back exactly as stored and each such field is named `engine-unserved`; written, it is
- *   kept exactly as given when every core secret path holds nothing, an empty value or a well-formed v2 envelope, and
- *   refused by its list index otherwise; the re-seal leaves and names it. Once its engine is served again, it opens.
+ *   kept exactly as given when every core secret path holds nothing, an empty value or a well-formed v2 envelope and
+ *   every such field holding text holds an empty value, a well-formed v2 envelope or the value the store already holds
+ *   at that field of a record with the same id (`unheldTextFields`), and refused by its list index otherwise; the
+ *   re-seal leaves and names it. Once its engine is served again, it opens.
  */
 export {
   CONNECTION_FIELDS,
@@ -121,6 +123,30 @@ function unsealedCorePaths(connection: DatabaseConnection): string[] {
 }
 
 /**
+ * The fields of an opaque record, among `fields`, holding text the store cannot keep as given: text that is neither
+ * empty, a well-formed v2 envelope, nor the value `stored` already holds at that field of a record with the same id.
+ * Which of them its engine declares secret cannot be known while the engine is away, so a new plaintext value in any of
+ * them could be a credential stored in the clear; a value the store already holds is not new. A record whose id is not
+ * text, and any record when `stored` is not a list, is compared with no stored record.
+ */
+function unheldTextFields(connection: DatabaseConnection, fields: string[], stored: unknown): string[] {
+  const record = connection as unknown as Record<string, unknown>;
+  const id = record.id;
+  const held =
+    typeof id === "string" && Array.isArray(stored)
+      ? (stored as unknown[]).filter(
+          (candidate): candidate is Record<string, unknown> =>
+            isConnectionRecord(candidate) && (candidate as unknown as Record<string, unknown>).id === id,
+        )
+      : [];
+  return fields.filter((field) => {
+    const value = record[field];
+    if (typeof value !== "string" || value.length === 0 || isVersionTwoEnvelope(value)) return false;
+    return !held.some((candidate) => Object.hasOwn(candidate, field) && candidate[field] === value);
+  });
+}
+
+/**
  * Every write goes through this, and seals each secret under the binding of the record as written,
  * for `owner`. A value is left as it is only when it is a v2 envelope that opens under that binding,
  * so a re-save is not a re-encryption; everything else is sealed as text: plaintext, a v1 envelope,
@@ -131,17 +157,20 @@ function unsealedCorePaths(connection: DatabaseConnection): string[] {
  * a connection with a plaintext value in a field it classifies as secret.
  *
  * A record of an engine the server does not serve that holds a field core does not classify is kept exactly as given
- * (the rules above), its core secrets each empty or a well-formed v2 envelope. Its other fields are kept as given too,
- * a plaintext value included: which of them its engine declares secret cannot be known while the engine is away.
+ * (the rules above), its core secrets each empty or a well-formed v2 envelope, and each of its other fields that holds
+ * text empty, a well-formed v2 envelope or the value the store already holds there: which of them its engine declares
+ * secret cannot be known while the engine is away, so no new plaintext value is stored in any of them. `stored` is the
+ * connection list as the store holds it before this write, read in the same store operation (null when it holds none).
  *
  * Throws `ConnectionWriteRefused`, naming the list index, for a record with a secret that is not text, a record that has
- * no binding (`connectionBindingProblem`), and an opaque record with a core secret that is not sealed: none can be
- * sealed for its place.
+ * no binding (`connectionBindingProblem`), an opaque record with a core secret that is not sealed, and an opaque record
+ * with another field holding text the store does not already hold there: none can be sealed for its place.
  */
 export function encryptConnections(
   owner: string,
   connections: DatabaseConnection[],
   classesOf: StoredFieldClassesOf,
+  stored: unknown,
 ): DatabaseConnection[] {
   return connections.map((connection, index) => {
     if (!isConnectionRecord(connection)) return connection;
@@ -152,12 +181,21 @@ export function encryptConnections(
         `connections[${index}] holds a value that is not text at ${nonText.join(", ")}; a credential is text.`,
       );
     }
-    if (unclassifiedFields(connection, classes).length > 0) {
+    const unclassified = unclassifiedFields(connection, classes);
+    if (unclassified.length > 0) {
       const unsealed = unsealedCorePaths(connection);
-      if (unsealed.length === 0) return connection;
-      throw new ConnectionWriteRefused(
-        `connections[${index}] cannot be stored: its engine ${String(connection.type)} is not served here, so its fields cannot be bound, and ${unsealed.join(", ")} ${unsealed.length === 1 ? "holds a value that is" : "hold values that are"} not sealed.`,
-      );
+      if (unsealed.length > 0) {
+        throw new ConnectionWriteRefused(
+          `connections[${index}] cannot be stored: its engine ${String(connection.type)} is not served here, so its fields cannot be bound, and ${unsealed.join(", ")} ${unsealed.length === 1 ? "holds a value that is" : "hold values that are"} not sealed.`,
+        );
+      }
+      const unheld = unheldTextFields(connection, unclassified, stored);
+      if (unheld.length > 0) {
+        throw new ConnectionWriteRefused(
+          `connections[${index}] cannot be stored: its engine ${String(connection.type)} is not served here, so which of its fields are secret cannot be known, and ${unheld.join(", ")} ${unheld.length === 1 ? "holds" : "hold"} text that is neither sealed nor the value the store holds there.`,
+        );
+      }
+      return connection;
     }
     const problem = connectionBindingProblem(connection, classes);
     if (problem !== null) throw new ConnectionWriteRefused(`connections[${index}] cannot be stored: ${problem}`);

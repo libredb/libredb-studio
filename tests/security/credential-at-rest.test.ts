@@ -7,7 +7,7 @@ import { withCredentialEncryption } from "@/lib/storage/encrypting-provider";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import type {
   CredentialEnvelopeState,
-  ServerStorageProvider,
+  SealableStorageProvider,
   StorageCollection,
   StorageData,
 } from "@/lib/storage/types";
@@ -65,9 +65,10 @@ function connectionWithEverySecret(): DatabaseConnection {
 /**
  * Stands in for a real provider at exactly the point one receives its argument. Both shipped
  * providers do `JSON.stringify(data)` into a bound parameter and nothing else
- * (`SQLiteStorageProvider.setCollection` in src/lib/storage/providers/sqlite.ts, `PostgresStorageProvider.setCollection` in postgres.ts), which is what `persisted()` models.
+ * (`SQLiteStorageProvider.setCollection` and `mergeOverStoredConnections` in src/lib/storage/providers/sqlite.ts, the same
+ * in postgres.ts), which is what `persisted()` models.
  */
-class CaptureProvider implements ServerStorageProvider {
+class CaptureProvider implements SealableStorageProvider {
   readonly rows = new Map<string, unknown>();
 
   async initialize(): Promise<void> {}
@@ -93,6 +94,17 @@ class CaptureProvider implements ServerStorageProvider {
   }
   async mergeData(_userId: string, data: Partial<StorageData>): Promise<void> {
     for (const [key, value] of Object.entries(data)) this.rows.set(key, value);
+  }
+  async mergeOverStoredConnections(
+    userId: string,
+    data: Omit<Partial<StorageData>, "connections">,
+    connections: (stored: string | null) => DatabaseConnection[],
+  ): Promise<void> {
+    const stored = this.rows.get("connections");
+    await this.mergeData(userId, {
+      ...data,
+      connections: connections(stored === undefined ? null : JSON.stringify(stored)),
+    });
   }
 
   async listAccounts() {

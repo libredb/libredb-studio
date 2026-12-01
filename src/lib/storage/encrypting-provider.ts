@@ -12,6 +12,7 @@ import type {
   PasskeyRegistrationWrite,
   PasskeyRemovalWrite,
   PasskeySignInWrite,
+  SealableStorageProvider,
   ServerStorageProvider,
   StorageCollection,
   StorageData,
@@ -29,7 +30,9 @@ import type { DatabaseConnection } from "@/lib/types";
  * drift, a third provider inherits the control instead of having to remember it, and the
  * ciphertext stays portable so copying rows from a SQLite store into PostgreSQL still opens.
  * Neither shipped provider knows this exists; both simply receive a connection list whose secret
- * fields are already sealed and JSON.stringify it into their `data` column.
+ * fields are already sealed and JSON.stringify it into their `data` column. The list comes from the callback each
+ * calls with the list as stored, inside the transaction that writes it (`SealableStorageProvider`), since a record
+ * whose engine is unserved is checked against the values the store already holds.
  *
  * Of the collections, only `connections` is touched. No other collection carries a credential
  * field: history and saved_queries hold SQL text (the product's data, not its secrets), audit_log
@@ -114,6 +117,21 @@ function reportOmitted(omitted: OmittedSecret[]): void {
 }
 
 /**
+ * The connection list a write is checked against, from the `data` text of the user's stored `connections` row: null
+ * when there is none, or when the text does not parse, which a read takes for no list either (`getCollection` of each
+ * shipped provider), so such a row is replaced by the write as before. Checked against no list, a record whose engine
+ * is unserved has no stored value to equal, so this reading lets through no value a parsed list would refuse.
+ */
+function storedConnectionList(stored: string | null): unknown {
+  if (stored === null) return null;
+  try {
+    return JSON.parse(stored) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Not base32, so verifyTotp() rejects every code against it. A sealed factor the current key cannot
  * open must never read as null: null means "no second factor", and a rotated key would silently
  * turn MFA off. It reads as this instead, the account keeps asking for a code no one can produce,
@@ -164,7 +182,7 @@ class CredentialEncryptingProvider implements ServerStorageProvider {
   /** The store's envelope state, read once by initialize; null before it. */
   private state: CredentialEnvelopeState | null = null;
 
-  constructor(private readonly inner: ServerStorageProvider) {}
+  constructor(private readonly inner: SealableStorageProvider) {}
 
   /**
    * Opens the inner store and decides the envelope state for the life of this provider. With
@@ -242,16 +260,28 @@ class CredentialEncryptingProvider implements ServerStorageProvider {
 
   setCollection<K extends StorageCollection>(userId: string, collection: K, data: StorageData[K]): Promise<void> {
     if (collection !== CONNECTIONS) return this.inner.setCollection(userId, collection, data);
-    const sealed = encryptConnections(userId, data as DatabaseConnection[], storedFieldClasses) as StorageData[K];
-    return this.inner.setCollection(userId, collection, sealed);
+    return this.writeConnections(userId, {}, data as DatabaseConnection[]);
   }
 
   mergeData(userId: string, data: Partial<StorageData>): Promise<void> {
     if (!data.connections) return this.inner.mergeData(userId, data);
-    return this.inner.mergeData(userId, {
-      ...data,
-      connections: encryptConnections(userId, data.connections, storedFieldClasses),
-    });
+    const { connections, ...others } = data;
+    return this.writeConnections(userId, others, connections);
+  }
+
+  /**
+   * Every connection list is written here: sealed by `encryptConnections` against the list as stored, which the inner
+   * store reads in the same transaction it writes in (`SealableStorageProvider.mergeOverStoredConnections`), so no
+   * write lands between that read and this one.
+   */
+  private writeConnections(
+    userId: string,
+    others: Omit<Partial<StorageData>, "connections">,
+    connections: DatabaseConnection[],
+  ): Promise<void> {
+    return this.inner.mergeOverStoredConnections(userId, others, (stored) =>
+      encryptConnections(userId, connections, storedFieldClasses, storedConnectionList(stored)),
+    );
   }
 
   // Account rows: the password hash is already a KDF output and passes through. The TOTP secret
@@ -312,6 +342,6 @@ class CredentialEncryptingProvider implements ServerStorageProvider {
   }
 }
 
-export function withCredentialEncryption(provider: ServerStorageProvider): ServerStorageProvider {
+export function withCredentialEncryption(provider: SealableStorageProvider): ServerStorageProvider {
   return new CredentialEncryptingProvider(provider);
 }
