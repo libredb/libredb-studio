@@ -1194,9 +1194,9 @@ export interface ProviderCapabilities {
    * It exempts, it never adds: a column this does not name is masked exactly as before, so no
    * engine can widen what another engine's user sees.
    *
-   * Modbus is the case: a read answers a column named `address`
-   * (`providers/industrial/modbus/read.ts`), the zero-based PDU register the caller asked for
-   * rather than a place; `builtin-address` stars out the one value the request was about.
+   * The case it was made for: a read answers a column named `address` that is the register
+   * number the caller asked for rather than a place, and `builtin-address` stars out the one
+   * value the request was about.
    *
    * WHERE THIS BOUNDARY WILL BREAK. The exemption is read, through `splitMaskedColumns`, by the
    * grid, `PivotTable.tsx` and `DataCharts.tsx` from the capabilities `BottomPanel.tsx` hands them,
@@ -2546,7 +2546,7 @@ export interface DatabaseProvider {
    * words, or `undefined` where it can be listed (U189).
    *
    * Optional, declared only by a provider whose engine has no request that lists what it holds, so its inventory is
-   * the configuration a connection keeps: Modbus, whose objects are the connection's register map. With none kept,
+   * the configuration a connection keeps, such as a map of what to read that the user supplies. With none kept,
    * such a provider lists no container, and a reader of that empty answer could not tell "holds nothing" from
    * "was asked nothing". The legacy bridge asks it on the tree's top-level `containers` listing and answers its reason
    * as the containers answer's `needsConfiguration` (docs/providers/CONTRACT.md, clauses C-50 and C-61), which the

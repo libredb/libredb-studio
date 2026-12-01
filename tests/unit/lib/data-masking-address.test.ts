@@ -17,11 +17,10 @@ import { detectSensitiveColumnsFromConfig, maskValueByPattern, DEFAULT_MASKING_C
  *
  * Why this rule earns its own file: what it protects is never in this repository. It matches a
  * column NAME, and the real postal address lives in the user's own `customers.address`, so no
- * search of our source can measure the cost of loosening it. The engine that made the question
- * urgent is Modbus, whose `address` column is a register number rather than a place
- * (`src/lib/db/providers/industrial/modbus/read.ts`); the exemption that engine needs must be
- * built BESIDE this rule, not by widening or narrowing it, and these tests are what will say so
- * if someone reaches for the rule instead.
+ * search of our source can measure the cost of loosening it. What made the question urgent is an
+ * engine whose `address` column is a register number rather than a place; the exemption such an
+ * engine needs must be built BESIDE this rule, not by widening or narrowing it, and these tests
+ * are what will say so if someone reaches for the rule instead.
  */
 
 const rule = (field: string) => detectSensitiveColumnsFromConfig([field], DEFAULT_MASKING_CONFIG).get(field);
