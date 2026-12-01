@@ -179,18 +179,6 @@
   "selectQuery": "# LibreDB commands for \"Order\\\"Items\" — select a line and Run Selected.\n\n# Read the value\nget Order\"Items\n\n# Create or update it\nput Order\"Items '{\"id\":\"example\",\"name\":\"example\"}'\n\n# Delete it\ndelete Order\"Items",
   "countQuery": null
  },
- "libsql": {
-  "queryLanguage": "sql",
-  "queryDialect": null,
-  "tabType": "sql",
-  "monacoLanguage": "sql",
-  "offersColumnProfiling": true,
-  "offersCodeGeneration": true,
-  "offersCountQuery": true,
-  "tableQuery": "SELECT * FROM c0.\"Order\"\"Items\";",
-  "selectQuery": "SELECT\n  id,\n  name\nFROM c0.\"Order\"\"Items\"\nWHERE 1=1\nLIMIT 100;",
-  "countQuery": "SELECT COUNT(*) AS row_count\nFROM c0.\"Order\"\"Items\";"
- },
  "milvus": {
   "queryLanguage": "json",
   "queryDialect": "milvus",

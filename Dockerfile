@@ -22,6 +22,7 @@ COPY patches ./patches
 COPY packages/grant-register/package.json ./packages/grant-register/
 COPY packages/provider-sdk/package.json ./packages/provider-sdk/
 COPY packages/provider-kafka/package.json ./packages/provider-kafka/
+COPY packages/provider-libsql/package.json ./packages/provider-libsql/
 COPY packages/provider-mqtt/package.json ./packages/provider-mqtt/
 COPY packages/provider-sparkplug/package.json ./packages/provider-sparkplug/
 RUN bun install --frozen-lockfile

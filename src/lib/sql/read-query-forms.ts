@@ -90,8 +90,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   },
   // No TABLE statement, and EXPLAIN takes no ANALYZE.
   sqlite: { statements: "a SELECT (a WITH is fine), VALUES, or EXPLAIN", paging: LIMIT_OFFSET, pagesWithOffset: true },
-  // SQLite's grammar over Hrana: no TABLE statement, and EXPLAIN takes no ANALYZE.
-  libsql: { statements: "a SELECT (a WITH is fine), VALUES, or EXPLAIN", paging: LIMIT_OFFSET, pagesWithOffset: true },
   duckdb: {
     statements: "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE",
     paging: LIMIT_OFFSET,

@@ -10,7 +10,6 @@ import { REDIS_PASTE_READER } from "@/lib/db/providers/keyvalue/redis-connection
 import { CLICKHOUSE_PASTE_READER } from "@/lib/db/providers/sql/clickhouse/connection-string";
 import { DATABEND_PASTE_READER } from "@/lib/db/providers/sql/databend/connection-string";
 import { DB2_PASTE_READER, DB2_URL_TLS } from "@/lib/db/providers/sql/db2/connection-string";
-import { LIBSQL_PASTE_READER } from "@/lib/db/providers/sql/libsql/connection-string";
 import { MSSQL_PASTE_READER, MSSQL_URL_TLS } from "@/lib/db/providers/sql/mssql-connection-string";
 import { MYSQL_PASTE_READER, MYSQL_URL_TLS } from "@/lib/db/providers/sql/mysql-connection-string";
 import { ORACLE_PASTE_READER } from "@/lib/db/providers/sql/oracle-connection-string";
@@ -66,7 +65,6 @@ export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.fre
     couchbase: Object.freeze({ pasteReader: COUCHBASE_PASTE_READER }),
     databend: Object.freeze({ pasteReader: DATABEND_PASTE_READER }),
     db2: Object.freeze({ pasteReader: DB2_PASTE_READER }),
-    libsql: Object.freeze({ pasteReader: LIBSQL_PASTE_READER }),
     mongodb: Object.freeze({ pasteReader: MONGODB_PASTE_READER }),
     mssql: Object.freeze({ pasteReader: MSSQL_PASTE_READER }),
     mysql: Object.freeze({ pasteReader: MYSQL_PASTE_READER }),
@@ -185,7 +183,6 @@ export const CONNECTION_STRING_PASTE_ORDER: readonly BundledEngineId[] = Object.
   "mssql",
   "db2",
   "couchbase",
-  "libsql",
   "clickhouse",
 ]);
 

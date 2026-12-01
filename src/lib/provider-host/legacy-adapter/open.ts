@@ -139,11 +139,6 @@ export async function openLegacyEngine(
       return new DuckDBProvider(connection, options, context);
     }
 
-    case "libsql": {
-      const { LibSQLProvider } = await import("@/lib/db/providers/sql/libsql");
-      return new LibSQLProvider(connection, options, context);
-    }
-
     case "oracle": {
       const { OracleProvider } = await import("@/lib/db/providers/sql/oracle/index");
       return new OracleProvider(connection, options, context);

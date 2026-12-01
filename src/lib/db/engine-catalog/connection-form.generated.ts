@@ -534,39 +534,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  libsql: Object.freeze({
-    displayName: "libSQL",
-    defaults: Object.freeze({ port: 8080 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([Object.freeze({ field: "password", text: "Auth Token" })] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "user",
-          text: "Only for a self-hosted libSQL server started with SQLD_HTTP_AUTH, which checks a user name and password as HTTP Basic: the Auth Token box then takes the password. Leave it empty for Turso Cloud and for a server that checks tokens.",
-        }),
-        Object.freeze({
-          field: "password",
-          text: "Turso Cloud mints this per database (`turso db tokens create`). A self-hosted libSQL server started without authentication takes none - leave it empty.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([
-        Object.freeze({ field: "connectionString", text: "libsql://<database>-<org>.turso.io?authToken=<jwt>" }),
-      ] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   milvus: Object.freeze({
     displayName: "Milvus",
     defaults: Object.freeze({ port: 19530 }),

@@ -66,9 +66,12 @@
  * `DatabaseConfigError` "Provider is not connected. Call connect() first.", not-sent; `queryReadOnly` on a provider
  * not built as a read-only statement session answers the legacy providers' `QueryError` sentence, not-sent;
  * `getLabels` of an engine that declares no labels answers `PackageEngineUnsupportedError`; `scanKeysPage` with a
- * numbered database or a level answers `FacetNotOfferedError`, not-sent, since a package's key scan takes neither; a
- * `scanKeysPage` count outside the batch sizes the engine declares answers a `QueryError` in the key scan route's
- * words (`keyScanCountRefusal` in src/lib/api/key-scan.ts), and a `describeObjects` limit that is no positive whole
+ * numbered database or a level answers `FacetNotOfferedError`, not-sent, since a package's key scan takes neither;
+ * `runMaintenance` of an operation the record's maintenance does not list answers `FacetNotOfferedError` naming it,
+ * not-sent, before any maintenance session is asked for, as `POST /api/db/maintenance` refuses it
+ * (`assertMaintenanceOffered`); a `scanKeysPage` count outside the batch sizes the engine declares answers a
+ * `QueryError` in the key scan route's words (`keyScanCountRefusal` in src/lib/api/key-scan.ts), and a
+ * `describeObjects` limit that is no positive whole
  * number one in the same words, each not-sent, before the facade, so the caller's value is never Studio's defect.
  * What is not read: `query`'s scope (the host mints and ends each run's scope itself, clause C-60), the tree reads'
  * billed-read allowance, which only the agent hands, and `readObjectSource`'s part limit.
@@ -163,6 +166,7 @@ import {
   StudioTimeoutRefusal,
 } from "@/lib/db/errors";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
+import { assertMaintenanceOffered } from "@/lib/db/engine-facets/maintenance";
 import { prepareHostPage } from "@/lib/db/host-paging";
 import {
   type CachedSession,
@@ -810,8 +814,9 @@ function providerOver(
       )),
     ],
     getStorageStats: async () => [...(await panel("getStorageStats", { panel: "storage" }))],
-    runMaintenance: (type, target, container) =>
-      maintenanceRead("runMaintenance", async (maintenance) => {
+    runMaintenance: async (type, target, container) => {
+      assertMaintenanceOffered(engine, type);
+      return maintenanceRead("runMaintenance", async (maintenance) => {
         const outcome = await maintenance.run(type, target, container);
         // A run refused before the call, or stopped while it ran, is thrown as its error.
         if (outcome.kind !== "answered") throw outcome.error;
@@ -821,7 +826,8 @@ function providerOver(
           ...(rows === undefined ? {} : { rows: [...rows] }),
           ...(fields === undefined ? {} : { fields: [...fields] }),
         };
-      }),
+      });
+    },
     ...(calls.maintenance.preview === "offered" && {
       previewMaintenance: (type: Parameters<ProviderMaintenance["preview"]>[0], path: readonly string[]) =>
         maintenanceRead("previewMaintenance", async (maintenance) =>

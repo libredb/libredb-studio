@@ -13,7 +13,6 @@ import { INFLUXDB_ENGINE_FACETS } from "@/lib/db/providers/timeseries/influxdb/i
 import { INFLUXDB3_ENGINE_FACETS } from "@/lib/db/providers/timeseries/influxdb/influxdb3-engine-facets";
 import { KUBERNETES_ENGINE_FACETS } from "@/lib/db/providers/platform/kubernetes/engine-facets";
 import { LIBREDB_ENGINE_FACETS } from "@/lib/db/providers/embedded/libredb-engine-facets";
-import { LIBSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/libsql/engine-facets";
 import { MILVUS_ENGINE_FACETS } from "@/lib/db/providers/vector/milvus/engine-facets";
 import { MODBUS_ENGINE_FACETS } from "@/lib/db/providers/industrial/modbus/engine-facets";
 import { MONGODB_ENGINE_FACETS } from "@/lib/db/providers/document/mongodb/engine-facets";
@@ -67,7 +66,6 @@ export const ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Ob
   influxdb3: INFLUXDB3_ENGINE_FACETS,
   kubernetes: KUBERNETES_ENGINE_FACETS,
   libredb: LIBREDB_ENGINE_FACETS,
-  libsql: LIBSQL_ENGINE_FACETS,
   milvus: MILVUS_ENGINE_FACETS,
   modbus: MODBUS_ENGINE_FACETS,
   mongodb: MONGODB_ENGINE_FACETS,

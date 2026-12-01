@@ -105,185 +105,178 @@
       "widened": 21,
       "refused": 22
     },
-    "libsql": {
-      "plan": 0,
-      "plan-handover": 0,
-      "reads": 2,
-      "widened": 3,
-      "refused": 23
-    },
     "milvus": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 24,
-      "widened": 24,
-      "refused": 25
+      "reads": 23,
+      "widened": 23,
+      "refused": 24
     },
     "modbus": {
-      "plan": 26,
-      "plan-handover": 26,
-      "reads": 27,
-      "widened": 27,
-      "refused": 28
+      "plan": 25,
+      "plan-handover": 25,
+      "reads": 26,
+      "widened": 26,
+      "refused": 27
     },
     "mongodb": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 29,
-      "widened": 29,
-      "refused": 30
+      "reads": 28,
+      "widened": 28,
+      "refused": 29
     },
     "mssql": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 2,
       "widened": 3,
-      "refused": 31
+      "refused": 30
     },
     "mtconnect": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 32,
-      "widened": 32,
-      "refused": 33
+      "reads": 31,
+      "widened": 31,
+      "refused": 32
     },
     "mysql": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 2,
       "widened": 3,
-      "refused": 34
+      "refused": 33
     },
     "neo4j": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 35,
-      "widened": 35,
-      "refused": 36
+      "reads": 34,
+      "widened": 34,
+      "refused": 35
     },
     "netconf": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 37,
-      "widened": 37,
-      "refused": 38
+      "reads": 36,
+      "widened": 36,
+      "refused": 37
     },
     "opcua": {
-      "plan": 39,
-      "plan-handover": 39,
-      "reads": 40,
-      "widened": 40,
-      "refused": 41
+      "plan": 38,
+      "plan-handover": 38,
+      "reads": 39,
+      "widened": 39,
+      "refused": 40
     },
     "opensearch": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 2,
       "widened": 3,
-      "refused": 42
+      "refused": 41
     },
     "oracle": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 2,
       "widened": 3,
-      "refused": 43
+      "refused": 42
     },
     "oxia": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 44,
-      "widened": 44,
-      "refused": 45
+      "reads": 43,
+      "widened": 43,
+      "refused": 44
     },
     "postgres": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 2,
       "widened": 3,
-      "refused": 46
+      "refused": 45
     },
     "prometheus": {
-      "plan": 47,
-      "plan-handover": 47,
-      "reads": 48,
-      "widened": 48,
-      "refused": 49
+      "plan": 46,
+      "plan-handover": 46,
+      "reads": 47,
+      "widened": 47,
+      "refused": 48
     },
     "qdrant": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 50,
-      "widened": 50,
-      "refused": 51
+      "reads": 49,
+      "widened": 49,
+      "refused": 50
     },
     "rabbitmq": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 52,
-      "widened": 52,
-      "refused": 53
+      "reads": 51,
+      "widened": 51,
+      "refused": 52
     },
     "redis": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 54,
-      "widened": 54,
-      "refused": 55
+      "reads": 53,
+      "widened": 53,
+      "refused": 54
     },
     "s3": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 56,
-      "widened": 56,
-      "refused": 57
+      "reads": 55,
+      "widened": 55,
+      "refused": 56
     },
     "snmp": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 58,
-      "widened": 58,
-      "refused": 59
+      "reads": 57,
+      "widened": 57,
+      "refused": 58
     },
     "snowflake": {
+      "plan": 0,
+      "plan-handover": 0,
+      "reads": 59,
+      "widened": 59,
+      "refused": 59
+    },
+    "spark": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 60,
       "widened": 60,
       "refused": 60
     },
-    "spark": {
-      "plan": 0,
-      "plan-handover": 0,
-      "reads": 61,
-      "widened": 61,
-      "refused": 61
-    },
     "sqlite": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 2,
       "widened": 3,
-      "refused": 62
+      "refused": 61
     },
     "trino": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 2,
       "widened": 3,
-      "refused": 63
+      "refused": 62
     },
     "weaviate": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 64,
-      "widened": 64,
-      "refused": 65
+      "reads": 63,
+      "widened": 63,
+      "refused": 64
     }
   },
   "unresolved": {
     "plan": 0,
-    "agent": 66
+    "agent": 65
   },
   "answers": [
     {
@@ -298,7 +291,7 @@
       "headline": "Cannot execute on BigQuery",
       "qualifier": "plan mode drafts here, and the operations workflow still runs",
       "title": "Agent mode has no read-only statement path on BigQuery",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, ClickHouse, Couchbase, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, etcd, Firestore, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Kubernetes, LibreDB, libSQL, Milvus, Modbus, MongoDB, SQL Server, MTConnect, MySQL, Neo4j, NETCONF, OPC UA, OpenSearch, Oracle, Oxia, PostgreSQL, Prometheus, Qdrant, RabbitMQ, Redis, S3-compatible object storage, SNMP, SQLite, Trino and Weaviate. On BigQuery a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
+      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, ClickHouse, Couchbase, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, etcd, Firestore, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Kubernetes, LibreDB, Milvus, Modbus, MongoDB, SQL Server, MTConnect, MySQL, Neo4j, NETCONF, OPC UA, OpenSearch, Oracle, Oxia, PostgreSQL, Prometheus, Qdrant, RabbitMQ, Redis, S3-compatible object storage, SNMP, SQLite, Trino and Weaviate. On BigQuery a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
     },
     {
       "tone": "reads",
@@ -340,7 +333,7 @@
       "headline": "Cannot execute on Databend",
       "qualifier": "plan mode drafts here, and the operations workflow still runs",
       "title": "Agent mode has no read-only statement path on Databend",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, ClickHouse, Couchbase, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, etcd, Firestore, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Kubernetes, LibreDB, libSQL, Milvus, Modbus, MongoDB, SQL Server, MTConnect, MySQL, Neo4j, NETCONF, OPC UA, OpenSearch, Oracle, Oxia, PostgreSQL, Prometheus, Qdrant, RabbitMQ, Redis, S3-compatible object storage, SNMP, SQLite, Trino and Weaviate. On Databend a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
+      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, ClickHouse, Couchbase, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, etcd, Firestore, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Kubernetes, LibreDB, Milvus, Modbus, MongoDB, SQL Server, MTConnect, MySQL, Neo4j, NETCONF, OPC UA, OpenSearch, Oracle, Oxia, PostgreSQL, Prometheus, Qdrant, RabbitMQ, Redis, S3-compatible object storage, SNMP, SQLite, Trino and Weaviate. On Databend a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
     },
     {
       "tone": "blocked",
@@ -445,13 +438,6 @@
       "headline": "Refused on this connection",
       "qualifier": "plan mode drafts here, and the operations workflow still runs",
       "title": "Agent mode cannot run on this LibreDB connection as it is configured",
-      "body": "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain. Plan mode drafts on every connection, and the operations workflow still runs here, because it sends no statement."
-    },
-    {
-      "tone": "blocked",
-      "headline": "Refused on this connection",
-      "qualifier": "plan mode drafts here, and the operations workflow still runs",
-      "title": "Agent mode cannot run on this libSQL connection as it is configured",
       "body": "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain. Plan mode drafts on every connection, and the operations workflow still runs here, because it sends no statement."
     },
     {
@@ -711,14 +697,14 @@
       "headline": "Cannot execute on Snowflake",
       "qualifier": "plan mode drafts here, and the operations workflow still runs",
       "title": "Agent mode has no read-only statement path on Snowflake",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, ClickHouse, Couchbase, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, etcd, Firestore, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Kubernetes, LibreDB, libSQL, Milvus, Modbus, MongoDB, SQL Server, MTConnect, MySQL, Neo4j, NETCONF, OPC UA, OpenSearch, Oracle, Oxia, PostgreSQL, Prometheus, Qdrant, RabbitMQ, Redis, S3-compatible object storage, SNMP, SQLite, Trino and Weaviate. On Snowflake a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
+      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, ClickHouse, Couchbase, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, etcd, Firestore, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Kubernetes, LibreDB, Milvus, Modbus, MongoDB, SQL Server, MTConnect, MySQL, Neo4j, NETCONF, OPC UA, OpenSearch, Oracle, Oxia, PostgreSQL, Prometheus, Qdrant, RabbitMQ, Redis, S3-compatible object storage, SNMP, SQLite, Trino and Weaviate. On Snowflake a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
     },
     {
       "tone": "blocked",
       "headline": "Cannot execute on Apache Spark",
       "qualifier": "plan mode drafts here, and the operations workflow still runs",
       "title": "Agent mode has no read-only statement path on Apache Spark",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, ClickHouse, Couchbase, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, etcd, Firestore, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Kubernetes, LibreDB, libSQL, Milvus, Modbus, MongoDB, SQL Server, MTConnect, MySQL, Neo4j, NETCONF, OPC UA, OpenSearch, Oracle, Oxia, PostgreSQL, Prometheus, Qdrant, RabbitMQ, Redis, S3-compatible object storage, SNMP, SQLite, Trino and Weaviate. On Apache Spark a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
+      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, ClickHouse, Couchbase, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, etcd, Firestore, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Kubernetes, LibreDB, Milvus, Modbus, MongoDB, SQL Server, MTConnect, MySQL, Neo4j, NETCONF, OPC UA, OpenSearch, Oracle, Oxia, PostgreSQL, Prometheus, Qdrant, RabbitMQ, Redis, S3-compatible object storage, SNMP, SQLite, Trino and Weaviate. On Apache Spark a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
     },
     {
       "tone": "blocked",
@@ -753,7 +739,7 @@
       "headline": "Cannot execute yet",
       "qualifier": "no connection is resolved, so no engine has been established",
       "title": "Agent mode has no connection to execute on",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, ClickHouse, Couchbase, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, etcd, Firestore, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Kubernetes, LibreDB, libSQL, Milvus, Modbus, MongoDB, SQL Server, MTConnect, MySQL, Neo4j, NETCONF, OPC UA, OpenSearch, Oracle, Oxia, PostgreSQL, Prometheus, Qdrant, RabbitMQ, Redis, S3-compatible object storage, SNMP, SQLite, Trino and Weaviate. No connection is resolved here, so this panel cannot say which engine you are on, or whether it is one of those: until one is resolved, agent mode executes nothing. The operations workflow sends no statement at all, so it runs on every engine that offers agent mode an operational reading, and plan mode drafts on every engine."
+      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, ClickHouse, Couchbase, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, etcd, Firestore, InfluxDB (InfluxQL), InfluxDB 3 (SQL), Kubernetes, LibreDB, Milvus, Modbus, MongoDB, SQL Server, MTConnect, MySQL, Neo4j, NETCONF, OPC UA, OpenSearch, Oracle, Oxia, PostgreSQL, Prometheus, Qdrant, RabbitMQ, Redis, S3-compatible object storage, SNMP, SQLite, Trino and Weaviate. No connection is resolved here, so this panel cannot say which engine you are on, or whether it is one of those: until one is resolved, agent mode executes nothing. The operations workflow sends no statement at all, so it runs on every engine that offers agent mode an operational reading, and plan mode drafts on every engine."
     }
   ]
 }

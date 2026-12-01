@@ -215,29 +215,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     transactionWrapper: null,
     reasons: Object.freeze(["The embedded engine speaks a JSON command grammar, not SQL DDL."] as const),
   }),
-  libsql: Object.freeze({
-    tableDdl: "written",
-    transactionWrapper: null,
-    createTable: Object.freeze({
-      kind: "written",
-      primaryKey: "createTablePrimaryKey",
-      foreignKey: "createTableForeignKey",
-    }),
-    columnDef: "columnDef",
-    createIndex: "createIndex",
-    dropIndex: "dropIndex",
-    addForeignKey: "addForeignKey",
-    dropForeignKey: "dropForeignKey",
-    addColumn: "addColumn",
-    dropColumn: "dropColumn",
-    modifyColumn: "modifyColumn",
-    dropTable: "dropTable",
-    reasons: Object.freeze([
-      "SQLite cannot retype a column; recreate the table and copy the rows.",
-      "SQLite declares one only in CREATE TABLE; recreate the table and copy the rows.",
-      "Requires table recreation.",
-    ] as const),
-  }),
   milvus: Object.freeze({
     tableDdl: "refused",
     refusal:

@@ -646,6 +646,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["mqtt"], line: '| "mqtt"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["sparkplug"], line: '| "sparkplug";', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["sparkplug"], line: '| "sparkplug";', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["libsql"], line: '| "libsql"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -703,6 +704,80 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["netconf", "rabbitmq"],
     reason:
       "each legacy dialect generator writes a named JSON member from a clicked path segment: RabbitMQ's readRequest writes vhost from segment 0 and stream from segment 1, and NETCONF's netconfReadRequest writes datastore from segment 0",
+  },
+  {
+    member: "engines[].presentation.labels.reindexGlobalLabel",
+    engines: ["couchbase", "postgres", "sqlite"],
+    reason:
+      "each legacy provider's getLabels() states the global reindex button's label, title and description: CouchbaseProvider's Build Indexes, PostgresProvider's and SQLiteProvider's Run Reindex",
+  },
+  {
+    member: "engines[].presentation.labels.reindexGlobalTitle",
+    engines: ["couchbase", "postgres", "sqlite"],
+    reason:
+      "each legacy provider's getLabels() states the global reindex button's label, title and description: CouchbaseProvider's Build Indexes, PostgresProvider's and SQLiteProvider's Run Reindex",
+  },
+  {
+    member: "engines[].presentation.labels.reindexGlobalDesc",
+    engines: ["couchbase", "postgres", "sqlite"],
+    reason:
+      "each legacy provider's getLabels() states the global reindex button's label, title and description: CouchbaseProvider's Build Indexes, PostgresProvider's and SQLiteProvider's Run Reindex",
+  },
+  {
+    member: "engines[].presentation.icon.shapes[].circle.fill",
+    engines: ["cassandra", "duckdb", "mysql", "postgres", "trino"],
+    reason:
+      'each legacy mark draws a filled circle without its own stroke (fill="currentColor" stroke="none"): PostgreSQLIcon, MySQLIcon, TrinoIcon, CassandraIcon and DuckDBIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows',
+  },
+  {
+    member: "engines[].presentation.icon.shapes[].circle.stroke",
+    engines: ["cassandra", "duckdb", "mysql", "postgres", "trino"],
+    reason:
+      'each legacy mark draws a filled circle without its own stroke (fill="currentColor" stroke="none"): PostgreSQLIcon, MySQLIcon, TrinoIcon, CassandraIcon and DuckDBIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows',
+  },
+  {
+    member: "engines[].sqlText.paging",
+    engines: ["bigquery", "databend", "duckdb", "influxdb3", "mysql", "postgres", "snowflake", "spark", "sqlite"],
+    reason:
+      "each legacy provider extends SQLBaseProvider and keeps its prepareQuery, which writes a SELECT's bounded page with applyQueryLimit (src/lib/db/providers/sql/sql-base.ts): BigQueryProvider, DatabendProvider, DuckDBProvider, InfluxDB3Provider, MySQLProvider, PostgresProvider, SnowflakeProvider, SparkProvider and SQLiteProvider",
+  },
+  {
+    member: "engines[].sqlText.readQueryForms",
+    engines: [
+      "cassandra",
+      "clickhouse",
+      "couchbase",
+      "db2",
+      "duckdb",
+      "elasticsearch",
+      "influxdb3",
+      "mssql",
+      "mysql",
+      "opensearch",
+      "oracle",
+      "postgres",
+      "sqlite",
+    ],
+    reason:
+      "each legacy engine's run_read_query statements and paging words are its row of READ_QUERY_FORMS in src/lib/sql/read-query-forms.ts, which this member carries when it moves",
+  },
+  {
+    member: "engines[].sqlWriting.forms",
+    engines: ["duckdb", "mssql", "mysql", "oracle", "postgres", "sqlite", "trino"],
+    reason:
+      "each legacy provider's getCapabilities() states a Create Table form (createTable: DUCKDB_CREATE_TABLE, MSSQL_CREATE_TABLE, MYSQL_CREATE_TABLE, ORACLE_CREATE_TABLE, POSTGRES_CREATE_TABLE, SQLITE_CREATE_TABLE and TRINO_CREATE_TABLE), the first of the forms this member states",
+  },
+  {
+    member: "engines[].editor.schemaRefresh",
+    engines: ["cassandra", "clickhouse", "druid", "trino"],
+    reason:
+      "each legacy provider's getCapabilities() states the pattern after which the object tree is re-read: CassandraProvider's and TrinoProvider's SCHEMA_REFRESH_PATTERN, ClickHouseProvider's and DruidProvider's inline schemaRefreshPattern",
+  },
+  {
+    member: "engines[].connection.connectionString.paste.urlForm",
+    engines: ["clickhouse", "oracle", "redis"],
+    reason:
+      "each legacy engine's pasted connection string is read by a reader of its own that fills host, port and password from a URL of its schemes: CLICKHOUSE_PASTE_READER, ORACLE_PASTE_READER and REDIS_PASTE_READER, bound in src/lib/db/connection-string/index.ts",
   },
 ];
 

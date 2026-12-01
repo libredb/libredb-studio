@@ -55,7 +55,6 @@ import { DRUID_SERVER_OVERLAY } from "../sql/engines/druid";
 import { DUCKDB_SERVER_OVERLAY } from "../sql/engines/duckdb";
 import { ELASTICSEARCH_SERVER_OVERLAY } from "../sql/engines/elasticsearch";
 import { INFLUXDB3_SERVER_OVERLAY } from "../sql/engines/influxdb3";
-import { LIBSQL_SERVER_OVERLAY } from "../sql/engines/libsql";
 import { MSSQL_SERVER_OVERLAY } from "../sql/engines/mssql";
 import { MYSQL_SERVER_OVERLAY } from "../sql/engines/mysql";
 import { OPENSEARCH_SERVER_OVERLAY } from "../sql/engines/opensearch";
@@ -73,7 +72,6 @@ const SERVER_OVERLAYS: AgentEngineServerOverlays = Object.freeze({
   mssql: Object.freeze({ ...MSSQL_SERVER_OVERLAY }),
   mysql: Object.freeze({ ...MYSQL_SERVER_OVERLAY }),
   clickhouse: Object.freeze({ ...CLICKHOUSE_SERVER_OVERLAY }),
-  libsql: Object.freeze({ ...LIBSQL_SERVER_OVERLAY }),
   influxdb3: Object.freeze({ ...INFLUXDB3_SERVER_OVERLAY }),
   elasticsearch: Object.freeze({ ...ELASTICSEARCH_SERVER_OVERLAY }),
   opensearch: Object.freeze({ ...OPENSEARCH_SERVER_OVERLAY }),

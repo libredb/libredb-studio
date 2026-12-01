@@ -869,17 +869,22 @@ A new `provider-*` package is covered by default, and excluding one is a change 
 Every rule is an error, so `bun run lint` fails on a violation, and each message names this section:
 
 - `no-restricted-properties` refuses `process.env` and `process.cwd`, in member, computed, destructured and default-parameter form.
-- `no-restricted-globals` refuses `globalThis`, `global` and `console`.
-- `no-restricted-imports` refuses `process`, `node:process`, `console` and `node:console`, which are the same objects under another name.
+- `no-restricted-globals` refuses `globalThis`, `global`, `console` and `fetch`.
+- `no-restricted-imports` refuses `process`, `node:process`, `console` and `node:console`, which are the same objects under another name, and `globalAgent` imported from `http`, `node:http`, `https` or `node:https`, a namespace import of those modules included.
+- `no-restricted-syntax` refuses `globalAgent` read as a member or destructured.
 
 There is no exception list, and the block sets `linterOptions.noInlineConfig`, because a per-line exception is an exception list too: an `eslint-disable` comment there gets a warning that it has no effect, and the error stands.
 Every value reference to `globalThis` and `global` is refused, not only an assignment to one of their properties.
 The one provider that writes process-global state today, `processLanes` in the modbus agent pacing, writes through an alias (`const holder = globalThis as LanesHolder;` then `holder[LANES_KEY] ??= new Map();`), which a rule on the left-hand side of an assignment cannot see.
 A type-only `typeof globalThis` is not a value reference and is not reported.
 `console` goes through `no-restricted-globals` rather than core `no-console`, which reports `console.warn(...)` but not `const { warn } = console`, `const c = console; c.log(...)` or `globalThis.console.log(...)` (measured on ESLint 10.14.0).
+A provider dials HTTP through the SDK's request, `@libredb/provider-sdk/net`, whose lookup is the host's egress service and whose agent is the session's own.
+The global `fetch` takes no lookup hook and a proxy variable can carry it, and an HTTP module's global agent is a socket pool shared with every other caller in the process, so both are refused.
+A member of a provider's own object named `fetch`, such as Kafka's broker client's, is not the global and is not reported.
 
 It is a lint-time coupling check, not a security control.
 It cannot see a driver under `node_modules` reading a proxy variable, `const p = process; p.env`, a `require` with a computed name, `createRequire(import.meta.url)("process")`, a dynamic `import("node:process")` or `Function("return this")()`; the kit's run under a poisoned environment is the run-time check.
+Nor can it see a request that names no agent and so falls back to the global one; the SDK's request always names one.
 
 The cost falls on the provider moves.
 Spark's heartbeat takes `= globalThis` as the default for its timers, which becomes an error in a package, so its move passes `{ setInterval, clearInterval }` instead.

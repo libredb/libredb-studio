@@ -20,7 +20,6 @@ import {
   OpenSearchIcon,
   TrinoIcon,
   CassandraIcon,
-  LibSQLIcon,
   DuckDBIcon,
   PrometheusIcon,
   EtcdIcon,
@@ -104,11 +103,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // in both palettes; the distinct-colour assertion in
   // tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
   duckdb: branded(CONNECTION_FORM.duckdb, DuckDBIcon, "text-hue-yellow-alt"),
-  // Turso's own mark is a bright mint green (#4FF8D2). emerald-300 is the nearest
-  // free shade - emerald-400 is MongoDB's, both teals are taken by Couchbase and
-  // Elasticsearch, and the distinct-colour assertion in
-  // tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
-  libsql: branded(CONNECTION_FORM.libsql, LibSQLIcon, "text-hue-emerald-alt"),
   mongodb: branded(CONNECTION_FORM.mongodb, MongoDBIcon, "text-hue-emerald"),
   redis: branded(CONNECTION_FORM.redis, RedisIcon, "text-hue-rose"),
   oracle: branded(CONNECTION_FORM.oracle, OracleIcon, "text-hue-red"),

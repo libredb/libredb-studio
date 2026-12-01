@@ -169,7 +169,6 @@ These are a snapshot; they leave the provider tree only when their slice moves t
 | `sql/sql-base.ts` | 18 units | the legacy SQL base class, retired with the legacy bridge |
 | `sql/column-types.ts` | 6 units | the collector is SDK `/sql`'s, which the file re-exports; each driver reader moves into its engine's package |
 | `sql/pg-wire-cancel.ts` | postgres | moves into the postgres provider |
-| `sql/sqlite-create-table.ts`, `sql/sqlite-int64.ts` | libsql | an SDK subpath shared by the two SQLite dialects, which PR 9 names |
 | `industrial/mtconnect/xml.ts`, `industrial/mtconnect/xml-bounds.ts` | netconf | SDK `/xml`, as a pure bounded XML reader |
 
 ## Packages provider code imports
@@ -221,13 +220,13 @@ The Imports cell starts with the file's module count, and "Removed by" names the
 | `src/lib/agent/languages/snmpget/server.ts` | 1 agent fact and reader module | PR 8 snmpget | the snmpget family, `src/lib/languages/snmpget/` |
 | `src/lib/connection-string-parser.ts` | 2 paste reader modules, their sentences re-exported (databend, snowflake) | databend native PR, snowflake native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
 | `src/lib/db/connection-form.ts` | 1 snowflake account host reader, bound by Studio's form function table to the names the declaration gives | snowflake native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
-| `src/lib/db/connection-string/index.ts` | 15 connection string function modules, bound by Studio's connection string function table to the names the declarations give | clickhouse native PR, couchbase native PR, databend native PR, db2 native PR, etcd native PR, libsql native PR, mongodb native PR, mssql native PR, mysql native PR, opcua native PR, oracle native PR, postgres native PR, redis native PR, snowflake native PR, spark native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
+| `src/lib/db/connection-string/index.ts` | 14 connection string function modules, bound by Studio's connection string function table to the names the declarations give | clickhouse native PR, couchbase native PR, databend native PR, db2 native PR, etcd native PR, mongodb native PR, mssql native PR, mysql native PR, opcua native PR, oracle native PR, postgres native PR, redis native PR, snowflake native PR, spark native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
 | `src/lib/db/destructive-commands.ts` | 5 confirmation vocabulary rows | PR 8 etcdctl, PR 8 fsquery, PR 8 milvusrpc, PR 8 qdrantapi, PR 8 s3api | each row into its statement language's core family module |
 | `src/lib/db/driver-errors/index.ts` | 7 driver error rows | PR 11 policy | manifest rows: the PR 9 schema, collected by the PR 11 projection |
 | `src/lib/db/editor-language/index.ts` | 15 editor language code modules, composed with the accent and console the declarations state | etcd native PR, firestore native PR, influxdb native PR, kubernetes native PR, libredb native PR, milvus native PR, mongodb native PR, mtconnect native PR, neo4j native PR, oxia native PR, prometheus native PR, qdrant native PR, redis native PR, s3 native PR, weaviate native PR | each engine's provider package, which decides where its browser-side code runs (M-32, S-24) |
-| `src/lib/db/engine-facets/index.ts` | 40 engine facets rows | PR 11 policy | manifest rows: the PR 9 schema, collected by the PR 11 projection |
+| `src/lib/db/engine-facets/index.ts` | 39 engine facets rows | PR 11 policy | manifest rows: the PR 9 schema, collected by the PR 11 projection |
 | `src/lib/db/graph-policy-profiles.ts` | 1 neo4j policy profile | PR 8 cypher | the Cypher family, `src/lib/db/graph/cypher/` |
-| `src/lib/db/migration-ddl/index.ts` | 14 migration DDL function modules, bound by Studio's migration DDL function table to the names the declarations give | bigquery native PR, cassandra native PR, clickhouse native PR, databend native PR, db2 native PR, duckdb native PR, libsql native PR, mssql native PR, mysql native PR, oracle native PR, snowflake native PR, spark native PR, sqlite native PR, trino native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
+| `src/lib/db/migration-ddl/index.ts` | 13 migration DDL function modules, bound by Studio's migration DDL function table to the names the declarations give | bigquery native PR, cassandra native PR, clickhouse native PR, databend native PR, db2 native PR, duckdb native PR, mssql native PR, mysql native PR, oracle native PR, snowflake native PR, spark native PR, sqlite native PR, trino native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
 | `src/lib/db/operations/cypher-admission.ts` | 1 statement reader module | PR 8 cypher | the Cypher family, `src/lib/db/graph/cypher/` |
 | `src/lib/db/operations/descriptors.ts` | 1 mongodb envelope reader | PR 8 mongo | the mongo family, `src/lib/languages/mongo/` |
 | `src/lib/db/operations/etcdctl-admission.ts` | 1 statement reader module | PR 8 etcdctl | the etcdctl family, `src/lib/languages/etcdctl/` |
@@ -250,7 +249,7 @@ The Imports cell starts with the file's module count, and "Removed by" names the
 | `src/lib/db/sql-writing/index.ts` | 13 SQL writing function modules, bound by Studio's SQL writing function table to the names the declarations give | cassandra native PR, clickhouse native PR, databend native PR, duckdb native PR, mongodb native PR, mssql native PR, oracle native PR, postgres native PR, snowflake native PR, spark native PR, trino native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
 | `src/lib/explain/firestore-explain.ts` | 1 firestore console parser | PR 8 fsquery | the fsquery family, `src/lib/languages/fsquery/` |
 | `src/lib/kubernetes/kubeconfig-import.ts` | 1 kubernetes limits module | kubernetes native PR | moves with the kubernetes provider package as its connection importer |
-| `src/lib/provider-host/legacy-adapter/open.ts` | 39 provider entry modules, imported dynamically | PR 12 | providers loaded at runtime by the loader |
+| `src/lib/provider-host/legacy-adapter/open.ts` | 38 provider entry modules, imported dynamically | PR 12 | providers loaded at runtime by the loader |
 
 ## Slices of PR 8
 
