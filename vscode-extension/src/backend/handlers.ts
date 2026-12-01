@@ -28,7 +28,7 @@ import { runConfirmationIssuerForProcess } from "@/lib/api/run-confirmation-toke
 import type { testConnection } from "@/lib/api/test-connection";
 import { parsePaste } from "@/lib/connection-string-parser";
 import { scopeToCatalog } from "@/lib/db/catalog-scope";
-import { clientCapabilities, recordCapabilities } from "@/lib/db/client-capabilities";
+import { clientCapabilities, recordCapabilities, sessionRunControls } from "@/lib/db/client-capabilities";
 import { servedPasteRows } from "@/lib/db/connection-string";
 import {
   errorRecord,
@@ -171,14 +171,23 @@ export function openAnswerSpanGrammar(engine: EngineRecord): SqlSpanGrammar | nu
  * declares, null where it declares none, as provider-meta answers a package's engine (docs/providers/CONTRACT.md, clause C-119). `provider` is
  * called only in the first case, after the session opener opened that provider, so its call is a hit of the factory's
  * cache.
+ *
+ * Where `editorEntry`, the connection's editor session the caller just opened, is handed, a package engine's
+ * capabilities carry that session's own run controls (`sessionRunControls`), its cancel offer and its blocking claim,
+ * as provider-meta answers them once the session is open. connection/open hands it; runTarget and selectStatement do
+ * not, since they read only the statement terminator, the editor language and the preview projection.
  */
 async function declarationsOf(
   connection: DatabaseConnection,
   engine: EngineRecord,
   provider: () => Promise<DatabaseProvider>,
+  editorEntry?: CachedSession,
 ): Promise<{ capabilities: ProviderCapabilities & { supportsQueryCancel: boolean }; labels: ProviderLabels | null }> {
   if (!engine.offers.connectionDeclarations) {
-    const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
+    const capabilities = {
+      ...recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session),
+      ...(editorEntry === undefined ? {} : sessionRunControls(entryConsoleTarget(editorEntry, connection).session)),
+    };
     return {
       capabilities: { ...capabilities, supportsQueryCancel: capabilities.supportsQueryCancel === true },
       labels: engine.presentation?.labels ?? null,
@@ -531,10 +540,13 @@ export function createHandlers(
             await factory.removeProvider(id);
           }
           const engine = engineOf(record);
-          await editorEntryOf(record).catch(failedAs(record, "open", OPEN_ROUTE));
+          const editorEntry = await editorEntryOf(record).catch(failedAs(record, "open", OPEN_ROUTE));
           registry.set(record);
-          const { capabilities, labels } = await declarationsOf(record.connection, engine, () =>
-            factory.getOrCreateProvider(record.connection, {}, record.posture),
+          const { capabilities, labels } = await declarationsOf(
+            record.connection,
+            engine,
+            () => factory.getOrCreateProvider(record.connection, {}, record.posture),
+            editorEntry,
           );
           return {
             description: {

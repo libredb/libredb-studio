@@ -1611,14 +1611,15 @@ async function openEditorProvider(
  * are cached with (`openPackageEntry`), so a removal by this key names both. A connection without an id is refused
  * before the key frames it, as in `getOrCreateProvider` (#1539), naming its engine's legacy provider where it has one.
  *
- * Exported for two callers that must name a cached entry without deriving a second key, as `profiledCacheKey` is for its
- * own. The transaction route records the key a governed `begin` resolved, and a later request that resolves another
+ * Exported for three callers that must name a cached entry without deriving a second key, as `profiledCacheKey` is for
+ * its own. The transaction route records the key a governed `begin` resolved, and a later request that resolves another
  * one, because the owner's grant level or the connection's credential changed, has the transaction rolled back on the
  * editor entry {@link findCachedEditorEntry} answers for the connection and the recorded key
  * (docs/GOVERNANCE.md#per-user-providers). And without
  * governance the disconnect route removes only the entries the caller's own record names, its editor entry and its
- * execution-profile entries, by the key scope of `removeProvider` (docs/SECURITY.md, note 0.9). The package does not
- * re-export it.
+ * execution-profile entries, by the key scope of `removeProvider` (docs/SECURITY.md, note 0.9). And provider-meta reads
+ * the run controls of the caller's own open editor session (`cachedSessionRunControls` in
+ * src/lib/api/session-run-controls.ts). The package does not re-export it.
  */
 export async function editorCacheKey(
   connection: EngineConnection,
@@ -1646,7 +1647,8 @@ export async function editorCacheKey(
  * back a transaction whose owner's credential changed (docs/GOVERNANCE.md#per-user-providers), and for the published
  * library's cached session-backed provider (`cachedSessionBackedProvider` in
  * src/lib/provider-host/session-backed-provider.ts), which reads whether the entry it acquired is still the cache's
- * before every member; the package does not re-export it.
+ * before every member, and for `cachedSessionRunControls` in src/lib/api/session-run-controls.ts, on which provider-meta
+ * answers an open editor session's run controls; the package does not re-export it.
  */
 export function findCachedEditorEntry(connectionId: string, frame: string): CachedSession | null {
   for (const entry of providerCache.values()) {

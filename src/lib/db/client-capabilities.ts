@@ -9,7 +9,8 @@
  *   declared calls and maintenance, for an engine that has no provider to build: `POST /api/db/provider-meta` answers
  *   it for a provider package's engine, read without opening a session. A package states its capabilities as
  *   declarations Studio admits, never as a built provider's answer, so the composition reads only those and Studio's
- *   grants. It never tells a legacy record from a package's, and tests/unit/db/record-capabilities.test.ts holds it,
+ *   grants; where the connection's editor session is open, provider-meta spreads that session's own run controls
+ *   (`sessionRunControls`) over it. It never tells a legacy record from a package's, and tests/unit/db/record-capabilities.test.ts holds it,
  *   applied to each legacy record, its provider's declared model and its bridged session's calls and maintenance, equal
  *   to provider-meta's answer for that engine on every member it composes from the session or the record's editor
  *   facts.
@@ -42,6 +43,7 @@ import type {
   ObjectKindSpec,
   ProviderCapabilities,
 } from "./types";
+import type { ConsoleSession } from "@/lib/provider-host/core/console";
 import type { DeclaredSession } from "@/lib/provider-host/core/contract-session";
 import type { DatabaseType } from "@/lib/types";
 
@@ -113,8 +115,9 @@ const NOT_OFFERED = Object.freeze({
  *   its provider's.
  * - The session's declared calls: `supportsQueryCancel` and `supportsTransactions` as booleans, true exactly where
  *   `console.cancel` and `console.transaction` are offered, and `supportsObjectTree` false where `objects.tree` is not
- *   offered, absent where it is. Each is the pre-connect answer, as provider-meta answers every engine; a refinement
- *   that narrows a call once the session opens is answered by the route that refuses the call (C-30, C-111). The model
+ *   offered, absent where it is. Each is the pre-connect answer, as provider-meta answers every engine before an open;
+ *   a refinement that narrows a call once the session opens is answered by the route that refuses the call (C-30,
+ *   C-111), and its cancel offer also by `sessionRunControls` once the editor's session is open. The model
  *   members are composed whatever the tree offer, since the body states one model.
  * - `supportsMaintenance`, `maintenanceOperations` and `maintenanceOperationSpecs`: the session's declared maintenance
  *   in Studio's form (`studioMaintenance` in src/lib/db/engine-facets/maintenance.ts), the form the maintenance routes
@@ -141,7 +144,8 @@ const NOT_OFFERED = Object.freeze({
  *   withholds the profiler, so the menus and the route's refusal are one reading for an engine of any language. A
  *   legacy record offers it, so the member is absent; provider-meta answers a legacy engine its provider's own.
  * - `NOT_OFFERED`'s members at its values.
- * - Every other member absent, which its reader reads as not offered: no blocking claim, implicit commit,
+ * - Every other member absent, which its reader reads as not offered: no blocking claim (an opened session's own is
+ *   `sessionRunControls`'), implicit commit,
  *   metadata-only reading, agent reading or catalog session. The record's grants, not this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
  *   and none of an engine's SQL writing facts is stated here: the browser reads them from its catalog entry
  *   (`sqlWritingOf` in src/lib/db/sql-writing/index.ts).
@@ -179,6 +183,23 @@ export function recordCapabilities(
     supportsTransactions: calls.console.transaction === "offered",
     ...(calls.objects.tree === "offered" ? {} : { supportsObjectTree: false as const }),
     ...(model === null ? {} : capabilityModel(engine, model)),
+  });
+}
+
+/**
+ * The run controls of `session`, an opened session: `supportsQueryCancel` true exactly where its calls offer
+ * `console.cancel`, and `blocksServerWhileRunning` true where its open stated that its statements run on the host's
+ * own thread (`runsStatementsOnHostThread`), left out otherwise, which reads as no blocking claim. These are the two
+ * members the editor's Cancel control reads (`cancelControlMode` in src/components/studio/QueryToolbar.tsx); its
+ * callers spread them over `recordCapabilities`, which answers the declared calls before any open. It reads no record
+ * and branches on no engine, and its answer equals its own JSON round trip.
+ */
+export function sessionRunControls(
+  session: Pick<ConsoleSession, "calls" | "runsStatementsOnHostThread">,
+): Pick<ProviderCapabilities, "supportsQueryCancel" | "blocksServerWhileRunning"> {
+  return Object.freeze({
+    supportsQueryCancel: session.calls.console.cancel === "offered",
+    ...(session.runsStatementsOnHostThread === true && { blocksServerWhileRunning: true }),
   });
 }
 

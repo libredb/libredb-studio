@@ -132,6 +132,12 @@ export interface ConsoleSession {
    * package whose declaration states some, and by no bridged session.
    */
   readonly metadataOnly?: readonly MetadataOnlyOperation[];
+  /**
+   * That the session's statements run on the host's own thread, so the host answers no other request while one runs;
+   * stated only by a provider package's session whose open stated it (the refinement's `runsStatements`), and by no
+   * bridged session.
+   */
+  readonly runsStatementsOnHostThread?: true;
   execute(request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer>;
   cancel?(request: CancelRequest, ctx: CallContext): Promise<CancelAnswer>;
   endScope?(request: EndScopeRequest, ctx: CallContext): Promise<EndScopeAnswer>;

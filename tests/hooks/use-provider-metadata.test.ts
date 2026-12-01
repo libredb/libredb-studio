@@ -5,7 +5,7 @@ import "../helpers/mock-navigation";
 import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import React from "react";
-import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
+import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 
 import { useProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
@@ -597,5 +597,195 @@ describe("useProviderMetadata reporting a failed read", () => {
     });
 
     expect(result.current.error).toBeNull();
+  });
+});
+
+describe("useProviderMetadata reading an opened session's run controls", () => {
+  afterEach(() => {
+    restoreGlobalFetch();
+  });
+
+  /** A package engine's body: the declared calls offer cancel, under `runControls`, with `controls` over them. */
+  function packageBody(
+    runControls: "declared" | "session" | undefined,
+    controls: Partial<ProviderMetadata["capabilities"]> = {},
+  ): ProviderMetadata & { runControls?: string } {
+    return {
+      capabilities: { ...mockMetadata.capabilities, supportsQueryCancel: true, ...controls },
+      ...(runControls === undefined ? {} : { runControls }),
+    };
+  }
+
+  /** A fetch that answers each provider-meta post with the next body of `answers`, recording each. */
+  function answering(...answers: (() => MockFetchResponse | Promise<MockFetchResponse>)[]) {
+    let at = 0;
+    return mockGlobalFetch({
+      "/api/db/provider-meta": () => {
+        const next = answers[Math.min(at, answers.length - 1)] as () => MockFetchResponse;
+        at += 1;
+        return next();
+      },
+    });
+  }
+  const ok = (json: unknown) => () => ({ ok: true, status: 200, json });
+
+  /** The hook over `connection`, once its first read answered. */
+  async function heldFor(connection: DatabaseConnection | null) {
+    const hook = renderHook(({ conn }) => useProviderMetadata(conn), { initialProps: { conn: connection } });
+    if (connection !== null) await waitFor(() => expect(hook.result.current.metadata).not.toBeNull());
+    return hook;
+  }
+
+  test("a declared answer is read again before a run, and the session's controls are taken", async () => {
+    const connection = makeConnection();
+    const fetchMock = answering(
+      ok(packageBody("declared")),
+      ok(packageBody("session", { supportsQueryCancel: false, blocksServerWhileRunning: true })),
+    );
+    const { result } = await heldFor(connection);
+    const labelsBefore = result.current.metadata?.labels;
+
+    await act(async () => {
+      await result.current.readRunControls();
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string)).toEqual(
+      JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string),
+    );
+    expect(result.current.metadata?.runControls).toBe("session");
+    expect(result.current.metadata?.capabilities.supportsQueryCancel).toBe(false);
+    expect(result.current.metadata?.capabilities.blocksServerWhileRunning).toBe(true);
+    expect(result.current.metadata?.capabilities.queryLanguage).toBe("sql");
+    expect(result.current.metadata?.labels).toBe(labelsBefore);
+
+    // Once the session's answer is held, nothing more is sent.
+    await act(async () => {
+      await result.current.readRunControls();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("a re-read that changes neither control keeps the capabilities object, and one that changes nothing keeps the answer", async () => {
+    const fetchMock = answering(ok(packageBody("declared")), ok(packageBody("declared")), ok(packageBody("session")));
+    const { result } = await heldFor(makeConnection());
+    const held = result.current.metadata;
+    const readFor = result.current.readRunControls;
+
+    await act(async () => {
+      await result.current.readRunControls();
+    });
+    expect(result.current.metadata).toBe(held);
+
+    await act(async () => {
+      await result.current.readRunControls();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(result.current.metadata?.runControls).toBe("session");
+    expect(result.current.metadata?.capabilities).toBe(held?.capabilities);
+    expect(result.current.readRunControls).toBe(readFor);
+  });
+
+  test("nothing is sent for a session's answer, a body with no source, or no connection", async () => {
+    for (const body of [packageBody("session"), packageBody(undefined)]) {
+      const fetchMock = answering(ok(body));
+      // oxlint-disable-next-line no-await-in-loop -- one hook at a time, each on its own fetch.
+      const { result, unmount } = await heldFor(makeConnection());
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await act(async () => {
+        await result.current.readRunControls();
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      unmount();
+    }
+    const fetchMock = answering(ok(packageBody("declared")));
+    const { result } = await heldFor(null);
+    await act(async () => {
+      await result.current.readRunControls();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(0);
+  });
+
+  test("a failed re-read keeps the held answer, sets no error, and the next call reads again", async () => {
+    const fetchMock = answering(
+      ok(packageBody("declared")),
+      () => ({ ok: false, status: 500, json: { error: "Connection refused" } }),
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      ok(packageBody("session", { supportsQueryCancel: false })),
+    );
+    const { result } = await heldFor(makeConnection());
+    const held = result.current.metadata;
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- each read after the one before.
+      await act(async () => {
+        await result.current.readRunControls();
+      });
+      expect(result.current.metadata).toBe(held);
+      expect(result.current.error).toBeNull();
+    }
+
+    await act(async () => {
+      await result.current.readRunControls();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(result.current.metadata?.capabilities.supportsQueryCancel).toBe(false);
+  });
+
+  test("an answer for a connection left behind changes nothing", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = answering(
+      ok(packageBody("declared")),
+      async () => {
+        await held;
+        return { ok: true, status: 200, json: packageBody("session", { supportsQueryCancel: false }) };
+      },
+      ok(packageBody("declared")),
+    );
+    const { result, rerender } = await heldFor(makeConnection({ id: "conn-a" }));
+
+    let reading!: Promise<void>;
+    act(() => {
+      reading = result.current.readRunControls();
+    });
+    rerender({ conn: makeConnection({ id: "conn-b" }) });
+    await waitFor(() => expect(result.current.metadata).not.toBeNull());
+    await act(async () => {
+      release();
+      await reading;
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(result.current.metadata?.runControls).toBe("declared");
+    expect(result.current.metadata?.capabilities.supportsQueryCancel).toBe(true);
+  });
+
+  test("two calls while a re-read is in flight share one request", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = answering(ok(packageBody("declared")), async () => {
+      await held;
+      return { ok: true, status: 200, json: packageBody("session") };
+    });
+    const { result } = await heldFor(makeConnection());
+
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    act(() => {
+      first = result.current.readRunControls();
+      second = result.current.readRunControls();
+    });
+    expect(second).toBe(first);
+    await act(async () => {
+      release();
+      await first;
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.current.metadata?.runControls).toBe("session");
   });
 });

@@ -34,7 +34,8 @@
  *    and the host core refuses a tree answer of it that lists or counts an entry (clause C-62). A read-only
  *    statement session states the metadata-only operations the declaration states, by reference, which the host core
  *    holds every read-only execute answer to (clause M-62); any other session, and one whose declaration states none,
- *    states none.
+ *    states none. A session whose refinement states that its statements run on the host's own thread
+ *    (`runsStatements`) states `runsStatementsOnHostThread`, and no other session does.
  *
  * `teardownContractSession` tears a session down under the teardown's deadlines (clause C-45): its close under a cleanup
  * context with the package's environment, waited for at most the close deadline, with no rollback step, since a contract
@@ -73,6 +74,7 @@ import {
   type OpenContext,
   type ProviderImpl,
   type Refinement,
+  runsStatementsOnHostThread,
   sessionCalls,
   type SocketEgress,
   sessionMaintenance,
@@ -227,7 +229,8 @@ function narrowed(
  * `objectModel`, the declaration's, where the declaration states one and `calls` offers `objects.tree`,
  * `objects.source` or `objects.keyScan`, and `metadataOnly`, the declaration's, where it states some and the session is a read-only
  * statement session, and `withholdsInventory` where `readOnly`, the open's policy, is true, `calls` offers
- * `objects.tree` and the model states an agent walk scope of `none`.
+ * `objects.tree` and the model states an agent walk scope of `none`, and `runsStatementsOnHostThread` where `onHostThread`,
+ * the claim its open stated, is true.
  */
 function bindSession(
   impl: ProviderImpl<unknown>,
@@ -239,6 +242,7 @@ function bindSession(
   metadataOnly: readonly MetadataOnlyOperation[] | undefined,
   readOnlyStatements: boolean,
   readOnly: boolean,
+  onHostThread: boolean,
 ): ContractSession {
   const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring } = impl;
   const offered = (refusals: readonly CallRefusal[]) => refusals.length === 0;
@@ -246,6 +250,7 @@ function bindSession(
     calls,
     readOnlyStatements,
     ...(readOnlyStatements && metadataOnly !== undefined && { metadataOnly }),
+    ...(onHostThread && { runsStatementsOnHostThread: true as const }),
     maintenance,
     panels,
     execute: (request, ctx) => consoleImpl.execute(handle, request, ctx),
@@ -384,6 +389,7 @@ export async function openContractSession(
     declared.metadataOnly,
     ctx.policy.readOnly && ctx.policy.sendsStatements,
     ctx.policy.readOnly,
+    runsStatementsOnHostThread(narrowing.refine),
   );
   return {
     kind: "opened",

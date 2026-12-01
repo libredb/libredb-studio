@@ -88,6 +88,7 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     "readOnlyMetadataSession",
     "cachedEditorConsoleTarget",
   ],
+  "src/lib/api/session-run-controls.ts": ["cachedSessionRunControls"],
   "src/lib/api/object-route.ts": ["handleObjectRequest"],
   "src/lib/api/maintenance-route.ts": ["handleMaintenanceRequest"],
   "src/lib/api/test-connection.ts": ["testConnection"],
@@ -318,6 +319,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
       "cachedEditorConsoleTarget's lookup of an editor entry editorTarget already opened; it opens nothing",
     "src/lib/provider-host/session-backed-provider.ts":
       "the cached provider's lookup of the entry its own acquisition answered, by that entry's connection and frame; it opens nothing",
+    "src/lib/api/session-run-controls.ts":
+      "cachedSessionRunControls' lookup of the editor entry cached for its caller's connection under the caller's own key; it opens nothing and reads only the session's two run controls",
   },
   editorProvider: {
     "src/app/api/agent/runs/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
@@ -370,6 +373,10 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   cachedEditorConsoleTarget: {
     "src/app/api/db/transaction/route.ts":
       "opens no connection: it finds the editor entry an earlier request of the same transaction opened through editorTarget for a connection resolveServedConnection resolved, or nothing",
+  },
+  cachedSessionRunControls: {
+    "src/app/api/db/provider-meta/route.ts":
+      "opens no connection: it reads the run controls of the editor entry cached for the connection it resolved through resolveServedConnection, after core's open check, or nothing",
   },
   handleObjectRequest: {
     "src/app/api/db/keys/scan/route.ts": OBJECT_ROUTE,

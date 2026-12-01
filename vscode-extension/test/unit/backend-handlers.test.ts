@@ -127,6 +127,7 @@ import {
   PLANTED_CELLS_STATEMENT,
   PLANTED_CONTAINER,
   PLANTED_FAILURE_CUES,
+  PLANTED_HOST_THREAD_USER,
   PLANTED_FAILURE_WORDS,
   writePlantedPackages,
 } from "../fakes/planted-package";
@@ -3082,6 +3083,29 @@ describe("a provider package's engine", () => {
       assert.equal(answered.commitKeyword, record.client.editor.executionUi.commitKeyword, type);
       assert.deepEqual(answered.spanGrammar, spanGrammarOf(resolveSqlGrammar(type)), type);
     }
+  });
+
+  it("a package session that withdrew cancel and stated the blocking claim is described as such at connection/open", async () => {
+    const engine = servedEngineRecord(failing.engine);
+    const declared = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
+    const handlers = realHandlers();
+    const blocking = await handlers.openConnection({
+      connection: plantedWire("p-host-thread", failing.engine, PLANTED_HOST_THREAD_USER),
+      posture: POSTURE,
+    });
+    const plain = await handlers.openConnection({
+      connection: plantedWire("p-not-host-thread", failing.engine),
+      posture: POSTURE,
+    });
+    // The record offers cancel and states no claim; the session the open opened answers its own.
+    assert.equal(declared.supportsQueryCancel, true);
+    assert.deepEqual(blocking.description.capabilities, {
+      ...declared,
+      supportsQueryCancel: false,
+      blocksServerWhileRunning: true,
+    });
+    assert.deepEqual(plain.description.capabilities, { ...declared, supportsQueryCancel: true });
+    assert.equal(Object.hasOwn(plain.description.capabilities, "blocksServerWhileRunning"), false);
   });
 
   it("a package engine's open answer carries the labels its presentation declares, and null where it declares none", async () => {

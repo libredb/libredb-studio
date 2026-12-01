@@ -3248,6 +3248,108 @@ describe("useQueryExecution", () => {
     });
   });
 
+  // A provider package's session states its run controls once it is open, so a run reads them before its first
+  // request: the control it draws is then the session's.
+  describe("readRunControls", () => {
+    test("a run waits for the run controls read before its first request, once per run", async () => {
+      const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
+      let release!: () => void;
+      let asked!: () => void;
+      const reached = new Promise<void>((resolve) => {
+        asked = resolve;
+      });
+      const readRunControls = mock(() => {
+        asked();
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+      const onStatementSent = mock(() => {});
+      const { result } = renderHook(() => useQueryExecution(createDefaultParams({ readRunControls, onStatementSent })));
+
+      let running!: Promise<boolean>;
+      act(() => {
+        running = result.current.executeQuery("SELECT * FROM users");
+      });
+      await reached;
+      expect(onStatementSent).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls).toHaveLength(0);
+
+      await act(async () => {
+        release();
+        await running;
+      });
+      expect(readRunControls).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(0);
+    });
+
+    // A Cancel pressed while the read is pending reaches a run that has sent nothing: no sentence may say a statement
+    // keeps running on the server, no cancel is posted, and once the read answers the run sends nothing, a SANDBOX
+    // run's transaction begin and rollback included.
+    for (const playgroundMode of [false, true]) {
+      test(`a Cancel before the run is sent sends nothing and says so${playgroundMode ? " (SANDBOX)" : ""}`, async () => {
+        const fetchMock = mockGlobalFetch({
+          "/api/db/query": { ok: true, json: mockQueryResult },
+          "/api/db/transaction": { ok: true, json: mockQueryResult },
+          "/api/db/cancel": { ok: true, json: { cancelled: true } },
+        });
+        mockToastDefault.mockClear();
+        mockToastLoading.mockClear();
+        let release!: () => void;
+        let asked!: () => void;
+        const reached = new Promise<void>((resolve) => {
+          asked = resolve;
+        });
+        const readRunControls = mock(() => {
+          asked();
+          return new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        });
+        const { result } = renderHook(() =>
+          useQueryExecution(createDefaultParams({ readRunControls, playgroundMode })),
+        );
+
+        let running!: Promise<boolean>;
+        act(() => {
+          running = result.current.executeQuery("SELECT * FROM users");
+        });
+        await reached;
+        await act(async () => {
+          await result.current.cancelQuery();
+        });
+        let outcome!: boolean;
+        await act(async () => {
+          release();
+          outcome = await running;
+        });
+
+        expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([]);
+        expect(outcome).toBe(false);
+        const sentences = [...mockToastError.mock.calls, ...mockToastDefault.mock.calls].map((call) =>
+          JSON.stringify(call),
+        );
+        expect(sentences.filter((sentence) => sentence.includes("keeps running"))).toEqual([]);
+        expect(mockToastLoading).not.toHaveBeenCalled();
+        expect(mockToastSuccess).toHaveBeenCalledWith("Query Cancelled", {
+          description: "The run was cancelled before it was sent, so nothing ran on the server.",
+        });
+      });
+    }
+
+    test("a run that sends nothing reads nothing", async () => {
+      mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
+      const readRunControls = mock(() => Promise.resolve());
+      const { result } = renderHook(() => useQueryExecution(createDefaultParams({ readRunControls })));
+
+      await act(async () => {
+        await result.current.executeQuery("DROP TABLE users");
+      });
+
+      expect(readRunControls).not.toHaveBeenCalled();
+    });
+  });
+
   // GAP-CL-4: the Explain tab is brought forward for every Explain, so a declined one left the plan of the statement
   // before it on screen under the new text. The fix is for every engine, so it is pinned on PostgreSQL.
   test("a declined Explain clears the plan of the statement before it", async () => {

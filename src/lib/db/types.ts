@@ -1328,7 +1328,8 @@ export interface ProviderCapabilities {
    * route cannot disagree, which a second, hand-written declaration of the same fact would
    * allow. For a provider package's engine it answers it from the session's declared
    * `console.cancel` call (`recordCapabilities` in `src/lib/db/client-capabilities.ts`), the
-   * offer the cancel route checks.
+   * offer the cancel route checks, before the editor's session is open, and from that open
+   * session's own calls once it is (`sessionRunControls` in the same file).
    *
    * It says the provider CAN ask; whether one cancel worked is the route's `cancelled`
    * answer, because a provider's engine can still refuse (a PostgreSQL-wire engine that does
@@ -1347,7 +1348,10 @@ export interface ProviderCapabilities {
    * answered after 69.7 s during one statement).
    *
    * Declared by the provider, unlike `supportsQueryCancel`: it is a property of the driver,
-   * and nothing on the provider's surface shows it. It is why the editor disables its
+   * and nothing on the provider's surface shows it.
+   * A provider package's session states it in the answer of its open (the refinement's
+   * `runsStatements`), answered once the editor's session is open (`sessionRunControls` in
+   * `src/lib/db/client-capabilities.ts`). It is why the editor disables its
    * Cancel control there instead of offering "Stop waiting": with the server blocked,
    * nothing else the user could do next would be answered before the statement ends.
    */

@@ -58,6 +58,7 @@ const mockSetSchema = mock(() => {});
 const mockFetchSchema = mock(() => {});
 const mockLoadObjects = mock(() => {});
 const mockMarkActiveUsed = mock(() => {});
+const mockReadRunControls = mock(() => Promise.resolve());
 const mockActivateFallback = mock(() => {});
 // Tab Manager
 const mockSetTabs = mock(() => {});
@@ -191,6 +192,7 @@ mock.module("@/hooks/use-provider-metadata", () => ({
         editorLanguage: "sql",
       },
     },
+    readRunControls: mockReadRunControls,
     ...metadataOverride,
   })),
 }));
@@ -1710,6 +1712,13 @@ describe("Studio", () => {
       render(<Studio />);
 
       expect(capturedQueryExecParams.onStatementSent).toBe(mockMarkActiveUsed);
+    });
+
+    test("a run is handed the metadata hook's controls read", () => {
+      connMgrOverride = { activeConnection: pgConn };
+      render(<Studio />);
+
+      expect(capturedQueryExecParams.readRunControls).toBe(mockReadRunControls);
     });
 
     test("opening the mobile Schema tab, the tree of the phone layout, uses the connection, and no other tab does", () => {

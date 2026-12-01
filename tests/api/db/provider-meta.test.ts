@@ -303,6 +303,7 @@ describe("POST /api/db/provider-meta", () => {
           engine: { id, displayName: engine.displayName },
           objectModel: model,
           capabilities: JSON.parse(JSON.stringify(recordCapabilities(engine, model, servedPackage(engine).session))),
+          runControls: "declared",
         },
       ]);
     }
@@ -312,6 +313,7 @@ describe("POST /api/db/provider-meta", () => {
     expect(plain).toStrictEqual({
       engine: { id: PLANTED_CAPABILITY_ENGINES.plain, displayName: expect.any(String) },
       objectModel: null,
+      runControls: "declared",
       capabilities: {
         queryLanguage: "sql",
         supportsExplain: false,
@@ -329,6 +331,29 @@ describe("POST /api/db/provider-meta", () => {
       },
     });
     expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
+  });
+
+  test("a package engine's connection with no id answers the declared calls", async () => {
+    const catalog = plantedCapabilitiesCatalog();
+    const id = PLANTED_CAPABILITY_ENGINES.cancel;
+    const answered = await withCatalog(catalog, async () => {
+      const connection = { name: "Acme", type: id, host: "acme.local", password: randomUUID() };
+      const res = await POST(
+        createMockRequest("/api/db/provider-meta", { method: "POST", body: { connection } }) as never,
+      );
+      return [res.status, await parseResponseJSON(res)] as const;
+    });
+    const engine = plantedRecord(catalog, id);
+    const model = declaredSessionModel(engine);
+    expect(answered).toStrictEqual([
+      200,
+      {
+        engine: { id, displayName: engine.displayName },
+        objectModel: model,
+        capabilities: JSON.parse(JSON.stringify(recordCapabilities(engine, model, servedPackage(engine).session))),
+        runControls: "declared",
+      },
+    ]);
   });
 
   test("a package engine's declared labels are answered, and none where it declares none", async () => {
@@ -361,10 +386,19 @@ describe("POST /api/db/provider-meta", () => {
 
     const labelled = bodies.get("acmemetalabelled");
     expect(labelled?.labels).toStrictEqual(presentation.labels);
-    expect(Object.keys(labelled ?? {}).sort()).toEqual(["capabilities", "engine", "labels", "objectModel"]);
+    expect(Object.keys(labelled ?? {}).sort()).toEqual([
+      "capabilities",
+      "engine",
+      "labels",
+      "objectModel",
+      "runControls",
+    ]);
     // A presentation that states no labels, and none at all, answer today's body: no labels key.
     for (const id of ["acmemetacolour", "acmemetabare"]) {
-      expect([id, Object.keys(bodies.get(id) ?? {}).sort()]).toEqual([id, ["capabilities", "engine", "objectModel"]]);
+      expect([id, Object.keys(bodies.get(id) ?? {}).sort()]).toEqual([
+        id,
+        ["capabilities", "engine", "objectModel", "runControls"],
+      ]);
     }
     expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });

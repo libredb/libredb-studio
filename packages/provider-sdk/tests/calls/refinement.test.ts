@@ -16,6 +16,7 @@ import {
   type EngineMaintenance,
   type MaintenanceAccepted,
   type Refinement,
+  runsStatementsOnHostThread,
   sessionCalls,
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
@@ -767,5 +768,59 @@ describe("checkRefinement and sessionCalls", () => {
     expect(JSON.stringify(refusals)).not.toContain(planted);
     for (const item of refusals) expect(callRefusalSentence(item)).not.toContain(planted);
     expect((error as CallRefusalError).message).not.toContain(planted);
+  });
+});
+
+describe("runsStatementsOnHostThread", () => {
+  test("an open may state that its statements run on the host's thread, and nothing else is read from the member", () => {
+    const withdrawn: Refinement = { calls: { console: { cancel: "not-offered" } } };
+    const admitted: Refinement[] = [
+      { runsStatements: "on-host-thread" },
+      { ...withdrawn, runsStatements: "on-host-thread" },
+      { maintenance: [accepted("vacuum", true, false)], runsStatements: "on-host-thread" },
+    ];
+    for (const refine of admitted) {
+      expect(checkRefinement(DECLARED, refine)).toEqual([]);
+      expect(runsStatementsOnHostThread(refine)).toBe(true);
+      const { runsStatements: _claim, ...narrowing } = refine;
+      expect(sessionCalls(DECLARED, refine)).toEqual(sessionCalls(DECLARED, narrowing));
+      expect(sessionMaintenance(engineMaintenance(), refine)).toEqual(
+        sessionMaintenance(engineMaintenance(), narrowing),
+      );
+    }
+    for (const refine of [undefined, {}, withdrawn]) expect(runsStatementsOnHostThread(refine)).toBe(false);
+
+    let reads = 0;
+    const accessor = Object.defineProperty({}, "runsStatements", {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return "on-host-thread";
+      },
+    });
+    const planted = `planted-${randomUUID()}`;
+    const outside: unknown[] = [
+      true,
+      false,
+      null,
+      1,
+      "",
+      "on-host-thread ",
+      ["on-host-thread"],
+      {},
+      undefined,
+      planted,
+    ];
+    const refusals: CallRefusal[] = [];
+    for (const value of outside) {
+      const answer = checkRefinement(DECLARED, { runsStatements: value });
+      expect(answer).toEqual([refused("refinement-unreadable", "/runsStatements")]);
+      refusals.push(...answer);
+    }
+    expect(checkRefinement(DECLARED, accessor)).toEqual([refused("refinement-unreadable", "/runsStatements")]);
+    expect(runsStatementsOnHostThread(accessor as Refinement)).toBe(false);
+    expect(reads).toBe(0);
+    expect(JSON.stringify(refusals)).not.toContain(planted);
+    for (const item of refusals) expect(callRefusalSentence(item)).not.toContain(planted);
   });
 });
