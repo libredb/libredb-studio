@@ -24,7 +24,9 @@ import { governanceEnabled } from "@/lib/governance/config";
 import { accessReviewEnabled } from "@/lib/kubernetes-access/config";
 import { logger } from "@/lib/logger";
 import type { DatabaseType } from "@/lib/types";
+import sampleOrderFile from "../../../distribution/sample-order.json";
 import { copySampleAsset, errnoCode, messageOf, SampleCopyError } from "./sample-copy";
+import { readSampleOrder } from "./sample-order";
 import type { ManagedConnection, SampleUnavailableReason } from "./types";
 
 /** One built-in sample. */
@@ -80,12 +82,21 @@ export interface PackageSamples {
 }
 
 /**
- * The built-in samples, in listing order: Map iteration follows insertion order, and every listing follows the map.
+ * The engine ids the built-in samples are listed in the order of, distribution/sample-order.json read once when this
+ * module loads (./sample-order); a file that is not a sample order stops the load by name.
  *
  * The SQLite sample leads, and the order is the point: a client with no saved active connection opens the first one
  * listed, so the first sample is what a new administrator lands on. Agent mode executes statements on SQLite
  * (its engine record's `grants.agentExecution`, src/lib/db/claim-grants.ts), and the SQLite sample offers every agent workflow, where
  * the LibreDB one offers no plan or profile workflow. An operator's own seed connections still lead both.
+ */
+export const SAMPLE_ORDER: readonly string[] = readSampleOrder(sampleOrderFile);
+
+/**
+ * The built-in samples core states itself, one row per engine that has not moved into its provider package; a sample
+ * of a package Studio's distribution bundles is declared by its manifest instead (`DeclaredSample`). Their seed ids and
+ * variables follow the rule of ./sample-names, which tests/unit/seed/sample-names.test.ts holds the rows to; they are
+ * listed in `SAMPLE_ORDER`, which lists every row in the table's order.
  *
  * Each asset is the output of a committed script, held by a test that reruns it: scripts/generate-sqlite-sample.mjs
  * (tests/unit/seed/sqlite-sample-asset.test.ts) and scripts/generate-libredb-sample.mjs
@@ -214,7 +225,22 @@ function targetFamily(target: string): string[] {
 }
 
 /**
- * The enabled samples, in table order, each with its target and admission, computed from the environment and the
+ * `candidates` in `order`: each whose engine `order` lists in its place, then each it does not list, in the order
+ * `candidates` holds them.
+ */
+function inSampleOrder<T extends { readonly type: string }>(candidates: readonly T[], order: readonly string[]): T[] {
+  const rank = (type: string): number => {
+    const index = order.indexOf(type);
+    return index === -1 ? order.length : index;
+  };
+  return candidates
+    .map((candidate, index) => ({ candidate, index }))
+    .sort((a, b) => rank(a.candidate.type) - rank(b.candidate.type) || a.index - b.index)
+    .map(({ candidate }) => candidate);
+}
+
+/**
+ * The enabled samples, in `SAMPLE_ORDER`, each with its target and admission, computed from the environment and the
  * filesystem as they are now; it never throws. `startSampleSeeding` computes it once, at boot, and keeps it, and the
  * listings read what it kept (`seededSampleAdmissions`). A sample whose target's path cannot be checked (an error other
  * than ENOENT, such as EACCES, ENOTDIR or ELOOP, from resolving it or checking its family) is refused
@@ -232,7 +258,8 @@ function targetFamily(target: string): string[] {
 export function sampleAdmissions(): SampleAdmission[] {
   const claimed = new Set<string>();
   const admissions: SampleAdmission[] = [];
-  for (const [type, spec] of SAMPLES) {
+  const rows = [...SAMPLES].map(([type, spec]) => ({ type, spec }));
+  for (const { type, spec } of inSampleOrder(rows, SAMPLE_ORDER)) {
     if (!sampleEnabled(type, spec)) continue;
     const target = sampleTarget(spec);
     let keys: string[];
@@ -323,7 +350,7 @@ function seeding(): SampleSeeding {
   return holder[SAMPLE_SEEDING_KEY];
 }
 
-/** The admissions `startSampleSeeding` computed for this process, in table order; none before it runs. */
+/** The admissions `startSampleSeeding` computed for this process, in `SAMPLE_ORDER`; none before it runs. */
 export function seededSampleAdmissions(): readonly SampleAdmission[] {
   return seeding().admissions;
 }
@@ -402,7 +429,7 @@ export function sampleConnection(type: DatabaseType, spec: SampleSpec, target: s
  *
  * copySampleAsset rejects with a SampleCopyError for every failure it knows. Anything else is a defect: its sample is
  * set `failed` with `copy-defect` and logged as above, so it never stays pending, and the error is rethrown, so the
- * returned promise rejects with it (with an AggregateError of them, in table order, when several copies met one). The
+ * returned promise rejects with it (with an AggregateError of them, in `SAMPLE_ORDER`, when several copies met one). The
  * boot hook does not catch that rejection either: it surfaces as the process's unhandled rejection.
  */
 export function startSampleSeeding(): Promise<void> {
