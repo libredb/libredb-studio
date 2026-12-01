@@ -40,7 +40,6 @@ export const BUNDLED_READS_TRUST_MATERIAL: Readonly<Record<BundledEngineId, bool
   snmp: false,
   snowflake: false,
   spark: false,
-  sqlite: false,
   trino: false,
   weaviate: false,
 });
@@ -83,7 +82,6 @@ export const BUNDLED_CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId
   snmp: false,
   snowflake: false,
   spark: false,
-  sqlite: true,
   trino: false,
   weaviate: false,
 });
@@ -126,7 +124,6 @@ export const BUNDLED_DIALOG_OFFERS_URI: Readonly<Record<BundledEngineId, boolean
   snmp: false,
   snowflake: false,
   spark: false,
-  sqlite: false,
   trino: false,
   weaviate: false,
 });

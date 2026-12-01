@@ -17,7 +17,10 @@
  * container.
  */
 
-import { describe, expect, test, beforeAll } from "bun:test";
+import { describe, expect, test, afterAll, beforeAll } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { DatabaseConnection } from "@/lib/types";
 import {
   buildConnectionPayload,
@@ -26,6 +29,7 @@ import {
   type ManagedConnectionPayload,
   type ServedSeeds,
 } from "@/hooks/use-connection-payload";
+import { PLANTED_FIRST_ORDER, PLANTED_SAMPLE_PATH, plantDeclaredSample } from "../helpers/planted-declared-sample";
 
 /** A seed descriptor as `GET /api/connections/managed` serializes it. */
 function descriptor(overrides: Partial<ManagedConnectionPayload> = {}): ManagedConnectionPayload {
@@ -270,15 +274,25 @@ describe("which connection a run may be started on", () => {
  */
 describe("the connections a default deployment ships", () => {
   let builders: { seedId: string; build: () => { seedId: string } }[] = [];
+  // The sample table's LibreDB row and a sample a bundled package declares, as SQLite's package does
+  // (tests/helpers/planted-declared-sample.ts): a default deployment ships one of each.
+  const artifact = mkdtempSync(path.join(tmpdir(), "libredb-eligibility-artifact-"));
 
   beforeAll(async () => {
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = "/tmp/libredb-eligibility-sample.libredb";
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = "/tmp/libredb-eligibility-sample.db";
-    const { SAMPLES, sampleConnection, sampleTarget } = await import("@/lib/seed/samples");
-    builders = [...SAMPLES].map(([type, spec]) => ({
-      seedId: spec.seedId,
-      build: () => sampleConnection(type, spec, sampleTarget(spec)),
-    }));
+    process.env[PLANTED_SAMPLE_PATH] = "/tmp/libredb-eligibility-sample.db";
+    const { sampleAdmissions, sampleConnection } = await import("@/lib/seed/samples");
+    builders = sampleAdmissions(plantDeclaredSample(artifact).packages, PLANTED_FIRST_ORDER).map(
+      ({ type, spec, target }) => ({
+        seedId: spec.seedId,
+        build: () => sampleConnection(type, spec, target),
+      }),
+    );
+  });
+
+  afterAll(() => {
+    delete process.env[PLANTED_SAMPLE_PATH];
+    rmSync(artifact, { recursive: true, force: true });
   });
 
   test("both built-in samples can start a run", () => {

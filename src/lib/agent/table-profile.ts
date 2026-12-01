@@ -162,7 +162,8 @@ interface ProfileShape {
  * 18 and SQLite 3.53 over the same four rows, and the T-SQL pair replayed on SQL Server
  * 2022 CU26 over four values (a nine-digit run, an eight-digit one, an email and a plain
  * string), which counted the nine-digit run once and the email once. The SQLite arm is
- * executed end to end in `tests/unit/db/sqlite/agent-table-profile.test.ts`.
+ * executed on a live engine in its provider package's
+ * `packages/provider-sqlite/tests/unit/agent-compositions.test.ts`.
  */
 const EMAIL_SHAPE_TEST: ProfileShape = Object.freeze({
   alias: "shaped",

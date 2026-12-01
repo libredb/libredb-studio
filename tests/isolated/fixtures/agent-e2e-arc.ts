@@ -3,8 +3,7 @@
  * against an engine that answers, and the assertions every arc is held to.
  *
  * The core suite (tests/isolated/agent-investigation-e2e.test.ts) drives it on PostgreSQL's real provider and on a
- * provider package's SQL engine, and SQLite's own suite (tests/unit/db/sqlite/agent-investigation-e2e.test.ts) drives
- * it on a real SQLite database file. They share this module rather than a copy so that every engine's arc is asserted
+ * provider package's SQL engine. Both arcs share this module rather than a copy so that every engine's arc is asserted
  * by the same `expectTheWholeArc`; a test file cannot import another test file, since its top level would run with it.
  *
  * A fixture states how its run reaches the database, and there is no default:

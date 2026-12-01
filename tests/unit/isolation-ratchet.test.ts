@@ -2150,15 +2150,14 @@ describe("the command line", () => {
   }
   const SDK_ONLY: Files = { "packages/provider-sdk/src/index.ts": "" };
   /**
-   * The engines the real exceptions name, declared, every real exception's line planted in its file, and every real
-   * path exception's file.
+   * The engines the real exceptions name, declared or served by a provider package as the tree serves them, every real
+   * exception's line planted in its file, and every real path exception's file.
    */
   function withExceptionLines(): Files {
     const files: Files = {
       ...SDK_ONLY,
       "src/lib/db/engine-declarations/libredb.json": "{}\n",
       "src/lib/db/engine-declarations/postgres.json": "{}\n",
-      "src/lib/db/engine-declarations/sqlite.json": "{}\n",
     };
     for (const entry of EXCEPTIONS) {
       files[entry.file] = `${files[entry.file] ?? ""}${entry.line}\n`;

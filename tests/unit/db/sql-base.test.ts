@@ -367,9 +367,9 @@ describe("SQLBaseProvider", () => {
       expect(p.callIsReadOnlyQuery("  SELECT 1")).toBe(true);
     });
 
-    // A comment is not whitespace. The SQLite provider routes on this predicate
-    // (`sqlite.ts` picks `all()` vs `run()`), so a commented SELECT misread as a
-    // write came back with zero rows and zero changes rather than its data (#275).
+    // A comment is not whitespace. A provider that routes on this predicate, as SQLite's
+    // legacy provider picked `all()` or `run()` by it, reads a commented SELECT as a
+    // write and answers zero rows and zero changes rather than its data (#275).
     describe("leading comments", () => {
       test.each<[string, string]>([
         ["a line comment", "-- annotated\nSELECT 1"],

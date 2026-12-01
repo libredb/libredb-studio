@@ -830,7 +830,7 @@ describe("hasUnterminatedSpan", () => {
 // Measured 2026-08-25: a line comment on Cassandra 5.0.9, ScyllaDB 2026.2.4 and
 // ClickHouse 26.7.1; refused outright by PostgreSQL 18, MySQL 26.7.0, Oracle Free,
 // SQL Server 2022, Trino 476 and SQLite. The rows and their probes are in
-// `grammar.test.ts`, SQLite's in tests/unit/db/sqlite/sql-grammar.test.ts.
+// `grammar.test.ts`, SQLite's in packages/provider-sqlite/tests/unit/grammar.test.ts.
 
 describe("readSqlSpan: `//` line comments", () => {
   const CASSANDRA = ROW_FACTS.cassandra;

@@ -26,9 +26,15 @@ import { resetSampleSeedStates } from "@/lib/seed/samples";
 import type { ManagedConnection } from "@/lib/seed/types";
 import { LITERAL_SEED_FILE } from "@/lib/types";
 import { resetVaultCache } from "@/lib/seed/vault-client";
+import {
+  PLANTED_FIRST_ORDER,
+  PLANTED_SAMPLE_FILE,
+  PLANTED_SAMPLE_PATH,
+  PLANTED_SAMPLE_SEED_ID,
+  plantDeclaredSample,
+} from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
 
-const SQLITE_SAMPLE_SEED_ID = "sqlite-embedded-sample";
 const SAMPLE_SEED_ID = "libredb-embedded-sample";
 
 /** A seed file as a platform writes it: JSON, managed, a `${NAME}` user, a `${vault:...}` password and an admin-only `${JWT_SECRET}` user. */
@@ -93,7 +99,6 @@ describe("SEED_LITERAL_VALUES", () => {
     process.env.SEED_CONFIG_PATH = FIXTURE;
     process.env.LITERAL_MODE_PROBE = "user-from-the-environment";
     // A sample path in a developer's `.env` would add a built-in sample to every list here.
-    delete process.env.SQLITE_EMBEDDED_SAMPLE_PATH;
     delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
     // A discovery export path there would add a discovered connection, marked literal, to every admin list
     // here, and log a warning whenever the export cannot be read.
@@ -152,30 +157,31 @@ describe("SEED_LITERAL_VALUES", () => {
     it("leaves the built-in samples unmarked", async () => {
       process.env.SEED_LITERAL_VALUES = "true";
       // On unless set to "false"; deleted so a developer's `.env` cannot hide the samples this test needs.
-      delete process.env.SQLITE_EMBEDDED_SAMPLE;
       delete process.env.LIBREDB_EMBEDDED_SAMPLE;
       const scratch = mkdtempSync(path.join(tmpdir(), "libredb-literal-sample-"));
-      // getManagedConnections lists each sample boot admitted when its file exists; their content is never read here.
-      const sqliteSample = path.join(scratch, "sample-employees.db");
+      // A bundled package's declared sample beside the sample table's LibreDB row: getManagedConnections lists each
+      // sample boot admitted when its file exists; their content is never read here.
+      const planted = plantDeclaredSample(path.join(scratch, "artifact"));
+      const plantedSample = path.join(scratch, PLANTED_SAMPLE_FILE);
       const libredbSample = path.join(scratch, "sample.libredb");
-      writeFileSync(sqliteSample, "");
+      writeFileSync(plantedSample, "");
       writeFileSync(libredbSample, "");
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = sqliteSample;
+      process.env[PLANTED_SAMPLE_PATH] = plantedSample;
       process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbSample;
 
       try {
-        await seedSamples();
+        await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
         const bySeedId = await listed();
 
         expect(bySeedId.get("orders")?.literal).toBe(true);
-        expect(bySeedId.has(SQLITE_SAMPLE_SEED_ID)).toBe(true);
-        expect(bySeedId.get(SQLITE_SAMPLE_SEED_ID)?.literal).toBeUndefined();
-        expect(bySeedId.get(SQLITE_SAMPLE_SEED_ID)?.[LITERAL_SEED_FILE]).toBeUndefined();
+        expect(bySeedId.has(PLANTED_SAMPLE_SEED_ID)).toBe(true);
+        expect(bySeedId.get(PLANTED_SAMPLE_SEED_ID)?.literal).toBeUndefined();
+        expect(bySeedId.get(PLANTED_SAMPLE_SEED_ID)?.[LITERAL_SEED_FILE]).toBeUndefined();
         expect(bySeedId.has(SAMPLE_SEED_ID)).toBe(true);
         expect(bySeedId.get(SAMPLE_SEED_ID)?.literal).toBeUndefined();
         expect(bySeedId.get(SAMPLE_SEED_ID)?.[LITERAL_SEED_FILE]).toBeUndefined();
       } finally {
-        delete process.env.SQLITE_EMBEDDED_SAMPLE_PATH;
+        delete process.env[PLANTED_SAMPLE_PATH];
         delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
         resetSampleSeedStates();
         rmSync(scratch, { recursive: true, force: true });

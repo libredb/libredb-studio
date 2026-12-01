@@ -35,7 +35,6 @@
  "provider snmp": "c08f915526bec838e7a01ba8c6d7738a261f61e4b20158eafca8468f582dc9c0",
  "provider snowflake": "e12c5e14cf17f7108f34b9fd2f5ac6f6908739a556c1870589dd1811cb142f2f",
  "provider spark": "c4276316dede2b768e47fce11ac3cc46f18142cc82ea0d6fd9f3aaa3bd297769",
- "provider sqlite": "451fff9b3fe34eaa790b66e2ae61e97d55d293727c878ae318fece8cdb236c88",
  "provider trino": "5bae1ba197f308045843ac3d9c848e68259eda3fb3761b2e561dc873283b9095",
  "provider weaviate": "57e41caabe9dd3e7b4bcbe41eac6140a1d8efd2a58dda76e81fd2f29728b8dc8",
  "sql port=null quoting=undefined": "451fff9b3fe34eaa790b66e2ae61e97d55d293727c878ae318fece8cdb236c88",

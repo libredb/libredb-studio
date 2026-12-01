@@ -57,7 +57,7 @@ import { createSSHTunnel, closeSSHTunnel, releaseUnopenedTunnel, tunnelProviderO
 import type { TunnelInfo } from "@/lib/ssh/tunnel";
 import { isEnvelopeClaim } from "@/lib/storage/envelope-claim";
 import { frameCacheKey, providerCacheKey, providerOwner } from "./provider-cache-key";
-import { assertConnectionIsPlainData, providerFields } from "./provider-connection";
+import { assertConnectionIsPlainData, isPlainData, providerFields } from "./provider-connection";
 import { decideTunnel, type TunnelDecision } from "./tunnel-decision";
 import { supportsQueryCancel } from "./query-cancel";
 import { egressDecision } from "./egress-decision";
@@ -1986,13 +1986,19 @@ async function openPackageEntry(
   // Derived from the policy itself, so no place of this cache can state a read-only policy and open as the connection's
   // own login; the library's one-shot open (`openEngineOnce`) is no place and hands the connection as given.
   const opensAs = place.execution.readOnly === true ? agentSessionConnection(engine, connection) : connection;
-  assertOpenableBeforeTunnel(engine, opensAs, execution);
+  // The file access posture as a definite boolean, absent read as denied, as the legacy cached path reads it
+  // (`openWritable`): the check, the key and the open all read this one, so a record whose grant refuses a denied
+  // posture refuses an absent one here too. A context that is not plain data is checked as given and refused at its
+  // step, since a copy of it could answer differently from the object the caller handed.
+  const allowExternalFileAccess = execution.allowExternalFileAccess === true;
+  const framed: EditorExecutionContext = isPlainData(execution) ? { ...execution, allowExternalFileAccess } : execution;
+  assertOpenableBeforeTunnel(engine, opensAs, framed);
   // Pure, and already passed by the check above, which refused every tunnel this would refuse.
   const tunnelDecision = decideTunnel(opensAs, engine);
   const owner = engine.grants.singleWriterFile ? undefined : execution.owner;
   const frame = await frameCacheKey(connection, {
     readsPosture: engine.grants.readsFileAccessPosture,
-    allowExternalFileAccess: execution.allowExternalFileAccess === true,
+    allowExternalFileAccess,
     owner,
   });
   const key = place.key(`package\u0000${servedPackage(engine).name}\u0000${frame}`);
@@ -2008,14 +2014,11 @@ async function openPackageEntry(
     budget: packageConnectBudget(engine),
     name: sessionName(connection.id, engine),
   };
-  // The open is handed the posture as the caller gave it, so the open check `openEngine` runs reads what the check
-  // above read; `packageOpenContext` hands the package the definite boolean. The derived boolean frames the key alone.
-  // The place adds the read-only statement policy for a read-only statement session, the read-only policy for a
-  // read-only metadata session, and nothing for any other.
+  // The open is handed the posture the check above read, so the open check `openEngine` runs reads the same one, and
+  // `packageOpenContext` hands it to the package. The place adds the read-only statement policy for a read-only
+  // statement session, the read-only policy for a read-only metadata session, and nothing for any other.
   const opened: ProviderExecutionContext = {
-    ...(execution.allowExternalFileAccess !== undefined && {
-      allowExternalFileAccess: execution.allowExternalFileAccess,
-    }),
+    allowExternalFileAccess,
     ...(owner !== undefined && { owner, ownerPoolMax: execution.ownerPoolMax }),
     ...place.execution,
   };

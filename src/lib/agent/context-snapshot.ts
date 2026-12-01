@@ -70,8 +70,8 @@
  * cosmetic: PostgreSQL aggregates its columns into one projection per table and
  * keeps its relation and index projections flat, while SQLite has no structured
  * catalog on this path at all (the guard refuses every `pragma_*` function) and
- * its columns, keys and relations are read out of the DDL text the engine stored —
- * see `languages/sql/engines/sqlite-ddl.ts`.
+ * its columns, keys and relations are read out of the DDL text the engine stored, by
+ * its provider package's DDL reader (`packages/provider-sqlite/src/ddl.ts`).
  */
 
 import { createHash } from "node:crypto";
@@ -416,9 +416,10 @@ export function fingerprintInventory(inventory: AgentInventory): string {
  * EXPORTED so the loop can be closed by a test rather than by a comment. The hazard is
  * silent: reword the provider's sentence and this returns `undefined` for ever, the
  * ledger quietly loses the pair, and B54 re-opens with nothing going red. So
- * `tests/integration/db/sqlite-provider.test.ts` drives a REAL over-budget read through
- * `bun:sqlite`, catches the error the provider itself threw, and feeds its kind and its
- * message through here, and pins PostgreSQL's copy of the same sentence against its source.
+ * `tests/unit/db/operations/budget-sentences.test.ts` holds every provider to the one
+ * shared sentence and reads it the way this does, and MongoDB's provider tests drive a REAL
+ * over-budget read, catch the error the provider itself threw, and feed its kind and its
+ * message through here.
  */
 export function rowBudgetIn(kind: ErrorKind | undefined, detail: string): AgentContextRowBudget | undefined {
   if (kind !== "row-budget-refusal" && kind !== "studio-row-budget-refusal") return undefined;

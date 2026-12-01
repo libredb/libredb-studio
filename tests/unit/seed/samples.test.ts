@@ -2,6 +2,10 @@
  * The built-in sample service (src/lib/seed/samples.ts): the SAMPLES table, the one enablement rule every row follows,
  * the targets and their admission, the asset directory, the per-sample seed state, and startSampleSeeding, which
  * copies every enabled, admitted sample and logs each outcome once.
+ *
+ * A case about two samples lists a planted bundled package's declared sample first and the table's LibreDB row second
+ * (tests/helpers/planted-declared-sample.ts), as the boot hook hands a declared sample; the planted sample's asset is
+ * read from its own artifact directory, so a case about the seed assets directory reads the row alone.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
@@ -37,6 +41,16 @@ import {
 } from "@/lib/seed/samples";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import {
+  PLANTED_FIRST_ORDER,
+  PLANTED_SAMPLE_ENGINE,
+  PLANTED_SAMPLE_FILE,
+  PLANTED_SAMPLE_PATH,
+  PLANTED_SAMPLE_SEED_ID,
+  PLANTED_SAMPLE_SWITCH,
+  plantDeclaredSample,
+  type PlantedDeclaredSample,
+} from "../../helpers/planted-declared-sample";
 
 const deniedFileAccessRefusal = legacyRegisterTable("deniedFileAccessRefusal");
 
@@ -47,14 +61,14 @@ const ENV_KEYS = [
   "KUBERNETES_ACCESS_REVIEW",
   "NEXT_PUBLIC_AUTH_PROVIDER",
   "LIBREDB_ENABLED_PROVIDERS",
-  "SQLITE_EMBEDDED_SAMPLE",
-  "SQLITE_EMBEDDED_SAMPLE_PATH",
+  PLANTED_SAMPLE_SWITCH,
+  PLANTED_SAMPLE_PATH,
   "LIBREDB_EMBEDDED_SAMPLE",
   "LIBREDB_EMBEDDED_SAMPLE_PATH",
   "SEED_ASSETS_DIR",
   "STORAGE_SQLITE_PATH",
   "NODE_ENV",
-] as const;
+];
 const saved: Record<string, string | undefined> = {};
 /** process.env with NODE_ENV writable, which the env typings declare read-only. */
 const env = process.env as Record<string, string | undefined>;
@@ -64,6 +78,29 @@ function temporaryDirectory(): string {
   const directory = mkdtempSync(path.join(tmpdir(), "samples-"));
   temporaryDirectories.push(directory);
   return directory;
+}
+
+/** The planted sample of the case, written into an artifact directory of its own before each case. */
+let planted: PlantedDeclaredSample;
+
+/** What the rules read of the planted sample's spec. */
+function plantedSpec(): Pick<SampleSpec, "roles" | "switchVariable" | "pathVariable" | "fileName"> {
+  return {
+    roles: planted.declared.roles,
+    switchVariable: PLANTED_SAMPLE_SWITCH,
+    pathVariable: PLANTED_SAMPLE_PATH,
+    fileName: PLANTED_SAMPLE_FILE,
+  };
+}
+
+/** The admissions of the planted sample and the table's row, the planted one first. */
+function admissions() {
+  return sampleAdmissions(planted.packages, PLANTED_FIRST_ORDER);
+}
+
+/** Seeds the planted sample and the table's row, the planted one first. */
+function seed(): Promise<void> {
+  return startSampleSeeding(planted.packages, PLANTED_FIRST_ORDER);
 }
 
 function row(type: DatabaseType): SampleSpec {
@@ -80,6 +117,7 @@ beforeEach(() => {
   // A data directory of this test's own, so a default target never names the developer's ./data.
   process.env.STORAGE_SQLITE_PATH = path.join(temporaryDirectory(), "libredb-storage.db");
   process.env.SEED_ASSETS_DIR = path.join(ROOT, "seed-assets");
+  planted = plantDeclaredSample(temporaryDirectory());
   resetSampleSeedStates();
   // The storage location is taken once per process: forgotten here, the first admission of each test takes it from the
   // STORAGE_SQLITE_PATH that test sets.
@@ -110,15 +148,6 @@ describe("the SAMPLES table", () => {
         pathVariable: spec.pathVariable,
       })),
     ).toEqual([
-      {
-        type: "sqlite",
-        seedId: "sqlite-embedded-sample",
-        name: "Sample (Employees)",
-        fileName: "sample-employees.db",
-        roles: ["admin"],
-        switchVariable: "SQLITE_EMBEDDED_SAMPLE",
-        pathVariable: "SQLITE_EMBEDDED_SAMPLE_PATH",
-      },
       {
         type: "libredb",
         seedId: "libredb-embedded-sample",
@@ -172,39 +201,39 @@ describe("enablement", () => {
     }
   });
 
-  test("with the access review on, a row offered beyond admin is on only for the exact value true", () => {
+  test("with the access review on, a sample offered beyond admin is on only for the exact value true", () => {
     process.env.KUBERNETES_ACCESS_REVIEW = "on";
-    expect(sampleEnabled("sqlite", row("sqlite"))).toBe(true);
+    expect(sampleEnabled(PLANTED_SAMPLE_ENGINE, plantedSpec())).toBe(true);
     expect(sampleEnabled("libredb", row("libredb"))).toBe(false);
     process.env.LIBREDB_EMBEDDED_SAMPLE = "TRUE";
     expect(sampleEnabled("libredb", row("libredb"))).toBe(false);
     process.env.LIBREDB_EMBEDDED_SAMPLE = "true";
     expect(sampleEnabled("libredb", row("libredb"))).toBe(true);
-    process.env.SQLITE_EMBEDDED_SAMPLE = "false";
-    expect(sampleEnabled("sqlite", row("sqlite"))).toBe(false);
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+    expect(sampleEnabled(PLANTED_SAMPLE_ENGINE, plantedSpec())).toBe(false);
   });
 
   test("a row is off when LIBREDB_ENABLED_PROVIDERS leaves its engine out or is refused as a whole", () => {
     const enabled = () => [...SAMPLES].filter(([type, spec]) => sampleEnabled(type, spec)).map(([type]) => type);
-    process.env.LIBREDB_ENABLED_PROVIDERS = "sqlite";
-    expect(enabled()).toEqual(["sqlite"]);
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres";
+    expect(enabled()).toEqual([]);
     process.env.LIBREDB_ENABLED_PROVIDERS = "libredb";
     expect(enabled()).toEqual(["libredb"]);
-    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres, sqlite ,";
-    expect(enabled()).toEqual(["sqlite"]);
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres, libredb ,";
+    expect(enabled()).toEqual(["libredb"]);
     process.env.LIBREDB_ENABLED_PROVIDERS = "  ";
-    expect(enabled()).toEqual(["sqlite", "libredb"]);
-    process.env.LIBREDB_ENABLED_PROVIDERS = "sqlite,postgresql";
+    expect(enabled()).toEqual(["libredb"]);
+    process.env.LIBREDB_ENABLED_PROVIDERS = "libredb,postgresql";
     expect(enabled()).toEqual([]);
     process.env.LIBREDB_ENABLED_PROVIDERS = " , ,";
     expect(enabled()).toEqual([]);
   });
 
-  test("in a test run a row is considered only when its path override is set", () => {
+  test("in a test run a sample is considered only when its path override is set", () => {
     env.NODE_ENV = "test";
-    expect(sampleConsidered(row("sqlite"))).toBe(false);
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = "/somewhere/sample.db";
-    expect(sampleConsidered(row("sqlite"))).toBe(true);
+    expect(sampleConsidered(plantedSpec())).toBe(false);
+    process.env[PLANTED_SAMPLE_PATH] = "/somewhere/sample.db";
+    expect(sampleConsidered(plantedSpec())).toBe(true);
     env.NODE_ENV = "production";
     expect(sampleConsidered(row("libredb"))).toBe(true);
   });
@@ -213,32 +242,32 @@ describe("enablement", () => {
 describe("targets and their admission", () => {
   test("a target is the path override when set, else the file name in the data directory", () => {
     const dataDir = path.dirname(process.env.STORAGE_SQLITE_PATH ?? "");
-    expect(sampleTarget(row("sqlite"))).toBe(path.join(dataDir, "sample-employees.db"));
+    expect(sampleTarget(plantedSpec())).toBe(path.join(dataDir, PLANTED_SAMPLE_FILE));
     expect(sampleTarget(row("libredb"))).toBe(path.join(dataDir, "sample.libredb"));
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = "/custom/x.libredb";
     expect(sampleTarget(row("libredb"))).toBe("/custom/x.libredb");
   });
 
   test("the default targets and their sidecar families are pairwise disjoint and none is a reserved storage path", () => {
-    expect(sampleAdmissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([
-      { type: "sqlite", refusal: null },
+    expect(admissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([
+      { type: PLANTED_SAMPLE_ENGINE, refusal: null },
       { type: "libredb", refusal: null },
     ]);
   });
 
   test("a target that names the storage database is refused as target-reserved", () => {
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = process.env.STORAGE_SQLITE_PATH;
-    expect(sampleAdmissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([
-      { type: "sqlite", refusal: "target-reserved" },
+    process.env[PLANTED_SAMPLE_PATH] = process.env.STORAGE_SQLITE_PATH;
+    expect(admissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([
+      { type: PLANTED_SAMPLE_ENGINE, refusal: "target-reserved" },
       { type: "libredb", refusal: null },
     ]);
     // A sidecar of the storage database is the storage database's too: the sample's -wal names it.
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = "";
+    process.env[PLANTED_SAMPLE_PATH] = "";
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(
       path.dirname(process.env.STORAGE_SQLITE_PATH ?? ""),
       "libredb-storage.db-wal",
     );
-    expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual([null, "target-reserved"]);
+    expect(admissions().map(({ refusal }) => refusal)).toEqual([null, "target-reserved"]);
   });
 
   test("a target that names a storage file in another letter case is refused as target-reserved, before that file exists", () => {
@@ -252,8 +281,8 @@ describe("targets and their admission", () => {
       "AUTH-BOOTSTRAP.JSON.BAK",
       "Auth-Bootstrap.json.1234.TMP",
     ]) {
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(dataDir, name);
-      expect([name, sampleAdmissions().map(({ refusal }) => refusal)]).toEqual([name, ["target-reserved", null]]);
+      process.env[PLANTED_SAMPLE_PATH] = path.join(dataDir, name);
+      expect([name, admissions().map(({ refusal }) => refusal)]).toEqual([name, ["target-reserved", null]]);
     }
   });
 
@@ -262,8 +291,8 @@ describe("targets and their admission", () => {
     const dataDir = temporaryDirectory();
     process.env.STORAGE_SQLITE_PATH = path.join(dataDir, "st\u00f6rage.db");
     for (const name of ["sto\u0308rage.db", "STO\u0308RAGE.db-wal"]) {
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(dataDir, name);
-      expect([name, sampleAdmissions().map(({ refusal }) => refusal)]).toEqual([name, ["target-reserved", null]]);
+      process.env[PLANTED_SAMPLE_PATH] = path.join(dataDir, name);
+      expect([name, admissions().map(({ refusal }) => refusal)]).toEqual([name, ["target-reserved", null]]);
     }
   });
 
@@ -273,34 +302,34 @@ describe("targets and their admission", () => {
       const root = temporaryDirectory();
       symlinkSync(temporaryDirectory(), path.join(root, "Data"), "dir");
       process.env.STORAGE_SQLITE_PATH = path.join(root, "Data", "libredb-storage.db");
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(root, "data", "libredb-storage.db");
-      expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual(["target-reserved", null]);
+      process.env[PLANTED_SAMPLE_PATH] = path.join(root, "data", "libredb-storage.db");
+      expect(admissions().map(({ refusal }) => refusal)).toEqual(["target-reserved", null]);
     },
   );
 
   test("a second sample on the first one's file is refused as target-conflict", () => {
     const shared = path.join(temporaryDirectory(), "one.db");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = shared;
+    process.env[PLANTED_SAMPLE_PATH] = shared;
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = shared;
-    expect(sampleAdmissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([
-      { type: "sqlite", refusal: null },
+    expect(admissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([
+      { type: PLANTED_SAMPLE_ENGINE, refusal: null },
       { type: "libredb", refusal: "target-conflict" },
     ]);
     // A target that is another's sidecar conflicts as well.
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = `${shared}-wal`;
-    expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
+    expect(admissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
   });
 
   test.each(["", "-wal", "-shm", "-journal", ".lock"])(
     "a sample on another's file or on its %p sidecar is refused as target-conflict, in either direction",
     (suffix) => {
       const base = path.join(temporaryDirectory(), "one.db");
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = base;
+      process.env[PLANTED_SAMPLE_PATH] = base;
       process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = `${base}${suffix}`;
-      expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = `${base}${suffix}`;
+      expect(admissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
+      process.env[PLANTED_SAMPLE_PATH] = `${base}${suffix}`;
       process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = base;
-      expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
+      expect(admissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
     },
   );
 
@@ -308,10 +337,10 @@ describe("targets and their admission", () => {
     const data = temporaryDirectory();
     const alias = path.join(temporaryDirectory(), "alias");
     symlinkSync(data, alias, process.platform === "win32" ? "junction" : "dir");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(data, "shared.db");
+    process.env[PLANTED_SAMPLE_PATH] = path.join(data, "shared.db");
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(alias, "shared.db");
-    expect(sampleAdmissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([
-      { type: "sqlite", refusal: null },
+    expect(admissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([
+      { type: PLANTED_SAMPLE_ENGINE, refusal: null },
       { type: "libredb", refusal: "target-conflict" },
     ]);
   });
@@ -319,18 +348,18 @@ describe("targets and their admission", () => {
   test("two targets equal ignoring letter case are one target on every OS, so the second is target-conflict", () => {
     // On macOS and Windows the two spellings name one file; the comparison is the same on every OS, so this runs on Linux.
     const data = temporaryDirectory();
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(data, "Shared.db");
+    process.env[PLANTED_SAMPLE_PATH] = path.join(data, "Shared.db");
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(data, "shared.DB");
-    expect(sampleAdmissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([
-      { type: "sqlite", refusal: null },
+    expect(admissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([
+      { type: PLANTED_SAMPLE_ENGINE, refusal: null },
       { type: "libredb", refusal: "target-conflict" },
     ]);
     // A sidecar spelled in another case, and a directory that does not exist yet spelled in another case.
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(data, "SHARED.db-WAL");
-    expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(data, "Sub", "one.db");
+    expect(admissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
+    process.env[PLANTED_SAMPLE_PATH] = path.join(data, "Sub", "one.db");
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(data, "sub", "one.db");
-    expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
+    expect(admissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
   });
 
   test("a symlinked directory and another spelling of it in letter case are one target, in either order", () => {
@@ -339,12 +368,12 @@ describe("targets and their admission", () => {
     symlinkSync(temporaryDirectory(), path.join(root, "Dir"), process.platform === "win32" ? "junction" : "dir");
     const linked = path.join(root, "Dir", "s.db");
     const spelled = path.join(root, "dir", "s.db");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = linked;
+    process.env[PLANTED_SAMPLE_PATH] = linked;
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = spelled;
-    expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = spelled;
+    expect(admissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
+    process.env[PLANTED_SAMPLE_PATH] = spelled;
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = linked;
-    expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
+    expect(admissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
   });
 
   test("two targets that differ only in Unicode normalization form are one target on every OS, so the second is target-conflict", () => {
@@ -355,9 +384,9 @@ describe("targets and their admission", () => {
       ["Mu\u0308ller.db", "m\u00fcller.db-wal"],
       [path.join("\u00dcber", "one.db"), path.join("u\u0308ber", "one.db")],
     ]) {
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(data, first);
+      process.env[PLANTED_SAMPLE_PATH] = path.join(data, first);
       process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(data, second);
-      expect([first, second, sampleAdmissions().map(({ refusal }) => refusal)]).toEqual([
+      expect([first, second, admissions().map(({ refusal }) => refusal)]).toEqual([
         first,
         second,
         [null, "target-conflict"],
@@ -367,9 +396,9 @@ describe("targets and their admission", () => {
 
   test("two targets whose names are different letters are both admitted, whatever their normalization form", () => {
     const data = temporaryDirectory();
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(data, "m\u00fcller.db");
+    process.env[PLANTED_SAMPLE_PATH] = path.join(data, "m\u00fcller.db");
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(data, "mo\u0308ller.db");
-    expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual([null, null]);
+    expect(admissions().map(({ refusal }) => refusal)).toEqual([null, null]);
   });
 
   test("letter case is folded one code point at a time, so the two lower-case sigmas are one letter", () => {
@@ -379,9 +408,9 @@ describe("targets and their admission", () => {
       ["οδοσ.db", "οδος.db"],
       ["ΟΔΟΣ.db", "οδος.db"],
     ]) {
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(data, first);
+      process.env[PLANTED_SAMPLE_PATH] = path.join(data, first);
       process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(data, second);
-      expect([first, second, sampleAdmissions().map(({ refusal }) => refusal)]).toEqual([
+      expect([first, second, admissions().map(({ refusal }) => refusal)]).toEqual([
         first,
         second,
         [null, "target-conflict"],
@@ -396,13 +425,13 @@ describe("targets and their admission", () => {
       const elsewhere = temporaryDirectory();
       const link = path.join(data, "link.db");
       symlinkSync(path.join(elsewhere, "x.db"), link);
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = link;
+      process.env[PLANTED_SAMPLE_PATH] = link;
       // The copy's rename replaces the dangling link with a regular file, so the sample and its sidecars live at the link path.
       process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = `${link}-wal`;
-      expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
+      expect(admissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
       // An engine that opens the link while it is live reaches the link's target.
       process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(elsewhere, "x.db-wal");
-      expect(sampleAdmissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
+      expect(admissions().map(({ refusal }) => refusal)).toEqual([null, "target-conflict"]);
     },
   );
 
@@ -411,15 +440,15 @@ describe("targets and their admission", () => {
     () => {
       const blocker = path.join(temporaryDirectory(), "a-regular-file");
       writeFileSync(blocker, "");
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(blocker, "sample-employees.db");
-      const admissions = sampleAdmissions();
-      expect(admissions.map(({ type, refusal }) => ({ type, refusal }))).toEqual([
-        { type: "sqlite", refusal: "target-unreadable" },
+      process.env[PLANTED_SAMPLE_PATH] = path.join(blocker, PLANTED_SAMPLE_FILE);
+      const admitted = admissions();
+      expect(admitted.map(({ type, refusal }) => ({ type, refusal }))).toEqual([
+        { type: PLANTED_SAMPLE_ENGINE, refusal: "target-unreadable" },
         { type: "libredb", refusal: null },
       ]);
-      expect(admissions[0]?.failure?.code).toBe("ENOTDIR");
-      expect(admissions[0]?.failure?.message).toContain(blocker);
-      expect(admissions[1]?.failure).toBeUndefined();
+      expect(admitted[0]?.failure?.code).toBe("ENOTDIR");
+      expect(admitted[0]?.failure?.message).toContain(blocker);
+      expect(admitted[1]?.failure).toBeUndefined();
     },
   );
 
@@ -428,9 +457,9 @@ describe("targets and their admission", () => {
   test("a target through a regular file is refused as target-unreadable on POSIX and admitted on Windows", () => {
     const blocker = path.join(temporaryDirectory(), "a-regular-file");
     writeFileSync(blocker, "");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(blocker, "sample-employees.db");
-    const [sqlite] = sampleAdmissions();
-    expect({ refusal: sqlite?.refusal, code: sqlite?.failure?.code }).toEqual(
+    process.env[PLANTED_SAMPLE_PATH] = path.join(blocker, PLANTED_SAMPLE_FILE);
+    const [first] = admissions();
+    expect({ refusal: first?.refusal, code: first?.failure?.code }).toEqual(
       process.platform === "win32"
         ? { refusal: null, code: undefined }
         : { refusal: "target-unreadable", code: "ENOTDIR" },
@@ -441,12 +470,12 @@ describe("targets and their admission", () => {
     "a target in a directory the server cannot search is refused as target-unreadable naming EACCES (POSIX, not root)",
     () => {
       const locked = temporaryDirectory();
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(locked, "sample-employees.db");
+      process.env[PLANTED_SAMPLE_PATH] = path.join(locked, PLANTED_SAMPLE_FILE);
       chmodSync(locked, 0o000);
       try {
-        const admissions = sampleAdmissions();
-        expect(admissions.map(({ refusal }) => refusal)).toEqual(["target-unreadable", null]);
-        expect(admissions[0]?.failure?.code).toBe("EACCES");
+        const admitted = admissions();
+        expect(admitted.map(({ refusal }) => refusal)).toEqual(["target-unreadable", null]);
+        expect(admitted[0]?.failure?.code).toBe("EACCES");
       } finally {
         chmodSync(locked, 0o700);
       }
@@ -455,12 +484,10 @@ describe("targets and their admission", () => {
 
   test("only enabled rows are admitted, so a disabled row conflicts with nothing", () => {
     const shared = path.join(temporaryDirectory(), "one.db");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = shared;
+    process.env[PLANTED_SAMPLE_PATH] = shared;
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = shared;
-    process.env.SQLITE_EMBEDDED_SAMPLE = "false";
-    expect(sampleAdmissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([
-      { type: "libredb", refusal: null },
-    ]);
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+    expect(admissions().map(({ type, refusal }) => ({ type, refusal }))).toEqual([{ type: "libredb", refusal: null }]);
   });
 });
 
@@ -483,7 +510,7 @@ describe("the seed assets directory", () => {
     }
   });
 
-  test("resolves a relative SEED_ASSETS_DIR against the working directory, as every other path setting is, and copies both samples from it", async () => {
+  test("resolves a relative SEED_ASSETS_DIR against the working directory, as every other path setting is, and copies the table's row from it", async () => {
     // The runner starts this file in the checkout root, so the test moves to another directory: a value resolved
     // against the checkout or the module's location would then name a directory that does not exist. That directory
     // is inside the checkout, so the relative value stays relative on Windows, where the temp directory can be on
@@ -499,9 +526,8 @@ describe("the seed assets directory", () => {
     process.chdir(workingDirectory);
     try {
       await startSampleSeeding();
-      expect(getSampleSeedState("sqlite-embedded-sample")).toEqual({ phase: "done" });
       expect(getSampleSeedState("libredb-embedded-sample")).toEqual({ phase: "done" });
-      expect(readdirSync(dataDir).sort()).toEqual(["sample-employees.db", "sample.libredb"]);
+      expect(readdirSync(dataDir)).toEqual(["sample.libredb"]);
     } finally {
       process.chdir(before);
       info.mockRestore();
@@ -511,17 +537,17 @@ describe("the seed assets directory", () => {
 
 describe("the seed state and the connection record", () => {
   test("a state is kept per seed id, on the process, until reset", () => {
-    expect(getSampleSeedState("sqlite-embedded-sample")).toBeUndefined();
-    setSampleSeedState("sqlite-embedded-sample", { phase: "seeding" });
+    expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toBeUndefined();
+    setSampleSeedState(PLANTED_SAMPLE_SEED_ID, { phase: "seeding" });
     setSampleSeedState("libredb-embedded-sample", {
       phase: "failed",
       reason: "asset-missing",
       sentence: unavailableSentence("asset-missing"),
     });
-    expect(getSampleSeedState("sqlite-embedded-sample")).toEqual({ phase: "seeding" });
+    expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({ phase: "seeding" });
     expect(getSampleSeedState("libredb-embedded-sample")?.phase).toBe("failed");
     resetSampleSeedStates();
-    expect(getSampleSeedState("sqlite-embedded-sample")).toBeUndefined();
+    expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toBeUndefined();
     expect(getSampleSeedState("libredb-embedded-sample")).toBeUndefined();
   });
 
@@ -595,22 +621,23 @@ describe("startSampleSeeding", () => {
     storageLocation();
     info.mockClear();
     try {
-      const seeding = startSampleSeeding();
-      expect(getSampleSeedState("sqlite-embedded-sample")).toEqual({ phase: "seeding" });
+      const seeding = seed();
+      expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({ phase: "seeding" });
       expect(getSampleSeedState("libredb-embedded-sample")).toEqual({ phase: "seeding" });
       await seeding;
-      expect(getSampleSeedState("sqlite-embedded-sample")).toEqual({ phase: "done" });
+      expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({ phase: "done" });
       expect(getSampleSeedState("libredb-embedded-sample")).toEqual({ phase: "done" });
-      expect(readdirSync(dataDir).sort()).toEqual(["sample-employees.db", "sample.libredb"]);
+      expect(readdirSync(dataDir).sort()).toEqual([PLANTED_SAMPLE_FILE, "sample.libredb"]);
       expect(
         readFileSync(path.join(dataDir, "sample.libredb")).equals(
           readFileSync(path.join(ROOT, "seed-assets", "libredb", "sample.libredb")),
         ),
       ).toBe(true);
+      expect(readFileSync(path.join(dataDir, PLANTED_SAMPLE_FILE)).equals(planted.bytes)).toBe(true);
       // The two copies run concurrently, so their lines arrive in either order.
       expect(info.mock.calls.map(([message, context]) => `${message}: ${context?.seedId}`).sort()).toEqual([
+        `Embedded sample copied: ${PLANTED_SAMPLE_SEED_ID}`,
         "Embedded sample copied: libredb-embedded-sample",
-        "Embedded sample copied: sqlite-embedded-sample",
       ]);
     } finally {
       info.mockRestore();
@@ -619,7 +646,7 @@ describe("startSampleSeeding", () => {
 
   test("a sample already present is one debug line and no info line", async () => {
     const dataDir = path.dirname(process.env.STORAGE_SQLITE_PATH ?? "");
-    writeFileSync(path.join(dataDir, "sample-employees.db"), "the user's edits");
+    writeFileSync(path.join(dataDir, PLANTED_SAMPLE_FILE), "the user's edits");
     writeFileSync(path.join(dataDir, "sample.libredb"), "the user's edits");
     const info = spyOn(logger, "info").mockImplementation(() => {});
     const debug = spyOn(logger, "debug").mockImplementation(() => {});
@@ -627,12 +654,13 @@ describe("startSampleSeeding", () => {
     storageLocation();
     info.mockClear();
     try {
-      await startSampleSeeding();
+      await seed();
       expect(info).not.toHaveBeenCalled();
       expect(debug.mock.calls.map(([message, context]) => `${message}: ${context?.seedId}`).sort()).toEqual([
+        `Embedded sample already present: ${PLANTED_SAMPLE_SEED_ID}`,
         "Embedded sample already present: libredb-embedded-sample",
-        "Embedded sample already present: sqlite-embedded-sample",
       ]);
+      expect(readFileSync(path.join(dataDir, PLANTED_SAMPLE_FILE), "utf8")).toBe("the user's edits");
       expect(readFileSync(path.join(dataDir, "sample.libredb"), "utf8")).toBe("the user's edits");
     } finally {
       info.mockRestore();
@@ -642,26 +670,34 @@ describe("startSampleSeeding", () => {
 
   test("a copy that fails is failed with its reason and sentence, logged once as a warning", async () => {
     process.env.SEED_ASSETS_DIR = temporaryDirectory();
+    rmSync(path.join(planted.declared.artifact, "sample", "data.db"));
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
-      await startSampleSeeding();
-      for (const seedId of ["sqlite-embedded-sample", "libredb-embedded-sample"]) {
-        expect(getSampleSeedState(seedId)).toEqual({
-          phase: "failed",
-          reason: "asset-missing",
-          sentence: unavailableSentence("asset-missing"),
-        });
-      }
+      await seed();
+      expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({
+        phase: "failed",
+        reason: "asset-missing",
+        sentence: unavailableSentence("asset-missing", undefined, "package"),
+      });
+      expect(getSampleSeedState("libredb-embedded-sample")).toEqual({
+        phase: "failed",
+        reason: "asset-missing",
+        sentence: unavailableSentence("asset-missing"),
+      });
       expect(
         warn.mock.calls.map(([message, context]) => `${message}: ${context?.seedId} ${context?.reason}`).sort(),
       ).toEqual([
+        `Embedded sample unavailable: ${PLANTED_SAMPLE_SEED_ID} asset-missing`,
         "Embedded sample unavailable: libredb-embedded-sample asset-missing",
-        "Embedded sample unavailable: sqlite-embedded-sample asset-missing",
       ]);
-      const [, context] = warn.mock.calls.find(([, c]) => c?.seedId === "sqlite-embedded-sample") ?? [];
-      expect(context?.assets).toBe(process.env.SEED_ASSETS_DIR);
-      expect(context?.target).toBe(sampleTarget(row("sqlite")));
-      expect(String(context?.error)).toContain("employee.db");
+      const [, rowContext] = warn.mock.calls.find(([, c]) => c?.seedId === "libredb-embedded-sample") ?? [];
+      expect(rowContext?.assets).toBe(process.env.SEED_ASSETS_DIR);
+      expect(rowContext?.target).toBe(sampleTarget(row("libredb")));
+      expect(String(rowContext?.error)).toContain("sample.libredb");
+      const [, context] = warn.mock.calls.find(([, c]) => c?.seedId === PLANTED_SAMPLE_SEED_ID) ?? [];
+      expect(context?.assets).toBe(planted.declared.artifact);
+      expect(context?.target).toBe(sampleTarget(plantedSpec()));
+      expect(String(context?.error)).toContain("data.db");
     } finally {
       warn.mockRestore();
     }
@@ -679,24 +715,20 @@ describe("startSampleSeeding", () => {
       const dataDir = path.dirname(process.env.STORAGE_SQLITE_PATH ?? "");
       const warn = spyOn(logger, "warn").mockImplementation(() => {});
       try {
+        // The table's row alone: a package's sample is read from its artifact, never from the seed assets directory.
         await startSampleSeeding();
-        for (const seedId of ["sqlite-embedded-sample", "libredb-embedded-sample"]) {
-          expect(getSampleSeedState(seedId)).toEqual({
-            phase: "failed",
-            reason: "asset-directory-unset",
-            sentence: unavailableSentence("asset-directory-unset"),
-          });
-        }
-        // The two copies settle in either order.
-        const lines = warn.mock.calls
-          .map(([message, context]) => ({
-            message,
-            seedId: context?.seedId,
-            reason: context?.reason,
-            assets: context?.assets,
-            target: context?.target,
-          }))
-          .sort((a, b) => String(a.seedId).localeCompare(String(b.seedId)));
+        expect(getSampleSeedState("libredb-embedded-sample")).toEqual({
+          phase: "failed",
+          reason: "asset-directory-unset",
+          sentence: unavailableSentence("asset-directory-unset"),
+        });
+        const lines = warn.mock.calls.map(([message, context]) => ({
+          message,
+          seedId: context?.seedId,
+          reason: context?.reason,
+          assets: context?.assets,
+          target: context?.target,
+        }));
         expect(lines).toEqual([
           {
             message: "Embedded sample unavailable",
@@ -704,13 +736,6 @@ describe("startSampleSeeding", () => {
             reason: "asset-directory-unset",
             assets: null,
             target: sampleTarget(row("libredb")),
-          },
-          {
-            message: "Embedded sample unavailable",
-            seedId: "sqlite-embedded-sample",
-            reason: "asset-directory-unset",
-            assets: null,
-            target: sampleTarget(row("sqlite")),
           },
         ]);
         for (const [, context] of warn.mock.calls) expect(String(context?.error)).toContain("SEED_ASSETS_DIR");
@@ -724,20 +749,20 @@ describe("startSampleSeeding", () => {
   test("a sample whose file is in place stays done with SEED_ASSETS_DIR unset, and nothing warns", async () => {
     delete process.env.SEED_ASSETS_DIR;
     const dataDir = path.dirname(process.env.STORAGE_SQLITE_PATH ?? "");
-    writeFileSync(path.join(dataDir, "sample-employees.db"), "the user's edits");
+    writeFileSync(path.join(dataDir, PLANTED_SAMPLE_FILE), "the user's edits");
     writeFileSync(path.join(dataDir, "sample.libredb"), "the user's edits");
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     const debug = spyOn(logger, "debug").mockImplementation(() => {});
     try {
-      await startSampleSeeding();
-      expect(getSampleSeedState("sqlite-embedded-sample")).toEqual({ phase: "done" });
+      await seed();
+      expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({ phase: "done" });
       expect(getSampleSeedState("libredb-embedded-sample")).toEqual({ phase: "done" });
       expect(warn).not.toHaveBeenCalled();
       expect(debug.mock.calls.map(([message, context]) => `${message}: ${context?.seedId}`).sort()).toEqual([
+        `Embedded sample already present: ${PLANTED_SAMPLE_SEED_ID}`,
         "Embedded sample already present: libredb-embedded-sample",
-        "Embedded sample already present: sqlite-embedded-sample",
       ]);
-      expect(readFileSync(path.join(dataDir, "sample-employees.db"), "utf8")).toBe("the user's edits");
+      expect(readFileSync(path.join(dataDir, PLANTED_SAMPLE_FILE), "utf8")).toBe("the user's edits");
       expect(readFileSync(path.join(dataDir, "sample.libredb"), "utf8")).toBe("the user's edits");
     } finally {
       warn.mockRestore();
@@ -746,19 +771,19 @@ describe("startSampleSeeding", () => {
   });
 
   test("an admission refusal is failed at once, logged once, and copies nothing", async () => {
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = process.env.STORAGE_SQLITE_PATH;
+    process.env[PLANTED_SAMPLE_PATH] = process.env.STORAGE_SQLITE_PATH;
     process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
-      const seeding = startSampleSeeding();
-      expect(getSampleSeedState("sqlite-embedded-sample")).toEqual({
+      const seeding = seed();
+      expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({
         phase: "failed",
         reason: "target-reserved",
-        sentence: unavailableSentence("target-reserved"),
+        sentence: unavailableSentence("target-reserved", undefined, "package"),
       });
       await seeding;
       expect(warn.mock.calls.map(([message, context]) => [message, context?.seedId, context?.reason])).toEqual([
-        ["Embedded sample unavailable", "sqlite-embedded-sample", "target-reserved"],
+        ["Embedded sample unavailable", PLANTED_SAMPLE_SEED_ID, "target-reserved"],
       ]);
       expect(getSampleSeedState("libredb-embedded-sample")).toBeUndefined();
       expect(readdirSync(path.dirname(process.env.STORAGE_SQLITE_PATH ?? ""))).toEqual([]);
@@ -773,12 +798,12 @@ describe("startSampleSeeding", () => {
       const dataDir = path.dirname(process.env.STORAGE_SQLITE_PATH ?? "");
       const blocker = path.join(temporaryDirectory(), "a-regular-file");
       writeFileSync(blocker, "");
-      process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(blocker, "sample-employees.db");
+      process.env[PLANTED_SAMPLE_PATH] = path.join(blocker, PLANTED_SAMPLE_FILE);
       const warn = spyOn(logger, "warn").mockImplementation(() => {});
       const info = spyOn(logger, "info").mockImplementation(() => {});
       try {
-        const seeding = startSampleSeeding();
-        expect(getSampleSeedState("sqlite-embedded-sample")).toEqual({
+        const seeding = seed();
+        expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toEqual({
           phase: "failed",
           reason: "target-unreadable",
           sentence: unavailableSentence("target-unreadable", "ENOTDIR"),
@@ -788,7 +813,7 @@ describe("startSampleSeeding", () => {
         expect(getSampleSeedState("libredb-embedded-sample")).toEqual({ phase: "done" });
         expect(readdirSync(dataDir)).toEqual(["sample.libredb"]);
         expect(warn.mock.calls.map(([message, context]) => [message, context?.seedId, context?.reason])).toEqual([
-          ["Embedded sample unavailable", "sqlite-embedded-sample", "target-unreadable"],
+          ["Embedded sample unavailable", PLANTED_SAMPLE_SEED_ID, "target-unreadable"],
         ]);
         expect(String(warn.mock.calls[0]?.[1]?.error)).toContain("ENOTDIR");
       } finally {
@@ -800,17 +825,17 @@ describe("startSampleSeeding", () => {
 
   test("keeps the admissions it computed for the process, replacing an earlier call's, until a reset", async () => {
     const dataDir = path.dirname(process.env.STORAGE_SQLITE_PATH ?? "");
-    writeFileSync(path.join(dataDir, "sample-employees.db"), "");
+    writeFileSync(path.join(dataDir, PLANTED_SAMPLE_FILE), "");
     writeFileSync(path.join(dataDir, "sample.libredb"), "");
     expect(seededSampleAdmissions()).toEqual([]);
-    await startSampleSeeding();
-    expect(seededSampleAdmissions()).toEqual(sampleAdmissions());
+    await seed();
+    expect(seededSampleAdmissions()).toEqual(admissions());
     // Read from the environment as it was: a later change is not seen until the next call.
-    process.env.SQLITE_EMBEDDED_SAMPLE = "false";
-    expect(seededSampleAdmissions().map(({ type }) => type)).toEqual(["sqlite", "libredb"]);
-    await startSampleSeeding();
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+    expect(seededSampleAdmissions().map(({ type }) => type)).toEqual([PLANTED_SAMPLE_ENGINE, "libredb"]);
+    await seed();
     expect(seededSampleAdmissions().map(({ type }) => type)).toEqual(["libredb"]);
-    expect(getSampleSeedState("sqlite-embedded-sample")).toBeUndefined();
+    expect(getSampleSeedState(PLANTED_SAMPLE_SEED_ID)).toBeUndefined();
     resetSampleSeedStates();
     expect(seededSampleAdmissions()).toEqual([]);
   });

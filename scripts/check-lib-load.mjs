@@ -32,7 +32,10 @@
  * 6. For each format, a child `node` (scripts/load-lib-admission.mjs) loads the providers entry, awaits its
  *    `admitBundledProviders()`, the library's admission of the packages its build composed
  *    (src/lib/provider-host/library-admission.ts), then opens each admitted engine: it binds and closes a port on
- *    127.0.0.1, builds the engine's provider with `createDatabaseProvider` and awaits `connect()` on that port. The
+ *    127.0.0.1, builds the engine's provider with `createDatabaseProvider` and awaits `connect()` on that port, and an
+ *    engine whose packed manifest grants it a local file (`grants.grants.opensLocalFile`) also names a directory the
+ *    child made as its database, since such an engine opens a file rather than dial a port and no file opens on a
+ *    directory. The
  *    step fails unless the packages admitted are exactly the lock's entries, by name, version, digest and engines, none
  *    is refused, and each open's `connect()` rejects not-sent with an error that is the package's own: neither
  *    `PackageEngineUnsupportedError`, `ProviderUnavailableError` nor `UnknownProviderError`, which answer an engine its
@@ -412,7 +415,8 @@ function comparablePackages(entries) {
 
 /**
  * The packed lock's entries, each with its entry file's composed specifier, `./providers/<name>/<version>/<entry>`,
- * `<entry>` its packed manifest's `runtime.entry`.
+ * `<entry>` its packed manifest's `runtime.entry`, and the ids of its manifest's engines whose grants open a local
+ * file (`grants.grants.opensLocalFile`).
  * @param {string} distDir
  */
 function lockedPackages(distDir) {
@@ -420,8 +424,19 @@ function lockedPackages(distDir) {
   return lock.entries.map((entry) => {
     const directory = path.join(distDir, "providers", ...entry.name.split("/"), entry.version);
     const manifest = JSON.parse(fs.readFileSync(path.join(directory, "libredb-provider.json"), "utf8"));
-    return { ...entry, specifier: `${COMPOSED_PREFIX}${entry.name}/${entry.version}/${manifest.runtime.entry}` };
+    return {
+      ...entry,
+      specifier: `${COMPOSED_PREFIX}${entry.name}/${entry.version}/${manifest.runtime.entry}`,
+      localFileEngines: manifest.engines
+        .filter((engine) => engine.grants.grants.opensLocalFile === true)
+        .map((engine) => engine.id),
+    };
   });
+}
+
+/** The admission child's arguments after its entry file: `--local-file <engine>` for each engine granted a local file. */
+function localFileArguments(packages) {
+  return packages.flatMap(({ localFileEngines }) => localFileEngines.flatMap((engine) => ["--local-file", engine]));
 }
 
 /**
@@ -477,11 +492,13 @@ function openFailure(open) {
 }
 
 /**
- * Runs the admission child (scripts/load-lib-admission.mjs) over `file` with a 1 GB heap, and answers its failures
- * against `expected`, each sentence starting with `label`.
+ * Runs the admission child (scripts/load-lib-admission.mjs) over `file` with a 1 GB heap, naming the engines of
+ * `packages` granted a local file, and answers its failures against the packages, each sentence starting with `label`.
  */
-function admissionRun(label, file, cwd, expected, { env, timeoutMs }) {
-  const result = spawnSync("node", ["--max-old-space-size=1024", LOAD_LIB_ADMISSION, file], {
+function admissionRun(label, file, cwd, packages, { env, timeoutMs }) {
+  const expected = comparablePackages(packages);
+  const args = ["--max-old-space-size=1024", LOAD_LIB_ADMISSION, file, ...localFileArguments(packages)];
+  const result = spawnSync("node", args, {
     cwd,
     env: admissionEnvironment(env),
     encoding: "utf8",
@@ -520,17 +537,17 @@ function admissionRun(label, file, cwd, expected, { env, timeoutMs }) {
  * @returns {{ packages: number, failures: string[] }}
  */
 export function admissionFailures(packageDir, { env, timeoutMs = 120_000 }) {
-  const expected = comparablePackages(lockedPackages(path.join(packageDir, "dist")));
+  const packages = lockedPackages(path.join(packageDir, "dist"));
   const failures = ADMISSION_ENTRIES.flatMap(({ format, entry }) =>
     admissionRun(
       `the ${format} admission of the packed library (dist/${entry})`,
       path.join(packageDir, "dist", entry),
       packageDir,
-      expected,
+      packages,
       { env, timeoutMs },
     ),
   );
-  return { packages: failures.length === 0 ? expected.length : 0, failures };
+  return { packages: failures.length === 0 ? packages.length : 0, failures };
 }
 
 /**
@@ -578,7 +595,7 @@ export function bundledHostFailures(packageDir, temp, { env, timeoutMs = 120_000
       const input = `dist/${specifier.slice(2)}`;
       if (!inputs.has(input)) failures.push(`${label} does not carry ${input}, the entry file of ${name} ${version}.`);
     }
-    failures.push(...admissionRun(label, outfile, directory, expected, { env, timeoutMs }));
+    failures.push(...admissionRun(label, outfile, directory, packages, { env, timeoutMs }));
     const left = fs.readdirSync(directory);
     if (left.length !== 1 || left[0] !== host) {
       failures.push(`${label} left ${JSON.stringify(left.sort())} in its directory, which held ${host} alone.`);

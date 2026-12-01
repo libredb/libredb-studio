@@ -21,7 +21,7 @@ Four measured shapes drive the transport (2026-08-27, sqld 0.24.33 and a Turso C
 
 - A failed statement answers HTTP 200, with the failure inside `results[]`, so the status never says a statement ran.
 - An authentication failure answers a different envelope, `{"error": "<string>"}`, with 401 for no token and 400 for a malformed one.
-- Every integer arrives as a decimal string; one past 2^53 is handed on as its exact digits, and the same digits are bound back as the integer (`src/int64.ts`, the package's own copy of the rule Studio's SQLite driver states).
+- Every integer arrives as a decimal string; one past 2^53 is handed on as its exact digits, and the same digits are bound back as the integer (`src/int64.ts`, the package's own copy of the rule SQLite's provider package states).
 - `GET /version` is a sqld route that Turso Cloud does not have, so a deployment that publishes no version is not a broken one.
 
 ## Connection

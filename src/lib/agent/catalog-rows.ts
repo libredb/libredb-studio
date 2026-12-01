@@ -56,7 +56,7 @@ export {
  *  - PostgreSQL: `postgres.ts`'s `COUNTS_RELATION_ARM` is the CASE its own counts and
  *    listings are taken from, so a relation this path calls a `view` is the one its
  *    object browser draws under Views.
- *  - SQLite: `sqlite_schema.type` carries exactly the four words `sqlite.ts` declares as
+ *  - SQLite: `sqlite_schema.type` carries exactly the four words SQLite's provider package declares as
  *    ids, so the map is the identity. The composed catalog read selects `table` and
  *    `view` only; the other two are here because the map is the engine's vocabulary and
  *    not this reading's sample of it (ruling 5a).

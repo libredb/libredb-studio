@@ -165,7 +165,8 @@ export function assertOwnerPoolHonoured(engine: EngineRecord, execution: Provide
  * Refuse a denied file-access posture (`allowExternalFileAccess: false`, the provider's own condition) where the
  * record's `grants.deniedFileAccessRefusal` refuses one, with that sentence, before the storage location, the
  * connection's file or the engine is touched (FND-2 slice 3, docs/SECURITY.md "Embedded file connection boundaries").
- * An absent posture is not a denied one.
+ * An absent posture is not a denied one here; the factory's cached paths frame an absent posture as denied before they
+ * check it (`openWritable` and `openPackageEntry` in ./factory), so a cached open refuses it.
  */
 function assertFileAccessPostureHonoured(engine: EngineRecord, execution: ProviderExecutionContext): void {
   const sentence = engine.grants.deniedFileAccessRefusal;

@@ -31,8 +31,6 @@ src/lib/db/
 │   │   ├── sql-base.ts         # SQL-specific base class
 │   │   ├── postgres.ts         # PostgreSQL Strategy
 │   │   ├── mysql.ts            # MySQL Strategy
-│   │   ├── sqlite.ts           # SQLite Strategy
-│   │   ├── sqlite-driver.ts    # SQLite runtime driver adapter (bun:sqlite | node:sqlite)
 │   │   ├── duckdb/             # DuckDB Strategy (embedded analytical engine, native N-API driver)
 │   │   │   ├── index.ts        #   DuckDBProvider
 │   │   │   ├── client.ts       #   The one file that imports @duckdb/node-api (instance, connection, interrupt)
@@ -169,8 +167,7 @@ BaseDatabaseProvider (abstract)
 ├── SQLBaseProvider (abstract) ─────────────┐
 │   ├── PostgresProvider                    │
 │   ├── MySQLProvider                       │ SQL Databases
-│   ├── SQLiteProvider                      │ (shared SQL utilities)
-│   ├── DuckDBProvider                      │
+│   ├── DuckDBProvider                      │ (shared SQL utilities)
 │   ├── OracleProvider                      │
 │   ├── Db2Provider                         │
 │   ├── MSSQLProvider                       │
@@ -220,7 +217,7 @@ Being driver-free and reached over HTTP is not what decides the base class. `Cli
 
 The search providers are the same pattern with one twist: **two type-ids, one module.** `ElasticsearchProvider` and `OpenSearchProvider` are thin subclasses of an internal base in `providers/sql/search/`, because measured against live servers the two products differ only in wire detail (endpoint path, envelope keys, fault names — one row each in the transport's dialect table) and in exactly one thing above the wire. That one thing is `OFFSET`: `LIMIT 2 OFFSET 1` is HTTP 200 on OpenSearch 3.8.0 and HTTP 400 `parsing_exception` on Elasticsearch 9.1.4, so `prepareQuery()` is overridden to **refuse** the second page on Elasticsearch rather than send a clause the grammar has no rule for, or silently drop it and hand the editor page one to append as if it were page two. The difference is declared as a per-product trait, never asked as `this.dialect === …` — the same rule `CLAUDE.md` states for `=== 'mongodb'`. See [providers/elasticsearch.md](./providers/elasticsearch.md) and [providers/opensearch.md](./providers/opensearch.md).
 
-The `SQLiteProvider` loads its embedded driver at runtime through `sqlite-driver.ts`: `bun:sqlite` under Bun, `node:sqlite` under plain Node (Node >= 24 built-in). Set `LIBREDB_SQLITE_DRIVER=bun|node` to force a driver. `better-sqlite3` is **not** used by the DB provider — it is only the SQLite driver for the storage layer (`src/lib/storage/`).
+SQLite's provider package opens every database through the runtime's `node:sqlite`, under Bun and under Node alike ([packages/provider-sqlite/docs/sqlite.md](../packages/provider-sqlite/docs/sqlite.md)). `better-sqlite3` is **not** used by the DB provider: it is only the SQLite driver for the storage layer (`src/lib/storage/`).
 
 **Key files:**
 
@@ -277,7 +274,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | Oracle | `oracle` | SQL | [providers/oracle.md](./providers/oracle.md) |
 | Db2 LUW | `db2` | SQL | [providers/db2.md](./providers/db2.md) |
 | Microsoft SQL Server | `mssql` | SQL | [providers/mssql.md](./providers/mssql.md) |
-| SQLite | `sqlite` | SQL (embedded) | [providers/sqlite.md](./providers/sqlite.md) |
+| SQLite | `sqlite` | SQL (embedded) | [packages/provider-sqlite/docs/sqlite.md](../packages/provider-sqlite/docs/sqlite.md) |
 | libSQL | `libsql` | SQL (SQLite over a network) | [packages/provider-libsql/docs/libsql.md](../packages/provider-libsql/docs/libsql.md) |
 | DuckDB | `duckdb` | SQL (embedded, analytical) | [providers/duckdb.md](./providers/duckdb.md) |
 | Redis | `redis` | Key-Value | [providers/redis.md](./providers/redis.md) |

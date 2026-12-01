@@ -234,11 +234,13 @@ beforeAll(async () => {
         },
       },
     ],
+    // The rowed engines open no file, so their rows refuse no denied file access posture, as a network engine's row
+    // states: the cached path reads an absent posture as denied, and a caller of these engines hands none.
     {
-      [FULL]: { agentExecution: true },
-      [WORDS]: { agentExecution: true, ownWords: "scrubbed" },
-      [TUNNEL]: { sshTunnel: null },
-      [PAGED_PACKAGE.engine]: { grammarSha256: declaredGrammarSha256(PAGED_PACKAGE) },
+      [FULL]: { agentExecution: true, deniedFileAccessRefusal: null },
+      [WORDS]: { agentExecution: true, ownWords: "scrubbed", deniedFileAccessRefusal: null },
+      [TUNNEL]: { sshTunnel: null, deniedFileAccessRefusal: null },
+      [PAGED_PACKAGE.engine]: { grammarSha256: declaredGrammarSha256(PAGED_PACKAGE), deniedFileAccessRefusal: null },
     },
   );
 });
@@ -890,6 +892,33 @@ describe("the published library's session-backed provider", () => {
     expect(bare.getCapabilities().supportsQueryCancel).toBe(false);
     expect(supportsQueryCancel(bare)).toBe(false);
     expect((bare as { cancelQuery?: unknown }).cancelQuery).toBeUndefined();
+  });
+
+  test("a connected session whose open withdraws console.cancel and runs its statements on the host's thread answers those run controls through getCapabilities, as POST /api/db/provider-meta does, and its cancelQuery is refused as not offered, not-sent, before the package is called", async () => {
+    const seen = hooksFor(FULL, {
+      open: () =>
+        Promise.resolve({
+          handle: { session: randomUUID() },
+          refine: { calls: { console: { cancel: "not-offered" } }, runsStatements: "on-host-thread" },
+        }),
+    });
+    const provider = await createDatabaseProvider(connectionOf(FULL));
+    // Before the open the record's declared calls answer, as provider-meta answers them before any open.
+    expect(provider.getCapabilities().supportsQueryCancel).toBe(true);
+    expect(provider.getCapabilities().blocksServerWhileRunning).toBeUndefined();
+    await provider.connect();
+    expect(provider.getCapabilities()).toMatchObject({ supportsQueryCancel: false, blocksServerWhileRunning: true });
+    // The member stays, since the provider's shape is fixed when it is built from the record, which offers the cancel.
+    if (!supportsQueryCancel(provider)) throw new Error("the record offers console.cancel, so the member is present");
+    const refused = await rejection(() => provider.cancelQuery(randomUUID()));
+    expect(refused).toBeInstanceOf(FacetNotOfferedError);
+    expect((refused as FacetNotOfferedError).facet).toBe("console");
+    expect((refused as FacetNotOfferedError).operation).toBe("cancel");
+    expect(notSent(refused)).toBe(true);
+    expect(names(seen)).toEqual(["open"]);
+    await provider.disconnect();
+    // Closed again, the record's declared calls answer.
+    expect(provider.getCapabilities().supportsQueryCancel).toBe(true);
   });
 
   test("an out-of-range describeObjects limit or scanKeysPage count is refused in the routes' words, not-sent, before the package is called", async () => {
@@ -1831,16 +1860,18 @@ describe("the published library's session-backed provider over the distribution'
   test("for every package the distribution bundles, getOrCreateProvider answers its engine a connected provider over one cached session whose members reach the calls its manifest offers, and removeProvider closes it", async () => {
     await overBundledEngines(async (pkg, declared, seen) => {
       const connection = connectionOf(declared.id, { host: "127.0.0.1", port: 1 });
+      // The full editor reach: the cached path reads an absent posture as denied, which a file engine's grant refuses.
+      const trusted = { allowExternalFileAccess: true };
       let provider: DatabaseProvider | undefined;
       expect(
         await reaches(seen, "open", async () => {
-          provider = await getOrCreateProvider(connection);
+          provider = await getOrCreateProvider(connection, {}, trusted);
         }),
       ).toBe(true);
       if (provider === undefined) throw new Error(`getOrCreateProvider answered no provider for ${declared.id}`);
       expect(provider.isConnected()).toBe(true);
       const before = seen.length;
-      await getOrCreateProvider(connection);
+      await getOrCreateProvider(connection, {}, trusted);
       expect(seen.slice(before)).not.toContain("open");
       expect(getProviderCacheStats().connections).toContain(connection.id);
       expectMembersOffered(provider, pkg, declared);

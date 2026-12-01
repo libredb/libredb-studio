@@ -402,7 +402,7 @@ describe("the factory's editor cache and a provider package's engine", () => {
     seen.length = 0;
     const connection = packageConnection();
     const engine = engineOf("acmecached");
-    const owned = { owner: "alice-subject", ownerPoolMax: 2 };
+    const owned = { allowExternalFileAccess: true, owner: "alice-subject", ownerPoolMax: 2 };
     for (const execution of [ADMIN, owned]) {
       const editor = await getOrCreateEditorSession(connection, engine, execution);
       const metadata = await getOrCreateMetadataSession(connection, engine, execution);
@@ -431,7 +431,7 @@ describe("the factory's editor cache and a provider package's engine", () => {
     seen.length = 0;
     const connection = packageConnection();
     const engine = engineOf("acmecached");
-    const owned = { owner: "alice-subject", ownerPoolMax: 2 };
+    const owned = { allowExternalFileAccess: true, owner: "alice-subject", ownerPoolMax: 2 };
     const entry = await getOrCreateEditorSession(connection, engine, ADMIN);
     const ownedEntry = await getOrCreateEditorSession(connection, engine, owned);
     const standIn = legacyConnection();

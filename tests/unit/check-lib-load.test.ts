@@ -539,10 +539,14 @@ describe("the packed library's admission and opens", () => {
       : `${body}\nexports.admitBundledProviders = admitBundledProviders;\nexports.createDatabaseProvider = createDatabaseProvider;\n`;
   }
 
-  /** A consumer-shaped install of a planted library whose lock names `entries` and whose providers entries are `files`. */
+  /**
+   * A consumer-shaped install of a planted library whose lock names `entries` and whose providers entries are `files`;
+   * the listed package's manifest grants its engine a local file exactly when `opensLocalFile` is true.
+   */
   function plantedLibrary(
     entries: readonly (typeof LISTED)[],
     files: { esm: string; cjs: string },
+    opensLocalFile = false,
   ): { root: string; packageDir: string; env: Record<string, string | undefined> } {
     const root = scratch("lib-load-admission-");
     expect(ancestorNodeModules(root, existsSync)).toBeNull();
@@ -550,7 +554,10 @@ describe("the packed library's admission and opens", () => {
     write(packageDir, {
       "package.json": '{"name":"planted-lib","version":"0.0.0"}',
       "dist/providers/providers.lock.json": `${JSON.stringify({ lockVersion: 1, entries })}\n`,
-      "dist/providers/@acme/provider-listed/1.0.0/libredb-provider.json": `${JSON.stringify({ runtime: { entry: "dist/index.mjs" } })}\n`,
+      "dist/providers/@acme/provider-listed/1.0.0/libredb-provider.json": `${JSON.stringify({
+        runtime: { entry: "dist/index.mjs" },
+        engines: [{ id: "acmelisted", grants: { grants: { opensLocalFile } } }],
+      })}\n`,
       "dist/providers/@acme/provider-listed/1.0.0/dist/index.mjs": "export default {};\n",
       "dist/providers.mjs": files.esm,
       "dist/providers.js": files.cjs,
@@ -637,6 +644,43 @@ describe("the packed library's admission and opens", () => {
         /^the cjs bundled host of the packed library \(bundled-host\/cjs\/host\.cjs\) exited 1: [\s\S]*ENOENT/,
       ),
     ]);
+  });
+
+  test("an engine whose packed manifest grants a local file is opened on a directory, so its connect reaches the package's own refusal", () => {
+    // The planted open answers the open check's refusal unless its connection names an existing directory as its
+    // database, which only a package's open can refuse: no database file opens on a directory.
+    const onADirectory = [
+      'const fs = process.getBuiltinModule("node:fs");',
+      "const database = connection.database;",
+      'if (typeof database === "string" && fs.statSync(database, { throwIfNoEntry: false })?.isDirectory()) {',
+      `  throw ${REFUSED_CONNECT};`,
+      "}",
+      'throw Object.assign(new Error("planted"), { name: "DatabaseConfigError", code: "CONFIG_ERROR", outcome: "not-sent" });',
+    ].join("\n");
+    const files = {
+      esm: providersEntry("esm", MATCHING, onADirectory),
+      cjs: providersEntry("cjs", MATCHING, onADirectory),
+    };
+    const granted = plantedLibrary([LISTED], files, true);
+    expect(admissionFailures(granted.packageDir, { env: granted.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(bundledHostFailures(granted.packageDir, granted.root, { env: granted.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+
+    // Without the grant the engine is opened on the refused port alone, names no database, and the open check's
+    // refusal is not the package's answer.
+    const ungranted = plantedLibrary([LISTED], files);
+    expect(admissionFailures(ungranted.packageDir, { env: ungranted.env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: ["esm", "cjs"].map(
+        (format) =>
+          `the ${format} admission of the packed library (dist/providers.${format === "esm" ? "mjs" : "js"}) opened the engine acmelisted, and its open answered DatabaseConfigError (CONFIG_ERROR, not-sent) at connect, not the package's own not-sent refusal of a refused connect.`,
+      ),
+    });
   });
 
   test("a composed providers specifier that names no lock entry's entry file, or a lock entry no specifier names, fails by name", () => {

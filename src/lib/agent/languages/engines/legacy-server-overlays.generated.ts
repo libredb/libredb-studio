@@ -33,7 +33,6 @@ import { RABBITMQ_SERVER_OVERLAY } from "@/lib/agent/languages/rabbitread/engine
 import { REDIS_SERVER_OVERLAY } from "@/lib/agent/languages/rediscli/engines/redis";
 import { S3_SERVER_OVERLAY } from "@/lib/agent/languages/s3api/engines/s3";
 import { SNMP_SERVER_OVERLAY } from "@/lib/agent/languages/snmpget/engines/snmp";
-import { SQLITE_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/sqlite";
 import { TRINO_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/trino";
 import { WEAVIATE_SERVER_OVERLAY } from "@/lib/agent/languages/weaviateapi/engines/weaviate";
 
@@ -71,7 +70,6 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   redis: Object.freeze({ ...REDIS_SERVER_OVERLAY }),
   s3: Object.freeze({ ...S3_SERVER_OVERLAY }),
   snmp: Object.freeze({ ...SNMP_SERVER_OVERLAY }),
-  sqlite: Object.freeze({ ...SQLITE_SERVER_OVERLAY }),
   trino: Object.freeze({ ...TRINO_SERVER_OVERLAY }),
   weaviate: Object.freeze({ ...WEAVIATE_SERVER_OVERLAY }),
 } satisfies AgentEngineServerOverlays);

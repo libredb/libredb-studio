@@ -1651,8 +1651,8 @@ function isStatementFailure(error: unknown): error is DatabaseError {
  * the acquisition's own refusal, so reaching it means the injected acquirer is not the profile
  * seam, a server fault that propagates and is never a model-visible outcome. The sibling fault,
  * a provider that has `queryReadOnly` but was not opened under the profile, is detected inside
- * the provider (`postgres.ts`, `sqlite.ts` both throw when the read-only execution context is
- * absent), which lands at the query phase and becomes a repairable database error; it is
+ * the provider (`postgres.ts` throws when the read-only execution context is absent, as SQLite's
+ * legacy provider did), which lands at the query phase and becomes a repairable database error; it is
  * unreachable through `acquireExecutionProfileProvider`, which sets that context for the
  * profile it was asked for.
  *
@@ -4141,7 +4141,7 @@ async function runCuratedRead(
   // `<label>, <rowCount> row(s)` with nothing in it saying rows were dropped — a cap read
   // as a count, which is that same defect one reading over (#513). So an unnarrowed reading that
   // overflows is refused the way the byte bound refuses below and the way the read path
-  // refuses a row overflow (`postgres.ts`, `sqlite.ts`), while a reading the model asked to
+  // refuses a row overflow (`postgres.ts`, SQLite's provider package), while a reading the model asked to
   // cut is delivered cut, because ten rows asked for and ten delivered is a complete
   // answer to what was asked.
   if (modelLimit === undefined && narrowed.length > budget.maxResultRows) {

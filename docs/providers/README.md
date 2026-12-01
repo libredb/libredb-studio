@@ -11,7 +11,7 @@ until its engine moves into its own package, where it is rewritten from the pack
 | Oracle | `oracle` | SQL | `oracledb` (Thin) | SQL | [oracle.md](./oracle.md) |
 | Db2 LUW | `db2` | SQL | `db2-node` (native N-API addon, Rust DRDA client) | SQL (Db2) | [db2.md](./db2.md) |
 | Microsoft SQL Server | `mssql` | SQL | `mssql` | SQL (T-SQL) | [mssql.md](./mssql.md) |
-| SQLite | `sqlite` | SQL (embedded) | `bun:sqlite` (Bun) / `node:sqlite` (Node) | SQL | [sqlite.md](./sqlite.md) |
+| SQLite | `sqlite` | SQL (embedded) | `node:sqlite` | SQL | [sqlite.md](../../packages/provider-sqlite/docs/sqlite.md) |
 | libSQL | `libsql` | SQL (SQLite over a network) | none (HTTP: the Hrana protocol, `POST /v2/pipeline`) | SQL (SQLite) | [libsql.md](../../packages/provider-libsql/docs/libsql.md) |
 | DuckDB | `duckdb` | SQL (embedded, analytical) | `@duckdb/node-api` (native N-API addon) | SQL (DuckDB) | [duckdb.md](./duckdb.md) |
 | Redis | `redis` | Key-Value | `ioredis` | JSON | [redis.md](./redis.md) |
@@ -439,7 +439,7 @@ DuckDB each take a path resolved *in the Studio process* and LibreDB a directory
 a network. SQLite and LibreDB also ship a ready-made sample connection, "Sample (Employees)" and
 "Sample (LibreDB)", which appear in the sidebar with no configuration at all, so the fastest way to
 exercise those two is to click one rather than to fill this dialog in. DuckDB ships no sample: build a
-local file instead, as [duckdb.md](./duckdb.md) describes. See [sqlite.md](./sqlite.md),
+local file instead, as [duckdb.md](./duckdb.md) describes. See [sqlite.md](../../packages/provider-sqlite/docs/sqlite.md),
 [duckdb.md](./duckdb.md) and [libredb.md](./libredb.md).
 
 **Two rows differ from what the compose file's environment asks for**, which is why they are stated

@@ -36,9 +36,9 @@ const KAFKA_RESERVED_TOPIC_NAMES: ReadonlySet<string> = new Set([".", ".."]);
 /** A partition id is an INT32 on the wire. */
 const KAFKA_MAX_PARTITION = 2147483647;
 /**
- * An offset is an INT64 on the wire, so the largest is 2^63 - 1, derived rather than spelled:
- * tests/unit/db/sqlite-int64.test.ts reserves the digits for SQLite's bind rule in
- * sql/sqlite-int64.ts, which is a different rule this provider must not import.
+ * An offset is an INT64 on the wire, so the largest is 2^63 - 1, derived rather than spelled.
+ * SQLite's 64-bit bind rule, in SQLite's own provider package, is a different rule this provider
+ * must not import.
  */
 const KAFKA_MAX_OFFSET = (BigInt(1) << BigInt(63)) - BigInt(1);
 

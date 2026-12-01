@@ -10,7 +10,7 @@
  *   it for a provider package's engine, read without opening a session. A package states its capabilities as
  *   declarations Studio admits, never as a built provider's answer, so the composition reads only those and Studio's
  *   grants; where the connection's editor session is open, provider-meta spreads that session's own run controls
- *   (`sessionRunControls`) over it. It never tells a legacy record from a package's, and tests/unit/db/record-capabilities.test.ts holds it,
+ *   (`sessionRunControls`) over it, as the published library's session-backed provider does over the session it holds. It never tells a legacy record from a package's, and tests/unit/db/record-capabilities.test.ts holds it,
  *   applied to each legacy record, its provider's declared model and its bridged session's calls and maintenance, equal
  *   to provider-meta's answer for that engine on every member it composes from the session or the record's editor
  *   facts.

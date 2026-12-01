@@ -26,9 +26,8 @@ starting with the first release that includes the release-artifacts workflow —
 have Docker images only.
 
 > **Runtime note:** every channel here runs the production server under Node (`node server.js`), including the Docker image: the default tag's runner stage is the official Node 26 `trixie-slim` image, the `-alpine` tag's is the official Node 26 `alpine3.23` image (each pinned to one Node 26 release by its Dockerfile's `FROM` line) and the `-alpine-slim` tag's is Alpine's own `nodejs` package (see [Image tag model](#image-tag-model)), and in all three `CMD` execs `node server.js`; Bun is only used to install dependencies and pack the bundled providers during the Docker build (see [Bundled providers directory](#bundled-providers-directory)) and for local development (`bun dev`).
-> The SQLite DB provider adapts to whichever runtime it finds
-> (`bun:sqlite` under Bun, `node:sqlite` under Node) — see
-> [docs/providers/sqlite.md, Runtime & driver selection](providers/sqlite.md#runtime--driver-selection).
+> The SQLite DB provider opens every database through `node:sqlite`, under Bun and under Node alike; see
+> [packages/provider-sqlite/docs/sqlite.md, Where a statement runs](../packages/provider-sqlite/docs/sqlite.md#where-a-statement-runs).
 
 ## Zero-config first run
 
@@ -1782,7 +1781,7 @@ macOS, missing artifact) and prints a summary. Where each channel runs in CI:
 
 The next-dev row's servers get this checkout's `seed-assets` from `playwright.config.ts`, the tarball channel, which has no launcher, gets it from the script, as a user running `server.js` directly would, and the docker channel runs on the image's `ENV`.
 Every channel the script starts through a launcher runs with no inherited `SEED_ASSETS_DIR`, so it runs on the value its launcher sets ([Built-in sample assets](#built-in-sample-assets)), and a wrong value fails it.
-A launcher that sets nothing fails it as well: the server never takes the assets from its working directory, so both samples are listed unavailable as `asset-directory-unset`, never as connections, and the spec's two query tests fail on them; its sidebar test still passes, since an Unavailable row shows the sample's name.
+A launcher that sets nothing fails it as well: the server never takes the assets from its working directory, so the sample of Studio's own table, LibreDB's, is listed unavailable as `asset-directory-unset`, never as a connection, and the spec's query test on it fails; its sidebar test still passes, since an Unavailable row shows the sample's name.
 The default `scripts/next-with-seed-assets.mjs` sets for `bun dev` and `bun start` when neither the shell nor a `.env` file sets one is not exercised here, since `playwright.config.ts` sets the variable; that launcher's own unit test proves it.
 
 ### First-release validation runbook

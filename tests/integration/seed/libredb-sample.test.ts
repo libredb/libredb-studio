@@ -86,9 +86,9 @@ describe("the LibreDB sample", () => {
 
   // The factory refuses every open of a type LIBREDB_ENABLED_PROVIDERS leaves out, so the sample is off then (D473).
   test("it is off when LIBREDB_ENABLED_PROVIDERS leaves out libredb or is refused as a whole", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "sqlite";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres";
     expect(enabled()).toBe(false);
-    process.env.LIBREDB_ENABLED_PROVIDERS = "sqlite, libredb";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres, libredb";
     expect(enabled()).toBe(true);
     process.env.LIBREDB_ENABLED_PROVIDERS = "libredb,postgresql";
     expect(enabled()).toBe(false);

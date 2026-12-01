@@ -20,7 +20,6 @@ const FLAT: Readonly<Record<string, string>> = {
   mysql: "sql/mysql-engine-facets",
   mssql: "sql/mssql-engine-facets",
   oracle: "sql/oracle-engine-facets",
-  sqlite: "sql/sqlite-engine-facets",
   redis: "keyvalue/redis-engine-facets",
   libredb: "embedded/libredb-engine-facets",
   elasticsearch: "sql/search/elasticsearch-engine-facets",

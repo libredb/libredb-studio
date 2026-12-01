@@ -71,13 +71,6 @@ import {
   SPARK_MODIFY_COLUMN,
 } from "@/lib/db/providers/sql/spark/migration-ddl";
 import {
-  SQLITE_ADD_FOREIGN_KEY,
-  SQLITE_CREATE_TABLE_FOREIGN_KEY,
-  SQLITE_DROP_COLUMN,
-  SQLITE_DROP_FOREIGN_KEY,
-  SQLITE_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/sqlite-migration-ddl";
-import {
   TRINO_ADD_FOREIGN_KEY,
   TRINO_CREATE_INDEX,
   TRINO_CREATE_TABLE_FOREIGN_KEY,
@@ -101,7 +94,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     databend: DATABEND_CREATE_TABLE_FOREIGN_KEY,
     duckdb: DUCKDB_CREATE_TABLE_FOREIGN_KEY,
     spark: SPARK_CREATE_TABLE_FOREIGN_KEY,
-    sqlite: SQLITE_CREATE_TABLE_FOREIGN_KEY,
     trino: TRINO_CREATE_TABLE_FOREIGN_KEY,
   }),
   createTableRefusal: Object.freeze({
@@ -139,7 +131,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     databend: DATABEND_ADD_FOREIGN_KEY,
     duckdb: DUCKDB_ADD_FOREIGN_KEY,
     spark: SPARK_ADD_FOREIGN_KEY,
-    sqlite: SQLITE_ADD_FOREIGN_KEY,
     trino: TRINO_ADD_FOREIGN_KEY,
   }),
   dropForeignKey: Object.freeze({
@@ -152,7 +143,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     mysql: MYSQL_DROP_FOREIGN_KEY,
     oracle: ORACLE_DROP_FOREIGN_KEY,
     spark: SPARK_DROP_FOREIGN_KEY,
-    sqlite: SQLITE_DROP_FOREIGN_KEY,
     trino: TRINO_DROP_FOREIGN_KEY,
   }),
   addColumn: Object.freeze({
@@ -162,7 +152,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   }),
   dropColumn: Object.freeze({
     cassandra: CASSANDRA_DROP_COLUMN,
-    sqlite: SQLITE_DROP_COLUMN,
   }),
   modifyColumn: Object.freeze({
     bigquery: BIGQUERY_MODIFY_COLUMN,
@@ -175,7 +164,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     oracle: ORACLE_MODIFY_COLUMN,
     snowflake: SNOWFLAKE_MODIFY_COLUMN,
     spark: SPARK_MODIFY_COLUMN,
-    sqlite: SQLITE_MODIFY_COLUMN,
     trino: TRINO_MODIFY_COLUMN,
   }),
   dropTable: Object.freeze({
