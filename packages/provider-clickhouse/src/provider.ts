@@ -2,12 +2,12 @@
  * ClickHouse's provider calls: SQL over ClickHouse's HTTP interface, every statement, catalog read and metric through
  * the transport seam (`transport.ts`), so this module never names a header, a request parameter or an envelope field.
  *
- * COMPOSITION AND DELEGATION ONLY. The connection's resolution lives in `connection.ts`, the tree in `objects.ts`, the
- * panels and health in `monitoring.ts`, maintenance in `maintenance.ts`, the cancel in `cancel.ts`, the agent's
- * boundary in `agent-boundary.ts` and its request settings, fence and budget reading in `agent-read.ts`, and the error
- * kinds in `errors.ts`.
- * What stays here is the session's lifecycle, which read each call makes, and the mapping of a transport failure to its
- * kind.
+ * COMPOSITION AND DELEGATION ONLY. The request lives in `http-transport.ts`, the connection's resolution in
+ * `connection.ts`, the tree in `objects.ts`, the panels and health in `monitoring.ts`, maintenance in `maintenance.ts`,
+ * the cancel in `cancel.ts`, the agent's boundary in `agent-boundary.ts` and its request settings, fence and budget
+ * reading in `agent-read.ts`, and the error kinds in `errors.ts`.
+ * What stays here is the session's lifecycle, which read each call makes, the shape of a console answer, and the
+ * mapping of a transport failure to its kind.
  *
  * Three measured behaviours shape the calls here:
  *
@@ -23,25 +23,38 @@
  * EVERY REQUEST GOES THROUGH THE CALL'S EGRESS SERVICE: the transport the open builds resolves each host it dials
  * through the lookup the open's `ctx.socketEgress` answers, and an open with no service dials nothing.
  */
-import type {
-  CallContext,
-  CancelAnswer,
-  CancelRequest,
-  HealthInfo,
-  MaintenanceRunAnswer,
-  MaintenanceRunRequest,
-  MonitoringPanelAnswer,
-  MonitoringPanelRequest,
-  ObjectSourceDocument,
-  OpenAnswer,
-  OpenContext,
-  ReadBudget,
-  SourceRequest,
-  TreeAnswer,
-  TreeRequest,
+import {
+  type CallContext,
+  type CancelAnswer,
+  type CancelRequest,
+  type Column,
+  type ExecuteAnswer,
+  type ExecuteRequest,
+  type HealthInfo,
+  type MaintenanceRunAnswer,
+  type MaintenanceRunRequest,
+  type MonitoringPanelAnswer,
+  type MonitoringPanelRequest,
+  type ObjectSourceDocument,
+  type OpenAnswer,
+  type OpenContext,
+  type ProviderImpl,
+  type ReadBudget,
+  type ReadOnlyExecute,
+  rowsSource,
+  type SourceRequest,
+  type TreeAnswer,
+  type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import { verifyAgentProfile } from "./agent-boundary";
-import { agentBodyCap, agentRequestSettings } from "./agent-read";
+import {
+  agentBodyCap,
+  agentReadFailure,
+  agentRequestSettings,
+  assertNoRemoteTableFunction,
+  CLICKHOUSE_SQL_GRAMMAR,
+  readAgentAnswer,
+} from "./agent-read";
 import { cancelRun, RunningQueries } from "./cancel";
 import { pinnedDatabase, resolveConnection } from "./connection";
 import {
@@ -49,6 +62,7 @@ import {
   ClickHouseConfigError,
   ClickHouseConnectionError,
   ClickHouseError,
+  ClickHouseQueryError,
   mapClickHouseError,
   toThrown,
 } from "./errors";
@@ -64,7 +78,13 @@ import {
   listObjects,
   readObjectSource,
 } from "./objects";
-import type { ClickHouseQueryOptions, ClickHouseTransport, OpenClickHouseTransport } from "./transport";
+import { positionalRows } from "./results";
+import type {
+  ClickHouseQueryOptions,
+  ClickHouseQueryResult,
+  ClickHouseTransport,
+  OpenClickHouseTransport,
+} from "./transport";
 
 /** The cheapest statement that proves the server, the credentials and the database together. */
 const CONNECT_PROBE_SQL = "SELECT 1";
@@ -74,6 +94,20 @@ const CONNECT_PROBE_SQL = "SELECT 1";
  * bounds are for a server too loaded to answer, which then fails the open rather than holds it.
  */
 const AGENT_PROOF_BUDGET: ReadBudget = Object.freeze({ maxRows: 1_000, maxBytes: 1024 * 1024 });
+
+/** The column a result in a format the statement chose itself is answered under, as the legacy provider named it. */
+const RAW_TEXT_COLUMN = "__text";
+
+const MILLISECONDS_PER_SECOND = 1000;
+
+/** The refusal of positional parameters: the HTTP interface binds named `{name:Type}` parameters only. */
+const POSITIONAL_PARAMETERS = "ClickHouse binds named parameters only, so positional parameters cannot be sent";
+
+/** The refusal of a read-only execute on a session the open did not prove read-only. */
+const READ_ONLY_PROFILE_REQUIRED = "Read-only execution requires a provider opened under the agent read-only profile";
+
+/** The refusal of the estimating plan mode: the agent's plan for ClickHouse is a composed statement. */
+const NO_ESTIMATING_PLAN = "ClickHouse composes no estimating plan for the agent";
 
 /** The most time each of the proof's statements may take. */
 export const AGENT_PROOF_TIMEOUT_MS = 10_000;
@@ -182,6 +216,129 @@ export async function closeSession(session: ClickHouseSession): Promise<void> {
   session.transport.close();
 }
 
+/** The columns of a result: each unique name, with the type the server declared for it where it declared one. */
+function columnsOf(result: ClickHouseQueryResult): Column[] {
+  if (result.rawText !== null) return [{ name: RAW_TEXT_COLUMN }];
+  const types = result.columnTypes ?? {};
+  return (result.fieldNames ?? []).map((name) => {
+    const type = Object.hasOwn(types, name) ? types[name] : undefined;
+    return type === undefined ? { name } : { name, type };
+  });
+}
+
+/**
+ * A statement's result as console execute answers it: one result set, positional under its columns, or the text of a
+ * format the statement chose itself as one row of one column; its count the rows it returned or, for a write that
+ * returned none, the rows the server says it wrote, verbatim, including the zero a queued mutation reports; and its
+ * time the server's own where it is at least a millisecond, which excludes the network, and the measured one
+ * otherwise.
+ */
+function executeAnswer(result: ClickHouseQueryResult, measuredMs: number): ExecuteAnswer {
+  const rows = result.rawText !== null ? [[result.rawText]] : positionalRows(result);
+  const reportedMs = Math.round(result.executionTimeMs);
+  return {
+    results: [rowsSource(columnsOf(result), rows, rows.length > 0 ? rows.length : result.mutationCount)],
+    warnings: [],
+    executionTimeMs: reportedMs > 0 ? reportedMs : measuredMs,
+    pageApplied: false,
+  };
+}
+
+/**
+ * The deadline the server enforces on an editor statement, in whole seconds: what is left of the call's own, rounded
+ * up so it never ends a statement before the call does, and never below one second, since `0` is ClickHouse's word
+ * for no limit. A `SETTINGS max_execution_time` clause in the statement itself overrides it, so a user who asks for
+ * longer still gets it; the call's signal ends the wait at the call's deadline either way.
+ */
+function serverDeadlineSeconds(ctx: CallContext): number {
+  return Math.max(1, Math.ceil((ctx.deadline - Date.now()) / MILLISECONDS_PER_SECOND));
+}
+
+/**
+ * The editor's statement path: the statement under the server's deadline and the call's signal, and, for a run the
+ * caller names, under a server query id of the session's own making, so `cancel` can stop it; the run is forgotten
+ * once the statement has answered or failed.
+ */
+async function executeEditor(session: ClickHouseSession, request: ExecuteRequest, ctx: CallContext) {
+  const started = performance.now();
+  const { runId } = request;
+  const queryId = runId === undefined ? undefined : session.running.begin(runId);
+  let result: ClickHouseQueryResult;
+  try {
+    result = await session.transport.query(request.statement, {
+      settings: { max_execution_time: serverDeadlineSeconds(ctx) },
+      signal: ctx.signal,
+      ...(queryId === undefined ? {} : { queryId }),
+    });
+  } catch (error) {
+    throw mapClickHouseError(error);
+  } finally {
+    if (runId !== undefined) session.running.end(runId);
+  }
+  return executeAnswer(result, Math.round(performance.now() - started));
+}
+
+/**
+ * The agent read-only execution profile's statement path.
+ *
+ * The engine holds the boundary: the request carries `readonly = 1`, under which ClickHouse refuses every write, DDL,
+ * SYSTEM statement, grant, temporary table and change of a setting (`agent-read.ts`), and the open proved the server
+ * applies it and the principal holds nothing `readonly` leaves open (`agent-boundary.ts`). Before any request, the table
+ * functions that reach another server and a literal or comment that never closes are refused, read with ClickHouse's
+ * own grammar (`CLICKHOUSE_SQL_GRAMMAR`), as defence in depth; an estimating plan is refused, since the agent's plan for
+ * this engine is a composed statement; and a session the open did not prove is refused, as the legacy provider
+ * refused one, beside the host's own check.
+ *
+ * Budgets refuse rather than truncate: the server refuses a result past the row budget (`max_result_rows` under
+ * `result_overflow_mode = throw`), the transport stops reading an answer past the byte budget and its envelope, and the
+ * parsed rows are checked against both again. The deadline is the server's `max_execution_time`, what is left of the
+ * call's, and the call's signal, and a request the client abandons is cancelled on the server.
+ */
+async function executeReadOnly(
+  session: ClickHouseSession,
+  statement: string,
+  readOnly: ReadOnlyExecute,
+  ctx: CallContext,
+): Promise<ExecuteAnswer> {
+  if (!session.readOnlyProfile) throw new ClickHouseQueryError(READ_ONLY_PROFILE_REQUIRED);
+  if (readOnly.mode !== undefined && readOnly.mode !== "execute") throw new ClickHouseQueryError(NO_ESTIMATING_PLAN);
+  assertNoRemoteTableFunction(statement, CLICKHOUSE_SQL_GRAMMAR);
+  const started = performance.now();
+  const cap = agentBodyCap(readOnly.budget);
+  let result: ClickHouseQueryResult;
+  try {
+    result = await session.transport.query(statement, {
+      settings: agentRequestSettings(readOnly.budget, ctx.deadline - Date.now()),
+      signal: ctx.signal,
+      maxBodyBytes: cap,
+    });
+  } catch (error) {
+    throw agentReadFailure(error, readOnly.budget, cap);
+  }
+  return executeAnswer(readAgentAnswer(result, readOnly.budget), Math.round(performance.now() - started));
+}
+
+/**
+ * Runs one statement: the agent's read-only path for a read-only execute, the editor's otherwise. Positional parameters
+ * are refused before anything is sent: the manifest honours none, so Studio sends none, and one that arrives anyway is
+ * refused rather than dropped.
+ */
+export async function execute(
+  session: ClickHouseSession,
+  request: ExecuteRequest,
+  ctx: CallContext,
+): Promise<ExecuteAnswer> {
+  try {
+    if (request.params !== undefined && request.params.length > 0) {
+      throw new ClickHouseQueryError(POSITIONAL_PARAMETERS);
+    }
+    if (request.readOnly !== undefined) return await executeReadOnly(session, request.statement, request.readOnly, ctx);
+    return await executeEditor(session, request, ctx);
+  } catch (error) {
+    throw toThrown(error);
+  }
+}
+
 /** What one object read needs: the session's transport and the call's signal. */
 function objectReader(session: ClickHouseSession, ctx: CallContext): ClickHouseObjectReader {
   return { transport: session.transport, signal: ctx.signal };
@@ -273,4 +430,20 @@ export async function cancel(
     request.runId,
   );
   return { cancelled };
+}
+
+/**
+ * The implementation the package's record serves, every session's transport built by `openTransport`: the request over
+ * the SDK's text transport in the record (`http-transport.ts`), a scripted one in a test.
+ */
+export function clickhouseProviderImpl(openTransport: OpenClickHouseTransport): ProviderImpl<ClickHouseSession> {
+  return {
+    open: (ctx) => openSession(openTransport, ctx),
+    close: closeSession,
+    health,
+    console: { execute, cancel },
+    objects: { tree, source },
+    maintenance: { run: maintenanceRun },
+    monitoring: { panel },
+  };
 }

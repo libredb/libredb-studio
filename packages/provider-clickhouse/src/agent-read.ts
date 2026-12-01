@@ -14,10 +14,23 @@ import type { ReadBudget } from "@libredb/provider-sdk/calls";
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
 import { grammarFromFacts, readSqlSpan, readSqlWord, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import manifest from "../libredb-provider.json" with { type: "json" };
-import { ClickHouseBudgetRefusal, ClickHouseQueryError, ClickHouseRefusedBeforeSendError } from "./errors";
-import type { ClickHouseQueryResult, ClickHouseRow } from "./transport";
+import {
+  ClickHouseBudgetRefusal,
+  ClickHouseQueryError,
+  ClickHouseRefusedBeforeSendError,
+  mapClickHouseError,
+} from "./errors";
+import {
+  ClickHouseBodyLimitError,
+  type ClickHouseQueryResult,
+  type ClickHouseRow,
+  ClickHouseTransportError,
+} from "./transport";
 
 const MILLISECONDS_PER_SECOND = 1000;
+
+/** ClickHouse's code for a result past `max_result_rows` under `result_overflow_mode = throw` (measured). */
+const TOO_MANY_ROWS_OR_BYTES = 396;
 
 /**
  * The settings every agent request carries, the open's probes included, for a read within `budget` that has `timeMs`
@@ -222,4 +235,23 @@ export function readAgentAnswer(answer: ClickHouseQueryResult, budget: ReadBudge
     throw new ClickHouseBudgetRefusal(byteBudgetSentence(bytes, budget.maxBytes), "byte-budget-refusal");
   }
   return answer;
+}
+
+/**
+ * A failure of an agent read as the refusal it is: an answer the transport stopped reading at the wire cap `cap` is
+ * the byte refusal, a result the server refused past the row budget is the row refusal, and anything else is what the
+ * package's mapping makes of it. The transport stops at the cap without reading on to count, so the byte refusal names
+ * the cap, not the answer's length.
+ */
+export function agentReadFailure(error: unknown, budget: ReadBudget, cap: number): unknown {
+  if (error instanceof ClickHouseBodyLimitError) {
+    return new ClickHouseBudgetRefusal(
+      `${byteBudgetSentence(cap, budget.maxBytes)}; the server's answer passed that many bytes and was not read further`,
+      "byte-budget-refusal",
+    );
+  }
+  if (error instanceof ClickHouseTransportError && error.code === TOO_MANY_ROWS_OR_BYTES) {
+    return rowOverflowRefusal(error.message, budget);
+  }
+  return mapClickHouseError(error);
 }

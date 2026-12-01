@@ -1,14 +1,23 @@
 /**
- * ClickHouse's provider calls over a scripted server: the open under the three policies, the close, the seven
- * monitoring panels and health, maintenance and the cancel of a running statement.
+ * ClickHouse's provider calls over a scripted server: the open under the three policies, the close, console execute on
+ * the editor's path and on the agent's read-only path, the seven monitoring panels and health, maintenance and the
+ * cancel of a running statement.
  *
  * Ported by title from Studio's tests/integration/db/clickhouse-provider.test.ts at the parent of the move (4ea90e7c0),
  * which drove the legacy provider through a replaced `fetch`. Here the package's calls run over a transport that
  * answers each statement with the same captured payload, read by the package's own response reader
- * (tests/helpers/scripted-server.ts), so only the request that carries a statement over HTTP is not exercised.
+ * (tests/helpers/scripted-server.ts), so only the request that carries a statement over HTTP is not exercised: its own
+ * cases are tests/unit/http-transport.test.ts, and the calls over it tests/integration/http-execute.test.ts.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import {
+  type CallContext,
+  type ExecuteAnswer,
+  type ExecuteRequest,
+  encodedRowBytes,
+  type ReadBudget,
+} from "@libredb/provider-sdk/calls";
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
 import {
   AGENT_PROOF_TIMEOUT_MS,
@@ -16,6 +25,7 @@ import {
   type ClickHouseSession,
   cancel,
   closeSession,
+  execute,
   health,
   maintenanceRun,
   openSession,
@@ -33,6 +43,7 @@ import {
   exceptionReply,
   jsonReply,
   openContext,
+  agentReply,
   type Reply,
   type ScriptedServer,
   scriptedServer,
@@ -281,46 +292,6 @@ describe("ClickHouse lifecycle", () => {
 
 const AGENT_POLICY = { readOnly: true, sendsStatements: true };
 
-/** The open's proof for `agent_ro`, checked on 26.7.1.1315 and 26.9.23.15, then `answer` for the rest. */
-function agentReply(answer: (sql: string) => Reply, version = "26.7.1.1315"): (sql: string) => Reply {
-  return (sql) => {
-    if (sql === "SELECT 1") return jsonReply([{ "1": 1 }]);
-    if (sql.startsWith("SELECT version() AS version, currentUser()")) {
-      return jsonReply([{ version, user: "agent_ro", readonly: "1" }]);
-    }
-    if (sql === "SELECT 1 SETTINGS readonly = 0") {
-      return exceptionReply(164, "READONLY", "Cannot modify 'readonly' setting in readonly mode", 500);
-    }
-    if (sql.startsWith("CREATE DATABASE IF NOT EXISTS")) return DENIED();
-    if (sql === "SHOW GRANTS FINAL") return jsonReply([{ "GRANTS FINAL": "GRANT SELECT ON demo.orders TO agent_ro" }]);
-    if (sql === "SELECT 1 FROM system.query_log LIMIT 0") return DENIED();
-    if (sql === "SELECT 1 FROM system.user_query_log LIMIT 0") {
-      return exceptionReply(60, "UNKNOWN_TABLE", "Table system.user_query_log does not exist", 404);
-    }
-    if (sql.startsWith("SELECT database, name, engine FROM system.tables")) {
-      return jsonReply(
-        [],
-        [
-          { name: "database", type: "String" },
-          { name: "name", type: "String" },
-          { name: "engine", type: "String" },
-        ],
-      );
-    }
-    if (sql.startsWith("SELECT database, name FROM system.dictionaries")) return DENIED();
-    if (sql.startsWith("SELECT name, origin FROM system.functions")) {
-      return jsonReply(
-        [],
-        [
-          { name: "name", type: "String" },
-          { name: "origin", type: "String" },
-        ],
-      );
-    }
-    return answer(sql);
-  };
-}
-
 /** An open as the agent's user under `policy`, against a server answering `replyFor`. */
 function agentOpen(
   replyFor: (sql: string) => Reply,
@@ -448,6 +419,444 @@ describe("ClickHouse agent read-only profile at open", () => {
 
     expect(recordOf(error).kind).toBe("connection");
     expect(server.closed).toBe(1);
+  });
+});
+
+// ============================================================================
+// Query execution
+// ============================================================================
+
+const PAGE = { limit: 100_000, offset: 0 } as const;
+
+/** The one result of an execute answer: its columns, its rows keyed by column, its row count and its time. */
+async function answered(answer: ExecuteAnswer) {
+  const [result] = answer.results;
+  const fields = result?.columns.map((column) => column.name) ?? [];
+  const batch = await result?.next({ maxRows: 100_000, maxBytes: 64 * 1024 * 1024, measure: encodedRowBytes });
+  const rows = (batch?.rows ?? []).map((row) => Object.fromEntries(fields.map((name, i) => [name, row[i]])));
+  return {
+    fields,
+    columns: result?.columns ?? [],
+    rows,
+    rowCount: result?.rowCount,
+    executionTimeMs: answer.executionTimeMs,
+    pageApplied: answer.pageApplied,
+  };
+}
+
+/** The console's run of `statement` on `session`, the request's other members from `extra`. */
+async function run(
+  session: ClickHouseSession,
+  statement: string,
+  extra: Partial<ExecuteRequest> = {},
+  ctx: CallContext = callContext(),
+) {
+  return answered(await execute(session, { statement, page: PAGE, ...extra }, ctx));
+}
+
+describe("ClickHouse query execution", () => {
+  test("returns rows, the declared column order and the server's own duration", async () => {
+    const { server, session } = await connect();
+    server.replyFor = () =>
+      jsonReply(
+        [{ id: 1, email: "a@b.c" }],
+        [
+          { name: "id", type: "UInt32" },
+          { name: "email", type: "String" },
+        ],
+      );
+
+    const result = await run(session, "SELECT id, email FROM users");
+
+    expect(result.rows).toEqual([{ id: 1, email: "a@b.c" }]);
+    expect(result.fields).toEqual(["id", "email"]);
+    expect(result.rowCount).toBe(1);
+    expect(result.executionTimeMs).toBe(1);
+    expect(result.pageApplied).toBe(false);
+  });
+
+  test("gives the server a deadline so a runaway statement cannot hang the editor", async () => {
+    const { server, session } = await connect();
+    const ctx = callContext();
+
+    await run(session, "SELECT count() FROM orders", {}, ctx);
+
+    const sent = server.sent.find((one) => one.sql === "SELECT count() FROM orders");
+    expect(sent?.options.settings).toEqual({ max_execution_time: 60 });
+    expect(sent?.options.signal).toBe(ctx.signal);
+  });
+
+  test("reports an INSERT row count from what the server said it wrote", async () => {
+    const { server, session } = await connect();
+    server.replyFor = () => writeReply("2");
+
+    const result = await run(session, "INSERT INTO users VALUES (1, 'a@b.c'), (2, 'd@e.f')");
+
+    expect(result.rowCount).toBe(2);
+    expect(result.rows).toEqual([]);
+    expect(result.fields).toEqual([]);
+  });
+
+  test("reports zero for an ALTER TABLE UPDATE, because that is what the server reports", async () => {
+    // Measured: the mutation really applies, but it is queued as a background mutation and the server counts no
+    // written rows for it. Fabricating a plausible count here would put a wrong number on screen.
+    const { server, session } = await connect();
+    server.replyFor = () => writeReply("0");
+
+    const result = await run(session, "ALTER TABLE users UPDATE email = 'x@y.z' WHERE id = 1");
+
+    expect(result.rowCount).toBe(0);
+  });
+
+  test("surfaces a format the user chose as one synthetic text column", async () => {
+    // Measured: an explicit FORMAT in the user's SQL beats the JSONCompact the request asked for, so the body is TSV.
+    // The user asked for that deliberately, so it is shown rather than thrown away or parsed.
+    const { server, session } = await connect();
+    server.replyFor = () => ({ body: "1\ta@b.c\n2\td@e.f\n", format: "TSV" });
+
+    const result = await run(session, "SELECT id, email FROM users FORMAT TSV");
+
+    expect(result.fields).toEqual(["__text"]);
+    expect(result.rows).toEqual([{ __text: "1\ta@b.c\n2\td@e.f\n" }]);
+    expect(result.rowCount).toBe(1);
+  });
+
+  test("falls back to the measured duration when the server reported none", async () => {
+    const { server, session } = await connect();
+    server.replyFor = () => ({ body: JSON.stringify({ meta: [], data: [] }), summary: null });
+
+    const result = await run(session, "SELECT 1");
+
+    expect(result.executionTimeMs).toBeGreaterThanOrEqual(0);
+  });
+
+  test("refuses positional parameters instead of silently ignoring them", async () => {
+    // The HTTP interface binds only named `{name:Type}` parameters, so a caller that passed positional ones would
+    // otherwise get a statement run with the placeholders unbound. The manifest honours no params, so Studio sends
+    // none; one that arrives anyway is refused, never dropped.
+    const { server, session } = await connect();
+    const before = server.sent.length;
+
+    const error = await rejection(
+      execute(session, { statement: "SELECT * FROM users WHERE id = ?", page: PAGE, params: [1] }, callContext()),
+    );
+
+    expect(recordOf(error).kind).toBe("query");
+    expect(error.message).toBe("ClickHouse binds named parameters only, so positional parameters cannot be sent");
+    expect(server.sent.length).toBe(before);
+  });
+
+  test("accepts an empty parameter array, which is how the app calls every provider", async () => {
+    const { session } = await connect();
+
+    await expect(run(session, "SELECT 1", { params: [] })).resolves.toBeDefined();
+  });
+
+  test("carries the declared type of each column, keyed by the field name it reported (#273)", async () => {
+    // The wrapper is the point: `Nullable(String)` is what tells the user the column accepts nulls, and the schema
+    // tree cannot answer for a computed column like `count()` because no catalog entry exists for it.
+    const { server, session } = await connect();
+    server.replyFor = () =>
+      jsonReply(
+        [{ id: 1, email: null, total: "7" }],
+        [
+          { name: "id", type: "UInt32" },
+          { name: "email", type: "Nullable(String)" },
+          { name: "total", type: "UInt64" },
+        ],
+      );
+
+    const result = await run(session, "SELECT id, email, count() AS total FROM users GROUP BY id, email");
+
+    expect(result.columns).toEqual([
+      { name: "id", type: "UInt32" },
+      { name: "email", type: "Nullable(String)" },
+      { name: "total", type: "UInt64" },
+    ]);
+  });
+
+  test("numbers a column the server declares twice, keeping each value under its own name", async () => {
+    // Measured on 26.7.1.1315: the engine qualifies a joined column itself (`b.x`), and that name can collide with a
+    // column already called `b.x`, so `meta` names it twice with two different values. The body below is the live
+    // JSONCompact answer, which keeps both by position.
+    const { server, session } = await connect();
+    server.replyFor = () => ({
+      body:
+        '{"meta":[{"name":"x","type":"UInt8"},{"name":"b.x","type":"UInt8"},{"name":"b.x","type":"UInt8"}],' +
+        '"data":[[1,2,3]],"rows":1,"statistics":{"elapsed":0.0012}}',
+    });
+
+    const result = await run(session, "SELECT a.x, b.x, 3 AS `b.x` FROM (SELECT 1 AS x) a, (SELECT 2 AS x) b");
+
+    expect(result.fields).toEqual(["x", "b.x", "b.x (2)"]);
+    expect(result.rows).toEqual([{ x: 1, "b.x": 2, "b.x (2)": 3 }]);
+    expect(result.columns.map((column) => column.type)).toEqual(["UInt8", "UInt8", "UInt8"]);
+  });
+
+  test("leaves the type channel absent for a write, which declares no columns", async () => {
+    const { server, session } = await connect();
+    server.replyFor = () => writeReply("2");
+
+    const result = await run(session, "INSERT INTO users VALUES (1, 'a@b.c'), (2, 'd@e.f')");
+
+    expect(result.columns).toEqual([]);
+  });
+
+  test("leaves the type channel absent for a format the user chose", async () => {
+    // The synthetic `__text` column is this package's own invention, so there is no declared type to report for it.
+    const { server, session } = await connect();
+    server.replyFor = () => ({ body: "1\ta@b.c\n", format: "TSV" });
+
+    const result = await run(session, "SELECT id, email FROM users FORMAT TSV");
+
+    expect(result.columns).toEqual([{ name: "__text" }]);
+  });
+
+  test("leaves the type channel absent when the envelope described no columns at all", async () => {
+    const { server, session } = await connect();
+    server.replyFor = () => ({ body: JSON.stringify({ meta: [], data: [] }) });
+
+    const result = await run(session, "SELECT 1");
+
+    expect(result.columns).toEqual([]);
+  });
+
+  test("a run named by the caller is sent under a server query id of its own, and forgotten once it answers or fails", async () => {
+    const { server, session } = await connect();
+    const runId = `run-${randomUUID()}`;
+
+    await run(session, "SELECT count() FROM orders", { runId });
+    const sent = server.sent.find((one) => one.sql === "SELECT count() FROM orders");
+    expect(sent?.options.queryId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(sent?.options.queryId).not.toBe(runId);
+    expect(session.running.serverQueryId(runId)).toBeUndefined();
+
+    server.replyFor = () => exceptionReply(62, "SYNTAX_ERROR", "Syntax error", 400);
+    await rejection(run(session, "SELEC 1", { runId }));
+    expect(session.running.serverQueryId(runId)).toBeUndefined();
+  });
+
+  test("a statement the engine refuses is thrown as its kind, in the server's own words", async () => {
+    const { server, session } = await connect();
+    server.replyFor = () => exceptionReply(62, "SYNTAX_ERROR", "Syntax error: failed at position 1", 400);
+
+    const error = await rejection(run(session, "SELEC 1"));
+
+    expect(recordOf(error).kind).toBe("query");
+    expect(error.message).toContain("Syntax error: failed at position 1");
+  });
+});
+
+// ============================================================================
+// The agent read-only execution profile's statements
+// ============================================================================
+
+/** A budget of 3 rows and 500 bytes, under a call two seconds from its deadline. */
+const AGENT_BUDGET: ReadBudget = { maxRows: 3, maxBytes: 500 };
+
+function agentContext(): CallContext {
+  return { ...callContext(), deadline: Date.now() + 2_000 };
+}
+
+/** An agent session opened under the statement profile against `answer`, its proof's statements then forgotten. */
+async function agentSession(
+  answer: (sql: string) => Reply = () => jsonReply([{ id: "1" }], [{ name: "id", type: "UInt64" }]),
+  policy: { readOnly: boolean; sendsStatements: boolean } = AGENT_POLICY,
+  version = "26.7.1.1315",
+) {
+  const { server, opening } = agentOpen(agentReply(answer, version), policy);
+  const { handle } = await opening;
+  return { server, session: handle, proof: server.sent.splice(0) };
+}
+
+/** The read-only run of `statement` under `budget`. */
+function readOnly(
+  session: ClickHouseSession,
+  statement: string,
+  budget: ReadBudget = AGENT_BUDGET,
+  mode?: "execute" | "estimate-plan",
+  ctx: CallContext = agentContext(),
+) {
+  return execute(
+    session,
+    { statement, page: PAGE, readOnly: { budget, ...(mode === undefined ? {} : { mode }) } },
+    ctx,
+  );
+}
+
+describe("ClickHouse agent read-only execution", () => {
+  test("a checked 26.9 server admits the profile and executes a bounded read", async () => {
+    const { server, session, proof } = await agentSession(undefined, AGENT_POLICY, "26.9.23.15");
+
+    const result = await answered(await readOnly(session, "SELECT id FROM demo.orders"));
+
+    expect(result.rows).toEqual([{ id: "1" }]);
+    expect(proof.map((sent) => sent.sql)).toContain("SHOW GRANTS FINAL");
+    for (const sent of [...proof.slice(1), ...server.sent]) expect(sent.options.settings?.readonly).toBe(1);
+  });
+
+  test("an ordinary editor handle refuses queryReadOnly and sends nothing", async () => {
+    const { server, session } = await connect();
+    const before = server.sent.length;
+
+    const error = await rejection(readOnly(session, "SELECT 1"));
+
+    expect(recordOf(error).kind).toBe("query");
+    expect(error.message).toBe("Read-only execution requires a provider opened under the agent read-only profile");
+    expect(server.sent.length).toBe(before);
+  });
+
+  test("a handle opened read-only for no statement is not proven at open, and refuses queryReadOnly", async () => {
+    const { server, session, proof } = await agentSession(undefined, { readOnly: true, sendsStatements: false });
+
+    expect(proof.map((sent) => sent.sql)).toEqual(["SELECT 1"]);
+    expect((await rejection(readOnly(session, "SELECT 1"))).message).toContain("agent read-only profile");
+    expect(server.sent).toEqual([]);
+  });
+
+  test("a read carries the budget as the server's own bounds and answers the rows", async () => {
+    const { server, session } = await agentSession();
+    const ctx = agentContext();
+
+    const result = await answered(await readOnly(session, "SELECT id FROM demo.orders", AGENT_BUDGET, undefined, ctx));
+
+    expect(result).toMatchObject({ rows: [{ id: "1" }], fields: ["id"], rowCount: 1 });
+    expect(result.columns).toEqual([{ name: "id", type: "UInt64" }]);
+    const [sent] = server.sent;
+    expect(sent?.sql).toBe("SELECT id FROM demo.orders");
+    expect(sent?.options.settings).toEqual({
+      readonly: 1,
+      max_execution_time: 2,
+      max_result_rows: 3,
+      result_overflow_mode: "throw",
+      cancel_http_readonly_queries_on_client_close: 1,
+    });
+    expect(sent?.options.maxBodyBytes).toBe(500 + 1024 * 1024);
+    expect(sent?.options.signal).toBe(ctx.signal);
+    expect(sent?.endpoint.database).toBe(DATABASE);
+  });
+
+  test("a write the engine refuses is the engine's refusal", async () => {
+    const { session } = await agentSession(() =>
+      exceptionReply(164, "READONLY", "agent_ro: Cannot execute query in readonly mode", 500),
+    );
+
+    const error = await rejection(readOnly(session, "DROP TABLE demo.orders"));
+
+    expect(recordOf(error).kind).toBe("query");
+    expect(error.message).toContain("Cannot execute query in readonly mode");
+  });
+
+  test("a result the server refuses past max_result_rows is the shared row refusal", async () => {
+    const { session } = await agentSession(() =>
+      exceptionReply(
+        396,
+        "TOO_MANY_ROWS_OR_BYTES",
+        "Limit for result exceeded, max rows: 3.00, current rows: 4.00",
+        500,
+      ),
+    );
+
+    const error = await rejection(readOnly(session, "SELECT number FROM numbers(4)"));
+
+    expect(error.message).toBe("Read-only execution exceeded the row budget: 4 rows > 3 allowed");
+    expect(recordOf(error).kind).toBe("row-budget-refusal");
+  });
+
+  test("a result past the byte budget under the body cap is refused too", async () => {
+    const { session } = await agentSession(() => jsonReply([{ s: "x".repeat(600) }]));
+
+    const error = await rejection(readOnly(session, "SELECT s FROM demo.wide"));
+
+    expect(error.message).toBe("Read-only execution exceeded the byte budget: 610 bytes > 500 allowed");
+    expect(recordOf(error).kind).toBe("byte-budget-refusal");
+  });
+
+  test("a table function that reaches another server is refused before anything is sent", async () => {
+    const { server, session } = await agentSession();
+
+    const error = await rejection(readOnly(session, "SELECT * FROM cluster('default', demo.orders)"));
+
+    expect(recordOf(error)).toEqual({ kind: "refused-before-send", outcome: "not-sent" });
+    expect(error.message).toContain("reaches another server");
+    expect(server.sent).toEqual([]);
+  });
+
+  test("a statement whose literal or comment never closes is refused before anything is sent", async () => {
+    const { server, session } = await agentSession();
+
+    const error = await rejection(readOnly(session, "SELECT 'unclosed FROM demo.orders"));
+
+    expect(recordOf(error)).toEqual({ kind: "refused-before-send", outcome: "not-sent" });
+    expect(error.message).toBe("Read-only execution refused a statement whose literal or comment does not close");
+    expect(server.sent).toEqual([]);
+  });
+
+  // The read path hands the fence ClickHouse's own grammar: `#` and `//` open a line comment in ClickHouse, so the call
+  // after either is no call here. Studio's default grammar reads no `//` comment, so under it the second statement
+  // would be refused: its being sent shows the read path passes ClickHouse's grammar, not the default one.
+  test("the table-function fence reads the statement with ClickHouse's own grammar", async () => {
+    const { server, session } = await agentSession();
+
+    await readOnly(session, "SELECT 1 # remote('h', system.one)");
+    await readOnly(session, "SELECT 1 // remote('h', system.one)\n");
+    expect(server.statements()).toEqual([
+      "SELECT 1 # remote('h', system.one)",
+      "SELECT 1 // remote('h', system.one)\n",
+    ]);
+
+    const error = await rejection(readOnly(session, "SELECT 1 + remote('h', system.one)"));
+    expect(error.message).toContain("reaches another server");
+    expect(server.statements()).toHaveLength(2);
+  });
+
+  test("an estimating plan is refused: this engine composes none", async () => {
+    const { server, session } = await agentSession();
+
+    const error = await rejection(readOnly(session, "SELECT 1", AGENT_BUDGET, "estimate-plan"));
+
+    expect(error.message).toBe("ClickHouse composes no estimating plan for the agent");
+    expect(server.sent).toEqual([]);
+  });
+
+  test("a deadline the server enforces is a timeout", async () => {
+    const { session } = await agentSession(() =>
+      exceptionReply(159, "TIMEOUT_EXCEEDED", "Timeout exceeded: elapsed 2000.1 ms, maximum: 2000 ms", 500),
+    );
+
+    expect(recordOf(await rejection(readOnly(session, "SELECT sleep(3)"))).kind).toBe("timeout");
+  });
+
+  test("hands the rows, fields and declared types over", async () => {
+    const { session } = await agentSession(() =>
+      jsonReply(
+        [{ id: "1", name: "a" }],
+        [
+          { name: "id", type: "UInt64" },
+          { name: "name", type: "Nullable(String)" },
+        ],
+      ),
+    );
+
+    const result = await answered(await readOnly(session, "SELECT id, name FROM demo.orders"));
+
+    expect(result.rows).toEqual([{ id: "1", name: "a" }]);
+    expect(result.columns).toEqual([
+      { name: "id", type: "UInt64" },
+      { name: "name", type: "Nullable(String)" },
+    ]);
+    expect(result.rowCount).toBe(1);
+    expect(result.executionTimeMs).toBe(1);
+  });
+
+  test("an answer that describes no columns has no fields and no types, and the measured time", async () => {
+    const { session } = await agentSession(() => ({ body: JSON.stringify({ meta: [], data: [] }), summary: null }));
+
+    const result = await answered(await readOnly(session, "SELECT id FROM demo.empty WHERE 0"));
+
+    expect(result.columns).toEqual([]);
+    expect(result.rows).toEqual([]);
+    expect(result.executionTimeMs).toBeGreaterThanOrEqual(0);
   });
 });
 

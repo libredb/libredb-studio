@@ -1,18 +1,111 @@
 /**
- * The package's build, `node build.mjs`: its CLI's argument refusals, and the refusal of a bundle that would carry a
- * dependency, which this package has none of.
+ * The package's build, `node build.mjs`: one ES module holding the package and the SDK and nothing from under
+ * `node_modules`, which the pack step, the lock and admission take with no exception to the rule that an artifact
+ * reads no file at run time and loads nothing it does not hold; its CLI's argument refusals; and the refusal of a
+ * bundle that would carry a dependency, which this package has none of.
  *
- * The CLI's argument refusals run `node build.mjs` itself in a child, since they end its process; the dependency check
- * is read over a metafile shaped as esbuild writes one, so no bundle is built for it.
+ * The bundle is built once, into a temporary directory, by the same function the CLI runs; the CLI's argument
+ * refusals run `node build.mjs` itself in a child, since they end its process. The real build takes a second or two,
+ * so each test that waits on it carries an explicit bound.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { refuseDependencies, USAGE } from "../../build-steps.mjs";
+import { buildPackage, refuseDependencies, USAGE } from "../../build-steps.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
+const BUILTINS = new Set(builtinModules);
+const BUILD_BOUND_MS = 120_000;
+
+let scratch = "";
+let bundle = "";
+let inputs: string[] = [];
+let notices = "";
+
+beforeAll(async () => {
+  scratch = mkdtempSync(path.join(tmpdir(), "clickhouse-build-"));
+  const metafile = path.join(scratch, "meta.json");
+  await buildPackage({ outdir: path.join(scratch, "out"), metafile });
+  bundle = readFileSync(path.join(scratch, "out", "dist", "index.mjs"), "utf8");
+  inputs = Object.keys((JSON.parse(readFileSync(metafile, "utf8")) as { inputs: Record<string, unknown> }).inputs);
+  notices = readFileSync(path.join(scratch, "out", "THIRD_PARTY_NOTICES.txt"), "utf8");
+}, BUILD_BOUND_MS);
+
+afterAll(() => {
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+/** Every file under `directory`, as POSIX paths relative to it. */
+function filesUnder(directory: string): string[] {
+  return readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+    .sort();
+}
 
 describe("the build", () => {
+  test(
+    "the build writes one ES module with no createRequire, no file read by URL and no import but Node's built-ins",
+    () => {
+      expect(filesUnder(path.join(scratch, "out"))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
+      expect(bundle).not.toContain("createRequire");
+      expect(bundle).not.toContain("import.meta.url");
+      expect(bundle).not.toContain("typeof require");
+      // No module name computed at run time: every require() and import() the bundle calls names a string.
+      expect(bundle.match(/\brequire\(\s*[^"'`\s)]/g)).toBeNull();
+      expect(bundle.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
+      const imported = [...bundle.matchAll(/^import\s[^;]*?from\s*"([^"]+)";?$/gm)].map((match) => match[1] as string);
+      expect(imported.length).toBeGreaterThan(0);
+      expect(imported.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([]);
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the bundle carries nothing from under node_modules, and the request it dials with is the SDK's text transport",
+    () => {
+      expect(
+        inputs.filter((input) => input.includes("node_modules/") && !input.includes("@libredb/provider-sdk")),
+      ).toEqual([]);
+      expect(inputs.some((input) => input.endsWith("provider-sdk/src/net/text-transport.ts"))).toBe(true);
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the bundle never reaches for fetch or the global agent, so no proxy variable can carry a request",
+    () => {
+      expect(bundle).not.toMatch(/\bfetch\(/);
+      expect(bundle).not.toContain("globalAgent");
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the build reads the package's own compile settings, never a tsconfig.json above it",
+    () => {
+      // ClickHouseError declares `kind` as a parameter property: a class field under the package's own setting
+      // (useDefineForClassFields), which a parent tsconfig.json's ES2017 target would leave out.
+      const start = bundle.indexOf("var ClickHouseError = class extends Error {");
+      expect(start).toBeGreaterThan(-1);
+      const body = bundle.slice(start, bundle.indexOf("\n};\n", start));
+      expect(body).toMatch(/^ {2}kind;$/m);
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "THIRD_PARTY_NOTICES.txt names the package and the SDK as LibreDB's and lists no other package",
+    () => {
+      expect(notices).toStartWith("Third-party notices for @libredb/provider-clickhouse\n");
+      expect(notices).toContain("@libredb/provider-sdk");
+      expect(notices).not.toContain("-".repeat(80));
+    },
+    BUILD_BOUND_MS,
+  );
+
   test("a metafile holding a package from under node_modules is refused by name, the SDK's own code excepted", () => {
     const sdk = "../../node_modules/@libredb/provider-sdk/src/calls/index.ts";
     const dependency = "../../node_modules/left-pad/index.js";

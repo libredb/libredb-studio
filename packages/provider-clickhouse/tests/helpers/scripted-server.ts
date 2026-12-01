@@ -66,6 +66,46 @@ export const DENIED = (): Reply =>
     500,
   );
 
+/** The open's proof for `agent_ro`, checked on 26.7.1.1315 and 26.9.23.15, then `answer` for the rest. */
+export function agentReply(answer: (sql: string) => Reply, version = "26.7.1.1315"): (sql: string) => Reply {
+  return (sql) => {
+    if (sql === "SELECT 1") return jsonReply([{ "1": 1 }]);
+    if (sql.startsWith("SELECT version() AS version, currentUser()")) {
+      return jsonReply([{ version, user: "agent_ro", readonly: "1" }]);
+    }
+    if (sql === "SELECT 1 SETTINGS readonly = 0") {
+      return exceptionReply(164, "READONLY", "Cannot modify 'readonly' setting in readonly mode", 500);
+    }
+    if (sql.startsWith("CREATE DATABASE IF NOT EXISTS")) return DENIED();
+    if (sql === "SHOW GRANTS FINAL") return jsonReply([{ "GRANTS FINAL": "GRANT SELECT ON demo.orders TO agent_ro" }]);
+    if (sql === "SELECT 1 FROM system.query_log LIMIT 0") return DENIED();
+    if (sql === "SELECT 1 FROM system.user_query_log LIMIT 0") {
+      return exceptionReply(60, "UNKNOWN_TABLE", "Table system.user_query_log does not exist", 404);
+    }
+    if (sql.startsWith("SELECT database, name, engine FROM system.tables")) {
+      return jsonReply(
+        [],
+        [
+          { name: "database", type: "String" },
+          { name: "name", type: "String" },
+          { name: "engine", type: "String" },
+        ],
+      );
+    }
+    if (sql.startsWith("SELECT database, name FROM system.dictionaries")) return DENIED();
+    if (sql.startsWith("SELECT name, origin FROM system.functions")) {
+      return jsonReply(
+        [],
+        [
+          { name: "name", type: "String" },
+          { name: "origin", type: "String" },
+        ],
+      );
+    }
+    return answer(sql);
+  };
+}
+
 /** The answer as the request hands it to the reader. */
 function toResponse(reply: Reply): ClickHouseResponse {
   const headers = new Map<string, string>([["content-type", "application/json"]]);
