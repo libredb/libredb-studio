@@ -3,9 +3,10 @@
  * the provider factory's real editor cache, the real profile reads (src/lib/api/profile-reads.ts) and the real host
  * core: the route opens the package's editor session once, quotes the names by Studio's own forms, and sends each
  * statement it composed exactly as composed, every row as its page, and the sample as the editor statement's bounded
- * page of five; a record that offers no column profile, and a catalog one does not offer, is refused before any open;
- * a package's failure is answered in the words its register row grants, through core's scrub, and one that ends the
- * profile answers its own status, logged once.
+ * page of five, a reserved word among the names quoted; a number, a binary and a NULL the package answers are written
+ * as the profile renders them; a record that offers no column profile, and a catalog one does not offer, is refused
+ * before any open; a package's failure is answered in the words its register row grants, through core's scrub, and one
+ * that ends the profile answers its own status, logged once.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked;
@@ -504,5 +505,83 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
     held.resolve({ handle: { session: randomUUID() } });
     await held.promise;
     expect(names(calls)).toEqual(["open"]);
+  });
+
+  test("a package engine's number, binary and NULL answers are written as the profile renders them: a number as its digits, a binary min and max as hex and not as a serialized Buffer, a NULL sample as NULL", async () => {
+    const binary = () => new Uint8Array([0xde, 0xad]);
+    const measures = [
+      { name: "total_count" },
+      { name: "non_null_count" },
+      { name: "distinct_count" },
+      { name: "min_value" },
+      { name: "max_value" },
+    ];
+    const answers = new Map<string, () => Promise<unknown>>([
+      [`SELECT COUNT(*) AS total FROM ${QUOTED_PATH}`, () => answerOf([{ name: "total" }], [[200]])],
+      [combined('"total"'), () => answerOf(measures, [[200, 200, 200, 2.5, 500]])],
+      [combined('"payload"'), () => answerOf(measures, [[200, 200, 1, binary(), binary()]])],
+      [
+        `SELECT "total", "payload" FROM ${QUOTED_PATH}`,
+        () =>
+          answerOf(
+            [{ name: "total" }, { name: "payload" }],
+            [
+              [2.5, binary()],
+              [null, null],
+            ],
+          ),
+      ],
+    ]);
+    hooksFor(SESSION, (_handle: unknown, request: unknown) => {
+      const { statement } = request as { statement: string };
+      const answer = answers.get(statement);
+      if (answer === undefined) throw new Error(`no stated answer for ${statement}`);
+      return answer();
+    });
+    try {
+      const { status, body } = await post({
+        connection: connectionOf(SESSION),
+        tablePath: TABLE_PATH,
+        columns: ["total", "payload"],
+      });
+      expect(status).toBe(200);
+      expect(body.columns).toEqual([
+        {
+          name: "total",
+          totalRows: 200,
+          nullCount: 0,
+          nullPercent: 0,
+          distinctCount: 200,
+          minValue: "2.5",
+          maxValue: "500",
+          sampleValues: ["2.5", "NULL"],
+        },
+        {
+          name: "payload",
+          totalRows: 200,
+          nullCount: 0,
+          nullPercent: 0,
+          distinctCount: 1,
+          minValue: "\\xdead",
+          maxValue: "\\xdead",
+          sampleValues: ["\\xdead", "NULL"],
+        },
+      ]);
+    } finally {
+      hooksFor(SESSION);
+    }
+  });
+
+  // A lowercase reserved word passes the bare-name test, so it went into the statement unquoted and the engine read it
+  // as a keyword: `COUNT(order)` is a syntax error (#2245).
+  test("a column named after a reserved word is quoted in every statement the profile sends a package engine (#2245)", async () => {
+    const seen = hooksFor(SESSION);
+    const { status } = await post({ connection: connectionOf(SESSION), tablePath: TABLE_PATH, columns: ["order"] });
+    expect(status).toBe(200);
+    expect(requests(seen.calls)).toEqual([
+      { statement: `SELECT COUNT(*) AS total FROM ${QUOTED_PATH}`, page: { unlimited: true } },
+      { statement: combined('"order"'), page: { unlimited: true } },
+      { statement: `SELECT "order" FROM ${QUOTED_PATH}`, page: { limit: 6, offset: 0 } },
+    ]);
   });
 });
