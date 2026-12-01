@@ -11,10 +11,12 @@
  *
  * Run: bun scripts/isolation-ratchet.ts [--write | --parity]
  * With no argument it prints every counter, gate and report-only, one per line, then each report id list as one JSON
- * array token, then the files of each legacy-or-package fork counter as one JSON object token, then two JSON object
+ * array token, then the files of each legacy-or-package fork counter as one JSON object token, then three JSON object
  * tokens for review: `report contract.singleConsumerMembers.consumers`, each single-consumer member to the engine or
- * package stating it, and `report contract.secondConsumerPending.members`, each member a `SECOND_CONSUMER_PENDING`
- * entry excuses to the one stating it now.
+ * package stating it, `report contract.secondConsumerPending.members`, each member a `SECOND_CONSUMER_PENDING` entry
+ * excuses to the one stating it now, and `report contract.branchForms.consumers`, each branch form member to the
+ * sorted engines or packages stating it. The report counter `contract.singleConsumerMembers.raw` counts the
+ * single-consumer members before any pending entry excuses one: the gate plus the excused members.
  * `--write` (as `bun run isolation:baseline`) writes the baseline, and refuses, writing nothing, when an exception, a
  * path exception, a pending second consumer or a non-engine package entry is stale, when a `packages/` directory is
  * unclassified, when the parity ledger has a refused row, or when any gate counter is worse than the committed
@@ -93,18 +95,30 @@
  *   id stated twice, a `connection.fields` present and not an array of strings, a declaration with its own `grants`
  *   while the register holds its legacy row, and a declaration with no legacy row while the tree holds the register are
  *   refused by name, thrown: a contract the ratchet cannot read never counts as fewer members.
- * - Contract members: the manifest schema walked from its root through `$ref`, `properties`, `items`, `oneOf` and a
- *   schema-valued `additionalProperties`. A member is named by its instance path: property names joined by `.`, `[]`
- *   for an array's items and `{}` for a map's values, so `calls.console.execute.sessions`; a field name member is
- *   `engines[].connection.fields=<name>`. The members are each name of every string enum the walk reaches at
- *   `engines[].connection.fields[]`, its consumers the engines whose `connection.fields` hold it, and each optional
- *   member (a property some node leaves out of its `required`), its consumers the engines stating it for a member under
- *   `engines[].`, the packages stating it for any other. Stating is holding the member with a value other than null, so
- *   `"not-offered"`, `false` and `[]` state it. The walk refuses by name a recursive definition, a reference not of the
- *   form `#/$defs/<name>` or naming no member, a node holding an applicator keyword it does not read
- *   (`UNREAD_KEYWORDS`), a schema it never reaches `engines[]` or `engines[].connection.fields[]` in (a schema change
- *   that moves either updates the walk in the same pull request), and a node at `engines[].connection.fields[]`, a
- *   `oneOf` branch included, holding no string enum and no `$ref` or `oneOf` it follows to nodes that do.
+ * - Contract members: the manifest schema walked from its root through `$ref`, `properties`, `items`, `oneOf`, `anyOf`
+ *   and a schema-valued `additionalProperties`. A member is named by its instance path: property names joined by `.`,
+ *   `[]` for an array's items and `{}` for a map's values, so `calls.console.execute.sessions`; a field name member is
+ *   `engines[].connection.fields=<name>`, and a branch form member `<path>|<discriminator>`. The members are each name
+ *   of every string enum the walk reaches at `engines[].connection.fields[]`, its consumers the engines whose
+ *   `connection.fields` hold it; each optional member (a property some node leaves out of its `required`) and each
+ *   nullable member (a `oneOf` or `anyOf` of exactly one form and `{ "type": "null" }`, counted once with the optional
+ *   member of its path), its consumers the engines stating it for a member under `engines[].`, the packages stating it
+ *   for any other; and each branch form, every other branch but a null one of a `oneOf` or `anyOf` the walk reaches
+ *   outside `engines[].connection.fields[]`, its consumers the engines or packages, by the same rule, holding at its
+ *   path a value the branch accepts. A branch form's discriminator is the `const` of its `properties.kind`, read on the
+ *   branch and through its `$ref` chain, else the definition its `$ref` names, else `#<index>`; a node one of whose
+ *   branches references `#/$defs/declaredFieldName` only admits an engine's own name beside a core one and holds no
+ *   branch form. Whether a branch accepts a value is the validator's answer: the schema compiled with ajv's 2020-12
+ *   entry in strict mode, as `compileManifestValidator` compiles it, and each branch as a reference into it by its JSON
+ *   Pointer under the schema's `$id`. Stating is holding the member with a value other than null, so `"not-offered"`,
+ *   `false` and `[]` state it. The walk refuses by name a recursive definition, a reference not of the form
+ *   `#/$defs/<name>` or naming no member, a node holding an applicator keyword it does not read (`UNREAD_KEYWORDS`),
+ *   two branches of one node with one name, two `oneOf` or `anyOf` nodes at one path, a schema it never reaches
+ *   `engines[]` or `engines[].connection.fields[]` in (a schema change that moves either updates the walk in the same
+ *   pull request), a node at `engines[].connection.fields[]`, a `oneOf` or `anyOf` branch included, holding no string
+ *   enum and no `$ref`, `oneOf` or `anyOf` it follows to nodes that do, a schema holding a branch form with no string
+ *   `$id` or that ajv refuses to compile, and a stated value no branch of its node accepts or that two branches of a
+ *   `oneOf` accept, so a declaration or manifest the schema does not admit never counts as fewer members.
  * - Pending second consumers: `SECOND_CONSUMER_PENDING`, a closed list of reviewed claims `{ member, engines, reason }`
  *   that a single-consumer member gains its second consumer when the named legacy engines move, their legacy code
  *   holding the same fact, named in `reason`. An entry excuses its member while it has one consumer. It is stale and
@@ -164,7 +178,7 @@
  * - `parity.openGaps`: the parity ledger's gap rows in state `open`.
  * - `coreSource.filesWithEngineInPath`: the core files with an engine in their path, after the path exceptions.
  * - `contract.singleConsumerMembers`: the contract members exactly one shipped engine or package states, less those a
- *   pending second consumer excuses.
+ *   pending second consumer excuses; branch forms and nullable members among them (#2942).
  * - `legacyForks.offersLegacyProvider`, `.legacyProviderType`, `.legacyConnection`, `.providerForm`: the
  *   legacy-or-package forks of hand-written core source, defined below.
  * The baseline also lists the ids behind three id counters, `coreHandwritten.engineIdsNamed`, `enginesInPackages.ids`
@@ -220,6 +234,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import Ajv2020, { type ValidateFunction } from "ajv/dist/2020.js";
 import { INWARD_IMPORTS } from "../tests/unit/lib/db/provider-imports/inward-allowlist";
 
 /** The committed baseline, relative to the repository root. */
@@ -285,6 +300,7 @@ export const REPORT_COUNTERS = [
   "grantRegister.lines",
   "grantRegister.bytes",
   "grantRegister.reviewNotes",
+  "contract.singleConsumerMembers.raw",
 ] as const;
 
 type ReportCounter = (typeof REPORT_COUNTERS)[number];
@@ -349,6 +365,8 @@ export interface Measurement {
    */
   readonly singleConsumers: Readonly<Record<string, string>>;
   readonly pendingConsumers: Readonly<Record<string, string>>;
+  /** Each branch form member (a `oneOf` or `anyOf` branch the contract member walk reaches) to its sorted consumers. */
+  readonly branchForms: Readonly<Record<string, readonly string[]>>;
   /** The parity ledger's open rows, sorted by id, and its refused rows' messages, in row order. */
   readonly parity: {
     readonly openRows: readonly OpenGap[];
@@ -759,6 +777,102 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["duckdb", "trino"],
     reason:
       "each legacy typed literal writer writes the engine's array, map and row containers from their declared types, which this member states as data when it moves: duckdbLiteral (lists, MAP and STRUCT) and trinoLiteral (ARRAY, MAP and ROW), bound in src/lib/db/sql-writing/index.ts",
+  },
+  {
+    member: "engines[].sqlWriting.export.compositeLiterals.array|compositeArrayCall",
+    engines: ["trino"],
+    reason:
+      "Trino's legacy typed literal writer reads an array declared by its call name, array(T), and writes ARRAY[ its elements ]: trinoValue in src/lib/db/providers/sql/trino/typed-literals.ts, bound through trinoLiteral",
+  },
+  {
+    member: "engines[].sqlWriting.export.compositeLiterals.row|compositeRowPositional",
+    engines: ["trino"],
+    reason:
+      "Trino's legacy typed literal writer writes a row's values by position inside ROW( ): trinoValue in src/lib/db/providers/sql/trino/typed-literals.ts, bound through trinoLiteral",
+  },
+  {
+    member: "engines[].migrationDdl.createTable.foreignKey|migrationDecline",
+    engines: ["bigquery", "databend", "spark", "trino"],
+    reason:
+      "each legacy migration DDL writer declines a CREATE TABLE foreign key in one comment line after the statement: BIGQUERY_CREATE_TABLE_FOREIGN_KEY, DATABEND_CREATE_TABLE_FOREIGN_KEY, SPARK_CREATE_TABLE_FOREIGN_KEY and TRINO_CREATE_TABLE_FOREIGN_KEY, each in its engine's migration-ddl.ts",
+  },
+  {
+    member: "engines[].migrationDdl.createIndex|migrationDecline",
+    engines: ["bigquery", "databend", "snowflake", "spark", "trino"],
+    reason:
+      "each legacy migration DDL writer declines index DDL in one comment line in the statement's place: TRINO_CREATE_INDEX and TRINO_DROP_INDEX, BIGQUERY_CREATE_INDEX and BIGQUERY_DROP_INDEX, DATABEND_CREATE_INDEX and DATABEND_DROP_INDEX, SNOWFLAKE_CREATE_INDEX and SNOWFLAKE_DROP_INDEX, and SPARK_CREATE_INDEX and SPARK_DROP_INDEX, each in its engine's migration-ddl.ts",
+  },
+  {
+    member: "engines[].migrationDdl.dropIndex|migrationDecline",
+    engines: ["bigquery", "databend", "snowflake", "spark", "trino"],
+    reason:
+      "each legacy migration DDL writer declines index DDL in one comment line in the statement's place: TRINO_CREATE_INDEX and TRINO_DROP_INDEX, BIGQUERY_CREATE_INDEX and BIGQUERY_DROP_INDEX, DATABEND_CREATE_INDEX and DATABEND_DROP_INDEX, SNOWFLAKE_CREATE_INDEX and SNOWFLAKE_DROP_INDEX, and SPARK_CREATE_INDEX and SPARK_DROP_INDEX, each in its engine's migration-ddl.ts",
+  },
+  {
+    member: "engines[].migrationDdl.modifyColumn|columnRestatement",
+    engines: ["mysql"],
+    reason:
+      "MySQL's legacy migration DDL writer writes a column change as one restated statement, MODIFY COLUMN with the column's type, its nullability and its default: MYSQL_MODIFY_COLUMN in src/lib/db/providers/sql/mysql-migration-ddl.ts",
+  },
+  {
+    member: "engines[].objects.agentWalkScope",
+    engines: ["kubernetes", "snowflake"],
+    reason:
+      "each legacy provider's getCapabilities() states which containers the agent's grounding walk reads: KubernetesProvider's agentWalkScope (the session's namespace and Cluster) and SnowflakeProvider's agentWalkScope",
+  },
+  {
+    member: "engines[].presentation.icon.shapes[]|iconRectShape",
+    engines: ["modbus", "netconf", "rabbitmq", "snmp", "spark"],
+    reason:
+      "each legacy mark draws a rectangle: RabbitMQIcon, SparkIcon, ModbusIcon, NetconfIcon and SnmpIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows",
+  },
+  {
+    member: "engines[].editor.dialect.generators.table.members[].value|#0",
+    engines: ["rabbitmq"],
+    reason:
+      'RabbitMQ\'s legacy dialect generator writes a member with a constant string value: readRequest in src/lib/db/providers/stream/rabbitmq/generators.ts writes "from" as "last" for the click and "first" for Generate Read Request',
+  },
+  {
+    member: "engines[].editor.dialect.generators.select.members[].value|#0",
+    engines: ["rabbitmq"],
+    reason:
+      'RabbitMQ\'s legacy dialect generator writes a member with a constant string value: readRequest in src/lib/db/providers/stream/rabbitmq/generators.ts writes "from" as "last" for the click and "first" for Generate Read Request',
+  },
+  {
+    member: "engines[].editor.dialect.generators.table.members[].value|#1",
+    engines: ["netconf", "rabbitmq"],
+    reason:
+      'each legacy dialect generator writes a member with a constant integer value: RabbitMQ\'s readRequest writes "limit" as RABBITMQ_READ_DEFAULT_ROWS, and NETCONF\'s netconfReadRequest writes "limit" as 1000',
+  },
+  {
+    member: "engines[].editor.dialect.generators.select.members[].value|#1",
+    engines: ["netconf", "rabbitmq"],
+    reason:
+      'each legacy dialect generator writes a member with a constant integer value: RabbitMQ\'s readRequest writes "limit" as RABBITMQ_READ_DEFAULT_ROWS, and NETCONF\'s netconfReadRequest writes "limit" as 1000',
+  },
+  {
+    member: "engines[].statementLanguageData.agent.request.common[].rule|integer",
+    engines: ["rabbitmq"],
+    reason:
+      'RabbitMQ\'s legacy read request takes on every read an integer key in a range with a default, "limit" from 1 to RABBITMQ_READ_MAX_ROWS, default RABBITMQ_READ_DEFAULT_ROWS (src/lib/db/providers/stream/rabbitmq/limits.ts), refused with LIMIT_RANGE by src/lib/db/providers/stream/rabbitmq/request.ts',
+  },
+  {
+    member: "engines[].statementLanguageData.agent.mcp.text.readPast|#1",
+    engines: ["rabbitmq", "redis", "weaviate"],
+    reason:
+      "each legacy statement language's MCP facet words how to read past a cut result around the number of rows it returned, a text of parts with the shown fill when it moves: readPast of RABBITREAD_MCP_FACET, REDISCLI_MCP_FACET and WEAVIATEAPI_MCP_FACET, in each language's mcp.ts under src/lib/agent/languages/",
+  },
+  {
+    member: "engines[].statementLanguageData.agent.mcp.text.readPast[]|agentTextFill",
+    engines: ["rabbitmq", "redis", "weaviate"],
+    reason:
+      "each legacy statement language's MCP facet words how to read past a cut result around the number of rows it returned, a text of parts with the shown fill when it moves: readPast of RABBITREAD_MCP_FACET, REDISCLI_MCP_FACET and WEAVIATEAPI_MCP_FACET, in each language's mcp.ts under src/lib/agent/languages/",
+  },
+  {
+    member: "engines[].statementLanguageData.agent.mcp.text.readPast[]|agentTextString",
+    engines: ["rabbitmq", "redis", "weaviate"],
+    reason:
+      "each legacy statement language's MCP facet words how to read past a cut result around the number of rows it returned, a text of parts with the shown fill when it moves: readPast of RABBITREAD_MCP_FACET, REDISCLI_MCP_FACET and WEAVIATEAPI_MCP_FACET, in each language's mcp.ts under src/lib/agent/languages/",
   },
 ];
 
@@ -1277,7 +1391,6 @@ function memberName(steps: readonly MemberStep[]): string {
 /** The applicator keywords the contract member walk does not read; a node holding one is refused by name. */
 const UNREAD_KEYWORDS = [
   "allOf",
-  "anyOf",
   "not",
   "if",
   "then",
@@ -1313,37 +1426,135 @@ function refuseWalk(problem: string): never {
   throw new Error(`${LANGUAGE_SCHEMA_FILE}: the contract member walk ${problem}`);
 }
 
-/** The manifest schema's contract members: each optional member's steps, by name, and the connection field names. */
-interface ContractMembers {
-  readonly optional: ReadonlyMap<string, readonly MemberStep[]>;
-  readonly fieldNames: readonly string[];
+/** The annotation keywords a branch may hold beside `$ref` or `type: "null"` and still be a plain reference or null. */
+const ANNOTATION_KEYWORDS = ["description", "title", "$comment"];
+
+/** A step of a JSON Pointer into the schema, escaped as RFC 6901 escapes it (`~` as `~0`, `/` as `~1`). */
+function pointerStep(name: string): string {
+  return name.replaceAll("~", "~0").replaceAll("/", "~1");
+}
+
+/** Whether `branch` is exactly the null type, perhaps annotated: a branch that states nothing, since null states nothing. */
+function isNullBranch(branch: unknown): boolean {
+  return (
+    isObject(branch) &&
+    branch.type === "null" &&
+    Object.keys(branch).every((key) => key === "type" || ANNOTATION_KEYWORDS.includes(key))
+  );
+}
+
+/** A branch form: one branch of a `oneOf` or `anyOf`, named `<path>|<discriminator>`, and its JSON Pointer. */
+interface BranchForm {
+  readonly name: string;
+  readonly pointer: string;
 }
 
 /**
- * The contract members of the manifest schema, walked from the root through `$ref`, `properties`, `items`, `oneOf`
- * and a schema-valued `additionalProperties`, and at `FIELD_NAME_PATH` through `anyOf` too: every property some node
- * leaves out of its `required` is an optional member, and the string enums the walk reaches at `FIELD_NAME_PATH` hold
- * the field names, every name of each. The one branch there that references `DECLARED_FIELD_NAME_REFERENCE` holds the
- * names an engine declares for itself, which are no contract member, so the walk counts none of them.
+ * A `oneOf` or `anyOf` node the walk reaches, at most one at each instance path: its keyword, its JSON Pointer, the
+ * steps of its path, and its branch forms (none for a node of one form and null, which is the member at its path).
+ */
+interface BranchNode {
+  readonly keyword: "oneOf" | "anyOf";
+  readonly pointer: string;
+  readonly steps: readonly MemberStep[];
+  readonly branches: readonly BranchForm[];
+}
+
+/**
+ * The manifest schema's contract members: each optional or nullable member's steps, by name, the connection field
+ * names, and each `oneOf` or `anyOf` node holding branch forms, by its path.
+ */
+interface ContractMembers {
+  readonly pathMembers: ReadonlyMap<string, readonly MemberStep[]>;
+  readonly fieldNames: readonly string[];
+  readonly branchNodes: ReadonlyMap<string, BranchNode>;
+}
+
+/**
+ * The discriminator of a branch form: the `const` of its `properties.kind`, read on the branch and then on each
+ * definition its `$ref` chain reaches; else the definition its own `$ref` names; else `#<index>`. A chain that comes
+ * back to a definition stops there, since the walk refuses that recursion by name.
+ */
+function branchDiscriminator(branch: unknown, index: number, definitions: Record<string, unknown>): string {
+  const seen = new Set<string>();
+  for (let node = branch; isObject(node); ) {
+    const kind = isObject(node.properties) && isObject(node.properties.kind) ? node.properties.kind.const : undefined;
+    if (typeof kind === "string") return kind;
+    const reference = typeof node.$ref === "string" ? DEFINITION_REFERENCE.exec(node.$ref)?.[1] : undefined;
+    if (reference === undefined || seen.has(reference)) break;
+    seen.add(reference);
+    node = definitions[reference];
+  }
+  const own =
+    isObject(branch) && typeof branch.$ref === "string" ? DEFINITION_REFERENCE.exec(branch.$ref)?.[1] : undefined;
+  return own !== undefined && Object.hasOwn(definitions, own) ? own : `#${index}`;
+}
+
+/**
+ * The contract members of the manifest schema, walked from the root through `$ref`, `properties`, `items`, `oneOf`,
+ * `anyOf` and a schema-valued `additionalProperties`. Every property some node leaves out of its `required` is an
+ * optional member, and the string enums the walk reaches at `FIELD_NAME_PATH` hold the field names, every name of each.
+ * A `oneOf` or `anyOf` node elsewhere holds branch forms: each branch but a null one is a member named
+ * `<path>|<discriminator>` (`branchDiscriminator`). A node of exactly one form and null is instead the nullable member
+ * at its path, counted once with the optional member of that path, and a node one of whose branches references
+ * `DECLARED_FIELD_NAME_REFERENCE` only admits an engine's own name beside a core one, so it holds no branch form. The
+ * branches at `FIELD_NAME_PATH` are read for field names only; the one there that references
+ * `DECLARED_FIELD_NAME_REFERENCE` holds the names an engine declares for itself, which are no contract member, so the
+ * walk counts none of them.
  * Refused by name, so a schema the walk cannot read never counts as fewer members: a recursive definition, a reference
- * not of the form `#/$defs/<name>` or naming no member, a keyword of `UNREAD_KEYWORDS` (`anyOf` but at
- * `FIELD_NAME_PATH`), a walk that never reaches `ENGINE_MEMBER_ROOT` or `FIELD_NAME_PATH` (a schema change that moves
- * either updates the walk in the same pull request), and a node at `FIELD_NAME_PATH` that holds no string enum and no
- * `$ref`, `oneOf` or `anyOf` the walk follows to nodes that do, so a branch with a free string name is refused even
- * beside a branch holding an enum, but for the declared name branch.
+ * not of the form `#/$defs/<name>` or naming no member, a keyword of `UNREAD_KEYWORDS`, two branches of one node with
+ * one name or two branching nodes at one path (a stated value could not be told apart), a walk that never reaches
+ * `ENGINE_MEMBER_ROOT` or `FIELD_NAME_PATH` (a schema change that moves either updates the walk in the same pull
+ * request), and a node at `FIELD_NAME_PATH` that holds no string enum and no `$ref`, `oneOf` or `anyOf` the walk
+ * follows to nodes that do, so a branch with a free string name is refused even beside a branch holding an enum, but
+ * for the declared name branch.
  */
 function contractMembers(schema: Record<string, unknown>): ContractMembers {
   const definitions = isObject(schema.$defs) ? schema.$defs : {};
-  const optional = new Map<string, readonly MemberStep[]>();
+  const pathMembers = new Map<string, readonly MemberStep[]>();
+  const branchNodes = new Map<string, BranchNode>();
   const reached = new Set<string>();
   const fieldNames = new Set<string>();
-  const walk = (node: unknown, steps: readonly MemberStep[], onPath: ReadonlySet<string>): void => {
+  const recordBranches = (
+    node: Record<string, unknown>,
+    keyword: "oneOf" | "anyOf",
+    steps: readonly MemberStep[],
+    pointer: string,
+  ): void => {
+    const branches = node[keyword] as unknown[];
+    if (branches.some((branch) => isObject(branch) && branch.$ref === DECLARED_FIELD_NAME_REFERENCE)) return;
+    const name = memberName(steps);
+    const earlier = branchNodes.get(name);
+    if (earlier !== undefined) {
+      if (earlier.pointer === pointer && earlier.keyword === keyword) return;
+      refuseWalk(
+        `reaches two oneOf or anyOf nodes at ${name}, ${earlier.pointer} and ${pointer}, so it cannot tell which one a stated value entered`,
+      );
+    }
+    const forms = branches.flatMap((branch, index) => (isNullBranch(branch) ? [] : [{ branch, index }]));
+    if (forms.length === 1 && branches.length === 2) {
+      pathMembers.set(name, steps);
+      branchNodes.set(name, { keyword, pointer, steps, branches: [] });
+      return;
+    }
+    const named: BranchForm[] = [];
+    for (const { branch, index } of forms) {
+      const form = `${name}|${branchDiscriminator(branch, index, definitions)}`;
+      if (named.some((other) => other.name === form)) {
+        refuseWalk(
+          `names two branches of the ${keyword} at ${pointer} ${form}, so it cannot tell their consumers apart`,
+        );
+      }
+      named.push({ name: form, pointer: `${pointer}/${keyword}/${index}` });
+    }
+    branchNodes.set(name, { keyword, pointer, steps, branches: named });
+  };
+  const walk = (node: unknown, steps: readonly MemberStep[], pointer: string, onPath: ReadonlySet<string>): void => {
     if (!isObject(node)) return;
     const name = memberName(steps);
     const at = name === "" ? "the root" : name;
     const atFieldNames = name === FIELD_NAME_PATH;
     for (const keyword of UNREAD_KEYWORDS) {
-      if (keyword === "anyOf" && atFieldNames) continue;
       if (Object.hasOwn(node, keyword)) refuseWalk(`does not read the keyword ${keyword}, at ${at}`);
     }
     reached.add(name);
@@ -1372,22 +1583,29 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
           `reaches #/$defs/${definition} inside itself at ${at}, and a recursive definition has no finite member list`,
         );
       }
-      walk(definitions[definition], steps, new Set([...onPath, definition]));
+      walk(definitions[definition], steps, `/$defs/${pointerStep(definition)}`, new Set([...onPath, definition]));
     }
-    if (Array.isArray(node.oneOf)) for (const branch of node.oneOf) walk(branch, steps, onPath);
-    if (atFieldNames && Array.isArray(node.anyOf)) for (const branch of node.anyOf) walk(branch, steps, onPath);
-    if (isObject(node.items)) walk(node.items, [...steps, "[]"], onPath);
-    if (isObject(node.additionalProperties)) walk(node.additionalProperties, [...steps, "{}"], onPath);
+    for (const keyword of ["oneOf", "anyOf"] as const) {
+      if (!Array.isArray(node[keyword])) continue;
+      if (!atFieldNames) recordBranches(node, keyword, steps, pointer);
+      node[keyword].forEach((branch: unknown, index: number) => {
+        walk(branch, steps, `${pointer}/${keyword}/${index}`, onPath);
+      });
+    }
+    if (isObject(node.items)) walk(node.items, [...steps, "[]"], `${pointer}/items`, onPath);
+    if (isObject(node.additionalProperties)) {
+      walk(node.additionalProperties, [...steps, "{}"], `${pointer}/additionalProperties`, onPath);
+    }
     if (isObject(node.properties)) {
       const required = Array.isArray(node.required) ? node.required : [];
       for (const [property, value] of Object.entries(node.properties)) {
         const member = [...steps, { property }];
-        if (!required.includes(property)) optional.set(memberName(member), member);
-        walk(value, member, onPath);
+        if (!required.includes(property)) pathMembers.set(memberName(member), member);
+        walk(value, member, `${pointer}/properties/${pointerStep(property)}`, onPath);
       }
     }
   };
-  walk(schema, [], new Set());
+  walk(schema, [], "", new Set());
   if (!reached.has(ENGINE_MEMBER_ROOT)) {
     refuseWalk(
       `does not reach ${ENGINE_MEMBER_ROOT}, the root of the engine members it counts; a manifest schema change that moves it updates the walk in the same pull request`,
@@ -1398,7 +1616,40 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
       `does not reach ${FIELD_NAME_PATH}, where it reads the connection field names; a manifest schema change that moves it updates the walk in the same pull request`,
     );
   }
-  return { optional, fieldNames: [...fieldNames] };
+  return { pathMembers, fieldNames: [...fieldNames], branchNodes };
+}
+
+/**
+ * Each branch form's validator: the schema compiled once with ajv's JSON Schema 2020-12 entry in strict mode with every
+ * error reported, as the SDK's `compileManifestValidator` compiles it, and each branch compiled as a reference
+ * `<$id>#<pointer>` into it, the form that validator compiles its envelope by (the pointer's steps URI-encoded, as
+ * ajv's own `escapeFragment` encodes them). Refused by name: a schema with no string `$id` to compile a branch under,
+ * and a schema ajv refuses, with ajv's message.
+ */
+function branchValidators(
+  schema: Record<string, unknown>,
+  nodes: readonly BranchNode[],
+): ReadonlyMap<string, ValidateFunction> {
+  const validators = new Map<string, ValidateFunction>();
+  const forms = nodes.flatMap((node) => node.branches);
+  if (forms.length === 0) return validators;
+  if (typeof schema.$id !== "string") {
+    const first = nodes.find((node) => node.branches.length > 0) as BranchNode;
+    refuseWalk(
+      `reaches a oneOf or anyOf branch form at ${memberName(first.steps)} in a schema with no string $id, under which it compiles each branch`,
+    );
+  }
+  const ajv = new Ajv2020({ strict: true, allErrors: true });
+  try {
+    ajv.compile(schema);
+  } catch (error) {
+    refuseWalk(`cannot compile the schema with ajv: ${(error as Error).message}`);
+  }
+  for (const form of forms) {
+    const fragment = form.pointer.split("/").map(encodeURIComponent).join("/");
+    validators.set(form.name, ajv.compile({ $ref: `${schema.$id}#${fragment}` }));
+  }
+  return validators;
 }
 
 /** A file's text read as a JSON object, refused by name when it is not JSON or not an object. */
@@ -1520,13 +1771,74 @@ interface ContractReading {
   readonly singles: Readonly<Record<string, string>>;
   /** Each member a pending entry excuses, to its one consumer. */
   readonly pending: Readonly<Record<string, string>>;
+  /** Each branch form member, by name, to its consumers, sorted. */
+  readonly branchForms: Readonly<Record<string, readonly string[]>>;
   readonly stale: readonly string[];
+}
+
+/** Whether a member's steps are under `engines[]`, so its consumers are engines rather than packages. */
+function engineLevel(steps: readonly MemberStep[]): boolean {
+  const [first, second] = steps;
+  return typeof first === "object" && first.property === "engines" && second === "[]";
+}
+
+/**
+ * Each branch form's consumers: the engines (a node under `engines[]`) or the packages (any other) holding at its path
+ * a value other than null that its validator accepts. A value no branch of its node accepts, or that two or more
+ * branches of a `oneOf` accept, is refused by name, so a declaration or manifest the schema does not admit never counts
+ * as fewer members; an `anyOf` counts a value for each branch accepting it.
+ */
+function branchConsumers(
+  nodes: readonly BranchNode[],
+  validators: ReadonlyMap<string, ValidateFunction>,
+  engines: readonly ShippedEngine[],
+  packages: readonly ShippedPackage[],
+): Map<string, string[]> {
+  const consumers = new Map<string, string[]>();
+  for (const node of nodes) {
+    if (node.branches.length === 0) continue;
+    for (const form of node.branches) consumers.set(form.name, []);
+    const path = memberName(node.steps);
+    const holders = engineLevel(node.steps)
+      ? engines.map(({ id, source, instance }) => ({
+          id,
+          who: `${source}: the engine ${id}`,
+          values: valuesAt(instance, node.steps.slice(2)),
+        }))
+      : packages.map(({ id, manifest }) => ({
+          id,
+          who: `packages/provider-${id}/libredb-provider.json: the package ${id}`,
+          values: valuesAt(manifest, node.steps),
+        }));
+    for (const { id, who, values } of holders) {
+      for (const value of values) {
+        if (value === null) continue;
+        const accepting = node.branches.filter((form) => (validators.get(form.name) as ValidateFunction)(value));
+        if (accepting.length === 0) {
+          throw new Error(
+            `${who} states ${path} with a value no branch of the ${node.keyword} at ${node.pointer} accepts`,
+          );
+        }
+        if (node.keyword === "oneOf" && accepting.length > 1) {
+          throw new Error(
+            `${who} states ${path} with a value ${accepting.length} branches of the oneOf at ${node.pointer} accept, where a oneOf admits exactly one`,
+          );
+        }
+        for (const form of accepting) {
+          const list = consumers.get(form.name) as string[];
+          if (!list.includes(id)) list.push(id);
+        }
+      }
+    }
+  }
+  return consumers;
 }
 
 /**
  * Reads the contract members of a tree holding the manifest schema: each connection field name with the engines whose
- * `connection.fields` hold it, and each optional member with the engines stating it (a member under `engines[].`) or
- * the packages stating it (any other). A member with one consumer is single, unless a pending entry excuses it.
+ * `connection.fields` hold it, each optional or nullable member with the engines stating it (a member under
+ * `engines[].`) or the packages stating it (any other), and each branch form with its consumers (`branchConsumers`).
+ * A member with one consumer is single, unless a pending entry excuses it.
  */
 function readContract(
   tree: Tree,
@@ -1550,16 +1862,17 @@ function readContract(
       stating.map(({ id }) => id),
     );
   }
-  for (const [name, steps] of members.optional) {
-    const [first, second] = steps;
-    const engineLevel = typeof first === "object" && first.property === "engines" && second === "[]";
+  for (const [name, steps] of members.pathMembers) {
     consumers.set(
       name,
-      engineLevel
+      engineLevel(steps)
         ? engines.filter(({ instance }) => states(instance, steps.slice(2))).map(({ id }) => id)
         : packages.filter(({ manifest }) => states(manifest, steps)).map(({ id }) => id),
     );
   }
+  const nodes = [...members.branchNodes.values()];
+  const forms = branchConsumers(nodes, branchValidators(schema, nodes), engines, packages);
+  for (const [name, stating] of forms) consumers.set(name, stating);
 
   const stale: string[] = [];
   const pending: Record<string, string> = {};
@@ -1592,7 +1905,9 @@ function readContract(
     const stating = consumers.get(name) as string[];
     if (stating.length === 1 && !Object.hasOwn(pending, name)) singles[name] = stating[0] as string;
   }
-  return { singles, pending, stale };
+  const branchForms: Record<string, readonly string[]> = {};
+  for (const name of [...forms.keys()].sort()) branchForms[name] = [...(forms.get(name) as string[])].sort();
+  return { singles, pending, branchForms, stale };
 }
 
 /** Measures a tree: every gate and report counter, and the stale entries of the reviewed lists. */
@@ -1708,7 +2023,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
         registerFiles.length === 0 ? null : registerRows,
         lists.secondConsumerPending,
       )
-    : { singles: {}, pending: {}, stale: [] };
+    : { singles: {}, pending: {}, branchForms: {}, stale: [] };
   stale.push(...contract.stale);
   const ledger = fileSet.has(PARITY_LEDGER_FILE) ? readLedger(tree.read(PARITY_LEDGER_FILE)) : EMPTY_LEDGER;
   const parityRefusals = ledgerRefusals(ledger, packaged, fileSet, tree);
@@ -1771,6 +2086,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
       "grantRegister.lines": totalLines(tree, registerFiles),
       "grantRegister.bytes": registerFiles.reduce((sum, file) => sum + Buffer.byteLength(tree.read(file), "utf8"), 0),
       "grantRegister.reviewNotes": registerRows.reduce((sum, row) => sum + row.reviewNotes, 0),
+      "contract.singleConsumerMembers.raw": Object.keys(contract.singles).length + Object.keys(contract.pending).length,
     },
     reportIds: { "grantRegister.engineIdsNamed": [...registerNaming.ids].sort() },
     lineGateFiles: { "coreGenerated.lines": generated, "statementLanguages.lines": statementLanguageModules },
@@ -1779,6 +2095,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     unclassified,
     singleConsumers: contract.singles,
     pendingConsumers: contract.pending,
+    branchForms: contract.branchForms,
     parity: {
       openRows: openGaps
         .map(({ id, engine, kind, openedBy, closingItem }) => ({ id, engine, kind, openedBy, closingItem }))
@@ -2110,6 +2427,7 @@ export function main(argv: readonly string[], io: Io): number {
       io.log(`report ${name}.files ${JSON.stringify(measured.legacyForkFiles[name])}`);
     io.log(`report contract.singleConsumerMembers.consumers ${JSON.stringify(measured.singleConsumers)}`);
     io.log(`report contract.secondConsumerPending.members ${JSON.stringify(measured.pendingConsumers)}`);
+    io.log(`report contract.branchForms.consumers ${JSON.stringify(measured.branchForms)}`);
     return 0;
   }
   if (measured.stale.length > 0) {
