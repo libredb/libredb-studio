@@ -41,6 +41,8 @@ import { censusConnection } from "../../../helpers/census-connection";
 import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { installHostCore } from "@/lib/provider-host/instance";
 
 const MODES: readonly AgentRunMode[] = ["planning", "agent"];
 const WORKFLOWS: readonly AgentRunWorkflowType[] = [
@@ -52,10 +54,11 @@ const WORKFLOWS: readonly AgentRunWorkflowType[] = [
 ];
 
 /**
- * The five SQL engines `AGENT_EXECUTION_ENGINES` named on the base commit, frozen here rather than imported: the agent
- * execution list gains engines that are not SQL, and the oracle has to keep reading exactly these five.
+ * The five SQL engines `AGENT_EXECUTION_ENGINES` named on the base commit but SQLite, frozen here rather than imported:
+ * the agent execution list gains engines that are not SQL, and the oracle has to keep reading exactly these. SQLite left
+ * with its move into its provider package, whose suite holds its own answers.
  */
-const ENGINES: readonly DatabaseType[] = ["postgres", "sqlite", "duckdb", "mssql", "mysql"];
+const ENGINES: readonly DatabaseType[] = ["postgres", "duckdb", "mssql", "mysql"];
 
 const OBJECTIVE = "Which customers ordered most last month?";
 
@@ -395,4 +398,8 @@ export async function goldenSqlAgentSurface(): Promise<string> {
   }
 }
 
-if (import.meta.main) process.stdout.write(await goldenSqlAgentSurface());
+if (import.meta.main) {
+  // The agent's statements run through the host core's read-only execute, so the command installs one, as the test does.
+  installHostCore(createHostCore(), "test");
+  process.stdout.write(await goldenSqlAgentSurface());
+}
