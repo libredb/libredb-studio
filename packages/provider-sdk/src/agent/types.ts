@@ -82,8 +82,9 @@ export type AgentStatisticsBuilder = AgentStatisticsReading["build"];
  * rows read as, keyed by each table's own name.
  *
  * Studio calls it synchronously, with `this` undefined, and it answers at once, never a promise. The rows it is handed
- * are frozen copies, so a write into them throws. The resolver answers only during the call: it keeps neither argument
- * past its return, since the resolver throws from then on, and a table's `kind` is one the resolver answered in that
- * call, or absent.
+ * are frozen copies, so a write into a list or a row throws; the map that holds them is the builder's own copy, so a
+ * write into it changes neither the run's rows nor the count of rows its answer is bounded by. The resolver answers
+ * only during the call: it keeps neither argument past its return, since the resolver throws from then on, and a
+ * table's `kind` is one the resolver answered in that call, or absent.
  */
 export type AgentCaptureBuilder = (rows: CatalogRows, kindOf: ComposedKindResolver) => TableIndex;

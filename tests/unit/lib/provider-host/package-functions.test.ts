@@ -439,6 +439,35 @@ describe("callCaptureBuilder", () => {
     }
   });
 
+  test("a capture's table bound is the count of rows Studio read, so a builder that writes into the handed map neither raises nor lowers it", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      // Three rows were read; a builder that sets a longer list into its copy and answers five tables is refused.
+      const growing = engineWith({
+        captureBuild: ((handed: CatalogRows) => {
+          const planted: unknown[] = [];
+          planted.length = 1_000_000;
+          (handed as Map<string, unknown>).set("planted", planted);
+          return new Map(["a", "b", "c", "d", "e"].map((name) => [name, capturedTable(name)]));
+        }) as ProviderFunction,
+      });
+      expect(outcomeOf(() => callCaptureBuilder(growing, capturedRows(), tableResolver)).error).toEqual(
+        expect.objectContaining({ name: "PackageFunctionError", slot: CAPTURE, kind: "over-bound" }),
+      );
+
+      // A builder that empties its copy and answers one table is admitted.
+      const clearing = engineWith({
+        captureBuild: ((handed: CatalogRows) => {
+          (handed as Map<string, unknown>).clear();
+          return new Map([["orders", capturedTable("orders")]]);
+        }) as ProviderFunction,
+      });
+      expect([...callCaptureBuilder(clearing, capturedRows(), tableResolver).keys()]).toEqual(["orders"]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   test("a table whose kind the resolver did not answer in that call is refused", () => {
     const logged = spyOn(logger, "error").mockImplementation(() => undefined);
     try {

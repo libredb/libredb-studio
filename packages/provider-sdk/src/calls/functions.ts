@@ -382,8 +382,8 @@ function capturedForeignKey(value: unknown): CaptureRead<ForeignKeySchema> {
   return { value: definedRecord<ForeignKeySchema>(entries) };
 }
 
-/** The count of rows Studio handed a capture builder over every kind, read from its own map of lists. */
-function handedRowCount(rows: unknown): number {
+/** The count of rows over every kind in the map of lists a capture builder was called with, the caller's own map. */
+function rowCount(rows: unknown): number {
   if (mapSize(rows) === undefined) return 0;
   let count = 0;
   for (const list of Reflect.apply(Map.prototype.values, rows, []) as Iterable<unknown>) {
@@ -439,30 +439,31 @@ function tablesOf(
 }
 
 /**
- * `answer`, what the function at `slot` answered when it was handed `handed`, held to the slot's form and bound: a
- * composed statement, a text of at least one and at most `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a shape test, a
- * text of at least one and at most `SHAPE_TEST_MAX_BYTES` bytes; a schema name, a text of at least one and at most
- * `MAX_CATALOG_SELECTOR_LENGTH` characters; a statistics read's estimates as `estimatesOf` reads them, against the
- * rows the builder was handed, `handed[0]`; and a catalog capture's tables as `tablesOf` reads them, against the rows
- * of every kind the builder was handed, `handed[0]`, a map of lists. A promise is refused as `thenable`, whatever the
- * slot. Calls no function
- * of the answer, and never throws for an answer that holds no Proxy, whose traps are the package's own code.
+ * `answer`, what the function at `slot` answered when it was called with copies of `args`, held to the slot's form and
+ * bound: a composed statement, a text of at least one and at most `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a shape
+ * test, a text of at least one and at most `SHAPE_TEST_MAX_BYTES` bytes; a schema name, a text of at least one and at
+ * most `MAX_CATALOG_SELECTOR_LENGTH` characters; a statistics read's estimates as `estimatesOf` reads them, against the
+ * rows the builder was called with, `args[0]`; and a catalog capture's tables as `tablesOf` reads them, against the
+ * rows of every kind the builder was called with, `args[0]`, a map of lists. `args` are the caller's own arguments,
+ * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
+ * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
+ * answer, and never throws for an answer that holds no Proxy, whose traps are the package's own code.
  */
 export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
   slot: Slot,
   answer: unknown,
-  handed: readonly unknown[],
+  args: readonly unknown[],
 ): FunctionAnswerCheck<Slot> {
   if (answer instanceof Promise) return { kind: "refused", refusal: "thenable" };
   const form = FUNCTION_ANSWER_FORMS[slot];
   if (form === "estimates") {
-    const [rows] = handed;
+    const [rows] = args;
     const estimates = estimatesOf(answer, Array.isArray(rows) ? rows.length : 0);
     if (typeof estimates === "string") return { kind: "refused", refusal: estimates };
     return { kind: "read", answer: estimates.map as FunctionAnswer<Slot> };
   }
   if (form === "tables") {
-    const tables = tablesOf(answer, handedRowCount(handed[0]));
+    const tables = tablesOf(answer, rowCount(args[0]));
     if (typeof tables === "string") return { kind: "refused", refusal: tables };
     return { kind: "read", answer: tables.map as FunctionAnswer<Slot> };
   }

@@ -11,7 +11,8 @@
  * frozen shallow copy, a list argument (a statistics read's rows) as a frozen list of frozen shallow copies of its plain
  * records, a map argument (a capture's rows by kind) as a new map of such lists, and anything else (a text, a number,
  * Studio's literal writer) as it is. So a function that writes into what it was handed fails or writes into its own
- * copy, and the run's own values are left as they were.
+ * copy, and the run's own values are left as they were. A map's copy is not frozen, so a write into it succeeds in the
+ * function's own copy; the answer's bound is read from Studio's own arguments, which that write never reaches.
  *
  * The answer is held to its slot's form and bound by the SDK's `checkFunctionAnswer`, after a Proxy answer is refused
  * before anything reads it, and the value answered is the check's: a statistics read's estimates and a catalog
@@ -221,7 +222,8 @@ export function callPackageFunction<Slot extends AnsweredFunctionSlot>(
   settleIgnored(answer);
   let check: ReturnType<typeof checkFunctionAnswer<Slot>>;
   try {
-    check = checkFunctionAnswer(slot, answer, handed);
+    // The bound is read from Studio's own arguments, never from the copies handed: a function can write into a map.
+    check = checkFunctionAnswer(slot, answer, args);
   } catch {
     // The check throws only where a Proxy inside the answer runs the package's own trap.
     throw failure(engine.id, slot, "threw");
