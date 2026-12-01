@@ -6,7 +6,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import { builtinModules } from "node:module";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { randomUUID } from "node:crypto";
+import { CONNECTION_FORM, type FieldRuleSpec } from "@/lib/db/connection-form";
 import { connectionFieldRefusal, requiredSecretOf } from "@/lib/db/connection-field-rules";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
@@ -36,6 +37,38 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     // storage classification alone, which says which fields are secrets.
     expect(valueImportsOf(MODULE).filter((path) => path.startsWith("src/lib/db/providers/"))).toEqual([]);
     expect([...closure.modules].sort()).toEqual([MODULE, "src/lib/storage/secret-fields.ts"]);
+  });
+
+  test("a required declared field is blank by its granted class: whitespace for a secret, nothing for a readable one", () => {
+    const required = (sentence: string) => ({ required: sentence });
+    const rules: FieldRuleSpec = {
+      connectionFields: ["tenantPhrase", "viewNote", "planNote"],
+      fieldRules: {
+        tenantPhrase: required("Enter the phrase."),
+        viewNote: required("Enter the note."),
+        planNote: required("Enter the plan."),
+      },
+      fieldClasses: { tenantPhrase: "secret", viewNote: "public", planNote: "secret" },
+    };
+    const phrase = randomUUID();
+    // A secret of spaces, or one that is not text, is blank, as its provider reads a secret it cannot sign in with.
+    expect(connectionFieldRefusal(rules, { tenantPhrase: "   ", viewNote: "n", planNote: "p" })).toBe(
+      "Enter the phrase.",
+    );
+    expect(requiredSecretOf(rules, { tenantPhrase: "   ", viewNote: "n", planNote: "p" })).toBe("Enter the phrase.");
+    expect(requiredSecretOf(rules, { tenantPhrase: 7, viewNote: "n", planNote: "p" })).toBe("Enter the phrase.");
+    // A field declared identity and never granted is stored, and so required, as a secret.
+    expect(requiredSecretOf(rules, { tenantPhrase: phrase, viewNote: "", planNote: " " })).toBe("Enter the plan.");
+    // A readable field of spaces holds a value, as a core public field does; an empty one is blank, but not a secret.
+    expect(connectionFieldRefusal(rules, { tenantPhrase: phrase, viewNote: "   ", planNote: "p" })).toBeUndefined();
+    expect(connectionFieldRefusal(rules, { tenantPhrase: phrase, viewNote: "", planNote: "p" })).toBe(
+      "Enter the note.",
+    );
+    expect(requiredSecretOf(rules, { tenantPhrase: phrase, viewNote: "", planNote: "p" })).toBeUndefined();
+    // A rule on a field neither core's nor granted a class is a form no composer writes, refused by name.
+    expect(() => requiredSecretOf({ ...rules, fieldClasses: {} }, { tenantPhrase: phrase })).toThrow(
+      "The field tenantPhrase is neither a connection field of Studio's nor one its engine's form grants a storage class.",
+    );
   });
 
   test("a field holding null holds no value: its required rule refuses it and no other check reads it", () => {

@@ -16,7 +16,8 @@
  * a claim, and `SeedAgentCredential` below is the shape of Studio's grant of the agent credential claim, which
  * src/lib/db/claim-grants.ts reads from the grant register.
  *
- * `CONNECTION_FIELD_DESCRIPTORS` says how the dialog draws each field, as data its one renderer reads.
+ * `CONNECTION_FIELD_DESCRIPTORS` says how the dialog draws each core field, as data its one renderer reads; a field an
+ * engine declares for itself is drawn by the same renderer from its own declaration (src/lib/db/connection-form.ts).
  *
  * Pure, browser-safe and UI-free: it imports types and the generated records only. It is not in
  * src/lib/db-ui-config.ts because that module imports React icon components, which the seed loader must not load, the
@@ -121,7 +122,10 @@ export type PlaceableField = (typeof PLACEABLE_FIELDS)[number];
 /** Where the connection dialog draws a placeable field. */
 export type FieldPlacement = "open" | "advanced";
 
-/** The icon drawn beside a field's label, named rather than imported so this module stays UI-free. */
+/**
+ * The icon drawn beside a field's label, named rather than imported so this module stays UI-free. A body field whose
+ * descriptor names none, a compact box or a declared field whose declaration says null, is drawn with no icon.
+ */
 export type ConnectionFieldIcon = "key" | "shield" | "server" | "globe" | "database";
 
 /**
@@ -193,9 +197,11 @@ export const CONNECTION_FIELD_GROUPS: Readonly<Record<ConnectionFieldGroupName, 
 
 /**
  * How the connection dialog draws one field: declared once, here, and drawn by one renderer
- * (src/components/ConnectionFieldControl.tsx), so a new field is a row of this table rather than markup in the dialog.
- * An engine's `fieldLabels`, `fieldPlaceholders`, `fieldHints`, `fieldOptions` and `fieldRules` in
- * src/lib/db/connection-form.ts win over the words here, which are the dialog's own.
+ * (src/components/ConnectionFieldControl.tsx), so a core field is a row of this table rather than markup in the
+ * dialog. A field an engine declares for itself has no row here: its descriptor is composed from its declaration and
+ * its granted class (`declaredFields` of a form in src/lib/db/connection-form.ts), and read through
+ * `dialogFieldDescriptor` there. An engine's `fieldLabels`, `fieldPlaceholders`, `fieldHints`, `fieldOptions` and
+ * `fieldRules` in src/lib/db/connection-form.ts win over the words here, which are the dialog's own.
  */
 export type ConnectionFieldDescriptor =
   /**
@@ -412,7 +418,7 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
   },
 } as const satisfies Record<ConnectionField, ConnectionFieldDescriptor>;
 
-/** A field the renderer draws, as opposed to one the dialog's own layout draws. */
+/** A core field the renderer draws, as opposed to one the dialog's own layout draws. */
 export type BodyConnectionField = {
   [F in ConnectionField]: (typeof CONNECTION_FIELD_DESCRIPTOR_ROWS)[F] extends { readonly slot: "body" } ? F : never;
 }[ConnectionField];
@@ -436,7 +442,7 @@ type FieldWritingItsProperty = {
 }[BodyConnectionField];
 
 /**
- * Every field the renderer draws, in the registry's order: the fields the form holds in one record keyed by field,
+ * Every core field the renderer draws, in the registry's order: the fields the form holds in one record keyed by field,
  * and resets, loads, imports and saves by their descriptors.
  */
 export const BODY_CONNECTION_FIELDS: readonly FieldWritingItsProperty[] = Object.freeze(
@@ -447,18 +453,18 @@ export const BODY_CONNECTION_FIELDS: readonly FieldWritingItsProperty[] = Object
 
 const BODY_FIELD_SET: ReadonlySet<string> = new Set(BODY_CONNECTION_FIELDS);
 
-/** Whether a name is a field the renderer draws. */
+/** Whether a name is a core field the renderer draws. */
 export function isBodyConnectionField(name: string): name is BodyConnectionField {
   return BODY_FIELD_SET.has(name);
 }
 
-/** The value of each field the renderer draws, as the form holds it: text, whatever the control. */
+/** The value of each core field the renderer draws, as the form holds it: text, whatever the control. */
 export type BodyFieldValues = { [F in BodyConnectionField]: string };
 
 /**
- * Every field the renderer draws holding the empty box, as a fresh record: the form's values with no engine chosen. A
- * chosen engine's form starts from `connectionFieldStarts` (./connection-form), which also starts each select that
- * offers no None choice at a value the engine declares.
+ * Every core field the renderer draws holding the empty box, as a fresh record: the form's values with no engine
+ * chosen. A chosen engine's form starts from `connectionFieldStarts` (./connection-form), which also starts each select
+ * that offers no None choice at a value the engine declares.
  */
 export function initialFieldValues(): BodyFieldValues {
   return Object.fromEntries(BODY_CONNECTION_FIELDS.map((field) => [field, ""])) as BodyFieldValues;
@@ -466,7 +472,15 @@ export function initialFieldValues(): BodyFieldValues {
 
 /** What a save writes for a field the engine takes, by the field's `save` rule, or undefined where it writes nothing. */
 export function savedFieldValue(field: BodyConnectionField, value: string): string | undefined {
-  switch (bodyFieldDescriptor(field).save) {
+  return savedValueBy(bodyFieldDescriptor(field).save, value);
+}
+
+/**
+ * What a save writes for a box holding `value` under the save rule `save` (`ConnectionFieldSave`), or undefined where it
+ * writes nothing: the one reading of a save rule, for a core field's descriptor and a declared field's alike.
+ */
+export function savedValueBy(save: ConnectionFieldSave, value: string): string | undefined {
+  switch (save) {
     case "always":
       return value;
     case "nonEmpty":

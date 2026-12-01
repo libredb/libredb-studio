@@ -1663,11 +1663,13 @@ describe("the Snowflake entry", () => {
     for (const [type, config] of Object.entries(DB_UI_CONFIG)) {
       for (const field of config.connectionFields) {
         const required = config.fieldRules?.[field]?.required;
-        if (required === undefined || FIELD_CLASS[field] !== "secret") continue;
+        // Every bundled engine's field is one of core's: no bundled declaration declares a field of its own.
+        if (required === undefined || FIELD_CLASS[field as ConnectionField] !== "secret") continue;
         declared.push(`${type}.${field}`);
         expect(required.toLowerCase()).toContain(connectionFieldLabel(config, field, field).toLowerCase());
       }
       for (const condition of Object.values(config.fieldShownWhen ?? {})) {
+        if (condition === undefined) continue;
         const options = config.fieldOptions?.[condition.field];
         if (options === undefined) continue;
         expect(options.map((option) => option.value)).toContain(config.fieldDefaults?.[condition.field] as string);

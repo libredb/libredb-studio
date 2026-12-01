@@ -775,7 +775,7 @@ export function composeServerCatalog(
           connectionStringAccepted: tables.connectionStringAccepted[id],
           dialogOffersUri: tables.dialogOffersUri[id],
         }),
-        fieldRules: packageFieldRules(id, forms[id], fields),
+        fieldRules: packageFieldRules(id, forms[id], fields, grants.connectionFieldClasses),
         grants,
         statementGrammar,
         // The declared SQL text but its redaction, a claim, each member by reference: what the client catalog serves
