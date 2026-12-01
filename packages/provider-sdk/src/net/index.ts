@@ -15,7 +15,9 @@
  *   verification and identity stated in `tls`, never defaulted. A request carries a JSON body, form fields or a text
  *   body under the `text/*` content type it states, and the answer carries the response headers the caller named when
  *   it built the transport, and no other. Its measured rules are written in text-transport.ts.
- * - `tlsConnectOptions`: the stated TLS under node:tls's own names, for a plain `tls.connect` as well.
+ * - `tlsConnectOptions`: the stated TLS under node:tls's own names, for a plain `tls.connect` as well; its name half,
+ *   `tlsIdentityOptions`, for a driver that takes its own trust and needs only the name the certificate is checked
+ *   against.
  * - `IDLE_SOCKET_MS`: how long a pooled socket may sit idle before the transport closes it.
  *
  * The factory kit (kit.ts) follows: the pieces Studio's byte transport is built from, which a package needs none of.
@@ -56,5 +58,5 @@ export {
   type TextTransport,
   type TextTransportOptions,
 } from "./text-transport";
-export { type TlsConnectOptions, type TlsMaterial, tlsConnectOptions } from "./tls";
+export { type TlsConnectOptions, type TlsMaterial, tlsConnectOptions, tlsIdentityOptions } from "./tls";
 export { IDLE_SOCKET_MS, type LookupSource } from "./transport-core";

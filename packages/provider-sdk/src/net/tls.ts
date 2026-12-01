@@ -26,19 +26,28 @@ export type TlsConnectOptions = Pick<
 >;
 
 /**
- * The TLS options of `tls` under node:tls's own names, for `tls.connect` or an HTTPS Agent alike. The
- * server name is the identity when it is a DNS name; for an IP literal none is sent. Every certificate is checked
- * against the identity, which through an SSH tunnel is the far end, never the local forward the socket dials; for an IP
- * identity Node's own check reads the certificate's IP SAN.
+ * The name half of the TLS options, for a driver that takes its own trust and client pair and needs only the name
+ * added. The server name is `identity` when it is a DNS name; for an IP literal none is sent. Every certificate is
+ * checked against `identity`, which through an SSH tunnel is the far end, never the local forward the socket dials; for
+ * an IP identity Node's own check reads the certificate's IP SAN.
+ */
+export function tlsIdentityOptions(identity: string): Pick<TlsConnectOptions, "servername" | "checkServerIdentity"> {
+  return {
+    ...(isIP(identity) === 0 ? { servername: identity } : {}),
+    checkServerIdentity: (_dialled: string, certificate: PeerCertificate) => checkServerIdentity(identity, certificate),
+  };
+}
+
+/**
+ * The TLS options of `tls` under node:tls's own names, for `tls.connect` or an HTTPS Agent alike: its verification,
+ * trust and client pair, and `tlsIdentityOptions` of its identity.
  */
 export function tlsConnectOptions(tls: TlsMaterial): TlsConnectOptions {
-  const { identity } = tls;
   return {
     rejectUnauthorized: tls.rejectUnauthorized,
     ...(tls.ca === undefined ? {} : { ca: tls.ca }),
     ...(tls.cert === undefined ? {} : { cert: tls.cert }),
     ...(tls.key === undefined ? {} : { key: tls.key }),
-    ...(isIP(identity) === 0 ? { servername: identity } : {}),
-    checkServerIdentity: (_dialled: string, certificate: PeerCertificate) => checkServerIdentity(identity, certificate),
+    ...tlsIdentityOptions(tls.identity),
   };
 }
