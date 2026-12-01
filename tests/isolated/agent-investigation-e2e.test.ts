@@ -1,12 +1,35 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { EventEmitter } from "node:events";
+import {
+  AgentComposedSqlError,
+  attach,
+  type CatalogRows,
+  type ComposedKindResolver,
+  emptyTable,
+  equalsClause,
+  type TableIndex,
+} from "@libredb/provider-sdk/agent";
+import { type ExecuteAnswer, type ExecuteRequest, rowsSource } from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
+import { agentEngineDeclarations } from "@/lib/agent/engine-view";
+import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import { acquireExecutionProfileProvider, clearProviderCache } from "@/lib/db/factory";
 import type { DatabaseProvider } from "@/lib/db/types";
 import { TABLE_LABELS } from "../fixtures/provider-labels";
 import type { DatabaseConnection } from "@/lib/types";
+import { type EngineConnection, forgetServerCatalog } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { type EditableEngine, kindWordsModel } from "../helpers/package-catalog";
+import {
+  admitSessionPackages,
+  declaredGrammarSha256,
+  type SessionPackage,
+  setHooks,
+} from "../helpers/package-session-fixture";
+import { plantedSqlAgent } from "../helpers/planted-sql-agent";
+import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { ACTOR, driveArc, expectTheWholeArc, type Fixture, removeTempDirs, TIME } from "./fixtures/agent-e2e-arc";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
@@ -26,7 +49,7 @@ afterAll(forgetHostCore);
  * in the engine's own shape.
  *
  * The arc itself, its drive and its assertions, is shared with SQLite's own suite
- * (`tests/isolated/fixtures/agent-e2e-arc.ts`), and this file drives it on:
+ * (`tests/isolated/fixtures/agent-e2e-arc.ts`), and this file drives it twice:
  *
  *  - **PostgreSQL is the suite's engine fixture**, meaning the technique
  *    `tests/integration/db/postgres-provider.test.ts` established: `mock.module("pg")`
@@ -42,6 +65,12 @@ afterAll(forgetHostCore);
  *    this side is the PROVIDER and its envelope; the catalog rows, the result rows AND
  *    the `relation "ordrs" does not exist` refusal are all scripted, written to
  *    PostgreSQL's own wording and SQLSTATE.
+ *  - **A provider package's SQL engine** is written into a scratch providers directory
+ *    and admitted through Studio's own boot admission, and the run reaches it through the
+ *    engine's read-only metadata and statement sessions, as a package engine's run does
+ *    in production. What is real is Studio's side of the package boundary: admission,
+ *    the catalog its record composes, the sessions, the read-only execute and the
+ *    composed catalog reads. The package's answers are the plant's, stated below.
  *  - **The model is the ratified provider package** over a scripted transport, as in
  *    the sibling suites: a stubbed model would prove the loop calls what it calls, not
  *    that the transcript it builds is one an SDK will send.
@@ -276,6 +305,174 @@ mock.module("pg", () => ({
   types: realPgTypes,
 }));
 
+// ─── the provider package SQL engine ────────────────────────────────────────
+
+/** The package engine's id, a fixture word no engine of Studio's uses. */
+const PACKAGE_ENGINE = "acmearcsql";
+
+/** The package's catalog tables, one per catalog read the SQL language composes. */
+const PACKAGE_CATALOG = Object.freeze({
+  columns: "acme_columns",
+  relations: "acme_relations",
+  indexes: "acme_indexes",
+  statistics: "acme_statistics",
+} as const);
+
+/** The kinds the package's catalog capture reads, in the order it reads them: two catalog reads per capture. */
+const PACKAGE_CAPTURE_KINDS = Object.freeze(["columns", "indexes"] as const);
+
+/**
+ * The package's words for its two relation kinds, as its catalog rows carry them. The view is here for the same reason
+ * the PostgreSQL fixture has one: it is the object a kindless inventory hands over under the word table.
+ */
+const PACKAGE_KIND_WORDS = Object.freeze([
+  { word: "table", kind: "table" },
+  { word: "view", kind: "view" },
+] as const);
+
+/** The package's columns catalog: one row per column, each with the word of its relation's kind. */
+const PACKAGE_COLUMN_ROWS: readonly Record<string, unknown>[] = Object.freeze([
+  { table_name: "customers", column_name: "id", column_type: "integer", word: "table" },
+  { table_name: "customers", column_name: "name", column_type: "text", word: "table" },
+  { table_name: "orders", column_name: "id", column_type: "integer", word: "table" },
+  { table_name: "orders", column_name: "customer_id", column_type: "integer", word: "table" },
+  { table_name: "orders", column_name: "status", column_type: "text", word: "table" },
+  { table_name: "orders", column_name: "total_cents", column_type: "integer", word: "table" },
+  { table_name: "paid_orders", column_name: "id", column_type: "integer", word: "view" },
+  { table_name: "paid_orders", column_name: "status", column_type: "text", word: "view" },
+]);
+
+const PACKAGE_INDEX_ROWS: readonly Record<string, unknown>[] = Object.freeze([
+  { table_name: "orders", index_name: "orders_status_idx", column_name: "status" },
+]);
+
+/** What the repaired statement returns from the package. */
+const PACKAGE_STATUS_ROWS: readonly Record<string, unknown>[] = Object.freeze([
+  { status: "paid", order_count: 3 },
+  { status: "pending", order_count: 1 },
+]);
+
+/** The package's own words for a relation that is not there. */
+const PACKAGE_FAILURE = "acme: no relation named ordrs";
+
+/** The manifest's edit: an object model of the two relation kinds, and the agent segment with its catalog capture. */
+function declarePackage(engine: EditableEngine): void {
+  const model = kindWordsModel(PACKAGE_KIND_WORDS) as { objectKinds: Record<string, unknown>[] };
+  for (const kind of model.objectKinds) {
+    kind.label = kind.id === "view" ? "View" : "Table";
+    kind.labelPlural = kind.id === "view" ? "Views" : "Tables";
+  }
+  (engine as Record<string, unknown>).objects = model;
+  engine.agent = plantedSqlAgent(null, "This engine records no per-column statistics.", {
+    kinds: [...PACKAGE_CAPTURE_KINDS],
+    kindWords: [...PACKAGE_KIND_WORDS],
+  });
+}
+
+const PACKAGE: SessionPackage = {
+  name: "acme-arc-sql",
+  engine: PACKAGE_ENGINE,
+  honours: ["readOnly"],
+  edit: declarePackage,
+};
+
+/** A composer of one catalog read: narrows on a table, and refuses a schema selector, since the engine has none. */
+function composer(table: string) {
+  return (selector: { readonly table?: string; readonly schema?: string }, quoteLiteral: (value: string) => string) => {
+    if (selector.schema !== undefined) {
+      throw new AgentComposedSqlError("this engine has no schema to select", "SELECTOR_UNSUPPORTED_BY_DIALECT");
+    }
+    return `SELECT * FROM ${table} WHERE kind = 'object'${equalsClause("table_name", selector.table, "table", quoteLiteral)}`;
+  };
+}
+
+/** The capture builder: a relation per columns row's table, of the kind its word names, then its indexes. */
+function captureBuild(rows: CatalogRows, kindOf: ComposedKindResolver): TableIndex {
+  const tables: TableIndex = new Map();
+  for (const row of rows.get("columns") ?? []) {
+    const name = String(row.table_name);
+    const table = tables.get(name) ?? { ...emptyTable(name), kind: kindOf(row.word) };
+    table.columns.push({
+      name: String(row.column_name),
+      type: String(row.column_type),
+      nullable: false,
+      isPrimary: false,
+    });
+    tables.set(name, table);
+  }
+  for (const row of rows.get("indexes") ?? []) {
+    attach(tables, String(row.table_name), (table) => {
+      table.indexes.push({ name: String(row.index_name), columns: [String(row.column_name)], unique: false });
+    });
+  }
+  return tables;
+}
+
+/** Rows as the package's execute answers them: one rows source, in `fields` order. */
+function packageAnswer(fields: readonly string[], rows: readonly Record<string, unknown>[]): ExecuteAnswer {
+  return {
+    results: [
+      rowsSource(
+        fields.map((name) => ({ name })),
+        rows.map((row) => fields.map((field) => row[field])),
+      ),
+    ],
+    warnings: [],
+    executionTimeMs: 1,
+    pageApplied: false,
+  };
+}
+
+/** Applies the composed `AND table_name = '<name>'` narrowing, when the read carries one. */
+function narrowPackageRows(rows: readonly Record<string, unknown>[], statement: string) {
+  const selector = /table_name = '([^']+)'/.exec(statement);
+  return selector === null ? rows : rows.filter((row) => row.table_name === selector[1]);
+}
+
+/** Every execute request the package received in the current case, in order. */
+let packageExecutes: ExecuteRequest[] = [];
+
+/**
+ * Sets the package's hooks for one drive, after closing the sessions an earlier drive opened, so the drive opens the
+ * package afresh. Its execute answers the columns and index reads, refuses the wrong identifier in the package's own
+ * words, answers the grouped read, and refuses any other statement by name as a test defect.
+ */
+async function installPackageHooks(): Promise<void> {
+  await clearProviderCache();
+  packageExecutes = [];
+  setHooks(PACKAGE_ENGINE, {
+    catalogColumns: composer(PACKAGE_CATALOG.columns),
+    catalogRelations: composer(PACKAGE_CATALOG.relations),
+    catalogIndexes: composer(PACKAGE_CATALOG.indexes),
+    catalogStatistics: composer(PACKAGE_CATALOG.statistics),
+    declaredSchema: (schema: string) => schema,
+    emailShapeTest: (quoted: string, likePattern: string) => `${quoted} LIKE '${likePattern}'`,
+    digitRunShapeTest: (quoted: string, runLength: number) => `${quoted} LIKE '%${"_".repeat(runLength)}%'`,
+    statisticsBuild: () => new Map(),
+    captureBuild,
+    open: async () => ({ handle: { session: PACKAGE_ENGINE } }),
+    close: async () => undefined,
+    health: async () => ({ ok: true }),
+    execute: async (_handle: unknown, request: unknown) => {
+      const sent = request as ExecuteRequest;
+      packageExecutes.push(sent);
+      const statement = sent.statement;
+      if (statement.includes(PACKAGE_CATALOG.columns)) {
+        return packageAnswer(
+          ["table_name", "column_name", "column_type", "word"],
+          narrowPackageRows(PACKAGE_COLUMN_ROWS, statement),
+        );
+      }
+      if (statement.includes(PACKAGE_CATALOG.indexes)) {
+        return packageAnswer(["table_name", "index_name", "column_name"], PACKAGE_INDEX_ROWS);
+      }
+      if (/\bordrs\b/.test(statement)) throw providerError("query", { message: PACKAGE_FAILURE });
+      if (/\bFROM orders\b/i.test(statement)) return packageAnswer(["status", "order_count"], PACKAGE_STATUS_ROWS);
+      throw new Error(`the package fixture has no answer for: ${statement}`);
+    },
+  } as never);
+}
+
 // ─── the run ────────────────────────────────────────────────────────────────
 
 let consoleSpy: ReturnType<typeof spyOn<Console, "log">>;
@@ -363,5 +560,98 @@ describe("the whole investigation, against the PostgreSQL suite's engine fixture
     );
     expect(reads).toHaveLength(6);
     expect(new Set(reads).size).toBe(6);
+  });
+});
+
+describe("the whole investigation, against a provider package's SQL engine", () => {
+  let providers = "";
+  let fixture: Fixture | undefined;
+
+  // The package is admitted once: the loader's registry keeps every package a process admitted, and this file runs in
+  // its own process. Its register row grants it the SQL language, agent execution and `ownWords: "scrubbed"`, without
+  // which the package's own failure words would reach the model only as Studio's sentence that the server's log holds
+  // them (src/lib/api/package-errors.ts), and the repair would have no engine words to read.
+  beforeAll(async () => {
+    providers = scratchDirectory("studio-e2e-package-");
+    const engines = await admitSessionPackages(providers, [PACKAGE], {
+      [PACKAGE_ENGINE]: {
+        deniedFileAccessRefusal: null,
+        statementLanguage: "sql",
+        grammarSha256: declaredGrammarSha256(PACKAGE),
+        agentExecution: true,
+        readRootsRequired: false,
+        ownWords: "scrubbed",
+      },
+    });
+    const record = engines.get(PACKAGE_ENGINE);
+    if (record === undefined) throw new Error(`the package engine ${PACKAGE_ENGINE} was not admitted`);
+    const connection: EngineConnection = {
+      id: "conn_package_e2e",
+      name: "Orders (provider package)",
+      type: PACKAGE_ENGINE,
+      createdAt: TIME,
+    };
+    // Read as a drive reads a package engine's facts: from its declared object model, not by hand.
+    const { capabilities, labels } = await agentEngineDeclarations(record, connection, {});
+    fixture = {
+      connection,
+      capabilities,
+      labels,
+      arm: { kind: "package", engine: record },
+      failingSql: "SELECT status, COUNT(*) AS order_count FROM ordrs GROUP BY status ORDER BY status",
+      repairedSql: "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status ORDER BY status",
+    };
+  });
+
+  afterAll(() => {
+    forgetServerCatalog();
+    removeScratch(providers);
+  });
+
+  function packageFixture(): Fixture {
+    if (fixture === undefined) throw new Error("the package engine is not admitted: its beforeAll did not run");
+    return fixture;
+  }
+
+  test("drafts, fails on a wrong identifier, repairs from the catalog, and reports with evidence", async () => {
+    await installPackageHooks();
+    const arc = await driveArc(packageFixture());
+
+    expectTheWholeArc(arc, {
+      failureText: PACKAGE_FAILURE,
+      columnNames: ["status", "order_count"],
+      rowCount: 2,
+      rowValue: "paid",
+      // The package's catalog read is a column inventory, one row per column, so a column
+      // of the table the selector narrowed to is what the model sees.
+      catalogText: "customer_id",
+      // One row per column of `orders`: the selector narrowed the read to that table.
+      catalogRowCount: PACKAGE_COLUMN_ROWS.filter((row) => row.table_name === "orders").length,
+      rows: PACKAGE_STATUS_ROWS,
+      // Read out of the package's catalog rows: each row's word, mapped onto the kinds its
+      // object model declares.
+      groundedAs: [
+        ["customers", "table"],
+        ["orders", "table"],
+        ["paid_orders", "view"],
+      ],
+    });
+    // Every statement reached the package as a read-only execute, within the run's read budget.
+    const { maxResultRows, maxResultBytes } = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
+    expect(packageExecutes.map((request) => request.readOnly?.budget)).toEqual(
+      packageExecutes.map(() => ({ maxRows: maxResultRows, maxBytes: maxResultBytes })),
+    );
+  });
+
+  test("every statement of the package run reached its read-only statement session once", async () => {
+    await installPackageHooks();
+    await driveArc(packageFixture());
+
+    // The capture's catalog reads, one per kind it reads, then the model's three calls, the
+    // first of which failed at the package: each one execute, and each one read-only.
+    expect(packageExecutes).toHaveLength(PACKAGE_CAPTURE_KINDS.length + 3);
+    expect(packageExecutes.every((request) => request.readOnly !== undefined)).toBe(true);
+    // Every one is a DISTINCT statement: nothing was sent twice, the failed one included.
+    expect(new Set(packageExecutes.map((request) => request.statement)).size).toBe(packageExecutes.length);
   });
 });

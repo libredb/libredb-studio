@@ -24,8 +24,9 @@
  *
  * The database is scripted rather than real: these scenarios measure the MODEL's
  * strategy, and a real engine would make the same scenario answer differently on
- * two machines. `tests/isolated/agent-investigation-e2e.test.ts` is where real
- * engines are driven, and it stays that way.
+ * two machines. `tests/isolated/agent-investigation-e2e.test.ts` is where the
+ * whole investigation is driven through a real provider under the read-only profile
+ * and through a provider package's sessions, and it stays that way.
  *
  * Nothing here registers a `mock.module`. Files importing this must not share a
  * process with a suite that stubs `@/lib/llm/types`, `@/lib/agent/model-adapter` or
