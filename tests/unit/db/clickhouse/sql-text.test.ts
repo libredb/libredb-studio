@@ -1,11 +1,14 @@
 /**
  * ClickHouse's SQL text, as the readers of its statements read it: ClickHouse's cases moved out of the shared tests
- * tests/unit/sql/grammar.test.ts, tests/unit/sql/statement-splitter.test.ts, tests/unit/lib/agent/plan-draft-dialect.test.ts,
+ * tests/unit/sql/grammar.test.ts, tests/unit/sql/statement-splitter.test.ts, tests/components/QuerySafetyDialog.test.tsx,
+ * tests/unit/lib/query-events/redact.test.ts (with its redaction vector, from
+ * tests/fixtures/governance/redaction-vectors.json), tests/unit/lib/agent/plan-draft-dialect.test.ts,
  * tests/unit/sql-completions.test.ts and tests/unit/db/destructive-commands.test.ts, each with its title, describe
  * path, inputs and assertions kept. The rules over every grammar stay in those files, on planted grammar facts.
  * ClickHouse's switch removes tests/unit/db/clickhouse/ whole and names each title here in its case table.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import type * as Monaco from "monaco-editor";
 import type { BlockCommentGrammar, BracketGrammar } from "@libredb/provider-sdk/sql";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
@@ -16,10 +19,11 @@ import {
   registerSQLCompletionProvider as registerWithRow,
   type SchemaCompletionCache,
 } from "@/lib/editor/sql-completions";
+import { redactStatement } from "@/lib/query-events/redact";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { isMultiStatement, splitStatements } from "@/lib/sql/statement-splitter";
 import type { DatabaseType } from "@/lib/types";
-import { typeStatementLanguageRow } from "../../../helpers/browser-gate-by-type";
+import { isDangerousQuery, typeStatementLanguageRow } from "../../../helpers/browser-gate-by-type";
 import { BUNDLED_FENCE_TAGS, bundledDraftConnection } from "../../../helpers/bundled-fence-tags";
 
 describe("resolveSqlGrammar", () => {
@@ -83,6 +87,47 @@ describe("splitStatements: a `//` comment hides the boundary where the dialect h
       expect(isMultiStatement(buffer, grammar)).toBe(false);
     },
   );
+});
+
+describe("isDangerousQuery", () => {
+  // ClickHouse 26.7.1 answers 1 for `SELECT 1 // note; DROP TABLE nope` while the bare
+  // DROP is refused, so the `//` hid the `;` and the write.
+  test.each<["clickhouse"]>([["clickhouse"]])(
+    "stays silent on %s, where the destructive half is commented out",
+    (type) => {
+      expect(isDangerousQuery("SELECT 1 // note; DROP TABLE users", type)).toBe(false);
+    },
+  );
+
+  // ClickHouse nests block comments, so a destructive statement after a nested comment
+  // is the statement's code.
+  test.each<["clickhouse"]>([["clickhouse"]])(
+    "prompts on %s for a destructive statement a nested comment hid",
+    (type) => {
+      const query = "/* outer /* inner */ still a note */ DROP TABLE users";
+
+      expect(isDangerousQuery(query, type)).toBe(true);
+    },
+  );
+});
+
+describe("redactStatement", () => {
+  // The redaction vector of tests/fixtures/governance/redaction-vectors.json, its input, statement and fingerprint
+  // written here as data.
+  test("clickhouse: a SQL engine without an established name quote masks every quoted run", () => {
+    const vector = {
+      engine: "clickhouse" as DatabaseType,
+      form: "quoted-name",
+      input: "SELECT \"user\", count() FROM events WHERE kind = 'click' // by hour\nFORMAT JSON",
+      statement: "SELECT ?, count() FROM events WHERE kind = ? ? FORMAT JSON",
+      statement_fingerprint: "117b6528106d645dc91dee4b6f21255d2b1f10f193bb306ee96bbeefa89eca35",
+    };
+    expect(vector.statement_fingerprint).toBe(createHash("sha256").update(vector.statement, "utf8").digest("hex"));
+    expect(redactStatement(vector.input, vector.engine)).toEqual({
+      statement: vector.statement,
+      statement_fingerprint: vector.statement_fingerprint,
+    });
+  });
 });
 
 describe("the unfenced cut reads the connection's own dialect", () => {
