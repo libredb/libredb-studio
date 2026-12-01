@@ -3,10 +3,10 @@
   "counters": {
     "enginesInPackages": 4,
     "coreHandwritten.distinctEngineIds": 39,
-    "coreHandwritten.filesNamingAnEngine": 90,
-    "coreHandwritten.linesNamingAnEngine": 878,
+    "coreHandwritten.filesNamingAnEngine": 88,
+    "coreHandwritten.linesNamingAnEngine": 686,
     "coreHandwritten.linesNamingASingleEngineLanguage": 368,
-    "coreGenerated.lines": 10137,
+    "coreGenerated.lines": 10407,
     "statementLanguages.lines": 17747,
     "legacyProviders.files": 725,
     "agentLanguages.filesInLanguageDirs": 187,
