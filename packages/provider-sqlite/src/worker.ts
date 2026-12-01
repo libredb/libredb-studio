@@ -514,12 +514,13 @@ export class SQLiteWorkerClient implements SQLiteHandle {
     this.kill();
   }
 
-  private failAll(error: Error): void {
+  /** Rejects the request in flight with `error`, and every queued request with `queuedError`, by default the same. */
+  private failAll(error: Error, queuedError: Error = error): void {
     for (const timer of this.timeouts.values()) clearTimeout(timer);
     this.timeouts.clear();
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
-    for (const queued of this.queue) queued.reject(error);
+    for (const queued of this.queue) queued.reject(queuedError);
     this.queue.length = 0;
     this.busy = false;
     this.runningKey = null;
@@ -548,18 +549,20 @@ export class SQLiteWorkerClient implements SQLiteHandle {
   }
 
   /**
-   * Kill the child now; every request in flight and queued is rejected, as cancelled when `stop` says a cancel stopped
-   * it. `child.kill()` alone can leave the child's read loop alive on some runtimes, so the child's stdin is ended first
-   * and the kill is a SIGKILL. `end()` on a pipe that is already closed does not throw on Node or Bun.
+   * Kill the child now; every request in flight and queued is rejected. The request in flight is rejected as cancelled
+   * when `stop` says a cancel stopped it; a queued request is always rejected with the worker's terminated error, since
+   * nobody cancelled it: it is answered with the stop of the child it waited on, as the legacy provider answered it.
+   * `child.kill()` alone can leave the child's read loop alive on some runtimes, so the child's stdin is ended first and
+   * the kill is a SIGKILL. `end()` on a pipe that is already closed does not throw on Node or Bun.
    */
   terminate(stop?: "cancelled"): void {
     if (!this.alive) return;
     this.terminated = true;
     this.kill();
+    const terminated = new SQLiteWorkerError("SQLite worker was terminated");
     this.failAll(
-      stop === "cancelled"
-        ? new SQLiteWorkerError("SQLite statement was cancelled", "cancelled")
-        : new SQLiteWorkerError("SQLite worker was terminated"),
+      stop === "cancelled" ? new SQLiteWorkerError("SQLite statement was cancelled", "cancelled") : terminated,
+      terminated,
     );
   }
 

@@ -15,6 +15,8 @@ import { EventEmitter, once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ProviderImpl } from "@libredb/provider-sdk/calls";
+import type { ServedHandle } from "@libredb/provider-sdk/testing";
 import { ValueCodecError } from "@libredb/provider-sdk/values";
 import type { SQLiteSession } from "../../src/provider";
 import { SQLiteWorkerClient, type SQLiteWorkerOpen, workerEnvironment } from "../../src/worker";
@@ -156,7 +158,11 @@ describe("SQLite child-process worker", () => {
       expect(client.isRunning("slow")).toBe(true);
       client.terminate("cancelled");
       expect(await slow).toMatchObject({ name: "SQLiteWorkerError", stop: "cancelled" });
-      expect(await queued).toMatchObject({ name: "SQLiteWorkerError", stop: "cancelled" });
+      // Nobody cancelled the queued statement: it is answered with the stop of the child it waited on, as the legacy
+      // provider answered it, never as a cancel of its own.
+      const bystander = await queued;
+      expect(bystander).toMatchObject({ name: "SQLiteWorkerError", message: "SQLite worker was terminated" });
+      expect((bystander as { stop?: unknown }).stop).toBeUndefined();
     } finally {
       client.terminate();
     }
@@ -507,6 +513,28 @@ describe("the worker through the provider", () => {
     }
   });
 
+  test("a statement queued behind a cancelled one is answered with the worker's terminated error, not as cancelled", async () => {
+    const { provider, handle, session } = await openedWithSession(await seeded("cancel-bystander.db"));
+    // Passes every call through; read only to see the second statement handed to the child's queue.
+    const sent = spyOn(SQLiteWorkerClient.prototype, "queryRows");
+    try {
+      const slow = outcome(query(provider, handle, SLOW, undefined, { runId: "run-cancelled" }));
+      await whileRunning(session, "run-cancelled");
+      const queued = outcome(query(provider, handle, "SELECT v FROM t", undefined, { runId: "run-queued" }));
+      // oxlint-disable-next-line no-await-in-loop -- polls one turn of the event loop at a time.
+      while (!sent.mock.calls.some((call) => call[3] === "run-queued")) await nextTurn();
+      expect(await provider.console.cancel?.(handle, { runId: "run-cancelled" }, callContext())).toEqual({
+        cancelled: true,
+      });
+      expect(refusalOf(await slow)).toEqual({ kind: "cancelled", message: "Query was cancelled" });
+      expect(refusalOf(await queued)).toEqual({ kind: "database", message: "SQLite worker was terminated" });
+      expect((await query(provider, handle, "SELECT v FROM t")).rows).toEqual([{ v: "seeded" }]);
+    } finally {
+      sent.mockRestore();
+      await provider.close(handle, callContext());
+    }
+  });
+
   // The statement is the one the child runs before the cancel is sent, so the cancel has to stop the child itself.
   test("a cancel stops the statement the child is running, and the next statement starts a fresh child", async () => {
     const { provider, handle, session } = await openedWithSession(await seeded("cancel-running.db"));
@@ -567,6 +595,86 @@ describe("the worker through the provider", () => {
       // The kill left the worker dead; these two restart it and both succeed.
       expect((await readOnly("SELECT 1 AS one")).rows).toEqual([{ one: 1 }]);
       expect((await readOnly("SELECT 2 AS two")).rows).toEqual([{ two: 2 }]);
+    } finally {
+      await provider.close(handle, callContext());
+    }
+  });
+
+  /** A read-only execute of `statement` on `handle` under a call deadline of `deadlineMs`. */
+  function readOnlyOn(
+    provider: ProviderImpl<ServedHandle>,
+    handle: ServedHandle,
+    statement: string,
+    deadlineMs: number,
+  ) {
+    return provider.console.execute(
+      handle,
+      { statement, page: { unlimited: true }, readOnly: { budget: { maxRows: 10, maxBytes: 1024 } } },
+      callContext(deadlineMs),
+    );
+  }
+
+  /** Has the session's `query_only` re-assert wait `ms` before it runs, as a slow restart of the child would. */
+  function delayQueryOnly(session: SQLiteSession, ms: number): void {
+    const enforce = session.enforceQueryOnly.bind(session);
+    session.enforceQueryOnly = async () => {
+      await Bun.sleep(ms);
+      await enforce();
+    };
+  }
+
+  test("the read-only time budget's refusal states the budget the call was handed, not the time a slow start left", async () => {
+    const { provider, handle, session } = await openedWithSession(await seeded("budget-sentence.db"), {
+      policy: AGENT_STATEMENTS,
+    });
+    try {
+      delayQueryOnly(session, 300);
+      const refusal = refusalOf(await rejection(readOnlyOn(provider, handle, SLOW, 1_000)));
+      expect(refusal.kind).toBe("time-budget-refusal");
+      const allowed = Number(
+        /^Read-only execution exceeded the time budget: (\d+)ms allowed$/.exec(refusal.message)?.[1],
+      );
+      // The budget as the legacy provider stated its statement timeout: the deadline the call was handed, measured when
+      // the call began, never the milliseconds the re-assert left.
+      expect(allowed).toBeGreaterThan(990);
+      expect(allowed).toBeLessThanOrEqual(1_000);
+    } finally {
+      await provider.close(handle, callContext());
+    }
+  });
+
+  test("on the in-process driver a statement that ends past the deadline is refused with the time it took and the budget it was handed", async () => {
+    const { provider, handle, session } = await openedWithSession(await seeded("budget-in-process.db"), {
+      policy: AGENT_STATEMENTS,
+      env: { LIBREDB_SQLITE_WORKER: "0" },
+    });
+    try {
+      delayQueryOnly(session, 450);
+      const refusal = refusalOf(await rejection(readOnlyOn(provider, handle, "SELECT v FROM t", 400)));
+      expect(refusal.kind).toBe("time-budget-refusal");
+      const [, took, allowed] = /^Read-only execution exceeded the time budget: (\d+)ms > (\d+)ms allowed$/
+        .exec(refusal.message)
+        ?.map(Number) ?? [NaN, NaN, NaN];
+      expect(took).toBeGreaterThanOrEqual(440);
+      expect(allowed).toBeGreaterThan(390);
+      expect(allowed).toBeLessThanOrEqual(400);
+    } finally {
+      await provider.close(handle, callContext());
+    }
+  });
+
+  test("a read-only statement whose killed child cannot be restarted is answered as a database failure, as the editor's statement is", async () => {
+    const file = await seeded("restart-fails.db");
+    const { provider, handle, session } = await openedWithSession(file, { policy: AGENT_STATEMENTS });
+    try {
+      session.worker?.terminate();
+      // The read-only open creates nothing, so the restarted child cannot open a file that is gone. Windows keeps the
+      // killed child's handle for a beat, so the removal retries.
+      for (const path of [file, `${file}-wal`, `${file}-shm`])
+        rmSync(path, { force: true, maxRetries: 20, retryDelay: 50 });
+      const refusal = refusalOf(await rejection(readOnlyOn(provider, handle, "SELECT v FROM t", 30_000)));
+      expect(refusal.kind).toBe("database");
+      expect(refusal.message).toContain("unable to open database file");
     } finally {
       await provider.close(handle, callContext());
     }

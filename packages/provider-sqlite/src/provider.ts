@@ -397,15 +397,22 @@ function measureResultBytes(names: readonly string[], values: readonly (readonly
 }
 
 /**
- * Run one read with a PREEMPTIVE deadline: the child is killed at the deadline and the read refused with the time
- * budget's sentence. The handle is captured BEFORE the timer starts, so a deadline that fires first can never restart
- * the statement it just refused on a fresh child.
+ * Run one read with a PREEMPTIVE deadline: the child is killed when `ms`, the time left of the call, has passed, and the
+ * read refused with the time budget's sentence, which states `budgetMs`, the budget the call was handed. The handle is
+ * captured BEFORE the timer starts, so a deadline that fires first can never restart the statement it just refused on a
+ * fresh child.
  */
-async function withDeadline(session: SQLiteSession, handle: SQLiteHandle, statement: string, ms: number) {
+async function withDeadline(
+  session: SQLiteSession,
+  handle: SQLiteHandle,
+  statement: string,
+  ms: number,
+  budgetMs: number,
+) {
   return await new Promise<SQLiteRawRead>((resolve, reject) => {
     const timer = setTimeout(() => {
       session.worker?.terminate();
-      reject(new SQLiteBudgetRefusal(`${TIME_BUDGET_PREFIX}: ${ms}ms allowed`, "time-budget-refusal"));
+      reject(new SQLiteBudgetRefusal(`${TIME_BUDGET_PREFIX}: ${budgetMs}ms allowed`, "time-budget-refusal"));
     }, ms);
     handle.queryRows(statement, []).then(
       (read) => {
@@ -425,6 +432,11 @@ async function withDeadline(session: SQLiteSession, handle: SQLiteHandle, statem
  * only its first statement can run, the call's deadline preemptive on a file, and the budgets refusing rather than
  * cutting. In process there is no interrupt, so the deadline is checked after the statement: its result is refused
  * rather than returned as if it had been within budget.
+ *
+ * The time budget is the call's deadline, and its refusal states it as the legacy provider stated its statement
+ * timeout: the milliseconds the call was handed, measured when the call began, not what a restart of the child or the
+ * re-assert left of them. The in-process refusal states the milliseconds since the call began beside it. A failure to
+ * restart the child or to re-assert `query_only` is answered as the plain execute path answers it (`driverFailure`).
  */
 async function executeReadOnly(
   session: SQLiteSession,
@@ -442,15 +454,17 @@ async function executeReadOnly(
       "SQLite composes its estimating plan as a statement, so the estimate-plan session mode is refused",
     );
   }
-  await session.enforceQueryOnly();
-  const allowedMs = remainingMs(ctx);
-  const started = performance.now();
-  const handle = await session.handle();
+  const budgetMs = remainingMs(ctx);
+  const began = performance.now();
   let read: SQLiteRawRead;
+  let started: number;
   try {
-    read = await withDeadline(session, handle, statement, allowedMs);
+    await session.enforceQueryOnly();
+    started = performance.now();
+    const handle = await session.handle();
+    read = await withDeadline(session, handle, statement, remainingMs(ctx), budgetMs);
   } catch (error) {
-    throw error instanceof SQLiteError ? error : driverFailure(error);
+    throw driverFailure(error);
   }
   const executionTimeMs = Math.round(performance.now() - started);
   const columns = read.returnsRows ? columnsOf(read.columns) : [];
@@ -470,9 +484,10 @@ async function executeReadOnly(
       "byte-budget-refusal",
     );
   }
-  if (executionTimeMs > allowedMs) {
+  const elapsedMs = Math.round(performance.now() - began);
+  if (elapsedMs > budgetMs) {
     throw new SQLiteBudgetRefusal(
-      `${TIME_BUDGET_PREFIX}: ${executionTimeMs}ms > ${allowedMs}ms allowed`,
+      `${TIME_BUDGET_PREFIX}: ${elapsedMs}ms > ${budgetMs}ms allowed`,
       "time-budget-refusal",
     );
   }
