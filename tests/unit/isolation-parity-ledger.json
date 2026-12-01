@@ -1234,6 +1234,114 @@
       "legacy": "SQLite's row of GET /api/engines from src/lib/db/engine-declarations/sqlite.json@8b1724858, which declares no object model, so the row's objectModel was null.",
       "now": "The row carries the object model the package declares.",
       "why": "The package states its object model as manifest data."
+    },
+    {
+      "id": "sqlite/wrongTypedField",
+      "engine": "sqlite",
+      "surface": "wrongTypedField",
+      "openedBy": "#2856",
+      "legacy": "A connection whose database or connectionString is not text was refused by core's file admission, 400 config, not-sent: Invalid database path: the file a connection names must be text (FILE_NAME_NOT_TEXT in src/lib/db/provider-files.ts@5fe58b6e6), for a number and for an object alike.",
+      "now": "A number is refused with the same sentence; an object is refused earlier, by the host's check of the values it hands a provider package, 400 config, not-sent: The connection's database is not a value Studio hands a provider package: it takes a text, a finite number, true or false, or a list of texts.",
+      "why": "A provider package is handed only plain connection values (src/lib/provider-host/open-context.ts), so a value of no such form is refused before the file admission reads it."
+    },
+    {
+      "id": "sqlite/openRefusalWording",
+      "engine": "sqlite",
+      "surface": "openRefusalWording",
+      "openedBy": "#2856",
+      "legacy": "assertReadOnlyHonoured in src/lib/db/open-check.ts@5fe58b6e6 named SQLite's provider: readOnly: true is refused for sqlite: its provider does not enforce a read-only mode, and the refusal, like the SSH tunnel refusal, was answered with outcome unknown.",
+      "now": "readOnly: true is refused for sqlite: its provider package's engine does not enforce a read-only mode in this LibreDB Studio; the rest of the sentence is unchanged, and both refusals answer outcome not-sent.",
+      "why": "The sentence reads the record's offers, and a provider package's engine is served by a session, not by a provider of Studio's; a package's open is refused before anything is sent."
+    },
+    {
+      "id": "sqlite/explainAnalyzeConfirmation",
+      "engine": "sqlite",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#2856",
+      "legacy": "The confirmation gate read SQLite's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@5fe58b6e6), so EXPLAIN ANALYZE DELETE under confirmation ask was sent without a confirmation, and SQLite answered a syntax error (400 QUERY_ERROR).",
+      "now": "The gate asks first: 428 CONFIRMATION_REQUIRED, nothing sent until the user confirms.",
+      "why": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either in src/lib/db/server-catalog-compose.ts), since neither value is the restrictive one."
+    },
+    {
+      "id": "sqlite/inMemoryCancel",
+      "engine": "sqlite",
+      "surface": "inMemoryCancel",
+      "openedBy": "#2856",
+      "legacy": "On an in-memory database POST /api/db/cancel answered 200 with cancelled false (SQLiteProvider.cancelQuery in src/lib/db/providers/sql/sqlite.ts@5fe58b6e6), provider-meta answered supportsQueryCancel true for it, and the library's provider answered false from cancelQuery.",
+      "now": "POST /api/db/cancel refuses it, 400: Query cancellation is not supported for this database type, and provider-meta answers supportsQueryCancel false once the session is open; the library's provider answers supportsQueryCancel false while it holds the session, and refuses cancelQuery with FacetNotOfferedError, not-sent.",
+      "why": "The package's open of an in-memory database withdraws console.cancel, since its statements run on the host's thread, and the host answers that session's run controls."
+    },
+    {
+      "id": "sqlite/governance",
+      "engine": "sqlite",
+      "surface": "governance",
+      "openedBy": "#2856",
+      "legacy": "The row admission in src/lib/governance/admission.ts@5fe58b6e6 admitted a governed SQLite connection, and GOVERNANCE_ALLOWED_ENGINES could name sqlite (src/lib/governance/preflight.ts@5fe58b6e6).",
+      "now": "Governance mode admits no provider package engine: a governed SQLite row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names sqlite does not start, refused in the sentence No provider for the connection type \"sqlite\" is installed in this LibreDB Studio.",
+      "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then SQLite leaves governance mode, as Kafka, MQTT, Sparkplug B and libSQL did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "sqlite/sampleAssetDirectory",
+      "engine": "sqlite",
+      "surface": "sampleAssetDirectory",
+      "openedBy": "#2856",
+      "legacy": "With SEED_ASSETS_DIR unset or blank, the built-in SQLite sample was listed unavailable as asset-directory-unset and not copied (the sample table's asset directory in src/lib/seed/samples.ts@5fe58b6e6).",
+      "now": "The sample is copied from the provider package that declares it, whatever SEED_ASSETS_DIR says, and is listed and opened as when the variable is set.",
+      "why": "A sample a bundled provider package declares rides inside the package's artifact under its digest, so it needs no assets directory."
+    },
+    {
+      "id": "sqlite/refusalLogLevel",
+      "engine": "sqlite",
+      "surface": "refusalLogLevel",
+      "openedBy": "#2856",
+      "legacy": "A SQLite statement or maintenance operation the engine refused was a QueryError, logged at WARN as Query error, and a failed open at ERROR as Connection error, by the arms of src/lib/api/error-body.ts@5fe58b6e6.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "sqlite/libraryMaintenanceRefusal",
+      "engine": "sqlite",
+      "surface": "libraryMaintenanceRefusal",
+      "openedBy": "#2856",
+      "legacy": "SQLiteProvider.runMaintenance in src/lib/db/providers/sql/sqlite.ts@5fe58b6e6 refused a maintenance type it does not run, such as kill, called through the library's provider, with a QueryError: Unsupported maintenance type for SQLite: kill.",
+      "now": "The library's provider refuses it with a FacetNotOfferedError (FACET_NOT_OFFERED), not-sent, before any maintenance session is asked for: \"kill\" is not a maintenance operation LibreDB Studio offers on SQLite, which offers vacuum, analyze, reindex, check; no connection was opened and nothing was run.",
+      "why": "The session-backed provider refuses an operation the engine's record does not list, as POST /api/db/maintenance does."
+    },
+    {
+      "id": "sqlite/providerMetaCapabilities",
+      "engine": "sqlite",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2856",
+      "legacy": "POST /api/db/provider-meta answered SQLite's legacy provider's capabilities (SQLiteProvider.getCapabilities in src/lib/db/providers/sql/sqlite.ts@5fe58b6e6): supportsExternalQueryLimiting true, readsFileAccessPosture true, containerLevels [] and containerPathShapes exact, and blocksServerWhileRunning false on a file.",
+      "now": "supportsExternalQueryLimiting is false, readsFileAccessPosture, containerLevels and containerPathShapes are left out (the body's objectModel carries the container facts, and GET /api/engines the grant), blocksServerWhileRunning is left out on a file, and the body adds engine, objectModel and runControls.",
+      "why": "A provider package's engine answers the record's capabilities composed from its declarations (recordCapabilities in src/lib/db/client-capabilities.ts); no reader in src or vscode-extension/src reads the two members that changed value."
+    },
+    {
+      "id": "sqlite/libraryCachedProviderIdentity",
+      "engine": "sqlite",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2856",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@5fe58b6e6 answered SQLite's cached provider as the same object to every call while its cache entry lived.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "sqlite/libraryCachedProviderDisconnect",
+      "engine": "sqlite",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2856",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@5fe58b6e6: disconnect() on SQLite's cached provider left its entry cached until the next call replaced it, so getProviderCacheStats still counted the connection.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "sqlite/libraryCachedProviderContext",
+      "engine": "sqlite",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2856",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@5fe58b6e6 read only the execution context's fields for SQLite, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent: The execution context must be a plain object of data fields; no provider was built.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
     }
   ]
 }
