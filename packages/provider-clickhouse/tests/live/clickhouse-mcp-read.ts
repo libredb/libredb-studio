@@ -326,16 +326,18 @@ async function main(): Promise<void> {
       return rows;
     });
 
-    for (const [label, suffix, says] of [
-      ["the writable admin", "admin", "ClickHouse user"],
-      ...REFUSED_USERS.map((user) => [`a user holding ${user.says}`, user.name, user.says] as const),
+    // Every refusal at open names the user it read, quoted (`user "<name>"`), whether it opens with that user, as a
+    // too-broad grant's does, or with the server's answer, as the changeable profile's does.
+    for (const [label, suffix, user, says] of [
+      ["the writable admin", "admin", env.LIBREDB_LIVE_CLICKHOUSE_USER, "ClickHouse user"],
+      ...REFUSED_USERS.map((user) => [`a user holding ${user.says}`, user.name, userOf(user.name), user.says] as const),
     ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- the checks run one at a time, in order
       await check(`${label} is refused at open, in a sentence naming what it holds`, async () => {
         const result = await read(suffix, { sql: `SELECT k FROM ${DB}.t` });
         const text = resultText(result);
         must(result.isError === true, `the read answered: ${text.slice(0, 300)}`);
-        must(text.includes("ClickHouse user") && text.includes(says), `the refusal says: ${text.slice(0, 400)}`);
+        must(text.includes(`user "${user}"`) && text.includes(says), `the refusal says: ${text.slice(0, 400)}`);
         return text.slice(0, 200);
       });
     }
