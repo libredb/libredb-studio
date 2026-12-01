@@ -24,7 +24,8 @@
  *   declares, `sql`'s too: the tool is the language's, so MCP reads it off an arm or the facet registry. The agent's
  *   own tools are its tool registry's, not a facet's, so the agent core is not held to it.
  * - R2: an import of a module under `languages/` other than the shared entries: `pack.ts`, `client.ts`, `server.ts`,
- *   `index.ts`, `verifiers.ts`, `refusals.ts`, `mcp.ts` and `engines/{client,server,index}.ts`, matched by full path.
+ *   `index.ts`, `verifiers.ts`, `refusals.ts`, `mcp.ts`, `engines/{client,server,index}.ts` and the five generated
+ *   language indexes `engines/legacy-language-*.generated.ts`, matched by full path.
  * - R5a: a string literal, no-substitution template or literal type whose whole text is `sql`, unless R5b reads it.
  * - R5b: `sql` read off a language-keyed table: a `.sql` or `["sql"]` access, or a binding-pattern key, whose receiver
  *   is such a table, a namespace member of that name, a call with no argument of an accessor that answers one, or a
@@ -52,7 +53,8 @@
  *   An import of `workflowToolRules` from `languages/server.ts`, a family projection of one, or a member of that name
  *   of a namespace import of that module, is R9 too.
  * - R3: the tiers, each finding the first forbidden module a chain meets, not every module past it. The server modules never reach the execution tier; the client packs never reach a server module, an
- *   execution module or a `node:`/`bun:` builtin, and neither does the generated client overlay index; the language
+ *   execution module or a `node:`/`bun:` builtin, and neither do the generated client overlay index, the generated
+ *   client facets index and the generated families index; the language
  *   verifiers and `goal-claims.ts` never reach `goal-verifier.ts`; `goal-verifier.ts`, `goal-claims.ts` and every
  *   verifier module never reach `tools.ts` or a server, adapter or definitions module; the MCP facets, `languages/mcp.ts` and each pack's `mcp.ts`, never reach the
  *   execution tier or a module under `src/lib/mcp/`, which reads them; and no runtime cycle among the agent modules passes through `languages/` or
@@ -190,13 +192,18 @@ const SHARED_ENTRIES = new Set(
     "engines/client.ts",
     "engines/server.ts",
     "engines/index.ts",
+    "engines/legacy-language-families.generated.ts",
+    "engines/legacy-language-client-packs.generated.ts",
+    "engines/legacy-language-server-packs.generated.ts",
+    "engines/legacy-language-mcp-facets.generated.ts",
+    "engines/legacy-language-executions.generated.ts",
   ].map((name) => `${LANGUAGES}/${name}`),
 );
 
 /**
  * The findings the core keeps on purpose, each an exact count. None is a pack id read as a branch or an engine branch:
- * - the spec's own id union of the module languages, `AgentModuleLanguageId`, the statement languages an engine's grant
- *   may name that Studio holds as modules;
+ * - `sql` in the spec's own id union of the module languages, `AgentModuleLanguageId`, the statement languages an
+ *   engine's grant may name that Studio holds as modules, whose other members the generated families index lists;
  * - `sql` as the name of the model's argument, and as a `ProviderCapabilities.queryLanguage` value;
  * - the reference variant record and the ledger's "the default language is not written" rule (R5c
  *   `DEFAULT_STATEMENT_LANGUAGE`), and a curated call, which is no statement in any language (R5c
@@ -211,29 +218,10 @@ const SHARED_ENTRIES = new Set(
  *   name, its token type and its VS Code input id, each of which names the product, not the engine.
  *
  * The operation and verifier ids a family owns are its rows in `AgentFamilyOperationIds` and `AgentFamilyVerifierIds`
- * in `languages/pack.ts`.
+ * in `languages/pack.ts`: SQL's there, and a module language's in its `family.ts`, or `<language>.query.read` alone by
+ * default.
  */
 const ALLOWLIST: Readonly<Record<string, number>> = Object.freeze({
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "kubectl"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "mongo"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "libredbkv"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "influxql"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "weaviateapi"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "qdrantapi"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "cypher"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "milvusrpc"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "rediscli"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "etcdctl"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "oxiacli"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "rabbitread"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "s3api"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "fsquery"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "snmpget"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "netconfrpc"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "modbusread"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "promql"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "opcuaread"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "mtconnectread"`]: 1,
   [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R5a "sql"`]: 1,
   // The provider capability `queryLanguage`, whose value "influxql" names the editor's language and is spelled as the
   // pack id; the inventory reads it to write an InfluxQL measurement as "db".."m", the spelling the server reads.
@@ -719,7 +707,9 @@ const SERVER_SIDE = [
   `${LANGUAGES}/engines/server.ts`,
 ];
 const isExecution = (file: string): boolean =>
-  file === `${LANGUAGES}/index.ts` || new RegExp(`^${LANGUAGES}/[^/]+/(index|tools)\\.ts$`).test(file);
+  file === `${LANGUAGES}/index.ts` ||
+  file === `${LANGUAGES}/engines/legacy-language-executions.generated.ts` ||
+  new RegExp(`^${LANGUAGES}/[^/]+/(index|execution|tools)\\.ts$`).test(file);
 /** What the verifiers never load: the server facet and the tool runtime, so verifying a goal loads no adapter. */
 const isServerFacet = (file: string): boolean =>
   file === `${AGENT}/tools.ts` ||
@@ -808,7 +798,9 @@ function layeringFindings(planted: Planted = {}): string[] {
   for (const file of files.filter(
     (path) =>
       new RegExp(`^${LANGUAGES}/(.+/)?client\\.ts$`).test(path) ||
-      path === `${LANGUAGES}/engines/legacy-client-overlays.generated.ts`,
+      path === `${LANGUAGES}/engines/legacy-client-overlays.generated.ts` ||
+      path === `${LANGUAGES}/engines/legacy-language-client-packs.generated.ts` ||
+      path === `${LANGUAGES}/engines/legacy-language-families.generated.ts`,
   )) {
     forbid(file, isClientForbidden, "client");
   }
@@ -1414,21 +1406,22 @@ describe("planted violations yield exactly their findings", () => {
 
   test("an allowlisted id written twice fails R4 as a surplus, and one removed fails it as stale", () => {
     const manifest = `${AGENT}/agent-manifest.ts`;
-    const id = '"kubectl"';
-    const key = `${manifest}#AgentModuleLanguageId: R1a ${id}`;
+    const id = '"sql"';
+    const key = `${manifest}#AgentModuleLanguageId: R5a ${id}`;
     expect(boundaryFindings(plantInTypeAlias(manifest, "AgentModuleLanguageId", id))).toEqual([
       `R4 surplus: ${key} (found 2, allowed 1)`,
     ]);
-    const removed = { [manifest]: read(manifest).replace(` | ${id}`, "") };
+    const removed = { [manifest]: read(manifest).replace(`${id} | `, "") };
     expect(boundaryFindings(removed)).toEqual([`R4 stale: ${key} (found 0, allowed 1)`]);
   });
 
   test("the execution tier imported by tools.ts fails the server tier and closes a cycle through every pack", () => {
     const planted = prepend(TOOLS, 'import { agentLanguagePack } from "./languages";');
     const index = `${LANGUAGES}/index.ts`;
+    const executions = `${LANGUAGES}/engines/legacy-language-executions.generated.ts`;
     expect(layeringFindings(planted)).toEqual([
-      `R3 cycle: ${index} -> ${LANGUAGES}/kubectl/index.ts -> ${LANGUAGES}/kubectl/tools.ts -> ${TOOLS} -> ${index}`,
-      `R3 cycle: ${index} -> ${LANGUAGES}/mongo/index.ts -> ${LANGUAGES}/mongo/tools.ts -> ${TOOLS} -> ${index}`,
+      `R3 cycle: ${executions} -> ${LANGUAGES}/kubectl/execution.ts -> ${LANGUAGES}/kubectl/tools.ts -> ${TOOLS} -> ${index} -> ${executions}`,
+      `R3 cycle: ${executions} -> ${LANGUAGES}/mongo/execution.ts -> ${LANGUAGES}/mongo/tools.ts -> ${TOOLS} -> ${index} -> ${executions}`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/schema-stats.ts reaches ${index} through ${AGENT}/schema-stats.ts -> ${TOOLS} -> ${index}`,
@@ -1439,9 +1432,10 @@ describe("planted violations yield exactly their findings", () => {
   test("the execution tier loaded by a dynamic import in tools.ts fails the server tier and closes the same cycles", () => {
     const planted = plantInFunction(TOOLS, "agentToolDefinition", 'void import("./languages/index");');
     const index = `${LANGUAGES}/index.ts`;
+    const executions = `${LANGUAGES}/engines/legacy-language-executions.generated.ts`;
     expect(layeringFindings(planted)).toEqual([
-      `R3 cycle: ${index} -> ${LANGUAGES}/kubectl/index.ts -> ${LANGUAGES}/kubectl/tools.ts -> ${TOOLS} -> ${index}`,
-      `R3 cycle: ${index} -> ${LANGUAGES}/mongo/index.ts -> ${LANGUAGES}/mongo/tools.ts -> ${TOOLS} -> ${index}`,
+      `R3 cycle: ${executions} -> ${LANGUAGES}/kubectl/execution.ts -> ${LANGUAGES}/kubectl/tools.ts -> ${TOOLS} -> ${index} -> ${executions}`,
+      `R3 cycle: ${executions} -> ${LANGUAGES}/mongo/execution.ts -> ${LANGUAGES}/mongo/tools.ts -> ${TOOLS} -> ${index} -> ${executions}`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/schema-stats.ts reaches ${index} through ${AGENT}/schema-stats.ts -> ${TOOLS} -> ${index}`,
@@ -1454,27 +1448,29 @@ describe("planted violations yield exactly their findings", () => {
     const planted = prepend(client, 'import { executeAgentOperation } from "../../tools";');
     const clients = `${LANGUAGES}/client.ts`;
     const engines = `${LANGUAGES}/engines/client.ts`;
+    const packs = `${LANGUAGES}/engines/legacy-language-client-packs.generated.ts`;
     const manifest = `${AGENT}/agent-manifest.ts`;
     const claims = `${AGENT}/goal-claims.ts`;
-    const toTools = `${manifest} -> ${clients} -> ${client} -> ${TOOLS}`;
+    const toTools = `${manifest} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS}`;
     // The manifest loads the client packs, and the verifiers load the manifest, so the verifier closure fails too.
     // `tools.ts` reads the engine server dialects, whose run resolver reads `statementFamilyOf`: a cycle closes there.
     // `tools.ts` reads the server registry, which composes its client facets with the module languages' through
     // `declared-registry.ts`: a cycle closes there too, and through the manifest the server registry reads.
     // `tools.ts` reads `statementFamilyOf` itself too, so the shortest cycle through the client packs closes on it.
     // The SQL statement card reads the manifest's plan operations, so a cycle closes there from both of its importers.
-    const toCard = `${manifest} -> ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts`;
+    const toCard = `${manifest} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts`;
     expect(layeringFindings(planted)).toEqual([
-      `R3 client: ${clients} reaches ${TOOLS} through ${clients} -> ${client} -> ${TOOLS}`,
-      `R3 client: ${engines} reaches ${TOOLS} through ${engines} -> ${clients} -> ${client} -> ${TOOLS}`,
+      `R3 client: ${clients} reaches ${TOOLS} through ${clients} -> ${packs} -> ${client} -> ${TOOLS}`,
+      `R3 client: ${engines} reaches ${TOOLS} through ${engines} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS}`,
+      `R3 client: ${packs} reaches ${TOOLS} through ${packs} -> ${client} -> ${TOOLS}`,
       `R3 client: ${client} reaches ${TOOLS} through ${client} -> ${TOOLS}`,
       `R3 cycle: ${toCard} -> ${manifest}`,
       `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/recommendation.ts -> ${manifest}`,
       `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/server.ts -> ${LANGUAGES}/sql/recommendation.ts -> ${manifest}`,
-      `R3 cycle: ${manifest} -> ${engines} -> ${clients} -> ${client} -> ${TOOLS} -> ${manifest}`,
-      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${clients}`,
-      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/engines/server.ts -> ${clients}`,
-      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
+      `R3 cycle: ${manifest} -> ${engines} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${manifest}`,
+      `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${clients}`,
+      `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/engines/server.ts -> ${clients}`,
+      `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 verifier: ${claims} reaches ${TOOLS} through ${claims} -> ${toTools}`,
       `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${toTools}`,
       `R3 verifier: ${LANGUAGES}/kubectl/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toTools}`,
@@ -1619,10 +1615,11 @@ describe("planted violations yield exactly their findings", () => {
   test("the MCP module or the execution tier imported by an MCP facet fails the mcp tier", () => {
     const facet = `${LANGUAGES}/kubectl/mcp.ts`;
     const registry = `${LANGUAGES}/mcp.ts`;
+    const facets = `${LANGUAGES}/engines/legacy-language-mcp-facets.generated.ts`;
     const output = `${MCP}/output.ts`;
     expect(layeringFindings(prepend(facet, 'import "@/lib/mcp/output";'))).toEqual([
       `R3 mcp: ${facet} reaches ${output} through ${facet} -> ${output}`,
-      `R3 mcp: ${registry} reaches ${output} through ${registry} -> ${facet} -> ${output}`,
+      `R3 mcp: ${registry} reaches ${output} through ${registry} -> ${facets} -> ${facet} -> ${output}`,
     ]);
     const index = `${LANGUAGES}/index.ts`;
     expect(layeringFindings(prepend(registry, 'import "./index";'))).toEqual([

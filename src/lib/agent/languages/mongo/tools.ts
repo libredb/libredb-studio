@@ -1,8 +1,8 @@
 /**
  * The MongoDB arms of the agent tools (issue #1614): what `inspect_schema`, `inspect_plan` and `profile_table` do on
  * the `mongo` statement language, beside the `run_read_query` arm that lives in `tools.ts` because it is the
- * language's statement path. The run loop reaches them through the language's pack (`languages/mongo/index.ts`), never
- * by testing the language itself.
+ * language's statement path. The run loop reaches them through the language's execution facet
+ * (`languages/mongo/execution.ts`), never by testing the language itself.
  *
  * A module of its own beside `tools.ts`'s 5,500 lines, which is the lesson of #1744's D348 applied at birth: the
  * SQL arms are one file's history, and a second language's arms are a second file rather than a second thousand

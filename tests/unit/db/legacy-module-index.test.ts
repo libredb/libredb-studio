@@ -10,23 +10,34 @@
  *
  * The agent engine registries read theirs the same way: the server and client registries of
  * src/lib/agent/languages/engines/ import no engine module, the generated server overlay module imports its type and
- * each legacy engine's agent leg, and the generated client overlay module imports a type alone.
+ * each legacy engine's agent leg, and the generated client overlay module imports a type alone. So do the agent
+ * language registries: none imports a module language's own module, each generated language module imports its types
+ * and exactly its languages' modules of its kind, and the families module imports types alone.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { admittedDeclarations } from "../../../scripts/generate-engine-catalog";
 import {
+  AGENT_LANGUAGES_DIRECTORY,
   agentLanguageFiles,
+  FAMILY_LANGUAGE,
   LEGACY_CLIENT_OVERLAYS_MODULE,
   LEGACY_ENGINE_FACETS_MODULE,
+  LEGACY_LANGUAGE_CLIENT_PACKS_MODULE,
+  LEGACY_LANGUAGE_EXECUTIONS_MODULE,
+  LEGACY_LANGUAGE_FAMILIES_MODULE,
+  LEGACY_LANGUAGE_MCP_FACETS_MODULE,
+  LEGACY_LANGUAGE_SERVER_PACKS_MODULE,
   LEGACY_MIGRATION_DDL_MODULE,
   LEGACY_SERVER_OVERLAYS_MODULE,
   projectLegacyAgentOverlays,
+  projectLegacyLanguages,
   projectLegacyModules,
   providerFiles,
 } from "../../../scripts/legacy-module-index";
+import { DEFAULT_STATEMENT_LANGUAGE } from "@/lib/agent/languages/client";
 import { MIGRATION_DDL_FUNCTIONS } from "@/lib/db/migration-ddl";
 import { inwardImports, moduleSpecifiers } from "../lib/db/provider-imports/scan";
 
@@ -144,5 +155,117 @@ describe("the agent engine registries, read from the legacy agent overlay module
         declarations.map(({ specifier }) => specifier).sort(),
       );
     }
+  });
+});
+
+describe("the agent language registries, read from the legacy language modules", () => {
+  /** The registries a module language's move used to edit, which read its rows from the generated modules. */
+  const REGISTRIES = [
+    "src/lib/agent/languages/client.ts",
+    "src/lib/agent/languages/index.ts",
+    "src/lib/agent/languages/mcp.ts",
+    "src/lib/agent/languages/pack.ts",
+    "src/lib/agent/languages/server.ts",
+    "src/lib/agent/agent-manifest.ts",
+    "src/components/agent/ConsentCard.tsx",
+  ];
+
+  /** The module language directory `specifier` of `file` resolves into, or null: `engines` and `sql` are none. */
+  const languageModuleOf = (file: string, specifier: string): string | null => {
+    const resolved = specifier.startsWith("@/")
+      ? `src/${specifier.slice("@/".length)}`
+      : specifier.startsWith(".")
+        ? path.posix.join(path.posix.dirname(file), specifier)
+        : specifier;
+    const match = new RegExp(`^${AGENT_LANGUAGES_DIRECTORY}/([^/]+)/`).exec(resolved);
+    return match === null || match[1] === "engines" || match[1] === FAMILY_LANGUAGE ? null : (match[1] as string);
+  };
+
+  test("a module language's registry rows are generated from its declaration, and a hand-written row is refused", () => {
+    const declarations = admittedDeclarations();
+    const index = projectLegacyLanguages(declarations, agentLanguageFiles(ROOT));
+    // The oracle: each language a legacy declaration requests and states no data for, and the tree's directories.
+    const requested = [
+      ...new Set(
+        declarations.flatMap(({ agent, statementLanguageData }) =>
+          agent.statementLanguage === null || statementLanguageData !== null ? [] : [agent.statementLanguage],
+        ),
+      ),
+    ]
+      .filter((language) => language !== FAMILY_LANGUAGE)
+      .sort();
+    const directories = readdirSync(path.join(ROOT, AGENT_LANGUAGES_DIRECTORY), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== "engines" && entry.name !== FAMILY_LANGUAGE)
+      .map(({ name }) => name)
+      .sort();
+    expect(requested.length).toBeGreaterThan(0);
+    expect(index.languages.map(({ id }) => id)).toEqual(requested);
+    expect(directories).toEqual(requested);
+    for (const { id, client, server } of index.languages) {
+      expect([client.path, server.path]).toEqual([
+        `${AGENT_LANGUAGES_DIRECTORY}/${id}/client.ts`,
+        `${AGENT_LANGUAGES_DIRECTORY}/${id}/server.ts`,
+      ]);
+    }
+
+    const findings = (file: string, text: string) =>
+      moduleSpecifiers(text).flatMap((specifier) =>
+        languageModuleOf(file, specifier) === null ? [] : [`${file}: ${specifier}`],
+      );
+    expect(REGISTRIES.flatMap((file) => findings(file, readFileSync(path.join(ROOT, file), "utf8")))).toEqual([]);
+    // A row written by hand, an import of a language's own module, is found, so the empty answer is no blind spot.
+    const id = index.languages[0]?.id;
+    if (id === undefined) throw new Error("the legacy language index holds no language");
+    const planted = `import { ${id.toUpperCase()}_CLIENT_PACK } from "./${id}/client";`;
+    expect(findings(REGISTRIES[0] as string, planted)).toEqual([`${REGISTRIES[0]}: ./${id}/client`]);
+  });
+
+  test("the generated language modules import their types and exactly their languages' modules of their kind, and the families module types alone", () => {
+    const index = projectLegacyLanguages(admittedDeclarations(), agentLanguageFiles(ROOT));
+    const families = index.languages.flatMap(({ family }) => (family === null ? [] : [family.specifier]));
+    const defaulted = index.languages.some(({ family }) => family === null);
+    const execution = index.languages.some(({ execution }) => execution === null);
+    const FAMILIES = "./legacy-language-families.generated";
+    for (const [generated, values, types] of [
+      [LEGACY_LANGUAGE_FAMILIES_MODULE, [], [...families, ...(defaulted ? ["@/lib/agent/languages/pack"] : [])]],
+      [
+        LEGACY_LANGUAGE_CLIENT_PACKS_MODULE,
+        index.languages.map(({ client }) => client.specifier),
+        ["@/lib/agent/languages/pack", FAMILIES],
+      ],
+      [
+        LEGACY_LANGUAGE_SERVER_PACKS_MODULE,
+        index.languages.map(({ server }) => server.specifier),
+        ["@/lib/agent/languages/pack", FAMILIES],
+      ],
+      [
+        LEGACY_LANGUAGE_MCP_FACETS_MODULE,
+        index.languages.flatMap(({ mcp }) => (mcp === null ? [] : [mcp.specifier])),
+        ["@/lib/agent/languages/mcp", FAMILIES],
+      ],
+      [
+        LEGACY_LANGUAGE_EXECUTIONS_MODULE,
+        [
+          ...(execution ? ["@/lib/agent/languages/shared"] : []),
+          ...index.languages.flatMap(({ execution: own }) => (own === null ? [] : [own.specifier])),
+        ],
+        ["@/lib/agent/languages/pack", FAMILIES],
+      ],
+    ] as const) {
+      const declarations = importDeclarations(generated);
+      expect({
+        generated,
+        values: declarations.filter(({ typeOnly }) => !typeOnly).map(({ specifier }) => specifier),
+        types: declarations.filter(({ typeOnly }) => typeOnly).map(({ specifier }) => specifier),
+      }).toEqual({ generated, values: [...values], types: [...types] });
+      // Every specifier the compiler reads, dynamic imports and require calls included, is one of the declarations.
+      expect(moduleSpecifiers(readFileSync(path.join(ROOT, generated), "utf8")).sort()).toEqual(
+        declarations.map(({ specifier }) => specifier).sort(),
+      );
+    }
+  });
+
+  test("FAMILY_LANGUAGE is the default statement language", () => {
+    expect(FAMILY_LANGUAGE).toBe(DEFAULT_STATEMENT_LANGUAGE);
   });
 });

@@ -64,21 +64,34 @@ import {
   renderStatementLanguageData,
 } from "../../../scripts/generate-engine-catalog";
 import {
+  AGENT_LANGUAGES_DIRECTORY,
   agentLanguageFiles,
   agentOverlayModuleOf,
   LEGACY_CLIENT_OVERLAYS_MODULE,
   LEGACY_ENGINE_FACETS_MODULE,
+  LEGACY_LANGUAGE_CLIENT_PACKS_MODULE,
+  LEGACY_LANGUAGE_EXECUTIONS_MODULE,
+  LEGACY_LANGUAGE_FAMILIES_MODULE,
+  LEGACY_LANGUAGE_MCP_FACETS_MODULE,
+  LEGACY_LANGUAGE_SERVER_PACKS_MODULE,
   LEGACY_MIGRATION_DDL_MODULE,
   LEGACY_PROVIDERS_MODULE,
   LEGACY_SERVER_OVERLAYS_MODULE,
+  type LegacyLanguageDeclaration,
   legacyModuleOf,
   legacyProviderModuleOf,
   projectLegacyAgentOverlays,
+  projectLegacyLanguages,
   projectLegacyModules,
   projectLegacyProviders,
   providerFiles,
   renderLegacyClientOverlays,
   renderLegacyEngineFacets,
+  renderLegacyLanguageClientPacks,
+  renderLegacyLanguageExecutions,
+  renderLegacyLanguageFamilies,
+  renderLegacyLanguageMcpFacets,
+  renderLegacyLanguageServerPacks,
   renderLegacyMigrationDdl,
   renderLegacyProviders,
   renderLegacyServerOverlays,
@@ -2004,16 +2017,20 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const legacyProviders = path.join(dir, "legacy-providers.generated.ts");
       const legacyServer = path.join(dir, "legacy-server-overlays.generated.ts");
       const legacyClient = path.join(dir, "legacy-client-overlays.generated.ts");
+      const languages = LANGUAGE_MODULES.map(([module]) => `Wrote ${path.join(dir, path.basename(module))}\n`).join("");
       expect(written.stdout.toString()).toBe(
-        `Wrote ${catalog}\nWrote ${connection}\nWrote ${flags}\nWrote ${form}\nWrote ${strings}\nWrote ${editor}\nWrote ${queryEditor}\nWrote ${sqlText}\nWrote ${sqlWriting}\nWrote ${migrationDdl}\nWrote ${sqlGenerators}\nWrote ${claims}\nWrote ${statementLanguage}\nWrote ${legacyFacets}\nWrote ${legacyDdl}\nWrote ${legacyProviders}\nWrote ${legacyServer}\nWrote ${legacyClient}\n`,
+        `Wrote ${catalog}\nWrote ${connection}\nWrote ${flags}\nWrote ${form}\nWrote ${strings}\nWrote ${editor}\nWrote ${queryEditor}\nWrote ${sqlText}\nWrote ${sqlWriting}\nWrote ${migrationDdl}\nWrote ${sqlGenerators}\nWrote ${claims}\nWrote ${statementLanguage}\nWrote ${legacyFacets}\nWrote ${legacyDdl}\nWrote ${legacyProviders}\nWrote ${legacyServer}\nWrote ${legacyClient}\n${languages}`,
       );
       expect(readFileSync(connection, "utf8")).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_MODULE), "utf8"));
       expect(readFileSync(flags, "utf8")).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_FLAGS_MODULE), "utf8"));
       expect(readFileSync(catalog, "utf8")).toBe(readFileSync(path.join(ROOT, ENGINE_CATALOG_MODULE), "utf8"));
       const current = run("--check", "--out", dir);
       expect(current.exitCode).toBe(0);
+      const languagesCurrent = LANGUAGE_MODULES.map(
+        ([module]) => `${path.join(dir, path.basename(module))} is up to date\n`,
+      ).join("");
       expect(current.stdout.toString()).toBe(
-        `${catalog} is up to date\n${connection} is up to date\n${flags} is up to date\n${form} is up to date\n${strings} is up to date\n${editor} is up to date\n${queryEditor} is up to date\n${sqlText} is up to date\n${sqlWriting} is up to date\n${migrationDdl} is up to date\n${sqlGenerators} is up to date\n${claims} is up to date\n${statementLanguage} is up to date\n${legacyFacets} is up to date\n${legacyDdl} is up to date\n${legacyProviders} is up to date\n${legacyServer} is up to date\n${legacyClient} is up to date\n`,
+        `${catalog} is up to date\n${connection} is up to date\n${flags} is up to date\n${form} is up to date\n${strings} is up to date\n${editor} is up to date\n${queryEditor} is up to date\n${sqlText} is up to date\n${sqlWriting} is up to date\n${migrationDdl} is up to date\n${sqlGenerators} is up to date\n${claims} is up to date\n${statementLanguage} is up to date\n${legacyFacets} is up to date\n${legacyDdl} is up to date\n${legacyProviders} is up to date\n${legacyServer} is up to date\n${legacyClient} is up to date\n${languagesCurrent}`,
       );
 
       const text = readFileSync(connection, "utf8");
@@ -3866,6 +3883,241 @@ describe("the legacy agent overlay index, projected from the declarations and th
       const specifier = index.server.find(({ id }) => id === subject)?.specifier as string;
       for (const generatedModule of [LEGACY_SERVER_OVERLAYS_MODULE, LEGACY_CLIENT_OVERLAYS_MODULE]) {
         expect(readFileSync(path.join(copy.root, generatedModule), "utf8")).not.toContain(specifier);
+      }
+    } finally {
+      copy.remove();
+    }
+    // Copying the sources, one generator run and one child load take a few seconds; well inside ten times that.
+  }, 60000);
+});
+
+/** A declaration as the language index reads it: engine `id` requesting `statementLanguage`, data stated or not. */
+function languageRequest(
+  id: string,
+  statementLanguage: string | null,
+  statementLanguageData: unknown = null,
+): LegacyLanguageDeclaration {
+  return { id, agent: { statementLanguage } as LegacyLanguageDeclaration["agent"], statementLanguageData };
+}
+
+/** The five generated modules of the language index, each with its renderer. */
+const LANGUAGE_MODULES = [
+  [LEGACY_LANGUAGE_FAMILIES_MODULE, renderLegacyLanguageFamilies, null],
+  [LEGACY_LANGUAGE_CLIENT_PACKS_MODULE, renderLegacyLanguageClientPacks, "LEGACY_LANGUAGE_CLIENT_PACKS"],
+  [LEGACY_LANGUAGE_SERVER_PACKS_MODULE, renderLegacyLanguageServerPacks, "LEGACY_LANGUAGE_SERVER_PACKS"],
+  [LEGACY_LANGUAGE_MCP_FACETS_MODULE, renderLegacyLanguageMcpFacets, "LEGACY_LANGUAGE_MCP_FACETS"],
+  [LEGACY_LANGUAGE_EXECUTIONS_MODULE, renderLegacyLanguageExecutions, "LEGACY_LANGUAGE_EXECUTIONS"],
+] as const;
+
+describe("the legacy language index, projected from the declarations and the agent languages' file paths", () => {
+  const FILES = agentLanguageFiles(ROOT);
+
+  test("a module language's modules are found at their placements, a missing client or server module and an orphan language directory are refused by name, and a missing mcp, execution or family module gives its stated default", () => {
+    const dir = AGENT_LANGUAGES_DIRECTORY;
+    const zed = [`${dir}/acmezed/client.ts`, `${dir}/acmezed/server.ts`];
+    const alpha = [
+      `${dir}/acmealpha/client.ts`,
+      `${dir}/acmealpha/server.ts`,
+      `${dir}/acmealpha/mcp.ts`,
+      `${dir}/acmealpha/execution.ts`,
+      `${dir}/acmealpha/family.ts`,
+    ];
+    // Near misses: a module one directory deeper, a test beside a module, a file at the registries' level, and the
+    // registries' own directories, which hold no module language.
+    const decoys = [
+      `${dir}/acmezed/engines/mcp.ts`,
+      `${dir}/acmezed/execution.test.ts`,
+      `${dir}/client.ts`,
+      `${dir}/engines/client.ts`,
+      `${dir}/sql/client.ts`,
+    ];
+    const declarations = [
+      languageRequest("acmeengine2", "acmezed"),
+      languageRequest("acmeengine1", "acmealpha"),
+      languageRequest("acmeengine3", "acmezed"),
+      languageRequest("acmesqlengine", "sql"),
+      languageRequest("acmenone", null),
+      // A language stated as data has no module, and no row.
+      languageRequest("acmedata", "acmedeclared", { name: "acmedeclared" }),
+    ];
+    const index = projectLegacyLanguages(declarations, [...zed, ...decoys, ...alpha]);
+
+    expect(index.languages.map(({ id }) => id)).toEqual(["acmealpha", "acmezed"]);
+    expect(index.languages[0]).toEqual({
+      id: "acmealpha",
+      client: {
+        id: "acmealpha",
+        path: `${dir}/acmealpha/client.ts`,
+        specifier: "@/lib/agent/languages/acmealpha/client",
+        exportName: "ACMEALPHA_CLIENT_PACK",
+      },
+      server: {
+        id: "acmealpha",
+        path: `${dir}/acmealpha/server.ts`,
+        specifier: "@/lib/agent/languages/acmealpha/server",
+        exportName: "ACMEALPHA_SERVER_PACK",
+      },
+      mcp: {
+        id: "acmealpha",
+        path: `${dir}/acmealpha/mcp.ts`,
+        specifier: "@/lib/agent/languages/acmealpha/mcp",
+        exportName: "ACMEALPHA_MCP_FACET",
+      },
+      execution: {
+        id: "acmealpha",
+        path: `${dir}/acmealpha/execution.ts`,
+        specifier: "@/lib/agent/languages/acmealpha/execution",
+        exportName: "ACMEALPHA_EXECUTION",
+      },
+      family: {
+        path: `${dir}/acmealpha/family.ts`,
+        specifier: "@/lib/agent/languages/acmealpha/family",
+        typeName: "AcmealphaFamily",
+      },
+    });
+    expect(index.languages[1]).toMatchObject({ id: "acmezed", mcp: null, execution: null, family: null });
+    expect(projectLegacyLanguages([...declarations].reverse(), [...alpha, ...decoys, ...zed].reverse())).toEqual(index);
+
+    // Each default as rendered: no MCP tool, the shared execution with no tool, and the one-read family.
+    expect(renderLegacyLanguageMcpFacets(index)).toContain("  acmezed: null,");
+    expect(renderLegacyLanguageExecutions(index)).toContain("  acmezed: NO_TOOL_EXECUTION,");
+    expect(renderLegacyLanguageFamilies(index)).toContain('  readonly acmezed: ModuleLanguageFamily<"acmezed">;');
+    expect(renderLegacyLanguageFamilies(index)).toContain("  readonly acmealpha: AcmealphaFamily;");
+
+    for (const required of ["client", "server"]) {
+      const missing = zed.filter((file) => !file.endsWith(`/${required}.ts`));
+      expect(() => projectLegacyLanguages(declarations, [...missing, ...alpha])).toThrow(
+        `acmezed is requested by acmeengine2, acmeengine3 but ${dir} holds no acmezed/${required}.ts.`,
+      );
+    }
+    expect(() => projectLegacyLanguages(declarations, [...zed, ...alpha, `${dir}/acmeorphan/client.ts`])).toThrow(
+      `${dir}/acmeorphan holds a module language no legacy declaration requests.`,
+    );
+    // The listing joins with `/` on every platform, so a backslash is a listing defect, never a path to compare.
+    const windows = "src\\lib\\agent\\languages\\acmezed\\client.ts";
+    expect(() => projectLegacyLanguages(declarations, [...zed, ...alpha, windows])).toThrow(
+      `${windows} is not a repository-relative path joined with /.`,
+    );
+  });
+
+  test("the committed legacy language registry modules are what the generator renders from the admitted declarations and the agent languages' files", () => {
+    const index = projectLegacyLanguages(ADMITTED, FILES);
+    expect(index.languages.length).toBeGreaterThan(0);
+    for (const [generated, render, exported] of LANGUAGE_MODULES) {
+      const text = readFileSync(path.join(ROOT, generated), "utf8");
+      expect({ generated, text }).toEqual({ generated, text: render(index) });
+      expect(text).toContain("bun run engines:generate");
+      expect(text).toContain("never edit it by hand");
+      expect([...text.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual(
+        exported === null ? [] : [exported],
+      );
+      // Within the formatter's width past the generated header, which every generated module shares.
+      for (const line of text.split("\n").filter((row) => !row.startsWith("// ")))
+        expect(line.length).toBeLessThanOrEqual(120);
+    }
+  });
+
+  test("--check names a stale legacy language registry module", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "engine-legacy-language-module-"));
+    const run = (...args: string[]) =>
+      Bun.spawnSync([process.execPath, SCRIPT, ...args], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+    try {
+      const written = run("--write", "--out", dir);
+      expect(written.exitCode).toBe(0);
+      for (const [generated] of LANGUAGE_MODULES) {
+        const file = path.join(dir, path.basename(generated));
+        expect(written.stdout.toString()).toContain(`Wrote ${file}\n`);
+        expect(readFileSync(file, "utf8")).toBe(readFileSync(path.join(ROOT, generated), "utf8"));
+      }
+      // A row edited by hand in one generated module is named, and only that module.
+      const file = path.join(dir, path.basename(LEGACY_LANGUAGE_CLIENT_PACKS_MODULE));
+      const text = readFileSync(file, "utf8");
+      writeFileSync(file, text.replace("Object.freeze({", "Object.freeze({\n  // edited by hand"));
+      const stale = run("--check", "--out", dir);
+      expect(stale.exitCode).toBe(1);
+      expect(stale.stderr.toString()).toBe(
+        `${file} is not what the engine declarations project\nrun: bun run engines:generate\n`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // The generator's runs: see the 120 s note beside USAGE.
+  }, 120_000);
+
+  test("deleting a module language's modules and its declaration's statement language and rerunning the catalog generator leaves the language registries unedited, their generated modules loading over the remaining languages", () => {
+    // The subject is chosen by shape, never by name: the first language of the index. Its directory goes, with its
+    // engines' agent legs, and each declaration requesting it states no statement language and no overlay.
+    const index = projectLegacyLanguages(ADMITTED, FILES);
+    const subject = index.languages[0]?.id;
+    if (subject === undefined) throw new Error("the legacy language index holds no language");
+    const requesting = ADMITTED.filter(({ agent }) => agent.statementLanguage === subject).map(({ id }) => id);
+    expect(requesting.length).toBeGreaterThan(0);
+    const registries = [
+      "src/lib/agent/languages/client.ts",
+      "src/lib/agent/languages/index.ts",
+      "src/lib/agent/languages/mcp.ts",
+      "src/lib/agent/languages/pack.ts",
+      "src/lib/agent/languages/server.ts",
+      "src/lib/agent/agent-manifest.ts",
+      "src/components/agent/ConsentCard.tsx",
+    ];
+    const copy = generatingCopy();
+    try {
+      rmSync(path.join(copy.root, AGENT_LANGUAGES_DIRECTORY, subject), { recursive: true });
+      for (const id of requesting) {
+        const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, `${id}.json`);
+        const declaration = JSON.parse(readFileSync(file, "utf8"));
+        declaration.agent = { ...declaration.agent, statementLanguage: null, overlay: null };
+        writeFileSync(file, `${JSON.stringify(declaration, null, 2)}\n`);
+      }
+      const generated = Bun.spawnSync([process.execPath, "scripts/generate-engine-catalog.ts", "--write"], {
+        cwd: copy.root,
+        env: { ...process.env, SEED_CONFIG_PATH: "" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(generated.stderr.toString()).toBe("");
+      expect(generated.exitCode).toBe(0);
+      for (const file of registries) {
+        expect(readFileSync(path.join(copy.root, file), "utf8")).toBe(readFileSync(path.join(ROOT, file), "utf8"));
+      }
+
+      // A child process loads the four value modules from the copy. Its output is parsed as JSON, so a CRLF line end
+      // on Windows changes nothing, and the case relies on no file mode or link target but the copy's node_modules
+      // junction.
+      writeFileSync(
+        path.join(copy.root, "probe.ts"),
+        [
+          'import { LEGACY_LANGUAGE_CLIENT_PACKS } from "@/lib/agent/languages/engines/legacy-language-client-packs.generated";',
+          'import { LEGACY_LANGUAGE_EXECUTIONS } from "@/lib/agent/languages/engines/legacy-language-executions.generated";',
+          'import { LEGACY_LANGUAGE_MCP_FACETS } from "@/lib/agent/languages/engines/legacy-language-mcp-facets.generated";',
+          'import { LEGACY_LANGUAGE_SERVER_PACKS } from "@/lib/agent/languages/engines/legacy-language-server-packs.generated";',
+          "console.log(JSON.stringify({",
+          "  client: Object.keys(LEGACY_LANGUAGE_CLIENT_PACKS),",
+          "  server: Object.keys(LEGACY_LANGUAGE_SERVER_PACKS),",
+          "  mcp: Object.keys(LEGACY_LANGUAGE_MCP_FACETS),",
+          "  execution: Object.keys(LEGACY_LANGUAGE_EXECUTIONS),",
+          "}));",
+          "",
+        ].join("\n"),
+      );
+      const probe = Bun.spawnSync([process.execPath, "probe.ts"], {
+        cwd: copy.root,
+        env: { ...process.env, SEED_CONFIG_PATH: "" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(probe.stderr.toString()).toBe("");
+      expect(probe.exitCode).toBe(0);
+      const remaining = index.languages.map(({ id }) => id).filter((id) => id !== subject);
+      expect(JSON.parse(probe.stdout.toString())).toEqual({
+        client: remaining,
+        server: remaining,
+        mcp: remaining,
+        execution: remaining,
+      });
+      for (const [generatedModule] of LANGUAGE_MODULES) {
+        expect(readFileSync(path.join(copy.root, generatedModule), "utf8")).not.toContain(`/${subject}/`);
       }
     } finally {
       copy.remove();

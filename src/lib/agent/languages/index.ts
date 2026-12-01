@@ -5,8 +5,10 @@
  * `tools.ts`, and only the run loop imports it. `tools.ts` reads the server facet alone, through `languageServerPack`
  * in `server.ts`, which returns the very object a pack here holds.
  *
- * The record holds every module language (`AgentModuleLanguageId`), so a later module language does not compile until
- * it registers its pack here, and then every language the installed server catalog grants a served engine as data
+ * The record holds every module language (`AgentModuleLanguageId`): SQL's pack, and every other module language's
+ * composed from the generated indexes of its facets, whose rows `bun run engines:generate` writes from the declarations
+ * and each language's own modules, so a module language's move edits nothing here; and then every language the
+ * installed server catalog grants a served engine as data
  * (`servedLanguageData` in src/lib/db/operations/served-language-data.ts), whole: the client facet the server reads
  * for it (`serverLanguageClientPack`) and the server facet `server.ts` holds, and an execution facet with no tool arm
  * and no evidence tool, since a declared language's variants offer the read and the report only. The record is
@@ -17,56 +19,50 @@
  */
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import type { AgentModuleLanguageId, AgentStatementLanguageId } from "../agent-manifest";
-import { mergeDisjoint } from "../disjoint-merge";
-import { INFLUXQL_PACK } from "./influxql/index";
-import { KUBECTL_PACK } from "./kubectl/index";
-import { LIBREDBKV_PACK } from "./libredbkv/index";
-import { MONGO_PACK } from "./mongo/index";
-import { WEAVIATEAPI_PACK } from "./weaviateapi/index";
-import { QDRANTAPI_PACK } from "./qdrantapi/index";
-import { CYPHER_PACK } from "./cypher/index";
-import { MILVUSRPC_PACK } from "./milvusrpc/index";
-import { REDISCLI_PACK } from "./rediscli/index";
-import { ETCDCTL_PACK } from "./etcdctl/index";
-import { OXIACLI_PACK } from "./oxiacli/index";
-import { RABBITREAD_PACK } from "./rabbitread/index";
-import { S3API_PACK } from "./s3api/index";
-import { FSQUERY_PACK } from "./fsquery/index";
-import { SNMPGET_PACK } from "./snmpget/index";
-import { NETCONFRPC_PACK } from "./netconfrpc/index";
-import { MODBUSREAD_PACK } from "./modbusread/index";
-import { PROMQL_PACK } from "./promql/index";
-import { OPCUAREAD_PACK } from "./opcuaread/index";
-import { MTCONNECTREAD_PACK } from "./mtconnectread/index";
+import { mergeDisjointMembers } from "../disjoint-merge";
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { composeDeclaredLanguages } from "./declared-registry";
-import type { AgentEvidenceTool, AgentLanguagePack, EvidenceToolName, LanguageToolArms } from "./pack";
+import { LEGACY_LANGUAGE_CLIENT_PACKS } from "./engines/legacy-language-client-packs.generated";
+import { LEGACY_LANGUAGE_EXECUTIONS } from "./engines/legacy-language-executions.generated";
+import type { LegacyModuleLanguageId } from "./engines/legacy-language-families.generated";
+import { LEGACY_LANGUAGE_SERVER_PACKS } from "./engines/legacy-language-server-packs.generated";
+import type {
+  AgentEvidenceTool,
+  AgentLanguageExecutionPack,
+  AgentLanguagePack,
+  EvidenceToolName,
+  LanguageToolArms,
+} from "./pack";
 import { languageServerPack, serverLanguageClientPack } from "./server";
 import { SQL_PACK } from "./sql/index";
 
-const MODULE_PACKS = Object.freeze({
+/**
+ * Each module language's execution facet: SQL's, and every other module language's from the generated execution facets
+ * index, the shared one with no tool where the language has no `execution.ts`.
+ */
+const MODULE_EXECUTIONS = Object.freeze({
+  sql: SQL_PACK.execution,
+  ...LEGACY_LANGUAGE_EXECUTIONS,
+} satisfies Record<AgentModuleLanguageId, AgentLanguageExecutionPack>);
+
+/**
+ * Each module language's whole pack: SQL's, and every other module language's composed from the generated indexes of
+ * its client, server and execution facets, so each facet is the very object its tier's accessor returns.
+ */
+const MODULE_PACKS: Readonly<Record<AgentModuleLanguageId, AgentLanguagePack>> = Object.freeze({
   sql: SQL_PACK,
-  kubectl: KUBECTL_PACK,
-  mongo: MONGO_PACK,
-  libredbkv: LIBREDBKV_PACK,
-  influxql: INFLUXQL_PACK,
-  weaviateapi: WEAVIATEAPI_PACK,
-  qdrantapi: QDRANTAPI_PACK,
-  cypher: CYPHER_PACK,
-  milvusrpc: MILVUSRPC_PACK,
-  rediscli: REDISCLI_PACK,
-  etcdctl: ETCDCTL_PACK,
-  oxiacli: OXIACLI_PACK,
-  rabbitread: RABBITREAD_PACK,
-  s3api: S3API_PACK,
-  fsquery: FSQUERY_PACK,
-  snmpget: SNMPGET_PACK,
-  netconfrpc: NETCONFRPC_PACK,
-  modbusread: MODBUSREAD_PACK,
-  promql: PROMQL_PACK,
-  opcuaread: OPCUAREAD_PACK,
-  mtconnectread: MTCONNECTREAD_PACK,
-} satisfies Record<AgentModuleLanguageId, AgentLanguagePack>);
+  ...(Object.fromEntries(
+    (Object.keys(LEGACY_LANGUAGE_EXECUTIONS) as LegacyModuleLanguageId[]).map((id): [string, AgentLanguagePack] => [
+      id,
+      Object.freeze({
+        id,
+        client: LEGACY_LANGUAGE_CLIENT_PACKS[id],
+        server: LEGACY_LANGUAGE_SERVER_PACKS[id],
+        execution: LEGACY_LANGUAGE_EXECUTIONS[id],
+      }),
+    ]),
+  ) as Record<LegacyModuleLanguageId, AgentLanguagePack>),
+});
 
 /** The packs of one installed catalog, and their tool arms by language. */
 interface ServedPacks {
@@ -140,57 +136,19 @@ export function languageToolArms(): Readonly<Record<AgentStatementLanguageId, La
 }
 
 /** The module languages' tool arms by language, the same objects their packs hold. */
-const MODULE_TOOL_ARMS = Object.freeze({
-  sql: SQL_PACK.execution.arms,
-  kubectl: KUBECTL_PACK.execution.arms,
-  mongo: MONGO_PACK.execution.arms,
-  libredbkv: LIBREDBKV_PACK.execution.arms,
-  influxql: INFLUXQL_PACK.execution.arms,
-  weaviateapi: WEAVIATEAPI_PACK.execution.arms,
-  qdrantapi: QDRANTAPI_PACK.execution.arms,
-  cypher: CYPHER_PACK.execution.arms,
-  milvusrpc: MILVUSRPC_PACK.execution.arms,
-  rediscli: REDISCLI_PACK.execution.arms,
-  etcdctl: ETCDCTL_PACK.execution.arms,
-  oxiacli: OXIACLI_PACK.execution.arms,
-  rabbitread: RABBITREAD_PACK.execution.arms,
-  s3api: S3API_PACK.execution.arms,
-  fsquery: FSQUERY_PACK.execution.arms,
-  snmpget: SNMPGET_PACK.execution.arms,
-  netconfrpc: NETCONFRPC_PACK.execution.arms,
-  modbusread: MODBUSREAD_PACK.execution.arms,
-  promql: PROMQL_PACK.execution.arms,
-  opcuaread: OPCUAREAD_PACK.execution.arms,
-  mtconnectread: MTCONNECTREAD_PACK.execution.arms,
-} satisfies Record<AgentModuleLanguageId, LanguageToolArms>);
+const MODULE_TOOL_ARMS = Object.freeze(
+  Object.fromEntries(Object.entries(MODULE_EXECUTIONS).map(([id, execution]) => [id, execution.arms])) as Record<
+    AgentModuleLanguageId,
+    LanguageToolArms
+  >,
+);
 
 /**
  * Every pack's evidence tools. Global by tool name, because the run loop dispatches a call by its name before it
  * reads the run's language, and a name two packs both hold fails at load.
  */
-export const AGENT_EVIDENCE_TOOLS: Readonly<Record<EvidenceToolName, AgentEvidenceTool>> = mergeDisjoint(
-  [
-    SQL_PACK.execution.evidenceTools,
-    KUBECTL_PACK.execution.evidenceTools,
-    MONGO_PACK.execution.evidenceTools,
-    LIBREDBKV_PACK.execution.evidenceTools,
-    INFLUXQL_PACK.execution.evidenceTools,
-    WEAVIATEAPI_PACK.execution.evidenceTools,
-    QDRANTAPI_PACK.execution.evidenceTools,
-    CYPHER_PACK.execution.evidenceTools,
-    MILVUSRPC_PACK.execution.evidenceTools,
-    REDISCLI_PACK.execution.evidenceTools,
-    ETCDCTL_PACK.execution.evidenceTools,
-    OXIACLI_PACK.execution.evidenceTools,
-    RABBITREAD_PACK.execution.evidenceTools,
-    S3API_PACK.execution.evidenceTools,
-    FSQUERY_PACK.execution.evidenceTools,
-    SNMPGET_PACK.execution.evidenceTools,
-    NETCONFRPC_PACK.execution.evidenceTools,
-    MODBUSREAD_PACK.execution.evidenceTools,
-    PROMQL_PACK.execution.evidenceTools,
-    OPCUAREAD_PACK.execution.evidenceTools,
-    MTCONNECTREAD_PACK.execution.evidenceTools,
-  ],
+export const AGENT_EVIDENCE_TOOLS: Readonly<Record<EvidenceToolName, AgentEvidenceTool>> = mergeDisjointMembers(
+  MODULE_EXECUTIONS,
+  "evidenceTools",
   "AGENT_EVIDENCE_TOOLS",
 );
