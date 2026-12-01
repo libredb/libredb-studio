@@ -13,10 +13,22 @@ import {
 import { type ScriptedTurn, answersProse, modelOver, scriptedModel } from "../isolated/fixtures/agent-scripted-model";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import {
+  admitEvalPackageEngine,
+  EVAL_PACKAGE_LIMIT_NOTE,
+  forgetEvalPackageEngine,
+} from "../isolated/fixtures/agent-eval-package";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
-beforeAll(() => installHostCore(createHostCore(), "test"));
-afterAll(forgetHostCore);
+// The package engine is admitted once for the file, beside it.
+beforeAll(async () => {
+  installHostCore(createHostCore(), "test");
+  await admitEvalPackageEngine();
+});
+afterAll(async () => {
+  await forgetEvalPackageEngine();
+  forgetHostCore();
+});
 
 /**
  * Plan mode, driven end to end against the run loop, on every engine the harness
@@ -56,7 +68,7 @@ beforeEach(() => {
   // THE COLD PROCESS, expressed rather than assumed. The held inventory is a
   // module-level map in this process, and every engine preset here opens on the same
   // connection id (`conn_eval`), so without this the second test in the file would be
-  // handed the FIRST one's inventory — a PostgreSQL schema shown to a SQLite run.
+  // handed the FIRST one's inventory: a PostgreSQL schema shown to a package engine run.
   // That is a property of the fixture's ids and not of the hold, but it is also the
   // shape of a hazard worth naming: the hold is keyed on a connection id alone, and a
   // connection whose id survives being re-pointed at another database would be served
@@ -87,7 +99,7 @@ const PLAN = [
 ];
 
 describe("a plan run on a cold process grounds itself in the database it is about", () => {
-  for (const engine of ["postgres", "sqlite"] as const) {
+  for (const engine of ["postgres", "package"] as const) {
     test(`${engine}: names this database's real tables, and sends no statement of the user's`, async () => {
       const run = await openPlan(engine);
 
@@ -135,21 +147,21 @@ describe("a plan run on a cold process grounds itself in the database it is abou
     expect(drive.transcripts[0] ?? "").toContain("25.0% null, estimated");
   });
 
-  test("sqlite: says once that this engine records no per-column distribution at all", async () => {
-    // Not a gap left per column for the model to interpret. SQLite holds no distinct
-    // count and no null fraction anywhere, and a limit stated once is the difference
-    // between a model that knows it cannot have them and one that assumes zero.
-    const run = await openPlan("sqlite");
+  test("package: says once the limit its engine states, rather than leaving a gap per column", async () => {
+    // Not a gap left per column for the model to interpret. The package engine states
+    // no distinct count and no null fraction anywhere, and a limit stated once is the
+    // difference between a model that knows it cannot have them and one that assumes zero.
+    const run = await openPlan("package");
 
     const drive = await run.drive(PLAN);
 
-    expect(drive.transcripts[0] ?? "").toContain("This engine records no per-column distinct count or null fraction");
+    expect(drive.transcripts[0] ?? "").toContain(EVAL_PACKAGE_LIMIT_NOTE);
   });
 });
 
 describe("a plan run on an engine this server cannot ground says so", () => {
   test("mysql: no statement is sent, nothing is captured, and the run is told it has seen nothing", async () => {
-    // `catalogCapture` is supplied for PostgreSQL and SQLite and MySQL is not one of them,
+    // `catalogCapture` is supplied for PostgreSQL and the package engine and MySQL is not one of them,
     // so no catalog STATEMENT is composed here — which is what `drive.statements`
     // pins. Since #414 that is no longer the whole reason the run is ungrounded: the
     // dialect falls through to its PROVIDER instead, and this preset's provider
@@ -325,7 +337,7 @@ describe("a plan that names no statement is asked for one, whoever the model is"
     modelName: string,
     script: readonly ScriptedTurn[],
   ): Promise<{ drive: EvalDrive; sent: readonly string[] }> {
-    const run = await openPlan("sqlite");
+    const run = await openPlan("package");
     const scripted = scriptedModel(...script);
     const drive = await run.driveModel(await modelOver(scripted.fetch, "https://api.openai.com/v1", modelName));
     return { drive, sent: scripted.turns.map((turn) => turn.transcript) };
