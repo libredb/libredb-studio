@@ -16,6 +16,7 @@ import { forgetServerCatalog, serverCatalogInstalled } from "@/lib/db/server-cat
 import * as governanceConfig from "@/lib/governance/config";
 import * as startupBanner from "@/lib/startup-banner";
 import * as boot from "@/lib/provider-host/boot";
+import * as declaredSamples from "@/lib/provider-host/declared-samples";
 import * as providersDir from "@/lib/provider-host/providers-dir";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import * as resealAtBoot from "@/lib/storage/reseal-at-boot";
@@ -564,6 +565,42 @@ describe("instrumentation register()", () => {
     // Each call hands the module languages' MCP tools, the list the catalog's set rules read, by identity.
     expect(handed).toEqual([MODULE_MCP_TOOLS, MODULE_MCP_TOOLS]);
     for (const list of handed) expect(list).toBe(MODULE_MCP_TOOLS);
+  });
+
+  test("register() hands the sample service the samples its bundled packages declare, read after admission", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    const events: string[] = [];
+    const original = boot.admitProvidersAtBoot;
+    const admit = spyOn(boot, "admitProvidersAtBoot").mockImplementation(async (moduleMcpTools) => {
+      const admitted = await original(moduleMcpTools);
+      events.push("admitted");
+      return admitted;
+    });
+    const planted: samples.PackageSamples = {
+      declared: [],
+      refused: new Map([["acmeinstrumented", ["PROVIDER_LOAD_FAILED"]]]),
+    };
+    const read = spyOn(declaredSamples, "bundledPackageSamples").mockImplementation(() => {
+      events.push(`read, catalog ${serverCatalogInstalled() ? "installed" : "absent"}`);
+      return planted;
+    });
+    const handed: unknown[][] = [];
+    const seeding = spyOn(samples, "startSampleSeeding").mockImplementation(async (...args: unknown[]) => {
+      events.push("samples");
+      handed.push(args);
+    });
+    try {
+      await register();
+    } finally {
+      admit.mockRestore();
+      read.mockRestore();
+      seeding.mockRestore();
+    }
+    expect(events).toEqual(["admitted", "read, catalog installed", "samples"]);
+    expect(handed).toHaveLength(1);
+    expect(handed[0]?.[0]).toBe(planted);
   });
 
   test("a boot a check refuses admits no provider", async () => {

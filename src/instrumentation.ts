@@ -12,8 +12,10 @@
  * (src/lib/provider-host/instance.ts), so a boot a check refuses installs
  * none, then admit the provider packages of the providers directory and
  * install the server's engine catalog (src/lib/provider-host/boot.ts), and
- * start copying the built-in samples (src/lib/seed/samples.ts), which
- * boot never waits for: a sample whose copy fails is logged once and listed
+ * start copying the built-in samples (src/lib/seed/samples.ts), the table's
+ * rows and the samples the bundled provider packages declare, read from the
+ * installed catalog (src/lib/provider-host/declared-samples.ts), which boot
+ * never waits for: a sample whose copy fails is logged once and listed
  * unavailable.
  */
 export async function register(): Promise<void> {
@@ -160,7 +162,10 @@ export async function register(): Promise<void> {
   // rejection: Next.js logs it and goes on serving, and under
   // --unhandled-rejections=strict the uncaught-exception exit stops the server
   // with code 70.
-  // The sample service loads no engine code (tests/unit/seed/no-engine-imports.test.ts).
+  // The samples the bundled provider packages declare are read from the catalog admission installed above and handed
+  // to the sample service as data, with the engines of the refused packages, so the service itself loads no engine
+  // code (tests/unit/seed/no-engine-imports.test.ts).
+  const { bundledPackageSamples } = await import("@/lib/provider-host/declared-samples");
   const { startSampleSeeding } = await import("@/lib/seed/samples");
-  void startSampleSeeding();
+  void startSampleSeeding(bundledPackageSamples());
 }

@@ -31,11 +31,14 @@ import {
   resolveCacheDir,
   resolveLedgerDir,
   resolvePathVariables,
+  SAMPLE_PATH_VARIABLE_FORM as LAUNCHER_SAMPLE_PATH_VARIABLE_FORM,
   seedAssetsEnv,
   sha256File,
   URL_PATH_VARIABLES,
   OTHER_PROGRAM_PATH_VARIABLES,
 } from "../../bin/lib/launcher-utils.mjs";
+import { SAMPLE_PATH_VARIABLE_FORM, samplePathVariable } from "@/lib/seed/sample-names";
+import { SAMPLES } from "@/lib/seed/samples";
 import { MANUAL_SIGNAL_HANDLING_VARIABLE as SERVER_MANUAL_SIGNAL_HANDLING_VARIABLE } from "@/lib/shutdown-handler";
 import { type SpawnProbeOptions, spawnProbe, untilPrinted } from "../helpers/launcher-spawn-probe";
 import { describeIf, missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
@@ -678,6 +681,31 @@ describe("resolvePathVariables", () => {
     ]);
   });
 
+  test("a served sample's path variable is classified as a path", () => {
+    // Every sample's path override follows from its engine id (src/lib/seed/sample-names.ts), so the launcher, which
+    // runs before the server and ships without src, classifies it by the same name form rather than by a list.
+    expect(LAUNCHER_SAMPLE_PATH_VARIABLE_FORM.source).toBe(SAMPLE_PATH_VARIABLE_FORM.source);
+    expect(LAUNCHER_SAMPLE_PATH_VARIABLE_FORM.flags).toBe(SAMPLE_PATH_VARIABLE_FORM.flags);
+
+    const planted = samplePathVariable("acmelauncher");
+    const rows = [...SAMPLES.values()].map(({ pathVariable }) => pathVariable);
+    const absolute = path.resolve(tempDir, "sample.db");
+    const resembling = [`${planted}S`, `X_${planted}`, planted.toLowerCase(), "ACME_STORE_EMBEDDED_SAMPLE_PATH"];
+    const env: Record<string, string> = { [planted]: "./samples/acme.db", ABSOLUTE_EMBEDDED_SAMPLE_PATH: absolute };
+    for (const name of rows) env[name] = "sample.db";
+    for (const name of resembling) env[name] = "./not/resolved";
+    env.EMPTY_EMBEDDED_SAMPLE_PATH = "  ";
+
+    const resolved = resolvePathVariables(env, cwd);
+    expect(resolved[planted]).toBe(path.join(cwd, "samples", "acme.db"));
+    for (const name of rows) expect(resolved[name]).toBe(path.join(cwd, "sample.db"));
+    expect(resolved.ABSOLUTE_EMBEDDED_SAMPLE_PATH).toBe(absolute);
+    expect(resolved.EMPTY_EMBEDDED_SAMPLE_PATH).toBe("  ");
+    for (const name of resembling) expect(resolved[name]).toBe("./not/resolved");
+    // No sample's path is listed by name.
+    expect(PATH_VARIABLES.filter((name) => SAMPLE_PATH_VARIABLE_FORM.test(name))).toEqual([]);
+  });
+
   test("resolves the Kubernetes discovery export path, which the server reads", () => {
     expect(PATH_VARIABLES).toContain("SEED_KUBERNETES_DISCOVERY_PATH");
   });
@@ -723,7 +751,10 @@ describe("resolvePathVariables", () => {
       ...Object.keys(URL_PATH_VARIABLES),
       ...Object.keys(OTHER_PROGRAM_PATH_VARIABLES),
     ]);
-    expect(documented.filter((name) => !classified.has(name))).toEqual([]);
+    // A sample's path override is classified by its name's form.
+    const byForm = documented.filter((name) => LAUNCHER_SAMPLE_PATH_VARIABLE_FORM.test(name));
+    expect(byForm.length).toBeGreaterThan(0);
+    expect(documented.filter((name) => !classified.has(name) && !byForm.includes(name))).toEqual([]);
   });
 
   test("no variable is both resolved and excluded", () => {

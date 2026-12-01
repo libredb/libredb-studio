@@ -43,4 +43,24 @@ describe("the payload builder's bundled providers directory", () => {
       lineOf("      node server.js"),
     );
   });
+
+  test("the payload script checks every file the repository tracks under seed-assets and names no sample asset", () => {
+    // No asset is named: a sample that moves into its provider package leaves the script as it is.
+    expect(SCRIPT.match(/seed-assets\/[^\s"'/]+\/[^\s"']+/g) ?? []).toEqual([]);
+
+    // The tracked files are listed by git, an empty listing and a missing file each stop the build by name, and the
+    // check runs before seed-assets is copied.
+    expect(SCRIPT).toContain('TRACKED_SEED_ASSETS="$(git ls-files seed-assets)"');
+    expect(SCRIPT).toContain('if [ -z "$TRACKED_SEED_ASSETS" ]; then');
+    expect(SCRIPT).toContain(
+      'echo "git lists no tracked file under seed-assets - the repo checkout is incomplete" >&2',
+    );
+    expect(SCRIPT).toContain('echo "$asset not found - the repo checkout is incomplete" >&2');
+    const listing = lineOf('TRACKED_SEED_ASSETS="$(git ls-files seed-assets)"');
+    expect(listing).toBeGreaterThan(-1);
+    expect(listing).toBeLessThan(lineOf('echo "$asset not found - the repo checkout is incomplete" >&2'));
+    expect(lineOf('echo "$asset not found - the repo checkout is incomplete" >&2')).toBeLessThan(
+      lineOf('cp -R seed-assets "$PAYLOAD_DIR/seed-assets"'),
+    );
+  });
 });

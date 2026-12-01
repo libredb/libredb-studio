@@ -1226,6 +1226,7 @@ describe("what the catalog composes", () => {
     expect(Object.keys(engine.source).sort()).toEqual(["digest", "name", "package", "version"]);
     const served = servedPackage(engine);
     expect(Object.keys(served).sort()).toEqual([
+      "bundled",
       "digest",
       "directory",
       "manifest",

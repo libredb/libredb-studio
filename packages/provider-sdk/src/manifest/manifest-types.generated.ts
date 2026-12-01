@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "3b8ab044a112570207f631056435099b15faad0e4201a7232eaee46588f41492";
+export const MANIFEST_SCHEMA_SHA256 = "adb61442f3565430d68b7ed2e3d728a1f14c420a2fe269d92c530c78421f32a0";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -128,7 +128,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, and the cautions, cautions, among them, is left out where the engine has none. */
+/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, and the sample, sample, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -150,6 +150,16 @@ export interface EngineDeclaration {
   readonly presentation?: Presentation;
   /** The cautions Test Connection may show beside a successful open of the engine (docs/providers/CONTRACT.md, clause M-93), each a sentence in the package's own words that its open names by id: one to 16, absent where the engine has none. */
   readonly cautions?: readonly Caution[];
+  readonly sample?: EngineSample;
+}
+
+/** The built-in sample database the engine's package ships, which Studio copies into its data directory at boot and lists as a connection; Studio reads it only from a package its own distribution bundles. name, the connection's listed name: up to 64 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). fileName, the copy's file name in the data directory: one path segment of letters, digits, dots, underscores and hyphens, opening and closing with a letter or a digit. asset, the package-relative POSIX path of the sample's file inside the package's artifact, with no dot segment. sha256, the file's SHA-256 digest in lower-case hex. bytes, the file's size, from 1 byte to 16 MiB. The seed id, the variable that switches the sample and the variable that overrides its path follow from the engine id, the roles from Studio's grant, and the listing order from the distribution, so the member states none of them. */
+export interface EngineSample {
+  readonly name: string;
+  readonly fileName: string;
+  readonly asset: string;
+  readonly sha256: string;
+  readonly bytes: number;
 }
 
 /** One caution an engine declares (docs/providers/CONTRACT.md, clause M-93): id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence. */

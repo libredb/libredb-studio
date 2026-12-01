@@ -1,6 +1,7 @@
 /**
  * The verified copy of one pinned sample asset to one target: the only thing the built-in samples do at boot
- * (src/lib/seed/samples.ts holds the table, the policy and the state; this module holds neither).
+ * (src/lib/seed/samples.ts holds the table, the policy and the state; this module holds neither), whether the asset is a
+ * row's in the seed assets directory or a declared sample's in its provider package's artifact.
  *
  * No engine opens anything: the bytes are copied as they are, and no `-wal`, `-shm` or `.lock` file is created.
  */
@@ -15,6 +16,12 @@ export interface PinnedAsset {
   readonly asset: string;
   readonly sha256: string;
   readonly bytes: number;
+  /**
+   * The real path of the directory the asset must lie inside, for an asset a provider package's artifact holds: the
+   * asset itself is then checked with `lstat`, so a link at it is not followed, and its real path must lie inside this
+   * directory. Absent for an asset of the seed assets directory, which is read as `stat` finds it.
+   */
+  readonly within?: string;
 }
 
 /** The reasons a copy itself can fail, a subset of the reasons a sample is listed unavailable. */
@@ -67,7 +74,11 @@ async function targetPresent(target: string): Promise<boolean> {
  * 1. An existing target is never touched: "present". With `pinned` null, any other target is
  *    `asset-directory-unset`, and nothing is read or created.
  * 2. The asset must be a regular file (else `asset-missing`) of the pinned size (else `digest-mismatch`), checked
- *    before any byte is written. An asset that cannot be checked for another reason is `asset-unreadable`.
+ *    before any byte is written. An asset that cannot be checked for another reason is `asset-unreadable`. With
+ *    `pinned.within`, the asset is checked by `lstat`, so a link at it is `asset-missing`, and its real path must lie
+ *    inside `within` (else `asset-missing`), so a linked directory above it never leads out of its artifact. A link
+ *    swapped in between that check and the read in step 4 is not recognised; only bytes of the pinned digest are ever
+ *    published, whatever is read.
  * 3. The target's directory is created, and the temp `<target>.<pid>.<random UUID>.seeding` is opened exclusively
  *    (`wx`). The name is this copy's own, so two copies never share a temp, not even two processes with one pid on
  *    one data directory (replicas on a shared volume, each running the server as pid 1). A temp a crashed copy left
@@ -104,8 +115,12 @@ export async function copySampleAsset(pinned: PinnedAsset | null, target: string
 
   let assetStats: fs.Stats;
   try {
-    assetStats = await fs.promises.stat(pinned.asset);
+    assetStats =
+      pinned.within === undefined
+        ? await fs.promises.stat(pinned.asset)
+        : await assetWithin(pinned.asset, pinned.within);
   } catch (error) {
+    if (error instanceof SampleCopyError) throw error;
     const code = errnoCode(error);
     if (code === "ENOENT" || code === "ENOTDIR") {
       throw new SampleCopyError("asset-missing", `The sample asset ${pinned.asset} does not exist.`, error);
@@ -147,6 +162,27 @@ export async function copySampleAsset(pinned: PinnedAsset | null, target: string
       error,
     );
   }
+}
+
+/**
+ * Step 2 for an `asset` that must lie inside the directory `within`: its `lstat`, once it is found to be no link and
+ * its real path inside that directory. Throws `asset-missing` for a link or a path outside, and what `lstat` or
+ * `realpath` throws otherwise.
+ */
+async function assetWithin(asset: string, within: string): Promise<fs.Stats> {
+  const stats = await fs.promises.lstat(asset);
+  if (stats.isSymbolicLink()) {
+    throw new SampleCopyError("asset-missing", `The sample asset ${asset} is a link, which is not followed.`);
+  }
+  const real = await fs.promises.realpath(asset);
+  const inside = path.relative(within, real);
+  if (inside === "" || inside === ".." || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside)) {
+    throw new SampleCopyError(
+      "asset-missing",
+      `The sample asset ${asset} resolves to ${real}, which is outside its directory ${within}.`,
+    );
+  }
+  return stats;
 }
 
 /**

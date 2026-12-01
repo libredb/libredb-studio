@@ -1765,7 +1765,7 @@ The exporter's own variables (`DISCOVERY_*` and `DOCKER_SOCKET`) are read by `do
 The Kubernetes exporter's (`KUBERNETES_DISCOVERY_*`) are read by `docker/discover-kubernetes.mjs` only, and are listed there too.
 `NEXT_PUBLIC_MANAGED_REFRESH_FLOOR_MS` is inlined at build time like `NEXT_PUBLIC_MANAGED_POLL_MS` (see [Built-in Sample Connections](#built-in-sample-connections)), so it is not in `.env.example` and setting it on a running container has no effect.
 
-These are unrelated to the built-in sample connections described below, which use their own `LIBREDB_EMBEDDED_SAMPLE`, `SQLITE_EMBEDDED_SAMPLE`, their `_PATH` overrides and `SEED_ASSETS_DIR`.
+These are unrelated to the built-in sample connections described below, which use their own `<ENGINE>_EMBEDDED_SAMPLE` switches, their `_PATH` overrides and `SEED_ASSETS_DIR`.
 
 ---
 
@@ -1773,7 +1773,9 @@ These are unrelated to the built-in sample connections described below, which us
 
 Standalone deployments also get two built-in sample connections.
 None of this has any effect when embedded in libredb-platform: it is not part of the published `@libredb/studio` package surface.
-The samples are one table, `SAMPLES` in `src/lib/seed/samples.ts`, listed in its order:
+A sample's facts come from one of two places: a row of the table `SAMPLES` in `src/lib/seed/samples.ts`, for an engine whose provider has not moved into its provider package, or the `sample` member of the manifest of a provider package Studio's distribution bundles ([A sample a provider package declares](#a-sample-a-provider-package-declares)).
+The samples are listed in the order `distribution/sample-order.json` states; a sample whose engine it does not list follows the listed ones.
+Both samples below are rows of the table:
 
 - **Sample (Employees)**, a SQLite database: the employees sample from [bytebase/employee-sample-database](https://github.com/bytebase/employee-sample-database) `dataset_small`, originally [datacharmer/test_db](https://github.com/datacharmer/test_db) (see `seed-assets/sqlite/ATTRIBUTION.md`), copied to `<data dir>/sample-employees.db`.
 - **Sample (LibreDB)**, a LibreDB database with a `users` table, an `articles` document collection and two key-value entries, one per LibreDB lens, copied to `<data dir>/sample.libredb`.
@@ -1799,6 +1801,26 @@ Both copies are asynchronous: boot never waits for them.
 While a copy is in flight, `GET /api/connections/managed` lists the sample's seed id in `pendingSeeds`, and the client polls (1s, max 30 attempts; the interval constant is inlined at build time, so `NEXT_PUBLIC_MANAGED_POLL_MS` only affects source builds and tests, not packaged artifacts) so the connection appears without a page refresh.
 The SQLite sample is committed in WAL journal mode, so the first opens of a fresh sample, made by several requests at once, have no journal switch to race ([`docs/providers/sqlite.md` §4.1](providers/sqlite.md#41-embedded-sample-database-standalone-mode)).
 
+### A sample a provider package declares
+
+A provider package states its engine's sample as data, the engine's optional `sample` member in its manifest: the listed `name`, the copy's `fileName`, the `asset` path inside the package's artifact, its `sha256` digest and its size in `bytes`.
+Studio reads it only from a package its own distribution bundles, one of its bundled providers directory, never from a package of the operator's providers directory.
+The schema refuses an `asset` or a `fileName` that leaves its directory, by member and never by value, and a sample on an engine that does not open a local file by its `database` field; such a manifest is refused like any other, so its package is refused.
+
+The member names no variable, role, seed id or order:
+
+- the seed id is `<engine id>-embedded-sample`, so the connection id is `seed:<engine id>-embedded-sample`;
+- the switch is `<ENGINE>_EMBEDDED_SAMPLE` and the path override `<ENGINE>_EMBEDDED_SAMPLE_PATH`, `<ENGINE>` being the engine id in upper case;
+- the roles follow Studio's grant of the engine's denied file-access refusal, as a row's do: `["admin"]` where the engine refuses a handle under a denied file-access posture, `["*"]` otherwise;
+- the order is `distribution/sample-order.json`'s.
+
+The table's rows follow the same naming rule, so both samples below keep their names.
+The copy is the one described above, read from the package's admitted artifact instead of the seed assets directory: the asset must be a regular file there, not a link, and its real path must lie inside the artifact, or it is listed unavailable as `asset-missing`.
+A defect of the sample (a missing asset, other bytes or a refused target) refuses the sample alone; its package still serves its engine.
+
+An engine `distribution/sample-order.json` lists whose provider package boot refused is listed unavailable as `provider-refused` to administrators, named `Sample (<engine id>)`, since Studio reads nothing of a refused package's manifest.
+Its switch, governance and `LIBREDB_ENABLED_PROVIDERS` turn it off as they turn any sample off.
+
 ### Who sees a sample
 
 `getManagedConnections()` appends each sample boot admitted to the managed-connections list once its file exists (`managed: false`); whether the file exists is checked on every request.
@@ -1809,7 +1831,7 @@ Neither sample is ever visible to an MCP client, because neither carries `mcp: t
 
 One rule decides whether a sample is on, for both:
 
-- In [governance mode](#governance-mode) neither sample is created or listed, whatever `LIBREDB_EMBEDDED_SAMPLE` and `SQLITE_EMBEDDED_SAMPLE` say.
+- In [governance mode](#governance-mode) no sample is created or listed, whatever its switch says, and the boot check refuses every `<ENGINE>_EMBEDDED_SAMPLE` variable set to anything but `false`.
 - A sample is neither created nor listed when `LIBREDB_ENABLED_PROVIDERS` is set and does not name its engine, or holds a value the provider factory refuses as a whole, since no open of it could then succeed.
 - Otherwise its switch decides: only the exact value `false` turns it off.
 - With the [Kubernetes access review](#kubernetes-access-review) on, the LibreDB sample is off unless `LIBREDB_EMBEDDED_SAMPLE` is exactly `true`: it is offered to all roles and names no Secret, so no review gates it, and an operator who wants every signed-in person to see it opts in.
@@ -1820,22 +1842,24 @@ A change to any of these variables, or to a `_PATH` override, takes effect at th
 
 ### A sample that could not be created
 
-A sample whose copy fails, or whose target is refused, is logged once as the warning `Embedded sample unavailable` with its reason, the target path and the seed assets directory (`null` when `SEED_ASSETS_DIR` is unset or blank), and boot continues.
+A sample whose copy fails, or whose target is refused, is logged once as the warning `Embedded sample unavailable` with its reason, the target path and the directory its asset is read from, the seed assets directory (`null` when `SEED_ASSETS_DIR` is unset or blank) or its provider package's artifact, and boot continues.
+A sample whose provider package was refused is logged once the same way, with its refusal codes.
 So is a sample whose file a request finds lost after boot.
 `GET /api/connections/managed` then answers it in `unavailableSamples`, for the roles the sample is offered to, with one of these reasons and a sentence that names no path:
 
 | Reason | What happened |
 |--------|---------------|
 | `asset-directory-unset` | `SEED_ASSETS_DIR` is unset or blank, so the server has no seed assets directory to copy the sample from; it never uses its working directory instead |
-| `asset-missing` | The sample's file is not in the seed assets directory |
-| `asset-unreadable` | The sample's file in the seed assets directory could not be read; the sentence names the error code, such as `EACCES` or `EIO` |
-| `digest-mismatch` | The file in the seed assets directory is not the one this release ships |
+| `asset-missing` | The sample's file is not in the seed assets directory, or, for a sample a provider package declares, not in its package's artifact, or is a link there or leads out of it |
+| `asset-unreadable` | The sample's file in the seed assets directory or in its provider package could not be read; the sentence names the error code, such as `EACCES` or `EIO` |
+| `digest-mismatch` | The file in the seed assets directory is not the one this release ships, or the file in its provider package is not the one its manifest declares |
 | `copy-failed` | The copy into the data directory failed; the sentence names the error code, such as `EACCES` or `ENOSPC` |
 | `copy-defect` | The copy failed with an error the copy does not know, a defect, which the server log shows again as an unhandled rejection |
 | `target-unreadable` | The sample's path could not be checked before any copy; the sentence names the error code, such as `EACCES`, `ENOTDIR` or `ELOOP` |
 | `target-reserved` | The sample's path, or one of its sidecar files, names one of the server's own storage files, in any letter case or Unicode normalization form |
 | `target-conflict` | The sample's path is another sample's, or differs from it only in letter case or Unicode normalization form, so only the first one is created |
 | `target-lost` | The sample's file was in place, and a later request could not find it or check its path; the sentence names the error code, such as `ENOENT` or `EACCES` |
+| `provider-refused` | The provider package of an engine `distribution/sample-order.json` lists was refused when the server started; the sentence names the refusal codes, offered to administrators only |
 
 The sidebar shows each one as a row with the Unavailable marker, whose title is the sentence, and no action.
 It is never a connection: no picker, route or MCP tool can reach a sample that has no file.
@@ -1848,7 +1872,10 @@ This is separate from the `SEED_CONFIG_PATH` file and needs no config of its own
 | `LIBREDB_EMBEDDED_SAMPLE_PATH` | `<data dir>/sample.libredb` | Override the LibreDB sample file's location |
 | `SQLITE_EMBEDDED_SAMPLE` | `true` | Set to `false` (exact match) to disable the SQLite sample |
 | `SQLITE_EMBEDDED_SAMPLE_PATH` | `<data dir>/sample-employees.db` | Override the SQLite sample file's location |
-| `SEED_ASSETS_DIR` | None: every launcher sets it to its payload's `seed-assets`, and `bun dev` and `bun start` to the checkout's ([DISTRIBUTION.md](DISTRIBUTION.md#built-in-sample-assets)) | The directory both samples are copied from; a relative value is resolved against the working directory. Unset or blank, a sample not yet copied is listed unavailable as `asset-directory-unset`, and the working directory is never used instead |
+| `SEED_ASSETS_DIR` | None: every launcher sets it to its payload's `seed-assets`, and `bun dev` and `bun start` to the checkout's ([DISTRIBUTION.md](DISTRIBUTION.md#built-in-sample-assets)) | The directory the table's samples are copied from; a relative value is resolved against the working directory. Unset or blank, a sample not yet copied is listed unavailable as `asset-directory-unset`, and the working directory is never used instead |
+
+A sample a provider package declares is switched and placed by the same two variables of its own engine, `<ENGINE>_EMBEDDED_SAMPLE` and `<ENGINE>_EMBEDDED_SAMPLE_PATH`, and copied from its package, never from `SEED_ASSETS_DIR`.
+The launcher resolves a relative value of every variable of the `_EMBEDDED_SAMPLE_PATH` form against the directory it was run from.
 
 `SEED_ASSETS_DIR` replaces `SQLITE_EMBEDDED_SAMPLE_TEMPLATE`, which is no longer read.
 
@@ -1899,6 +1926,10 @@ Hover the marker for the reason, and find the warning `Embedded sample unavailab
   Give each sample its own.
 - `target-lost`: the sample's file was in place, and a later request could not find it (`ENOENT`) or could not check its path (`EACCES`, `ENOTDIR`).
   Give the server back access to the path, or restart it, which copies a removed sample again when `SEED_ASSETS_DIR` is set; without it the sample is listed as `asset-directory-unset`.
+- `provider-refused`: the provider package of the sample's engine was refused at boot, and the sentence names the refusal codes.
+  Find the package's refusal in the server log, correct or reinstall it, then restart.
+- `asset-missing`, `asset-unreadable` or `digest-mismatch` on a sample a provider package declares: its package's artifact does not hold the file its manifest declares, holds a link there, or holds other bytes.
+  Reinstall Studio, or rebuild its payload, so the bundled providers directory is the one this release ships.
 
 A restart retries the copy and reads the variables again; a sample whose file exists is never copied again.
 
@@ -2030,7 +2061,9 @@ seed-connections.yaml (SEED_CONFIG_PATH)
 | `vault-client.ts` | HashiCorp Vault KV v2 reads: env config, Kubernetes auth, per-path TTL cache |
 | `connection-filter.ts` | Role filter, and `mergeDefaults`, which each operator source applies to its own connections (`sources/config-text.ts`) |
 | `resolve-connection.ts` | Shared utility for all API routes |
-| `samples.ts` | The built-in samples: the `SAMPLES` table, enablement, targets and their admission, the seed assets directory, the seed state and `startSampleSeeding()` |
+| `samples.ts` | The built-in samples: the `SAMPLES` table, the samples bundled provider packages declare, the sample order, enablement, targets and their admission, the seed assets directory, the seed state and `startSampleSeeding()` |
+| `sample-names.ts` | The naming rule of a sample's seed id and its two variables, from its engine id |
+| `sample-order.ts` | The reader of `distribution/sample-order.json`, the order samples are listed in |
 | `sample-copy.ts` | The verified copy of one pinned sample asset to its target |
 | `index.ts` | Public API: `getManagedConnections()`, `getSeedListing()`, `getPendingSeeds()`, `getUnavailableSamples()`, `getSeedConnectionByIdUnfiltered()` and `resetCache()` |
 | `roles.ts` | `seedRolesOf()`: the session's role and the claim roles that carry `OIDC_ROLE_PREFIX`, which seed roles are matched against; `KUBERNETES_REVIEWED_ROLE`, the role reserved for Kubernetes-discovered connections while the access review is on, which the role filter never selects |

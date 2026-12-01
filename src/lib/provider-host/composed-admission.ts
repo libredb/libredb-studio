@@ -232,6 +232,7 @@ export async function composedAdmission(
         version: pkg.version,
         digest: pkg.digest,
         directory: null,
+        bundled: true,
         manifest: record.manifest,
         record,
       }),

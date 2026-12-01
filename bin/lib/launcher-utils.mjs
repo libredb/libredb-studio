@@ -50,7 +50,9 @@ export function mcpUrlFor(hostname, port) {
  * - SEED_CONFIG_PATH: src/lib/seed/sources/file.ts
  * - SEED_DISCOVERY_PATH: src/lib/seed/discovery-loader.ts
  * - STORAGE_SQLITE_PATH: src/lib/data-dir.ts, which the sqlite storage provider reads it through
- * - SQLITE_EMBEDDED_SAMPLE_PATH, LIBREDB_EMBEDDED_SAMPLE_PATH, SEED_ASSETS_DIR: src/lib/seed/samples.ts
+ * - SEED_ASSETS_DIR: src/lib/seed/samples.ts
+ * - every built-in sample's path override, `<ENGINE>_EMBEDDED_SAMPLE_PATH`: src/lib/seed/samples.ts, classified by
+ *   SAMPLE_PATH_VARIABLE_FORM rather than listed here
  * - VAULT_K8S_TOKEN_PATH: src/lib/seed/vault-client.ts
  * - WORKFLOW_LOCAL_DATA_DIR, AGENT_MODEL_TUNING_PATH: src/lib/agent/config.ts
  * - ORACLE_CLIENT_LIB_DIR: src/lib/db/providers/sql/oracle/index.ts (Thick mode libDir)
@@ -66,14 +68,13 @@ export function mcpUrlFor(hostname, port) {
  * - LIBREDB_PROVIDERS_DIR: src/lib/provider-host/providers-dir.ts, read once at boot
  *
  * The guard in tests/unit/launcher-utils.test.ts fails when .env.example documents a *_PATH, *_DIR
- * or *_FILE variable that is in none of this list, URL_PATH_VARIABLES and OTHER_PROGRAM_PATH_VARIABLES.
+ * or *_FILE variable that is in none of this list, URL_PATH_VARIABLES and OTHER_PROGRAM_PATH_VARIABLES, and is not of
+ * SAMPLE_PATH_VARIABLE_FORM.
  */
 export const PATH_VARIABLES = Object.freeze([
   "SEED_CONFIG_PATH",
   "SEED_DISCOVERY_PATH",
   "STORAGE_SQLITE_PATH",
-  "SQLITE_EMBEDDED_SAMPLE_PATH",
-  "LIBREDB_EMBEDDED_SAMPLE_PATH",
   "SEED_ASSETS_DIR",
   "VAULT_K8S_TOKEN_PATH",
   "WORKFLOW_LOCAL_DATA_DIR",
@@ -89,6 +90,15 @@ export const PATH_VARIABLES = Object.freeze([
   "OPENSHIFT_API_CA_FILE",
   "LIBREDB_PROVIDERS_DIR",
 ]);
+
+/**
+ * The name of every built-in sample's path override: `<ENGINE>_EMBEDDED_SAMPLE_PATH`, `<ENGINE>` an engine id in upper
+ * case. A sample's variables follow from its engine id (src/lib/seed/sample-names.ts), and a sample may come from a
+ * provider package the server admits only once it runs, so the launcher, which runs before the server and ships
+ * without src, resolves every variable of this form. It is a copy of `SAMPLE_PATH_VARIABLE_FORM` in that module,
+ * which tests/unit/launcher-utils.test.ts holds equal to this one.
+ */
+export const SAMPLE_PATH_VARIABLE_FORM = /^[A-Z][A-Z0-9]{0,31}_EMBEDDED_SAMPLE_PATH$/;
 
 /**
  * Variables whose name looks like a filesystem path but whose value is a URL path, with the reason
@@ -110,8 +120,8 @@ export const OTHER_PROGRAM_PATH_VARIABLES = Object.freeze({
 });
 
 /**
- * A copy of `env` in which every relative value of a PATH_VARIABLES entry is resolved against
- * `cwd`, the directory the launcher was run from. Absolute and empty (or whitespace-only) values
+ * A copy of `env` in which every relative value of a PATH_VARIABLES entry, and of every variable of
+ * SAMPLE_PATH_VARIABLE_FORM, is resolved against `cwd`, the directory the launcher was run from. Absolute and empty (or whitespace-only) values
  * are left as they are, so the server's own default still applies to an empty one.
  *
  * @param {Record<string, string | undefined>} env
@@ -120,7 +130,8 @@ export const OTHER_PROGRAM_PATH_VARIABLES = Object.freeze({
  */
 export function resolvePathVariables(env, cwd) {
   const resolved = { ...env };
-  for (const name of PATH_VARIABLES) {
+  const samplePaths = Object.keys(env).filter((name) => SAMPLE_PATH_VARIABLE_FORM.test(name));
+  for (const name of [...PATH_VARIABLES, ...samplePaths]) {
     const value = resolved[name];
     if (value === undefined || value.trim() === "" || path.isAbsolute(value)) continue;
     resolved[name] = path.resolve(cwd, value);

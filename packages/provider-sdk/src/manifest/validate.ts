@@ -177,6 +177,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "migration-ddl-without-sql-writing",
   "create-table-key-type-unlisted",
   "icon-stroke-unfilled",
+  "sample-without-local-file",
 ] as const);
 
 export type SchemaRefusalRule = (typeof SCHEMA_REFUSAL_RULES)[number];
@@ -1696,6 +1697,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...writingFormRuleRefusals(engine, at));
   refusals.push(...schemaRefreshRuleRefusals(engine, at));
   refusals.push(...iconStrokeRuleRefusals(engine, at));
+  refusals.push(...sampleRuleRefusals(engine, at));
   return refusals;
 }
 
@@ -1734,6 +1736,18 @@ function iconStrokeRuleRefusals(engine: EngineDeclaration, at: string): SchemaRe
         : [],
     ),
   );
+}
+
+/**
+ * The rule of an engine's sample the schema cannot state, at its pointer under `at`: an engine that states a sample
+ * opens a local file and takes the database field, since Studio lists the sample's copy as a connection whose database
+ * is the copy's path, which only such an engine can open.
+ */
+function sampleRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  if (engine.sample === undefined) return [];
+  const { connection } = engine;
+  if (connection.opensLocalFile && connection.fields.includes("database")) return [];
+  return [schemaRefusal("sample-without-local-file", `${at}/sample`)];
 }
 
 /**
@@ -2215,5 +2229,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The Create Table form's key type at ${at} is not one of the types the form lists.`;
     case "icon-stroke-unfilled":
       return `The icon shape at ${at} states that it is not stroked but is not filled with the mark's colour, so it would draw nothing.`;
+    case "sample-without-local-file":
+      return `The sample at ${at} is stated for an engine that does not open a local file by its database field, which is where Studio lists the sample's copy.`;
   }
 }

@@ -6,7 +6,7 @@
  * ajv reports an error fails here rather than reaching a host as a different refusal.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -7961,5 +7961,130 @@ describe("how ajv's errors become refusals", () => {
   test("a repeated item is refused at the later of the two indices ajv names, in either order", () => {
     expect(refusalsOf([error("uniqueItems", "/a", { i: 0, j: 2 })])).toEqual([refusal("duplicate", "/a/2")]);
     expect(refusalsOf([error("uniqueItems", "/b", { i: 3, j: 1 })])).toEqual([refusal("duplicate", "/b/3")]);
+  });
+});
+
+describe("an engine's sample", () => {
+  const at = "/engines/0/sample";
+
+  /** A sample of run-time bytes: its digest and size are computed here, never written as literals. */
+  function sample(): Json {
+    const bytes = randomBytes(64);
+    return {
+      name: "Sample store",
+      fileName: "sample.db",
+      asset: "sample/data.db",
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      bytes: bytes.length,
+    };
+  }
+
+  /** The minimal fixture's engine opening a local file by its database field, stating `change`d sample. */
+  function sampled(change: (s: Json) => void = () => {}): Json {
+    return manifest((m) => {
+      m.engines[0].connection.opensLocalFile = true;
+      const stated = sample();
+      change(stated);
+      m.engines[0].sample = stated;
+    });
+  }
+
+  test("a sample states its name, file name, asset, digest and size, and an asset or a file name that leaves its directory is refused by member", () => {
+    // No sample: the member is optional, and an engine with none has no such key.
+    const plain = validator.validate(manifest());
+    expect(plain.admitted).toBe(true);
+    expect(plain.admitted && Object.hasOwn(plain.manifest.engines[0] ?? {}, "sample")).toBe(false);
+
+    // All five stated: admitted by the whole manifest's validator and by the one engine's.
+    const stated = sampled();
+    expect(refusalsFor(stated)).toEqual([]);
+    expect(validator.validateEngine(stated.engines[0]).admitted).toBe(true);
+
+    // Each member is required, and no other is admitted.
+    for (const member of ["name", "fileName", "asset", "sha256", "bytes"]) {
+      expect(refusalsFor(sampled((s) => delete s[member]))).toEqual([refusal("missing-key", at, member)]);
+    }
+    expect(refusalsFor(sampled((s) => (s.roles = ["*"])))).toEqual([refusal("unknown-key", at, "roles")]);
+
+    // The size is a whole, positive number of bytes up to 16 MiB; the digest is lower-case hex.
+    expect(refusalsFor(sampled((s) => (s.bytes = 0)))).toEqual([refusal("out-of-range", `${at}/bytes`)]);
+    expect(refusalsFor(sampled((s) => (s.bytes = 1.5)))).toEqual([refusal("wrong-type", `${at}/bytes`)]);
+    expect(refusalsFor(sampled((s) => (s.bytes = 16 * 1024 * 1024 + 1)))).toEqual([
+      refusal("out-of-range", `${at}/bytes`),
+    ]);
+    expect(refusalsFor(sampled((s) => (s.bytes = 16 * 1024 * 1024)))).toEqual([]);
+    expect(refusalsFor(sampled((s) => (s.sha256 = s.sha256.toUpperCase())))).toEqual([
+      refusal("pattern-mismatch", `${at}/sha256`),
+    ]);
+
+    // The listed name holds no bidi override and no line separator.
+    for (const name of ["Sample \u202e store", "Sample\u2028store"]) {
+      expect(refusalsFor(sampled((s) => (s.name = name)))).toEqual([refusal("pattern-mismatch", `${at}/name`)]);
+    }
+    expect(refusalsFor(sampled((s) => (s.name = "")))).toEqual([refusal("out-of-range", `${at}/name`)]);
+
+    // An asset is a package-relative POSIX path with no dot segment, and a file name is one segment.
+    const marker = `m${randomUUID().replaceAll("-", "")}`;
+    const leaving = [
+      "../x",
+      "a/../b",
+      "./a",
+      "/a",
+      "C:/a",
+      "a\\b",
+      "a//b",
+      "a/",
+      ".hidden",
+      "",
+      "a\u0000b",
+      `../${marker}`,
+    ];
+    for (const value of leaving) {
+      expect(refusalsFor(sampled((s) => (s.asset = value)))).toEqual([refusal("pattern-mismatch", `${at}/asset`)]);
+      expect(refusalsFor(sampled((s) => (s.fileName = value)))).toEqual([
+        refusal("pattern-mismatch", `${at}/fileName`),
+      ]);
+    }
+    expect(refusalsFor(sampled((s) => (s.asset = "a".repeat(257))))).toEqual([refusal("out-of-range", `${at}/asset`)]);
+    expect(refusalsFor(sampled((s) => (s.asset = "a".repeat(256))))).toEqual([]);
+    for (const value of ["a/b", "a.", "a".repeat(65)]) {
+      expect(refusalsFor(sampled((s) => (s.fileName = value)))).toEqual([
+        refusal("pattern-mismatch", `${at}/fileName`),
+      ]);
+    }
+
+    // No refusal carries the value it refuses.
+    const refused = refusalsFor(
+      sampled((s) => {
+        s.asset = `../${marker}`;
+        s.fileName = `${marker}/x`;
+      }),
+    );
+    expect(refused).toHaveLength(2);
+    for (const item of refused) {
+      expect(JSON.stringify(item)).not.toContain(marker);
+      expect(refusalSentence(item)).not.toContain(marker);
+    }
+  });
+
+  test("a sample is declared only by an engine that opens a local file by its database field", () => {
+    const local = sampled();
+    expect(refusalsFor(local)).toEqual([]);
+
+    const remote = sampled();
+    remote.engines[0].connection.opensLocalFile = false;
+    expect(refusalsFor(remote)).toEqual([refusal("sample-without-local-file", at)]);
+    expect(validator.validateEngine(remote.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("sample-without-local-file", "/sample")],
+    });
+
+    const unnamed = sampled();
+    unnamed.engines[0].connection.fields = ["host", "port", "user", "password"];
+    expect(refusalsFor(unnamed)).toEqual([refusal("sample-without-local-file", at)]);
+
+    expect(refusalSentence(refusal("sample-without-local-file", at))).toBe(
+      "The sample at /engines/0/sample is stated for an engine that does not open a local file by its database field, which is where Studio lists the sample's copy.",
+    );
   });
 });

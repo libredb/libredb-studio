@@ -378,8 +378,10 @@ The npm package and the VS Code extension's backend child run no Next.js server:
 
 ## Built-in sample assets
 
-The two built-in samples are copied at boot from the `seed-assets` directory every payload ships beside `server.js` ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#built-in-sample-connections)).
+The built-in samples of Studio's own sample table are copied at boot from the `seed-assets` directory every payload ships beside `server.js` ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#built-in-sample-connections)).
 The server finds that directory only through `SEED_ASSETS_DIR`, which every launcher sets to its own payload's `seed-assets` directory, as an absolute path.
+`SEED_ASSETS_DIR` serves the table's samples only: a sample a bundled provider package declares ships inside that package's artifact in the bundled providers directory and is copied from there ([Bundled providers directory](#bundled-providers-directory)).
+`scripts/build-standalone-payload.sh` checks that every file the repository tracks under `seed-assets/` is in the checkout before it copies the directory, and names no asset, so a sample that moves into its provider package leaves the script as it is.
 
 | Channel | What sets it | Where it points |
 |---|---|---|
@@ -990,6 +992,9 @@ In a checkout, a `LIBREDB_BUNDLED_PROVIDERS_DIR` set in the shell or in a `.env`
 At boot the bundled directory's packages are admitted before the operator's (`LIBREDB_PROVIDERS_DIR`), each directory's in package-name order, under the same admission and catalog rules.
 A package of the operator's directory that serves an engine a bundled package serves, or that has a bundled package's name, is refused as `PROVIDER_ID_COLLISION`, naming the bundled package, so an operator cannot replace a shipped engine or package.
 A bundled directory that is set but missing, or whose lock cannot be read, stops the boot with exit 1 and a line naming the bundled lock.
+A bundled package's built-in sample, which its manifest's `sample` member declares, is a file of its artifact that the package's own build writes, with its attribution beside it, so it travels in every channel that carries the directory: the payload's `providers/`, the images' `/app/providers`, the published library's `dist/providers` and the VSIX's `dist/providers`, none of which names it.
+The lock's digest covers it as it covers every file of the artifact.
+Only a server seeds it, after boot admitted its package ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#a-sample-a-provider-package-declares)); the published library and the VS Code extension seed no sample.
 
 ### Launcher provenance check
 

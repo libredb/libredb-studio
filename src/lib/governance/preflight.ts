@@ -2,7 +2,8 @@
  * Boot-time governance preflight (docs/GOVERNANCE.md#boot-checks).
  *
  * Governance mode makes the identity provider the only way to sign in and the governance source the only catalog of
- * connections. An environment that also sets a password, a launch secret, a seed file, a sample, custom connections,
+ * connections. An environment that also sets a password, a launch secret, a seed file, a sample (any variable of the
+ * switch form `<ENGINE>_EMBEDDED_SAMPLE`, src/lib/seed/sample-names.ts, set to anything but false), custom connections,
  * the server's own Google identity, MCP or the agent contradicts it, and so does a governance setting that is missing
  * or invalid. Each would surface later, as a way around the grants or as a governance source that never loads while
  * the health check stays green. So with governance on, this check refuses to start instead, naming every variable to
@@ -31,6 +32,7 @@ import {
 } from "@/lib/governance/config";
 import { governanceInstanceId } from "@/lib/governance/instance";
 import { governanceKeyring } from "@/lib/governance/keyring";
+import { SAMPLE_SWITCH_VARIABLE_FORM } from "@/lib/seed/sample-names";
 
 /** The spellings that switch custom connections off, as `src/lib/config/custom-connections.ts` reads them. */
 const CUSTOM_CONNECTIONS_OFF = new Set(["false", "0", "off", "no"]);
@@ -116,10 +118,13 @@ function governanceEnvProblems(): string[] {
       `ALLOW_CUSTOM_CONNECTIONS is ${shown(process.env.ALLOW_CUSTOM_CONNECTIONS)}: governance mode serves only the connections of the governance source, so set it to false or unset it`,
     );
   }
-  for (const [name, value] of [
-    ["LIBREDB_EMBEDDED_SAMPLE", process.env.LIBREDB_EMBEDDED_SAMPLE],
-    ["SQLITE_EMBEDDED_SAMPLE", process.env.SQLITE_EMBEDDED_SAMPLE],
-  ] as const) {
+  // Every sample's switch, by the name form the sample naming rule yields (src/lib/seed/sample-names.ts): this check
+  // runs before any provider package is admitted, so it cannot ask which samples are served.
+  const sampleSwitches = Object.keys(process.env)
+    .filter((name) => SAMPLE_SWITCH_VARIABLE_FORM.test(name))
+    .sort((left, right) => Number(left > right) - Number(left < right));
+  for (const name of sampleSwitches) {
+    const value = process.env[name];
     if (isSet(value) && value !== "false") {
       problems.push(
         `${name} is ${shown(value)}: governance mode offers no sample connection, so set it to false or unset it`,

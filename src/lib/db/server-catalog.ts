@@ -25,10 +25,10 @@
  * - `displayName`: the name the server's texts give the engine, a legacy engine's connection form label
  *   (`CONNECTION_FORM`, whose label is its declaration's `displayName`) and a package engine's declared `displayName`;
  * - `source`: the name and version the engine is served under, and for a package's engine the digest its lock entry
- *   pins and the admitted package (`ServedPackage`, its digest, directory, validated manifest, Studio's record of it
- *   and the session its declaration states), both null for a legacy engine, whose name is `@libredb/studio` at the
- *   root package.json's version (src/lib/provider-host/legacy-adapter/identity.ts); `servedPackage` reads the package
- *   and raises a host defect for a legacy record;
+ *   pins and the admitted package (`ServedPackage`, its digest, directory, whether it is bundled, validated manifest,
+ *   Studio's record of it and the session its declaration states), both null for a legacy engine, whose name is
+ *   `@libredb/studio` at the root package.json's version (src/lib/provider-host/legacy-adapter/identity.ts);
+ *   `servedPackage` reads the package and raises a host defect for a legacy record;
  * - `catalog`, `connection`, `fieldRules` and `statementGrammar`: the engine's catalog entry, its data-only connection
  *   tables, its field rules and the grammar its statements are confirmed under, composed for a package from its
  *   declaration with the projections Studio's generator projects its own declarations with, the grammar null where
@@ -244,8 +244,8 @@ export interface EngineConnectionTables {
 }
 
 /**
- * The admitted package that serves an engine: its name, version, digest and directory, and Studio's frozen record of
- * it.
+ * The admitted package that serves an engine: its name, version, digest and directory, whether Studio's own
+ * distribution ships it, and Studio's frozen record of it.
  */
 export interface ServingPackage {
   readonly name: string;
@@ -260,6 +260,13 @@ export interface ServingPackage {
    * composed, which has none at run time.
    */
   readonly directory: string | null;
+  /**
+   * Whether Studio's own distribution ships it: true for a package admitted from Studio's bundled providers directory
+   * and for one the published library's build composed, false for one of the operator's providers directory. Stated by
+   * whoever admitted the package, never derived from its directory; the sample service reads a declared sample only
+   * from a bundled package (src/lib/provider-host/declared-samples.ts).
+   */
+  readonly bundled: boolean;
   /** The manifest admission validated and froze. */
   readonly manifest: ProviderManifest;
   /** Studio's record of the package, the one registered in the loader's registry, whose `impl` its sessions open on. */
