@@ -140,9 +140,10 @@ export const CONNECTION_FORM_URI_MODE: Readonly<Record<BundledEngineId, boolean>
  * Each row is the engine's `connection.connectionString.accepted`, authored in its declaration and projected into
  * `./engine-catalog/connection-flags.generated.ts` (docs/providers/CONTRACT.md, clause M-71): an exhaustive frozen
  * Record over the bundled ids, held equal to every other shipped provider's declaration by the census in
- * `tests/unit/db/connection-string-records.test.ts`, and pinned there for the two exceptions by behavioural tests:
- * sqlite opens the file a `file:` string names (docs/providers/sqlite.md), and mssql builds a string-only config
- * against localhost (docs/providers/mssql.md).
+ * `tests/unit/db/connection-string-records.test.ts`, and pinned for the two exceptions by behavioural tests:
+ * sqlite opens the file a `file:` string names (docs/providers/sqlite.md), pinned in
+ * `tests/unit/db/sqlite/connection-string.test.ts`, and mssql builds a string-only config against localhost
+ * (docs/providers/mssql.md), pinned in the census file.
  */
 export const CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId, boolean>> =
   BUNDLED_CONNECTION_STRING_ACCEPTED;
