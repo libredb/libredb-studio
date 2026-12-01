@@ -1,0 +1,759 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "readOnly"
+        ]
+      },
+      "cancel": "offered",
+      "endScope": "not-offered",
+      "transaction": "not-offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "offered",
+      "keyScan": "not-offered"
+    },
+    "maintenance": {
+      "run": "offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "clickhouse",
+      "displayName": "ClickHouse",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "user",
+          "password",
+          "database",
+          "connectionString"
+        ],
+        "defaults": {
+          "port": 8123
+        },
+        "seedOnly": null,
+        "refused": [],
+        "connectionString": {
+          "accepted": true,
+          "dialogOffersUri": true,
+          "scheme": "clickhouse",
+          "urlTls": null,
+          "paste": {
+            "reader": null,
+            "catchAll": true,
+            "formats": [
+              "clickhouse://",
+              "http://",
+              "https://"
+            ],
+            "urlForm": {
+              "schemes": [
+                {
+                  "scheme": "clickhouse",
+                  "defaultPort": 8123,
+                  "tls": null
+                },
+                {
+                  "scheme": "http",
+                  "defaultPort": 8123,
+                  "tls": "disable"
+                },
+                {
+                  "scheme": "https",
+                  "defaultPort": 8443,
+                  "tls": "require"
+                }
+              ],
+              "user": true,
+              "database": true,
+              "queryParameter": null
+            }
+          },
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": [
+            "disable",
+            "require",
+            "verify-system",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": true
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "dialog": {
+          "order": null,
+          "labels": [],
+          "hints": [],
+          "placeholders": [
+            {
+              "field": "connectionString",
+              "text": "mongodb://localhost:27017/mydb  or  mongodb+srv://..."
+            }
+          ],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [],
+        "credentialWarnings": [],
+        "fieldRules": [],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "offered",
+          "performance": "offered",
+          "slowQueries": "offered",
+          "activeSessions": "offered",
+          "tables": "offered",
+          "indexes": "offered",
+          "storage": "offered"
+        },
+        "maintenance": [
+          "optimize",
+          "analyze",
+          "kill"
+        ],
+        "maintenanceSpecs": [
+          {
+            "operation": "optimize",
+            "label": "Optimize Table",
+            "perEntity": true,
+            "global": false,
+            "title": null,
+            "description": null,
+            "confirmation": null,
+            "preview": false,
+            "kinds": null
+          },
+          {
+            "operation": "analyze",
+            "label": "Table Statistics",
+            "perEntity": true,
+            "global": true,
+            "title": null,
+            "description": null,
+            "confirmation": null,
+            "preview": false,
+            "kinds": null
+          },
+          {
+            "operation": "kill",
+            "label": "Cancel Query",
+            "perEntity": false,
+            "global": false,
+            "title": null,
+            "description": null,
+            "confirmation": null,
+            "preview": false,
+            "kinds": null
+          }
+        ],
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "table-stats",
+          "index-stats",
+          "storage",
+          "health"
+        ]
+      },
+      "agent": {
+        "statementLanguage": "sql",
+        "overlay": {
+          "dialect": {
+            "catalogRead": {
+              "compose": {
+                "columns": "catalogColumns",
+                "relations": "catalogRelations",
+                "indexes": "catalogIndexes",
+                "statistics": "catalogStatistics"
+              },
+              "declaredSchema": null,
+              "retry": null,
+              "commandShaped": false,
+              "mapRows": null
+            },
+            "planEstimate": {
+              "kind": "prefix",
+              "prefix": "EXPLAIN json = 1, indexes = 1"
+            },
+            "profileComposition": null,
+            "statistics": null,
+            "catalogCapture": null
+          },
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [],
+        "explainFormat": "clickhouse-json",
+        "dialect": null,
+        "language": {
+          "queryLanguage": "sql",
+          "monacoId": "sql",
+          "accent": "border-hue-blue/40",
+          "console": false
+        },
+        "schemaRefresh": {
+          "source": "\\b(CREATE|DROP|ALTER|RENAME|TRUNCATE|ATTACH|DETACH)\\b",
+          "flags": "i"
+        }
+      },
+      "sqlText": {
+        "readsSqlText": true,
+        "grammar": {
+          "hash": "comment",
+          "bracket": "subscript",
+          "blockComment": "nesting",
+          "alternateQuoting": false,
+          "doubleSlashComment": true,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        },
+        "paging": {
+          "clause": "limit-offset",
+          "unpagedEndings": [
+            {
+              "source": "\\bFORMAT\\s+[A-Za-z][A-Za-z0-9_]*\\s*$",
+              "flags": "i"
+            },
+            {
+              "source": "\\bSETTINGS\\s+[A-Za-z_][A-Za-z0-9_]*\\s*=[\\s\\S]*$",
+              "flags": "i"
+            }
+          ]
+        },
+        "readQueryForms": {
+          "statements": "a SELECT (a WITH is fine), or EXPLAIN without ANALYZE"
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalDoubleAndBackslash",
+        "unescapeLiteral": "unquoteDoubleAndBackslash",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "TEXT",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "String"
+          },
+          "standsAlone": [
+            "character varying",
+            "varchar",
+            "varchar2",
+            "nvarchar",
+            "character",
+            "char",
+            "nchar",
+            "text",
+            "tinytext",
+            "mediumtext",
+            "longtext",
+            "clob",
+            "varbinary",
+            "blob",
+            "tinyblob",
+            "mediumblob",
+            "longblob",
+            "bytea",
+            "timestamp",
+            "datetime",
+            "year"
+          ],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryUnhex",
+          "nonFinite": {
+            "NaN": "nan",
+            "Infinity": "inf",
+            "-Infinity": "-inf"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null,
+        "forms": {
+          "createTable": null,
+          "inlineRowEdit": "not-offered",
+          "testData": "not-offered"
+        }
+      },
+      "migrationDdl": {
+        "tableDdl": "written",
+        "transactionWrapper": null,
+        "createTable": {
+          "kind": "written",
+          "primaryKey": "createTablePrimaryKeyStandard",
+          "foreignKey": {
+            "decline": "-- ClickHouse: Cannot add a foreign key. The engine has no foreign-key constraint."
+          }
+        },
+        "columnDef": "columnDefStandard",
+        "createIndex": {
+          "decline": "-- ClickHouse: Cannot generate index DDL. The diff does not record the index kind, expression or granularity; write the index change by hand."
+        },
+        "dropIndex": {
+          "decline": "-- ClickHouse: Cannot generate index DDL. The diff does not record the index kind, expression or granularity; write the index change by hand."
+        },
+        "addForeignKey": {
+          "decline": "-- ClickHouse: Cannot add a foreign key. The engine has no foreign-key constraint."
+        },
+        "dropForeignKey": {
+          "decline": "-- ClickHouse: Cannot drop a foreign key. The engine has no foreign-key constraint."
+        },
+        "addColumn": "addColumnStandard",
+        "dropColumn": "dropColumnStandard",
+        "modifyColumn": "modifyColumnStandard",
+        "dropTable": "dropTableStandard",
+        "reasons": [
+          "ClickHouse: Cannot generate index DDL. The diff does not record the index kind, expression or granularity; write the index change by hand.",
+          "The engine has no foreign-key constraint.",
+          "REMOVE accepts DEFAULT, MATERIALIZED or ALIAS only; recreate the column."
+        ]
+      },
+      "sqlGenerators": null,
+      "policy": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "pair",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "open"
+          },
+          "objectEdit": {
+            "reach": "open"
+          },
+          "maintenance": {
+            "reach": "open"
+          },
+          "transaction": {
+            "reach": "open"
+          }
+        },
+        "metadataOnly": null,
+        "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [
+          {
+            "id": "schema",
+            "label": "Database",
+            "labelPlural": "Databases"
+          }
+        ],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "table",
+            "role": "relation",
+            "label": "Table",
+            "labelPlural": "Tables",
+            "hasSource": true,
+            "sourceLanguage": "sql",
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "view",
+            "role": "relation",
+            "label": "View",
+            "labelPlural": "Views",
+            "hasSource": true,
+            "sourceLanguage": "sql",
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "materialized_view",
+            "role": "relation",
+            "label": "Materialized View",
+            "labelPlural": "Materialized Views",
+            "hasSource": true,
+            "sourceLanguage": "sql",
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "dictionary",
+            "role": "config",
+            "label": "Dictionary",
+            "labelPlural": "Dictionaries",
+            "hasSource": true,
+            "sourceLanguage": "sql",
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "function",
+            "role": "routine",
+            "label": "Function",
+            "labelPlural": "Functions",
+            "hasSource": true,
+            "sourceLanguage": "sql",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": false,
+        "agentWalkScope": null,
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "open",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": null,
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": true,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": null,
+          "agentCredential": {
+            "form": "pair",
+            "supersededBy": []
+          },
+          "statementLanguage": "sql",
+          "agentReadings": [
+            "sessions",
+            "slow-queries",
+            "table-stats",
+            "index-stats",
+            "storage",
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "sql",
+            "nameQuote": null
+          },
+          "readsSqlText": true,
+          "confirmExemptForms": [],
+          "decidesAlone": false,
+          "grammarSha256": "e92329108b9b8a398d7641e0fcb74e309b72a446c7e46e2e419504b2f6fe1fc4",
+          "languageSha256": null
+        },
+        "reasons": {
+          "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, `readonly = 1` on every request and a user proven at open to hold only reads (docs/providers/clickhouse.md section 5.6).",
+          "agentExecution": "The engine refuses writes for the request itself, under `readonly = 1`, and its user is proven at open to hold nothing that setting leaves usable."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Table",
+          "entityNamePlural": "Tables",
+          "rowName": "row",
+          "rowNamePlural": "rows",
+          "selectAction": "Select Top 50",
+          "generateAction": "Generate Query",
+          "analyzeAction": "Table Statistics",
+          "vacuumAction": "Optimize Table",
+          "vacuumActionOperation": "optimize",
+          "searchPlaceholder": "Search tables or columns...",
+          "analyzeGlobalLabel": "Table Statistics",
+          "analyzeGlobalTitle": "Table Statistics",
+          "analyzeGlobalDesc": "ClickHouse has no ANALYZE: a MergeTree's statistics are its parts and are always current, so this reports them rather than computing anything.",
+          "vacuumGlobalLabel": "Optimize",
+          "vacuumGlobalTitle": "Merge Parts",
+          "vacuumGlobalDesc": "Runs OPTIMIZE TABLE ... FINAL, which merges a table's parts and applies pending mutations. ClickHouse reclaims space by merging, so there is no VACUUM equivalent.",
+          "slowQueriesEmptyState": "Query stats come from system.query_log, which records nothing while log_queries is off."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "path": {
+                "d": "M4 4h16"
+              }
+            },
+            {
+              "path": {
+                "d": "M4 8v12"
+              }
+            },
+            {
+              "path": {
+                "d": "M8 8v12"
+              }
+            },
+            {
+              "path": {
+                "d": "M12 8v12"
+              }
+            },
+            {
+              "path": {
+                "d": "M16 8v12"
+              }
+            },
+            {
+              "path": {
+                "d": "M20 8v6"
+              }
+            }
+          ]
+        },
+        "color": "hue-yellow"
+      }
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "clickhouse",
+      "product": "ClickHouse",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "26.7.1.1315"
+        ]
+      },
+      "tested": [
+        {
+          "version": "26.7.1.1315"
+        }
+      ],
+      "notes": [
+        "Reached over the HTTP interface (port 8123, 8443 for HTTPS); the native protocol is not used."
+      ]
+    }
+  ]
+}
