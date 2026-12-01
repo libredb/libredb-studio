@@ -4,7 +4,8 @@
  * Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, with its slot and name types (clause S-16);
  * and the functions themselves, one under each name the vocabulary lists, with `binaryText`; and the vocabulary of
  * Studio's shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, with the fills of a declined change,
- * `MIGRATION_DECLINE_FILLS`, and their slot and name types (clause S-19).
+ * `MIGRATION_DECLINE_FILLS`, and their slot and name types (clause S-19), and the fills of a dropped default a column
+ * restatement does not remove, `MIGRATION_REMOVAL_FILLS`.
  * The declared column types collector, `declaredColumnTypes`, with its answer type `DeclaredColumnTypes`.
  * Studio's SQL span reader, `readSqlSpan` with the readings over it (`hasUnterminatedSpan`,
  * `hasLoneCarriageReturnInLineComment`, `hasCodeCharacter`, `spanGrammarOf`), and its word readers, `readSqlWord`,
@@ -30,9 +31,11 @@ export {
 export { grammarFromFacts } from "./grammar-facts";
 export {
   MIGRATION_DECLINE_FILLS,
+  MIGRATION_REMOVAL_FILLS,
   type MigrationDdlSlot,
   type MigrationDeclineFill,
   type MigrationDeclineSlot,
+  type MigrationRemovalFill,
   SHARED_MIGRATION_DDL_FUNCTIONS,
   type SharedMigrationDdlFunction,
 } from "./migration-ddl";

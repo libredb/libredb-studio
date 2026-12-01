@@ -244,6 +244,7 @@ describe("the manifest schema", () => {
         .sort();
 
     expect(optional("sqlWriting")).toEqual(["forms"]);
+    expect(optional("exportFacts")).toEqual(["compositeLiterals"]);
     expect(optional("editor")).toEqual(["schemaRefresh"]);
     expect(optional("objectModel")).toEqual(["declaresForeignKeys", "keyScan"]);
     expect(optional("iconCircle")).toEqual(["fill", "stroke"]);
@@ -252,7 +253,24 @@ describe("the manifest schema", () => {
     expect(optional("iconPath")).toEqual(["fill", "stroke"]);
     expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
     // Inside each new member every fact is required.
-    for (const name of ["writingForms", "createTableForm", "autoIncrementKey", "schemaRefreshPattern"]) {
+    for (const name of [
+      "writingForms",
+      "createTableForm",
+      "autoIncrementKey",
+      "schemaRefreshPattern",
+      "compositeLiterals",
+      "compositeArrayCall",
+      "compositeArraySuffix",
+      "compositeMapInterleaved",
+      "compositeMapPairs",
+      "compositeMapArrays",
+      "compositeRowPositional",
+      "compositeRowNamed",
+      "columnDefinitionForm",
+      "columnRestatement",
+      "columnRestatementFacts",
+      "droppedDefaultRemoval",
+    ]) {
       expect([name, optional(name)]).toEqual([name, []]);
     }
   });
