@@ -120,7 +120,7 @@ import {
   SQL_CAPS,
 } from "../fakes/provider";
 import { TEST_PASSWORD } from "../fakes/credentials";
-import { PACKAGE_ENGINE, plantedPackageCatalog } from "../fakes/package-catalog";
+import { opensFile, PACKAGE_ENGINE, plantedPackageCatalog } from "../fakes/package-catalog";
 import {
   PLANTED_CELL_COLUMNS,
   PLANTED_CELL_INSTANT,
@@ -143,11 +143,14 @@ const WIRE = {
   database: "orders",
   createdAt: "2026-10-20T10:00:00.000Z",
 } as const;
-/** An on-disk SQLite connection, the file-opening engine the extension enables. */
-const SQLITE_WIRE = {
+/**
+ * An on-disk connection of the planted package engine edited to open a local file (`opensFile`), the file-opening
+ * engine a case enables; the case installs that catalog and forgets it.
+ */
+const FILE_WIRE = {
   id: "s1",
   name: "Local",
-  type: "sqlite",
+  type: PACKAGE_ENGINE,
   database: "/home/you/app.db",
   createdAt: WIRE.createdAt,
 };
@@ -412,24 +415,34 @@ describe("connection/test", () => {
   });
 
   it("refuses a file-opening connection the extension does not open, before any factory call", async () => {
-    const { handlers, calls } = backend(fakeProvider(), { enabledProviderTypes: () => ["sqlite"] });
-    const relative = { ...SQLITE_WIRE, database: "app.db" };
-    await assert.rejects(handlers.testConnection({ connection: relative, posture: POSTURE }), DatabaseConfigError);
-    await assert.rejects(
-      handlers.testConnection({ connection: SQLITE_WIRE, posture: { allowExternalFileAccess: false } }),
-      /Restricted Mode/,
-    );
-    assert.deepEqual(calls, []);
+    installServerCatalog(plantedPackageCatalog(opensFile));
+    try {
+      const { handlers, calls } = backend(fakeProvider(), { enabledProviderTypes: () => [PACKAGE_ENGINE] });
+      const relative = { ...FILE_WIRE, database: "app.db" };
+      await assert.rejects(handlers.testConnection({ connection: relative, posture: POSTURE }), DatabaseConfigError);
+      await assert.rejects(
+        handlers.testConnection({ connection: FILE_WIRE, posture: { allowExternalFileAccess: false } }),
+        /Restricted Mode/,
+      );
+      assert.deepEqual(calls, []);
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   it("leaves a file-opening engine the channel does not enable to the factory's own refusal", async () => {
-    const { handlers, calls } = backend();
-    const restricted = {
-      connection: { ...SQLITE_WIRE, database: "app.db" },
-      posture: { allowExternalFileAccess: false },
-    };
-    await handlers.testConnection(restricted);
-    assert.equal(calls[0][0], "testConnection");
+    installServerCatalog(plantedPackageCatalog(opensFile));
+    try {
+      const { handlers, calls } = backend();
+      const restricted = {
+        connection: { ...FILE_WIRE, database: "app.db" },
+        posture: { allowExternalFileAccess: false },
+      };
+      await handlers.testConnection(restricted);
+      assert.equal(calls[0][0], "testConnection");
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   describe("its deadline", () => {
@@ -588,11 +601,16 @@ describe("connection/open", () => {
   });
 
   it("refuses a file-opening connection the extension does not open, before any factory call, and stores nothing", async () => {
-    const { handlers, calls, registry } = backend(fakeProvider(), { enabledProviderTypes: () => ["sqlite"] });
-    const relative = { ...SQLITE_WIRE, database: "app.db" };
-    await assert.rejects(handlers.openConnection({ connection: relative, posture: POSTURE }), /absolute path/);
-    assert.deepEqual(calls, []);
-    assert.equal(registry.get(SQLITE_WIRE.id), undefined);
+    installServerCatalog(plantedPackageCatalog(opensFile));
+    try {
+      const { handlers, calls, registry } = backend(fakeProvider(), { enabledProviderTypes: () => [PACKAGE_ENGINE] });
+      const relative = { ...FILE_WIRE, database: "app.db" };
+      await assert.rejects(handlers.openConnection({ connection: relative, posture: POSTURE }), /absolute path/);
+      assert.deepEqual(calls, []);
+      assert.equal(registry.get(FILE_WIRE.id), undefined);
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   it("stores nothing when the open fails, and answers the factory's error as toResponseError answers it with the connection's scrub", async () => {
@@ -2752,11 +2770,11 @@ describe("registerHandlers", () => {
       ],
       [
         new DatabaseConfigError(
-          "The sqlite provider is not available in this distribution of LibreDB Studio.",
-          "sqlite",
+          "The postgres provider is not available in this distribution of LibreDB Studio.",
+          "postgres",
         ),
         400,
-        "The sqlite provider is not available in this distribution of LibreDB Studio.",
+        "The postgres provider is not available in this distribution of LibreDB Studio.",
         { code: "CONFIG_ERROR", kind: "config", outcome: "unknown" },
       ],
       [

@@ -1,7 +1,8 @@
 /**
- * A fake legacy provider, for the MCP server's tests of a provider the legacy factory builds: how many connects a call
- * makes, a held connect joined by concurrent calls, a failing connect, one provider per execution profile, a legacy
- * provider's raw failure redacted. A test file mounts it on one legacy engine's provider module with one line at its
+ * A fake legacy provider, for the tests of a provider the legacy factory builds: the MCP server's (how many connects a
+ * call makes, a held connect joined by concurrent calls, a failing connect, one provider per execution profile, a
+ * legacy provider's raw failure redacted), the factory's, and the editor routes' and hooks' runs through the legacy
+ * bridge (a query, a page, Test Connection, a reserved storage path). A test file mounts it on one legacy engine's provider module with one line at its
  * top, `mock.module(LEGACY_STAND_IN.module, fakeLegacyModule)`, so the build the legacy adapter's open
  * (src/lib/provider-host/legacy-adapter/open.ts) loads from that module through the generated legacy provider index
  * builds the fake for a connection of that engine's type, and its record, grants and catalog stay the engine's own. bun replaces a module for the whole process, and the test runner
@@ -13,8 +14,10 @@
  * deletes this helper with its users. A test reads the engine's id from `LEGACY_STAND_IN.type` and its display name
  * from its record, never a literal.
  *
- * The fake connects without a network. Its read answers what the test states (`FakeLegacyProvider.answer`) and records
- * each statement it was sent; a read with no answer stated throws, naming that, so a case that reads rows states them.
+ * The fake connects without a network. Its read and its editor run (`queryReadOnly` and `query`) answer what the test
+ * states (`FakeLegacyProvider.answer`) and record each statement they were sent; a statement with no answer stated
+ * throws, naming that, so a case that reads rows states them. Its labels are the SQL base provider's words for a table,
+ * which the factory's declarations read beside its capabilities.
  * It prepares a statement as `SQLBaseProvider.prepareQuery` does, with the same core functions under the fake's type,
  * so Studio's paging and offset rule meet the core's own preparation. Its object tree is what the test states for the
  * connection's database (`FakeLegacyProvider.tree`): the object model its capabilities answer and what each tree read
@@ -30,6 +33,7 @@ import type {
   ObjectDetail,
   PreparedQuery,
   ProviderCapabilities,
+  ProviderLabels,
   QueryPrepareOptions,
 } from "@/lib/db/types";
 import { analyzeQuery, applyQueryLimit, DEFAULT_QUERY_LIMIT, MAX_UNLIMITED_ROWS } from "@/lib/db/utils/query-limiter";
@@ -176,7 +180,48 @@ export class FakeLegacyProvider {
     }
     return FakeLegacyProvider.answer(statement);
   }
+
+  /**
+   * The editor's run of a statement, as the legacy bridge sends it (its params, cancel id and scope are not read):
+   * answered and recorded as `queryReadOnly` is.
+   *
+   * @throws {Error} When the test stated no answer.
+   */
+  async query(statement: string): Promise<QueryResult> {
+    FakeLegacyProvider.statements.push(statement);
+    if (FakeLegacyProvider.answer === null) {
+      throw new Error(`the fake legacy provider was sent a statement with no answer stated: ${statement}`);
+    }
+    return FakeLegacyProvider.answer(statement);
+  }
+
+  /**
+   * The SQL base provider's words for a table and its rows, which the factory's declarations read. Typed as a partial
+   * set, so a file-local subclass may state only the words its case reads.
+   */
+  getLabels(): Partial<ProviderLabels> {
+    return { ...FAKE_LEGACY_LABELS };
+  }
 }
+
+/** The labels `FakeLegacyProvider.getLabels` answers: `SQLBaseProvider`'s table words, stated here. */
+const FAKE_LEGACY_LABELS: ProviderLabels = Object.freeze({
+  entityName: "Table",
+  entityNamePlural: "Tables",
+  rowName: "row",
+  rowNamePlural: "rows",
+  selectAction: "Select Top 50",
+  generateAction: "Generate Query",
+  analyzeAction: "Analyze Table",
+  vacuumAction: "Vacuum Table",
+  searchPlaceholder: "Search tables or columns...",
+  analyzeGlobalLabel: "Run Analyze",
+  analyzeGlobalTitle: "Update Statistics",
+  analyzeGlobalDesc: "Updates the planner's statistics for all tables in the database to improve query optimization.",
+  vacuumGlobalLabel: "Run Vacuum",
+  vacuumGlobalTitle: "Reclaim Space",
+  vacuumGlobalDesc: "Removes dead rows from tables and returns space to the operating system.",
+});
 
 /** The module the fake replaces `LEGACY_STAND_IN.module` with: its provider class is the fake, and its build builds it. */
 export function fakeLegacyModule(): Record<string, unknown> {

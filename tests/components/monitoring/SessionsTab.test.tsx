@@ -8,7 +8,6 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { SessionsTab } from "@/components/monitoring/tabs/SessionsTab";
 import type { MonitoringData, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
-import { SQLiteProvider } from "@/lib/db/providers/sql/sqlite";
 import { RedisProvider } from "@/lib/db/providers/keyvalue/redis";
 import { CassandraProvider } from "@/lib/db/providers/sql/cassandra/index";
 import { DruidProvider } from "@/lib/db/providers/sql/druid/index";
@@ -24,14 +23,7 @@ mock.module("@/components/ui/tooltip", () => ({
 // Each engine's own declaration, read from the provider rather than written here (#1424).
 const config = { name: "t", host: "localhost", port: 1, database: "app", createdAt: new Date(0) };
 const postgresCaps = new PostgresProvider({ ...config, id: "pg", type: "postgres" }).getCapabilities();
-const sqliteCaps = new SQLiteProvider({
-  ...config,
-  id: "sqlite",
-  type: "sqlite",
-  database: ":memory:",
-}).getCapabilities();
 const enginesWithoutKill: [string, ProviderCapabilities][] = [
-  ["SQLite", sqliteCaps],
   ["Redis", new RedisProvider({ ...config, id: "redis", type: "redis" }).getCapabilities()],
   [
     "Cassandra",
@@ -277,16 +269,6 @@ describe("Terminate is offered only where the server accepts it", () => {
       expect(terminateLabels(capabilities)).toEqual([]);
     });
   }
-
-  test("the Studio process SQLite lists as its one session gets none", () => {
-    const data = {
-      ...makeData(),
-      activeSessions: [
-        { pid: 4242, user: "sqlite", database: "app.db", state: "active", query: "", duration: "N/A", durationMs: 0 },
-      ],
-    } as MonitoringData;
-    expect(terminateLabels(sqliteCaps, data)).toEqual([]);
-  });
 
   test("capabilities that have not arrived offer none", () => {
     expect(terminateLabels(undefined)).toEqual([]);

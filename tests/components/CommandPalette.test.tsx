@@ -75,7 +75,7 @@ import { getDBConfig } from "@/lib/db-ui-config";
 import {
   mockPostgresConnection,
   mockMySQLConnection,
-  mockSQLiteConnection,
+  mockMSSQLConnection,
   mockMongoDBConnection,
   mockRedisConnection,
   mockOracleConnection,
@@ -584,7 +584,7 @@ describe("CommandPalette", () => {
       connections: [
         mockPostgresConnection,
         mockMySQLConnection,
-        mockSQLiteConnection,
+        mockMSSQLConnection,
         mockMongoDBConnection,
         mockRedisConnection,
         mockOracleConnection,

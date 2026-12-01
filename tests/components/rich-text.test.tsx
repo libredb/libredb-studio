@@ -153,7 +153,6 @@ describe("renderProse code hand-off to the editor", () => {
     const engines = [
       "postgres",
       "mysql",
-      "sqlite",
       "mongodb",
       "redis",
       "oracle",

@@ -43,11 +43,12 @@ const DEFAULT_PORTS: Record<string, string> = {
 // authority; tests/unit/lib/db-ui-config.test.ts derives it from the provider sources.
 const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   trino: ["host", "port", "user", "password", "database", "schema"],
-  sqlite: ["database"],
   libredb: ["database"],
   duckdb: ["database"],
   // The planted engine that takes a user and no database.
   acmeusernodb: ["host", "port", "user", "password"],
+  // The planted engine that opens a local file: a path and nothing else.
+  acmefileform: ["database"],
   // Named explicitly even though it matches the default: it is the one this table exists
   // for, and `user` being present here is a statement about the real config, not a
   // convenience.
@@ -1290,18 +1291,40 @@ describe("useConnectionForm", () => {
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 10 } },
     });
 
-    const sqliteSeed: DatabaseConnection = {
-      id: "seed:sqlite-embedded-sample",
-      seedId: "sqlite-embedded-sample",
+    // A planted engine that opens a local file: its one field is the database, it states no default and no TLS mode,
+    // and its record refuses a tunnel.
+    const FILE_ENGINE = "acmefileform";
+    const catalog = plantedClientCatalog([FILE_ENGINE], [], {
+      [FILE_ENGINE]: (engine) => {
+        const connection = engine.connection as Record<string, unknown>;
+        connection.fields = ["database"];
+        connection.defaults = {};
+        connection.opensLocalFile = true;
+        connection.tls = { modes: [] };
+        connection.sshTunnel = {
+          offered: false,
+          refusal: "This engine opens a file, so there is no address to forward.",
+        };
+        const dialog = connection.dialog as Record<string, unknown>;
+        dialog.labels = [];
+        dialog.hints = [];
+        dialog.placeholders = [];
+      },
+    }).client;
+    const fileSeed: DatabaseConnection = {
+      id: "seed:file-sample",
+      seedId: "file-sample",
       managed: false,
       name: "Sample (Employees)",
-      type: "sqlite",
+      type: FILE_ENGINE as DatabaseType,
       database: "data/sample-employees.db",
       createdAt: new Date(0),
     };
 
     const onConnect = mock(() => {});
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: sqliteSeed, onConnect }));
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: fileSeed, onConnect }), {
+      catalog,
+    });
 
     act(() => {
       result.current.setName("My Employees");
@@ -1319,9 +1342,9 @@ describe("useConnectionForm", () => {
     expect(saved.user).toBeUndefined();
     expect(saved.password).toBeUndefined();
 
-    const served = { ...sqliteSeed, createdAt: sqliteSeed.createdAt.toISOString() };
+    const served = { ...fileSeed, createdAt: fileSeed.createdAt.toISOString() };
     expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] })).toEqual({
-      id: "seed:sqlite-embedded-sample",
+      id: "seed:file-sample",
     });
   });
 
@@ -2180,21 +2203,6 @@ describe("useConnectionForm", () => {
     );
   });
 
-  test("dbTypes includes sqlite so the seeded sample connection can be edited", () => {
-    const sampleConn: DatabaseConnection = {
-      id: "seed:sqlite-embedded-sample",
-      name: "Sample (Employees)",
-      type: "sqlite",
-      database: "/var/lib/libredb/sample-employees.db",
-      createdAt: new Date(),
-    };
-
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: sampleConn }));
-
-    expect(result.current.type).toBe("sqlite");
-    expect(result.current.dbTypes.some((t: { value: string }) => t.value === "sqlite")).toBe(true);
-  });
-
   // ── handleTestConnection handles network error ─────────────────────────────
 
   test("handleTestConnection sets network error on fetch failure", async () => {
@@ -2431,7 +2439,7 @@ describe("useConnectionForm", () => {
     expect(body.sshTunnel.password).toBe("tunnelpass");
   });
 
-  test.each(["cassandra", "couchbase", "sqlite"] as const)(
+  test.each(["cassandra", "couchbase"] as const)(
     "a tunnel left switched on in the dialog is not saved on a %s connection (FND-2 slice 5)",
     async (type) => {
       const fetchMock = mockGlobalFetch({

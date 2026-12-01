@@ -69,7 +69,7 @@ const connectionWithOtherEnv: DatabaseConnection = {
   ...baseConnection,
   id: "3",
   name: "test-db",
-  type: "sqlite",
+  type: "mssql",
   environment: "other" as DatabaseConnection["environment"],
 };
 

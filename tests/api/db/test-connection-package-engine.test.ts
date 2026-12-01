@@ -6,7 +6,7 @@
  * session opens through the package, its health is read and it is closed; a package's own words reach the client only
  * where its register row grants them, and then through core's scrub, and a failure is logged by its author, the package's as the package's and Studio's as Studio's; a refused package's
  * engine answers `PROVIDER_UNAVAILABLE` naming the code. A legacy engine's connection runs the same test, told apart
- * only by its record's offers. The factory's other entry points are stood in for and never reached. The SSH tunnel
+ * only by its record's offers, on the fake legacy provider (tests/helpers/fake-legacy-provider.ts). The factory's other entry points are stood in for and never reached. The SSH tunnel
  * module is stood in for, recording each dial and close, so a granted package engine's test is seen to run through its
  * one-shot tunnel and close it after its session.
  *
@@ -49,8 +49,12 @@ import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider } from "@/lib/db/types";
 import { connectionFieldRefusal, engineConnectionForm } from "@/lib/db-ui-config";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
+import { fakeLegacyModule, LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 
 const mockGetSession = mock(async () => ({ role: "admin", username: "admin" }));
+
+// The legacy engine's provider is the fake legacy provider, which connects without a network; its record is the engine's.
+mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 // The spread form, not a hand-written stub: only the session readers are replaced (backlog D85).
 const realAuth = await import("@/lib/auth");
@@ -658,14 +662,14 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
   });
 
   test("Test Connection runs one test for a legacy and a package engine, told apart only by the record's offers", async () => {
-    for (const connection of [{ type: "sqlite", database: ":memory:" }, VALID]) {
+    for (const connection of [{ type: LEGACY_STAND_IN.type, host: "db.example.test", database: "app" }, VALID]) {
       const { status, body } = await routeAnswer(connection);
       expect(status).toBe(200);
       expect([body.success, body.message, typeof body.latency]).toEqual([true, "Connection successful", "number"]);
     }
     // The legacy record offers a tunnel, so its test entered the one-shot tunnel scope; the package's record offers none.
-    expect(tunnelled).toEqual(["sqlite"]);
-    expect(opens).toEqual(["sqlite", "acmetested"]);
+    expect(tunnelled).toEqual([LEGACY_STAND_IN.type]);
+    expect(opens).toEqual([LEGACY_STAND_IN.type, "acmetested"]);
     expect(factoryCalls).toEqual([]);
     expect(seen).toEqual(["open", "health", "close"]);
   });
