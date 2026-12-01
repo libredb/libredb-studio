@@ -721,7 +721,7 @@
           "languageSha256": null
         },
         "reasons": {
-          "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, `readonly = 1` on every request and a user proven at open to hold only reads (docs/providers/clickhouse.md section 5.6).",
+          "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, `readonly = 1` on every request and a user proven at open to hold only reads (packages/provider-clickhouse/docs/clickhouse.md, \"Agent mode and MCP\").",
           "agentExecution": "The engine refuses writes for the request itself, under `readonly = 1`, and its user is proven at open to hold nothing that setting leaves usable."
         }
       },

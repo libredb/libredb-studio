@@ -1219,7 +1219,7 @@ function groupRows(rows: readonly ClickHouseRow[]): Map<string, ClickHouseRow[]>
  * carrying `PASSWORD '[HIDDEN]'`, which is the server's own substitution under
  * `format_display_secrets_in_show_and_select = 0`, the default, and `SHOW CREATE` does the
  * same. The text is still `complete`: it is the statement the server publishes for that
- * object, and section 6.2 of docs/providers/clickhouse.md says where the placeholder comes
+ * object, and docs/clickhouse.md ("The tree and the Source tab") says where the placeholder comes
  * from so a reader is not told a password was lost in transit.
  */
 function objectSourceSql(database: string, name: string): string {

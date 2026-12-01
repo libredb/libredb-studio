@@ -247,9 +247,18 @@ describe("the manifest", () => {
     expect(objects.declaresForeignKeys).toBe(false);
   });
 
-  test("the grants equal the legacy register row, its reasons byte for byte", () => {
+  test("the grants equal the legacy register row, with the reasons byte for byte but the statementRead doc path", () => {
     expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
-    expect(engine?.grants?.reasons).toEqual(legacyRow.reasons);
+    const reasons = engine?.grants?.reasons as Record<string, string> | undefined;
+    expect(reasons?.agentExecution).toBe(legacyRow.reasons.agentExecution);
+    expect(reasons?.statementRead).toBe(
+      legacyRow.reasons.statementRead.replace(
+        "docs/providers/clickhouse.md section 5.6",
+        'packages/provider-clickhouse/docs/clickhouse.md, "Agent mode and MCP"',
+      ),
+    );
+    expect(reasons?.statementRead).not.toBe(legacyRow.reasons.statementRead);
+    expect(Object.keys(reasons ?? {}).sort()).toEqual(Object.keys(legacyRow.reasons).sort());
   });
 
   test("the calls offer console execute with readOnly, cancel, the tree, the source, maintenance runs and the panels, and no end of a scope, transaction, key scan, preview or pool statistics", () => {

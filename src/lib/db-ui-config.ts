@@ -13,7 +13,6 @@ import {
   OpcuaIcon,
   SnmpIcon,
   CouchbaseIcon,
-  ClickHouseIcon,
   DruidIcon,
   ElasticsearchIcon,
   OpenSearchIcon,
@@ -107,7 +106,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   db2: branded(CONNECTION_FORM.db2, Db2Icon, "text-hue-purple"),
   mssql: branded(CONNECTION_FORM.mssql, MSSQLIcon, "text-hue-sky"),
   couchbase: branded(CONNECTION_FORM.couchbase, CouchbaseIcon, "text-hue-orange"),
-  clickhouse: branded(CONNECTION_FORM.clickhouse, ClickHouseIcon, "text-hue-yellow"),
   // Issue #265 specified sky, which mssql already owns; the distinct-colour
   // assertion in tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
   // `hue-teal` was free and is closer to Druid's own petrol-teal mark anyway.

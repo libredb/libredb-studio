@@ -7,7 +7,6 @@ import { MONGODB_PASTE_READER } from "@/lib/db/providers/document/mongodb/connec
 import { OPCUA_SEED_CHECK } from "@/lib/db/providers/industrial/opcua/connection-string";
 import { ETCD_SEED_CHECK } from "@/lib/db/providers/keyvalue/etcd/connection-string";
 import { REDIS_PASTE_READER } from "@/lib/db/providers/keyvalue/redis-connection-string";
-import { CLICKHOUSE_PASTE_READER } from "@/lib/db/providers/sql/clickhouse/connection-string";
 import { DATABEND_PASTE_READER } from "@/lib/db/providers/sql/databend/connection-string";
 import { DB2_PASTE_READER, DB2_URL_TLS } from "@/lib/db/providers/sql/db2/connection-string";
 import { MSSQL_PASTE_READER, MSSQL_URL_TLS } from "@/lib/db/providers/sql/mssql-connection-string";
@@ -61,7 +60,6 @@ export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.fre
     postgres: Object.freeze({ urlTls: POSTGRES_URL_TLS }),
   }),
   pasteReaders: Object.freeze({
-    clickhouse: Object.freeze({ pasteReader: CLICKHOUSE_PASTE_READER }),
     couchbase: Object.freeze({ pasteReader: COUCHBASE_PASTE_READER }),
     databend: Object.freeze({ pasteReader: DATABEND_PASTE_READER }),
     db2: Object.freeze({ pasteReader: DB2_PASTE_READER }),
@@ -162,14 +160,13 @@ export const CONNECTION_STRING: Readonly<Record<BundledEngineId, ConnectionStrin
 
 /**
  * The bundled engines whose row reads a pasted connection string, in the order the parser offers a paste to them: the
- * first row that claims the text parses it. This is the one place that order is kept, and it matters in two cases only.
- * ClickHouse's `http://` and `https://` are a catch-all, so it comes last, after Snowflake, which claims an `https://`
- * URL on a Snowflake host as its own. And a bare Snowflake host claims any text with no space, `/`, `:`, `?`, `#` or
- * `@` before its suffix, so Databend's `BENDSQL_DSN=` shell line comes before it and SQL Server's `Server=` keyword
- * form after it, as each always has. Each such pair is declared in `CONNECTION_STRING_PASTE_OVERLAPS` below; every
- * other text is claimed by one row alone, which `tests/unit/db/connection-string/paste.test.ts` holds for every text
- * the parser tests paste. A served catalog's walk (`servedPasteRows`) keeps this order for the bundled rows and places
- * a declared URL form after every bundled row that is no catch-all, and a catch-all form after every other row.
+ * first row that claims the text parses it. This is the one place that order is kept, and it matters in one case only:
+ * a bare Snowflake host claims any text with no space, `/`, `:`, `?`, `#` or `@` before its suffix, so Databend's
+ * `BENDSQL_DSN=` shell line comes before it and SQL Server's `Server=` keyword form after it, as each always has. Each
+ * such pair is declared in `CONNECTION_STRING_PASTE_OVERLAPS` below; every other text is claimed by one row alone, which
+ * `tests/unit/db/connection-string/paste.test.ts` holds for every text the parser tests paste. A served catalog's walk
+ * (`servedPasteRows`) keeps this order for the bundled rows and places a declared URL form after every bundled row that
+ * is no catch-all, and a catch-all form after every other row.
  */
 export const CONNECTION_STRING_PASTE_ORDER: readonly BundledEngineId[] = Object.freeze([
   "databend",
@@ -183,7 +180,6 @@ export const CONNECTION_STRING_PASTE_ORDER: readonly BundledEngineId[] = Object.
   "mssql",
   "db2",
   "couchbase",
-  "clickhouse",
 ]);
 
 /** Two rows that may both claim one text, `first` walked first and so taking it from `second`, with a text both claim. */
@@ -195,13 +191,11 @@ export interface PasteOverlap {
 
 /**
  * The only pairs of rows that may both claim a text; the paste order above decides each. A text two rows claim that is
- * not a pair here is a row taking another engine's text, and the paste tests fail on it by name, a catch-all included:
- * a new row that claims ClickHouse's `http://` is a pair nobody declared.
+ * not a pair here is a row taking another engine's text, and the paste tests fail on it by name.
  */
 export const CONNECTION_STRING_PASTE_OVERLAPS: readonly PasteOverlap[] = Object.freeze([
   { first: "databend", second: "snowflake", text: "BENDSQL_DSN=x.snowflakecomputing.com" },
   { first: "snowflake", second: "mssql", text: "Server=x.snowflakecomputing.com" },
-  { first: "snowflake", second: "clickhouse", text: "https://x.snowflakecomputing.com" },
 ]);
 
 /** One engine's paste reader, with the type it belongs to. */
@@ -354,7 +348,7 @@ export function connectionStringFor(type: string | undefined): ConnectionStringS
  * refuses both a user part and a path, so the hero would show an address the product refuses.
  *
  * Aliases the parser also accepts (`postgresql://`, `mongodb+srv://`, `rediss://`,
- * `sqlserver://`, `couchbases://`, and ClickHouse's `http(s)://`) are not listed: this map
+ * `sqlserver://` and `couchbases://`) are not listed: this map
  * answers "what is the one scheme to show a reader for this engine", not "what will parse".
  *
  * `tests/unit/lib/connection-string-parser.test.ts` pins the entries against the parser

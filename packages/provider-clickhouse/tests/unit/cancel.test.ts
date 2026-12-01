@@ -3,7 +3,8 @@
  * run was not stopped, and which raise.
  *
  * The server's own answers to the KILL, and the run id map, are held through the provider's cancel call in
- * tests/integration/provider.test.ts; here `cancelRun` is handed a statement runner that fails as the case needs.
+ * tests/integration/clickhouse-provider.test.ts; here `cancelRun` is handed a statement runner that fails as the case
+ * needs.
  */
 import { describe, expect, test } from "bun:test";
 import { cancelRun, RunningQueries } from "../../src/cancel";

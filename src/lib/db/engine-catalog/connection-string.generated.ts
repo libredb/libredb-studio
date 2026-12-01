@@ -7,16 +7,6 @@ import type { ConnectionStringEntry } from "./projection";
 export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, ConnectionStringEntry>> = Object.freeze({
   bigquery: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   cassandra: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  clickhouse: Object.freeze({
-    scheme: "clickhouse",
-    urlTls: null,
-    paste: Object.freeze({
-      reader: "pasteReader",
-      catchAll: true,
-      formats: Object.freeze(["clickhouse://", "http(s)://"] as const),
-    }),
-    seedCheck: null,
-  }),
   couchbase: Object.freeze({
     scheme: "couchbase",
     urlTls: null,

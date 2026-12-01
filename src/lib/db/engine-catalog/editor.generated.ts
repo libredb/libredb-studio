@@ -7,7 +7,6 @@ import type { ExecutionUiEntry } from "./projection";
 export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiEntry>> = Object.freeze({
   bigquery: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   cassandra: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  clickhouse: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   couchbase: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   databend: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   db2: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),

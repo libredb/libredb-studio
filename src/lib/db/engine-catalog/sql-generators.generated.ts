@@ -7,7 +7,6 @@ import type { SqlGeneratorsEntry } from "./projection";
 export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGeneratorsEntry>> = Object.freeze({
   bigquery: null,
   cassandra: null,
-  clickhouse: null,
   couchbase: Object.freeze({
     quote: "generatorQuote",
     table: "generatorTable",

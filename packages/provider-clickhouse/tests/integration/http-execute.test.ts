@@ -2,11 +2,11 @@
  * The package's record, served as Studio's host serves it (the SDK's `serve`), over the request that carries each
  * statement over ClickHouse's HTTP interface to a stand-in on a real loopback socket (tests/helpers/http-server.ts).
  *
- * tests/integration/provider.test.ts drives the calls over a scripted transport; the cases here need the request
- * itself: a value the server quotes only because the request asked it to, an answer the request stops reading at its
- * cap, a deadline the call's signal enforces, a socket that never opens, and a KILL whose request the call's signal
- * aborts. Ported by title from Studio's tests/integration/db/clickhouse-provider.test.ts at the parent of the move
- * (4ea90e7c0) where the legacy title names one of them.
+ * tests/integration/clickhouse-provider.test.ts drives the calls over a scripted transport; the cases here need the
+ * request itself: a value the server quotes only because the request asked it to, an answer the request stops reading
+ * at its cap, a deadline the call's signal enforces, a socket that never opens, and a KILL whose request the call's
+ * signal aborts. Ported by title from Studio's tests/integration/db/clickhouse-provider.test.ts at the parent of the
+ * move (4ea90e7c0) where the legacy title names one of them.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

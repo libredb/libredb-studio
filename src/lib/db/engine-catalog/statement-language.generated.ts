@@ -7,7 +7,6 @@ import type { StatementLanguageEntry } from "./projection";
 export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngineId, StatementLanguageEntry>>({
   bigquery: null,
   cassandra: null,
-  clickhouse: null,
   couchbase: null,
   databend: null,
   db2: null,

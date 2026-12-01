@@ -10,12 +10,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
       dialect: Object.freeze({ catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" }),
     }),
   }),
-  clickhouse: Object.freeze({
-    family: "sql",
-    overlay: Object.freeze({
-      dialect: Object.freeze({ catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" }),
-    }),
-  }),
   couchbase: Object.freeze({
     family: "sql",
     overlay: Object.freeze({

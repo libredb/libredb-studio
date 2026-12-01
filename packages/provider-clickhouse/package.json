@@ -10,7 +10,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:clickhouse": "bun tests/live/clickhouse-live.ts",
+    "live:mcp-read": "bun tests/live/clickhouse-mcp-read.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

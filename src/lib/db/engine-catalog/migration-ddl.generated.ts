@@ -49,29 +49,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "CQL never declared one.",
     ] as const),
   }),
-  clickhouse: Object.freeze({
-    tableDdl: "written",
-    transactionWrapper: null,
-    createTable: Object.freeze({
-      kind: "written",
-      primaryKey: "createTablePrimaryKeyStandard",
-      foreignKey: "createTableForeignKey",
-    }),
-    columnDef: "columnDef",
-    createIndex: "createIndex",
-    dropIndex: "dropIndex",
-    addForeignKey: "addForeignKey",
-    dropForeignKey: "dropForeignKey",
-    addColumn: "addColumnStandard",
-    dropColumn: "dropColumnStandard",
-    modifyColumn: "modifyColumn",
-    dropTable: "dropTableStandard",
-    reasons: Object.freeze([
-      "ClickHouse: Cannot generate index DDL. The diff does not record the index kind, expression or granularity; write the index change by hand.",
-      "The engine has no foreign-key constraint.",
-      "REMOVE accepts DEFAULT, MATERIALIZED or ALIAS only; recreate the column.",
-    ] as const),
-  }),
   couchbase: Object.freeze({
     tableDdl: "refused",
     refusal:

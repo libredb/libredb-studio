@@ -26,7 +26,6 @@ import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/f
 import { MONGODB_INSERT_DOCUMENTS } from "@/lib/db/providers/document/mongodb/sql-writing";
 import { CASSANDRA_CREATE_TABLE_KEY_CLAUSE } from "@/lib/db/providers/sql/cassandra/sql-writing";
 import { cassandraLiteral, cqlFrozenNested } from "@/lib/db/providers/sql/cassandra/typed-literals";
-import { clickhouseLiteral } from "@/lib/db/providers/sql/clickhouse/typed-literals";
 import { databendLiteral } from "@/lib/db/providers/sql/databend/typed-literals";
 import { duckdbLiteral } from "@/lib/db/providers/sql/duckdb/typed-literals";
 import { MSSQL_BOUND_EDIT, MSSQL_TYPED_LITERAL } from "@/lib/db/providers/sql/mssql-sql-writing";
@@ -209,7 +208,6 @@ export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
   }),
   typedLiterals: slotFunctionTable("typedLiteral", {
     cassandra: cassandraLiteral,
-    clickhouse: clickhouseLiteral,
     databend: databendLiteral,
     duckdb: duckdbLiteral,
     mssql: MSSQL_TYPED_LITERAL,
