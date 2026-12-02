@@ -1,0 +1,814 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "readOnly"
+        ]
+      },
+      "cancel": "not-offered",
+      "endScope": "not-offered",
+      "transaction": "not-offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "offered",
+      "keyScan": "not-offered"
+    },
+    "maintenance": {
+      "run": "not-offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "mtconnect",
+      "displayName": "MTConnect",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "apiPath"
+        ],
+        "declaredFields": [],
+        "defaults": {
+          "port": 5000
+        },
+        "seedOnly": null,
+        "refused": [],
+        "connectionString": {
+          "accepted": false,
+          "dialogOffersUri": false,
+          "scheme": null,
+          "urlTls": null,
+          "paste": null,
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": [
+            "disable",
+            "require",
+            "verify-system",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": true
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": null,
+        "dialog": {
+          "order": null,
+          "labels": [
+            {
+              "field": "host",
+              "text": "Host"
+            },
+            {
+              "field": "apiPath",
+              "text": "Path prefix"
+            }
+          ],
+          "hints": [],
+          "placeholders": [],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [
+          "http",
+          "https"
+        ],
+        "credentialWarnings": [],
+        "fieldRules": [],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "offered",
+          "performance": "not-offered",
+          "slowQueries": "not-offered",
+          "activeSessions": "not-offered",
+          "tables": "not-offered",
+          "indexes": "not-offered",
+          "storage": "not-offered"
+        },
+        "maintenance": [],
+        "maintenanceSpecs": [],
+        "agentReadings": []
+      },
+      "agent": {
+        "statementLanguage": "mtconnectread",
+        "overlay": {
+          "dialect": null,
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [
+          "mtconnectread"
+        ],
+        "explainFormat": null,
+        "dialect": {
+          "name": "mtconnect",
+          "offersColumnProfiling": false,
+          "offersCodeGeneration": false,
+          "offersCountQuery": false,
+          "offersSqlExport": true,
+          "historyMask": null,
+          "generators": null
+        },
+        "language": {
+          "queryLanguage": "json",
+          "monacoId": "mtconnect",
+          "accent": "border-hue-slate-alt/40",
+          "console": true,
+          "consoleData": {
+            "dialect": {
+              "methods": [
+                "GET"
+              ],
+              "pathPrefix": "/",
+              "shortForm": false,
+              "commentMarkers": [
+                "#"
+              ],
+              "bodyComments": false,
+              "maxTextBytes": 4096,
+              "maxDepth": 32,
+              "maxNodes": 4096,
+              "maxNumericLeaves": 262144,
+              "maxScalarLeaves": 32768
+            },
+            "routes": [
+              {
+                "method": "GET",
+                "template": "probe",
+                "op": "probe",
+                "class": "read",
+                "params": [],
+                "query": [
+                  {
+                    "name": "deviceType",
+                    "kind": "text"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "{device}/probe",
+                "op": "probe",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "device",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "deviceType",
+                    "kind": "text"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "current",
+                "op": "current",
+                "class": "read",
+                "params": [],
+                "query": [
+                  {
+                    "name": "path",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "at",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "deviceType",
+                    "kind": "text"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "{device}/current",
+                "op": "current",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "device",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "path",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "at",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "deviceType",
+                    "kind": "text"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "sample",
+                "op": "sample",
+                "class": "read",
+                "params": [],
+                "query": [
+                  {
+                    "name": "path",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "from",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "to",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "count",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "deviceType",
+                    "kind": "text"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "{device}/sample",
+                "op": "sample",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "device",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "path",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "from",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "to",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "count",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "deviceType",
+                    "kind": "text"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "assets",
+                "op": "assets",
+                "class": "read",
+                "params": [],
+                "query": [
+                  {
+                    "name": "type",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "count",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "removed",
+                    "kind": "text"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "{device}/assets",
+                "op": "assets",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "device",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "type",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "count",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "removed",
+                    "kind": "text"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "asset/{assetIds}",
+                "op": "asset",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "assetIds",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "none"
+              }
+            ]
+          }
+        }
+      },
+      "sqlText": {
+        "readsSqlText": false,
+        "grammar": {
+          "hash": "comment-unless-operator",
+          "bracket": "quoted-identifier",
+          "blockComment": "flat",
+          "alternateQuoting": false,
+          "doubleSlashComment": false,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "none"
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalStandard",
+        "unescapeLiteral": "unquoteStandard",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "TEXT",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "BLOB"
+          },
+          "standsAlone": [],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryStandardHex",
+          "nonFinite": {
+            "NaN": "NULL",
+            "Infinity": "NULL",
+            "-Infinity": "NULL"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null
+      },
+      "migrationDdl": {
+        "tableDdl": "refused",
+        "refusal": "-- MTConnect: Cannot generate table DDL. An MTConnect data item's shape is declared in the agent's own device model, not in columns a client can change, and every request this provider sends is a GET, so there is no column definition to change.",
+        "transactionWrapper": null,
+        "reasons": [
+          "An MTConnect data item's shape is declared in the agent's own device model, not in columns a client can change, and every request this provider sends is a GET, so there is no column definition to change."
+        ]
+      },
+      "sqlGenerators": null,
+      "policy": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "pair",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "absent",
+            "proof": {
+              "module": "src/routes.ts",
+              "symbol": "MTC_ROUTES"
+            }
+          },
+          "objectEdit": {
+            "reach": "absent",
+            "proof": null
+          },
+          "maintenance": {
+            "reach": "absent",
+            "proof": null
+          },
+          "transaction": {
+            "reach": "absent",
+            "proof": null
+          }
+        },
+        "metadataOnly": null,
+        "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [
+          {
+            "id": "schema",
+            "label": "Device",
+            "labelPlural": "Devices"
+          }
+        ],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "dataitem",
+            "role": "relation",
+            "label": "Data item",
+            "labelPlural": "Data items",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "condition",
+            "role": "relation",
+            "label": "Condition",
+            "labelPlural": "Conditions",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "asset",
+            "role": "config",
+            "label": "Asset",
+            "labelPlural": "Assets",
+            "hasSource": true,
+            "sourceLanguage": "xml",
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": true,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": false,
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false,
+        "agentWalkScope": null
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "none",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": null,
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": true,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": null,
+          "agentCredential": null,
+          "statementLanguage": "mtconnectread",
+          "agentReadings": [],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "none"
+          },
+          "readsSqlText": false,
+          "confirmExemptForms": [],
+          "decidesAlone": true,
+          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "languageSha256": null,
+          "connectionFieldClasses": []
+        },
+        "reasons": {
+          "writeReach": "Structural rather than a mode: the request table holds nine routes and every one of them is a GET, so there is no write to enforce against (`src/lib/db/providers/industrial/mtconnect/routes.ts`).",
+          "exposable": "Offered for the metadata tools and run_mtconnect_read, which acquire an agent-mode handle and so read the device model with the agent's adapter connections withheld.",
+          "statementRead": "Opened on its own: run_mtconnect_read runs under the boundary agent mode uses, the provider's closed table of nine GET routes, with the agent's adapter connections withheld from every answer (docs/providers/mtconnect.md section 14).",
+          "agentCredential": "Null although the granted agent credential form is the pair: this engine's connection has no password field to carry an agent password in.",
+          "agentReadings": "`health` is withheld: the agent handle's health read refuses it, so no reading is offered.",
+          "readsSqlText": "An MTConnect request line is written in the agent's own URL grammar, so no span of it is SQL (#1722).",
+          "decidesAlone": "The console reads one request line from a closed table of nine routes, every one a GET (#1722)."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Table",
+          "entityNamePlural": "Tables",
+          "rowName": "row",
+          "rowNamePlural": "rows",
+          "selectAction": "Select Top 50",
+          "generateAction": "Generate Query",
+          "analyzeAction": "Analyze Table",
+          "vacuumAction": "Vacuum Table",
+          "searchPlaceholder": "Search tables or columns...",
+          "analyzeGlobalLabel": "Run Analyze",
+          "analyzeGlobalTitle": "Update Statistics",
+          "analyzeGlobalDesc": "Updates the planner's statistics for all tables in the database to improve query optimization.",
+          "vacuumGlobalLabel": "Run Vacuum",
+          "vacuumGlobalTitle": "Reclaim Space",
+          "vacuumGlobalDesc": "Removes dead rows from tables and returns space to the operating system."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "path": {
+                "d": "M3 19 H21"
+              }
+            },
+            {
+              "path": {
+                "d": "M7 19 V13"
+              }
+            },
+            {
+              "path": {
+                "d": "M12 19 V6"
+              }
+            },
+            {
+              "path": {
+                "d": "M17 19 V10"
+              }
+            },
+            {
+              "circle": {
+                "cx": 7,
+                "cy": 11,
+                "r": 1.4
+              }
+            },
+            {
+              "circle": {
+                "cx": 12,
+                "cy": 4,
+                "r": 1.4
+              }
+            },
+            {
+              "circle": {
+                "cx": 17,
+                "cy": 8,
+                "r": 1.4
+              }
+            }
+          ]
+        },
+        "color": "hue-slate-alt"
+      }
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "mtconnect",
+      "product": "MTConnect agent",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "2.8.0.4"
+        ]
+      },
+      "tested": [
+        {
+          "version": "2.8.0.4",
+          "image": {
+            "repository": "mtconnect/agent",
+            "digest": "sha256:c42f90850ab70d65ae5e73b14392b3041ed51065bd7bf287658db6f7260df641"
+          }
+        }
+      ],
+      "notes": [
+        "The tests also replay captures of the MTConnect Institute's public demo agent at 2.8.0.3."
+      ]
+    }
+  ]
+}
