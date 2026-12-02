@@ -116,6 +116,13 @@ describe("the manifest", () => {
     expect(engine?.facets.maintenance).toEqual([]);
   });
 
+  test("the editor write path's proof names an export of the package's own module", async () => {
+    const proof = engine?.safeguards.writePaths.editor.proof;
+    expect(proof).toEqual({ module: "src/routes.ts", symbol: "WEAVIATE_ROUTES" });
+    const module = (await import(`../../${proof?.module}`)) as Record<string, unknown>;
+    expect(module[proof?.symbol ?? ""]).toBeDefined();
+  });
+
   test("the below-floor caution, filled with a version's three numbers, reads as the legacy warning", () => {
     expect(engine?.cautions).toHaveLength(1);
     const [caution] = engine?.cautions ?? [];
