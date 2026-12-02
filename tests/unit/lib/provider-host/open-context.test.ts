@@ -29,7 +29,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
 import { packageConnectBudget, packageEnvironment, packageOpenContext } from "@/lib/provider-host/open-context";
-import { LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
+import { ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 import {
   admittedFor,
@@ -37,8 +37,10 @@ import {
   type EditableEngine,
   opensLocalFile,
   packageRow,
+  PLANTED_HOST_PATH_FIELDS,
   withCatalog,
   withEngineRecord,
+  withHostPathFields,
 } from "../../../helpers/package-catalog";
 import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
 import { withStudioVersion } from "../../../helpers/studio-version";
@@ -599,6 +601,90 @@ describe("the state directory an engine declares, against a package's local file
       expect(error.message).toBe(RESERVED_STATE_DIRECTORY_PATH);
       expect(error.provider).toBeUndefined();
       expect(errorOutcome(error)).toBe("not-sent");
+    });
+  });
+});
+
+describe("the host files a package's open is handed", () => {
+  test("a record that offers host files is handed the files core admitted for its host path fields, and never their raw values", async () => {
+    const hosted = admittedFor("acme-ochost", admittedManifest("acmeochost", withHostPathFields()));
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(hosted, "acmeochost", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] }),
+    ]);
+    const composed = composeServerCatalog([hosted], [], register);
+    const engine = composed.engines.get("acmeochost") as EngineRecord;
+    expect(engine.offers.hostFiles).toBe(true);
+    const contextOf = (record: EngineRecord, fields: Record<string | symbol, unknown>) =>
+      packageOpenContext({
+        connection: connectionOf(record, fields as Record<string, unknown>),
+        engine: record,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    const key = path.join(scratch.directory, "acme-k.pem");
+
+    // A relative path is resolved against the working directory at the open, an absolute one handed as it is.
+    const both = contextOf(engine, { clientCertificatePath: "pki/c.pem", clientPrivateKeyPath: key });
+    expect(both.admittedHostPaths).toEqual({
+      clientCertificatePath: path.resolve("pki/c.pem"),
+      clientPrivateKeyPath: key,
+    });
+    expect(Object.isFrozen(both.admittedHostPaths)).toBe(true);
+    // The raw values never reach the package's connection values.
+    expect(Object.keys(both.connection).filter((field) => field.endsWith("Path"))).toEqual([]);
+
+    // One field set, the other absent, null or empty: the one; none set: the empty frozen record.
+    for (const empty of [undefined, null, ""]) {
+      expect([
+        empty,
+        contextOf(engine, { clientCertificatePath: key, clientPrivateKeyPath: empty }).admittedHostPaths,
+      ]).toEqual([empty, { clientCertificatePath: key }]);
+    }
+    const none = contextOf(engine, {});
+    expect(none.admittedHostPaths).toEqual({});
+    expect(Object.isFrozen(none.admittedHostPaths)).toBe(true);
+
+    // A caller-set member or marker is never what the context carries: core's admission alone sets it.
+    const marked = contextOf(engine, {
+      clientCertificatePath: key,
+      admittedHostPaths: { clientCertificatePath: "/caller/chose.pem" },
+      [ADMITTED_HOST_PATHS]: { clientCertificatePath: "/caller/marked.pem" },
+    });
+    expect(marked.admittedHostPaths).toEqual({ clientCertificatePath: key });
+
+    // A record that offers no host files is handed none.
+    expect(Object.hasOwn(contextOf(plain, { clientCertificatePath: key }), "admittedHostPaths")).toBe(false);
+
+    // Each refusal is core's, not-sent, naming no provider.
+    const reserved = refusalOf(() => contextOf(engine, { clientPrivateKeyPath: scratch.storageFile }));
+    expect(reserved).toBeInstanceOf(DatabaseConfigError);
+    expect(reserved.message).toBe(`clientPrivateKeyPath: ${RESERVED_STORAGE_PATH}`);
+    expect(reserved.provider).toBeUndefined();
+    expect(errorOutcome(reserved)).toBe("not-sent");
+
+    // A record whose connection fields list a host path field still hands its raw value only as the admitted file.
+    const listed = Object.freeze({
+      ...engine,
+      connection: Object.freeze({
+        ...engine.connection,
+        fields: Object.freeze([...engine.connection.fields, "clientCertificatePath"]),
+      }),
+    }) as EngineRecord;
+    const crafted = contextOf(listed, { clientCertificatePath: key });
+    expect(Object.hasOwn(crafted.connection, "clientCertificatePath")).toBe(false);
+    expect(crafted.admittedHostPaths).toEqual({ clientCertificatePath: key });
+
+    // A path in a state directory a served record declares is admitted, as for a legacy engine: only a database file
+    // may not name one.
+    const declared = Object.freeze({ name: "acme-state", environment: "ACME_STATE_ROOT" });
+    const stated = withEngineRecord(composed, "acmeochost", (record) => ({ ...record, stateDirectory: declared }));
+    const inState = path.join(path.dirname(scratch.storageFile), declared.name, "client.pem");
+    await withCatalog(stated, () => {
+      const record = stated.engines.get("acmeochost") as EngineRecord;
+      expect(contextOf(record, { clientCertificatePath: inState }).admittedHostPaths).toEqual({
+        clientCertificatePath: inState,
+      });
     });
   });
 });

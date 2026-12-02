@@ -59,7 +59,9 @@
  * context refuses a value form or a TLS mode it cannot hand on, then, where the record's grant opens a local file,
  * admits the file the connection names exactly as a legacy build does, refusing by name one of Studio's own storage
  * files, a path in a providers directory, a path in a state directory a served engine record declares and a path it
- * cannot check (`admittedFile` in ./provider-files), and hands the package the admitted file
+ * cannot check (`admittedFile` in ./provider-files), and hands the package the admitted file, and, where the record
+ * offers host files, admits each file its host path fields name exactly as a legacy build does, by the same refusals
+ * but the state directory's (`admittedHostPaths` in ./provider-files), and hands the package the admitted paths
  * (src/lib/provider-host/open-context.ts). A legacy build is also handed the root of the state directory its record
  * declares, a relative variable refused by name (`stateDirectoryRoot` in ./provider-files).
  */

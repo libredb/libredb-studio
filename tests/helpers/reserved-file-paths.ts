@@ -11,9 +11,9 @@
  * only off Windows.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { forgetStorageLocation } from "@/lib/data-dir";
+import { BOOTSTRAP_FILE_NAME, forgetStorageLocation } from "@/lib/data-dir";
 import {
   FILE_NAME_NOT_TEXT,
   NO_FILE_AFTER_SCHEME,
@@ -124,6 +124,65 @@ export function reservedFileCases(scratch: ReservedScratch): readonly ReservedFi
             fields: { database: path.join(scratch.plainFile, randomUUID(), "acme.db") },
             sentence: `${PATH_NOT_CHECKED}: ENOTDIR`,
           },
+        ]),
+  ];
+}
+
+/**
+ * Each of core's refusals of a host path field `field` (`admittedHostPaths` in src/lib/db/provider-files.ts), in the
+ * package form, which names no provider and the filesystem's error code alone: Studio's storage file, its `-wal` file,
+ * the bootstrap credentials file and its `.bak`, a hard link to the storage file, a file in the providers directory,
+ * its lock, a file in the bundled providers directory, a NUL byte, a number and an object, and, off Windows, a path
+ * through a regular file, whose components hold a marker generated at run time.
+ *
+ * The hard link case writes the storage file in the scratch where it is absent, and links it under a name generated at
+ * run time, so the check reads the same file by device and inode; `fs.linkSync` makes a hard link on the scratch's
+ * filesystem on each of the three CI platforms.
+ */
+export function reservedHostPathCases(scratch: ReservedScratch, field: string): readonly ReservedFileCase[] {
+  const dataDirectory = path.dirname(scratch.storageFile);
+  mkdirSync(dataDirectory, { recursive: true });
+  if (!existsSync(scratch.storageFile)) writeFileSync(scratch.storageFile, "server state");
+  const hardLink = path.join(scratch.directory, `host-link-${randomUUID()}.pem`);
+  linkSync(scratch.storageFile, hardLink);
+  const bootstrap = path.join(dataDirectory, BOOTSTRAP_FILE_NAME);
+  const reserved = (label: string, file: string, sentence: string): ReservedFileCase => ({
+    label,
+    fields: { [field]: file },
+    sentence: `${field}: ${sentence}`,
+  });
+  return [
+    reserved("the storage file", scratch.storageFile, RESERVED_STORAGE_PATH),
+    reserved("the storage file's -wal file", `${scratch.storageFile}-wal`, RESERVED_STORAGE_PATH),
+    reserved("the bootstrap credentials file", bootstrap, RESERVED_STORAGE_PATH),
+    reserved("the bootstrap credentials file's .bak", `${bootstrap}.bak`, RESERVED_STORAGE_PATH),
+    reserved("a hard link to the storage file", hardLink, RESERVED_STORAGE_PATH),
+    reserved(
+      "a file in the providers directory",
+      path.join(scratch.providersDirectory, "acme", "1.0.0", "client.pem"),
+      RESERVED_PROVIDERS_PATH,
+    ),
+    reserved("the providers lock", path.join(scratch.providersDirectory, LOCK_FILE_NAME), RESERVED_PROVIDERS_PATH),
+    reserved(
+      "a file in the bundled providers directory",
+      path.join(scratch.bundledDirectory, "client.pem"),
+      RESERVED_PROVIDERS_PATH,
+    ),
+    { label: "a NUL byte", fields: { [field]: "acme\0.pem" }, sentence: `Invalid ${field}: NUL bytes are not allowed` },
+    { label: "a number", fields: { [field]: 5 }, sentence: `Invalid ${field}: the file it names must be text` },
+    {
+      label: "an object",
+      fields: { [field]: { path: "client.pem" } },
+      sentence: `Invalid ${field}: the file it names must be text`,
+    },
+    ...(process.platform === "win32"
+      ? []
+      : [
+          reserved(
+            "a path through a regular file",
+            path.join(scratch.plainFile, randomUUID(), "client.pem"),
+            `${PATH_NOT_CHECKED}: ENOTDIR`,
+          ),
         ]),
   ];
 }

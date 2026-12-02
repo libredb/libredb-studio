@@ -11,8 +11,9 @@
  *   handed on.
  * - `connection`: for each field the engine's declaration names (`connection.fields`), the connection's own value where
  *   it sets one, and nothing else, so a secret reaches a package only under a field name its declaration states. No SSH
- *   tunnel configuration, no agent credential field (`agentUser`, `agentPassword`) and no field the declaration does
- *   not name is handed on. A read-only session's open is handed a copy whose `user` and `password` the factory set to
+ *   tunnel configuration, no agent credential field (`agentUser`, `agentPassword`), no field the declaration does not
+ *   name and no host path field the record's grant names (`grants.hostPathFields`) is handed on: a host path reaches a
+ *   package only as core admitted it, below. A read-only session's open is handed a copy whose `user` and `password` the factory set to
  *   the seed's agent credential (`agentSessionConnection` in src/lib/db/factory.ts), and reads that copy here as any
  *   other connection. A value outside
  *   the contract's value forms (a text, a finite number, a boolean, a list of texts) is refused by its field, never by
@@ -31,6 +32,17 @@
  *   error code alone, never the path. A connection that names no file is handed none, and the package's own open
  *   refuses it in its own words. The member is set by the admission alone, never from a value the connection carries,
  *   and `database` and `connectionString` stay as the connection holds them.
+ * - `admittedHostPaths`: exactly where the record offers host files (`offers.hostFiles`, which a package record holds
+ *   where its register row names every host path field its grant holds), the files core admitted for the host path
+ *   fields the record's grant names, exactly as a legacy provider's are admitted (`admittedHostPaths` in
+ *   src/lib/db/provider-files.ts): a frozen record of absolute paths, each resolved against the working directory now,
+ *   empty where the connection sets none. Studio's own storage files, a path in a providers directory, a path the check
+ *   cannot read, a NUL byte and a value that is not text are refused by name, `<field>: ` first where the path was
+ *   read, naming no provider, the unreadable path by the filesystem's error code alone, never the path; a path in a
+ *   declared state directory is admitted. The member is set by the admission alone, never from a value the connection
+ *   carries. A record that offers no host files is handed none: the one ordered open check refuses a host path field
+ *   such a connection sets (`assertOpenable` in src/lib/db/open-check.ts, step 9, which `openEngine` in ./open-engine
+ *   runs before it builds this context).
  * - `tunnelFarEnd`: exactly where core opened the tunnel, a frozen copy of the address it forwards to, read off the
  *   tunnel and never off the record. `tunnelRoute` is never handed: no package keys anything on the bastion.
  * - `tls`: a copy of the connection's `ssl` when it sets one whose mode the declaration lists (`connection.tls.modes`),
@@ -56,9 +68,7 @@
  *   beside `socketEgress`.
  * - `studioVersion`: Studio's version, read when the context is built, where the build reports one (`callStudioVersion`
  *   in src/lib/app-version.ts), and no key where it reports none, as every later call's context carries it.
- * No `admittedHostPaths`, `tunnelRoute` or `timezone`: the one ordered open check refuses a host path field for a
- * package's engine (`assertOpenable` in src/lib/db/open-check.ts, step 9, which `openEngine` in ./open-engine runs
- * before it builds this context), and a tunnel core opens is handed as above.
+ * No `tunnelRoute` or `timezone`: a tunnel core opens is handed as above.
  */
 import type { LookupFunction } from "node:net";
 import {
@@ -76,11 +86,12 @@ import { callStudioVersion } from "@/lib/app-version";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
 import { socketEgress } from "@/lib/db/http/egress-policy";
-import { admittedFile } from "@/lib/db/provider-files";
+import { admittedFile, admittedHostPaths, type FileRefusalForm } from "@/lib/db/provider-files";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
 import {
+  type HostPathField,
   LITERAL_SEED_FILE,
   TUNNEL_FAR_END,
   type TunnelFarEnd,
@@ -176,7 +187,9 @@ function isFieldValue(value: unknown): value is ConnectionFieldValue {
 
 /**
  * The values of the fields `engine` declares that `connection` sets, and no other, and, where `farEnd` is set (core
- * opened the connection's tunnel), the connection's `host` and `port`, the tunnel's local end, whatever it declares.
+ * opened the connection's tunnel), the connection's `host` and `port`, the tunnel's local end, whatever it declares. A
+ * host path field the record's grant names is never one of them, even where the declaration lists it among its
+ * fields: its file reaches the package only as core admitted it (`packageHostPaths`).
  *
  * @throws {DatabaseConfigError} Not-sent, naming the field, for a value outside the contract's value forms.
  */
@@ -187,7 +200,9 @@ function declaredValues(
 ): ConnectionFieldValues {
   const values: Record<string, ConnectionFieldValue> = {};
   const record = connection as unknown as Readonly<Record<string, unknown>>;
+  const hostPathFields: readonly string[] = engine.grants.hostPathFields;
   for (const field of engine.connection.fields) {
+    if (hostPathFields.includes(field)) continue;
     const value = Object.hasOwn(record, field) ? record[field] : undefined;
     if (value === undefined || value === null) continue;
     if (!isFieldValue(value)) {
@@ -255,15 +270,40 @@ function poolOf(
 }
 
 /**
+ * The form of every refusal of a file core admits for a package: naming no provider, and, for a path the check cannot
+ * read, the filesystem's error code alone, never the path.
+ */
+const PACKAGE_FILE_FORM: FileRefusalForm = Object.freeze({ provider: undefined, filesystemDetail: "code" });
+
+/**
  * The file core admits for `connection` where `engine`'s grant opens a local file, null where it admits none
- * (`admittedFile` in src/lib/db/provider-files.ts), read in the package form: a refusal names no provider, and the
- * refusal of a path the check cannot read carries the filesystem's error code alone, never the path.
+ * (`admittedFile` in src/lib/db/provider-files.ts), read in the package form (`PACKAGE_FILE_FORM`).
  *
  * @throws {DatabaseConfigError} Not-sent, for a file the admission refuses.
  */
 function packageFile(connection: EngineConnection, engine: EngineRecord): string | null {
   try {
-    return admittedFile(engine, connection, { provider: undefined, filesystemDetail: "code" });
+    return admittedFile(engine, connection, PACKAGE_FILE_FORM);
+  } catch (error) {
+    markNotSent(error);
+    throw error;
+  }
+}
+
+/**
+ * The files core admits for `connection`'s host path fields where `engine` offers host files, read in the package form
+ * (`admittedHostPaths` in src/lib/db/provider-files.ts, `PACKAGE_FILE_FORM`), and null for a record that offers none,
+ * whose set host path field the open check already refused.
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a file the admission refuses.
+ */
+function packageHostPaths(
+  connection: EngineConnection,
+  engine: EngineRecord,
+): Readonly<Partial<Record<HostPathField, string>>> | null {
+  if (!engine.offers.hostFiles) return null;
+  try {
+    return admittedHostPaths(engine, connection, PACKAGE_FILE_FORM);
   } catch (error) {
     markNotSent(error);
     throw error;
@@ -279,7 +319,7 @@ function isOperatorSeed(connection: EngineConnection): connection is EngineConne
  * The open context core hands `request.engine`'s package for `request.connection`; see the module's docblock.
  *
  * @throws {DatabaseConfigError} Not-sent: for a field value outside the contract's value forms, for a TLS setting the
- * declaration does not take, for a local file core does not admit, for an invalid `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and,
+ * declaration does not take, for a local file or a host path file core does not admit, for an invalid `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and,
  * for an engine that reads trust material, for an invalid file `NODE_EXTRA_CA_CERTS` names.
  */
 export function packageOpenContext(request: PackageOpenRequest): OpenContext & { readonly socketEgress: SocketEgress } {
@@ -292,6 +332,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
   const farEnd = connection[TUNNEL_FAR_END];
   const values = declaredValues(connection, engine, farEnd);
   const file = packageFile(connection, engine);
+  const hostPaths = packageHostPaths(connection, engine);
   const studioVersion = callStudioVersion();
   return {
     engine: engine.id,
@@ -299,6 +340,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
     ...(isOperatorSeed(connection) && { seedId: connection.seedId }),
     connection: values,
     ...(file !== null && { admittedFile: file }),
+    ...(hostPaths !== null && { admittedHostPaths: hostPaths }),
     ...(farEnd !== undefined && { tunnelFarEnd: Object.freeze({ host: farEnd.host, port: farEnd.port }) }),
     ...(tls !== undefined && { tls }),
     egress: decision,
