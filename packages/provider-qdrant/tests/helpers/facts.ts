@@ -86,16 +86,11 @@ export function dense(
   };
 }
 
-/** A sparse vector field. */
-export function sparse(name: string, dtype: VectorFieldInfo["dtype"] = "float32"): VectorFieldInfo {
-  return {
-    name,
-    kind: "sparse",
-    dtype,
-    dimension: null,
-    metric: "dot",
-    nativeMetric: null,
-    indexKind: "opaque",
-    nativeType: "Sparse",
-  };
+/**
+ * Every expected vector field of the seed, with the collection it belongs to: Studio's tests/helpers/vector-fixtures.ts
+ * `allFields("qdrant")`, over the package's copy of expected-fields.json.
+ */
+export function allFields(): readonly { readonly collection: string; readonly field: VectorFieldInfo }[] {
+  if (Object.keys(fields).length === 0) throw new Error("expected-fields.json holds no fields");
+  return Object.entries(fields).flatMap(([collection, list]) => list.map((field) => ({ collection, field })));
 }
