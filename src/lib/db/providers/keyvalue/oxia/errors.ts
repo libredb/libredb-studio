@@ -18,6 +18,7 @@ import {
   QueryError,
   TimeoutError,
 } from "@/lib/db/errors";
+import { EGRESS_REFUSAL_SENTENCES } from "@/lib/db/http/egress-policy";
 import type { OxiaInt64, OxiaRpc } from "./client";
 import { OXIA_DEFAULT_PORT } from "@/lib/languages/oxiacli/constants";
 import {
@@ -355,6 +356,15 @@ function classifyStatus({ code, details }: GrpcStatus, facts: Classifying): Oxia
 }
 
 /**
+ * The egress guard's refusal of a dial, raised by core's gRPC binding and marked not-sent there: core's own sentence,
+ * which the adapter's half carries as the cause of an OxiaError and the provider's half answers unchanged, as the HTTP
+ * engines answer it.
+ */
+function isEgressRefusal(error: unknown): error is DatabaseConfigError {
+  return error instanceof DatabaseConfigError && EGRESS_REFUSAL_SENTENCES.has(error.message);
+}
+
+/**
  * The adapter's half. `shard` is given on every Read, List and RangeScan call; the shard categories are produced only
  * when it is given. An aborted `signal` answers `cancelled`: since the deadline travels apart from the signal, that is
  * only ever the user's cancel or the session's end.
@@ -366,6 +376,7 @@ export function toOxiaError(
   shard?: { readonly id: OxiaInt64; readonly leader: string },
 ): OxiaError {
   if (error instanceof OxiaError) return error;
+  if (isEgressRefusal(error)) return Object.assign(new OxiaError("unknown", { rpc }), { cause: error });
   if (signal?.aborted === true && ((isGrpcStatus(error) && error.code === CANCELLED) || error === signal.reason)) {
     // The signal's own reason is thrown before the request is handed to the channel, so it, too, never left.
     const unsent = error instanceof OxiaUnsentStatus || error === signal.reason;
@@ -544,6 +555,8 @@ function tlsSentence(failure: OxiaTlsFailure | undefined, connection: OxiaErrorC
 
 /** The provider's half: one closed table to the repository's error classes (C8). */
 export function toProviderError(error: unknown, context: OxiaErrorContext): Error {
+  if (isEgressRefusal(error)) return error;
+  if (error instanceof OxiaError && isEgressRefusal(error.cause)) return error.cause;
   if (error instanceof DatabaseConfigError && error.provider === undefined) {
     return new DatabaseConfigError(error.message, OXIA_TYPE);
   }

@@ -19,6 +19,7 @@ import {
   QueryError,
   TimeoutError,
 } from "@/lib/db/errors";
+import { EGRESS_REFUSAL_SENTENCES } from "@/lib/db/http/egress-policy";
 import { serverText } from "@/lib/db/utils/server-text";
 import type { DatabaseType } from "@/lib/types";
 import { MilvusError, type MilvusErrorCategory, type MilvusTlsFailure, type WireStatus } from "./client";
@@ -169,11 +170,21 @@ export class MilvusUnsentStatus extends Error {
 }
 
 /**
+ * The egress guard's refusal of a dial, raised by core's gRPC binding and marked not-sent there: core's own sentence,
+ * which the adapter's half carries as the cause of an MilvusError and the provider's half answers unchanged, as the HTTP
+ * engines answer it.
+ */
+function isEgressRefusal(error: unknown): error is DatabaseConfigError {
+  return error instanceof DatabaseConfigError && EGRESS_REFUSAL_SENTENCES.has(error.message);
+}
+
+/**
  * The adapter's half. `signal` is the call's own: grpc-js reports its abort by timeout and by cancelQuery alike as
  * CANCELLED "Cancelled on client", so the signal's reason tells them apart.
  */
 export function toMilvusError(error: unknown, signal?: AbortSignal): MilvusError {
   if (error instanceof MilvusError) return error;
+  if (isEgressRefusal(error)) return Object.assign(new MilvusError("unknown", error.message), { cause: error });
   if (signal?.aborted === true && ((isGrpcStatus(error) && error.code === CANCELLED) || error === signal.reason)) {
     const timedOut = (signal.reason as { name?: unknown } | undefined)?.name === "TimeoutError";
     const detail = isGrpcStatus(error) ? error.details : error instanceof Error ? error.message : String(error);
@@ -390,6 +401,8 @@ function unknownOutcome(error: MilvusError, context: MilvusErrorContext, lead: s
 
 /** The provider's half: the one table from a Milvus failure to the repository's classes (5.10). */
 export function toProviderError(error: unknown, context: MilvusErrorContext): Error {
+  if (isEgressRefusal(error)) return error;
+  if (error instanceof MilvusError && isEgressRefusal(error.cause)) return error.cause;
   if (error instanceof DatabaseConfigError && error.provider === undefined) {
     return new DatabaseConfigError(error.message, PROVIDER);
   }

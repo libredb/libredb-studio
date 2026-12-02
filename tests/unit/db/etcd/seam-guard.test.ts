@@ -66,6 +66,8 @@ const AGENT_HARNESS = "tests/live/etcd-agent-boundary.ts";
 const MCP_HARNESS = "tests/live/etcd-mcp-boundary.ts";
 const ADAPTER_TEST = "tests/unit/db/etcd/grpc-client.test.ts";
 const TLS_TEST = "tests/unit/db/etcd/tls-handshake.test.ts";
+/** The legacy gRPC engines' egress check, which plants an Oxia server that lists a leader. */
+const GRPC_EGRESS_TEST = "tests/security/grpc-egress-dial.test.ts";
 const DESCRIPTOR_TEST = "tests/unit/db/etcd/descriptor.test.ts";
 const WIRE_FIELDS_TEST = "tests/unit/db/etcd/wire-fields.test.ts";
 const THIS_FILE = "tests/unit/db/etcd/seam-guard.test.ts";
@@ -323,7 +325,7 @@ const IMPORT_RULES: readonly ImportRule[] = [
     name: "@grpc/grpc-js importers",
     what: GRPC_JS,
     verb: "imports",
-    named: [HARNESS, AGENT_HARNESS, MCP_HARNESS, ADAPTER_TEST, TLS_TEST],
+    named: [HARNESS, AGENT_HARNESS, MCP_HARNESS, ADAPTER_TEST, TLS_TEST, GRPC_EGRESS_TEST],
     holds: importsPackage(GRPC_JS),
   },
   {
@@ -1120,7 +1122,7 @@ function inPlantedRepository<T>(
 /** Each import rule's named files, each holding the rule, as a planted repository starts. */
 const HOLDING: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "@grpc/grpc-js importers": Object.fromEntries(
-    [HARNESS, AGENT_HARNESS, MCP_HARNESS, ADAPTER_TEST, TLS_TEST].map((path) => [
+    [HARNESS, AGENT_HARNESS, MCP_HARNESS, ADAPTER_TEST, TLS_TEST, GRPC_EGRESS_TEST].map((path) => [
       path,
       `import * as grpc from "${GRPC_JS}";\n`,
     ]),
