@@ -26,7 +26,6 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
     import("@/lib/db/providers/platform/kubernetes/index").then((loaded) => loaded.KUBERNETES_LEGACY_PROVIDER),
   libredb: () => import("@/lib/db/providers/embedded/libredb").then((loaded) => loaded.LIBREDB_LEGACY_PROVIDER),
   milvus: () => import("@/lib/db/providers/vector/milvus/index").then((loaded) => loaded.MILVUS_LEGACY_PROVIDER),
-  modbus: () => import("@/lib/db/providers/industrial/modbus/index").then((loaded) => loaded.MODBUS_LEGACY_PROVIDER),
   mongodb: () => import("@/lib/db/providers/document/mongodb/index").then((loaded) => loaded.MONGODB_LEGACY_PROVIDER),
   mssql: () => import("@/lib/db/providers/sql/mssql").then((loaded) => loaded.MSSQL_LEGACY_PROVIDER),
   mysql: () => import("@/lib/db/providers/sql/mysql").then((loaded) => loaded.MYSQL_LEGACY_PROVIDER),

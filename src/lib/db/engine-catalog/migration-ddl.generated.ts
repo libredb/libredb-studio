@@ -201,15 +201,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "A collection's schema is declared through Milvus's own collection API, not SQL DDL, so there is no column definition to change.",
     ] as const),
   }),
-  modbus: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Modbus: Cannot generate table DDL. A Modbus register has no column definition anywhere: the device holds 16-bit words and single bits with no name, no type and no unit, and what gives them meaning is the register map the user wrote, so there is nothing a client could change here.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A Modbus register has no column definition anywhere: the device holds 16-bit words and single bits with no name, no type and no unit, and what gives them meaning is the register map the user wrote, so there is nothing a client could change here.",
-    ] as const),
-  }),
   mongodb: Object.freeze({
     tableDdl: "refused",
     refusal:

@@ -7,7 +7,6 @@ import {
   OracleIcon,
   MSSQLIcon,
   LibreDBIcon,
-  ModbusIcon,
   NetconfIcon,
   OpcuaIcon,
   SnmpIcon,
@@ -193,15 +192,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // so the palette gains `slate` here (#1677). A steel grey is also the one colour a plant's
   // address space can carry without borrowing the mark of an engine beside it.
   opcua: branded(CONNECTION_FORM.opcua, OpcuaIcon, "text-hue-slate"),
-  // A mark drawn for Studio, never the Modbus Organization's: a terminal block with three screws.
-  // A NEW hue. Every base hue and every `-alt` step was an engine's by the time this one registered -
-  // MTConnect took `slate-alt` while it was being built - so the palette gains `stone`. Of the four greys
-  // Tailwind ships that no identity used, `stone`, `neutral` and `zinc` clear every test at -700, -800 and
-  // -900 and `gray-800` does not clear AA in light, measured by running
-  // tests/unit/theme-accent-contrast.test.ts against all twelve. A warm grey was chosen of the three that
-  // pass because it stands furthest from `slate`, which is OPC UA's: those two are the industrial pair a
-  // reader is most likely to need to tell apart on one tree.
-  modbus: branded(CONNECTION_FORM.modbus, ModbusIcon, "text-hue-stone"),
   // A mark drawn for Studio, never a vendor's: a device with the configuration tree it serves
   // above it, forking once, because a datastore holds modules and a module holds nodes and those
   // two levels are what the browser draws.

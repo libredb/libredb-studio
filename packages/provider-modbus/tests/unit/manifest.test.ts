@@ -89,7 +89,7 @@ describe("the manifest", () => {
     expect(declared?.dialog.control).toEqual({ kind: "textarea", rows: 6 });
   });
 
-  test("the grants equal the legacy register row, and the reasons, but the digest of the package's own language data and its reason", () => {
+  test("the grants equal the legacy register row, and the reasons but the writeReach module, but the digest of the package's own language data and its reason", () => {
     const stated = engine?.grants;
     const data = engine?.statementLanguageData;
     if (stated === undefined || data == null) throw new Error("The manifest states no grants or no language data.");
@@ -99,10 +99,16 @@ describe("the manifest", () => {
     const digest = createHash("sha256").update(canonicalJsonText(data, "statement language")).digest("hex");
     expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
-    // The reasons keep the legacy path in writeReach's until the switch rewrites them with the package's doc. The
-    // digest's own reason names what its review covered.
-    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons);
+    // The reasons are the legacy row's but writeReach's, whose module is the package's own valve where the legacy
+    // reason named the provider's file in Studio's tree. The digest's own reason names what its review covered.
+    const { languageSha256: reviewed, writeReach, ...reasons } = stated.reasons as Record<string, string>;
+    const { writeReach: legacyWriteReach, ...legacyReasons } = legacyRow.reasons;
+    expect(reasons).toEqual(legacyReasons);
+    expect(legacyWriteReach).toContain("providers/industrial/modbus/valve.ts");
+    expect(writeReach).toBe(
+      legacyWriteReach.replace("src/lib/db/providers/industrial/modbus/valve.ts", "src/valve.ts"),
+    );
+    expect(writeReach).not.toContain("src/lib");
     expect(reviewed).toStartWith("Modbus: the provider's structural closed table: five request builders");
     expect(stated.grants.statementLanguage).toBe(data.name);
   });

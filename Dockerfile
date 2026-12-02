@@ -24,6 +24,7 @@ COPY packages/provider-sdk/package.json ./packages/provider-sdk/
 COPY packages/provider-clickhouse/package.json ./packages/provider-clickhouse/
 COPY packages/provider-kafka/package.json ./packages/provider-kafka/
 COPY packages/provider-libsql/package.json ./packages/provider-libsql/
+COPY packages/provider-modbus/package.json ./packages/provider-modbus/
 COPY packages/provider-mqtt/package.json ./packages/provider-mqtt/
 COPY packages/provider-mtconnect/package.json ./packages/provider-mtconnect/
 COPY packages/provider-qdrant/package.json ./packages/provider-qdrant/

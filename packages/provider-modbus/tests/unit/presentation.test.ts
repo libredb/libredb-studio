@@ -1,10 +1,10 @@
 /**
  * Modbus's presentation, as its manifest states it: the labels, the icon and the identity colour Studio drew for it
- * before it moved into this package. The legacy values are read from Studio's tree at the parent of the move
- * (a2b360bb6): the labels from `legacy-capabilities.json` (the legacy `ModbusProvider.getLabels()`), the `ModbusIcon`
- * component's six shapes in element order (src/components/icons/db-icons.tsx) and its `DB_UI_CONFIG` row's colour,
- * `text-hue-stone` (src/lib/db-ui-config.ts). The package imports nothing of Studio's core, so the icon and colour are
- * literals.
+ * before it moved into this package. The legacy values are read from Studio's tree at a2b360bb6, and the icon and the
+ * colour stood unchanged at 242a431e9, the parent of the move that deleted them: the labels from
+ * `legacy-capabilities.json` (the legacy `ModbusProvider.getLabels()`), the `ModbusIcon` component's six shapes in
+ * element order (src/components/icons/db-icons.tsx) and its `DB_UI_CONFIG` row's colour, `text-hue-stone`
+ * (src/lib/db-ui-config.ts). The package imports nothing of Studio's core, so the icon and colour are literals.
  */
 import { describe, expect, test } from "bun:test";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };

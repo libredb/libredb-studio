@@ -19,7 +19,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   kubernetes: Object.freeze({ location: "external", connectBudgetMs: null }),
   libredb: Object.freeze({ location: "embedded", connectBudgetMs: null }),
   milvus: Object.freeze({ location: "external", connectBudgetMs: null }),
-  modbus: Object.freeze({ location: "external", connectBudgetMs: null }),
   mongodb: Object.freeze({ location: "external", connectBudgetMs: null }),
   mssql: Object.freeze({ location: "external", connectBudgetMs: null }),
   mysql: Object.freeze({ location: "external", connectBudgetMs: null }),

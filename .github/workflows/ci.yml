@@ -961,22 +961,36 @@ jobs:
 
       - name: Modbus live check
         run: |
+          # Modbus is served from its provider package, so its live check drives a Studio server over HTTP against the
+          # pinned third-party device, importing nothing of Studio (packages/provider-modbus/tests/live/modbus-live.ts).
+          # The server starts from the build the "Run functional smoke" step left in .next, through the launcher
+          # `bun start` runs, which packs the bundled providers; it runs on Node, the runtime the server ships on, so no
+          # second runtime leg is needed.
+          if [ ! -f .next/BUILD_ID ]; then
+            echo "NOT MEASURED: .next/BUILD_ID is missing, so the functional smoke step left no Studio build to serve the package."
+            exit 1
+          fi
+          fixture="$PWD/packages/provider-modbus/tests/fixtures/docker"
+          # The device is started from a digest, and the digest is exported so the live check holds it equal to the
+          # one the manifest's compatibility names.
           image="oitc/modbus-server:2.3.0@sha256:32bfe144512e1f070cf7e7e2513cdcb774d74db142ee5dbad45b21d6d705ab97"
           export MODBUS_LIVE_DIGEST="${image#*@}"
-          trap 'docker rm -f libredb-ci-modbus > /dev/null' EXIT
-          docker run -d --name libredb-ci-modbus \
-            -v "$PWD/docker/modbus/modbus_server.json:/app/modbus_server.json:ro" \
+          server=""
+          trap '[ -z "$server" ] || kill "$server" 2> /dev/null; docker rm -f libredb-ci-modbus > /dev/null 2>&1' EXIT
+          docker run -d --name libredb-ci-modbus --memory 512m \
+            -v "$fixture/modbus_server.json:/app/modbus_server.json:ro" \
             -p 127.0.0.1:1502:5020 "$image"
           # The address the probes use AND the sentences name, from one place: the sentences said
           # "on 1502" while the probe read MODBUS_PROBE, so a run against another port was
           # refused with a sentence naming a port it had never asked.
           export MODBUS_PROBE="${MODBUS_PROBE:-127.0.0.1:1502}"
+          probe="packages/provider-modbus/tests/live/modbus-ready-probe.ts"
           ready=""
           end=$((SECONDS + 60))
           while [ "$SECONDS" -lt "$end" ]; do
             # Two questions, and the second plainly implies the first. They are asked separately
             # so the two failures can be told apart below, not for coverage.
-            if bun tests/live/modbus-ready-probe.ts --speaks && bun tests/live/modbus-ready-probe.ts --tables; then
+            if bun "$probe" --speaks && bun "$probe" --tables; then
               ready=yes
               break
             fi
@@ -984,9 +998,9 @@ jobs:
           done
           if [ -z "$ready" ]; then
             # Which of the two it was, in its own sentence. Both are NOT MEASURED, because in
-            # neither case did anything about this repository's code get measured, but a reader
+            # neither case did anything about the provider get measured, but a reader
             # who has to fix one of them needs to know which one.
-            if bun tests/live/modbus-ready-probe.ts --speaks; then
+            if bun "$probe" --speaks; then
               echo "NOT MEASURED: a Modbus server answered on $MODBUS_PROBE but its tables are not this fixture's, so the live check never ran."
             else
               echo "NOT MEASURED: nothing speaking Modbus answered on $MODBUS_PROBE within 60 s, so the live check never ran."
@@ -994,10 +1008,40 @@ jobs:
             docker logs --tail 50 libredb-ci-modbus
             exit 1
           fi
-          bun tests/live/modbus-live-check.ts
-          out="$(mktemp -d)"
-          bun build tests/live/modbus-live-check.ts --target=node --outfile "$out/live.mjs"
-          node "$out/live.mjs"
+
+          # The server's credentials are made for this run and never leave it.
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export ADMIN_EMAIL=admin@libredb.org
+          admin_secret="$(openssl rand -hex 16)"
+          export ADMIN_PASSWORD="$admin_secret"
+          export USER_EMAIL=user@libredb.org
+          export USER_PASSWORD="$(openssl rand -hex 16)"
+          PORT=3032 node scripts/next-with-seed-assets.mjs start > "$RUNNER_TEMP/modbus-studio.log" 2>&1 &
+          server=$!
+          up=""
+          end=$((SECONDS + 120))
+          while [ "$SECONDS" -lt "$end" ]; do
+            if curl -fsS -o /dev/null http://127.0.0.1:3032/api/health; then
+              up=yes
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$up" ]; then
+            echo "NOT MEASURED: Studio did not answer /api/health on 127.0.0.1:3032 within 120 s, so the live check never ran."
+            tail -n 50 "$RUNNER_TEMP/modbus-studio.log"
+            exit 1
+          fi
+
+          # --strict, because a SKIP keeps the exit code at 0: if the digest export above were ever
+          # dropped, the digest item would skip, this step would stay green and nothing would have
+          # checked which device the run measured. In CI an item that cannot run is a failure.
+          LIBREDB_LIVE_BASE_URL=http://127.0.0.1:3032 \
+          LIBREDB_LIVE_ADMIN_EMAIL="$ADMIN_EMAIL" \
+          LIBREDB_LIVE_ADMIN_PASSWORD="$admin_secret" \
+          LIBREDB_LIVE_MODBUS_HOST=127.0.0.1 \
+          LIBREDB_LIVE_MODBUS_PORT=1502 \
+            bun packages/provider-modbus/tests/live/modbus-live.ts --strict
 
       - name: Sparkplug B live check
         run: |

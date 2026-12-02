@@ -10,7 +10,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:modbus": "bun tests/live/modbus-live.ts",
+    "live:ready": "bun tests/live/modbus-ready-probe.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

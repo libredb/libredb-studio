@@ -171,3 +171,24 @@ test("mtconnect lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "mtconnectread"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "mtconnectread"))).toBe(false);
 });
+
+test("modbus lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-modbus", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["modbus", "modbusread"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("modbus");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["modbus"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "modbus")).toMatchObject({
+    type: "modbus",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "modbusread"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "modbusread"))).toBe(false);
+});

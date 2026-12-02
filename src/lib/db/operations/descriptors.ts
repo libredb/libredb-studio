@@ -41,7 +41,6 @@ import { s3apiAgentReadInput } from "./s3api-admission";
 import { fsqueryAgentReadInput } from "./fsquery-admission";
 import { snmpgetAgentReadInput } from "./snmpget-admission";
 import { netconfrpcAgentReadInput } from "./netconfrpc-admission";
-import { modbusreadAgentReadInput } from "./modbusread-admission";
 import { promqlAgentReadInput } from "./promql-admission";
 import { opcuareadAgentReadInput } from "./opcuaread-admission";
 import { agentPlanExecutionSqlInput, agentQueryReadSqlInput, agentReadSqlInput } from "./statement-guard";
@@ -720,42 +719,6 @@ const netconfrpcQueryReadDescriptor: RegistrableOperationDescriptor = {
   },
 };
 
-const MODBUSREAD_READ_BOUNDARY =
-  "Modbus: the provider's structural closed table, read with the console's own parser: one of the console's three " +
-  "JSON read requests (points the connection's register map names, one block of one table, or the device " +
-  "identification objects), built by the five request builders of pdu.ts, none of which takes a function code from " +
-  "its caller (Read Coils, Read Discrete Inputs, Read Holding Registers and Read Input Registers, chosen by the table, " +
-  "and Read Device Identification, 43/14), over a socket opened for that read alone whose valve re-reads every " +
-  "outbound frame before socket.write and refuses every other function code, so no write, diagnostic, file record " +
-  "or FIFO request can be sent. Modbus has no credential, so values are answered as the console renders them. Agent " +
-  "reads of one device never overlap across every run and connection of the server process, a fixed 1,000 ms gap " +
-  "follows each from its socket's close, and one run sends a bounded number of device requests; a read past the row, " +
-  "byte or time budget, or past the run's request bound, is refused, never truncated.";
-
-/**
- * One Modbus read the model wrote, on a `modbus` connection.
- *
- * R1 on a structural boundary: the agent's reads reach the device only through the provider's read builders and the
- * valve. Its own id, and not a widened `sql.query.read`, so the SQL contract and its audit action stay exactly what
- * they were.
- */
-const modbusreadQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "modbusread.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: modbusreadAgentReadInput,
-  verification: {
-    reviewedBy: "Modbus agent execution design review",
-    boundary: MODBUSREAD_READ_BOUNDARY,
-    verifiedOn: "2026-10-31",
-  },
-};
-
 const PROMQL_READ_BOUNDARY =
   "Prometheus: the provider's structural closed table: one PromQL expression, read before it is sent by a lexer that " +
   "mirrors the top level of the v3.13.3 lexer, and sent through the console's own request builder as the one form a " +
@@ -1149,7 +1112,6 @@ const MODULE_DESCRIPTORS: readonly RegistrableOperationDescriptor[] = Object.fre
   fsqueryQueryReadDescriptor,
   snmpgetQueryReadDescriptor,
   netconfrpcQueryReadDescriptor,
-  modbusreadQueryReadDescriptor,
   promqlQueryReadDescriptor,
   opcuareadQueryReadDescriptor,
 ]);

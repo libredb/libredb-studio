@@ -57,15 +57,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     historyMask: null,
     generators: null,
   }),
-  modbus: Object.freeze({
-    tabType: "modbus",
-    offersColumnProfiling: false,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
-    offersSqlExport: true,
-    historyMask: null,
-    generators: null,
-  }),
   netconf: Object.freeze({
     tabType: "netconf",
     offersColumnProfiling: false,
@@ -140,7 +131,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   kubectl: Object.freeze({ monacoId: "kubectl" }),
   libredb: Object.freeze({ monacoId: "libredb" }),
   milvus: Object.freeze({ monacoId: "milvus" }),
-  modbus: Object.freeze({ monacoId: "json" }),
   mongodb: Object.freeze({ monacoId: "json" }),
   netconf: Object.freeze({ monacoId: "json" }),
   opcua: Object.freeze({ monacoId: "json" }),

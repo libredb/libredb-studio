@@ -1,8 +1,8 @@
 /**
  * The Modbus record end to end, served as Studio's host serves it, over a real socket and without Docker.
  *
- * The device here answers the SAME tables as the fixture Studio's compose file runs (`docker/modbus/README.md`, read
- * when the legacy suite was written), built from the same formulas rather than copied from it. The formulas are what
+ * The device here answers the SAME tables as the fixture the package's compose file runs
+ * (`tests/fixtures/docker/README.md`), built from the same formulas rather than copied from it. The formulas are what
  * they are on purpose: an off-by-one against `7000 + 11 x N` moves a value by eleven, where `1000 + N` would move it by
  * one and read like a plausible number.
  *
