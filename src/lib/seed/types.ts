@@ -12,7 +12,7 @@ import {
 } from "@/lib/db/server-catalog";
 import { isDatabaseType } from "@/lib/db/type-id";
 import type { DatabaseConnection, DatabaseType, WithLiteralSeedFile } from "@/lib/types";
-import { connectionFieldRuleRefusal } from "@/lib/db/connection-field-rules";
+import { agentCredentialStandIn, connectionFieldRuleRefusal } from "@/lib/db/connection-field-rules";
 import {
   publishedDefaultPairWarningIn,
   readOnlySeedRefusal,
@@ -873,15 +873,26 @@ function refuseBySeedCheck(engine: EngineRecord, literalValues: boolean) {
 /**
  * The load's refusal of the first field the engine's field rules refuse (docs/providers/CONTRACT.md, clause M-33), read
  * by the dialog's own evaluator over the record's rules (`connectionFieldRuleRefusal` in
- * src/lib/db/connection-field-rules.ts), so a seed file is refused what the dialog refuses, with its sentence framed as
- * the seed check's and the "Nothing was sent." ending cut. A value not judged whole (`judgedWhole`) counts as set for
- * `required` and is matched by no format or length range, while a named check still reads it, and a package's check is
- * one Studio cannot run, which refuses any value. Names the field, never the value.
+ * src/lib/db/connection-field-rules.ts), so a seed file is refused what the dialog refuses, except a required field the
+ * entry's agent credential meets, with its sentence framed as the seed check's and the "Nothing was sent." ending cut.
+ * A value not judged whole (`judgedWhole`) counts as set for `required` and is matched by no format or length range,
+ * while a named check still reads it, and a package's check is one Studio cannot run, which refuses any value. A
+ * required `user` or `password` left blank is met by the agent credential the record's grants take, complete in their
+ * form, only where the entry's own login leaves a required secret blank (`agentCredentialStandIn`): both read-only
+ * sessions open as the agent, and the open check refuses the editor's session that blank secret, so no session opens
+ * with the blank field. With every required secret set, the editor's session would open with the entry's own login,
+ * so a blank required user beside it is refused as without an agent credential. The dialog is handed no stand-in, as
+ * it tests the connection's own login. Names the field, never the value.
  */
 function refuseByFieldRules(engine: EngineRecord, literalValues: boolean) {
   return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
     const values: Readonly<Record<string, unknown>> = conn;
-    const refusal = connectionFieldRuleRefusal(engine.fieldRules, values, judgedWhole(engine, values, literalValues));
+    const refusal = connectionFieldRuleRefusal(
+      engine.fieldRules,
+      values,
+      judgedWhole(engine, values, literalValues),
+      agentCredentialStandIn(engine, values),
+    );
     if (refusal === undefined) return;
     ctx.addIssue({
       code: z.ZodIssueCode.custom,

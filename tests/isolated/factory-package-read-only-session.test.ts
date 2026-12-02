@@ -40,6 +40,7 @@ import {
   readOnlyStatementRecordRefusal,
   removeProvider,
 } from "@/lib/db/factory";
+import { agentCredentialStandIn } from "@/lib/db/connection-field-rules";
 import { IDLE_TIMEOUT_MS } from "@/lib/db/idle-sweep";
 import { ConnectionError, DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
@@ -958,6 +959,40 @@ describe("the seed's agent credential on a provider package's read-only sessions
     // The connection's own login holds no password, which the open check refuses for the editor's session.
     const error = await rejection(getOrCreateEditorSession(connection, requiresPassword, ADMIN));
     expect([(error as Error).message, errorOutcome(error)]).toEqual([required, "not-sent"]);
+    expect(names(hooks)).toEqual(["open", "open"]);
+    await clearProviderCache();
+  });
+
+  test("a required user and password both left blank beside an agent credential open both read-only sessions as the agent, in the fields the seed load's stand-in names", async () => {
+    await clearProviderCache();
+    const pair = engineOf(PAIR);
+    const requiredPassword = "Enter the password. Nothing was sent.";
+    const requiresLogin = {
+      ...pair,
+      fieldRules: {
+        connectionFields: ["user", "password"],
+        fieldRules: {
+          user: { required: "Enter the user. Nothing was sent." },
+          password: { required: requiredPassword },
+        },
+      },
+    } as EngineRecord;
+    const agent = { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() };
+    // The shape the seed load admits through the stand-in: no own user and no own password, a complete agent pair.
+    const connection = connectionOf(PAIR, { password: undefined, ...agent });
+    const hooks = record(PAIR);
+    for (const [, open] of READ_ONLY_OPENERS) await open(connection, requiresLogin, ADMIN);
+    const handed = openContexts(hooks).map(({ connection: opened }) => [opened.user, opened.password]);
+    expect(handed).toEqual([
+      [agent.agentUser, agent.agentPassword],
+      [agent.agentUser, agent.agentPassword],
+    ]);
+    // The stand-in the seed load reads answers, field for field, what each read-only session is handed.
+    const standIn = agentCredentialStandIn(requiresLogin, connection);
+    expect([standIn("user"), standIn("password"), standIn("host")]).toEqual([...(handed[0] ?? []), undefined]);
+    // The editor's session opens the connection's own login, whose blank password the open check refuses.
+    const error = await rejection(getOrCreateEditorSession(connection, requiresLogin, ADMIN));
+    expect([(error as Error).message, errorOutcome(error)]).toEqual([requiredPassword, "not-sent"]);
     expect(names(hooks)).toEqual(["open", "open"]);
     await clearProviderCache();
   });

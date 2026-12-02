@@ -8,7 +8,12 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { builtinModules } from "node:module";
 import { CONNECTION_FORM, type FieldRuleSpec } from "@/lib/db/connection-form";
-import { connectionFieldRefusal, requiredSecretOf } from "@/lib/db/connection-field-rules";
+import {
+  agentCredentialStandIn,
+  connectionFieldRefusal,
+  connectionFieldRuleRefusal,
+  requiredSecretOf,
+} from "@/lib/db/connection-field-rules";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
@@ -97,5 +102,135 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     );
     // The control: a value that is text is still read by every check.
     expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: "null" }))).toBe(sentence);
+  });
+
+  test("a required field left blank is met by a stand-in that is not blank by the field's own test, and by nothing else", () => {
+    const rules: FieldRuleSpec = {
+      connectionFields: ["user", "password", "planNote"],
+      fieldRules: {
+        user: { required: "Enter the user.", charRange: { min: 3, max: 16, sentence: "User is 3 to 16 characters." } },
+        password: { required: "Enter the password." },
+        planNote: { required: "Enter the plan." },
+      },
+      fieldClasses: { planNote: "public" },
+    };
+    const secret = randomUUID();
+    const standing =
+      (values: Readonly<Record<string, unknown>>) =>
+      (field: string): unknown =>
+        values[field];
+    const planNote = "plan";
+    // Both owner fields blank, a stand-in for each that is not blank: no refusal.
+    expect(
+      connectionFieldRuleRefusal(
+        rules,
+        { user: "", planNote },
+        undefined,
+        standing({ user: "agent", password: secret }),
+      ),
+    ).toBeUndefined();
+    // No stand-in, as every caller but the seed load reads it: the refusals as before, in declared order.
+    expect(connectionFieldRuleRefusal(rules, { user: "", planNote })).toEqual({
+      field: "user",
+      sentence: "Enter the user.",
+    });
+    expect(connectionFieldRuleRefusal(rules, { user: "owner", planNote })).toEqual({
+      field: "password",
+      sentence: "Enter the password.",
+    });
+    // A stand-in blank by the field's own test meets nothing: whitespace or a value that is not text for a secret,
+    // and no value for any other field.
+    for (const blank of ["   ", 7, null, undefined]) {
+      expect(
+        connectionFieldRuleRefusal(rules, { user: "owner", planNote }, undefined, standing({ password: blank })),
+      ).toEqual({ field: "password", sentence: "Enter the password." });
+    }
+    for (const blank of ["", null, undefined]) {
+      expect(
+        connectionFieldRuleRefusal(
+          rules,
+          { user: "owner", password: secret },
+          undefined,
+          standing({ planNote: blank }),
+        ),
+      ).toEqual({ field: "planNote", sentence: "Enter the plan." });
+    }
+    // A set value is judged by its own rules, never replaced by the stand-in.
+    expect(
+      connectionFieldRuleRefusal(
+        rules,
+        { user: "ab", password: secret, planNote },
+        undefined,
+        standing({ user: "agent", password: secret }),
+      ),
+    ).toEqual({ field: "user", sentence: "User is 3 to 16 characters." });
+    // A field its condition hides is checked by no rule, stand-in or not.
+    const hidden: FieldRuleSpec = {
+      ...rules,
+      fieldShownWhen: { user: { field: "planNote", equals: "user" } },
+    };
+    expect(
+      connectionFieldRuleRefusal(hidden, { password: secret, planNote }, undefined, standing({ user: "" })),
+    ).toBeUndefined();
+  });
+
+  test("the agent credential stands in for user and password in the form the record's grants take, complete or not at all", () => {
+    const agentUser = `agent-${randomUUID()}`;
+    const agentPassword = randomUUID();
+    const grants = (form: "pair" | "dedicated-pair" | "secret" | null, granted: "none" | "token" | null = null) => ({
+      agentCredential: form === null ? null : { form, supersededBy: [] },
+      agentCredentialForm: granted,
+    });
+    /** Field rules requiring the user and the password, the secret. */
+    const loginRequired: FieldRuleSpec = {
+      connectionFields: ["user", "password"],
+      fieldRules: { user: { required: "Enter the user." }, password: { required: "Enter the password." } },
+    };
+    /** What the stand-in answers for user, password and host, in that order. */
+    const standsIn = (
+      granted: ReturnType<typeof grants>,
+      values: Readonly<Record<string, unknown>>,
+      fieldRules: FieldRuleSpec = loginRequired,
+    ) => {
+      const standIn = agentCredentialStandIn({ grants: granted, fieldRules }, values);
+      return ["user", "password", "host"].map((field) => standIn(field));
+    };
+    const none = [undefined, undefined, undefined];
+    // No agent credential granted, or a granted form that takes none: nothing stands in.
+    expect(standsIn(grants(null), { agentUser, agentPassword })).toEqual(none);
+    expect(standsIn(grants("pair", "none"), { agentUser, agentPassword })).toEqual(none);
+    // A pair, complete: the agent's user for user and its password for password, and nothing for another field.
+    expect(standsIn(grants("pair"), { agentUser, agentPassword })).toEqual([agentUser, agentPassword, undefined]);
+    expect(standsIn(grants("dedicated-pair"), { agentUser, agentPassword })).toEqual([
+      agentUser,
+      agentPassword,
+      undefined,
+    ]);
+    // A pair with one half, or a half that is empty, is incomplete: nothing stands in.
+    expect(standsIn(grants("pair"), { agentUser })).toEqual(none);
+    expect(standsIn(grants("pair"), { agentPassword })).toEqual(none);
+    expect(standsIn(grants("pair"), { agentUser, agentPassword: "" })).toEqual(none);
+    expect(standsIn(grants("pair"), { agentUser: "", agentPassword })).toEqual(none);
+    // A secret alone: the agent's password for password, never anything for user; an agent user beside it is a form
+    // the engine does not take, so nothing stands in.
+    expect(standsIn(grants("secret", "token"), { agentPassword })).toEqual([undefined, agentPassword, undefined]);
+    expect(standsIn(grants("secret", "token"), { agentUser, agentPassword })).toEqual(none);
+    expect(standsIn(grants("secret", "token"), {})).toEqual(none);
+    // Only where the connection's own login leaves a required secret blank, so the open check refuses the editor's
+    // session: an own password set, the editor's session would open with the blank user, so nothing stands in.
+    const password = randomUUID();
+    expect(standsIn(grants("pair"), { agentUser, agentPassword, password })).toEqual(none);
+    expect(standsIn(grants("secret", "token"), { agentPassword, password })).toEqual(none);
+    expect(standsIn(grants("pair"), { agentUser, agentPassword, user: "owner" })).toEqual([
+      agentUser,
+      agentPassword,
+      undefined,
+    ]);
+    // A required user beside no required secret: the open check refuses nothing, so nothing stands in.
+    const userRequired: FieldRuleSpec = {
+      connectionFields: ["user"],
+      fieldRules: { user: { required: "Enter the user." } },
+    };
+    expect(standsIn(grants("pair"), { agentUser, agentPassword }, userRequired)).toEqual(none);
   });
 });
