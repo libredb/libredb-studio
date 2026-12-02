@@ -2683,6 +2683,105 @@
       "legacy": "A RabbitMQ connection with a blank password that reached the server, through the API or the library, built its provider, which refused it at connect with PASSWORD_REQUIRED, nothing sent (passwordOf in src/lib/db/providers/stream/rabbitmq/connection-options.ts@242a431e9).",
       "now": "Core refuses it with the same sentence before the provider is built, in the open check, not-sent; a password of only whitespace is refused there too. A blank user still reaches the package, which refuses it at connect as before.",
       "why": "A required secret a record's field rules declare is refused by core's one ordered open check (requiredSecretOf in src/lib/db/connection-field-rules.ts, read by assertOpenable in src/lib/db/open-check.ts), and the password is a secret field while the user is not."
+    },
+    {
+      "id": "rabbitmq/enginesCatalog",
+      "engine": "rabbitmq",
+      "surface": "enginesCatalog",
+      "openedBy": "#2912",
+      "legacy": "RabbitMQ's row of GET /api/engines from src/lib/db/engine-declarations/rabbitmq.json@242a431e9, which declares no object model, no request functions, no language confirmation and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no generators and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model, the dialect's generators (the tree click templates), the language confirmation row (names-no-operation, which decides alone), the agent rail and the presentation the package declares, explainReading either, and the field rules for user and password (rabbitmq/requiredCredentialsDialog); its credentialWarnings, the dialog's guest/guest caution, are unchanged (measured on the pinned broker's run).",
+      "why": "The package states each as manifest data. Its consumers are the browser's served catalog (the connection dialog, the tree, the editor and the icon read GET /api/engines) and the served engine item of the package's two live checks, which the base's record fails."
+    },
+    {
+      "id": "rabbitmq/engineListOrder",
+      "engine": "rabbitmq",
+      "surface": "engineListOrder",
+      "openedBy": "#2912",
+      "legacy": "RabbitMQ was listed in the bundled catalog's order, 27th of 43, after Prometheus and before Redis: GET /api/engines and MCP's read tool names (list_connections' read_tool enum ..., run_opcua_read, run_rabbitmq_read, run_redis_read, ...), from src/lib/db/engine-declarations/rabbitmq.json@242a431e9 among the bundled declarations.",
+      "now": "RabbitMQ is listed among the provider package engines, after Qdrant and before Sparkplug B, 40th of 43: ..., run_mtconnect_read, run_qdrant_read, run_rabbitmq_read, run_sparkplug_read, run_weaviate_read (measured by composing the served catalog from the bundled list).",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order; list_connections' read_tool enum (listedConnectionSchema in src/lib/mcp/tools/list-connections.ts) takes the statement tools in that catalog's order."
+    },
+    {
+      "id": "rabbitmq/providerMetaCapabilities",
+      "engine": "rabbitmq",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2912",
+      "legacy": "RabbitMQProvider.getCapabilities in src/lib/db/providers/stream/rabbitmq/index.ts@242a431e9: supportsInlineRowEdit, supportsTestDataGeneration, supportsResultPagination and tablesAreDerivedGroupings false, writeReach (its proof naming isAllowedOutbound in src/lib/db/providers/stream/rabbitmq/amqp/codec.ts), statementTerminator none, containerPathShapes exact, metadataOnly, and getLabels' statementLanguage, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, writeReach, statementTerminator, containerPathShapes, metadataOnly and the statementLanguage label left out, supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls; maskingExemptColumns is null on both (measured on the pinned broker's run).",
+      "why": "Every reader of the false members asks === true; statementTerminator is read only for SQL forms and an SQL editor language (query-generators.ts terminator, run-target.ts), neither of which RabbitMQ has, its tree click being the dialect's templates; the object model, write reach and the metadata-only columns are the record's object model, grants and statement language data, which the browser reads from GET /api/engines."
+    },
+    {
+      "id": "rabbitmq/providerMetaDefaultPort",
+      "engine": "rabbitmq",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2912",
+      "legacy": "RabbitMQProvider.getCapabilities defaultPort 15672 (RABBITMQ_DEFAULT_MANAGEMENT_PORT, src/lib/db/providers/stream/rabbitmq/limits.ts) in src/lib/db/providers/stream/rabbitmq/index.ts@242a431e9, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 15672, not from provider-meta."
+    },
+    {
+      "id": "rabbitmq/mcpProvenance",
+      "engine": "rabbitmq",
+      "surface": "mcpProvenance",
+      "openedBy": "#2912",
+      "legacy": "MCP's untrusted-data notice named the RabbitMQ provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@242a431e9 for the legacy provider.",
+      "now": "The notice names the RabbitMQ provider, from the provider package @libredb/provider-rabbitmq and its version, so each answer's byte_size grows by the longer notice (39 bytes at 0.1.0, measured on run_rabbitmq_read and inspect_schema).",
+      "why": "The answer comes from the package, and engineAuthor (src/lib/db/operations/provider-text.ts) names a package's author by its name and version. Its consumer is every MCP client."
+    },
+    {
+      "id": "rabbitmq/agentProvenance",
+      "engine": "rabbitmq",
+      "surface": "agentProvenance",
+      "openedBy": "#2912",
+      "legacy": "Every untrusted-content header the agent's model read for RabbitMQ (tool results, refusals the provider wrote, the context snapshot, health) named the RabbitMQ provider, bundled with Studio, through providerAuthor in src/lib/db/operations/provider-text.ts@242a431e9 and src/lib/agent/untrusted-content.ts@242a431e9.",
+      "now": "Each names the RabbitMQ provider, from the provider package @libredb/provider-rabbitmq 0.1.0; with that phrase masked every model request body of every run is equal but the refusal sentences of rabbitmq/agentRefusalSentence (measured on the pinned broker's runs).",
+      "why": "The text comes from the package, and engineAuthor (src/lib/db/operations/provider-text.ts) names a package's author by its name and version. Its consumer is the agent's model input; the MCP notice is rabbitmq/mcpProvenance."
+    },
+    {
+      "id": "rabbitmq/mcpEgressRefusal",
+      "engine": "rabbitmq",
+      "surface": "mcpEgressRefusal",
+      "openedBy": "#2912",
+      "legacy": "MCP answered a connection the egress rule refuses (DB_HTTP_BLOCK_PRIVATE_HOSTS) as the legacy provider's failure: the untrusted-data notice naming the RabbitMQ provider, then MCP_ENGINE_ERROR_PREFIX and BLOCKED_HOST, raised by the address check of httpOrigin in readConnectionOptions (src/lib/db/providers/stream/rabbitmq/connection-options.ts@242a431e9).",
+      "now": "Studio answers it in its own words, BLOCKED_HOST alone with no notice and no prefix (studioFailure in src/lib/mcp/output.ts), on run_rabbitmq_read and inspect_schema; the structured error, config, CONFIG_ERROR and not-sent, is unchanged (measured on the pinned broker's run).",
+      "why": "The refusal is core's socket egress service's (packageSocketEgress in src/lib/provider-host/open-context.ts), recorded when raised and answered from that record (recordedSocketEgressRefusal in src/lib/provider-host/socket-egress-refusals.ts, through studioFailureAnswer in src/lib/api/package-errors.ts), whose sentence is one of the three constants of EGRESS_REFUSAL_SENTENCES in src/lib/db/http/egress-policy.ts, so it carries no text of the seed, the agent or the package. Its consumer is every MCP client."
+    },
+    {
+      "id": "rabbitmq/hostTypedOptions",
+      "engine": "rabbitmq",
+      "surface": "hostTypedOptions",
+      "openedBy": "#2912",
+      "legacy": "A TLS panel that named no mode was taken as a TLS mode (nodeTlsMaterial in src/lib/db/http/node-transport.ts@242a431e9, through readConnectionOptions in src/lib/db/providers/stream/rabbitmq/connection-options.ts@242a431e9), so a plain management port answered 503, a connection failure that the port does not speak TLS; a mode that is none of the five was refused 400 config in the provider's sentence.",
+      "now": "Studio's host refuses a TLS panel whose mode the manifest does not declare before the package is called, a panel with no mode and an unknown mode alike: 400 config, not-sent, The connection's TLS mode is not one its provider package declares for the engine, so Studio does not open it.",
+      "why": "The open context hands a package a copy of the TLS panel only in a mode its declaration lists (tlsOf in src/lib/provider-host/open-context.ts), so the package states no default of its own. The connection dialog always sends a mode, so only an API caller or a hand-edited record meets it."
+    },
+    {
+      "id": "rabbitmq/tunnelRefusalOutcome",
+      "engine": "rabbitmq",
+      "surface": "tunnelRefusalOutcome",
+      "openedBy": "#2912",
+      "legacy": "An enabled SSH tunnel on a RabbitMQ connection was refused before any dial with the declaration's sentence, 400 config, outcome unknown: every legacy record offered a tunnel, so the refusal came from assertProviderTunnel (src/lib/db/tunnel-decision.ts@242a431e9) where the factory's entry points run it ahead of the tunnel and mark nothing (src/lib/db/open-check.ts@242a431e9).",
+      "now": "The same refusal in the same sentence, 400 config, answers outcome not-sent; a disabled tunnel still connects (measured on the pinned broker's run).",
+      "why": "A package's engine is offered no tunnel where its grant takes none, so the open check refuses it at its tunnel step (assertTunnelOffered in src/lib/db/open-check.ts), and every refusal assertOpenable throws is marked not-sent: nothing was opened. Its consumers are the connection dialog's error and every reader of the error record's outcome."
+    },
+    {
+      "id": "rabbitmq/consolePageLimit",
+      "engine": "rabbitmq",
+      "surface": "consolePageLimit",
+      "openedBy": "#2912",
+      "legacy": "RabbitMQProvider.query in src/lib/db/providers/stream/rabbitmq/index.ts@242a431e9 answered a read whole whatever page the request named: a 500-row read under options.limit 100 answered 500 rows with pagination limit 100, hasMore false and wasLimited true.",
+      "now": "The host cuts a read at the request's page: the same read answers 100 rows (totalReturned 100, hasMore false), an offset is refused 400, not-sent, This connection's provider package does not take an offset, so Studio asks for no page after the first. (src/lib/provider-host/access.ts), and options.unlimited 400 FACET_NOT_OFFERED; so the rows past a page smaller than the read are not reachable. No Studio surface is lost: no read answers more than 500 rows (limit 501 is refused on both), the console sends DEFAULT_QUERY_LIMIT 500 (src/hooks/use-query-execution.ts), so every row of one read is answered on its first page on both, and only an API caller with a smaller page meets it. Backlog PP275 brings those rows back by honouring offset, as the Load More path Modbus's switch put on main offers (recordCapabilities in src/lib/db/client-capabilities.ts).",
+      "why": "The host pages every package engine's rows (sessionPagedStatement in src/lib/api/session-target.ts), as modbus/consolePageLimit and milvus/consolePageLimit record; RabbitMQ's console execute honours no offset."
+    },
+    {
+      "id": "rabbitmq/consoleQueryTimeout",
+      "engine": "rabbitmq",
+      "surface": "consoleQueryTimeout",
+      "openedBy": "#2912",
+      "legacy": "A console read ran under the connection's query timeout alone (readDependencies' queryTimeoutMs in src/lib/db/providers/stream/rabbitmq/index.ts@242a431e9): with a query timeout of 1 ms a read was refused in 6 ms, 503 connection, The connection got no answer after 0.1 seconds: ...",
+      "now": "The host hands the package a deadline of the query timeout plus EXECUTE_SLACK_MS, 10 s (executeDeadlineFor in src/lib/api/editor-query.ts), so the same read runs to its 1 s idle stop (RABBITMQ_IDLE_MS) and answers 200 with no rows and the idle warning; a RabbitMQ read now runs up to its query timeout plus 10 s, at most the package's 30 s (RABBITMQ_READ_DEADLINE_MS). Test Connection with a query timeout of 1 ms succeeds on both (measured on the pinned broker's run). Backlog PP279 weighs the host's slack against a configured query timeout for every package engine.",
+      "why": "The slack is the host's rule for every package engine, so the engine's own deadline answers first; RabbitMQ's read has no engine-side timeout. Its consumer is the connection dialog's query timeout."
     }
   ]
 }
