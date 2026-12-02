@@ -20,6 +20,8 @@ import {
 } from "@grpc/grpc-js";
 import { fromJSON, type MethodDefinition } from "@grpc/proto-loader";
 import { ClosingCredentials, type GrpcCall, grpcChannelOptions, openGrpcChannel } from "@libredb/provider-sdk/grpc";
+import { LOOKUP_CASES, LOOKUP_FACTS, TLS_CASE, TLS_FACTS } from "../helpers/grpc-lookup-cases";
+import { ADDRESS_IDENTITY, makeNetTlsMaterial, NAME_IDENTITY } from "../helpers/tls-material";
 
 /** The error a call rejects with; a call that answers fails the test. */
 async function failure(call: Promise<unknown>): Promise<unknown> {
@@ -194,6 +196,7 @@ describe("over grpc-js: one channel, its calls and its close", () => {
       receiveCapBytes: 1024,
       retries: "none",
       unsent: unsentNever,
+      lookup: () => null,
     });
     await Bun.sleep(100);
     expect(accepted).toBe(0);
@@ -206,7 +209,13 @@ describe("over grpc-js: one channel, its calls and its close", () => {
 
   test("a unary call round-trips, with the call's metadata and nothing else", async () => {
     const { server, target, seen } = await serve();
-    const channel = openGrpcChannel({ target, receiveCapBytes: 1024, retries: "transparent", unsent: unsentNever });
+    const channel = openGrpcChannel({
+      target,
+      receiveCapBytes: 1024,
+      retries: "transparent",
+      unsent: unsentNever,
+      lookup: () => null,
+    });
     try {
       const answer = await channel.unary(ECHO, { text: "a" }, callOf({ metadata: { token: "t1", hasleader: "true" } }));
       expect(answer).toEqual({ text: "echo a" });
@@ -233,6 +242,7 @@ describe("over grpc-js: one channel, its calls and its close", () => {
         statuses.push(status);
         return unsent;
       },
+      lookup: () => null,
     });
     const aborted = new AbortController();
     aborted.abort();
@@ -246,7 +256,13 @@ describe("over grpc-js: one channel, its calls and its close", () => {
 
   test("an abort after the send is grpc-js's cancel, never unsent", async () => {
     const { server, target, seen } = await serve();
-    const channel = openGrpcChannel({ target, receiveCapBytes: 1024, retries: "none", unsent: unsentNever });
+    const channel = openGrpcChannel({
+      target,
+      receiveCapBytes: 1024,
+      retries: "none",
+      unsent: unsentNever,
+      lookup: () => null,
+    });
     const controller = new AbortController();
     try {
       const pending = failure(channel.unary(ECHO, { text: "hold" }, callOf({ signal: controller.signal })));
@@ -263,7 +279,13 @@ describe("over grpc-js: one channel, its calls and its close", () => {
 
   test("a deadline after the send is DEADLINE_EXCEEDED", async () => {
     const { server, target, seen } = await serve();
-    const channel = openGrpcChannel({ target, receiveCapBytes: 1024, retries: "none", unsent: unsentNever });
+    const channel = openGrpcChannel({
+      target,
+      receiveCapBytes: 1024,
+      retries: "none",
+      unsent: unsentNever,
+      lookup: () => null,
+    });
     try {
       // The control call connects the channel, so the held call's deadline runs after its send.
       await channel.unary(ECHO, { text: "a" }, callOf());
@@ -280,7 +302,13 @@ describe("over grpc-js: one channel, its calls and its close", () => {
 
   test("a bidirectional stream reads its messages in order, then the end", async () => {
     const { server, target } = await serve();
-    const channel = openGrpcChannel({ target, receiveCapBytes: 1024, retries: "none", unsent: unsentNever });
+    const channel = openGrpcChannel({
+      target,
+      receiveCapBytes: 1024,
+      retries: "none",
+      unsent: unsentNever,
+      lookup: () => null,
+    });
     try {
       const stream = channel.bidiStream(CHAT, callOf());
       stream.write({ text: "two" });
@@ -304,7 +332,13 @@ describe("over grpc-js: one channel, its calls and its close", () => {
 
   test("a stream the server fails yields its messages, then the call's error, never a clean end", async () => {
     const { server, target } = await serve();
-    const channel = openGrpcChannel({ target, receiveCapBytes: 1024, retries: "none", unsent: unsentNever });
+    const channel = openGrpcChannel({
+      target,
+      receiveCapBytes: 1024,
+      retries: "none",
+      unsent: unsentNever,
+      lookup: () => null,
+    });
     try {
       const stream = channel.bidiStream(CHAT, callOf());
       stream.write({ text: "fail" });
@@ -321,7 +355,13 @@ describe("over grpc-js: one channel, its calls and its close", () => {
 
   test("close() cancels every open stream before it ends the sockets", async () => {
     const { server, target, seen } = await serve();
-    const channel = openGrpcChannel({ target, receiveCapBytes: 1024, retries: "none", unsent: unsentNever });
+    const channel = openGrpcChannel({
+      target,
+      receiveCapBytes: 1024,
+      retries: "none",
+      unsent: unsentNever,
+      lookup: () => null,
+    });
     const stream = channel.bidiStream(CHAT, callOf());
     stream.write({ text: "hold" });
     await eventually(() => seen.chats === 1);
@@ -336,7 +376,13 @@ describe("over grpc-js: one channel, its calls and its close", () => {
 
   test("close() runs its three steps in order: the open streams, then the client, then the sockets", async () => {
     const { server, target, seen } = await serve();
-    const channel = openGrpcChannel({ target, receiveCapBytes: 1024, retries: "none", unsent: unsentNever });
+    const channel = openGrpcChannel({
+      target,
+      receiveCapBytes: 1024,
+      retries: "none",
+      unsent: unsentNever,
+      lookup: () => null,
+    });
     const stream = channel.bidiStream(CHAT, callOf());
     stream.write({ text: "hold" });
     await eventually(() => seen.chats === 1);
@@ -377,6 +423,7 @@ describe("over grpc-js: one channel, its calls and its close", () => {
       receiveCapBytes: 1024,
       retries: "none",
       unsent: unsentNever,
+      lookup: () => null,
     });
     const controller = new AbortController();
     const removed = spyOn(controller.signal, "removeEventListener");
@@ -388,7 +435,13 @@ describe("over grpc-js: one channel, its calls and its close", () => {
 
   test("an answer past the receive cap fails naming the cap and is never read", async () => {
     const { server, target } = await serve();
-    const channel = openGrpcChannel({ target, receiveCapBytes: 1024, retries: "none", unsent: unsentNever });
+    const channel = openGrpcChannel({
+      target,
+      receiveCapBytes: 1024,
+      retries: "none",
+      unsent: unsentNever,
+      lookup: () => null,
+    });
     try {
       const error = await failure(channel.unary(ECHO, { text: "big" }, callOf()));
       expect(error).toMatchObject({ code: 8 });
@@ -398,4 +451,106 @@ describe("over grpc-js: one channel, its calls and its close", () => {
       server.forceShutdown();
     }
   }, 10_000);
+});
+
+describe("the channel's lookup", () => {
+  // The cases live in a helper that the Node child of lookup-runtimes.test.ts runs too, with the same facts.
+  const run = async (name: keyof typeof LOOKUP_CASES) => expect(await LOOKUP_CASES[name]()).toEqual(LOOKUP_FACTS[name]);
+
+  test("a gRPC channel dials only addresses its caller's lookup answered", async () => {
+    await run("dials only answered");
+  }, 15_000);
+
+  test("a literal host is checked by the source when the channel opens, and never reaches a lookup", async () => {
+    await run("literal checked");
+  }, 15_000);
+
+  test("an answer that is not an IP address is dialled nowhere", async () => {
+    await run("non-address answer");
+  }, 15_000);
+
+  test("a refusal the lookup calls back with is each unsent call's error, the very object", async () => {
+    await run("refusal is the object");
+  }, 15_000);
+
+  test("a lookup that throws is a refusal, not a crash of the call", async () => {
+    await run("lookup throws");
+  }, 15_000);
+
+  test("a call already in flight when a later lookup refuses keeps grpc-js's own error", async () => {
+    await run("in flight keeps its error");
+  }, 15_000);
+
+  test("a reconnect asks the lookup again, and dials nothing once it refuses", async () => {
+    await run("reconnects");
+  }, 20_000);
+
+  test("the authority and the TLS identity a server sees are the base's, direct and through a tunnel's shape", async () => {
+    await run("authority");
+    const material = makeNetTlsMaterial();
+    expect(
+      await TLS_CASE({
+        ca: material.ca,
+        byName: material.byName,
+        byAddress: material.byAddress,
+        nameIdentity: NAME_IDENTITY,
+        addressIdentity: ADDRESS_IDENTITY,
+      }),
+    ).toEqual(TLS_FACTS);
+  }, 30_000);
+
+  test("a name that does not resolve and a port nothing listens on fail in grpc-js's own words", async () => {
+    await run("failure texts");
+  }, 20_000);
+
+  test("close() during a lookup dials nothing afterwards", async () => {
+    await run("close during lookup");
+  }, 15_000);
+
+  test("a config without a lookup source, or a source that answers neither a lookup nor null, is refused before any channel", () => {
+    const base = { target: "dns:127.0.0.1:1", receiveCapBytes: 1024, retries: "none", unsent: unsentNever } as const;
+    expect(() => openGrpcChannel(base as unknown as Parameters<typeof openGrpcChannel>[0])).toThrow(
+      new TypeError("Invalid lookup: expected the source of the lookup this connection's sockets dial through"),
+    );
+    expect(() =>
+      openGrpcChannel({ ...base, lookup: (() => 42) as unknown as Parameters<typeof openGrpcChannel>[0]["lookup"] }),
+    ).toThrow(new TypeError("Invalid lookup: the source answered neither a lookup nor null"));
+    // The source is asked with the bare host: an IPv6 literal without its brackets.
+    const asked: string[] = [];
+    openGrpcChannel({
+      ...base,
+      target: "dns:[::1]:1",
+      lookup: (host) => {
+        asked.push(host);
+        return null;
+      },
+    }).close();
+    expect(asked).toEqual(["::1"]);
+  });
+
+  test("a target that is not dns:<host>:<port> is refused", () => {
+    const refused = new RangeError("Invalid gRPC target: expected dns:<host>:<port>, as grpcTarget writes it");
+    let asked = 0;
+    for (const target of [
+      "dns://8.8.8.8/db.invalid:1",
+      "ipv4:127.0.0.1:1",
+      "dns:db.invalid",
+      "db.invalid:1",
+      "dns::1",
+    ]) {
+      expect(() =>
+        openGrpcChannel({
+          target,
+          receiveCapBytes: 1024,
+          retries: "none",
+          unsent: unsentNever,
+          lookup: () => {
+            asked++;
+            return null;
+          },
+        }),
+      ).toThrow(refused);
+    }
+    expect(asked).toBe(0);
+  });
 });

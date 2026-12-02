@@ -283,7 +283,11 @@ describe("in a Node child, the production runtime", () => {
       child.exited,
     ]);
     if (exitCode !== 0) throw new Error(`The Node child exited ${exitCode}: ${stderr}`);
-    ({ version, outcomes } = JSON.parse(stdout.trim()) as { version: string; outcomes: SparkHandshakeOutcome[] });
+    // The report is the child's last line: the egress decision core's gRPC binding reads is logged once before it.
+    ({ version, outcomes } = JSON.parse(stdout.trim().split("\n").at(-1) as string) as {
+      version: string;
+      outcomes: SparkHandshakeOutcome[];
+    });
   }, 120_000);
 
   test("the child is Node and says which version ran the cases", () => {

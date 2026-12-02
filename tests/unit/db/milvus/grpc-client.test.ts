@@ -31,6 +31,7 @@ import {
   MilvusError,
   type WireShowCollectionsRequest,
 } from "@/lib/db/providers/vector/milvus/client";
+import * as egressPolicy from "@/lib/db/http/egress-policy";
 import type { MilvusConnectionOptions } from "@/lib/db/providers/vector/milvus/connection-options";
 import { MilvusUnsentStatus, toMilvusError, toProviderError } from "@/lib/db/providers/vector/milvus/errors";
 import {
@@ -303,6 +304,12 @@ describe("over grpc-js: the channel dials only the configured endpoint (E1, E2, 
     const txt = spyOn(dns.promises, "resolveTxt").mockImplementation((async () => [
       [`grpc_config=${JSON.stringify([{ serviceConfig: retryPolicy }])}`],
     ]) as never);
+    // The channel resolves the name through the lookup core's egress rule answers, and grpc-js's own resolver never
+    // sees it; the spies above answer the control channel below, which grpc-js resolves.
+    const channelLookup = spyOn(egressPolicy, "socketEgress").mockImplementation(
+      (() => (_hostname: string, _options: unknown, callback: (...args: unknown[]) => void) =>
+        callback(null, [{ address: "127.0.0.1", family: 4 }])) as never,
+    );
     try {
       const target = `dns:milvus-txt.test:${port}`;
       const channel = grpcWireTransport({ ...PLAINTEXT, target });
@@ -337,6 +344,7 @@ describe("over grpc-js: the channel dials only the configured endpoint (E1, E2, 
     } finally {
       lookup.mockRestore();
       txt.mockRestore();
+      channelLookup.mockRestore();
       server.forceShutdown();
     }
   }, 20_000);

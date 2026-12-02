@@ -43,8 +43,11 @@ export const INVALID_MAX_RESPONSE_BYTES = "Invalid maxResponseBytes: expected a 
 const SCHEME_MISMATCH = "Invalid TLS settings: an https origin needs TLS material, and an http origin takes none";
 const TLS_UNSTATED =
   "Invalid TLS settings: an https origin states whether the server's certificate is verified and the identity it is checked against";
-const LOOKUP_UNSTATED = "Invalid lookup: expected the source of the lookup this connection's sockets dial through";
-const LOOKUP_UNANSWERED = "Invalid lookup: the source answered neither a lookup nor null";
+/** The refusal of a lookup source that is not a function; the gRPC channel refuses with it too. */
+export const LOOKUP_UNSTATED =
+  "Invalid lookup: expected the source of the lookup this connection's sockets dial through";
+/** The refusal of a source that answered neither a lookup nor null; the gRPC channel refuses with it too. */
+export const LOOKUP_UNANSWERED = "Invalid lookup: the source answered neither a lookup nor null";
 const CLOSED = "The connection was closed, so the request did not complete";
 /** A 101 answer, refused on every transport as a network failure. */
 export const SWITCHED_PROTOCOLS =

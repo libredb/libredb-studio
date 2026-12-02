@@ -142,6 +142,7 @@ async function onServer(
     unsent: () => {
       throw new Error("unsent was called, though this call left the client");
     },
+    lookup: () => null,
   });
   try {
     return { name, facts: await body(channel, seen) };

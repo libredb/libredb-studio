@@ -1317,7 +1317,10 @@ interface ChildReport {
   readonly openSockets: string[];
 }
 
-/** The first line a child writes, or undefined when its output ends before one. */
+/**
+ * The first line a child writes that is its JSON report, or undefined when its output ends before one: the egress
+ * decision core's gRPC binding reads is logged once before it.
+ */
 async function firstLine(output: ReadableStream<Uint8Array>): Promise<string | undefined> {
   const reader = output.getReader();
   const decoder = new TextDecoder();
@@ -1326,8 +1329,11 @@ async function firstLine(output: ReadableStream<Uint8Array>): Promise<string | u
     // oxlint-disable-next-line no-await-in-loop -- the child's output arrives one chunk after another.
     const { done, value } = await reader.read();
     if (value !== undefined) text += decoder.decode(value, { stream: true });
-    const end = text.indexOf("\n");
-    if (end !== -1) return text.slice(0, end);
+    for (let end = text.indexOf("\n"); end !== -1; end = text.indexOf("\n")) {
+      const line = text.slice(0, end);
+      text = text.slice(end + 1);
+      if (line.startsWith("{")) return line;
+    }
     if (done) return undefined;
   }
 }

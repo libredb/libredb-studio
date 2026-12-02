@@ -11,11 +11,22 @@ import {
   type ClientDuplexStream,
   type ClientReadableStream,
   credentials,
+  experimental,
   type MethodDefinition,
   Metadata,
   type ServiceError,
+  status,
 } from "@grpc/grpc-js";
+import { LOOKUP_UNANSWERED, LOOKUP_UNSTATED, type LookupSource } from "../net/transport-core";
 import { ClosingCredentials, grpcChannelCredentials } from "./credentials";
+import {
+  DIAL_RECORD_KEY,
+  DialRecord,
+  LOOKUP_SCHEME,
+  LookupGatedCredentials,
+  RUNTIME_LOOKUP,
+  registerLookupResolver,
+} from "./resolver";
 import type { GrpcTlsOptions } from "./tls";
 
 /**
@@ -79,8 +90,15 @@ export interface GrpcCall {
 }
 
 export interface GrpcChannelConfig {
-  /** `dns:<host>:<port>` from validated parts, never a server's string. */
+  /** `dns:<host>:<port>` from validated parts (`grpcTarget`), never a server's string; no other form is taken. */
   readonly target: string;
+  /**
+   * Stated, never defaulted: the source of the lookup that answers every address this channel dials, `/net`'s
+   * `LookupSource`. It is asked once, when the channel opens, with the target's bare host (an IPv6 literal without its
+   * brackets): it throws its refusal, answers the lookup, or answers null for the runtime's own resolver. A provider
+   * package passes its call's socket egress service, `(host) => ctx.socketEgress.lookup(host)`.
+   */
+  readonly lookup: LookupSource;
   /** Undefined is plaintext. */
   readonly tls?: GrpcTlsOptions;
   /** `grpc.max_receive_message_length`; required, no default. */
@@ -131,24 +149,49 @@ export interface GrpcChannel {
   close(): void;
 }
 
-/** Opens the channel over `ClosingCredentials(grpcChannelCredentials(config.tls))`; sends nothing and dials nothing. */
+/** The refusal of a target that is not `dns:<host>:<port>` with no authority part. */
+const INVALID_TARGET = "Invalid gRPC target: expected dns:<host>:<port>, as grpcTarget writes it";
+
+/** The host and port of a `dns:<host>:<port>` target, the host bare; a RangeError for any other form. */
+function targetParts(target: string): { readonly host: string; readonly port: number; readonly path: string } {
+  const path = target.startsWith("dns:") && !target.startsWith("dns:/") ? target.slice("dns:".length) : "";
+  const parts = path === "" ? null : experimental.splitHostPort(path);
+  if (parts === null || parts.host === "" || parts.port === undefined) throw new RangeError(INVALID_TARGET);
+  return { host: parts.host, port: parts.port, path };
+}
+
+/**
+ * Opens the channel; sends nothing and dials nothing. The target is read first, then the caller's lookup source is
+ * asked once with its bare host, and what the source throws, the refusal of a literal it does not admit among them,
+ * is thrown as raised, before any grpc-js object exists. The channel is built on the SDK's own scheme
+ * (`LOOKUP_SCHEME`, resolver.ts) over `ClosingCredentials(LookupGatedCredentials(grpcChannelCredentials(config.tls)))`,
+ * so every address it dials is one the answered lookup gave, and its authority, TLS server name and checked name are
+ * what a `dns:` target gives. `GRPC_NODE_USE_ALTERNATIVE_RESOLVER` and a `dns://<server>/` authority therefore never
+ * reach these channels.
+ */
 export function openGrpcChannel(config: GrpcChannelConfig): GrpcChannel {
-  const closing = new ClosingCredentials(grpcChannelCredentials(config.tls));
-  const client = new Client(
-    config.target,
-    closing,
-    grpcChannelOptions({
+  const { host, port, path } = targetParts(config.target);
+  if (typeof config.lookup !== "function") throw new TypeError(LOOKUP_UNSTATED);
+  const answered = config.lookup(host);
+  if (answered !== null && typeof answered !== "function") throw new TypeError(LOOKUP_UNANSWERED);
+  const record = new DialRecord(answered ?? RUNTIME_LOOKUP, host, port);
+  registerLookupResolver();
+  const closing = new ClosingCredentials(new LookupGatedCredentials(grpcChannelCredentials(config.tls), record));
+  const client = new Client(`${LOOKUP_SCHEME}:${path}`, closing, {
+    ...grpcChannelOptions({
       receiveCapBytes: config.receiveCapBytes,
       retries: config.retries,
       ...(config.tls === undefined ? {} : { serverNameOverride: config.tls.serverNameOverride }),
     }),
-  );
+    [DIAL_RECORD_KEY]: record,
+  });
   const streams = new Set<{ cancel(): void }>();
+  const failed: FailureRule = { unsent: config.unsent, record };
   return {
-    unary: (method, request, call) => unaryCall(client, method, request, call, config.unsent),
-    bidiStream: (method, call) => openStream(client, method, call, streams, config.unsent),
+    unary: (method, request, call) => unaryCall(client, method, request, call, failed),
+    bidiStream: (method, call) => openStream(client, method, call, streams, failed),
     serverStream: (method, request, call, limits) =>
-      openServerStream(client, method, request, call, limits, streams, config.unsent),
+      openServerStream(client, method, request, call, limits, streams, failed),
     close: () => {
       // Each stream ends with call.cancel(), grpc-js's close() releases the subchannels, and every socket they still
       // hold ends last, whatever it waits for.
@@ -193,18 +236,24 @@ function pickNotice(): { readonly credentials: CallCredentials; readonly picked:
   };
 }
 
+/** What a call's failure is read with: the provider's `unsent` error and the channel's dial record. */
+interface FailureRule {
+  readonly unsent: GrpcChannelConfig["unsent"];
+  readonly record: DialRecord;
+}
+
 /**
- * The failure a call raises: grpc-js's own, or the provider's `unsent` error for a call its own signal ended before
- * grpc-js gave it a transport, which grpc-js words as it words a cancel after the send, so that the provider reads the
- * request as never sent.
+ * The failure a call raises: the provider's `unsent` error for a call its own signal ended before grpc-js gave it a
+ * transport, which grpc-js words as it words a cancel after the send, so that the provider reads the request as never
+ * sent; then, for an UNAVAILABLE status on a call grpc-js never gave a transport while the latest answer of the
+ * channel's lookup is a refusal, that refusal, the very object the lookup raised, so the caller reads its own refusal
+ * and nothing was sent; else grpc-js's own error.
  */
-function callFailure(
-  error: ServiceError,
-  signal: AbortSignal,
-  picked: boolean,
-  unsent: GrpcChannelConfig["unsent"],
-): Error {
-  return signal.aborted && !picked ? unsent(error) : error;
+function callFailure(error: ServiceError, signal: AbortSignal, picked: boolean, rule: FailureRule): Error {
+  if (signal.aborted && !picked) return rule.unsent(error);
+  const refusal = rule.record.refusal();
+  if (!picked && error.code === status.UNAVAILABLE && refusal !== null) return refusal as Error;
+  return error;
 }
 
 function unaryCall(
@@ -212,7 +261,7 @@ function unaryCall(
   method: MethodDefinition<object, object>,
   request: object,
   call: GrpcCall,
-  unsent: GrpcChannelConfig["unsent"],
+  rule: FailureRule,
 ): Promise<object> {
   const pick = pickNotice();
   return new Promise<object>((resolve, reject) => {
@@ -227,7 +276,7 @@ function unaryCall(
       { deadline: call.deadline, credentials: pick.credentials },
       (error, value) => {
         release();
-        if (error) reject(callFailure(error, call.signal, pick.picked(), unsent));
+        if (error) reject(callFailure(error, call.signal, pick.picked(), rule));
         else resolve(value as object);
       },
     );
@@ -254,7 +303,7 @@ function openStream(
   method: MethodDefinition<object, object>,
   call: GrpcCall,
   open: Set<{ cancel(): void }>,
-  unsent: GrpcChannelConfig["unsent"],
+  rule: FailureRule,
 ): GrpcBidiStream {
   const pick = pickNotice();
   const duplex: ClientDuplexStream<object, object> = client.makeBidiStreamRequest(
@@ -279,7 +328,7 @@ function openStream(
   });
   // grpc-js emits a failed call's error before its end, so a reader meets the error, never a clean end.
   duplex.on("error", (error: ServiceError) => {
-    const raised = callFailure(error, call.signal, pick.picked(), unsent);
+    const raised = callFailure(error, call.signal, pick.picked(), rule);
     failure = { error: raised };
     for (const reader of waiting.splice(0)) reader.reject(raised);
   });
@@ -319,7 +368,7 @@ function openServerStream(
   call: GrpcCall,
   limits: GrpcServerStreamLimits,
   open: Set<{ cancel(): void }>,
-  unsent: GrpcChannelConfig["unsent"],
+  rule: FailureRule,
 ): GrpcServerStream {
   if (!Number.isInteger(limits.maxReceivedBytes) || limits.maxReceivedBytes < 1) {
     throw new RangeError("maxReceivedBytes must be a whole number of at least 1");
@@ -373,7 +422,7 @@ function openServerStream(
   });
   // After a truncation the status grpc-js raises is the cancel this stream asked for, so it is not a failure.
   readable.on("error", (error: ServiceError) => {
-    if (!truncated) failure = { error: callFailure(error, call.signal, pick.picked(), unsent) };
+    if (!truncated) failure = { error: callFailure(error, call.signal, pick.picked(), rule) };
     finish();
   });
   open.add(entry);
