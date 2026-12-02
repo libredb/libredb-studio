@@ -36,11 +36,12 @@ describe("the backend protocol", () => {
     assert.equal(EXIT_NOTIFICATION, "exit");
   });
 
-  it("speaks protocol version 3", () => {
-    // Version 3: engines/list lists the backend's served records and the backend decides its own enabled set, so a
-    // version 2 host, which forks its child with an engine list of its own, is refused at the handshake. Version 2
-    // carried the run confirmation (FND-5 slice 6e).
-    assert.equal(PROTOCOL_VERSION, 3);
+  it("speaks protocol version 4", () => {
+    // Version 4: engines/list lists the fields an engine declares for itself, each with the class Studio grants it, so a
+    // version 3 host, which reads every listed field as one of Studio's own, is refused at the handshake. Version 3:
+    // engines/list lists the backend's served records and the backend decides its own enabled set. Version 2 carried the
+    // run confirmation (FND-5 slice 6e).
+    assert.equal(PROTOCOL_VERSION, 4);
   });
 
   it("gives no two methods one name", () => {

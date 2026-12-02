@@ -1,8 +1,9 @@
 // The engine catalogue engines/list answers (part 2, "Where each per-engine fact comes from"): each external engine
 // of the catalog the backend serves (`servedEngines()`, src/lib/db/server-catalog.ts), with the form facts its record's
-// client facts hold, a legacy engine's and an admitted package's alike. It reads only a record's id and its `client`,
-// constructs no provider and imports no engine table: the connection dialog's field vocabulary is the one Studio
-// table it reads, to refuse a field the dialog does not draw.
+// client facts hold, a legacy engine's and an admitted package's alike. It reads only a record's id, its `client` and
+// the classes its grants give the fields the engine declares for itself, constructs no provider and imports no engine
+// table: the connection dialog's field vocabulary is the one Studio table it reads, to refuse a field that is neither
+// one of Studio's own nor declared by the engine.
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import {
@@ -14,26 +15,38 @@ import {
 import type { ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import type { DialogFieldName } from "@libredb/provider-sdk/manifest";
-import type { EngineCatalog, EngineField, EngineForm } from "../protocol";
+import type { DeclaredEngineField, EngineCatalog, EngineField, EngineForm } from "../protocol";
 
 const PLACEABLE: ReadonlySet<ConnectionField> = new Set(PLACEABLE_FIELDS);
 
-function isPlaceable(field: ConnectionField): field is PlaceableField {
-  return PLACEABLE.has(field);
+function isPlaceable(field: string): field is PlaceableField {
+  return PLACEABLE.has(field as ConnectionField);
 }
 
 /**
- * `field` as a field of Studio's connection dialog.
+ * How the flow asks and stores `field`, one of `record`'s fields: null for one of Studio's connection fields, else the
+ * class the record's grants give the field the engine declares for itself and the input kind its declared control
+ * reads as.
  *
- * @throws {Error} Naming the engine and the field, for a field the dialog does not draw: a seed-only field, which the
- * SDK's validator refuses in an engine's `connection.fields` (`field-seed-only`), so only a record no admission
- * composed reaches this refusal; no legacy engine does.
+ * @throws {Error} Naming the engine and the field, for a field the dialog does not draw, neither one of Studio's own nor
+ * declared by the engine: a seed-only field, which the SDK's validator refuses in an engine's `connection.fields` (`field-seed-only`),
+ * or an undeclared name (`field-not-declared`), so only a record no admission composed reaches this refusal; no legacy
+ * engine does. Naming the engine and the field too, for a declared field the record's grants give no class, which the
+ * grant composition gives every declared field.
  */
-function dialogField(id: string, field: string): ConnectionField {
-  if (!Object.hasOwn(CONNECTION_FIELD_DESCRIPTORS, field)) {
-    throw new Error(`${id} declares the connection field ${field}, which Studio's connection dialog does not draw.`);
+function declaredOf(record: EngineRecord, field: string): DeclaredEngineField | null {
+  if (Object.hasOwn(CONNECTION_FIELD_DESCRIPTORS, field)) return null;
+  const entry = record.client.connection.declaredFields.find(({ name }) => name === field);
+  if (entry === undefined) {
+    throw new Error(
+      `${record.id} declares the connection field ${field}, which Studio's connection dialog does not draw.`,
+    );
   }
-  return field as ConnectionField;
+  const granted = record.grants.connectionFieldClasses.find((each) => each.field === field);
+  if (granted === undefined) {
+    throw new Error(`${record.id} declares the connection field ${field}, to which Studio's grant gives no class.`);
+  }
+  return { class: granted.class, input: entry.dialog.control.kind === "textarea" ? "none" : "text" };
 }
 
 /**
@@ -42,7 +55,7 @@ function dialogField(id: string, field: string): ConnectionField {
  */
 function declared(
   list: readonly { readonly field: DialogFieldName; readonly text: string }[],
-  field: ConnectionField,
+  field: string,
 ): string | null {
   const text = list.find((entry) => entry.field === field)?.text;
   return text === undefined || text === "" ? null : text;
@@ -55,7 +68,7 @@ function declared(
  * the sentence the web dialog refuses it with (`connectionFieldPlacement` in src/lib/db/connection-form.ts). The SDK's
  * validator refuses such a declaration (`placement-missing`), so only a record no admission composed reaches it.
  */
-function placement(displayName: string, form: ConnectionFormEntry, field: ConnectionField): EngineField["placement"] {
+function placement(displayName: string, form: ConnectionFormEntry, field: string): EngineField["placement"] {
   if (!isPlaceable(field)) return "open";
   const where = form.dialog.placement.find((entry) => entry.field === field)?.where;
   if (where === undefined) throw new Error(`${displayName} declares no placement for ${field}`);
@@ -75,16 +88,14 @@ export function engineForm(record: EngineRecord): EngineForm {
     pasteScheme: client.connectionString.scheme,
     keepsPastedString: client.connection.dialogOffersUri,
     offersSsl: form.tls.modes.length > 0,
-    fields: client.connection.fields.map((name) => {
-      const field = dialogField(record.id, name);
-      return {
-        name: field,
-        label: declared(form.dialog.labels, field),
-        hint: declared(form.dialog.hints, field),
-        placeholder: declared(form.dialog.placeholders, field),
-        placement: placement(client.displayName, form, field),
-      };
-    }),
+    fields: client.connection.fields.map((name) => ({
+      name,
+      label: declared(form.dialog.labels, name),
+      hint: declared(form.dialog.hints, name),
+      placeholder: declared(form.dialog.placeholders, name),
+      placement: placement(client.displayName, form, name),
+      declared: declaredOf(record, name),
+    })),
   };
 }
 

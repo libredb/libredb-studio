@@ -320,8 +320,8 @@ describe("the child's refusals", () => {
 describe("initialize", () => {
   it("answers the protocol version, the runtime and the enabled providers", () => {
     const { handlers } = backend();
-    assert.deepEqual(handlers.initialize({ protocolVersion: 3 }), {
-      protocolVersion: 3,
+    assert.deepEqual(handlers.initialize({ protocolVersion: 4 }), {
+      protocolVersion: 4,
       runtime: { node: "24.21.0", electron: "43.7.7", modules: "148", platform: "linux", arch: "x64" },
       enabledProviders: ["postgres", "mssql", "mysql", "mongodb"],
     });
@@ -331,7 +331,7 @@ describe("initialize", () => {
     const versions: NodeJS.ProcessVersions = { ...RUNTIME.versions };
     delete versions.electron;
     const { factory } = fakeFactory(fakeProvider(), { enabledProviderTypes: () => null });
-    const answer = createHandlers(factory, { ...RUNTIME, versions }).initialize({ protocolVersion: 3 });
+    const answer = createHandlers(factory, { ...RUNTIME, versions }).initialize({ protocolVersion: 4 });
     assert.equal(answer.runtime.electron, null);
     assert.equal(answer.enabledProviders, null);
   });
@@ -340,7 +340,7 @@ describe("initialize", () => {
     refusedNow(
       () => backend().handlers.initialize({ protocolVersion: 2 }),
       500,
-      "The LibreDB backend speaks protocol version 3, but the extension sent version 2. Reinstall the LibreDB extension.",
+      "The LibreDB backend speaks protocol version 4, but the extension sent version 2. Reinstall the LibreDB extension.",
       { code: "PROTOCOL_MISMATCH" },
     );
   });
@@ -349,7 +349,7 @@ describe("initialize", () => {
     const { factory } = fakeFactory();
     const handlers = createHandlers(factory, { ...RUNTIME, versions: { ...RUNTIME.versions, node: "22.11.0" } });
     refusedNow(
-      () => handlers.initialize({ protocolVersion: 3 }),
+      () => handlers.initialize({ protocolVersion: 4 }),
       500,
       "The LibreDB backend needs Node 24.0.0 or later and was started on Node 22.11.0.",
       { code: "RUNTIME_UNSUPPORTED" },
@@ -2689,7 +2689,7 @@ describe("registerHandlers", () => {
   /** served, after an initialize the child answered. */
   async function initialized(over: Partial<BackendHandlers> = {}, made = fakeFactory()) {
     const session = served(over, made);
-    await session.host.sendRequest(METHODS.initialize, { protocolVersion: 3 });
+    await session.host.sendRequest(METHODS.initialize, { protocolVersion: 4 });
     return session;
   }
 
@@ -2719,7 +2719,7 @@ describe("registerHandlers", () => {
     });
     assert.equal((await answeredError(host, METHODS.initialize, { protocolVersion: 2 })).code, 500);
     assert.equal((await answeredError(host, METHODS.closeConnection, { connectionId: "c1" })).code, -32002);
-    await host.sendRequest(METHODS.initialize, { protocolVersion: 3 });
+    await host.sendRequest(METHODS.initialize, { protocolVersion: 4 });
     assert.equal(await host.sendRequest(METHODS.closeConnection, { connectionId: "c1" }), null);
   });
 
@@ -2744,7 +2744,7 @@ describe("registerHandlers", () => {
     const notInitialized = { code: -32002, message: "The LibreDB backend has not been initialized." };
     assert.deepEqual(await answeredError(host, METHODS.listEngines, {}), notInitialized);
     assert.deepEqual(await answeredError(host, METHODS.parsePastedConnection, { text: "hello" }), notInitialized);
-    await host.sendRequest(METHODS.initialize, { protocolVersion: 3 });
+    await host.sendRequest(METHODS.initialize, { protocolVersion: 4 });
     assert.deepEqual(
       await host.sendRequest(METHODS.listEngines, {}),
       engineCatalog(servedEngines(), ["postgres", "mssql", "mysql", "mongodb"]),
@@ -2915,7 +2915,7 @@ describe("registerHandlers", () => {
       data: { code: "SHUTTING_DOWN" },
     };
     assert.deepEqual(await answeredError(host, METHODS.runQuery, RUN), shuttingDown);
-    assert.deepEqual(await answeredError(host, METHODS.initialize, { protocolVersion: 3 }), shuttingDown);
+    assert.deepEqual(await answeredError(host, METHODS.initialize, { protocolVersion: 4 }), shuttingDown);
     assert.deepEqual(await answeredError(host, METHODS.listEngines, {}), shuttingDown);
     assert.deepEqual(await answeredError(host, METHODS.parsePastedConnection, { text: "hello" }), shuttingDown);
   });
