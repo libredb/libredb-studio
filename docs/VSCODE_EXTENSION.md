@@ -122,7 +122,8 @@ A profile's availability is known once the current backend has answered `engines
 `BackendSupervisor.connection()` is the only way to the child, and the first call to it forks one.
 In practice that is the first expand of a connection in the tree, the first Add Connection, or the first Run.
 The supervisor sends `initialize` with `PROTOCOL_VERSION`; the child answers its runtime and enabled providers, or refuses with `PROTOCOL_MISMATCH` or `RUNTIME_UNSUPPORTED` (a Node older than the root `package.json` `engines.node`).
-`PROTOCOL_VERSION` is 4 since `engines/list` lists the fields an engine declares for itself, each with the class Studio grants it (`EngineField.declared`): a host and a child of different versions refuse each other, so a host that would ask and store every listed field as one of Studio's own never meets a child that lists a declared one.
+`PROTOCOL_VERSION` is 5 since `engines/list` lists a declared select with its choices and whether it offers None; version 4 began listing the fields an engine declares for itself, each with the class Studio grants it (`EngineField.declared`).
+A host and a child of different versions refuse each other, so a host that would ask every declared select in a box as text, or ask and store every listed field as one of Studio's own, never meets a child that lists one.
 Version 3 made `engines/list` list the child's served engine records and let the child decide its own enabled set, so a host that forks its child with an engine list of its own never meets a child that sets its own.
 Version 3 also has `connection/open` answer the engine's span grammar (`ProviderDescription.spanGrammar`), which the Results view reads a result's order under.
 Version 2 brought the run confirmation contract (section 5), so a host that asks no question never meets a child that runs what it is sent.
@@ -329,7 +330,7 @@ The host keeps the answer per backend process (`BackendCatalog` in `src/host/bac
 1. Pick an engine.
 2. Pick a method, when the engine has a connection string scheme: paste a connection string or enter the details.
 3. Paste the string (parsed in the child by `connection/parse` over the paste rows of the catalog it serves, `servedPasteRows`, a provider package engine's declared URL form among them), or answer one input box per field, with secret fields masked.
-   A field the engine declares for itself is asked by its engine's label, a text box or a select in a box as text and a text area never, masked exactly where its granted class is `secret`.
+   A field the engine declares for itself is asked by its engine's label, a text box in a box as text, a select as a pick of its engine's choices with None first where it offers None, which writes nothing, and a text area never, masked exactly where its granted class is `secret`.
 4. Optionally open Review with the gear button, for SSL mode and advanced fields.
 5. Test: `connection/test` runs Studio's `testConnection`, which answers within the engine's connect budget, 70 s unless the engine's document states another (the provider contract, clause C-56, parked outside the repository during the provider plugins program): at it the test answers `CONNECTION_ERROR` naming the budget, and the provider it built is closed once its connect settles.
    A failed test offers Test Again or Back to Review; a degraded answer or one with warnings offers Save Anyway or Back to Review.

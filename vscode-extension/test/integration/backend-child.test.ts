@@ -187,10 +187,10 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     }
   });
 
-  it("answers initialize with protocol version 4, the enabled providers and the runtime it runs on", async () => {
+  it("answers initialize with protocol version 5, the enabled providers and the runtime it runs on", async () => {
     const answer = await freshChild().initialize();
     console.log(`initialize answered ${JSON.stringify(answer)}`);
-    assert.equal(answer.protocolVersion, 4);
+    assert.equal(answer.protocolVersion, 5);
     assert.deepEqual(answer.enabledProviders, shippedEnabledEngines());
     if (runtime.name === "node") {
       assert.equal(answer.runtime.electron, null);
@@ -211,7 +211,7 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     assert.equal(mismatch.code, 500);
     assert.equal(
       mismatch.message,
-      "The LibreDB backend speaks protocol version 4, but the extension sent version 2. Reinstall the LibreDB extension.",
+      "The LibreDB backend speaks protocol version 5, but the extension sent version 2. Reinstall the LibreDB extension.",
     );
     assert.deepEqual(mismatch.data, { code: "PROTOCOL_MISMATCH" });
   });

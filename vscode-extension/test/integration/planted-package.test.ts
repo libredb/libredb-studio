@@ -66,13 +66,25 @@ const CHECKED = {
 const CHECKS_DID_NOT_FINISH =
   "The extra checks Test Connection runs for this connection did not finish, so a caution they would give may be missing.";
 
-/** A package whose engine declares a secret connection field of its own, which no register row grants another class. */
+/** The choices of the declaring engine's select, as Kafka's SASL mechanisms are. */
+const MECHANISMS = [
+  { value: "PLAIN", label: "PLAIN" },
+  { value: "SCRAM-SHA-512", label: "SCRAM-SHA-512" },
+];
+
+/**
+ * A package whose engine declares a secret connection field of its own and a select that offers None, which no register
+ * row grants another class.
+ */
 const DECLARING = {
   name: "acme-it-declaring",
   engine: "acmeitdeclaring",
   displayName: "Acme It Declaring",
   commitKeyword: "SETTLE",
-  declaredFields: [{ name: "tenantPhrase", label: "Tenant phrase" }],
+  declaredFields: [
+    { name: "tenantPhrase", label: "Tenant phrase" },
+    { name: "tenantMechanism", label: "Mechanism", choices: MECHANISMS },
+  ],
 };
 
 describe("a provider package in the backend child's bundled directory", () => {
@@ -219,18 +231,28 @@ describe("a provider package in the backend child's bundled directory", () => {
     assert.ok(!JSON.stringify(failed).includes(PLANTED_FAILURE_WORDS));
   });
 
-  it("a declared secret is asked masked, kept in SecretStorage, and handed to the package's open", async () => {
+  it("a declared secret is asked masked, a declared select as a pick, each kept in SecretStorage and handed to the package's open", async () => {
     const catalog = await session.connection.sendRequest<EngineCatalog>(METHODS.listEngines, {});
     const engine = catalog.engines.find((each) => each.type === DECLARING.engine);
     assert.ok(engine, "engines/list lists the declaring engine");
-    assert.deepEqual(engine.fields.at(-1), {
-      name: "tenantPhrase",
-      label: "Tenant phrase",
+    const declaredField = (name: string, label: string, declared: object) => ({
+      name,
+      label,
       hint: null,
       placeholder: null,
       placement: "open",
-      declared: { class: "secret", input: "text" },
+      declared,
     });
+    assert.deepEqual(engine.fields.slice(-2), [
+      declaredField("tenantPhrase", "Tenant phrase", { class: "secret", input: "text" }),
+      // Declared identity and granted no class, so stored as secret; asked as a pick of its choices, None first.
+      declaredField("tenantMechanism", "Mechanism", {
+        class: "secret",
+        input: "select",
+        choices: MECHANISMS,
+        offerNone: true,
+      }),
+    ]);
 
     // The flow over the child's answer: each box typed, the declared one masked, the test step's connection sent.
     const phrase = randomUUID();
@@ -246,15 +268,23 @@ describe("a provider package in the backend child's bundled directory", () => {
     const flow = new AddConnectionFlow({ catalog, id: "declaring", savedNames: [], now: () => new Date(0) });
     let step: FlowStep = flow.advance({ kind: "pick", id: DECLARING.engine });
     const masked: Record<string, boolean> = {};
-    while (step.kind === "input") {
+    const picked: string[] = [];
+    while (step.kind === "input" || (step.kind === "pick" && step.title.endsWith(": Mechanism"))) {
+      if (step.kind === "pick") {
+        picked.push(...step.items.map((item) => item.label));
+        step = flow.advance({ kind: "pick", id: "choice:SCRAM-SHA-512" });
+        continue;
+      }
       const label = step.title.split(": ").at(-1) as string;
       assert.ok(Object.hasOwn(typed, label), `the flow asked ${label}`);
       masked[label] = step.password;
       step = flow.advance({ kind: "accept", value: typed[label] });
     }
     assert.equal(masked["Tenant phrase"], true);
+    assert.deepEqual(picked, ["None", "PLAIN", "SCRAM-SHA-512"]);
     if (step.kind !== "test") assert.fail(`expected the test step, got ${step.kind}`);
     assert.equal((step.connection as unknown as Record<string, unknown>).tenantPhrase, phrase);
+    assert.equal((step.connection as unknown as Record<string, unknown>).tenantMechanism, "SCRAM-SHA-512");
     const answer = await session.connection.sendRequest<TestConnectionResult>(METHODS.testConnection, {
       connection: step.connection,
       posture: { allowExternalFileAccess: true },
@@ -267,7 +297,8 @@ describe("a provider package in the backend child's bundled directory", () => {
     const saved = flow.advance({ kind: "accept", value: "it declaring" });
     if (saved.kind !== "save") assert.fail(`expected the save step, got ${saved.kind}`);
     assert.equal(Object.hasOwn(saved.entry, "tenantPhrase"), false);
-    assert.deepEqual(saved.entry.secretFields, ["tenantPhrase"]);
+    assert.equal(Object.hasOwn(saved.entry, "tenantMechanism"), false);
+    assert.deepEqual(saved.entry.secretFields, ["tenantPhrase", "tenantMechanism"]);
 
     // Saved as the extension saves it, then read back for the open as the backend client reads it.
     const secrets = new MemorySecretStorage();
@@ -275,6 +306,7 @@ describe("a provider package in the backend child's bundled directory", () => {
     const store = new ConnectionStore({ setting, secrets, log: { warn: (message: string) => assert.fail(message) } });
     await store.add(saved.entry, saved.secrets);
     assert.equal(secrets.values.get("connection/declaring/tenantPhrase"), phrase);
+    assert.equal(secrets.values.get("connection/declaring/tenantMechanism"), "SCRAM-SHA-512");
     assert.equal(JSON.stringify(setting.value).includes(phrase), false);
     const source = new ProfileConnectionSource({
       store,
@@ -302,7 +334,10 @@ describe("a provider package in the backend child's bundled directory", () => {
     });
     assert.deepEqual(
       page.rows.map((row) => [row.key, row.value]),
-      [["tenantPhrase", phrase]],
+      [
+        ["tenantPhrase", phrase],
+        ["tenantMechanism", "SCRAM-SHA-512"],
+      ],
     );
     store.dispose();
   });

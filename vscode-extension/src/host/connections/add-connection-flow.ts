@@ -162,6 +162,10 @@ const PASTE_CLEARS: ReadonlySet<string> = new Set(PASTE_CLEARED);
 /** Written even when empty, as buildConnection writes every addressed field; a port is not (builder's call 2). */
 const ALWAYS_WRITTEN: ReadonlySet<string> = new Set<ConnectionField>(["host", "user", "database"]);
 const PORT = /^\d{1,5}$/;
+/** The item of a declared select's pick that writes nothing, listed first where the select offers None. */
+const NONE_CHOICE = "none";
+/** The prefix of a declared select's choice item, before the value it writes, so no value is read as NONE_CHOICE. */
+const CHOICE_PREFIX = "choice:";
 /** The modes v0 offers: it takes no certificate, which verify-ca and verify-full exist to pin (SSLMode docblock). */
 const SSL_CHOICES: readonly (FlowItem & { readonly id: SSLMode })[] = [
   { id: "disable", label: "disable", description: "No TLS" },
@@ -262,6 +266,7 @@ export class AddConnectionFlow {
       throw new Error(`"${id}" is not an item of this step`);
     }
     if (this.position.at === "review") return this.reviewed(id);
+    if (this.position.at === "field" || this.position.at === "edit") return this.chosen(id);
     if (this.position.at === "ssl") {
       this.sslMode = id as SSLMode;
       return this.reviewStep();
@@ -286,6 +291,18 @@ export class AddConnectionFlow {
     if (id === "connectionString") return this.pasteStep(this.kept as string, true);
     const field = this.engine.fields.find((each) => `field:${each.name}` === id);
     return field === undefined ? this.reviewStep() : this.editStep(field);
+  }
+
+  /** A declared select's pick: None writes the empty value, which the writing rule leaves out; a choice its value. */
+  private chosen(id: string): FlowStep {
+    const value = id === NONE_CHOICE ? "" : id.slice(CHOICE_PREFIX.length);
+    const { position } = this;
+    if (position.at === "field") {
+      this.draft.set(this.linear[position.index].name, value);
+      return this.fieldOrTest(position.index + 1);
+    }
+    this.draft.set((position as Extract<Position, { at: "edit" }>).field.name, value);
+    return this.reviewStep();
   }
 
   private accepted(value: string): FlowStep {
@@ -528,13 +545,30 @@ export class AddConnectionFlow {
     if (field === undefined) return this.testStep();
     this.position = { at: "field", index };
     const first = this.engine.pasteScheme === null ? 2 : 3;
-    return { ...this.box(field), step: first + index, totalSteps: this.total, moreOptions: true };
+    return { ...this.ask(field), step: first + index, totalSteps: this.total, moreOptions: true };
   }
 
-  /** A field's box opened from Review: no numbers, and Back or Enter returns to Review. */
+  /** A field's box or pick opened from Review: no numbers, and Back, Enter or a pick returns to Review. */
   private editStep(field: EngineField): FlowStep {
     this.position = { at: "edit", field };
-    return this.box(field);
+    return this.ask(field);
+  }
+
+  /** How `field` is asked: a declared select as a pick of its choices, None first where it offers None; else a box. */
+  private ask(field: EngineField): PickStep | InputStep {
+    const { declared } = field;
+    if (declared === null || declared.input !== "select") return this.box(field);
+    return {
+      kind: "pick",
+      title: this.title(fieldLabel(field)),
+      ...(field.hint === null ? {} : { placeholder: field.hint }),
+      items: [
+        ...(declared.offerNone ? [{ id: NONE_CHOICE, label: "None" }] : []),
+        ...declared.choices.map(({ value, label }) => ({ id: `${CHOICE_PREFIX}${value}`, label })),
+      ],
+      back: true,
+      moreOptions: false,
+    };
   }
 
   private box(field: EngineField): InputStep {

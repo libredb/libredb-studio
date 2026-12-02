@@ -129,8 +129,9 @@ describe("isMaskedField", () => {
       user: ["User", "text", false],
       password: ["Password", "text", true],
       database: ["Database", "text", false],
-      // A select is asked as text; masked only where the granted class is secret, whatever the declared class.
-      tenantRegion: ["Region", "text", false],
+      // A select is asked as a pick of its choices; masked only where the granted class is secret, whatever the
+      // declared class.
+      tenantRegion: ["Region", "select", false],
       tenantPhrase: ["Tenant phrase", "text", true],
       routeMap: ["Route map", "none", false],
       viewNote: ["View note", "text", false],

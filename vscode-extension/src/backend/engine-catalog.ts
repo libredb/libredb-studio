@@ -26,13 +26,15 @@ function isPlaceable(field: string): field is PlaceableField {
 /**
  * How the flow asks and stores `field`, one of `record`'s fields: null for one of Studio's connection fields, else the
  * class the record's grants give the field the engine declares for itself and the input kind its declared control
- * reads as.
+ * reads as: a text box as text, a text area as none, and a select as a pick of the choices its form's `dialog.options`
+ * entry lists, with whether it offers None.
  *
  * @throws {Error} Naming the engine and the field, for a field the dialog does not draw, neither one of Studio's own nor
  * declared by the engine: a seed-only field, which the SDK's validator refuses in an engine's `connection.fields` (`field-seed-only`),
  * or an undeclared name (`field-not-declared`), so only a record no admission composed reaches this refusal; no legacy
  * engine does. Naming the engine and the field too, for a declared field the record's grants give no class, which the
- * grant composition gives every declared field.
+ * grant composition gives every declared field, and for a declared select its form lists no choices for, which the SDK's
+ * validator refuses (`options-missing`).
  */
 function declaredOf(record: EngineRecord, field: string): DeclaredEngineField | null {
   if (Object.hasOwn(CONNECTION_FIELD_DESCRIPTORS, field)) return null;
@@ -46,7 +48,18 @@ function declaredOf(record: EngineRecord, field: string): DeclaredEngineField | 
   if (granted === undefined) {
     throw new Error(`${record.id} declares the connection field ${field}, to which Studio's grant gives no class.`);
   }
-  return { class: granted.class, input: entry.dialog.control.kind === "textarea" ? "none" : "text" };
+  const { control } = entry.dialog;
+  if (control.kind !== "select") return { class: granted.class, input: control.kind === "textarea" ? "none" : "text" };
+  const options = record.client.connection.form.dialog.options.find((each) => each.field === field);
+  if (options === undefined) {
+    throw new Error(`${record.id} declares the connection field ${field} as a select with no choices.`);
+  }
+  return {
+    class: granted.class,
+    input: "select",
+    choices: options.choices.map(({ value, label }) => ({ value, label })),
+    offerNone: control.offerNone,
+  };
 }
 
 /**

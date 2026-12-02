@@ -31,6 +31,7 @@ import { TEST_PASSWORD } from "../../fakes/credentials";
 import {
   DECLARED_FIELD_GRANTS,
   declaresFields,
+  type Editable,
   PACKAGE_ENGINE,
   plantedPackageCatalog,
 } from "../../fakes/package-catalog";
@@ -142,10 +143,17 @@ describe("AddConnectionFlow", () => {
     });
     const phrase = randomUUID();
     const note = randomUUID();
-    const typed = ["acme.example", "7000", "app", "", "", "eu", phrase, "a note"];
-    const steps = walk(flow, [pick(PACKAGE_ENGINE), ...typed.map(accept)]);
-    // The engine has no paste scheme, so no method step; the text area (Route map) is never asked in a box.
-    const boxes = steps.slice(1, 10).map((step) => as(step, "input"));
+    const typed = ["acme.example", "7000", "app", "", ""].map(accept);
+    const steps = walk(flow, [pick(PACKAGE_ENGINE), ...typed, pick("choice:eu"), accept(phrase), accept("a note")]);
+    // The engine has no paste scheme, so no method step; the text area (Route map) is never asked in a box, and the
+    // select (Region) is asked as a pick of its choices, with no None, since it offers none.
+    const region = as(steps[6], "pick");
+    assert.equal(suffix(region.title), "Region");
+    assert.deepEqual(rows(region), [
+      ["choice:eu", "Europe", undefined],
+      ["choice:us", "United States", undefined],
+    ]);
+    const boxes = [...steps.slice(1, 6), ...steps.slice(7, 10)].map((step) => as(step, "input"));
     assert.deepEqual(
       boxes.map((box) => [suffix(box.title), box.password]),
       [
@@ -154,14 +162,13 @@ describe("AddConnectionFlow", () => {
         ["User", false],
         ["Password", true],
         ["Database", false],
-        ["Region", false],
         ["Tenant phrase", true],
         ["View note", false],
         // Declared identity and granted no class, so Studio stores it as secret and the box masks it.
         ["Plan note", true],
       ],
     );
-    assert.equal(boxes[7].placeholder, "a note for this view");
+    assert.equal(boxes[6].placeholder, "a note for this view");
     // Review, opened from the last box with its value, describes a masked declared field as set, never by its value,
     // and an unmasked one by its value.
     const review = flow.advance({ kind: "moreOptions", value: note });
@@ -206,6 +213,59 @@ describe("AddConnectionFlow", () => {
       },
       secrets: { tenantPhrase: phrase, planNote: note },
     });
+  });
+
+  it("a declared select is asked as a pick and writes the chosen value, or nothing for None", () => {
+    // The planted engine's Region, declared as a select that offers None, as Kafka's SASL mechanism is.
+    const offeringNone = (engine: Editable) => {
+      declaresFields(engine);
+      const [region] = engine.connection.declaredFields as Record<string, unknown>[];
+      region.dialog = { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" };
+    };
+    const declaring = engineForm(
+      plantedPackageCatalog(offeringNone, DECLARED_FIELD_GRANTS).engines.get(PACKAGE_ENGINE) as EngineRecord,
+    );
+    const flowOfSelect = () =>
+      new AddConnectionFlow({
+        catalog: { engines: [declaring], pasteFormats: "" },
+        id: ID,
+        savedNames: [],
+        now: () => NOW,
+      });
+    const toRegion = [pick(PACKAGE_ENGINE), ...["acme.example", "7000", "app", "", ""].map(accept)];
+
+    // None comes first, then each choice by its label.
+    const chosen = flowOfSelect();
+    const [region] = walk(chosen, toRegion).slice(-1);
+    assert.deepEqual(rows(region), [
+      ["none", "None", undefined],
+      ["choice:eu", "Europe", undefined],
+      ["choice:us", "United States", undefined],
+    ]);
+    assert.equal(as(region, "pick").moreOptions, true);
+    // A choice writes its value, readable in Review and kept in the setting, never in SecretStorage.
+    chosen.advance(pick("choice:us"));
+    const review = chosen.advance(MORE);
+    assert.deepEqual(
+      rows(review).find((row) => Array.isArray(row) && row[0] === "field:tenantRegion"),
+      ["field:tenantRegion", "Region", "us"],
+    );
+    const tested = as(chosen.advance(pick("test")), "test");
+    assert.equal((tested.connection as unknown as Record<string, unknown>).tenantRegion, "us");
+    chosen.advance(OK);
+    const saved = as(chosen.advance(accept("regional")), "save");
+    assert.equal((saved.entry as unknown as Record<string, unknown>).tenantRegion, "us");
+    assert.equal(Object.hasOwn(saved.secrets, "tenantRegion"), false);
+
+    // None writes no key; Review opened on the field asks it again as the same pick.
+    const none = flowOfSelect();
+    walk(none, [...toRegion, pick("none"), MORE]);
+    const edit = none.advance(pick("field:tenantRegion"));
+    assert.deepEqual(rows(edit)[0], ["none", "None", undefined]);
+    assert.equal(as(edit, "pick").back, true);
+    none.advance(pick("none"));
+    const unset = as(none.advance(pick("test")), "test");
+    assert.equal(Object.hasOwn(unset.connection, "tenantRegion"), false);
   });
 
   it("walks PostgreSQL by details to a save, and shows no other step (criterion 4)", () => {

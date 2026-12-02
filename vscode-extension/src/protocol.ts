@@ -22,7 +22,9 @@ import type { SqlSpanGrammar } from "@/lib/sql/spans";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
- * The version initialize carries both ways; the child refuses any other with PROTOCOL_MISMATCH. Version 4: engines/list
+ * The version initialize carries both ways; the child refuses any other with PROTOCOL_MISMATCH. Version 5: engines/list
+ * lists a declared select with its choices and whether it offers None (`DeclaredEngineField`), which a version 4 host
+ * would ask in a box as text. Version 4: engines/list
  * lists the fields an engine declares for itself, each with the class Studio grants it (`EngineField.declared`), which a
  * version 3 host would ask and store as one of Studio's own fields. Version 3: engines/list
  * lists the backend's served records, in the picker's order, and the backend decides its own enabled set; a version 2
@@ -30,7 +32,7 @@ import type { DatabaseConnection } from "@/lib/types";
  * view. Version 2 carried the run confirmation: a version 1 child offers none and runs a write the host never asked
  * about.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /**
  * A DatabaseConnection as JSON carries it; the child revives createdAt. `type` is the profile's type as text: an id the
@@ -207,16 +209,27 @@ export interface CancelResult {
   cancelled: boolean;
 }
 
+/** One choice of a declared select: the value a pick writes, and the label it is listed by. */
+export interface DeclaredFieldChoice {
+  value: string;
+  label: string;
+}
+
 /**
  * How the add-connection flow asks and stores a field an engine declares for itself (`client.connection.declaredFields`
  * of its record): the class Studio grants it (`grants.connectionFieldClasses`), which decides whether its value is
- * masked and kept in SecretStorage, and its input kind, read from the control it declares: a text box or a select is
- * asked in a box as text, a text area never.
+ * masked and kept in SecretStorage, and its input kind, read from the control it declares: a text box is asked in a box
+ * as text, a text area never, and a select as a pick of its `choices` (the engine's `dialog.options` entry for the
+ * field, in order), None first where `offerNone`, which writes nothing.
  */
-export interface DeclaredEngineField {
-  class: "secret" | "public" | "identity";
-  input: "text" | "none";
-}
+export type DeclaredEngineField =
+  | { class: "secret" | "public" | "identity"; input: "text" | "none" }
+  | {
+      class: "secret" | "public" | "identity";
+      input: "select";
+      choices: DeclaredFieldChoice[];
+      offerNone: boolean;
+    };
 
 /**
  * One field as the add-connection flow asks for it (part 2, "Backend methods this part adds"), read from the served
