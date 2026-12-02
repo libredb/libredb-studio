@@ -968,11 +968,6 @@ describe("the lock's format", () => {
         { rule: "out-of-range", pointer: `${at}/0/grants/sshTunnel` },
       ],
       [
-        "a command redaction",
-        withMembers({ redaction: { kind: "command", reader: "redactionReader" } }),
-        { rule: "package-command-redaction", pointer: `${at}/0/grants/redaction` },
-      ],
-      [
         "a statement language other than SQL with no language digest",
         withMembers({ statementLanguage: "acmelanguage" }),
         { rule: "package-language-unreviewed", pointer: `${at}/0/grants/languageSha256` },
@@ -995,8 +990,10 @@ describe("the lock's format", () => {
     expect(short.read === false && short.refusal.sentence).toBe(
       `PROVIDER_LOCK_INVALID: ${path.join(providers, LOCK_FILE_NAME)}: out-of-range at ${at}/0/grants/sshTunnel: the value is outside the length its form allows`,
     );
-    // Vacuity: the valid grant is read.
+    // Vacuity: the valid grant is read, and so is one granting a command redaction, as a package row's is.
     lockOf(providers, withGrants([valid]));
+    expect(readProvidersLock(providers, []).read).toBe(true);
+    lockOf(providers, withMembers({ redaction: { kind: "command", reader: "redactionReader" } }));
     expect(readProvidersLock(providers, []).read).toBe(true);
   });
 

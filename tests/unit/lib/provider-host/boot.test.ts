@@ -530,9 +530,7 @@ describe("boot admission of the bundled and the operator's providers directories
 
   test("a bundled manifest grant the register's code rules refuse stops the boot, naming the package", async () => {
     const bundled = freshProviders();
-    const [refused] = writePackages(bundled, [
-      { manifestGrants: { redaction: { kind: "command", reader: "redactionReader" } } },
-    ]) as [Written];
+    const [refused] = writePackages(bundled, [{ manifestGrants: { decidesAlone: true } }]) as [Written];
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
     const logs = spyLogs();
     let thrown: unknown;
@@ -546,8 +544,7 @@ describe("boot admission of the bundled and the operator's providers directories
     expect(thrown).toBeInstanceOf(Error);
     const message = (thrown as Error).message;
     expect(message).toContain(`${refused.name} 1.0.0`);
-    expect(message).toContain("package-command-redaction");
-    expect(message).not.toContain("redactionReader");
+    expect(message).toContain("package-language-unreviewed");
     expect((thrown as Error).cause).toBeInstanceOf(Error);
     expect([serverCatalogInstalled(), serverCatalogBootUnfinished()]).toEqual([false, true]);
   });

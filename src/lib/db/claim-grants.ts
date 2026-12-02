@@ -72,8 +72,9 @@
  *   at their restrictive values; `sqlText.redaction` and the exempt forms stay under the grammar digest alone.
  * - `sqlText.redaction`, unordered: the row's where the grammar is reviewed and the request equals it, kind, name quote
  *   and command reader's name, always a fresh frozen copy, and `none`, under which the query event log's redacted
- *   capture keeps nothing of a statement's text, otherwise. The register refuses a package row granting a `command`
- *   redaction, so a package's `command` request is read as `none`.
+ *   capture keeps nothing of a statement's text, otherwise. A `command` redaction is granted to a package engine as to
+ *   a legacy one: where its row reviewed the grammar and grants the reader name the request names, whose function the
+ *   package's table exports at `sqlText.redaction.reader`.
  * - `sqlText.readsSqlText`, restrictive when true: false only where the grammar and the language data are reviewed
  *   and the request and the row both are false, or, for an engine that states no SQL text, where its language data is
  *   reviewed and the row is false.

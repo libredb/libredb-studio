@@ -12,8 +12,8 @@
  * object facets, its maintenance facets, its monitoring facets and its Test Connection facets, a segment a manifest may
  * leave out, which then offers none, each engine's facets, of each maintenance spec only
  * whether it previews, the implementation's functions, and each engine's id and the names its agent overlay, its
- * statement language's request form, its dialect row and its connection string's seed check state at the function
- * table's slots (`FUNCTION_TABLE_SLOTS`), which the table holds both ways: every name stated is an own
+ * statement language's request form, its dialect row, its connection string's seed check and its SQL text's command
+ * redaction state at the function table's slots (`FUNCTION_TABLE_SLOTS`), which the table holds both ways: every name stated is an own
  * function of the engine's table, and the table holds no other name and no engine the manifest does not declare. An
  * engine's maintenance operation is admitted only where the
  * manifest offers `maintenance.run`, a spec that previews only where it offers `maintenance.preview`, and an offered

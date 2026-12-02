@@ -4,11 +4,11 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the seventeen function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of an
+ * value a function. The table serves exactly the eighteen function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of an
  * engine's agent overlay, the reader of its statement language's request form, the two request functions of its
- * editor's dialect row and its connection string's seed check; every other function name a declaration states (its
- * connection string readers, hints, field rule checks, import, SQL writing and migration DDL, among them) is decided
- * elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names both ways.
+ * editor's dialect row, its connection string's seed check and the reader of its SQL text's command redaction; every
+ * other function name a declaration states (its connection string readers, hints, field rule checks, import, SQL
+ * writing and migration DDL, among them) is decided elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names both ways.
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
@@ -28,7 +28,8 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema } from "./types";
  * order the schema states them: the four catalog composers, the schema fold, the retry's two functions, the row mapper,
  * the two profile shape tests, the statistics builder, the capture builder and the grounding derivation of the agent
  * overlay, the reader of a request the statement language's declared form admits, the two functions a dialect row
- * names for its requests, the tree click's and Generate Query's, then the seed check its connection string offer names.
+ * names for its requests, the tree click's and Generate Query's, the seed check its connection string offer names, then
+ * the reader its SQL text's command redaction names.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -48,6 +49,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/editor/dialect/requestFunctions/table",
   "/editor/dialect/requestFunctions/select",
   "/connection/connectionString/seedCheck",
+  "/sqlText/redaction/reader",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -250,9 +252,17 @@ export interface SeedRefusal {
 }
 
 /**
+ * The most UTF-8 bytes of the text a command redaction reader answers, the text the query event log keeps of a
+ * statement: the limit of the log's `statement` column in every capture mode, so an answer past it is one the log
+ * could never store.
+ */
+export const KEPT_STATEMENT_MAX_BYTES = 65_536;
+
+/**
  * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
  * name, the estimates of a statistics read, the tables of a catalog capture, a request reading, a dialect's request,
- * a text or null where the function writes no request for the object it was handed, or a seed check's refusals.
+ * a text or null where the function writes no request for the object it was handed, a seed check's refusals, or the
+ * text the query event log keeps of a statement.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -268,6 +278,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/editor/dialect/requestFunctions/table": "request",
   "/editor/dialect/requestFunctions/select": "request",
   "/connection/connectionString/seedCheck": "seed-refusals",
+  "/sqlText/redaction/reader": "kept-statement",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -283,6 +294,7 @@ interface AnswerForms {
   readonly "request-reading": RequestReading;
   readonly request: string | null;
   readonly "seed-refusals": readonly SeedRefusal[];
+  readonly "kept-statement": string;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -667,8 +679,9 @@ function seedRefusalsOf(answer: unknown): readonly SeedRefusal[] | FunctionAnswe
  * most `MAX_CATALOG_SELECTOR_LENGTH` characters; a statistics read's estimates as `estimatesOf` reads them, against the
  * rows the builder was called with, `args[0]`; a catalog capture's tables as `tablesOf` reads them, against the
  * rows of every kind the builder was called with, `args[0]`, a map of lists; a request reading as `readingOf` reads it;
- * a dialect's request as `requestRefusal` reads it, null read as the function's decline; and a seed check's refusals
- * as `seedRefusalsOf` reads them. `args` are the caller's own arguments,
+ * a dialect's request as `requestRefusal` reads it, null read as the function's decline; a seed check's refusals
+ * as `seedRefusalsOf` reads them; and the text a command redaction reader keeps of a statement, a text of at least one
+ * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes. `args` are the caller's own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
  * answer, and never throws for an answer that holds no Proxy, whose traps are the package's own code.
@@ -708,7 +721,9 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
         ? textRefusal(answer, SHAPE_TEST_MAX_BYTES)
         : form === "request"
           ? requestRefusal(answer)
-          : textRefusal(answer, MAX_CATALOG_SELECTOR_LENGTH, true);
+          : form === "kept-statement"
+            ? textRefusal(answer, KEPT_STATEMENT_MAX_BYTES)
+            : textRefusal(answer, MAX_CATALOG_SELECTOR_LENGTH, true);
   // The text reader that refused nothing read a string, the form of every text slot, or a request's null.
   return refusal === undefined
     ? { kind: "read", answer: answer as FunctionAnswer<Slot> }

@@ -15,6 +15,7 @@ import {
   redactStatement,
 } from "@/lib/query-events/redact";
 import type { DatabaseType } from "@/lib/types";
+import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import {
@@ -25,6 +26,8 @@ import {
   packageRow,
   withCatalog,
 } from "../../../helpers/package-catalog";
+import { commandRedactionRecord, echoing, type PlantedRedactionRow } from "../../../helpers/planted-redaction-readers";
+import { counting } from "../../../helpers/planted-request-readers";
 
 /**
  * What a query event keeps of a statement (docs/GOVERNANCE.md#query-events): `redacted` capture stores
@@ -354,5 +357,53 @@ describe("maskCredentials", () => {
     ["mongodb", '{"collection": "users", "operation": "updateOne", "update": {"$set": {"password": "hunter2"}}}'],
   ])("%s: %s names no secret and stays as written", (engine, statement) => {
     expect(maskCredentials(statement, engine)).toBe(statement);
+  });
+});
+
+describe("a package engine's command redaction", () => {
+  test("a package engine's command reader runs only under its row's grant", () => {
+    const statement = `SET k ${randomUUID()}`;
+    // A row that reviews the grammar and grants none: the reader is never called, and nothing of the text is kept.
+    const noneCounted = counting(echoing as ProviderFunction);
+    const grantedNone = commandRedactionRecord(plantedEngineId(), noneCounted.reader as ProviderFunction, {
+      grants: { redaction: { kind: "none" } },
+    });
+    expect(grantedNone.grants.redaction).toEqual({ kind: "none" });
+    expect(redactRecordStatement(statement, grantedNone).statement).toBe("?");
+    expect(noneCounted.calls).toEqual([]);
+
+    // No row, a row keyed by another package digest, or a row reviewing another grammar: nothing is granted, the
+    // grammar is unreviewed so the query event builder keeps none of the text, and a caller handing it the text is
+    // refused as a host defect before the reader is called.
+    const ungranted: readonly PlantedRedactionRow[] = ["absent", "other-digest", "other-grammar"];
+    for (const row of ungranted) {
+      const counted = counting(echoing as ProviderFunction);
+      const record = commandRedactionRecord(plantedEngineId(), counted.reader as ProviderFunction, { row });
+      expect({ row, redaction: record.grants.redaction, reviewed: record.grants.reviewedGrammar }).toEqual({
+        row,
+        redaction: { kind: "none" },
+        reviewed: false,
+      });
+      expect(() => redactRecordStatement(statement, record)).toThrow("holds no register row's review of its grammar");
+      expect({ row, calls: counted.calls }).toEqual({ row, calls: [] });
+    }
+
+    // Under its grant the reader is called once per statement redacted, and never by the full capture's masking.
+    const counted = counting(echoing as ProviderFunction);
+    const granted = commandRedactionRecord(plantedEngineId(), counted.reader as ProviderFunction);
+    expect(maskRecordCredentials(statement, granted)).toBe(statement);
+    expect(counted.calls).toEqual([]);
+    expect(redactRecordStatement(statement, granted).statement).toBe(statement);
+    expect(counted.calls).toEqual([{ self: undefined, args: [statement] }]);
+  });
+
+  test("a granted command reader's answer is kept as answered, with the userinfo of a URI masked", () => {
+    const secret = randomUUID();
+    const statement = `MIGRATE redis://admin:${secret}@cache.internal:6379 0`;
+    const granted = commandRedactionRecord(plantedEngineId(), echoing as ProviderFunction);
+    const kept = redactRecordStatement(statement, granted);
+    expect(kept.statement).toBe("MIGRATE redis://[REDACTED]@cache.internal:6379 0");
+    expect(kept.statement_fingerprint).toBe(createHash("sha256").update(kept.statement, "utf8").digest("hex"));
+    expect(JSON.stringify(kept)).not.toContain(secret);
   });
 });

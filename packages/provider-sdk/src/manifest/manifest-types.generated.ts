@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "79c0b5800289670735af1fbecf7832f3a32a74e39cb4bec56be6c0cd85a68c9d";
+export const MANIFEST_SCHEMA_SHA256 = "a744ab473edfe5724f493852e71fc87db104b62f05e8718e7ccd4ebc5d47df61";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -246,7 +246,7 @@ export interface GrantClaims {
   readonly agentExecution: boolean;
   /** Whether the client receives the engine's own words through core's scrub, or only Studio's sentence naming their code. */
   readonly ownWords: "scrubbed" | "code-only";
-  /** How the query event log's redacted capture keeps a statement of the engine, granted only for the grammar grammarSha256 names: none keeps nothing of its text, sql keeps it with its literals replaced and the closed names in its name quote, and command has Studio's command reader of the engine answer the text kept, which only a legacy row may grant. */
+  /** How the query event log's redacted capture keeps a statement of the engine, granted only for the grammar grammarSha256 names: none keeps nothing of its text, sql keeps it with its literals replaced and the closed names in its name quote, and command has the engine's command reader answer the text kept: Studio's own for a legacy row, and for a package row the function the package's table exports by the name its sqlText.redaction.reader states. */
   readonly redaction: GrantRedaction;
   /** Whether the confirmation gate reads the engine's statement text as SQL, granted false only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names. */
   readonly readsSqlText: boolean;

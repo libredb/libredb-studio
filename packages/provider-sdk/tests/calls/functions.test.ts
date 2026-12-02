@@ -19,6 +19,7 @@ import {
   ESTIMATE_NAME_MAX_CHARACTERS,
   FUNCTION_ANSWER_FORMS,
   FUNCTION_TABLE_SLOTS,
+  KEPT_STATEMENT_MAX_BYTES,
   REQUEST_IDENTITY_MAX_CHARACTERS,
   readFunctionSlots,
   SEED_REFUSAL_SENTENCE_MAX_CHARACTERS,
@@ -35,6 +36,7 @@ const READER = "/statementLanguageData/agent/request/reader";
 const TREE_CLICK = "/editor/dialect/requestFunctions/table";
 const GENERATE_QUERY = "/editor/dialect/requestFunctions/select";
 const SEED_CHECK = "/connection/connectionString/seedCheck";
+const REDACTION_READER = "/sqlText/redaction/reader";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -56,9 +58,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's seventeen slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(17);
-    expect(FUNCTION_TABLE_SLOTS.slice(-4)).toEqual([READER, TREE_CLICK, GENERATE_QUERY, SEED_CHECK]);
+  test("reads the names an engine states at the table's eighteen slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(18);
+    expect(FUNCTION_TABLE_SLOTS.slice(-5)).toEqual([READER, TREE_CLICK, GENERATE_QUERY, SEED_CHECK, REDACTION_READER]);
     const engine = {
       agent: {
         overlay: {
@@ -79,6 +81,7 @@ describe("readFunctionSlots", () => {
       statementLanguageData: { agent: { request: { reader: "readRequest" } } },
       editor: { dialect: { name: "acme", requestFunctions: { table: "treeClick", select: "generateQuery" } } },
       connection: { connectionString: { accepted: false, urlTls: "readUrlTls", seedCheck: "checkSeed" } },
+      sqlText: { readsSqlText: true, redaction: { kind: "command", reader: "redactionReader" } },
     };
 
     expect(readFunctionSlots(engine)).toEqual({
@@ -94,6 +97,7 @@ describe("readFunctionSlots", () => {
         { slot: TREE_CLICK, name: "treeClick" },
         { slot: GENERATE_QUERY, name: "generateQuery" },
         { slot: SEED_CHECK, name: "checkSeed" },
+        { slot: REDACTION_READER, name: "redactionReader" },
       ],
       unread: [],
     });
@@ -114,6 +118,10 @@ describe("readFunctionSlots", () => {
     // A connection string offer of null, or one whose seed check is null, states no seed check.
     for (const connection of [{ connectionString: null }, { connectionString: { seedCheck: null } }]) {
       expect(readFunctionSlots({ agent: { overlay: null }, connection })).toEqual({ names: [], unread: [] });
+    }
+    // SQL text of null, or a `sql` or `none` redaction, which has no reader, states no command redaction reader.
+    for (const sqlText of [null, { redaction: { kind: "sql", nameQuote: '"' } }, { redaction: { kind: "none" } }]) {
+      expect(readFunctionSlots({ agent: { overlay: null }, sqlText })).toEqual({ names: [], unread: [] });
     }
   });
 
@@ -393,6 +401,46 @@ describe("checkFunctionAnswer", () => {
     }
   });
 
+  test("a command redaction reader's answer is a text of 1 to 65,536 UTF-8 bytes", () => {
+    expect(FUNCTION_ANSWER_FORMS[REDACTION_READER]).toBe("kept-statement");
+    expect(KEPT_STATEMENT_MAX_BYTES).toBe(65_536);
+    const kept = (answer: unknown) => verdict(REDACTION_READER, answer, ["GET ?"]);
+
+    expect(checkFunctionAnswer(REDACTION_READER, "GET ?", ["GET k"])).toEqual({ kind: "read", answer: "GET ?" });
+    expect(kept("x")).toBe("read");
+    expect(kept("x".repeat(KEPT_STATEMENT_MAX_BYTES))).toBe("read");
+    expect(kept("x".repeat(KEPT_STATEMENT_MAX_BYTES + 1))).toBe("over-bound");
+    // The bound is in UTF-8 bytes: U+00E9 is two bytes, so half the bound in characters is the bound in bytes, and a
+    // text whose UTF-16 length is under the bound is over it one byte past it.
+    expect(kept("\u00e9".repeat(KEPT_STATEMENT_MAX_BYTES / 2))).toBe("read");
+    expect(kept(`${"\u00e9".repeat(KEPT_STATEMENT_MAX_BYTES / 2)}x`)).toBe("over-bound");
+    expect(kept("")).toBe("empty");
+    expect(kept(Promise.resolve("GET ?"))).toBe("thenable");
+
+    let getterCalls = 0;
+    const getter = {};
+    Object.defineProperty(getter, "length", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return 1;
+      },
+    });
+    const wrongForms: [string, unknown][] = [
+      ["a number", 42],
+      ["null", null],
+      ["undefined", undefined],
+      ["a record", { statement: "GET ?" }],
+      ["a list", ["GET ?"]],
+      ["a String object", new String("GET ?")],
+      ["a getter-bearing object", getter],
+    ];
+    for (const [name, answer] of wrongForms) {
+      expect({ name, verdict: kept(answer) }).toEqual({ name, verdict: "wrong-form" });
+    }
+    expect(getterCalls).toBe(0);
+  });
+
   test("a statistics builder's answer is copied into Studio's own map of frozen plain objects, held to the rows it was handed", () => {
     const rows = [{ t: "a" }, { t: "b" }, { t: "c" }];
     const answer = new Map([
@@ -472,7 +520,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(13);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(14);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {

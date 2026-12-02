@@ -1263,7 +1263,7 @@ describe("Studio's grant of each SQL text claim", () => {
     ]);
   });
 
-  test("a package row may grant redaction sql or none, and a command reader requested by a package is read as none", () => {
+  test("a package row grants a command redaction only for the grammar it reviewed and the reader name requested", () => {
     const reviewed = digest();
     const pkg = { name: "@acme/provider-acmesql", version: "1.0.0", digest: `sha256:${digest()}` };
     const packageRow = (redaction: RegisterGrants["redaction"]) => ({
@@ -1273,11 +1273,11 @@ describe("Studio's grant of each SQL text claim", () => {
     });
     const rowOf = (redaction: RegisterGrants["redaction"]) =>
       parseGrantRegister([packageRow(redaction)], SHIPPED_DATABASE_TYPES).rowFor({ package: pkg, engine: UNRECORDED });
-    const redactionOf = (requested: StatementRedaction, row: RegisterRow | null) =>
+    const redactionOf = (requested: StatementRedaction, row: RegisterRow | null, grammar = reviewed) =>
       grantEngineClaims(
         UNRECORDED,
         BASE,
-        sqlText({ redaction: requested, grammarSha256: reviewed }),
+        sqlText({ redaction: requested, grammarSha256: grammar }),
         languageDataOf(UNRECORDED),
         { declaredFields: [] },
         row,
@@ -1288,9 +1288,14 @@ describe("Studio's grant of each SQL text claim", () => {
     expect(redactionOf(NAMES, rowOf(NAMES))).toEqual(NAMES);
     expect(redactionOf({ kind: "none" }, rowOf({ kind: "none" }))).toEqual({ kind: "none" });
     expect(redactionOf(NAMES, rowOf({ kind: "none" }))).toEqual({ kind: "none" });
-    expect(redactionOf({ kind: "command", reader: "redactionReader" }, rowOf(NAMES))).toEqual({ kind: "none" });
-    // The register admits no package row granting a command reader, so no package's command request equals a row.
-    expect(() => rowOf({ kind: "command", reader: "redactionReader" })).toThrow("package-command-redaction");
+    const command = { kind: "command", reader: "redactionReader" } as const;
+    // Granted where the row reviewed the grammar and grants the reader the request names.
+    expect(redactionOf(command, rowOf(command))).toEqual(command);
+    // Read as none under another grammar digest, with no row, and where the row grants another redaction.
+    expect(redactionOf(command, rowOf(command), digest())).toEqual({ kind: "none" });
+    expect(redactionOf(command, null)).toEqual({ kind: "none" });
+    expect(redactionOf(command, rowOf(NAMES))).toEqual({ kind: "none" });
+    expect(redactionOf(command, rowOf({ kind: "none" }))).toEqual({ kind: "none" });
   });
 
   test("a SQL text request value outside its claim's vocabulary is refused by name, naming the claim and the engine", () => {

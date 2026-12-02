@@ -53,7 +53,7 @@ describe("the bound function slots", () => {
     expect(names).toEqual([{ slot: reader, name: "readRequest" }]);
     expect(unboundFunctionPointers(names)).toEqual([]);
     const bound: readonly string[] = BOUND_FUNCTION_SLOTS;
-    expect(bound.at(-4)).toBe(reader);
+    expect(bound.at(-5)).toBe(reader);
     expect([...bound].sort()).toEqual(Object.keys(FUNCTION_ANSWER_FORMS).sort());
   });
 
@@ -67,13 +67,13 @@ describe("the bound function slots", () => {
       "/editor/dialect/requestFunctions/select",
     ]);
     expect(unboundFunctionPointers(stated.names)).toEqual([]);
-    expect(BOUND_FUNCTION_SLOTS.slice(-3, -1)).toEqual([
+    expect(BOUND_FUNCTION_SLOTS.slice(-4, -2)).toEqual([
       "/editor/dialect/requestFunctions/table",
       "/editor/dialect/requestFunctions/select",
     ]);
   });
 
-  test("a seed check is a bound slot, the last of the table", () => {
+  test("a seed check is a bound slot", () => {
     const seedCheck = "/connection/connectionString/seedCheck";
     const stated = readFunctionSlots({
       agent: { overlay: null },
@@ -81,8 +81,22 @@ describe("the bound function slots", () => {
     });
     expect(stated).toEqual({ names: [{ slot: seedCheck, name: "acmeSeedCheck" }], unread: [] });
     expect(unboundFunctionPointers(stated.names)).toEqual([]);
-    expect([BOUND_FUNCTION_SLOTS.at(-1), FUNCTION_TABLE_SLOTS.at(-1)]).toEqual([seedCheck, seedCheck]);
+    expect([BOUND_FUNCTION_SLOTS.at(-2), FUNCTION_TABLE_SLOTS.at(-2)]).toEqual([seedCheck, seedCheck]);
     const bound: readonly string[] = BOUND_FUNCTION_SLOTS;
+    expect([...bound].sort()).toEqual(Object.keys(FUNCTION_ANSWER_FORMS).sort());
+  });
+
+  test("a command redaction reader's slot is bound, the last of the table", () => {
+    const reader = "/sqlText/redaction/reader";
+    const stated = readFunctionSlots({
+      agent: { overlay: null },
+      sqlText: { readsSqlText: true, redaction: { kind: "command", reader: "redactionReader" } },
+    });
+    expect(stated).toEqual({ names: [{ slot: reader, name: "redactionReader" }], unread: [] });
+    expect(unboundFunctionPointers(stated.names)).toEqual([]);
+    expect([BOUND_FUNCTION_SLOTS.at(-1), FUNCTION_TABLE_SLOTS.at(-1)]).toEqual([reader, reader]);
+    const bound: readonly string[] = BOUND_FUNCTION_SLOTS;
+    expect(bound).toHaveLength(14);
     expect([...bound].sort()).toEqual(Object.keys(FUNCTION_ANSWER_FORMS).sort());
   });
 });

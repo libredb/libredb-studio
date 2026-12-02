@@ -1603,6 +1603,34 @@ describe("the function table", () => {
     ]);
   });
 
+  test("a package that names a command redaction reader is admitted with its function, and refused without it", async () => {
+    const naming = (): { own: ReturnType<typeof names>; manifest: Manifest } => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      const engine = manifest.engines[0] as { sqlText: Record<string, unknown> };
+      engine.sqlText.redaction = { kind: "command", reader: "redactionReader" };
+      return { own, manifest };
+    };
+
+    const stated = naming();
+    const answer = await admit(
+      verified(
+        write({ ...stated.own, manifest: stated.manifest, edit: tableEdit(stated.own.id, ["redactionReader"]) }),
+      ),
+    );
+    expect(answer.admitted).toBe(true);
+    if (!answer.admitted) return;
+    expect(Object.keys(answer.record.functions[stated.own.id] ?? {})).toEqual(["redactionReader"]);
+
+    const missing = naming();
+    const missingRefusal = refusalOf(await admit(verified(write({ ...missing.own, manifest: missing.manifest }))));
+    expect([missingRefusal.code, missingRefusal.rule, missingRefusal.more]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-missing",
+      0,
+    ]);
+  });
+
   test("an admitted table is Studio's own null-prototype frozen copy, so a later write to the package's table is never called", async () => {
     const own = names();
     const written = write({
