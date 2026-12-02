@@ -31,8 +31,8 @@
  * outside the repository; then a built Studio with local auth, MCP enabled, an MCP token the operator minted in the
  * browser, and a seed file holding four Qdrant connections with `mcp: true` on qdrant-auth, each with its password:
  * `<prefix>reader`, the read-only key; `<prefix>api`, the admin key; `<prefix>jwt-write-docs` and `<prefix>jwt-read-plain`,
- * the JWTs `mintJwt` below writes for the claims `JWT_WRITE_DOCS` and `JWT_READ_PLAIN`, signed with the admin key
- * (HS256 over the claims alone, so the same key and claims always give the same token). Studio sends a key without TLS
+ * the JWTs `mintJwt` (./qdrant-jwt.ts) writes for the claims `JWT_WRITE_DOCS` and `JWT_READ_PLAIN`, signed with the admin
+ * key (HS256 over the claims alone, so the same key and claims always give the same token). Studio sends a key without TLS
  * only to this machine or through an SSH tunnel, so the seeds name a loopback host.
  *
  * ENVIRONMENT, every variable required, none printed:
@@ -52,7 +52,6 @@
  * anything is sent. The test runner never collects it: it excludes every `live` directory of a test root by name, and
  * the file is no `*.test.ts`. It exits non-zero when any check fails.
  */
-import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import manifest from "../../libredb-provider.json" with { type: "json" };
@@ -68,6 +67,7 @@ import {
   Studio,
   type ToolResult,
 } from "./live-support";
+import { JWT_READ_PLAIN, JWT_WRITE_DOCS, mintJwt } from "./qdrant-jwt";
 
 const env = requireEnvironment([
   "LIBREDB_LIVE_BASE_URL",
@@ -84,18 +84,6 @@ const keyFile = (relative: string): string => readFileSync(join(env.LIBREDB_LIVE
 const ADMIN_KEY = keyFile("auth/admin.key");
 const READ_ONLY_KEY = keyFile("auth/read-only.key");
 
-/** The claims of the JWT that writes `docs`, which the open must refuse. */
-const JWT_WRITE_DOCS = { access: [{ collection: "docs", access: "rw" }] };
-/** The claims of the JWT that reads `plain` alone. */
-const JWT_READ_PLAIN = { access: [{ collection: "plain", access: "r" }] };
-
-/** A JWT the server accepts: HS256 over `claims`, signed with the admin key. */
-function mintJwt(claims: object): string {
-  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const signed = `${part({ alg: "HS256", typ: "JWT" })}.${part(claims)}`;
-  return `${signed}.${createHmac("sha256", ADMIN_KEY).update(signed).digest("base64url")}`;
-}
-
 const ENGINE = manifest.engines[0];
 const READ_TOOL = ENGINE.statementLanguageData.agent.mcp.tool;
 const seedId = (name: string) => `${env.LIBREDB_LIVE_QDRANT_SEED_PREFIX}${name}`;
@@ -106,8 +94,8 @@ const outcomes = new Outcomes([
   env.LIBREDB_LIVE_MCP_TOKEN,
   ADMIN_KEY,
   READ_ONLY_KEY,
-  mintJwt(JWT_WRITE_DOCS),
-  mintJwt(JWT_READ_PLAIN),
+  mintJwt(JWT_WRITE_DOCS, ADMIN_KEY),
+  mintJwt(JWT_READ_PLAIN, ADMIN_KEY),
 ]);
 const check = outcomes.check.bind(outcomes);
 
