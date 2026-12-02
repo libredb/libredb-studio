@@ -509,12 +509,30 @@ export function declaredLanguageSha256(manifest: ProviderManifest): string {
   return digest;
 }
 
-/** Three SASL mechanisms a planted engine declares as the choices of core's `saslMechanism` field. */
+/** Three SASL mechanisms a planted engine declares as the choices of its own `saslMechanism` field. */
 export const SASL_MECHANISMS = Object.freeze(["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] as const);
 
 /**
- * `engine` taking core's `saslMechanism` field after its port, drawn as a select of the three mechanisms under `copy`'s
- * label and hint, each generated at run time unless a case names them.
+ * How a planted engine declares a `saslMechanism` field of its own, as Kafka's manifest does: stored as identity where
+ * its row grants that class (`SASL_MECHANISM_GRANTS`), framed in the provider cache key, drawn as a select that offers
+ * None, saved unless empty, beside a key icon.
+ */
+const SASL_MECHANISM_DECLARATION = Object.freeze({
+  name: "saslMechanism",
+  class: "identity",
+  cacheKey: true,
+  dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
+});
+
+/** The register row's grant of a planted engine that declares `saslMechanism`: the identity class it asks for. */
+export const SASL_MECHANISM_GRANTS: Partial<RegisterGrants> = {
+  connectionFieldClasses: [{ field: "saslMechanism", class: "identity" }],
+};
+
+/**
+ * `engine` declaring a `saslMechanism` field of its own after its port, as Kafka's manifest does, drawn as a select of
+ * the three mechanisms under `copy`'s label and hint, each generated at run time unless a case names them. Its row
+ * grants the field identity only with `SASL_MECHANISM_GRANTS`.
  */
 export function withSaslMechanismField(
   engine: EditableEngine,
@@ -524,6 +542,7 @@ export function withSaslMechanismField(
   },
 ): void {
   engine.connection.fields = ["host", "port", "saslMechanism", "user", "password"];
+  engine.connection.declaredFields = [structuredClone(SASL_MECHANISM_DECLARATION)];
   engine.connection.dialog = {
     ...(engine.connection.dialog as Record<string, unknown>),
     labels: [{ field: "saslMechanism", text: copy.label }],
@@ -767,7 +786,8 @@ export async function withCatalog<T>(catalog: ServerCatalog, read: () => T | Pro
  * Every fact of an engine's connection dialog declared, under neutral names, for the tests of the dialog drawn from a
  * provider package's catalog entry: the display name "Acme Form"; eight fields in a declared order other than their
  * list's; a label, hint or placeholder on four of them; a placeable field behind Advanced; a select with two choices
- * (on `saslMechanism`, whose descriptor offers None, so a new form starts it at None) and its absent value; a field shown
+ * (on `saslMechanism`, a field the engine declares for itself as `withSaslMechanismField` does, offering None, so a new
+ * form starts it at None) and its absent value; a field shown
  * only under each choice; host and port defaults; two of the five TLS modes; the Host box's `https` scheme; a published default pair whose password is the empty string; a field rule of each kind;
  * and, by the very names Studio's own form table binds for its bundled engines, a named check on the shared secret, a
  * Host hint, a Host identity and an import, with a declared paste of the `acmeform://` form.
@@ -776,12 +796,14 @@ export function withDialogFacts(engine: EditableEngine): void {
   (engine as Record<string, unknown>).displayName = "Acme Form";
   const { connection } = engine;
   connection.fields = ["host", "port", "user", "password", "privateKey", "saslMechanism", "database", "serviceName"];
+  connection.declaredFields = [structuredClone(SASL_MECHANISM_DECLARATION)];
   connection.defaults = { host: "acme.example", port: 7443 };
   connection.tls = { modes: ["disable", "verify-full"] };
   connection.hostUriSchemes = ["https"];
   connection.dialog = {
     order: ["host", "port", "saslMechanism", "user", "password", "privateKey", "database", "serviceName"],
     labels: [
+      { field: "saslMechanism", text: "SASL Mechanism" },
       { field: "database", text: "Vault" },
       { field: "serviceName", text: "Realm" },
       { field: "password", text: "Shared secret" },

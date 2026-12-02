@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { act } from "@testing-library/react";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { withSaslMechanismField, withUrlForm } from "../helpers/package-catalog";
+import { SASL_MECHANISM_GRANTS, withSaslMechanismField, withUrlForm } from "../helpers/package-catalog";
 import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 
@@ -55,8 +55,8 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   druid: ["host", "port", "user", "password"],
   elasticsearch: ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
   opensearch: ["host", "port", "user", "password"],
-  // The planted engine that declares core's SASL mechanism field: the mechanism is a field of its own and no database
-  // is taken, so under the fallback below `buildConnection` would write a `database` and never a `saslMechanism`.
+  // The planted engine that declares a SASL mechanism field of its own, as Kafka does: no database is taken, so under
+  // the fallback below `buildConnection` would write a `database` and never a `saslMechanism`.
   acmeformsasl: ["host", "port", "saslMechanism", "user", "password"],
   // No database: one connection is one cluster (#1089 6.1).
   etcd: ["host", "port", "user", "password"],
@@ -188,6 +188,22 @@ mock.module("@/lib/db-ui-config", () => ({
     // the editor does to a SQLite or LibreDB connection, which is exactly where it
     // went wrong.
     connectionFields: mockFields(type),
+    // Mirrors the planted engine's composed config: the SASL mechanism is a select it declares for itself, which
+    // offers None, granted identity.
+    ...(type === "acmeformsasl"
+      ? {
+          declaredFields: {
+            saslMechanism: {
+              slot: "body",
+              save: "nonEmpty",
+              label: "SASL mechanism",
+              icon: "key",
+              control: { kind: "select", offerNone: true },
+            },
+          },
+          fieldClasses: { saslMechanism: "identity" },
+        }
+      : {}),
     // Mirrors the real config: BigQuery and Firestore declare no TLS mode, so the dialog offers no SSL panel.
     ...(type === "bigquery" || type === "firestore"
       ? { showSslPanel: false, tlsModes: [] }
@@ -705,7 +721,6 @@ describe("useConnectionForm", () => {
       sshAuthMethod: "privateKey",
       sshPort: "2222",
       environment: "staging",
-      saslMechanism: "PLAIN",
     };
     act(() => {
       for (const [key, fallback] of Object.entries(CONNECTION_FORM_DEFAULTS)) {
@@ -3103,12 +3118,21 @@ describe("useConnectionForm", () => {
 
   // ── The SASL mechanism field (#1088 6.1) ───────────────────────────────
   //
-  // Core's field, held on a planted package engine whose manifest declares it, rendered in a catalog that serves it.
+  // A field a planted package engine declares for itself, as Kafka's manifest does, its row granting it identity,
+  // rendered in a catalog that serves it.
 
   const SASL_ENGINE = "acmeformsasl";
-  const saslCatalog = plantedClientCatalog([SASL_ENGINE], [], {
-    [SASL_ENGINE]: (engine) => withSaslMechanismField(engine),
-  }).client;
+  const saslCatalog = plantedClientCatalog(
+    [SASL_ENGINE],
+    [],
+    { [SASL_ENGINE]: (engine) => withSaslMechanismField(engine) },
+    {},
+    { [SASL_ENGINE]: SASL_MECHANISM_GRANTS },
+  ).client;
+
+  /** The mechanism `connection` holds, a field no core type names. */
+  const mechanismOf = (connection: DatabaseConnection): unknown =>
+    (connection as unknown as Readonly<Record<string, unknown>>).saslMechanism;
 
   /** The JSON body of every POST the hook sent to the test-connection route, in order. */
   const testConnectionBodies = (fetchMock: ReturnType<typeof mockGlobalFetch>): Record<string, unknown>[] =>
@@ -3116,7 +3140,7 @@ describe("useConnectionForm", () => {
       .filter((call) => typeof call[0] === "string" && call[0].includes("/api/db/test-connection"))
       .map((call) => JSON.parse(call[1]!.body as string) as Record<string, unknown>);
 
-  const WITH_MECHANISM: DatabaseConnection = {
+  const WITH_MECHANISM = {
     id: "k1",
     name: "Events",
     type: SASL_ENGINE as DatabaseConnection["type"],
@@ -3127,7 +3151,7 @@ describe("useConnectionForm", () => {
     saslMechanism: "SCRAM-SHA-512",
     ssl: { mode: "verify-full" },
     createdAt: new Date(),
-  };
+  } as unknown as DatabaseConnection;
 
   test("a chosen SASL mechanism reaches both the tested and the saved connection", async () => {
     const fetchMock = mockGlobalFetch({
@@ -3141,11 +3165,11 @@ describe("useConnectionForm", () => {
       result.current.setType(SASL_ENGINE);
       result.current.setHost("broker.internal");
       result.current.setPort("9092");
-      result.current.setSaslMechanism("SCRAM-SHA-512");
+      result.current.setFieldValue("saslMechanism", "SCRAM-SHA-512");
       result.current.setUser("reader");
       result.current.setPassword(crypto.randomUUID());
     });
-    expect(result.current.saslMechanism).toBe("SCRAM-SHA-512");
+    expect(result.current.declaredValues.saslMechanism).toBe("SCRAM-SHA-512");
 
     await act(async () => {
       await result.current.handleTestConnection();
@@ -3163,7 +3187,7 @@ describe("useConnectionForm", () => {
       expect("database" in body).toBe(false);
     }
     expect(onConnect).toHaveBeenCalledTimes(1);
-    expect(onConnect.mock.calls[0][0].saslMechanism).toBe("SCRAM-SHA-512");
+    expect(mechanismOf(onConnect.mock.calls[0][0])).toBe("SCRAM-SHA-512");
   });
 
   test("choosing None sends no mechanism at all, rather than an empty one", async () => {
@@ -3175,10 +3199,10 @@ describe("useConnectionForm", () => {
 
     act(() => {
       result.current.setType(SASL_ENGINE);
-      result.current.setSaslMechanism("SCRAM-SHA-256");
+      result.current.setFieldValue("saslMechanism", "SCRAM-SHA-256");
     });
     act(() => {
-      result.current.setSaslMechanism("");
+      result.current.setFieldValue("saslMechanism", "");
     });
 
     await act(async () => {
@@ -3199,7 +3223,7 @@ describe("useConnectionForm", () => {
 
     act(() => {
       result.current.setType(SASL_ENGINE);
-      result.current.setSaslMechanism("PLAIN");
+      result.current.setFieldValue("saslMechanism", "PLAIN");
     });
     act(() => {
       result.current.setType("postgres");
@@ -3227,18 +3251,18 @@ describe("useConnectionForm", () => {
       { catalog: saslCatalog },
     );
 
-    expect(result.current.saslMechanism).toBe("SCRAM-SHA-512");
+    expect(result.current.declaredValues.saslMechanism).toBe("SCRAM-SHA-512");
 
     await act(async () => {
       await result.current.handleConnect();
     });
 
     expect(onConnect).toHaveBeenCalledTimes(1);
-    expect(onConnect.mock.calls[0][0].saslMechanism).toBe("SCRAM-SHA-512");
+    expect(mechanismOf(onConnect.mock.calls[0][0])).toBe("SCRAM-SHA-512");
   });
 
   test("choosing None while editing clears the stored mechanism rather than preserving it", async () => {
-    // The select owns the field (`FIELD_OWNERSHIP.saslMechanism` is "edited"), so a cleared
+    // The select owns the field, as the form owns every field an engine declares for itself, so a cleared
     // choice is saved as absent. Preserving it would keep a mechanism the user took away.
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
     const { result } = renderHook(
@@ -3253,7 +3277,7 @@ describe("useConnectionForm", () => {
     );
 
     act(() => {
-      result.current.setSaslMechanism("");
+      result.current.setFieldValue("saslMechanism", "");
     });
     await act(async () => {
       await result.current.handleConnect();
@@ -3279,11 +3303,11 @@ describe("useConnectionForm", () => {
       catalog: saslCatalog,
     });
 
-    expect(result.current.saslMechanism).toBe("SCRAM-SHA-512");
+    expect(result.current.declaredValues.saslMechanism).toBe("SCRAM-SHA-512");
 
     rerender({ ...defaultProps, editConnection: withoutMechanism });
 
-    expect(result.current.saslMechanism).toBe("");
+    expect(result.current.declaredValues.saslMechanism).toBe("");
   });
 
   test("closing the dialog clears the mechanism before the next new connection", () => {
@@ -3295,14 +3319,15 @@ describe("useConnectionForm", () => {
 
     act(() => {
       result.current.setType(SASL_ENGINE);
-      result.current.setSaslMechanism("PLAIN");
+      result.current.setFieldValue("saslMechanism", "PLAIN");
     });
 
-    expect(result.current.saslMechanism).toBe("PLAIN");
+    expect(result.current.declaredValues.saslMechanism).toBe("PLAIN");
 
     rerender({ ...defaultProps, isOpen: false });
 
-    expect(result.current.saslMechanism).toBe("");
+    // The closed form is a new one of the default engine, which declares no field, so it holds no declared value.
+    expect(result.current.declaredValues).toEqual({});
   });
 
   // ── The SSH tunnel is written only for an engine that offers one (#1088 6.1) ──

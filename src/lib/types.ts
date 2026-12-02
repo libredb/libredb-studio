@@ -112,8 +112,9 @@ export type DatabaseType =
   // Apache Kafka (#1088). A message log browsed read-only over the Kafka protocol, the first
   // member of the `stream/` family. Its editor text is a JSON read request, so it declares
   // `queryLanguage: "json"` with a `queryDialect` of its own. The connection is one bootstrap
-  // address plus TLS and an optional SASL credential, `saslMechanism` below naming how `user` and
-  // `password` are checked; the client learns every other broker from the cluster's metadata.
+  // address plus TLS and an optional SASL credential, the mechanism that checks `user` and `password`
+  // being a field its package declares for itself; the client learns every other broker from the
+  // cluster's metadata.
   | "kafka"
   // etcd (#1089). A key-value store read and written over its gRPC API, the second member of the
   // `keyvalue/` family beside Redis. Its editor text is a subset of etcdctl's command line, so it
@@ -527,15 +528,6 @@ export interface DatabaseConnection {
    * is a field of its own rather than a reuse of `database`.
    */
   authSource?: string;
-  /**
-   * The SASL mechanism that checks `user` and `password`, one of the choices the engine declares
-   * for the field, absent meaning none (#1088).
-   *
-   * A mechanism NAME, never a credential, and an identity rather than a refinement: a server may
-   * keep a credential per mechanism, so the same user and password are a different principal's
-   * secret under each.
-   */
-  saslMechanism?: string;
   /**
    * Db2: connect with no TLS although the password then crosses the network in cleartext (#786).
    *

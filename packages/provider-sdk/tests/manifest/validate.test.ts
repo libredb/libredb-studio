@@ -1609,8 +1609,8 @@ describe("schema refusals", () => {
 
   test("an options entry with no choice is refused as too-few", () => {
     const changed = manifest((m) => {
-      connectionOf(m).fields.push("saslMechanism");
-      connectionOf(m).dialog.options = [{ field: "saslMechanism", choices: [] }];
+      connectionOf(m).fields.push("authMethod");
+      connectionOf(m).dialog.options = [{ field: "authMethod", choices: [] }];
     });
 
     expect(refusalsFor(changed)).toEqual([refusal("too-few", "/engines/0/connection/dialog/options/0/choices")]);
@@ -4834,7 +4834,7 @@ describe("rules the schema cannot state", () => {
     ["a hint", "hints", { field: "warehouse", text: "w" }],
     ["a placeholder", "placeholders", { field: "warehouse", text: "" }],
     ["a placement", "placement", { field: "serviceName", where: "open" }],
-    ["an options entry", "options", { field: "saslMechanism", choices: [{ value: "PLAIN", label: "PLAIN" }] }],
+    ["an options entry", "options", { field: "authMethod", choices: [{ value: "PLAIN", label: "PLAIN" }] }],
   ])("%s for a field the engine does not take is refused as field-undeclared", (_name, list, entry) => {
     const changed = manifest((m) => (connectionOf(m).dialog[list] = [entry]));
 
@@ -4895,17 +4895,17 @@ describe("rules the schema cannot state", () => {
   });
 
   test("a select field the engine takes with no options is refused as options-missing", () => {
-    const changed = manifest((m) => connectionOf(m).fields.push("saslMechanism"));
+    const changed = manifest((m) => connectionOf(m).fields.push("authMethod"));
 
     expect(refusalsFor(changed)).toEqual([refusal("options-missing", "/engines/0/connection/fields/5")]);
   });
 
   test("two choices of one field with one value are refused as option-value-duplicate at the second", () => {
     const changed = manifest((m) => {
-      connectionOf(m).fields.push("saslMechanism");
+      connectionOf(m).fields.push("authMethod");
       connectionOf(m).dialog.options = [
         {
-          field: "saslMechanism",
+          field: "authMethod",
           choices: [
             { value: "PLAIN", label: "PLAIN" },
             { value: "SCRAM-SHA-256", label: "SCRAM" },

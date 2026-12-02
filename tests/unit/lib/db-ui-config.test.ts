@@ -85,7 +85,7 @@ import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
-import { SASL_MECHANISMS, withSaslMechanismField } from "../../helpers/package-catalog";
+import { SASL_MECHANISM_GRANTS, SASL_MECHANISMS, withSaslMechanismField } from "../../helpers/package-catalog";
 import { plantedClientCatalog, withClientConnection, withGrants } from "../../helpers/planted-client-catalog";
 import { expectNoBundledRows } from "../../helpers/bundled-rows";
 import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
@@ -282,11 +282,15 @@ describe("db-ui-config", () => {
     });
 
     test("an engine that declares the SASL mechanism field draws it as a select of the three mechanisms under its declared label and hint", () => {
-      // Core's field, held on a planted package engine whose manifest declares it.
+      // A field a planted package engine declares for itself, as Kafka's manifest does, its row granting it identity.
       const copy = { label: `SASL ${crypto.randomUUID()}`, hint: `Hint ${crypto.randomUUID()}` };
-      const catalog = plantedClientCatalog(["acmeuisasl"], [], {
-        acmeuisasl: (engine) => withSaslMechanismField(engine, copy),
-      }).client;
+      const catalog = plantedClientCatalog(
+        ["acmeuisasl"],
+        [],
+        { acmeuisasl: (engine) => withSaslMechanismField(engine, copy) },
+        {},
+        { acmeuisasl: SASL_MECHANISM_GRANTS },
+      ).client;
       const config = engineConnectionForm(catalog, "acmeuisasl");
       expect(config.connectionFields).toEqual(["host", "port", "saslMechanism", "user", "password"]);
       expect(config.fieldOptions?.saslMechanism?.map((option) => option.value)).toEqual([...SASL_MECHANISMS]);
@@ -294,8 +298,8 @@ describe("db-ui-config", () => {
       expect(config.fieldOptions?.saslMechanism?.map((option) => option.label)).toEqual([...SASL_MECHANISMS]);
       expect(connectionFieldLabel(config, "saslMechanism", "the dialog's own word")).toBe(copy.label);
       expect(connectionFieldHint(config, "saslMechanism")).toBe(copy.hint);
-      // The control: every other field keeps the dialog's own word and draws no hint.
-      for (const field of EVERY_FIELD.filter((candidate) => candidate !== "saslMechanism")) {
+      // The control: every core field keeps the dialog's own word and draws no hint.
+      for (const field of EVERY_FIELD) {
         expect(connectionFieldLabel(config, field, "the dialog's own word")).toBe("the dialog's own word");
         expect(connectionFieldHint(config, field)).toBeUndefined();
       }
@@ -365,7 +369,7 @@ describe("db-ui-config", () => {
       ]);
     });
 
-    test("a field an engine draws as a select is a field it takes, and the SASL select is drawn exactly where the field is taken", () => {
+    test("a field an engine draws as a select is a field it takes", () => {
       // The dialog renders a select from `fieldOptions` where the engine takes the field, and
       // buildConnection writes the field on the same condition, so a declaration that named
       // options for a field the engine does not take, or took the field with no options to
@@ -375,20 +379,7 @@ describe("db-ui-config", () => {
         for (const field of Object.keys(config.fieldOptions ?? {}) as ConnectionField[]) {
           expect({ type, field, taken: takesConnectionField(type, field) }).toEqual({ type, field, taken: true });
         }
-        expect({ type, declared: config.fieldOptions?.saslMechanism !== undefined }).toEqual({
-          type,
-          declared: takesConnectionField(type, "saslMechanism"),
-        });
       }
-      // The bundled engines taking the field are the legacy part of the shipped engines whose declaration or manifest
-      // takes it; an engine that declares it is drawn above.
-      const taking = shippedEngines().filter(({ declaration }) =>
-        (declaration.connection.fields as readonly string[]).includes("saslMechanism"),
-      );
-      expect(taking.length).toBeGreaterThan(0);
-      expect<readonly string[]>(ALL_TYPES.filter((type) => takesConnectionField(type, "saslMechanism"))).toEqual(
-        taking.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
-      );
     });
 
     test("every engine, a legacy row or an in-repo package's presentation, carries a distinct colour", () => {
@@ -549,7 +540,6 @@ describe("db-ui-config", () => {
           "connectionString",
           "apiKeyId",
           "apiKeySecret",
-          "saslMechanism",
           "warehouse",
           "region",
         ] as const;
@@ -650,7 +640,6 @@ const FIELD_CHECKLIST: Record<ConnectionField, true> = {
   authSource: true,
   apiKeyId: true,
   apiKeySecret: true,
-  saslMechanism: true,
   allowInsecureAuth: true,
   dataServers: true,
   warehouse: true,

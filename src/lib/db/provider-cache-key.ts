@@ -190,7 +190,7 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  * Every field `src/lib/storage/secret-fields.ts` classifies as `secret` has to move this digest
  * or the fingerprint, and `tests/unit/lib/db/provider-cache-key.test.ts` walks those maps to hold it,
  * because this list is hand-kept and the API key pair was once missing from it. The public fields
- * below (the agent user, what TLS presents and trusts, the mechanism, the auth database, the consent,
+ * below (the agent user, what TLS presents and trusts, the auth database, the consent,
  * the data servers, the warehouse, the region, the sign-in method, the role, the tunnel's auth method
  * and host key, the operator's grant) are outside that walk, so the same file holds them in a table of
  * their own, one row per field.
@@ -207,11 +207,6 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  * - `ssl` decides both what the client PRESENTS (`clientCert`, `clientKey`, which are an
  *   authentication method on their own under PostgreSQL's `cert` auth) and what it TRUSTS
  *   (`mode`, `caCert`, `rejectUnauthorized`).
- * - `saslMechanism` decides which stored credential the server checks the password against,
- *   because a server may keep a credential per mechanism (SCRAM does, #1088), so the same user and
- *   password under another mechanism are another principal's secret. Nothing asks for it here: this list is
- *   hand-kept and no compiler walks `DatabaseConnection` for it, and without it two connections
- *   differing only in the mechanism would share one cached provider.
  * - `authSource` names the database MongoDB looks the user up in (`buildConnectionString` in
  *   `src/lib/db/providers/document/mongodb/index.ts`), so the same user and password under another auth
  *   database are another principal's record. `connectionIdentity` in
@@ -248,10 +243,12 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *   `connection.cacheKeyFields`): each Studio stores as secret, a credential of the engine's own, so a connection
  *   differing in one must not be handed a provider opened with the other, as for every core secret above; and each
  *   whose declaration states `cacheKey: true`, the engine's word that a connection differing in it alone is opened as
- *   another principal or trusted differently. Studio's storage classification cannot name such a field, so the census
- *   walk does not reach it. Framed as one part (`declaredKeyPart`) after the fixed parts, and only where the connection
- *   sets such a field, so every connection that sets none, every connection of an engine that declares none among
- *   them, keeps the key it had.
+ *   another principal or trusted differently (a SASL mechanism, say, where a server keeps a credential per mechanism,
+ *   so the same user and password under another one are another principal's secret). Studio's storage classification
+ *   cannot name such a field, so the census walk does not reach it; the test file holds the role on a planted
+ *   engine. Framed as the eleventh part (`declaredKeyPart`), the place a core field once held, empty where the
+ *   connection sets none, so every connection that sets none, every connection of an engine that declares none among
+ *   them, keeps the key it had byte for byte.
  * - `managed` decides whom an empty credential signs in as: BigQuery and Firestore sign a keyless connection in with
  *   the server's own identity only when `managed` is exactly true, the operator's grant. A seed the operator demotes to
  *   `managed: false` keeps its id, server and empty credential, so without this a provider opened as the server went
@@ -281,7 +278,7 @@ async function credentialDigest(
     ssl?.clientCert ?? "",
     ssl?.clientKey ?? "",
     ssl === undefined ? "" : String(ssl.rejectUnauthorized ?? ""),
-    connection.saslMechanism ?? "",
+    declaredKeyPart(connection, declaredKeyFields),
     connection.authSource ?? "",
     connection.allowInsecureAuth === true ? "insecure-auth" : "",
     connection.dataServers ?? "",
@@ -298,8 +295,6 @@ async function credentialDigest(
     tunnel?.privateKey ?? "",
     tunnel?.passphrase ?? "",
     tunnel?.hostKeyFingerprint ?? "",
-    // After the fixed parts and only when the connection sets one, so every connection without one keeps its key.
-    ...declaredKeyPart(connection, declaredKeyFields),
     // Last and only when set, so every connection without roots keeps the key it had.
     ...(connection.agentReadRoots === undefined ? [] : [JSON.stringify(connection.agentReadRoots)]),
     // After the fixed parts and only under the grant, so every connection without it keeps the key it had.
@@ -314,20 +309,20 @@ async function credentialDigest(
 }
 
 /**
- * The credential part of each field `connection` sets that its engine declares for itself and the key frames
- * (`declaredKeyFields`), as one part of the credential digest: `declared:` and then, for each such field in declaration
- * order that holds a value (neither absent, null nor empty text), `<name>=<value as JSON>` length-framed, so a name and
- * a value never slide across a boundary and a value that is not text is framed as what it is. No part where the
- * connection sets none. The `declared:` prefix keeps the part apart from every other optional part of the digest
- * (`agentReadRoots`' JSON array, `managed`, `literalSeedFile`), so no two connections frame the same text.
+ * The credential digest's eleventh part: for each field `connection` sets that its engine declares for itself and the
+ * key frames (`declaredKeyFields`), in declaration order, that holds a value (neither absent, null nor empty text),
+ * `<name>=<value as JSON>` length-framed, the pieces joined, so a name and a value never slide across a boundary and a
+ * value that is not text is framed as what it is. The empty text where the connection sets none. Its fixed place
+ * keeps it apart from every other part of the digest, so it needs no prefix.
  */
-function declaredKeyPart(connection: EngineConnection, declaredKeyFields: readonly string[]): string[] {
+function declaredKeyPart(connection: EngineConnection, declaredKeyFields: readonly string[]): string {
   const record = connection as unknown as Readonly<Record<string, unknown>>;
-  const framed = declaredKeyFields.flatMap((field) => {
-    const value = record[field];
-    if (value === undefined || value === null || value === "") return [];
-    const piece = `${field}=${JSON.stringify(value)}`;
-    return [`${piece.length}:${piece}`];
-  });
-  return framed.length === 0 ? [] : [`declared:${framed.join("")}`];
+  return declaredKeyFields
+    .flatMap((field) => {
+      const value = record[field];
+      if (value === undefined || value === null || value === "") return [];
+      const piece = `${field}=${JSON.stringify(value)}`;
+      return [`${piece.length}:${piece}`];
+    })
+    .join("");
 }

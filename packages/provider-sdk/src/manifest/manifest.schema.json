@@ -1260,7 +1260,7 @@
     "selectFieldName": {
       "description": "The fields the dialog draws as a select, whose choices each engine that takes one declares.",
       "type": "string",
-      "enum": ["saslMechanism", "authMethod"]
+      "enum": ["authMethod"]
     },
     "fieldOptions": {
       "description": "The choices of one select field, in the order the dialog lists them.",
@@ -1708,7 +1708,6 @@
         "allowInsecureAuth",
         "user",
         "password",
-        "saslMechanism",
         "authMethod",
         "privateKey",
         "privateKeyPassphrase",
@@ -1914,7 +1913,6 @@
         "port",
         "allowInsecureAuth",
         "user",
-        "saslMechanism",
         "hostKeyFingerprint",
         "database",
         "dataServers",

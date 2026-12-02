@@ -979,9 +979,10 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
 
   /**
    * The form emptied for another engine or server, so nothing typed for one is sent to another (SF-002): every
-   * credential the server reads (password or token, private key and passphrase, API key pair, auth database, SASL
-   * mechanism, the consent to a cleartext password) and every engine-specific context field (user, database, schema,
-   * warehouse, role, sign-in method, connection string and the rest) goes back to its default. Kept: what says nothing
+   * credential the server reads (password or token, private key and passphrase, API key pair, auth database, the
+   * consent to a cleartext password), every engine-specific context field (user, database, schema, warehouse, role,
+   * sign-in method, connection string and the rest) and every field the engine declares for itself goes back to its
+   * default. Kept: what says nothing
    * about the server (name, environment, query timeout, the read-only and no-scan choices, as `applyImported` keeps
    * them), the Host box as `nextHost` gives it, and the network path, the SSL / TLS panel and the SSH tunnel, which a
    * type switch has always kept (`buildConnection` sends them only to an engine that offers them) and whose secrets go

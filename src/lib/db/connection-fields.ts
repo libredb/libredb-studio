@@ -52,9 +52,6 @@ export type ConnectionField =
   // Elasticsearch only (#708): an API key pair, sent in preference to user/password.
   | "apiKeyId"
   | "apiKeySecret"
-  // Which SASL mechanism checks the user and password (#1088), a select of the choices the engine
-  // declares (`fieldOptions` in src/lib/db/connection-form.ts).
-  | "saslMechanism"
   // Db2 (#786), both InfluxDB types (InfluxDB spec I7), Oxia for its token, Databend for its password, and
   // S3-compatible object storage for the connection itself, and MQTT and RabbitMQ for their passwords: the consent
   // to connect without TLS, drawn as a checkbox while SSL Mode is disable, under the sentence the type declares in
@@ -255,13 +252,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     control: { kind: "text", typing: "secret" },
     group: "login",
     carriesCredentialWarning: true,
-  },
-  saslMechanism: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "SASL Mechanism",
-    icon: "key",
-    control: { kind: "select", offerNone: true },
   },
   // Always saved, so a saved connection says how it signs in; a new form starts at the engine's declared start
   // (`connectionFieldStarts` in ./connection-form), since the select offers no None choice.

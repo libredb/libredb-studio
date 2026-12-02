@@ -10,8 +10,11 @@
  * The records cover every engine a declaration or a bundled manifest of the base names, each holding every field it
  * takes (the three single-engine fields among them), an editable seed copy with the managed payload's roles and MCP flag
  * and both containers, Kafka records with each mechanism and with none, an editable copy of a Kafka seed, a record of
- * another engine holding a SASL mechanism, a record of a type naming no engine, and one record whose answer is expected
- * to change: a stray text key outside DatabaseConnection on a served engine, which is now secret. Each record is read
+ * another engine holding a SASL mechanism, a record of a type naming no engine, and two records whose answer is expected
+ * to change: a stray text key outside DatabaseConnection on a served engine, which is now secret, and the record of
+ * another engine holding a SASL mechanism, which Kafka now declares for itself, so it is a stray text key of that
+ * record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
+ * only Kafka classifies the field, and opens as on the base once it is. Each record is read
  * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
  * rows. For each Kafka record the capture also kept the base's server fingerprint, agent identity and provider cache key
  * of its plaintext record (`frames`), Kafka's bundled package admitted, which the record opened today must answer.
@@ -54,6 +57,9 @@ const CORPUS = JSON.parse(
 
 /** The record whose answer the corpus expects to change. */
 const STRAY_ID = "stray";
+
+/** The second record whose answer the corpus expects to change: another engine's record holding a SASL mechanism. */
+const MECHANISM_ID = "postgres-mechanism";
 
 const sha256Tagged = (text: string) => `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 const sha256Url = (text: string) => createHash("sha256").update(text, "utf8").digest("base64url");
@@ -121,6 +127,9 @@ function readBack(record: CorpusRecord) {
 /** The corpus's Kafka records, each with the frames the capture kept. */
 const KAFKA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "kafka");
 
+/** The Kafka records that hold a mechanism, a field only Kafka's package classifies. */
+const MECHANISM_RECORDS = KAFKA_RECORDS.filter((record) => Object.hasOwn(record.stored, "saslMechanism"));
+
 /** The base's frames `names` of a Kafka record, read by name; throws for a record the capture kept none for. */
 function framesOf<Name extends keyof NonNullable<CorpusRecord["frames"]>>(
   record: CorpusRecord,
@@ -134,15 +143,24 @@ function framesOf<Name extends keyof NonNullable<CorpusRecord["frames"]>>(
   >;
 }
 
+/** The corpus record `id`. */
+function corpusRecord(id: string): CorpusRecord {
+  const record = CORPUS.records.find((candidate) => candidate.stored.id === id);
+  if (record === undefined) throw new Error(`the corpus holds no record ${id}`);
+  return record;
+}
+
 describe("the stored-record corpus of the base", () => {
   test.each([
-    ["nothing installed", () => undefined],
-    ["the bundled packages admitted", installBundledPackages],
+    ["nothing installed", () => undefined, MECHANISM_RECORDS.map((record) => record.stored.id)],
+    ["the bundled packages admitted", installBundledPackages, []],
   ])(
     "every stored record of the base keeps its envelope digest, its sealed values open and its readable values read as on the base, with %s",
-    (_state, install) => {
+    (_state, install, unserved) => {
       install();
-      const records = CORPUS.records.filter((record) => record.stored.id !== STRAY_ID);
+      const records = CORPUS.records.filter(
+        (record) => ![STRAY_ID, MECHANISM_ID, ...unserved].includes(record.stored.id as string),
+      );
       expect(records.length).toBeGreaterThan(40);
       for (const record of records) {
         const answer = readBack(record);
@@ -177,6 +195,64 @@ describe("the stored-record corpus of the base", () => {
     expect(Object.hasOwn(answer.readable, "strayNote")).toBe(false);
   });
 
+  test("a Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, and opens again once it is", () => {
+    expect(MECHANISM_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-kafka",
+      "kafka-PLAIN",
+      "kafka-SCRAM-SHA-256",
+      "kafka-SCRAM-SHA-512",
+      "seed:events",
+    ]);
+    for (const record of MECHANISM_RECORDS) {
+      const id = record.stored.id;
+      const read = decryptConnections(CORPUS.owner, [record.stored as never], "v1-retired", storedFieldClasses);
+      // Nothing opens: the record comes back byte for byte, the mechanism named as a field only its engine classifies.
+      expect({ id, connections: read.connections }).toEqual({ id, connections: [record.stored as never] });
+      expect({ id, omitted: read.omitted }).toEqual({
+        id,
+        omitted: [{ id, path: "saslMechanism", reason: "engine-unserved" }],
+      });
+    }
+    // Served again, each opens as on the base.
+    installBundledPackages();
+    for (const record of MECHANISM_RECORDS) {
+      const answer = readBack(record);
+      const id = record.stored.id;
+      expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+        id,
+        digest: record.digest,
+        omitted: [],
+        opened: record.plaintextSha256,
+      });
+    }
+  });
+
+  test("a record of another engine that holds a mechanism no longer opens its sealed values, the second answer the corpus expects to change", () => {
+    const record = corpusRecord(MECHANISM_ID);
+    // On the base the mechanism was a member of every record; the capture lists none outside the record type.
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      const answer = readBack(record);
+      // The mechanism is a stray text key of a postgres record now, read as secret: out of the identity projection, so
+      // the digest every sealed value was bound to moves and the password no longer opens.
+      expect(answer.digest).not.toBe(record.digest);
+      expect(JSON.parse(answer.identity)).toEqual(
+        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "saslMechanism")),
+      );
+      expect(answer.omitted).toEqual([
+        { id: MECHANISM_ID, path: "password", reason: "unopenable" },
+        // Unsealed where a sealed value belongs, in a store that reads version 1 and unsealed values as retired.
+        { id: MECHANISM_ID, path: "saslMechanism", reason: "retired" },
+      ]);
+      // Nothing sealed is sent in clear, and the unsealed mechanism is not read.
+      expect(answer.openedSecrets).toEqual({});
+      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+      expect(Object.hasOwn(answer.readable, "saslMechanism")).toBe(false);
+      forgetServerCatalog();
+    }
+  });
+
   test("each Kafka record's fingerprint and agent identity are the base's, and its provider cache key keeps the base's partition", async () => {
     installBundledPackages();
     expect(KAFKA_RECORDS.map((record) => record.stored.id)).toEqual([
@@ -194,8 +270,12 @@ describe("the stored-record corpus of the base", () => {
         id,
         fingerprint: await connectionFingerprint(opened),
         agentIdentity: connectionIdentity(opened),
-        providerKey: await providerCacheKey(opened),
-      }).toEqual({ id, ...framesOf(record, "fingerprint", "agentIdentity", "providerKey") });
+      }).toEqual({ id, ...framesOf(record, "fingerprint", "agentIdentity") });
+      // A record with no mechanism keeps the base's key byte for byte; one with a mechanism frames it by name now.
+      const key = await providerCacheKey(opened);
+      const base = framesOf(record, "providerKey");
+      if (MECHANISM_RECORDS.includes(record)) expect({ id, key }).not.toEqual({ id, key: base.providerKey });
+      else expect({ id, key }).toEqual({ id, key: base.providerKey });
     }
     // Under one id, each mechanism and none answer a key of their own: the partition the base's keys draw.
     const none = KAFKA_RECORDS.find((record) => record.stored.id === "kafka-none");

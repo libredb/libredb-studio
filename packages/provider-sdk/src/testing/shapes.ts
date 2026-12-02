@@ -1013,7 +1013,6 @@ const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   allowInsecureAuth: field,
   user: field,
   password: field,
-  saslMechanism: field,
   authMethod: field,
   privateKey: field,
   privateKeyPassphrase: field,

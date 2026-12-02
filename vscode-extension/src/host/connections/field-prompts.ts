@@ -32,7 +32,6 @@ export const FIELD_PROMPTS: Readonly<Record<ConnectionField, { readonly label: s
     authSource: { label: "Authentication database", input: "text" },
     apiKeyId: { label: "API key ID", input: "text" },
     apiKeySecret: { label: "API key secret", input: "text" },
-    saslMechanism: { label: "SASL mechanism", input: "text" },
     // A checkbox in the web dialog.
     allowInsecureAuth: { label: "Allow credentials without TLS", input: "none" },
     dataServers: { label: "Data servers", input: "text" },

@@ -77,8 +77,10 @@ import {
   opensLocalFile,
   packageRow,
   PLANTED_HOST_PATH_FIELDS,
+  SASL_MECHANISM_GRANTS,
   withEngineRecord,
   withHostPathFields,
+  withSaslMechanismField,
   withStateDirectory,
 } from "../helpers/package-catalog";
 import {
@@ -152,6 +154,11 @@ beforeAll(() => {
   scratch = takeReservedScratch("libredb-factory-package-engines-");
   installHostCore(createHostCore(), "test");
   const cached = admittedFor("acme-cached", admittedManifest("acmecached"));
+  // An engine that declares a SASL mechanism field of its own, framed in the provider cache key, as Kafka's is.
+  const mechanism = admittedFor(
+    "acme-mechanism",
+    admittedManifest("acmemechanism", (engine) => withSaslMechanismField(engine)),
+  );
   const one = admittedFor("acme-one", admittedManifest("acmeone"));
   const tunnelled = admittedFor("acme-tunnelled", admittedManifest("acmetunnelled"));
   const filed = admittedFor("acme-filed", admittedManifest("acmefiled", opensLocalFile));
@@ -177,6 +184,7 @@ beforeAll(() => {
         [
           admittedFor("acme-factory", admittedManifest("acmefactory")),
           { ...cached, record: { ...cached.record, impl: hookImpl() } },
+          { ...mechanism, record: { ...mechanism.record, impl: hookImpl() } },
           { ...one, record: { ...one.record, impl: hookImpl() } },
           { ...tunnelled, record: { ...tunnelled.record, impl: hookImpl() } },
           { ...filed, record: { ...filed.record, impl: hookImpl() } },
@@ -194,6 +202,7 @@ beforeAll(() => {
         // host path fields its declaration names, and the partial one's names one of the two.
         STUDIO_GRANT_REGISTER.withPackageRows([
           packageRow(tunnelled, "acmetunnelled", { sshTunnel: null }),
+          packageRow(mechanism, "acmemechanism", SASL_MECHANISM_GRANTS),
           packageRow(filed, "acmefiled", { opensLocalFile: true }),
           packageRow(hostGranted, "acmehostgranted", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] }),
           packageRow(hostPartial, "acmehostpartial", { hostPathFields: ["clientCertificatePath"] }),
@@ -389,6 +398,38 @@ describe("the factory's editor cache and a provider package's engine", () => {
     // A second call reads the cache: no second open.
     expect(await getOrCreateEditorSession(connection, engine, ADMIN)).toBe(entry);
     expect(seen.filter((name) => name === "open")).toHaveLength(1);
+    await clearProviderCache();
+  });
+
+  test("two connections that differ only in a declared cache-key field are never handed one provider", async () => {
+    await clearProviderCache();
+    hooks = packageHooks();
+    seen.length = 0;
+    const engine = engineOf("acmemechanism");
+    expect(engine.connection.cacheKeyFields).toEqual(["saslMechanism"]);
+    // The mechanism decides which stored credential the server checks the password against, so it changes who a
+    // connection authenticates as; only the cache key can tell these connections apart.
+    const id = `conn-${randomUUID()}`;
+    const password = randomUUID();
+    const record = (saslMechanism: string | undefined) =>
+      ({
+        id,
+        name: "M",
+        type: "acmemechanism",
+        host: "db.local",
+        user: "reader",
+        password,
+        ...(saslMechanism === undefined ? {} : { saslMechanism }),
+      }) as unknown as EngineConnection;
+
+    const none = await getOrCreateEditorSession(record(undefined), engine, ADMIN);
+    const sha256 = await getOrCreateEditorSession(record("SCRAM-SHA-256"), engine, ADMIN);
+    const sha512 = await getOrCreateEditorSession(record("SCRAM-SHA-512"), engine, ADMIN);
+    expect(new Set([none, sha256, sha512]).size).toBe(3);
+    // The control that the cache is still a cache: the same record asked for twice is one session.
+    expect(await getOrCreateEditorSession(record("SCRAM-SHA-512"), engine, ADMIN)).toBe(sha512);
+    expect(await getOrCreateEditorSession(record(undefined), engine, ADMIN)).toBe(none);
+    expect(seen.filter((name) => name === "open")).toHaveLength(3);
     await clearProviderCache();
   });
 

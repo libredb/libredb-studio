@@ -129,11 +129,20 @@ describe("which connection a run may be started on", () => {
 
   test("a Kafka copy that authenticates by another SASL mechanism is not startable by the seed id", () => {
     // A broker keeps a SCRAM credential per mechanism, so the same user and password under another
-    // mechanism are another principal's secret (#1088): the mechanism is a resolution field.
-    const server = descriptor({ type: "kafka", port: 9092, database: undefined, saslMechanism: "SCRAM-SHA-512" });
-    expect(startableId(browserCopy(server), loaded(server))).toBe("seed:sales");
-    expect(startableId(browserCopy(server, { saslMechanism: "SCRAM-SHA-256" }), loaded(server))).toBeNull();
-    expect(startableId(browserCopy(server, { saslMechanism: undefined }), loaded(server))).toBeNull();
+    // mechanism are another principal's secret (#1088). Kafka declares the mechanism for itself, and every field an
+    // engine declares is a resolution field, so the page hands the engine's declared names in.
+    const declared = ["saslMechanism"];
+    const startable = (conn: DatabaseConnection, served: ServedSeeds) =>
+      resolveAgentRunConnectionId(conn, served, declared).id;
+    const server = descriptor({
+      type: "kafka",
+      port: 9092,
+      database: undefined,
+      saslMechanism: "SCRAM-SHA-512",
+    } as never);
+    expect(startable(browserCopy(server), loaded(server))).toBe("seed:sales");
+    expect(startable(browserCopy(server, { saslMechanism: "SCRAM-SHA-256" } as never), loaded(server))).toBeNull();
+    expect(startable(browserCopy(server, { saslMechanism: undefined } as never), loaded(server))).toBeNull();
   });
 
   test("a copy that lists other data servers is not startable by the seed id", () => {

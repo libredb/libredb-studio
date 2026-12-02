@@ -165,7 +165,8 @@ function getDefaultForm() {
     setApiKeyId: mock(() => {}),
     apiKeySecret: "",
     setApiKeySecret: mock(() => {}),
-    saslMechanism: "",
+    // The value of each field the engine declares for itself, Kafka's mechanism among them.
+    declaredValues: {},
     setSaslMechanism: mock(() => {}),
     showSSH: false,
     setShowSSH: mock(() => {}),
@@ -231,8 +232,21 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
 const mockFields = (type: string): string[] =>
   MOCK_CONNECTION_FIELDS[type] ?? ["host", "port", "user", "password", "database"];
 
-/** The `kafka` entry's declarations, mirrored as ConnectionModal.test.tsx mirrors them (#1088). */
+/**
+ * The `kafka` entry's declarations, mirrored as ConnectionModal.test.tsx mirrors them (#1088): its mechanism a field it
+ * declares for itself, granted identity.
+ */
 const MOCK_KAFKA_DECLARATIONS = {
+  declaredFields: {
+    saslMechanism: {
+      slot: "body",
+      save: "nonEmpty",
+      label: "SASL mechanism",
+      icon: "key",
+      control: { kind: "select", offerNone: true },
+    },
+  },
+  fieldClasses: { saslMechanism: "identity" },
   fieldLabels: { saslMechanism: "SASL mechanism" },
   fieldHints: { saslMechanism: "PLAIN and SCRAM require TLS" },
   fieldOptions: {

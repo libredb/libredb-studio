@@ -147,10 +147,6 @@ describe("the classification is exhaustive by construction", () => {
         "readOnly",
         // The S3 signing region. A region NAME (`us-east-1`) that decides how a request is signed and grants nothing.
         "region",
-        // Kafka's SASL mechanism (#1088). A mechanism NAME (`SCRAM-SHA-512`), which the
-        // broker's own configuration lists in the clear, so `identity`: readable, and bound into the record's sealed
-        // values. The password it checks is the secret and is classified above.
-        "saslMechanism",
         "seedId",
         // Whether this browser reads the catalog when the connection opens (#765). A
         // display preference: it grants nothing and unlocks nothing.
@@ -227,7 +223,7 @@ describe("the classification is exhaustive by construction", () => {
     );
   });
 
-  test("exactly the thirty identity fields are classified identity", () => {
+  test("exactly the twenty-nine identity fields are classified identity", () => {
     // The identity set is part of the stored envelope format: moving an existing field into or out of it changes the
     // digest every sealed value of a record carrying that field was bound to, and those values then read as
     // undecryptable. A change to this list is a new envelope version with its own re-seal (docs/STORAGE.md).
@@ -251,7 +247,6 @@ describe("the classification is exhaustive by construction", () => {
         "serviceName",
         "instanceName",
         "authSource",
-        "saslMechanism",
         "allowInsecureAuth",
         "dataServers",
         "apiPath",
@@ -275,18 +270,13 @@ describe("the classification is exhaustive by construction", () => {
         "sshTunnel.hostKeyFingerprint",
       ].sort(),
     );
-    expect(identity).toHaveLength(30);
+    expect(identity).toHaveLength(29);
   });
 
   test("a certificate is not a secret and stays readable for diagnosis", () => {
     // Readable, and bound into every sealed value of its connection: it decides whom the credential is sent to.
     expect(SSL_FIELDS.caCert).toBe("identity");
     expect(SSL_FIELDS.clientCert).toBe("identity");
-  });
-
-  test("a SASL mechanism names how the password is checked, and is no secret itself", () => {
-    // Readable, and bound: PLAIN sends the password itself where SCRAM sends a proof.
-    expect(CONNECTION_FIELDS.saslMechanism).toBe("identity");
   });
 
   test("the read-only mode is public, because the browser reads it to draw the marker (#1089)", () => {
@@ -664,7 +654,7 @@ describe("the binding", () => {
       }
     }
 
-    expect(Object.keys(outcomes)).toHaveLength(30);
+    expect(Object.keys(outcomes)).toHaveLength(29);
     expect(Object.values(outcomes).every((count) => count === SECRET_PATHS.length)).toBe(true);
   });
 

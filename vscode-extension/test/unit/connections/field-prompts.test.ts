@@ -56,7 +56,6 @@ describe("FIELD_PROMPTS", () => {
       authSource: "Authentication database",
       apiKeyId: "API key ID",
       apiKeySecret: "API key secret",
-      saslMechanism: "SASL mechanism",
       allowInsecureAuth: "Allow credentials without TLS",
       dataServers: "Data servers",
       warehouse: "Warehouse",

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "79740a9fb26f2f4d069285306c5f9e88ccf9e8d63fe4698246bdc4226ecf8698";
+export const MANIFEST_SCHEMA_SHA256 = "a31bd7f41199be4ae14f15fb13a20e5e135bbb9ac59e72655eeb6212b09321eb";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -468,7 +468,7 @@ export type PlaceableFieldName = "authSource" | "localDataCenter" | "serviceName
 export type FieldPlacement = "open" | "advanced";
 
 /** The fields the dialog draws as a select, whose choices each engine that takes one declares. */
-export type SelectFieldName = "saslMechanism" | "authMethod";
+export type SelectFieldName = "authMethod";
 
 /** The choices of one select field, in the order the dialog lists them. */
 export interface FieldOptions {
@@ -628,7 +628,6 @@ export type FieldName =
   | "allowInsecureAuth"
   | "user"
   | "password"
-  | "saslMechanism"
   | "authMethod"
   | "privateKey"
   | "privateKeyPassphrase"
@@ -751,7 +750,6 @@ export type IdentityFieldName =
   | "port"
   | "allowInsecureAuth"
   | "user"
-  | "saslMechanism"
   | "hostKeyFingerprint"
   | "database"
   | "dataServers"

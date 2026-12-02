@@ -169,9 +169,6 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     // about for skipObjectScan below.
     apiKeyId: conn.apiKeyId,
     apiKeySecret: conn.apiKeySecret,
-    // The SASL mechanism of an engine that takes the field (#1088). Dropping it here would list a
-    // seeded connection's user and password with no mechanism to send them by.
-    saslMechanism: conn.saslMechanism,
     schema: conn.schema,
     // The agent credential, copied for the reason skipObjectScan is: dropped here, a seed that declared an agent
     // credential would run its agent and MCP calls under its own login, the wider principal.

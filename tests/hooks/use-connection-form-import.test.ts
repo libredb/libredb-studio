@@ -3,7 +3,7 @@ import "../setup-dom";
 import { describe, expect, mock, test } from "bun:test";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { withSaslMechanismField } from "../helpers/package-catalog";
+import { type EditableEngine, SASL_MECHANISMS } from "../helpers/package-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 
 import { useConnectionForm } from "@/hooks/use-connection-form";
@@ -30,12 +30,24 @@ function renderForm(editConnection: DatabaseConnection | null = null, catalog?: 
   return { ...view, onConnect, onTestConnection };
 }
 
-/** A planted package engine whose manifest declares core's SASL mechanism field. */
-const SASL_ENGINE = "acmeimportsasl";
+/**
+ * A planted package engine that takes core's sign-in select, `authMethod`, drawn as a select of three choices. An import
+ * fills core's fields only (`ImportedField`), so a select it fills is one of core's.
+ */
+const SELECT_ENGINE = "acmeimportselect";
 
-/** The bundled catalog beside {@link SASL_ENGINE}, as the browser reads it. */
-function saslCatalog(): ClientCatalog {
-  return plantedClientCatalog([SASL_ENGINE], [], { [SASL_ENGINE]: (engine) => withSaslMechanismField(engine) }).client;
+/** `engine` taking `authMethod` after its port, a select of the three choices. */
+function withSignInSelect(engine: EditableEngine): void {
+  engine.connection.fields = ["host", "port", "authMethod", "user", "password"];
+  engine.connection.dialog = {
+    ...(engine.connection.dialog as Record<string, unknown>),
+    options: [{ field: "authMethod", choices: SASL_MECHANISMS.map((choice) => ({ value: choice, label: choice })) }],
+  };
+}
+
+/** The bundled catalog beside {@link SELECT_ENGINE}, as the browser reads it. */
+function selectCatalog(): ClientCatalog {
+  return plantedClientCatalog([SELECT_ENGINE], [], { [SELECT_ENGINE]: withSignInSelect }).client;
 }
 
 /** A planted package engine that opens a local file: its one field is the database, and it states no TLS mode. */
@@ -211,11 +223,11 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     expect(result.current.testResult?.tone).toBe("success");
   });
 
-  test("an engine that declares the SASL mechanism field takes {saslMechanism}", () => {
-    const { result } = renderForm(null, saslCatalog());
-    act(() => result.current.setType(SASL_ENGINE as DatabaseType));
-    act(() => result.current.applyImported(entry({ fields: { saslMechanism: "SCRAM-SHA-256" } })));
-    expect(result.current.saslMechanism).toBe("SCRAM-SHA-256");
+  test("an engine that takes a select of core's takes {authMethod}", () => {
+    const { result } = renderForm(null, selectCatalog());
+    act(() => result.current.setType(SELECT_ENGINE as DatabaseType));
+    act(() => result.current.applyImported(entry({ fields: { authMethod: "SCRAM-SHA-256" } })));
+    expect(result.current.fieldValues.authMethod).toBe("SCRAM-SHA-256");
     expect(result.current.testResult?.tone).toBe("success");
   });
 
@@ -405,11 +417,12 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
   });
 
   test("a choice the type's select does not offer", () => {
-    const { result } = renderForm(null, saslCatalog());
-    act(() => result.current.setType(SASL_ENGINE as DatabaseType));
-    act(() => result.current.applyImported(entry({ fields: { saslMechanism: "GSSAPI" } })));
+    const { result } = renderForm(null, selectCatalog());
+    act(() => result.current.setType(SELECT_ENGINE as DatabaseType));
+    act(() => result.current.applyImported(entry({ fields: { authMethod: "GSSAPI" } })));
     expect(result.current.testResult).toEqual({ tone: "error", message: VALUE });
-    expect(result.current.saslMechanism).toBe("");
+    // Nothing is filled: the select keeps a new form's start, its first choice, since it offers no None.
+    expect(result.current.fieldValues.authMethod).toBe(SASL_MECHANISMS[0]);
   });
 
   // Every case above runs on PostgreSQL, which does not take the consent field, so this one runs on a type that does.

@@ -22,25 +22,28 @@ import {
   packageRow,
   withCatalog,
   withEngineRecord,
+  SASL_MECHANISM_GRANTS,
   withSaslMechanismField,
 } from "../../helpers/package-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
-/** A planted package engine whose manifest declares core's SASL mechanism field. */
+/** A planted package engine whose manifest declares a SASL mechanism field of its own, as Kafka's does. */
 const SASL_ENGINE = "acmefiltersasl";
+
+/** The mechanism a managed connection holds, a field no core type names. */
+const mechanismOf = (connection: object): unknown => (connection as Readonly<Record<string, unknown>>).saslMechanism;
 
 /** `read` answered while a catalog serving {@link SASL_ENGINE} is installed, which is forgotten after. */
 function withSaslEngine<T>(read: () => T): T {
+  const pkg = admittedFor(
+    "acme-filtersasl",
+    admittedManifest(SASL_ENGINE, (engine) => withSaslMechanismField(engine)),
+  );
   installServerCatalog(
     composeServerCatalog(
-      [
-        admittedFor(
-          "acme-filtersasl",
-          admittedManifest(SASL_ENGINE, (engine) => withSaslMechanismField(engine)),
-        ),
-      ],
+      [pkg],
       [],
-      STUDIO_GRANT_REGISTER,
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, SASL_ENGINE, SASL_MECHANISM_GRANTS)]),
     ),
   );
   try {
@@ -216,13 +219,25 @@ describe("filterByRoles: engine-specific fields", () => {
             user: "reader",
             password: randomUUID(),
             saslMechanism: "SCRAM-SHA-512",
-          },
+          } as SeedConnection,
         ],
         ["user"],
       ),
     );
 
-    expect(managed.saslMechanism).toBe("SCRAM-SHA-512");
+    expect(mechanismOf(managed)).toBe("SCRAM-SHA-512");
+  });
+
+  it("a legacy engine's seed copy carries no field its engine does not take", () => {
+    // A key core's seed schema does not name is stripped at parse; an entry built past the schema that holds one is
+    // still copied only by the fields its engine takes.
+    const [managed] = filterByRoles(
+      [{ ...baseConn, user: "app", password: randomUUID(), saslMechanism: "PLAIN" } as SeedConnection],
+      ["user"],
+    );
+
+    expect(managed.user).toBe("app");
+    expect(Object.hasOwn(managed, "saslMechanism")).toBe(false);
   });
 
   /**
@@ -351,7 +366,7 @@ describe("filterByRoles: engine-specific fields", () => {
       filterByRoles([{ ...baseConn, type: SASL_ENGINE as never, port: 9092 }], ["user"]),
     );
 
-    expect(managed.saslMechanism).toBeUndefined();
+    expect(mechanismOf(managed)).toBeUndefined();
   });
 });
 
