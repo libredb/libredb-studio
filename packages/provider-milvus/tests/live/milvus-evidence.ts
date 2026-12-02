@@ -35,7 +35,6 @@ import * as grpc from "@grpc/grpc-js";
 import { fromJSON, type MethodDefinition } from "@grpc/proto-loader";
 import protobuf from "protobufjs";
 import { loadMilvusDescriptor } from "../../scripts/generate-milvus-descriptor.mjs";
-import { howItFailed } from "../helpers/spawn-outcome";
 
 type Service = "milvus" | "milvus-tls" | "milvus-mtls";
 type User = "root" | "reader" | "nobody" | "wrong";
@@ -1122,7 +1121,9 @@ async function readFacts(): Promise<Pick<Context, "version" | "docsIds" | "varch
   return { version: String(version.version), docsIds, varcharPk, edgeId: String(scores.milvus.id) };
 }
 
-function runChild(names: readonly string[]): Map<string, { readonly runtime: string; readonly measured: Measured }> {
+async function runChild(
+  names: readonly string[],
+): Promise<Map<string, { readonly runtime: string; readonly measured: Measured }>> {
   const results = new Map<string, { readonly runtime: string; readonly measured: Measured }>();
   if (names.length === 0) return results;
   const directory = mkdtempSync(path.join(tmpdir(), "milvus-evidence-"));
@@ -1135,7 +1136,12 @@ function runChild(names: readonly string[]): Map<string, { readonly runtime: str
       maxBuffer: 256 * 1024 * 1024,
       timeout: 60 * 60 * 1000,
     });
-    if (child.status !== 0) throw new Error(`the Node child ${howItFailed(child)}: ${child.stderr}`);
+    if (child.status !== 0) {
+      // Imported here, where only the Bun run reaches: Node resolves a relative import only by its whole file name, so
+      // a static import of this helper stopped the Node child before it read its context.
+      const { howItFailed } = await import("../helpers/spawn-outcome");
+      throw new Error(`the Node child ${howItFailed(child)}: ${child.stderr}`);
+    }
     const report = JSON.parse(child.stdout.trim().split("\n").at(-1) as string) as {
       runtime: string;
       results: Record<string, Measured>;
@@ -1179,7 +1185,7 @@ async function captureRun(): Promise<number> {
       measured.set(capture.name, result);
       console.log(`${capture.name}: ${result.outcome} in ${result.ms} ms`);
     }
-    const children = runChild(selected.filter((capture) => capture.bothRuntimes).map((capture) => capture.name));
+    const children = await runChild(selected.filter((capture) => capture.bothRuntimes).map((capture) => capture.name));
     for (const capture of selected)
       problems.push(...write(capture, measured.get(capture.name) as Measured, children.get(capture.name)));
   } finally {
