@@ -8,8 +8,10 @@
  * from the SDK's calls (packages/provider-sdk/src/calls/index.ts and types.ts); the error classes of @/lib/db/errors;
  * and, for the editor file alone, types from monaco-editor. Nothing else: no Node built-in, no provider module, no
  * other module of the repository, and no engine's name anywhere in the file, in any case and inside an identifier
- * too. Module names are resolved as TypeScript resolves them, with the repository's tsconfig, so an alias counts as
- * well as a relative path.
+ * too. The refused names are the id of every external engine the repository ships, as tests/helpers/shipped-engines.ts
+ * lists them, so an engine is refused from the day it ships, and the vendor names no declaration states. Module names
+ * are resolved as TypeScript resolves them, with the repository's tsconfig, so an alias counts as well as a relative
+ * path.
  *
  * Each rule is proven both ways: the real sources pass, and a violation planted in a copy of a real file's text
  * fails by name. The guard is syntactic, as etcd's is (tests/unit/db/etcd/seam-guard.test.ts): a module name built
@@ -30,6 +32,7 @@ import { isBuiltin } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const DIRECTORIES = [
@@ -45,8 +48,40 @@ const TYPES_ONLY = new Set([
   "packages/provider-sdk/src/calls/types.ts",
 ]);
 const ANY_IMPORT = new Set(["src/lib/db/errors.ts"]);
-/** An engine's name in any case and anywhere, inside an identifier included: `isQdrant` names one as a comment does. */
-const ENGINE_NAMES = /(milvus|qdrant|zilliz)/i;
+/** Vendor names no engine declaration states, refused beside the engines' ids. */
+const VENDOR_NAMES: readonly string[] = ["zilliz"];
+
+/** The id of every external engine the repository ships, as tests/helpers/shipped-engines.ts lists them. */
+function externalEngineIds(): string[] {
+  return shippedEngines()
+    .filter(({ declaration }) => declaration.location === "external")
+    .map(({ id }) => id);
+}
+
+/**
+ * Every refused name: each external engine's id and each vendor name, longest first, so a name holding another
+ * matches whole.
+ */
+function refusedNames(): string[] {
+  return [...externalEngineIds(), ...VENDOR_NAMES].sort((left, right) => right.length - left.length);
+}
+
+/**
+ * One external engine id that holds no other refused name, chosen at run time, so a planted form yields one
+ * finding.
+ */
+function isolatedEngineId(): string {
+  const names = refusedNames();
+  const word = externalEngineIds().find((id) => names.every((other) => other === id || !id.includes(other)));
+  if (word === undefined) throw new Error("every external engine id holds another refused name");
+  return word;
+}
+
+/**
+ * A refused name in any case and anywhere, inside an identifier included: an identifier's part names an engine as a
+ * comment's word does.
+ */
+const ENGINE_NAMES = new RegExp(`(${refusedNames().join("|")})`, "i");
 
 /**
  * Every file of the browser-safe set, as repository-relative paths: every file under the two directories, whatever
@@ -214,11 +249,6 @@ describe("planted violations fail by name", () => {
       "browser-safe set: packages/provider-sdk/src/vector/score.ts imports a value from ../calls/types; it takes types, and only types, from it",
     ],
     [
-      "packages/provider-sdk/src/vector/count.ts",
-      'const label = "qdrant";\n',
-      "browser-safe set: packages/provider-sdk/src/vector/count.ts names the engine qdrant",
-    ],
-    [
       "packages/provider-sdk/src/console/tagged-json.ts",
       'import { readFileSync } from "node:fs";\n',
       "browser-safe set: packages/provider-sdk/src/console/tagged-json.ts imports node:fs, a runtime built-in",
@@ -235,8 +265,8 @@ describe("planted violations fail by name", () => {
     ],
     [
       "src/lib/db/console/lexer.ts",
-      'import { tokenizeLine as etcdLine } from "@/lib/db/providers/keyvalue/etcd/lexer";\n',
-      "browser-safe set: src/lib/db/console/lexer.ts imports @/lib/db/providers/keyvalue/etcd/lexer, a provider module",
+      'import { tokenizeLine as providerLine } from "@/lib/db/providers/sql/column-types";\n',
+      "browser-safe set: src/lib/db/console/lexer.ts imports @/lib/db/providers/sql/column-types, a provider module",
     ],
     [
       "src/lib/db/vector/score.ts",
@@ -264,37 +294,45 @@ describe("planted violations fail by name", () => {
       "browser-safe set: src/lib/db/console/guard.ts loads a module whose name is not a plain string",
     ],
     [
-      EDITOR_FILE,
-      "// reads Qdrant answers\n",
-      "browser-safe set: src/lib/editor/console-language.ts names the engine Qdrant",
-    ],
-    [
-      "src/lib/db/vector/count.ts",
-      'const label = "milvus";\n',
-      "browser-safe set: src/lib/db/vector/count.ts names the engine milvus",
-    ],
-    [
-      "src/lib/db/vector/count.ts",
-      "const milvusRoutes = 1;\n",
-      "browser-safe set: src/lib/db/vector/count.ts names the engine milvus",
-    ],
-    [
-      "src/lib/db/vector/count.ts",
-      "const isQdrant = false;\n",
-      "browser-safe set: src/lib/db/vector/count.ts names the engine Qdrant",
-    ],
-    [
-      "src/lib/db/vector/count.ts",
-      'const MILVUS_PREFIX = "";\n',
-      "browser-safe set: src/lib/db/vector/count.ts names the engine MILVUS",
-    ],
-    [
       "src/lib/db/vector/count.ts",
       "// zillizcloud\n",
       "browser-safe set: src/lib/db/vector/count.ts names the engine zilliz",
     ],
   ])("%s with %p fails", (file, planted, finding) => {
     expect(seamFindings(file, planted + read(file))).toEqual([finding]);
+  });
+
+  test("an external engine's name planted in a real file fails by name, for every engine the repository ships", () => {
+    const file = "packages/provider-sdk/src/vector/count.ts";
+    for (const word of externalEngineIds()) {
+      expect(seamFindings(file, `const label = "${word}";\n${read(file)}`)).toContain(
+        `browser-safe set: ${file} names the engine ${word}`,
+      );
+    }
+  });
+
+  test("an engine's name fails in any case and inside an identifier: lower and upper case, an identifier's first and later part, a constant", () => {
+    const word = isolatedEngineId();
+    const capitalised = word[0].toUpperCase() + word.slice(1);
+    const file = "src/lib/db/vector/count.ts";
+    for (const [planted, named] of [
+      [`const label = "${word}";\n`, word],
+      [`// reads ${capitalised} answers\n`, capitalised],
+      [`const ${word}Routes = 1;\n`, word],
+      [`const is${capitalised} = false;\n`, capitalised],
+      [`const ${word.toUpperCase()}_PREFIX = "";\n`, word.toUpperCase()],
+    ]) {
+      expect(seamFindings(file, planted + read(file))).toEqual([`browser-safe set: ${file} names the engine ${named}`]);
+    }
+  });
+
+  test("the refused names are every external shipped engine's id, and no embedded one", () => {
+    const engines = shippedEngines();
+    const external = engines.filter(({ declaration }) => declaration.location === "external").map(({ id }) => id);
+    const embedded = engines.filter(({ declaration }) => declaration.location === "embedded").map(({ id }) => id);
+    expect(refusedNames().length).toBeGreaterThan(1);
+    expect(refusedNames()).toEqual(expect.arrayContaining(external));
+    for (const id of embedded) expect(refusedNames()).not.toContain(id);
   });
 
   test.each([

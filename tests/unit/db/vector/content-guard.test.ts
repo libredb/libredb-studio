@@ -8,16 +8,19 @@
  * refuses an engine's name, a vendor's path, and an engine's own spelling of a vector type, a metric or an index.
  * Each spelling matches case-sensitively on word boundaries, so `squared Euclidean` and the lower-case union
  * members `cosine` and `hnsw` pass; an engine's name matches in any case and anywhere, inside an identifier too.
+ * The refused names are the id of every external engine the repository ships, as tests/helpers/shipped-engines.ts
+ * lists them, so an engine is refused from the day it ships, and the vendor names no declaration states.
  * The files are every file under the four directories, whatever its depth and extension. The exported symbol set of
  * every file is listed exactly, so a symbol with one reader cannot enter a shared module unnoticed: adding an
- * export is an edit of this list, which a reviewer sees. src/lib/db/utils/server-text.ts, which both providers
- * read, is held to the engine-name rule and to its two exports.
+ * export is an edit of this list, which a reviewer sees. src/lib/db/utils/server-text.ts, which providers and
+ * core's provider-text and Google auth modules read, is held to the engine-name rule and to its two exports.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const DIRECTORIES = [
@@ -28,8 +31,37 @@ const DIRECTORIES = [
 ];
 const SERVER_TEXT = "src/lib/db/utils/server-text.ts";
 
-/** In any case and anywhere in the text, inside an identifier included: `isQdrant` names an engine as a comment does. */
-const ENGINE_NAMES: readonly RegExp[] = [/milvus/i, /qdrant/i, /zilliz/i];
+/** Vendor names no engine declaration states, refused beside the engines' ids. */
+const VENDOR_NAMES: readonly string[] = ["zilliz"];
+
+/** The id of every external engine the repository ships, as tests/helpers/shipped-engines.ts lists them. */
+function externalEngineIds(): string[] {
+  return shippedEngines()
+    .filter(({ declaration }) => declaration.location === "external")
+    .map(({ id }) => id);
+}
+
+/** Every refused name: each external engine's id and each vendor name. */
+function refusedNames(): string[] {
+  return [...externalEngineIds(), ...VENDOR_NAMES];
+}
+
+/**
+ * One external engine id that holds no other refused name, chosen at run time, so a planted form yields one
+ * finding.
+ */
+function isolatedEngineId(): string {
+  const names = refusedNames();
+  const word = externalEngineIds().find((id) => names.every((other) => other === id || !id.includes(other)));
+  if (word === undefined) throw new Error("every external engine id holds another refused name");
+  return word;
+}
+
+/**
+ * One pattern per refused name, in any case and anywhere in the text, inside an identifier included: an identifier's
+ * part names an engine as a comment's word does.
+ */
+const ENGINE_NAMES: readonly RegExp[] = refusedNames().map((name) => new RegExp(name, "i"));
 const VENDOR_PATHS: readonly string[] = ["/v2/vectordb/", "collections/{"];
 const NATIVE_SPELLINGS: readonly string[] = [
   "FloatVector",
@@ -423,16 +455,42 @@ describe("planted violations fail by name, and the near misses pass", () => {
       'const prefix = "/v2/vectordb/";\n',
       "content: packages/provider-sdk/src/vector/score.ts holds the vendor path /v2/vectordb/",
     ],
-    ["// as Milvus answers\n", "content: packages/provider-sdk/src/vector/score.ts names the engine Milvus"],
-    ['const host = "qdrant";\n', "content: packages/provider-sdk/src/vector/score.ts names the engine qdrant"],
     ["// Zilliz Cloud\n", "content: packages/provider-sdk/src/vector/score.ts names the engine Zilliz"],
-    ["const milvusRoutes = 1;\n", "content: packages/provider-sdk/src/vector/score.ts names the engine milvus"],
-    ["const isQdrant = false;\n", "content: packages/provider-sdk/src/vector/score.ts names the engine Qdrant"],
-    ['const MILVUS_PREFIX = "";\n', "content: packages/provider-sdk/src/vector/score.ts names the engine MILVUS"],
-    ["const qdrant_key = 1;\n", "content: packages/provider-sdk/src/vector/score.ts names the engine qdrant"],
     ["// zillizcloud\n", "content: packages/provider-sdk/src/vector/score.ts names the engine zilliz"],
   ])("%p fails by name", (planted, finding) => {
     expect(contentFindings(score, planted + read(score))).toEqual([finding]);
+  });
+
+  test("an external engine's name planted in a shared file fails by name, for every engine the repository ships", () => {
+    for (const word of externalEngineIds()) {
+      expect(contentFindings(score, `const host = "${word}";\n${read(score)}`)).toContain(
+        `content: ${score} names the engine ${word}`,
+      );
+    }
+  });
+
+  test("an engine's name fails in any case and inside an identifier: lower and upper case, an identifier's first and later part, a constant", () => {
+    const word = isolatedEngineId();
+    const capitalised = word[0].toUpperCase() + word.slice(1);
+    for (const [planted, named] of [
+      [`// as ${capitalised} answers\n`, capitalised],
+      [`const host = "${word}";\n`, word],
+      [`const ${word}Routes = 1;\n`, word],
+      [`const is${capitalised} = false;\n`, capitalised],
+      [`const ${word.toUpperCase()}_PREFIX = "";\n`, word.toUpperCase()],
+      [`const ${word}_key = 1;\n`, word],
+    ]) {
+      expect(contentFindings(score, planted + read(score))).toEqual([`content: ${score} names the engine ${named}`]);
+    }
+  });
+
+  test("the refused names are every external shipped engine's id, and no embedded one", () => {
+    const engines = shippedEngines();
+    const external = engines.filter(({ declaration }) => declaration.location === "external").map(({ id }) => id);
+    const embedded = engines.filter(({ declaration }) => declaration.location === "embedded").map(({ id }) => id);
+    expect(refusedNames().length).toBeGreaterThan(1);
+    expect(refusedNames()).toEqual(expect.arrayContaining(external));
+    for (const id of embedded) expect(refusedNames()).not.toContain(id);
   });
 
   test("an export the list does not hold fails, and so does one the file stopped exporting", () => {
@@ -471,8 +529,10 @@ describe("planted violations fail by name, and the near misses pass", () => {
   });
 
   test("an engine's name in server-text.ts fails", () => {
-    expect(contentFindings(SERVER_TEXT, `// the Qdrant api-key\n${read(SERVER_TEXT)}`, true)).toEqual([
-      "content: src/lib/db/utils/server-text.ts names the engine Qdrant",
+    const word = isolatedEngineId();
+    const capitalised = word[0].toUpperCase() + word.slice(1);
+    expect(contentFindings(SERVER_TEXT, `// the ${capitalised} api-key\n${read(SERVER_TEXT)}`, true)).toEqual([
+      `content: src/lib/db/utils/server-text.ts names the engine ${capitalised}`,
     ]);
   });
 });
