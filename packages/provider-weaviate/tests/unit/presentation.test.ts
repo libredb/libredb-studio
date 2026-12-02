@@ -25,8 +25,8 @@ describe("the presentation", () => {
   test("the manifest's presentation equals the legacy labels, icon and colour, less the written-in text the language data states", () => {
     const [engine] = manifestJson.engines as { id: string; presentation?: unknown }[];
     expect(engine?.id).toBe("weaviate");
-    // `statementLanguage` is plan mode's "written in" text, which the engine's statement language data states once the
-    // package's reader is data; it is no presentation label.
+    // `statementLanguage` is plan mode's "written in" text, which the engine's statement language data states as its
+    // `writtenIn` (language.test.ts); it is no presentation label.
     const { statementLanguage, ...labels } = legacyCapabilities.labels;
     expect(typeof statementLanguage).toBe("string");
     // The legacy row's class, `text-hue-zinc`, less its `text-` prefix.

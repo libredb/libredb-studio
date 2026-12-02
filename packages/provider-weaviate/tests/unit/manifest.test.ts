@@ -10,9 +10,13 @@
  * the move's every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import { WEAVIATE_CONSOLE, WEAVIATE_ROUTES } from "../../src/routes";
@@ -52,9 +56,10 @@ describe("the manifest", () => {
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the below-floor
-    // warning of an open), its console's dialect and routes, its grants, its object model and its presentation, and the
-    // editor write path's proof, which names the package's own route table. The language data and the dialect's
-    // request functions stay as the legacy declaration has them until the items that make each data merge.
+    // warning of an open), its console's dialect and routes, its grants, its object model and its presentation, the
+    // editor write path's proof, which names the package's own route table, and weaviateapi as data, which the legacy
+    // language leg stated in code. The dialect's request functions stay as the legacy declaration has them until the
+    // item that lets them read a collection's columns merges.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
       "/editor/language/consoleData (added)",
@@ -62,13 +67,39 @@ describe("the manifest", () => {
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/statementLanguageData",
     ]);
   });
 
-  test("the grants equal the legacy register row, reasons and all", () => {
-    // The reasons keep the legacy paths until the switch rewrites them with the package's doc.
-    expect(engine?.grants).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
-    expect(engine?.grants?.grants.languageSha256).toBeNull();
+  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data", () => {
+    const stated = engine?.grants;
+    const consoleData = engine?.editor.language.consoleData;
+    if (stated === undefined || engine?.statementLanguageData == null || consoleData === undefined)
+      throw new Error("The manifest states no grants, no language data or no console data.");
+    // The digest is the SHA-256 of the canonical text of the language data and the console data together, as Studio's
+    // register census and its providers:key command hash an engine that states a console as data, so a route class is
+    // part of what the grant reviewed.
+    const digest = createHash("sha256")
+      .update(
+        canonicalJsonText({ statementLanguageData: engine.statementLanguageData, consoleData }, "statement language"),
+      )
+      .digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    // The reasons keep the legacy paths until the switch rewrites them with the package's doc; the digest's own reason
+    // names what its review covered.
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons);
+    expect(reviewed).toStartWith("Weaviate: the provider's structural closed route table: 17 routes, every one a read");
+    expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
+  });
+
+  test("the function table holds the reader the language data names, and nothing else", () => {
+    const { names, unread } = readFunctionSlots(engine);
+    expect(unread).toEqual([]);
+    expect(names).toEqual([{ slot: "/statementLanguageData/agent/request/reader", name: "weaviateAgentRequest" }]);
+    expect(Object.keys(record.functions?.weaviate ?? {})).toEqual(["weaviateAgentRequest"]);
+    expect(checkProviderModule(record)).toEqual([]);
   });
 
   test("the object model states no container level, the collection kind and no foreign keys, as the legacy capabilities did", () => {
