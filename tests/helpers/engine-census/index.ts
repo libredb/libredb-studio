@@ -451,6 +451,28 @@ export interface EngineCensus {
    * (tests/unit/db/maintenance-surface-census.test.ts).
    */
   readonly maintenanceExtension: MaintenanceExtension | null;
+  /**
+   * The one word the engine's execution UI row names as the keyword that keeps an open transaction
+   * (tests/unit/db/execution-ui/census.test.ts, tests/unit/db/engine-declarations.test.ts).
+   */
+  readonly commitKeyword: string;
+  /**
+   * The engine's own function module the SQL grammar registry imports, or null where the registry imports none for it
+   * (tests/unit/db/sql-grammar/seam.test.ts, tests/unit/db/engine-declarations.test.ts): the slot paths its declaration
+   * or its legacy register row names a function at, the names the module exports, and the one import outside the
+   * grammar contract the module may make, null where it makes none.
+   */
+  readonly grammarFunctionModule: {
+    readonly slots: readonly string[];
+    readonly exports: readonly string[];
+    readonly leaf: string | null;
+  } | null;
+  /**
+   * Each wire-compatible relative whose `via` is the engine, by its registry name, mapped to the service of the
+   * container fixture's `compat` profile that reproduces it; empty where no relative names the engine
+   * (tests/unit/db/compatibility.test.ts).
+   */
+  readonly wireCompatibleComposeServices: Readonly<Record<string, string>>;
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -517,6 +539,9 @@ const KEYS = {
   fieldRuleBaseOverrides: true,
   groundingWalkScope: true,
   maintenanceExtension: true,
+  commitKeyword: true,
+  grammarFunctionModule: true,
+  wireCompatibleComposeServices: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

@@ -1,9 +1,9 @@
 /**
  * The seam of the SQL grammar registry: each engine function module it imports, the module holding the functions
  * Studio's grammar function table binds for one engine, reaches the contract's types, the shared building blocks and
- * its listed leaf and nothing else, so no engine can read, reuse or reshape another engine's functions (spec 5.5). Two
- * leaves are listed by name, each importing nothing: the record check MongoDB's command redaction needs and the Redis
- * command-text reader. Every engine's grammar facts are its declaration's, composed by the registry.
+ * its listed leaf and nothing else, so no engine can read, reuse or reshape another engine's functions (spec 5.5). The
+ * listed leaves are each legacy engine's census (`grammarFunctionModule.leaf`, tests/helpers/engine-census/), each
+ * importing nothing. Every engine's grammar facts are its declaration's, composed by the registry.
  *
  * The fresh-process half loads each engine, the readers of the registry and the statement redaction, as the first
  * import of a new `bun` process. An import cycle through the registry shows up there as a
@@ -13,26 +13,35 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { howItFailed } from "../../../helpers/spawn-outcome";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { engineModules, importsOf, REGISTRY_DIR, REGISTRY_INDEX, ROOT, resolveSpecifier } from "./engine-modules";
 
 const TYPES = "@/lib/db/sql-grammar/types";
 const SHARED = "@/lib/db/sql-grammar/shared";
-/** The one non-contract import each listed engine module may make. */
-const LEAVES: Readonly<Record<string, string>> = {
-  mongodb: "@/lib/is-record",
-  redis: "@/lib/languages/rediscli/command-text",
-};
+
+/** Each legacy engine whose census states a grammar function module, with that module, in id order. */
+const STATED = legacyEngineIds()
+  .flatMap((id) => {
+    const stated = censusOf(id).grammarFunctionModule;
+    return stated === null ? [] : [{ id, ...stated }];
+  })
+  .sort((a, b) => a.id.localeCompare(b.id));
+
+/** The one non-contract import each listed engine module may make, as its engine's census states it. */
+const LEAVES: Readonly<Record<string, string>> = Object.fromEntries(
+  STATED.flatMap(({ id, leaf }) => (leaf === null ? [] : [[id, leaf]])),
+);
 
 const MODULES = engineModules();
 
 describe("the engine modules the registry imports", () => {
   test("are the function modules of the engines whose declaration or legacy register row names a grammar function", () => {
-    expect(MODULES.map((m) => m.id)).toEqual(["mongodb", "postgres", "redis"]);
-    expect(MODULES.map((m) => m.exportNames)).toEqual([
-      ["MONGODB_REDACTION_READER"],
-      ["POSTGRES_FORMAT_SEGMENT", "POSTGRES_READ_QUOTED_QUALIFIER"],
-      ["REDIS_REDACTION_READER"],
-    ]);
+    expect(MODULES.map((m) => m.id)).toEqual(STATED.map(({ id }) => id));
+    expect(MODULES.map((m) => m.exportNames)).toEqual(STATED.map(({ exports }) => exports));
+    // Vacuity: some engine states a module, and some module makes an import outside the contract.
+    expect(STATED.length).toBeGreaterThan(0);
+    expect(Object.keys(LEAVES).length).toBeGreaterThan(0);
   });
 
   test("the registry imports each engine module exactly once", () => {

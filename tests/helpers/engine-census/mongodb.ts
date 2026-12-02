@@ -77,4 +77,7 @@ export const census = {
   fieldRuleBaseOverrides: null,
   groundingWalkScope: null,
   maintenanceExtension: null,
+  commitKeyword: "COMMIT",
+  grammarFunctionModule: { slots: ["redaction.read"], exports: ["MONGODB_REDACTION_READER"], leaf: "@/lib/is-record" },
+  wireCompatibleComposeServices: { FerretDB: "ferretdb" },
 } satisfies EngineCensus;

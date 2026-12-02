@@ -113,4 +113,7 @@ export const census = {
   fieldRuleBaseOverrides: { host: "myorg-myaccount", role: "analyst" },
   groundingWalkScope: "parent",
   maintenanceExtension: null,
+  commitKeyword: "COMMIT",
+  grammarFunctionModule: null,
+  wireCompatibleComposeServices: {},
 } satisfies EngineCensus;

@@ -85,4 +85,23 @@ export const census = {
   fieldRuleBaseOverrides: null,
   groundingWalkScope: null,
   maintenanceExtension: null,
+  commitKeyword: "COMMIT",
+  grammarFunctionModule: {
+    slots: ["completion.formatSegment", "completion.readQuotedQualifier"],
+    exports: ["POSTGRES_FORMAT_SEGMENT", "POSTGRES_READ_QUOTED_QUALIFIER"],
+    leaf: null,
+  },
+  wireCompatibleComposeServices: {
+    Citus: "citus",
+    CockroachDB: "cockroachdb",
+    Materialize: "materialize",
+    RisingWave: "risingwave",
+    TimescaleDB: "timescaledb",
+    YugabyteDB: "yugabytedb",
+    "Apache Cloudberry (incubating)": "cloudberry",
+    "AlloyDB Omni": "alloydb",
+    "Percona Distribution for PostgreSQL": "percona-postgresql",
+    ParadeDB: "paradedb",
+    OrioleDB: "orioledb",
+  },
 } satisfies EngineCensus;

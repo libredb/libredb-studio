@@ -52,13 +52,14 @@ const agentExecution = legacyRegisterEngines("agentExecution");
 const agentCredential = legacyAgentCredentialTable();
 
 /**
- * The compose service that reproduces each registry entry.
+ * The compose service that reproduces each registry entry, the union of every legacy engine's census
+ * (`wireCompatibleComposeServices`, tests/helpers/engine-census/), each relative stated by the engine its `via` names.
  *
  * The docs section makes this a promise in one sentence - "Reproduce any row with
  * the `compat` profile of the container fixture" - and until now nothing held the
  * fixture to it. That gap has already shipped once on the other half of the file:
- * `redis` was a published engine with no compose service at all, fixed in #426
- * only because someone went looking.
+ * an engine was published with no compose service at all, fixed in #426 only
+ * because someone went looking.
  *
  * The mapping is written out rather than slugged from the name, because not every
  * service is the name lowercased: DragonflyDB runs as `dragonfly` and ScyllaDB as
@@ -67,34 +68,9 @@ const agentCredential = legacyAgentCredentialTable();
  * inside it anyway, and it would quietly invent a service name for the next entry
  * instead of failing until a human declares one.
  */
-const COMPOSE_SERVICE_BY_ENGINE: Readonly<Record<string, string>> = {
-  Citus: "citus",
-  CockroachDB: "cockroachdb",
-  Materialize: "materialize",
-  RisingWave: "risingwave",
-  TimescaleDB: "timescaledb",
-  YugabyteDB: "yugabytedb",
-  "Apache Cloudberry (incubating)": "cloudberry",
-  "AlloyDB Omni": "alloydb",
-  "Percona Distribution for PostgreSQL": "percona-postgresql",
-  ParadeDB: "paradedb",
-  OrioleDB: "orioledb",
-  MariaDB: "mariadb",
-  TiDB: "tidb",
-  StarRocks: "starrocks",
-  "Apache Doris": "doris",
-  "Percona Server for MySQL": "percona-mysql",
-  Vitess: "vitess",
-  OceanBase: "oceanbase",
-  SingleStore: "singlestore",
-  Valkey: "valkey",
-  DragonflyDB: "dragonfly",
-  KeyDB: "keydb",
-  Garnet: "garnet",
-  FerretDB: "ferretdb",
-  ScyllaDB: "scylla",
-  VictoriaMetrics: "victoriametrics",
-};
+const COMPOSE_SERVICE_BY_ENGINE: Readonly<Record<string, string>> = Object.fromEntries(
+  legacyEngineIds().flatMap((id) => Object.entries(censusOf(id).wireCompatibleComposeServices)),
+);
 
 describe("wire-compatibility registry", () => {
   test("the shipped list holds every database type the product declares", () => {
@@ -560,6 +536,13 @@ describe("wire-compatibility registry", () => {
     // added without saying which service brings its engine up, and a service left
     // declared after its entry is deleted fails here too.
     expect(Object.keys(COMPOSE_SERVICE_BY_ENGINE).sort()).toEqual(WIRE_COMPATIBLE_ENGINES.map((e) => e.name).sort());
+    // Each entry is stated by the census of the legacy engine its `via` names, and by no other engine's.
+    for (const engine of WIRE_COMPATIBLE_ENGINES) {
+      const stating: readonly string[] = legacyEngineIds().filter((id) =>
+        Object.hasOwn(censusOf(id).wireCompatibleComposeServices, engine.name),
+      );
+      expect({ name: engine.name, stating }).toEqual({ name: engine.name, stating: [engine.via] });
+    }
   });
 
   test("every declared compose service exists in the fixture under the compat profile", async () => {

@@ -1281,7 +1281,12 @@ describe("the committed declarations", () => {
     );
     expect(authored("db2").connection.connectionString.urlTls).toBe("urlTls");
     expect(authored("etcd").connection.connectionString.seedCheck).toBe("seedCheck");
-    expect(authored("redis").editor.commitKeyword).toBe("EXEC");
+    for (const id of legacyEngineIds()) {
+      expect({ id, commitKeyword: authored(id).editor.commitKeyword }).toEqual({
+        id,
+        commitKeyword: censusOf(id).commitKeyword,
+      });
+    }
     expect(plantedAuthored().editor.consentDeadline).toEqual(PLANTED_CONSENT_DEADLINE);
     expect(authored("postgres").editor.fenceAliases).toEqual(["postgresql", "pgsql", "psql", "plpgsql"]);
     expect(authored("kubernetes").editor.dialect).toEqual(declared("kubernetes").editor.dialect);
@@ -3573,13 +3578,16 @@ describe("the census", () => {
       ),
     ).toEqual([]);
     expect(
-      SHIPPED_DATABASE_TYPES.flatMap((type) => sqlTextSlotPaths(declared(type)).map((slot) => `${type}.${slot}`)),
-    ).toEqual([
-      "mongodb.redaction.read",
-      "postgres.completion.formatSegment",
-      "postgres.completion.readQuotedQualifier",
-      "redis.redaction.read",
-    ]);
+      sorted(
+        SHIPPED_DATABASE_TYPES.flatMap((type) => sqlTextSlotPaths(declared(type)).map((slot) => `${type}.${slot}`)),
+      ),
+    ).toEqual(
+      sorted(
+        legacyEngineIds().flatMap((id) =>
+          (censusOf(id).grammarFunctionModule?.slots ?? []).map((slot) => `${id}.${slot}`),
+        ),
+      ),
+    );
   });
 
   test("every member of a grammar row has its member in the declaration", () => {

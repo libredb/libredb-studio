@@ -85,4 +85,16 @@ export const census = {
   fieldRuleBaseOverrides: null,
   groundingWalkScope: null,
   maintenanceExtension: null,
+  commitKeyword: "COMMIT",
+  grammarFunctionModule: null,
+  wireCompatibleComposeServices: {
+    MariaDB: "mariadb",
+    TiDB: "tidb",
+    StarRocks: "starrocks",
+    "Apache Doris": "doris",
+    "Percona Server for MySQL": "percona-mysql",
+    Vitess: "vitess",
+    OceanBase: "oceanbase",
+    SingleStore: "singlestore",
+  },
 } satisfies EngineCensus;
