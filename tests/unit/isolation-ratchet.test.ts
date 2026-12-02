@@ -34,6 +34,7 @@ import {
   main,
   type Measurement,
   measure,
+  NON_ENGINE_GENERATED,
   NON_ENGINE_PACKAGES,
   type NonEnginePackage,
   PARITY_LEDGER_FILE,
@@ -1642,6 +1643,22 @@ describe("statement languages", () => {
     expect(measured.baseline.counters[LANGUAGE_LINES]).toBe(5);
   });
 
+  test("a generated core module that projects no engine data is read by no counter, though a word in it reads as an engine id", () => {
+    expect(NON_ENGINE_GENERATED).toEqual(["src/lib/distribution/channels.generated.ts"]);
+    const [channels] = NON_ENGINE_GENERATED;
+    expect(readFileSync(channels, "utf8")).toContain("export ");
+    const empty = measureFiles({}).baseline.counters;
+    const measured = measureFiles({ [channels]: 'export const group = "alpha";\n' });
+
+    expect(LINE_GATES.filter((name) => measured.lineGateFiles[name].includes(channels))).toEqual([]);
+    expect(measured.baseline.counters).toEqual(empty);
+    expect(
+      measureFiles({ "src/lib/distribution/other.generated.ts": 'export const group = "alpha";\n' }).baseline.counters[
+        "coreGenerated.lines"
+      ],
+    ).toBe(1);
+  });
+
   test("a hand-written core line naming a single-engine statement language id counts toward the gate, and a language several engines speak does not", () => {
     const rows = register([
       { ...legacyRow("alpha"), grants: { statementLanguage: "alpharead" } },
@@ -2814,7 +2831,7 @@ describe("the working tree", () => {
     expect(measured.baseline.ids["parity.openGapIds"]).toEqual([...open].sort());
   }, 10_000);
 
-  test("every generated and statement language module of the working tree is counted by exactly one line gate", () => {
+  test("every generated and statement language module of the working tree but the non-engine ones is counted by exactly one line gate", () => {
     const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
     const files = io.list();
     const measured = measure({ files, read: io.read }, REAL_LISTS);
@@ -2822,6 +2839,7 @@ describe("the working tree", () => {
       ["src/", "bin/", "scripts/", "vscode-extension/src/"].some((root) => file.startsWith(root)) &&
       /\.(c|m)?(t|j)sx?$/.test(file) &&
       !file.startsWith("src/lib/db/providers/") &&
+      !NON_ENGINE_GENERATED.includes(file) &&
       path.posix.basename(file).includes(".generated.");
     const statementLanguage = (file: string) =>
       file.startsWith("src/lib/languages/") ||
