@@ -10,7 +10,10 @@
  * The records cover every engine a declaration or a bundled manifest of the base names, each holding every field it
  * takes (the three single-engine fields among them), an editable seed copy with the managed payload's roles and MCP flag
  * and both containers, Kafka records with each mechanism and with none, an editable copy of a Kafka seed, a record of
- * another engine holding a SASL mechanism, a record of a type naming no engine, and five records whose answer is
+ * another engine holding a SASL mechanism, a record of a type naming no engine, OPC UA records with each security
+ * mode, with none, with a server certificate pin alone, with both fields the empty text and behind an SSH tunnel that
+ * pins its own bastion's key, an editable copy of an OPC UA seed, two records of another engine holding an OPC UA
+ * security mode or a server certificate pin, and five records whose answer is
  * expected to change: a stray text key outside DatabaseConnection on a served engine, which is now secret, and the
  * records of another engine holding a SASL mechanism, an AMQP port, a register map or a host key pin, which Kafka,
  * RabbitMQ, Modbus and NETCONF now declare for themselves, so each is a stray text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
@@ -18,7 +21,7 @@
  * map, while Modbus's package is not served, and a RabbitMQ record that holds its AMQP port, while RabbitMQ's package
  * is not served. Each record is read
  * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
- * rows. For each Kafka, RabbitMQ, Modbus and NETCONF record the capture also kept the base's server fingerprint, agent
+ * rows. For each Kafka, RabbitMQ, Modbus, NETCONF and OPC UA record the capture also kept the base's server fingerprint, agent
  * identity and provider cache key of its plaintext record (`frames`), Kafka's bundled package admitted, which the record
  * opened today must answer, except the provider cache key of a NETCONF record holding a pin, which NETCONF's
  * declaration now frames in the key; the RabbitMQ, Modbus and NETCONF records include ones without their field, an editable copy
@@ -27,8 +30,10 @@
  * for a RabbitMQ seed with a literal and a resolved AMQP port, a Modbus seed with a register map, two PostgreSQL seeds
  * carrying a register map (one beside an OPC UA seed-only field), NETCONF seeds with a literal pin, a pin written as a
  * reference and no pin, a PostgreSQL seed carrying a pin, and a MySQL seed carrying a pin, an OPC UA mode and an
- * Elasticsearch API key id, the base's listed connection without its creation time, or the issues the base refused the
- * file with.
+ * Elasticsearch API key id, OPC UA seeds with a literal mode and pin, with neither, with every field OPC UA takes, with a
+ * pin written as a reference, and with a mode outside the three modes, written as a reference or written as a number,
+ * and PostgreSQL seeds carrying the mode Sign or a mode outside the three, the base's listed connection without its
+ * creation time, or the issues the base refused the file with.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
@@ -61,7 +66,10 @@ interface CorpusRecord {
   readonly digest: string;
   readonly plaintextSha256: Readonly<Record<string, string>>;
   readonly keysOutsideTheRecordType: readonly string[];
-  /** The base's frames of a Kafka, RabbitMQ, Modbus or NETCONF record's plaintext, Kafka's bundled package admitted. */
+  /**
+   * The base's frames of a Kafka, RabbitMQ, Modbus, NETCONF or OPC UA record's plaintext, Kafka's bundled package
+   * admitted.
+   */
   readonly frames?: { readonly fingerprint: string; readonly agentIdentity: string; readonly providerKey: string };
 }
 
@@ -89,6 +97,15 @@ const LISTENER_PORT = "5672";
 /** The variable the capture set beside a NETCONF seed's pin reference, and the pin it held: public key material. */
 const PIN_VARIABLE = "CORPUS_HOST_KEY_PIN";
 const PIN_VALUE = "SHA256:corpus-host-key-pin";
+
+/**
+ * The variables the capture set beside an OPC UA seed's references: a server certificate pin, the SHA-256 of a word
+ * (public certificate material), and a security mode.
+ */
+const THUMBPRINT_VARIABLE = "CORPUS_SERVER_CERTIFICATE_PIN";
+const THUMBPRINT_VALUE = createHash("sha256").update("corpus-server-certificate", "utf8").digest("hex");
+const MODE_VARIABLE = "CORPUS_SECURITY_MODE";
+const MODE_VALUE = "Sign";
 
 /** The record whose answer the corpus expects to change. */
 const STRAY_ID = "stray";
@@ -207,14 +224,32 @@ async function frameRolesOf(opened: DatabaseConnection) {
 /** The corpus's NETCONF records, each with the frames the capture kept. */
 const NETCONF_RECORDS = CORPUS.records.filter((record) => record.stored.type === "netconf");
 
+/** The corpus's OPC UA records, each with the frames the capture kept. */
+const OPCUA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "opcua");
+
+/** The corpus's OPC UA seed entries and the two PostgreSQL seeds carrying a security mode, in the capture's order. */
+const OPCUA_SEED_IDS = [
+  "plant-literal",
+  "plant-none",
+  "plant-every",
+  "plant-pin-reference",
+  "plant-mode-unknown",
+  "plant-mode-reference",
+  "plant-mode-number",
+  "pg-mode",
+  "pg-mode-unknown",
+] as const;
+
 /**
  * Holds today's answer for the corpus's seed entries `ids`, in the capture's order, to the base's: each entry's listed
- * connection without its creation time, or the issues the file was refused with. The two variables the capture set are
- * set while it runs.
+ * connection without its creation time, or the issues the file was refused with. The four variables the capture set
+ * are set while it runs.
  */
 function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
   process.env[LISTENER_VARIABLE] = LISTENER_PORT;
   process.env[PIN_VARIABLE] = PIN_VALUE;
+  process.env[THUMBPRINT_VARIABLE] = THUMBPRINT_VALUE;
+  process.env[MODE_VARIABLE] = MODE_VALUE;
   try {
     const copies = CORPUS.seedCopies.filter(({ entry }) => ids.includes(entry.id as string));
     expect(copies.map(({ entry }) => entry.id)).toEqual([...ids]);
@@ -251,6 +286,8 @@ function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
   } finally {
     delete process.env[LISTENER_VARIABLE];
     delete process.env[PIN_VARIABLE];
+    delete process.env[THUMBPRINT_VARIABLE];
+    delete process.env[MODE_VARIABLE];
   }
 }
 
@@ -580,6 +617,32 @@ describe("the stored-record corpus of the base", () => {
     }
   });
 
+  test("each OPC UA record's fingerprint, agent identity and provider cache key are the base's, byte for byte", async () => {
+    expect(OPCUA_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-opcua",
+      "opcua-none",
+      "opcua-default-explicit",
+      "opcua-sign",
+      "opcua-unsecured",
+      "opcua-pin",
+      "opcua-empty",
+      "opcua-tunnel",
+      "seed:plant",
+    ]);
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      for (const record of OPCUA_RECORDS) {
+        const { opened } = readBack(record);
+        const id = record.stored.id;
+        expect({ id, ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) }).toEqual({
+          id,
+          ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
+        });
+      }
+      forgetServerCatalog();
+    }
+  });
+
   test("each seed copy of a RabbitMQ or Modbus seed is the base's", () => {
     // A seed file is read once boot admission has installed the catalog, so Modbus's and RabbitMQ's packages are
     // served here.
@@ -614,5 +677,9 @@ describe("the stored-record corpus of the base", () => {
     expect(pathsOf([ordinary, { ...broker, id: "broker-no-user", password: randomUUID() }])).toEqual([
       "connections.1.user",
     ]);
+  });
+
+  test("each seed copy of an OPC UA seed is the base's", () => {
+    expectSeedCopiesOfTheBase(OPCUA_SEED_IDS);
   });
 });
