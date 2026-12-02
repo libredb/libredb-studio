@@ -707,6 +707,74 @@ describe("SeedConnectionSchema: Db2's consent to a cleartext password (#786)", (
   });
 });
 
+/**
+ * A field a legacy engine declares for itself: Studio's catalog with PostgreSQL's record planted to declare
+ * `brokerLane`, as a bundled declaration's `connection.declaredFields` projects onto its legacy record.
+ */
+describe("SeedConfigSchema: a field a legacy engine declares for itself", () => {
+  beforeEach(() => {
+    installServerCatalog(
+      withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+        ...engine,
+        client: Object.freeze({
+          ...engine.client,
+          connection: Object.freeze({
+            ...engine.client.connection,
+            declaredFields: Object.freeze([
+              Object.freeze({
+                name: "brokerLane",
+                dialog: Object.freeze({
+                  control: Object.freeze({ kind: "text", typing: "free", monospace: false, numeric: false }),
+                  save: "typed",
+                  icon: null,
+                }),
+              }),
+            ]),
+          }),
+        }),
+      })),
+    );
+  });
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  const entry = (type: string, fields: Record<string, unknown>) => ({
+    id: "lanes",
+    name: "Lanes",
+    type,
+    host: "db.internal",
+    port: 5432,
+    roles: ["*"],
+    ...fields,
+  });
+  const parsed = (connection: Record<string, unknown>) =>
+    SeedConfigSchema.safeParse({ version: "1", connections: [connection] });
+
+  it("a legacy engine's seed keeps a field its engine declares and strips one it does not", () => {
+    const lane = `lane-${randomUUID()}`;
+    const kept = parsed(entry("postgres", { brokerLane: lane, otherLane: lane }));
+    expect(kept.success).toBe(true);
+    const [connection] = kept.data?.connections ?? [];
+    expect((connection as Record<string, unknown>).brokerLane).toBe(lane);
+    expect(Object.hasOwn(connection, "otherLane")).toBe(false);
+    // The listed connection carries it, and nothing it was not given.
+    const [listed] = filterByRoles(kept.data?.connections ?? [], ["admin"]);
+    expect((listed as unknown as Record<string, unknown>).brokerLane).toBe(lane);
+    expect(Object.hasOwn(listed, "otherLane")).toBe(false);
+    // A value that is not text is refused at the field.
+    const number = parsed(entry("postgres", { brokerLane: 7 }));
+    expect(number.success).toBe(false);
+    expect(number.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.brokerLane"]);
+    // Another legacy engine, which declares no such field, strips it as any key its schema does not name.
+    const other = parsed(entry("mysql", { brokerLane: lane }));
+    expect(other.success).toBe(true);
+    expect(Object.hasOwn(other.data?.connections[0] ?? {}, "brokerLane")).toBe(false);
+    const [otherListed] = filterByRoles(other.data?.connections ?? [], ["admin"]);
+    expect(Object.hasOwn(otherListed, "brokerLane")).toBe(false);
+  });
+});
+
 /** A field a planted package engine declares for itself, which no seed schema of core names. */
 describe("SeedConfigSchema: a field a package engine declares for itself", () => {
   beforeEach(() => {

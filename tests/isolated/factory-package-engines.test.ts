@@ -385,6 +385,7 @@ describe("the factory's editor cache and a provider package's engine", () => {
     const frame = await frameCacheKey(connection, {
       readsPosture: engine.grants.readsFileAccessPosture,
       declaredKeyFields: engine.connection.cacheKeyFields,
+      fingerprintFields: engine.connection.fingerprintFields,
       allowExternalFileAccess: true,
       owner: undefined,
     });

@@ -127,7 +127,7 @@ describe("POST /api/db/objects/edit-apply", () => {
     const ours = { ...CONNECTION, connectionString: "postgres://libredb@127.0.0.1:5432/appdb" };
     const theirs = { ...CONNECTION, connectionString: "postgres://libredb@evil.example:5432/appdb" };
     const { plan } = await mintValidPlan();
-    const sealed = { ...plan, connectionFingerprint: await connectionFingerprint(ours) };
+    const sealed = { ...plan, connectionFingerprint: await connectionFingerprint(ours, []) };
     const planToken = await mintPlanToken(sealed);
 
     mockResolveConnection.mockResolvedValueOnce(theirs);

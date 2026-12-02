@@ -198,7 +198,7 @@ describe("the seed fixture, SECURITY.md and an s3 seed", () => {
     process.env.S3_DOC_REGION = "eu-central-1";
     try {
       const [loaded] = parsed.data?.connections ?? [];
-      const resolved = resolveConnectionCredentials(loaded);
+      const resolved = resolveConnectionCredentials(loaded, []);
       expect(resolved.region).toBe("eu-central-1");
       expect(resolved.database).toBe("studio-demo");
     } finally {

@@ -1859,7 +1859,9 @@ function columnsThatExist(message: string, connection: EngineConnection): string
   // taking the first two would look up "e" and find nothing. Measured — the only database error
   // this fix could have answered in a whole sweep had that shape, and the first version missed it.
   const qualified = /no such column:\s*(?:\w+\.)*?(\w+)\.(\w+)\s*$/i.exec(message.trim());
-  const snapshot = heldSnapshotForConnection(connectionIdentity(connection));
+  const snapshot = heldSnapshotForConnection(
+    connectionIdentity(connection, servedEngineRecord(connection.type).connection.agentIdentityFields),
+  );
   if (snapshot === null) return undefined;
   /*
     The column named with NO table in front of it, which is what a model writes most of the time.

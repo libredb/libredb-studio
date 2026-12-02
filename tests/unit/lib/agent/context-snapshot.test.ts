@@ -1359,7 +1359,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     const capture = await captureContextSnapshot(h.context);
 
     if (capture.kind !== "captured") throw new Error("unreachable");
-    const identity = connectionIdentity(h.context.connection);
+    const identity = connectionIdentity(h.context.connection, []);
     holdSnapshotForConnection(capture.snapshot, identity);
     expect(heldSnapshotForConnection(identity)).toEqual(capture.snapshot);
     assertPersistableState(capture.snapshot);
@@ -3779,31 +3779,32 @@ describe("the identity a held inventory is filed under", () => {
     createdAt: new Date(0),
   };
 
-  const repointed = (changes: Partial<DatabaseConnection>): string => connectionIdentity({ ...CONNECTION, ...changes });
+  const repointed = (changes: Partial<DatabaseConnection>): string =>
+    connectionIdentity({ ...CONNECTION, ...changes }, []);
 
   test("the same connection is the same identity", () => {
-    expect(connectionIdentity(CONNECTION)).toBe(connectionIdentity({ ...CONNECTION }));
+    expect(connectionIdentity(CONNECTION, [])).toBe(connectionIdentity({ ...CONNECTION }, []));
   });
 
   test("a connection re-pointed at another database is a different identity", () => {
     // The case B45 describes, and the one an id-keyed hold could not see: same record,
     // same id, different database.
-    expect(repointed({ database: "staging" })).not.toBe(connectionIdentity(CONNECTION));
-    expect(repointed({ dataServers: "a.internal:6648" })).not.toBe(connectionIdentity(CONNECTION));
-    expect(repointed({ schema: "tiny" })).not.toBe(connectionIdentity(CONNECTION));
+    expect(repointed({ database: "staging" })).not.toBe(connectionIdentity(CONNECTION, []));
+    expect(repointed({ dataServers: "a.internal:6648" })).not.toBe(connectionIdentity(CONNECTION, []));
+    expect(repointed({ schema: "tiny" })).not.toBe(connectionIdentity(CONNECTION, []));
   });
 
   test("a re-pointed host, port or engine is a different identity too", () => {
     for (const change of [{ host: "other.internal" }, { port: 5433 }, { type: "sqlite" as const }]) {
-      expect(repointed(change)).not.toBe(connectionIdentity(CONNECTION));
+      expect(repointed(change)).not.toBe(connectionIdentity(CONNECTION, []));
     }
   });
 
   test("a different user is a different identity, because it sees a different catalog", () => {
     // Over-keying is the safe direction: a miss costs one catalog read, and a plan run
     // captures its own inventory when the hold has nothing. A false hit costs an answer.
-    expect(repointed({ user: "readonly" })).not.toBe(connectionIdentity(CONNECTION));
-    expect(repointed({ agentUser: "agent_ro" })).not.toBe(connectionIdentity(CONNECTION));
+    expect(repointed({ user: "readonly" })).not.toBe(connectionIdentity(CONNECTION, []));
+    expect(repointed({ agentUser: "agent_ro" })).not.toBe(connectionIdentity(CONNECTION, []));
   });
 
   /*
@@ -3823,14 +3824,14 @@ describe("the identity a held inventory is filed under", () => {
 
   test("a connection re-pointed through another bastion is a different identity", () => {
     for (const change of [{ host: "bastion.us" }, { port: 2222 }, { username: "deploy" }, { enabled: false }]) {
-      expect(connectionIdentity({ ...TUNNELLED, sshTunnel: { ...TUNNEL, ...change } })).not.toBe(
-        connectionIdentity(TUNNELLED),
+      expect(connectionIdentity({ ...TUNNELLED, sshTunnel: { ...TUNNEL, ...change } }, [])).not.toBe(
+        connectionIdentity(TUNNELLED, []),
       );
     }
   });
 
   test("a tunnel at all is a different identity from none", () => {
-    expect(connectionIdentity(TUNNELLED)).not.toBe(connectionIdentity(CONNECTION));
+    expect(connectionIdentity(TUNNELLED, [])).not.toBe(connectionIdentity(CONNECTION, []));
   });
 
   test("a rotated bastion credential is the same identity, for the same reason a rotated database one is", () => {
@@ -3839,41 +3840,41 @@ describe("the identity a held inventory is filed under", () => {
       sshTunnel: { ...TUNNEL, password: "new", privateKey: "k", passphrase: "p" },
     };
 
-    expect(connectionIdentity(rotated)).toBe(connectionIdentity(TUNNELLED));
+    expect(connectionIdentity(rotated, [])).toBe(connectionIdentity(TUNNELLED, []));
   });
 
   test("a different auth database is a different identity, because it is a different user record", () => {
     // MongoDB looks the user up in the database `authSource` names, so the same name
     // against `admin` and against the data database is two principals with two catalog
     // views - the same reason the user fields are keyed.
-    expect(repointed({ authSource: "admin" })).not.toBe(connectionIdentity(CONNECTION));
+    expect(repointed({ authSource: "admin" })).not.toBe(connectionIdentity(CONNECTION, []));
   });
 
   test("a rotated password is the SAME identity, because it is not which database this is", () => {
-    expect(repointed({ password: "rotated" })).toBe(connectionIdentity(CONNECTION));
+    expect(repointed({ password: "rotated" })).toBe(connectionIdentity(CONNECTION, []));
   });
 
   test("a Databend warehouse is the SAME identity, because it picks compute, not the catalog", () => {
     // Two warehouses of one tenant read the same databases and tables, so a held inventory
     // stays true across them; the warehouse is not which database this is.
     const databend: DatabaseConnection = { ...CONNECTION, type: "databend", port: 8000 };
-    expect(connectionIdentity({ ...databend, warehouse: "analytics" })).toBe(
-      connectionIdentity({ ...databend, warehouse: "etl" }),
+    expect(connectionIdentity({ ...databend, warehouse: "analytics" }, [])).toBe(
+      connectionIdentity({ ...databend, warehouse: "etl" }, []),
     );
-    expect(connectionIdentity({ ...databend, warehouse: "analytics" })).toBe(connectionIdentity(databend));
+    expect(connectionIdentity({ ...databend, warehouse: "analytics" }, [])).toBe(connectionIdentity(databend, []));
   });
 
   test("an S3 region is the SAME identity, because it is a signing scope, not which store this is", () => {
     // A wrong region is refused rather than answered with other buckets, so a held inventory stays true across regions.
     const s3: DatabaseConnection = { ...CONNECTION, type: "s3", port: 9000 };
-    expect(connectionIdentity({ ...s3, region: "eu-central-1" })).toBe(
-      connectionIdentity({ ...s3, region: "us-east-1" }),
+    expect(connectionIdentity({ ...s3, region: "eu-central-1" }, [])).toBe(
+      connectionIdentity({ ...s3, region: "us-east-1" }, []),
     );
-    expect(connectionIdentity({ ...s3, region: "eu-central-1" })).toBe(connectionIdentity(s3));
+    expect(connectionIdentity({ ...s3, region: "eu-central-1" }, [])).toBe(connectionIdentity(s3, []));
   });
 
   test("the identity carries no credential, because a process-lifetime key should not", () => {
-    const identity = connectionIdentity({ ...CONNECTION, connectionString: "postgres://u:hunter2@h/db" });
+    const identity = connectionIdentity({ ...CONNECTION, connectionString: "postgres://u:hunter2@h/db" }, []);
 
     expect(identity).not.toContain("hunter2");
     expect(identity).toMatch(/^[0-9a-f]{64}$/);
@@ -3883,23 +3884,23 @@ describe("the identity a held inventory is filed under", () => {
     // A role decides what every statement may read, and a method signs in as another principal. Tagged and appended
     // only when set, so a connection that sets neither keeps the identity it had before either field existed.
     expect(repointed({ role: "A" })).not.toBe(repointed({ role: "B" }));
-    expect(repointed({ role: "A" })).not.toBe(connectionIdentity(CONNECTION));
+    expect(repointed({ role: "A" })).not.toBe(connectionIdentity(CONNECTION, []));
     expect(repointed({ authMethod: "keypair" })).not.toBe(repointed({ authMethod: "pat" }));
-    expect(repointed({ role: "" })).toBe(connectionIdentity(CONNECTION));
+    expect(repointed({ role: "" })).toBe(connectionIdentity(CONNECTION, []));
   });
 
   test("a moved BigQuery location is a different identity; an unset one moves nothing", () => {
     // The location decides where a job runs and which regional datasets answer, so a moved location is another
     // catalog view. Tagged and appended only when set, so a connection without one keeps the identity it had.
     const bigquery: DatabaseConnection = { ...CONNECTION, type: "bigquery", port: undefined };
-    expect(connectionIdentity({ ...bigquery, location: "EU" })).not.toBe(
-      connectionIdentity({ ...bigquery, location: "US" }),
+    expect(connectionIdentity({ ...bigquery, location: "EU" }, [])).not.toBe(
+      connectionIdentity({ ...bigquery, location: "US" }, []),
     );
-    expect(connectionIdentity({ ...bigquery, location: "EU" })).not.toBe(connectionIdentity(bigquery));
-    expect(connectionIdentity({ ...bigquery, location: "" })).toBe(connectionIdentity(bigquery));
+    expect(connectionIdentity({ ...bigquery, location: "EU" }, [])).not.toBe(connectionIdentity(bigquery, []));
+    expect(connectionIdentity({ ...bigquery, location: "" }, [])).toBe(connectionIdentity(bigquery, []));
     // The tag keeps the value from reading as another field that holds the same text.
-    expect(connectionIdentity({ ...bigquery, location: "EU" })).not.toBe(
-      connectionIdentity({ ...bigquery, role: "EU" }),
+    expect(connectionIdentity({ ...bigquery, location: "EU" }, [])).not.toBe(
+      connectionIdentity({ ...bigquery, role: "EU" }, []),
     );
   });
 
@@ -3930,10 +3931,10 @@ describe("the identity a held inventory is filed under", () => {
   test("a re-pointed connection is not served the previous reading", async () => {
     forgetHeldSnapshots();
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, connectionIdentity(CONNECTION));
+    holdSnapshotForConnection(snapshot, connectionIdentity(CONNECTION, []));
 
     expect(heldSnapshotForConnection(repointed({ database: "staging" }))).toBeNull();
-    expect(heldSnapshotForConnection(connectionIdentity(CONNECTION))).toEqual(snapshot);
+    expect(heldSnapshotForConnection(connectionIdentity(CONNECTION, []))).toEqual(snapshot);
   });
 });
 

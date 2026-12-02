@@ -26,15 +26,20 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
-  test("Kafka declares its SASL mechanism, identity, granted in its manifest, and framed in the provider cache key", () => {
+  test("Kafka declares its SASL mechanism, identity, granted in its manifest, and framed in the provider cache key; the mechanism is in no fingerprint, no agent identity and is not resolved", () => {
     // A field of its own, which Studio's field vocabulary does not name: stored readable and bound into every sealed
-    // value of its record, framed in the provider cache key, and drawn as a select of its three mechanisms.
+    // value of its record, framed in the provider cache key, and drawn as a select of its three mechanisms. It is in
+    // neither the server fingerprint nor the agent's connection identity, and a reference written in it on a seed is
+    // kept as written, as on the base, where the mechanism was in none of the three.
     expect(engine.connection.fields).toContain("saslMechanism");
     expect(engine.connection.declaredFields).toEqual([
       {
         name: "saslMechanism",
         class: "identity",
         cacheKey: true,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
         dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
       },
     ]);

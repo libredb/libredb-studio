@@ -38,6 +38,12 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
 }
 
 /**
+ * The fingerprint fields of an engine that declares none: what a legacy provider framing its own config passes to
+ * {@link connectionFingerprint}, since it holds no engine record.
+ */
+export const NO_DECLARED_FIELDS: readonly string[] = Object.freeze([]);
+
+/**
  * A digest of the SERVER a plan was built against, and NEVER of the connection's id (#789 Phase 3).
  *
  * MEASURED, `resolveServedConnection()` in `src/lib/seed/resolve-connection.ts` returns a non-seed inline
@@ -159,10 +165,22 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  * and edit-apply routes frame `providerConnection` of the connection their request resolved, so both sides digest the
  * same fields: a field the frame names that the engine does not receive, such as `schema` on PostgreSQL, is absent on
  * both. The provider cache key and the run-confirmation token frame the record itself, on one side only.
+ *
+ * A FIELD THE ENGINE DECLARES FOR ITSELF is framed where its declaration says another value of it reaches another
+ * server: `declaredFields` is the engine record's `connection.fingerprintFields` (./server-catalog), which holds no
+ * field Studio stores as secret. Each that holds a truthy value is appended after core's tagged parts, in declaration
+ * order, as the tagged part `<name>=<value>`: the form and the place core framed RabbitMQ's AMQP port in, so a
+ * connection framed through its engine's declaration keeps the digest it had. The provider cache key frames a declared
+ * field as `<name>=<JSON value>` instead (`declaredKeyPart` in ./provider-cache-key), a frame with no earlier bytes to
+ * keep. A legacy provider that frames its own config holds no engine record and passes {@link NO_DECLARED_FIELDS};
+ * `tests/unit/lib/db/connection-fingerprint.test.ts` holds that no engine such a provider serves declares a fingerprint
+ * field, so the route's digest and the provider's never differ by one.
  */
 export async function connectionFingerprint(
   connection: EngineConnection & WithTunnelFarEnd & WithTunnelRoute,
+  declaredFields: readonly string[],
 ): Promise<string> {
+  const record = connection as unknown as Readonly<Record<string, unknown>>;
   // The address this connection actually reaches: the tunnel's far end when the factory
   // rewrote the record, and the record's own otherwise. See the X23 paragraph above.
   const farEnd = connection[TUNNEL_FAR_END];
@@ -186,6 +204,8 @@ export async function connectionFingerprint(
     // An AMQP port: a read goes to that listener, which can belong to another server than the one at host and port.
     // Framed only when set and tagged, as the two above, so every other connection's digest is unchanged.
     ...(connection.amqpPort ? [`amqpPort=${connection.amqpPort}`] : []),
+    // Each field the engine declares for the fingerprint, only when set and tagged, after core's parts.
+    ...declaredFields.flatMap((field) => (record[field] ? [`${field}=${record[field]}`] : [])),
   ]
     .map((value) => `${value.length}:${value}`)
     .join("");

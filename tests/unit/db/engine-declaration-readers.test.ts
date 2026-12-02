@@ -280,6 +280,12 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     reason: "each engine's credential warnings, read from the connection tables",
   },
   {
+    path: "src/lib/db/declared-field-roles.ts",
+    members: [],
+    reason:
+      "the role lists of the fields an engine declares for itself, composed onto its record by ./server-catalog-compose and the legacy adapter from the entries each hands it and Studio's grant of their classes; it reads no member of a declaration by path and never an entry's class",
+  },
+  {
     path: "src/lib/db/editor-language/index.ts",
     members: ["editor.language"],
     reason:

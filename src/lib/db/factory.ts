@@ -2001,6 +2001,7 @@ async function openPackageEntry(
   const frame = await frameCacheKey(connection, {
     readsPosture: engine.grants.readsFileAccessPosture,
     declaredKeyFields: engine.connection.cacheKeyFields,
+    fingerprintFields: engine.connection.fingerprintFields,
     allowExternalFileAccess,
     owner,
   });

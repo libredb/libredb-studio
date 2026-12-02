@@ -1017,8 +1017,16 @@ const heldSnapshots = new Map<string, AgentContextSnapshot>();
  *
  * Hashed rather than concatenated because `connectionString` can carry a password, and a
  * process-lifetime map should not hold one as a key.
+ *
+ * A field the connection's engine declares for itself is in here where its declaration says another value of it is
+ * another catalog: `declaredFields` is the engine record's `connection.agentIdentityFields` (src/lib/db/server-catalog.ts),
+ * which holds no field Studio stores as secret. Each that holds a truthy value is a tagged `<name>=<value>` part, in
+ * declaration order, after the tunnel and before the role, the sign-in method and the location: the place core framed
+ * RabbitMQ's AMQP port in, so an identity a run stored keeps its bytes when the field moves into its engine's
+ * declaration, a follow-up does not read its connection as re-pointed.
  */
-export function connectionIdentity(connection: EngineConnection): string {
+export function connectionIdentity(connection: EngineConnection, declaredFields: readonly string[]): string {
+  const record = connection as unknown as Readonly<Record<string, unknown>>;
   // `apiKeyId` below is the identifier of WHICH pre-configured key is used (this
   // function's analogue of `user`, see #708 comment below), not the credential;
   // `apiKeySecret` is the actual secret and is excluded from this hash. This builds
@@ -1081,6 +1089,8 @@ export function connectionIdentity(connection: EngineConnection): string {
         // An AMQP port names the listener a read reaches, which can be another server; over-keying is the safe direction.
         // Appended only when set and tagged, so every connection without it keeps the identity it had.
         ...(connection.amqpPort ? [`amqpPort=${connection.amqpPort}`] : []),
+        // Each field the engine declares for the agent identity, only when set and tagged, in the place above.
+        ...declaredFields.flatMap((field) => (record[field] ? [`${field}=${record[field]}`] : [])),
         // Snowflake's role and sign-in method, tagged and only when set, so no connection that has neither moves: a
         // role sees another catalog, and a method signs in as another principal. Its key and passphrase are excluded
         // on the password rule.

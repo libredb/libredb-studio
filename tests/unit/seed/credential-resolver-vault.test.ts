@@ -56,12 +56,12 @@ describe("credential-resolver vault scheme", () => {
 
   it("leaves a ${vault:...} reference untouched on the eager path", () => {
     const conn = { ...baseConn, password: REFERENCE };
-    const resolved = resolveConnectionCredentials(conn);
+    const resolved = resolveConnectionCredentials(conn, []);
     expect(resolved.password).toBe(REFERENCE);
   });
 
   it("does not log the plaintext-password warning for a ${vault:...} reference", () => {
-    resolveConnectionCredentials({ ...baseConn, password: REFERENCE });
+    resolveConnectionCredentials({ ...baseConn, password: REFERENCE }, []);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -69,10 +69,9 @@ describe("credential-resolver vault scheme", () => {
     process.env.VAULT_ADDR = "http://127.0.0.1:8200";
     process.env.VAULT_TOKEN = "root";
 
-    const resolved = await resolveVaultCredentials(
-      { ...baseConn, password: REFERENCE },
-      { fetch: (async () => secretResponse("log-must-not-see-this")) as unknown as typeof fetch },
-    );
+    const resolved = await resolveVaultCredentials({ ...baseConn, password: REFERENCE }, [], {
+      fetch: (async () => secretResponse("log-must-not-see-this")) as unknown as typeof fetch,
+    });
 
     expect(resolved.password).toBe("log-must-not-see-this");
     const captured = JSON.stringify([debug, info, warn, error].flatMap((logger) => logger.mock.calls));
@@ -84,7 +83,7 @@ describe("credential-resolver vault scheme", () => {
   it("still resolves ${ENV_VAR} eagerly", () => {
     process.env.VAULT_RESOLVER_ENV_PASSWORD = "env-secret";
     try {
-      const resolved = resolveConnectionCredentials({ ...baseConn, password: "${VAULT_RESOLVER_ENV_PASSWORD}" });
+      const resolved = resolveConnectionCredentials({ ...baseConn, password: "${VAULT_RESOLVER_ENV_PASSWORD}" }, []);
       expect(resolved.password).toBe("env-secret");
     } finally {
       delete process.env.VAULT_RESOLVER_ENV_PASSWORD;
@@ -96,7 +95,7 @@ describe("credential-resolver vault scheme", () => {
     const calls: string[] = [];
     const conn = { ...baseConn, password: "plaintext" };
 
-    const resolved = await resolveVaultCredentials(conn, {
+    const resolved = await resolveVaultCredentials(conn, [], {
       fetch: (async (input: RequestInfo | URL) => {
         calls.push(String(input));
         return secretResponse("never");
@@ -112,15 +111,12 @@ describe("credential-resolver vault scheme", () => {
     process.env.VAULT_TOKEN = "root";
     const calls: string[] = [];
 
-    const resolved = await resolveVaultCredentials(
-      { ...baseConn, password: REFERENCE },
-      {
-        fetch: (async (input: RequestInfo | URL) => {
-          calls.push(String(input));
-          return secretResponse("vault-secret");
-        }) as unknown as typeof fetch,
-      },
-    );
+    const resolved = await resolveVaultCredentials({ ...baseConn, password: REFERENCE }, [], {
+      fetch: (async (input: RequestInfo | URL) => {
+        calls.push(String(input));
+        return secretResponse("vault-secret");
+      }) as unknown as typeof fetch,
+    });
 
     expect(resolved.password).toBe("vault-secret");
     expect(resolved.id).toBe("test");
@@ -133,6 +129,7 @@ describe("credential-resolver vault scheme", () => {
 
     const resolved = await resolveVaultCredentials(
       { ...baseConn, user: "${vault:secret/data/prod/postgres#username}" },
+      [],
       {
         fetch: (async () =>
           new Response(JSON.stringify({ data: { data: { username: "vaultuser" } } }), {
@@ -156,6 +153,7 @@ describe("credential-resolver vault scheme", () => {
         apiKeyId: "seed-key-id",
         apiKeySecret: "${vault:secret/data/prod/elastic#apiKeySecret}",
       },
+      [],
       {
         fetch: (async () =>
           new Response(JSON.stringify({ data: { data: { apiKeySecret: "vault-key-secret" } } }), {
@@ -175,6 +173,7 @@ describe("credential-resolver vault scheme", () => {
 
     const resolved = await resolveVaultCredentials(
       { ...baseConn, dataServers: "${vault:secret/data/oxia#servers}" },
+      [],
       {
         fetch: (async () =>
           new Response(JSON.stringify({ data: { data: { servers: "a.internal:6648,b.internal:6648" } } }), {
@@ -197,6 +196,7 @@ describe("credential-resolver vault scheme", () => {
         agentUser: "${vault:secret/data/agent#user}",
         agentPassword: "${vault:secret/data/agent#password}",
       },
+      [],
       {
         fetch: (async () =>
           new Response(
@@ -214,8 +214,8 @@ describe("credential-resolver vault scheme", () => {
 
   it("warns once, naming agentPassword and never its value, for a plaintext agent password", () => {
     const conn = { ...baseConn, id: "plain", agentUser: "agent", agentPassword: STAND_IN_AGENT_PASSWORD };
-    resolveConnectionCredentials(conn);
-    resolveConnectionCredentials(conn);
+    resolveConnectionCredentials(conn, []);
+    resolveConnectionCredentials(conn, []);
     expect(warnings()).toEqual([
       [
         "Seed connection has plaintext agentPassword, use ${ENV_VAR} syntax",
@@ -231,8 +231,8 @@ describe("credential-resolver vault scheme", () => {
       password: STAND_IN_PASSWORD,
       agentPassword: STAND_IN_AGENT_PASSWORD,
     };
-    resolveConnectionCredentials(conn);
-    resolveConnectionCredentials(conn);
+    resolveConnectionCredentials(conn, []);
+    resolveConnectionCredentials(conn, []);
     expect(warnings().map(([message]) => message)).toEqual([
       "Seed connection has plaintext password, use ${ENV_VAR} syntax",
       "Seed connection has plaintext agentPassword, use ${ENV_VAR} syntax",
@@ -244,16 +244,13 @@ describe("credential-resolver vault scheme", () => {
     process.env.VAULT_ADDR = "http://127.0.0.1:8200";
     process.env.VAULT_TOKEN = "root";
 
-    const resolved = await resolveVaultCredentials(
-      { ...baseConn, region: "${vault:secret/data/s3#region}" },
-      {
-        fetch: (async () =>
-          new Response(JSON.stringify({ data: { data: { region: "eu-central-1" } } }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          })) as unknown as typeof fetch,
-      },
-    );
+    const resolved = await resolveVaultCredentials({ ...baseConn, region: "${vault:secret/data/s3#region}" }, [], {
+      fetch: (async () =>
+        new Response(JSON.stringify({ data: { data: { region: "eu-central-1" } } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })) as unknown as typeof fetch,
+    });
 
     expect(resolved.region).toBe("eu-central-1");
   });
@@ -262,7 +259,7 @@ describe("credential-resolver vault scheme", () => {
     process.env.VAULT_ADDR = "http://127.0.0.1:8200";
     process.env.VAULT_TOKEN = "root";
 
-    const failure = resolveVaultCredentials({ ...baseConn, password: "${vault:secret/data/prod/postgres}" });
+    const failure = resolveVaultCredentials({ ...baseConn, password: "${vault:secret/data/prod/postgres}" }, []);
     await expect(failure).rejects.toBeInstanceOf(VaultError);
     await expect(failure).rejects.toThrow(/Invalid Vault reference.*#<key>/);
   });
@@ -271,13 +268,13 @@ describe("credential-resolver vault scheme", () => {
     process.env.VAULT_ADDR = "http://127.0.0.1:8200";
     process.env.VAULT_TOKEN = "root";
 
-    const failure = resolveVaultCredentials({ ...baseConn, password: "${vault:secret/data/prod/postgres#}" });
+    const failure = resolveVaultCredentials({ ...baseConn, password: "${vault:secret/data/prod/postgres#}" }, []);
     await expect(failure).rejects.toBeInstanceOf(VaultError);
     await expect(failure).rejects.toThrow(/Invalid Vault reference/);
   });
 
   it("fails with VAULT_ADDR named when the scheme is used but not configured", async () => {
-    await expect(resolveVaultCredentials({ ...baseConn, password: REFERENCE })).rejects.toThrow(/VAULT_ADDR/);
+    await expect(resolveVaultCredentials({ ...baseConn, password: REFERENCE }, [])).rejects.toThrow(/VAULT_ADDR/);
   });
 
   /**
@@ -316,10 +313,9 @@ describe("credential-resolver vault scheme", () => {
         const expected: SeedSsl = { mode: "verify-full", rejectUnauthorized: true };
         expected[field] = `vault ${field}`;
 
-        const resolved = await resolveVaultCredentials(
-          { ...baseConn, ssl },
-          { fetch: vaultData({ [field]: `vault ${field}` }, calls) },
-        );
+        const resolved = await resolveVaultCredentials({ ...baseConn, ssl }, [], {
+          fetch: vaultData({ [field]: `vault ${field}` }, calls),
+        });
 
         expect(resolved.ssl).toStrictEqual(expected);
         expect(calls).toEqual([ETCD_PATH_URL]);
@@ -340,6 +336,7 @@ describe("credential-resolver vault scheme", () => {
             clientKey: "${vault:secret/data/prod/etcd#key}",
           },
         },
+        [],
         { fetch: vaultData({ ca: "VAULT-CA", cert: "VAULT-CERT", key: "VAULT-KEY" }, calls) },
       );
 
@@ -356,7 +353,7 @@ describe("credential-resolver vault scheme", () => {
       const calls: string[] = [];
       const conn = { ...baseConn, ssl: { mode: "verify-full" as const, caCert: "CA-PEM", clientKey: "KEY-PEM" } };
 
-      const resolved = await resolveVaultCredentials(conn, { fetch: vaultData({}, calls) });
+      const resolved = await resolveVaultCredentials(conn, [], { fetch: vaultData({}, calls) });
 
       expect(resolved).toBe(conn);
       expect(calls).toHaveLength(0);
@@ -366,7 +363,7 @@ describe("credential-resolver vault scheme", () => {
       const ssl = { mode: "verify-full" as const, clientKey: "${vault:secret/data/prod/etcd#clientKey}" };
       const conn = { ...baseConn, ssl };
 
-      const resolved = await resolveVaultCredentials(conn, { fetch: vaultData({ clientKey: "VAULT-KEY" }, []) });
+      const resolved = await resolveVaultCredentials(conn, [], { fetch: vaultData({ clientKey: "VAULT-KEY" }, []) });
 
       expect(resolved.ssl?.clientKey).toBe("VAULT-KEY");
       expect(conn.ssl).toBe(ssl);
@@ -374,10 +371,13 @@ describe("credential-resolver vault scheme", () => {
     });
 
     it("names ssl.clientKey when its ${vault:...} reference has no #key", async () => {
-      const failure = resolveVaultCredentials({
-        ...baseConn,
-        ssl: { mode: "verify-full", clientKey: "${vault:secret/data/prod/etcd}" },
-      });
+      const failure = resolveVaultCredentials(
+        {
+          ...baseConn,
+          ssl: { mode: "verify-full", clientKey: "${vault:secret/data/prod/etcd}" },
+        },
+        [],
+      );
 
       await expect(failure).rejects.toBeInstanceOf(VaultError);
       await expect(failure).rejects.toThrow('(seed connection "test" field "ssl.clientKey")');
@@ -386,10 +386,13 @@ describe("credential-resolver vault scheme", () => {
     it("leaves a ${vault:...} reference under ssl untouched on the list path, with no plaintext warning", () => {
       const reference = "${vault:secret/data/prod/etcd#clientKey}";
 
-      const resolved = resolveConnectionCredentials({
-        ...baseConn,
-        ssl: { mode: "verify-full", clientKey: reference },
-      });
+      const resolved = resolveConnectionCredentials(
+        {
+          ...baseConn,
+          ssl: { mode: "verify-full", clientKey: reference },
+        },
+        [],
+      );
 
       expect(resolved.ssl?.clientKey).toBe(reference);
       expect(warn).not.toHaveBeenCalled();
@@ -397,12 +400,16 @@ describe("credential-resolver vault scheme", () => {
 
     it("never writes an ssl value it resolved to a log line, on the list path or on open", async () => {
       process.env.SEED_TLS_KEY = "ENV-KEY-must-not-be-logged";
-      const listed = resolveConnectionCredentials({
-        ...baseConn,
-        ssl: { mode: "verify-full", clientKey: "${SEED_TLS_KEY}" },
-      });
+      const listed = resolveConnectionCredentials(
+        {
+          ...baseConn,
+          ssl: { mode: "verify-full", clientKey: "${SEED_TLS_KEY}" },
+        },
+        [],
+      );
       const opened = await resolveVaultCredentials(
         { ...baseConn, ssl: { mode: "verify-full", clientKey: "${vault:secret/data/prod/etcd#clientKey}" } },
+        [],
         { fetch: vaultData({ clientKey: "VAULT-KEY-must-not-be-logged" }, []) },
       );
 
@@ -420,11 +427,14 @@ describe("credential-resolver vault scheme", () => {
 
       let failure: unknown;
       try {
-        resolveConnectionCredentials({
-          ...baseConn,
-          id: "cluster",
-          ssl: { mode: "verify-full", caCert: "${SEED_TLS_CA}", clientKey: "${SEED_TLS_KEY}" },
-        });
+        resolveConnectionCredentials(
+          {
+            ...baseConn,
+            id: "cluster",
+            ssl: { mode: "verify-full", caCert: "${SEED_TLS_CA}", clientKey: "${SEED_TLS_KEY}" },
+          },
+          [],
+        );
       } catch (err) {
         failure = err;
       }

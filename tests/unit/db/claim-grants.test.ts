@@ -47,6 +47,7 @@ import * as claimGrants from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BODY_CONNECTION_FIELDS, SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
 import { BUNDLED_CLAIM_REQUESTS } from "@/lib/db/engine-catalog/claims.generated";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { CURATED_OPERATION_KINDS, type CuratedOperationKind } from "@/lib/db/operations/descriptors";
 import { forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
@@ -642,6 +643,28 @@ describe("Studio's grant of each connection claim", () => {
     );
   });
 
+  test("a legacy engine's declared field is granted its class only where its register row grants that class", () => {
+    const seedOnly = { ...SEED_ONLY_FIELDS, [UNRECORDED]: null };
+    for (const type of SHIPPED_DATABASE_TYPES) {
+      const declared = BUNDLED_DECLARED_FIELDS[type];
+      // The legacy grant is the grant of the fields the engine's declaration declares, read against its register row,
+      // as a package engine's manifest fields are read against its row.
+      const expected = grantOf(type, BASE, shippedRow(type), seedOnly, {
+        declaredFields: declared.map(({ name, class: asked }) => ({ name, class: asked })),
+      }).connectionFieldClasses;
+      expect({ type, classes: legacyEngineGrants(type).connectionFieldClasses }).toEqual({ type, classes: expected });
+      expect(legacyEngineGrants(type).connectionFieldClasses.map(({ field }) => field)).toEqual(
+        declared.map(({ name }) => name),
+      );
+      // Read against no row, every one of them is secret.
+      expect(
+        grantOf(type, BASE, null, seedOnly, { declaredFields: declared }).connectionFieldClasses.map(
+          (granted) => granted.class,
+        ),
+      ).toEqual(declared.map(() => "secret"));
+    }
+  });
+
   test("a declared connection field is granted its class only where the row grants that class, and secret otherwise", () => {
     const declaredFields: ConnectionFieldRequest["declaredFields"] = [
       { name: "brokerMode", class: "identity" },
@@ -684,10 +707,6 @@ describe("Studio's grant of each connection claim", () => {
     const granted = classesOf(granting);
     expect(Object.isFrozen(granted)).toBe(true);
     expect(granted.every((entry) => Object.isFrozen(entry))).toBe(true);
-    // Every legacy engine declares no field of its own, so each is granted none.
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      expect({ type, classes: legacyEngineGrants(type).connectionFieldClasses }).toEqual({ type, classes: [] });
-    }
     // A class outside the declared vocabulary is refused by name, naming the claim and the engine.
     expect(() =>
       grantOf("postgres", BASE, shippedRow("postgres"), seedOnly, {
@@ -1632,6 +1651,8 @@ describe("the grant reader's inputs", () => {
     "BUNDLED_CLAIM_REQUESTS from ./engine-catalog/claims.generated": "the request: every bundled engine's claims",
     "BUNDLED_SQL_TEXT from ./engine-catalog/sql-text.generated":
       "the request: every bundled engine's SQL text, read for its readsSqlText and its exempt forms",
+    "BUNDLED_DECLARED_FIELDS from ./engine-catalog/connection.generated":
+      "the request: every bundled engine's own connection fields, each the class it asks to be stored as",
     "SEED_ONLY_FIELDS from ./connection-fields":
       "the request: each declaration's seed-only fields, read where no review row exists",
     "LEGACY_KEY from @libredb/grant-register": "the register: the key of a legacy row",

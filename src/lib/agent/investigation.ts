@@ -196,7 +196,7 @@ import {
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
-import type { EngineConnection } from "@/lib/db/server-catalog";
+import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
 import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
 import type { AgentEngineCapabilities } from "./engine-view";
 
@@ -425,6 +425,14 @@ interface PlanningEngine {
   readonly ungroundedPlanning?: readonly string[];
   /** The tool rules of the run's own server pack, per workflow; `workflowToolRules` reads the record's workflow. */
   readonly toolRules: Readonly<Partial<Record<AgentRunWorkflowType, string>>>;
+}
+
+/**
+ * The identity a held snapshot of `connection` is kept under (`connectionIdentity`), with the fields its engine
+ * declares for the agent identity.
+ */
+function heldIdentity(connection: EngineConnection): string {
+  return connectionIdentity(connection, servedEngineRecord(connection.type).connection.agentIdentityFields);
 }
 
 /** The engine facts a run's prose needs, taken from what its engine declared (`AgentToolContext.capabilities`). */
@@ -3181,7 +3189,7 @@ export async function runInvestigation(
 
     const establishPlanningContext = async (): Promise<void> => {
       const recorded = reusableSnapshot(record.events, record.connectionId);
-      const held = recorded === null ? heldSnapshotForConnection(connectionIdentity(context.connection)) : null;
+      const held = recorded === null ? heldSnapshotForConnection(heldIdentity(context.connection)) : null;
       let snapshot = recorded ?? held;
       // Only the process-held reading is somebody else's. A recorded one is this run's
       // own earlier drive, and telling the model otherwise would be a false
@@ -3245,7 +3253,7 @@ export async function runInvestigation(
       // what another run may later be handed is an inventory durably part of some run's
       // own history. Re-holding a reading that came from the hold is not a no-op either
       // — it moves the connection back to the newest end of the eviction order.
-      holdSnapshotForConnection(snapshot, connectionIdentity(context.connection));
+      holdSnapshotForConnection(snapshot, heldIdentity(context.connection));
       // What the prompt is shown: a recorded or held snapshot may predate the walk's scrub of its provider sentences.
       const packed = scrubSnapshotSentences(snapshot, runTextScrub(context));
       if (operations) {
@@ -3405,7 +3413,7 @@ export async function runInvestigation(
         // Held on the reuse path too, not only on the capture: a resumed drive in a
         // fresh process is exactly where the hold is empty, and this is the reading
         // that refills it from what the ledger already proved.
-        holdSnapshotForConnection(recorded, connectionIdentity(context.connection));
+        holdSnapshotForConnection(recorded, heldIdentity(context.connection));
         show(recorded);
         return;
       }
@@ -3450,7 +3458,7 @@ export async function runInvestigation(
       // After the ledger, never before it: what a plan run may later be handed is an
       // inventory that is durably part of some run's own history, not one this process
       // read and failed to write down.
-      holdSnapshotForConnection(snapshot, connectionIdentity(context.connection));
+      holdSnapshotForConnection(snapshot, heldIdentity(context.connection));
       contextCaptured = true;
       show(snapshot);
     };

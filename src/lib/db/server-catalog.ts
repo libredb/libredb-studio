@@ -246,10 +246,28 @@ export interface EngineConnectionTables {
   /**
    * The fields the engine declares for itself that the provider cache key frames (`credentialDigest` in
    * ./provider-cache-key), in declaration order: each Studio stores as secret, whatever its declaration states, and
-   * each whose declaration states `cacheKey: true`. Composed once with the record from the declaration and Studio's
-   * grant of its classes, frozen; empty for an engine that declares none, every legacy engine among them.
+   * each whose declaration states `cacheKey: true`. This list and the three below are composed once with the record
+   * from the declaration and Studio's grant of its classes (`composeDeclaredFieldRoles` in ./declared-field-roles),
+   * frozen, and empty for an engine that declares no field of its own.
    */
   readonly cacheKeyFields: readonly string[];
+  /**
+   * The fields the engine declares for itself that the server fingerprint frames (`connectionFingerprint` in
+   * ./connection-fingerprint), in declaration order: each whose declaration states `fingerprint: true` and that Studio
+   * does not store as secret.
+   */
+  readonly fingerprintFields: readonly string[];
+  /**
+   * The fields the engine declares for itself that the agent's connection identity frames (`connectionIdentity` in
+   * src/lib/agent/context-snapshot.ts), in declaration order: each whose declaration states `agentIdentity: true` and
+   * that Studio does not store as secret.
+   */
+  readonly agentIdentityFields: readonly string[];
+  /**
+   * The fields the engine declares for itself in which a seed's whole-value environment or vault reference is resolved
+   * (src/lib/seed/credential-resolver.ts), in declaration order: each whose declaration states `resolvable: true`.
+   */
+  readonly resolvableFields: readonly string[];
 }
 
 /**

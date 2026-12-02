@@ -1562,9 +1562,9 @@ describe("getOrCreateProvider", () => {
 
     const provider = await getOrCreateProvider(conn);
 
-    const sealed = await connectionFingerprint(provider.config);
-    expect(sealed).toBe(await connectionFingerprint({ ...conn, host: forwardedTo.host, port: forwardedTo.port }));
-    expect(sealed).not.toBe(await connectionFingerprint(conn));
+    const sealed = await connectionFingerprint(provider.config, []);
+    expect(sealed).toBe(await connectionFingerprint({ ...conn, host: forwardedTo.host, port: forwardedTo.port }, []));
+    expect(sealed).not.toBe(await connectionFingerprint(conn, []));
   });
 
   test("closes SSH tunnel when provider connect fails", async () => {
@@ -6818,12 +6818,12 @@ describe("a tunnelled provider fingerprints the far end (X23)", () => {
     // The rewrite really happened, so the equality below is not passing by never having moved.
     expect(provider.config.host).toBe("127.0.0.1");
     expect(provider.config.port).toBe(54321);
-    return await connectionFingerprint(provider.config);
+    return await connectionFingerprint(provider.config, []);
   }
 
   test("the two sides of the edit-plan comparison agree", async () => {
     const stored = record("x23-agree");
-    expect(await sealedBy(stored)).toBe(await connectionFingerprint(stored));
+    expect(await sealedBy(stored)).toBe(await connectionFingerprint(stored, []));
   });
 
   test("the property the digest exists for survives: same bastion, two databases", async () => {
@@ -6841,17 +6841,17 @@ describe("a tunnelled provider fingerprints the far end (X23)", () => {
     const ours = record("x23-bastion-ours");
     const theirs = record("x23-bastion-theirs", { sshTunnel: { ...BASTION, host: "attacker.example" } });
     expect(await sealedBy(ours)).not.toBe(await sealedBy(theirs));
-    expect(await sealedBy(theirs)).toBe(await connectionFingerprint(theirs));
+    expect(await sealedBy(theirs)).toBe(await connectionFingerprint(theirs, []));
   });
 
   test("the control: an untunnelled provider is untouched by any of this", async () => {
     const plain = makeConnection("postgres", { id: "x23-plain", host: "db.internal", port: 5432, database: "app" });
     const provider = await getOrCreateProvider(plain);
     expect(provider.config.host).toBe("db.internal");
-    expect(await connectionFingerprint(provider.config)).toBe(await connectionFingerprint(plain));
+    expect(await connectionFingerprint(provider.config, [])).toBe(await connectionFingerprint(plain, []));
     // And it is NOT the tunnelled record's digest: a carrier that leaked into the untunnelled
     // path, or a frame that dropped the tunnel, would make these two the same server.
-    expect(await connectionFingerprint(plain)).not.toBe(await connectionFingerprint(record("x23-plain-twin")));
+    expect(await connectionFingerprint(plain, [])).not.toBe(await connectionFingerprint(record("x23-plain-twin"), []));
   });
 
   test("the far end cannot be stored, because it does not survive JSON", async () => {
@@ -6862,13 +6862,13 @@ describe("a tunnelled provider fingerprints the far end (X23)", () => {
     const stored = record("x23-no-json");
     const provider = await getOrCreateProvider(stored);
     const roundTripped = JSON.parse(JSON.stringify(provider.config)) as DatabaseConnection;
-    expect(await connectionFingerprint(roundTripped)).not.toBe(await connectionFingerprint(stored));
+    expect(await connectionFingerprint(roundTripped, [])).not.toBe(await connectionFingerprint(stored, []));
     // Fail closed: what a round trip leaves is the LOCAL endpoint, which is what the routes
     // refuse. The seal never falls back to "equal if we cannot tell". The route marker is a
     // symbol too and the provider holds no `sshTunnel` (FND-2 slice 5b), so no route is left.
     const localOnly: DatabaseConnection = { ...stored, host: "127.0.0.1", port: 54321 };
     delete localOnly.sshTunnel;
-    expect(await connectionFingerprint(roundTripped)).toBe(await connectionFingerprint(localOnly));
+    expect(await connectionFingerprint(roundTripped, [])).toBe(await connectionFingerprint(localOnly, []));
   });
 
   test("the execution-profile path carries it too, credential substitution and all", async () => {
@@ -6879,8 +6879,8 @@ describe("a tunnelled provider fingerprints the far end (X23)", () => {
     expect(provider.config.host).toBe("127.0.0.1");
     // `user` IS in the frame and the acquisition substituted it, so the digest that must match
     // is the record's with the agent's role on it - which is the connection this provider is.
-    expect(await connectionFingerprint(provider.config)).toBe(
-      await connectionFingerprint({ ...stored, user: "agent_ro" }),
+    expect(await connectionFingerprint(provider.config, [])).toBe(
+      await connectionFingerprint({ ...stored, user: "agent_ro" }, []),
     );
   });
 
@@ -6890,9 +6890,9 @@ describe("a tunnelled provider fingerprints the far end (X23)", () => {
     const stored = record("x23-one-shot");
     const seen = await withOneShotTunnel(stored, async (effective) => {
       expect(effective.host).toBe("127.0.0.1");
-      return await connectionFingerprint(effective);
+      return await connectionFingerprint(effective, []);
     });
-    expect(seen).toBe(await connectionFingerprint(stored));
+    expect(seen).toBe(await connectionFingerprint(stored, []));
   });
 });
 

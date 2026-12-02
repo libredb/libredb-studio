@@ -324,7 +324,8 @@ export type EngineCatalog = Readonly<Record<string, CatalogEntry>>;
  * declaration's `connection.seedOnly`, its `scope` read as `kind`, and both sentences as the templates it states.
  */
 export interface SeedOnlyTemplate {
-  readonly fields: readonly FieldName[];
+  /** Each field a seed of another type may not carry, of the contract's closed vocabulary or one the engine declares. */
+  readonly fields: NonNullable<EngineDeclaration["connection"]["seedOnly"]>["fields"];
   /** "each": one refusal per present field; "set": one refusal for the whole set, at the first present field. */
   readonly kind: "each" | "set";
   /** The refusal sentence, in which `{field}` stands for the field refused. */
@@ -337,6 +338,12 @@ export interface SeedOnlyTemplate {
 export interface ConnectionTables {
   /** Each engine's fields, a field of the contract's closed vocabulary or one the engine declares for itself. */
   readonly fields: Readonly<Record<string, EngineDeclaration["connection"]["fields"]>>;
+  /**
+   * Each engine's fields of its own, `connection.declaredFields`, each entry as the declaration states it: its name,
+   * the class it asks to be stored as, its roles and its dialog. Only the grant reader reads an entry's class; every
+   * other reader reads the class Studio grants (src/lib/db/claim-grants.ts).
+   */
+  readonly declaredFields: Readonly<Record<string, Connection["declaredFields"]>>;
   readonly seedOnly: Readonly<Record<string, SeedOnlyTemplate | null>>;
   /**
    * Each refused field mapped to its sentence, in the order the declaration lists them, which is the order core
@@ -548,6 +555,7 @@ export function projectConnectionTables(declarations: readonly AuthoredDeclarati
   const ordered = inIdOrder(declarations);
   return Object.freeze({
     fields: recordOf(ordered, ({ connection }) => Object.freeze([...connection.fields])),
+    declaredFields: recordOf(ordered, ({ connection }) => frozenCopy(connection.declaredFields)),
     seedOnly: recordOf(ordered, ({ connection: { seedOnly } }) =>
       seedOnly === null
         ? null
@@ -890,7 +898,9 @@ export interface ClientFactsSource {
   readonly catalog: CatalogEntry;
   readonly form: ConnectionFormEntry;
   readonly fields: EngineDeclaration["connection"]["fields"];
-  /** The fields the engine declares for itself, as its declaration states them; empty for every legacy engine. */
+  /**
+   * The fields the engine declares for itself, as its declaration states them; empty for an engine that declares none.
+   */
   readonly declaredFields: EngineDeclaration["connection"]["declaredFields"];
   readonly refused: Readonly<Partial<Record<FieldName, string>>>;
   readonly credentialWarnings: readonly CredentialWarning[];

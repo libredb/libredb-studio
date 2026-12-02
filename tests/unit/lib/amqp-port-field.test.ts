@@ -72,31 +72,28 @@ describe("the seed layer keeps the AMQP port", () => {
 
   test("a whole-value ${VAR} reference is resolved, as an address a deployment keeps out of the seed", () => {
     process.env.AMQP_PORT_FIELD_TEST = "5671";
-    expect(resolveConnectionCredentials({ ...seed, amqpPort: "${AMQP_PORT_FIELD_TEST}" }).amqpPort).toBe("5671");
+    expect(resolveConnectionCredentials({ ...seed, amqpPort: "${AMQP_PORT_FIELD_TEST}" }, []).amqpPort).toBe("5671");
   });
 
   test("a ${vault:...} reference is resolved through the injected transport, as the other resolvable fields are", async () => {
     process.env.VAULT_ADDR = "http://127.0.0.1:8200";
     process.env.VAULT_TOKEN = ["ro", "ot"].join("");
     const paths: string[] = [];
-    const resolved = await resolveVaultCredentials(
-      { ...seed, amqpPort: "${vault:secret/data/broker#amqpPort}" },
-      {
-        fetch: (async (input: RequestInfo | URL) => {
-          paths.push(new URL(String(input)).pathname);
-          return new Response(JSON.stringify({ data: { data: { amqpPort: "5671" } } }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
-        }) as unknown as typeof fetch,
-      },
-    );
+    const resolved = await resolveVaultCredentials({ ...seed, amqpPort: "${vault:secret/data/broker#amqpPort}" }, [], {
+      fetch: (async (input: RequestInfo | URL) => {
+        paths.push(new URL(String(input)).pathname);
+        return new Response(JSON.stringify({ data: { data: { amqpPort: "5671" } } }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }) as unknown as typeof fetch,
+    });
     expect(resolved.amqpPort).toBe("5671");
     expect(paths).toEqual(["/v1/secret/data/broker"]);
   });
 
   test("an undefined variable names the field, so a literal reference is never sent as a port", () => {
-    const error = thrownBy(() => resolveConnectionCredentials({ ...seed, amqpPort: "${AMQP_PORT_FIELD_TEST}" }));
+    const error = thrownBy(() => resolveConnectionCredentials({ ...seed, amqpPort: "${AMQP_PORT_FIELD_TEST}" }, []));
     expect(error).toBeInstanceOf(UndefinedSeedVariableError);
     expect(error).toMatchObject({ variable: "AMQP_PORT_FIELD_TEST", connectionId: "amqp-seed", field: "amqpPort" });
   });
@@ -116,14 +113,14 @@ describe("classification and identity of the AMQP port", () => {
   });
 
   test("the port picks the server: it moves the fingerprint, and absent and empty leave it where it was", async () => {
-    const plain = await connectionFingerprint(base);
-    expect(await connectionFingerprint({ ...base, amqpPort: "" })).toBe(plain);
-    const one = await connectionFingerprint({ ...base, amqpPort: "5672" });
+    const plain = await connectionFingerprint(base, []);
+    expect(await connectionFingerprint({ ...base, amqpPort: "" }, [])).toBe(plain);
+    const one = await connectionFingerprint({ ...base, amqpPort: "5672" }, []);
     expect(one).not.toBe(plain);
-    expect(one).not.toBe(await connectionFingerprint({ ...base, amqpPort: "5671" }));
+    expect(one).not.toBe(await connectionFingerprint({ ...base, amqpPort: "5671" }, []));
     // Tagged frames: an AMQP port whose text is another field's frame is still another server.
-    expect(await connectionFingerprint({ ...base, amqpPort: "tlsServerName=a" })).not.toBe(
-      await connectionFingerprint({ ...base, tlsServerName: "a" }),
+    expect(await connectionFingerprint({ ...base, amqpPort: "tlsServerName=a" }, [])).not.toBe(
+      await connectionFingerprint({ ...base, tlsServerName: "a" }, []),
     );
   });
 
@@ -137,23 +134,26 @@ describe("classification and identity of the AMQP port", () => {
   });
 
   test("the agent identity moves with the port, and absent and empty leave it where it was", () => {
-    const plain = connectionIdentity(base);
-    expect(connectionIdentity({ ...base, amqpPort: "" })).toBe(plain);
-    expect(connectionIdentity({ ...base, amqpPort: "5672" })).not.toBe(plain);
-    expect(connectionIdentity({ ...base, amqpPort: "5672" })).not.toBe(
-      connectionIdentity({ ...base, amqpPort: "5671" }),
+    const plain = connectionIdentity(base, []);
+    expect(connectionIdentity({ ...base, amqpPort: "" }, [])).toBe(plain);
+    expect(connectionIdentity({ ...base, amqpPort: "5672" }, [])).not.toBe(plain);
+    expect(connectionIdentity({ ...base, amqpPort: "5672" }, [])).not.toBe(
+      connectionIdentity({ ...base, amqpPort: "5671" }, []),
     );
     // Pinned to the digest before the field existed, so a positional element that moves every identity fails here.
     expect(
-      connectionIdentity({
-        id: "a",
-        name: "A",
-        type: "postgres",
-        host: "db",
-        port: 5432,
-        database: "d",
-        createdAt: new Date(0),
-      }),
+      connectionIdentity(
+        {
+          id: "a",
+          name: "A",
+          type: "postgres",
+          host: "db",
+          port: 5432,
+          database: "d",
+          createdAt: new Date(0),
+        },
+        [],
+      ),
     ).toBe("f6ebee7d2ea62e65e9c42cf0e62a23224ff8c3526fbf68b947b1f70712c8bfcb");
   });
 });

@@ -102,7 +102,9 @@ async function expectBuiltWithoutTunnelSecrets(record: MarkedConnection, enabled
   expect(configOf(provider)[LITERAL_SEED_FILE]).toBe(true);
   // The seal the edit plan frames, with the route from core's marker, is the one the edit routes frame on
   // `providerConnection` of the record (FND-2 slice 6).
-  expect(await connectionFingerprint(provider.config)).toBe(await connectionFingerprint(providerConnection(record)));
+  expect(await connectionFingerprint(provider.config, [])).toBe(
+    await connectionFingerprint(providerConnection(record), []),
+  );
   // The caller's record keeps its credentials: core dials the tunnel with them.
   expect(record.sshTunnel?.password).toBe(TUNNEL_MARKER_ONE);
   expect(record.sshTunnel?.privateKey).toBe(TUNNEL_MARKER_TWO);

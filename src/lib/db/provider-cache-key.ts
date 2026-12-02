@@ -100,6 +100,7 @@ export async function providerCacheKey(
   return frameCacheKey(connection, {
     readsPosture: grants.readsFileAccessPosture,
     declaredKeyFields: tables.cacheKeyFields,
+    fingerprintFields: tables.fingerprintFields,
     allowExternalFileAccess,
     owner: providerOwner(connection, owner),
   });
@@ -107,7 +108,7 @@ export async function providerCacheKey(
 
 /**
  * What a cache key frames beside the connection: the engine's posture grant, the fields the engine declares for itself
- * that the key frames, the posture, and the keyed owner.
+ * that the key frames in the credentials and in the server, the posture, and the keyed owner.
  */
 export interface KeyFrame {
   /** Whether the connection's engine opens its handle under a file-access posture, Studio's grant of the claim. */
@@ -117,6 +118,12 @@ export interface KeyFrame {
    * in declaration order: its record's `connection.cacheKeyFields`. Empty for an engine that declares none.
    */
   readonly declaredKeyFields: readonly string[];
+  /**
+   * The fields the connection's engine declares for itself that the server part frames (`connectionFingerprint` in
+   * ./connection-fingerprint), in declaration order: its record's `connection.fingerprintFields`. Empty for an engine
+   * that declares none.
+   */
+  readonly fingerprintFields: readonly string[];
   readonly allowExternalFileAccess?: boolean;
   /** The owner the key frames, already decided for the engine (`providerOwner`), or undefined for a shared one. */
   readonly owner?: string;
@@ -133,9 +140,9 @@ export async function frameCacheKey(
   connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile,
   frame: KeyFrame,
 ): Promise<string> {
-  const { readsPosture, declaredKeyFields, allowExternalFileAccess, owner: keyedOwner } = frame;
+  const { readsPosture, declaredKeyFields, fingerprintFields, allowExternalFileAccess, owner: keyedOwner } = frame;
   const [server, credentials] = await Promise.all([
-    connectionFingerprint(connection),
+    connectionFingerprint(connection, fingerprintFields),
     credentialDigest(connection, declaredKeyFields),
   ]);
   const mode = connection.readOnly === true ? "read-only" : "read-write";

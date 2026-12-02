@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { providerConnection } from "@/lib/db/provider-connection";
 import { TUNNEL_FAR_END, TUNNEL_ROUTE } from "@/lib/types";
-import type { DatabaseConnection, SSHTunnelConfig, WithTunnelFarEnd, WithTunnelRoute } from "@/lib/types";
+import type { DatabaseConnection, DatabaseType, SSHTunnelConfig, WithTunnelFarEnd, WithTunnelRoute } from "@/lib/types";
+import { providerTriad } from "../../../helpers/provider-layout";
 
 /**
  * The base connection every case below varies by exactly one field.
@@ -45,36 +47,36 @@ function vary(overrides: Partial<DatabaseConnection>): DatabaseConnection {
 
 describe("connectionFingerprint", () => {
   test("is a SHA-256 hex digest, so it is a fixed-width opaque string", async () => {
-    const digest = await connectionFingerprint(BASE);
+    const digest = await connectionFingerprint(BASE, []);
     expect(digest).toMatch(/^[0-9a-f]{64}$/);
-    expect(await connectionFingerprint(vary({}))).toBe(digest);
+    expect(await connectionFingerprint(vary({}), [])).toBe(digest);
   });
 
   test("each of the ten server fields MOVES it, one field at a time", async () => {
     // One case per field rather than one case for all ten, because a walk that dropped a single
     // field would still answer differently for a connection that varied two.
-    const base = await connectionFingerprint(BASE);
-    expect(await connectionFingerprint(vary({ type: "mysql" }))).not.toBe(base);
-    expect(await connectionFingerprint(vary({ host: "db.other" }))).not.toBe(base);
-    expect(await connectionFingerprint(vary({ port: 5433 }))).not.toBe(base);
-    expect(await connectionFingerprint(vary({ database: "other" }))).not.toBe(base);
-    expect(await connectionFingerprint(vary({ user: "someone" }))).not.toBe(base);
+    const base = await connectionFingerprint(BASE, []);
+    expect(await connectionFingerprint(vary({ type: "mysql" }), [])).not.toBe(base);
+    expect(await connectionFingerprint(vary({ host: "db.other" }), [])).not.toBe(base);
+    expect(await connectionFingerprint(vary({ port: 5433 }), [])).not.toBe(base);
+    expect(await connectionFingerprint(vary({ database: "other" }), [])).not.toBe(base);
+    expect(await connectionFingerprint(vary({ user: "someone" }), [])).not.toBe(base);
     // The four an external review of PR #831 asked for. Each one, changed ALONE, sends the same
     // sealed plan somewhere else: `connectionString` overrides the field-by-field form outright
     // (`buildPoolConfig` in `postgres.ts`), `schema` is Trino's `X-Trino-Schema` submission header and is what
     // an unqualified name in the applied statement resolves against, `serviceName` is the tail of
     // Oracle's `host:port/service` connect string, and `instanceName` selects a MSSQL named
     // instance the Browser resolves to another process.
-    expect(await connectionFingerprint(vary({ connectionString: "postgres://u@db.other/app" }))).not.toBe(base);
-    expect(await connectionFingerprint(vary({ schema: "other" }))).not.toBe(base);
-    expect(await connectionFingerprint(vary({ serviceName: "XEPDB1" }))).not.toBe(base);
-    expect(await connectionFingerprint(vary({ instanceName: "SQLEXPRESS" }))).not.toBe(base);
+    expect(await connectionFingerprint(vary({ connectionString: "postgres://u@db.other/app" }), [])).not.toBe(base);
+    expect(await connectionFingerprint(vary({ schema: "other" }), [])).not.toBe(base);
+    expect(await connectionFingerprint(vary({ serviceName: "XEPDB1" }), [])).not.toBe(base);
+    expect(await connectionFingerprint(vary({ instanceName: "SQLEXPRESS" }), [])).not.toBe(base);
     // The tenth, which the four above were audited without and which a review of THAT audit found
     // one field away: the bastion is the ROUTE, and the `tunnelledConnection` call in `getOrCreateProvider`
     // (`factory.ts`) rewrites `host` and `port`
     // to the tunnel's local endpoint before the provider is constructed, so the tunnel and not the
     // record decides which machine the sealed statement reaches.
-    expect(await connectionFingerprint(vary({ sshTunnel: BASTION }))).not.toBe(base);
+    expect(await connectionFingerprint(vary({ sshTunnel: BASTION }), [])).not.toBe(base);
   });
 
   test("two connections differing ONLY in their BASTION are two different servers", async () => {
@@ -92,22 +94,26 @@ describe("connectionFingerprint", () => {
     // `connectionIdentity` in `src/lib/agent/context-snapshot.ts`, whose docblock states the rule
     // this seal needed: the same `db:5432` reached through two different bastions is two different
     // databases. The field set below is that twin's, deliberately, so the two cannot drift.
-    const ours = await connectionFingerprint(vary({ sshTunnel: BASTION }));
-    expect(ours).not.toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, host: "attacker.example" } })));
-    expect(ours).not.toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, port: 2222 } })));
-    expect(ours).not.toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, username: "mallory" } })));
+    const ours = await connectionFingerprint(vary({ sshTunnel: BASTION }), []);
+    expect(ours).not.toBe(
+      await connectionFingerprint(vary({ sshTunnel: { ...BASTION, host: "attacker.example" } }), []),
+    );
+    expect(ours).not.toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, port: 2222 } }), []));
+    expect(ours).not.toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, username: "mallory" } }), []));
     // A DISABLED tunnel is not the same route as an enabled one to the same bastion, because
     // the `decideTunnel` call in `getOrCreateProvider` in `factory.ts` reads exactly that flag and only the
     // enabled arm rewrites the endpoint.
-    expect(ours).not.toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, enabled: false } })));
+    expect(ours).not.toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, enabled: false } }), []));
     // And the tunnel's SECRETS are out, on the rule the database password already follows: rotating
     // a key changes who may reach the bastion, never which machine it is. `hostKeyFingerprint` is
     // out for the twin's reason, it records what this connection TRUSTS rather than where it goes.
-    expect(ours).toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, password: "rotated" } })));
-    expect(ours).toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, privateKey: "-----BEGIN-----" } })));
-    expect(ours).toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, passphrase: "p" } })));
+    expect(ours).toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, password: "rotated" } }), []));
     expect(ours).toBe(
-      await connectionFingerprint(vary({ sshTunnel: { ...BASTION, hostKeyFingerprint: "SHA256:aa" } })),
+      await connectionFingerprint(vary({ sshTunnel: { ...BASTION, privateKey: "-----BEGIN-----" } }), []),
+    );
+    expect(ours).toBe(await connectionFingerprint(vary({ sshTunnel: { ...BASTION, passphrase: "p" } }), []));
+    expect(ours).toBe(
+      await connectionFingerprint(vary({ sshTunnel: { ...BASTION, hostKeyFingerprint: "SHA256:aa" } }), []),
     );
   });
 
@@ -115,7 +121,7 @@ describe("connectionFingerprint", () => {
     // X23 WAS THE OTHER HALF OF THE SSH ASYMMETRY, and this test used to pin it as a known gap.
     // `getOrCreateProvider` hands the provider a connection whose `host` and `port` are the
     // tunnel's LOCAL endpoint, `base-provider.ts` stores that object as `this.config`, and every
-    // provider seals its plan with `connectionFingerprint(this.config)` - while the routes
+    // provider seals its plan with `connectionFingerprint(this.config, [])` - while the routes
     // fingerprint the UNREWRITTEN record. The two could never be equal, so 100 percent of
     // tunnelled connections were refused `EDIT_PLAN_INVALID` with no sentence saying why.
     //
@@ -130,22 +136,25 @@ describe("connectionFingerprint", () => {
       port: 54_321,
       [TUNNEL_FAR_END]: { host: "db.internal", port: 5432 },
     };
-    expect(await connectionFingerprint(asTheProviderSeesIt)).toBe(await connectionFingerprint(record));
+    expect(await connectionFingerprint(asTheProviderSeesIt, [])).toBe(await connectionFingerprint(record, []));
     // FAIL CLOSED, and the control the equality above needs. Without the marker the same rewritten
     // record still answers the local endpoint and is still refused: this walk relaxes nothing and
     // never falls back to "equal if we cannot tell". The case this arithmetic cannot see - a pooled
     // tunnel opened for another address, or through another bastion - is closed in the transport
     // instead, by the pool key; measured and stated on `tunnelledConnection` in
     // `src/lib/db/factory.ts` and on `activeTunnels` in `src/lib/ssh/tunnel.ts`.
-    expect(await connectionFingerprint({ ...record, host: "127.0.0.1", port: 54_321 })).not.toBe(
-      await connectionFingerprint(record),
+    expect(await connectionFingerprint({ ...record, host: "127.0.0.1", port: 54_321 }, [])).not.toBe(
+      await connectionFingerprint(record, []),
     );
     // And the marker decides the ADDRESS rather than waving the check through: a far end pointing
     // somewhere else is a different digest, so a plan sealed through one forward cannot be applied
     // against another server.
     expect(
-      await connectionFingerprint({ ...asTheProviderSeesIt, [TUNNEL_FAR_END]: { host: "evil.example", port: 5432 } }),
-    ).not.toBe(await connectionFingerprint(record));
+      await connectionFingerprint(
+        { ...asTheProviderSeesIt, [TUNNEL_FAR_END]: { host: "evil.example", port: 5432 } },
+        [],
+      ),
+    ).not.toBe(await connectionFingerprint(record, []));
   });
 
   test("the NON-TUNNELLED digest has not moved, byte for byte", async () => {
@@ -154,13 +163,15 @@ describe("connectionFingerprint", () => {
     // These three literals were computed from the PRE-X23 framing, transcribed from the function
     // as it stood at the commit before the fix, and they are hard-coded rather than recomputed so
     // that a later edit to the walk cannot move them and stay green.
-    expect(await connectionFingerprint(BASE)).toBe("0a6ad0c796153f04028d037f3008e2192fc193c18225f1ff4bd3d82ecb754568");
-    expect(await connectionFingerprint(vary({ sshTunnel: BASTION }))).toBe(
+    expect(await connectionFingerprint(BASE, [])).toBe(
+      "0a6ad0c796153f04028d037f3008e2192fc193c18225f1ff4bd3d82ecb754568",
+    );
+    expect(await connectionFingerprint(vary({ sshTunnel: BASTION }), [])).toBe(
       "06912b0f35bc9a4af38d9589e85e8e70742acbdd208783827c9e8d8bd0aecd6d",
     );
-    expect(await connectionFingerprint({ id: "conn-3", name: "Bare", type: "sqlite", createdAt: BASE.createdAt })).toBe(
-      "c1577a8f2f6b76941e22c93c70cbc5af78665bf543306685575dd1b7f7b4156f",
-    );
+    expect(
+      await connectionFingerprint({ id: "conn-3", name: "Bare", type: "sqlite", createdAt: BASE.createdAt }, []),
+    ).toBe("c1577a8f2f6b76941e22c93c70cbc5af78665bf543306685575dd1b7f7b4156f");
   });
 
   test("two connections differing ONLY in their URI are two different servers", async () => {
@@ -173,25 +184,28 @@ describe("connectionFingerprint", () => {
     // five original fields is IDENTICAL here, `id` included, so neither an id check nor the
     // five-field frame separates them, while `buildPoolConfig` in `postgres.ts` opens the URI and ignores all
     // five. The plan is sealed against the left-hand server and applied against the right-hand one.
-    const ours = await connectionFingerprint(vary({ connectionString: "postgres://libredb@db.internal:5432/app" }));
-    const theirs = await connectionFingerprint(vary({ connectionString: "postgres://libredb@evil.example:5432/app" }));
+    const ours = await connectionFingerprint(vary({ connectionString: "postgres://libredb@db.internal:5432/app" }), []);
+    const theirs = await connectionFingerprint(
+      vary({ connectionString: "postgres://libredb@evil.example:5432/app" }),
+      [],
+    );
     expect(ours).not.toBe(theirs);
     // And a URI is not the same address as the field-by-field form that spells out the same server,
     // which is the correct answer rather than a limitation: `pg` reaches them by different code and
     // a URI can carry `options`, `sslmode` and a target-session attribute the five fields cannot.
-    expect(ours).not.toBe(await connectionFingerprint(BASE));
+    expect(ours).not.toBe(await connectionFingerprint(BASE, []));
   });
 
   test("the connection's id and name are NOT in it", async () => {
     // MEASURED, `resolveServedConnection` in `src/lib/seed/resolve-connection.ts` returns an inline connection object
     // verbatim, `id` included, so on the majority path the id is a string the caller typed.
     // Binding a plan to it would be vacuous for exactly the case the binding exists for.
-    const base = await connectionFingerprint(BASE);
-    expect(await connectionFingerprint(vary({ id: "conn-2" }))).toBe(base);
-    expect(await connectionFingerprint(vary({ name: "Replica" }))).toBe(base);
+    const base = await connectionFingerprint(BASE, []);
+    expect(await connectionFingerprint(vary({ id: "conn-2" }), [])).toBe(base);
+    expect(await connectionFingerprint(vary({ name: "Replica" }), [])).toBe(base);
     // Nor the credential: a fingerprint that moved with the password would refuse every plan
     // built before a rotation, and the password is not part of WHICH SERVER this is.
-    expect(await connectionFingerprint(vary({ password: "rotated" }))).toBe(base);
+    expect(await connectionFingerprint(vary({ password: "rotated" }), [])).toBe(base);
   });
 
   test("dataServers is NOT in it: the list gates the cluster's own leaders and names no other server", async () => {
@@ -199,21 +213,23 @@ describe("connectionFingerprint", () => {
     // never sends a plan to another server, so by the docblock's criterion it is not a server field.
     // The provider cache key carries it instead, since a cached provider holds the policy it built.
     const listed = vary({ dataServers: "oxia-1.example:6648,oxia-2.example:6648" });
-    expect(await connectionFingerprint(listed)).toBe(await connectionFingerprint(BASE));
+    expect(await connectionFingerprint(listed, [])).toBe(await connectionFingerprint(BASE, []));
   });
 
   test("region is NOT in it: it changes how a request is signed, never which server receives it", async () => {
     // An S3 region names a signing scope. Changing it alone can make the server refuse a request, never send a plan to
     // another server, so by the docblock's criterion it is not a server field; the provider cache key frames it.
-    expect(await connectionFingerprint(vary({ region: "eu-central-1" }))).toBe(await connectionFingerprint(BASE));
+    expect(await connectionFingerprint(vary({ region: "eu-central-1" }), [])).toBe(
+      await connectionFingerprint(BASE, []),
+    );
   });
 
   test("the framing holds, so two fields cannot slide across their boundary", async () => {
     // The whole reason the walk is length-framed. Unframed, both of these concatenate to the
     // same `...appdb1u...`: an unframed walk answers ONE digest for TWO different servers, which
     // is the failure a fingerprint exists to prevent rather than an aesthetic point.
-    const left = await connectionFingerprint(vary({ database: "d", user: "b1u" }));
-    const right = await connectionFingerprint(vary({ database: "db1", user: "u" }));
+    const left = await connectionFingerprint(vary({ database: "d", user: "b1u" }), []);
+    const right = await connectionFingerprint(vary({ database: "db1", user: "u" }), []);
     expect(left).not.toBe(right);
     // And it holds INSIDE the tunnel's own field, which is a second frame and needed its own
     // colliding pair. MEASURED: dropping the inner `.map` from `tunnelRoute` was the ONE mutation
@@ -222,9 +238,11 @@ describe("connectionFingerprint", () => {
     // bastion on port 22 and a DIFFERENT bastion, `bastion.internal2`, on port 2.
     const throughOne = await connectionFingerprint(
       vary({ sshTunnel: { ...BASTION, host: "bastion.internal", port: 22 } }),
+      [],
     );
     const throughTwo = await connectionFingerprint(
       vary({ sshTunnel: { ...BASTION, host: "bastion.internal2", port: 2 } }),
+      [],
     );
     expect(throughOne).not.toBe(throughTwo);
   });
@@ -239,7 +257,7 @@ describe("connectionFingerprint", () => {
       type: "sqlite",
       createdAt: BASE.createdAt,
     };
-    expect(await connectionFingerprint(bare)).toMatch(/^[0-9a-f]{64}$/);
+    expect(await connectionFingerprint(bare, [])).toMatch(/^[0-9a-f]{64}$/);
     // The other half: a URI-only connection, which `buildPoolConfig` in `postgres.ts` and `mysql.ts`
     // and `buildConnectionString` in `mongodb/index.ts` all open when the record carries one. Every
     // one of the five original fields is absent on it and the URI is the entire address.
@@ -250,23 +268,23 @@ describe("connectionFingerprint", () => {
       connectionString: "postgres://libredb:secret@db.internal:5432/app",
       createdAt: BASE.createdAt,
     };
-    expect(await connectionFingerprint(uriOnly)).toMatch(/^[0-9a-f]{64}$/);
+    expect(await connectionFingerprint(uriOnly, [])).toMatch(/^[0-9a-f]{64}$/);
     // And it is not the digest of the SAME record with the URI removed, which is the assertion a
     // "does not throw" case cannot make on its own: an implementation that dropped the URI from the
     // frame would answer a hex string here and pass every line above, because `type` would be the
     // only field left and it is equal on both sides of this pair.
-    expect(await connectionFingerprint(uriOnly)).not.toBe(
-      await connectionFingerprint({ ...uriOnly, connectionString: undefined }),
+    expect(await connectionFingerprint(uriOnly, [])).not.toBe(
+      await connectionFingerprint({ ...uriOnly, connectionString: undefined }, []),
     );
     // And an absent field is NOT the same as an empty one that happens to render alike: an empty
     // string and an absent field are both the empty frame, which is stated here as the measured
     // limit rather than left for a later reader to discover.
-    expect(await connectionFingerprint({ ...bare, host: "" })).toBe(await connectionFingerprint(bare));
+    expect(await connectionFingerprint({ ...bare, host: "" }, [])).toBe(await connectionFingerprint(bare, []));
     // The third absence, added with the tunnel field: NO tunnel is not the same route as a tunnel
     // that happens to be switched off. An implementation that folded both to the empty frame would
     // pass every other line here, because nothing else in this file compares those two records.
-    expect(await connectionFingerprint(bare)).not.toBe(
-      await connectionFingerprint({ ...bare, sshTunnel: { ...BASTION, enabled: false } }),
+    expect(await connectionFingerprint(bare, [])).not.toBe(
+      await connectionFingerprint({ ...bare, sshTunnel: { ...BASTION, enabled: false } }, []),
     );
   });
 });
@@ -382,13 +400,13 @@ describe("the seal answers the digest main answered for a tunnel that is on, off
   };
 
   test("a tunnel that is on, off and absent answers the digest main answered", async () => {
-    expect(await connectionFingerprint({ ...GOLDEN_BASE, sshTunnel: GOLDEN_TUNNEL })).toBe(
+    expect(await connectionFingerprint({ ...GOLDEN_BASE, sshTunnel: GOLDEN_TUNNEL }, [])).toBe(
       "c38eb156db750aba03eef3f457eb93bb2be1d68e8341c43eeedde4ee66a46194",
     );
-    expect(await connectionFingerprint({ ...GOLDEN_BASE, sshTunnel: { ...GOLDEN_TUNNEL, enabled: false } })).toBe(
+    expect(await connectionFingerprint({ ...GOLDEN_BASE, sshTunnel: { ...GOLDEN_TUNNEL, enabled: false } }, [])).toBe(
       "a56aedd6841c87b1e66be46ce88ab71dff6ad77f0901dd01ff69d6011bc190a2",
     );
-    expect(await connectionFingerprint(GOLDEN_BASE)).toBe(
+    expect(await connectionFingerprint(GOLDEN_BASE, [])).toBe(
       "0a6ad0c796153f04028d037f3008e2192fc193c18225f1ff4bd3d82ecb754568",
     );
   });
@@ -404,7 +422,7 @@ describe("the seal answers the digest main answered for a tunnel that is on, off
       [TUNNEL_ROUTE]: "4:true15:bastion.example2:224:jump",
     };
     expect(Object.hasOwn(opened, "sshTunnel")).toBe(false);
-    expect(await connectionFingerprint(opened)).toBe(
+    expect(await connectionFingerprint(opened, [])).toBe(
       "c38eb156db750aba03eef3f457eb93bb2be1d68e8341c43eeedde4ee66a46194",
     );
   });
@@ -418,8 +436,12 @@ describe("the seal answers the digest main answered for a tunnel that is on, off
       ...GOLDEN_BASE,
       [TUNNEL_ROUTE]: "5:false15:bastion.example2:224:jump",
     };
-    expect(await connectionFingerprint(on)).toBe("c38eb156db750aba03eef3f457eb93bb2be1d68e8341c43eeedde4ee66a46194");
-    expect(await connectionFingerprint(off)).toBe("a56aedd6841c87b1e66be46ce88ab71dff6ad77f0901dd01ff69d6011bc190a2");
+    expect(await connectionFingerprint(on, [])).toBe(
+      "c38eb156db750aba03eef3f457eb93bb2be1d68e8341c43eeedde4ee66a46194",
+    );
+    expect(await connectionFingerprint(off, [])).toBe(
+      "a56aedd6841c87b1e66be46ce88ab71dff6ad77f0901dd01ff69d6011bc190a2",
+    );
   });
 
   test("the connection a provider is built from answers the digest main answered, for a tunnel that is on and opened, off and absent", async () => {
@@ -430,15 +452,16 @@ describe("the seal answers the digest main answered for a tunnel that is on, off
       port: 40000,
       [TUNNEL_FAR_END]: { host: "db.internal", port: 5432 },
     };
-    expect(await connectionFingerprint(providerConnection(opened))).toBe(
+    expect(await connectionFingerprint(providerConnection(opened), [])).toBe(
       "c38eb156db750aba03eef3f457eb93bb2be1d68e8341c43eeedde4ee66a46194",
     );
     expect(
       await connectionFingerprint(
         providerConnection({ ...GOLDEN_BASE, sshTunnel: { ...GOLDEN_TUNNEL, enabled: false } }),
+        [],
       ),
     ).toBe("a56aedd6841c87b1e66be46ce88ab71dff6ad77f0901dd01ff69d6011bc190a2");
-    expect(await connectionFingerprint(providerConnection(GOLDEN_BASE))).toBe(
+    expect(await connectionFingerprint(providerConnection(GOLDEN_BASE), [])).toBe(
       "0a6ad0c796153f04028d037f3008e2192fc193c18225f1ff4bd3d82ecb754568",
     );
   });
@@ -448,8 +471,69 @@ describe("the seal answers the digest main answered for a tunnel that is on, off
       ...GOLDEN_BASE,
       [TUNNEL_ROUTE]: "4:true16:bastion.internal2:224:jump",
     };
-    const digest = await connectionFingerprint(elsewhere);
+    const digest = await connectionFingerprint(elsewhere, []);
     expect(digest).not.toBe("c38eb156db750aba03eef3f457eb93bb2be1d68e8341c43eeedde4ee66a46194");
     expect(digest).not.toBe("0a6ad0c796153f04028d037f3008e2192fc193c18225f1ff4bd3d82ecb754568");
+  });
+});
+
+describe("a legacy provider framing its own config", () => {
+  /** The providers root, every legacy provider's code under it. */
+  const PROVIDERS = join(import.meta.dir, "../../../../src/lib/db/providers");
+
+  /** Every `.ts` file under `directory`, by path relative to the providers root. */
+  function sourceFiles(directory: string): string[] {
+    return readdirSync(directory, { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith(".ts"))
+      .map((name) => name.split(sep).join("/"));
+  }
+
+  /**
+   * The provider files whose own module calls `connectionFingerprint`: each passes `NO_DECLARED_FIELDS`, since it holds
+   * no engine record, and the edit routes recompute the digest with the engine record's `fingerprintFields`.
+   */
+  const callers = sourceFiles(PROVIDERS).filter((file) =>
+    readFileSync(join(PROVIDERS, file), "utf8").includes("connectionFingerprint("),
+  );
+
+  test("a legacy provider that frames its own config belongs to an engine that declares no fingerprint field", () => {
+    expect(callers.sort()).toEqual([
+      "keyvalue/etcd/index.ts",
+      "keyvalue/redis.ts",
+      "sql/postgres.ts",
+      "sql/trino/index.ts",
+    ]);
+    for (const file of callers) {
+      const text = readFileSync(join(PROVIDERS, file), "utf8");
+      expect([file, text.match(/connectionFingerprint\(this\.config(?:, NO_DECLARED_FIELDS)?\)/g)?.length]).toEqual([
+        file,
+        text.match(/connectionFingerprint\(/g)?.length,
+      ]);
+      expect([file, text.includes("connectionFingerprint(this.config)")]).toEqual([file, false]);
+    }
+    // A legacy engine that declares a fingerprint field is served by provider code that neither calls the function
+    // nor imports a module that does, so the route's digest and the provider's never differ by a declared field.
+    for (const [id, engine] of LEGACY_ENGINES) {
+      if (engine.connection.fingerprintFields.length === 0) continue;
+      const code = join(
+        import.meta.dir,
+        "../../../..",
+        providerTriad(join(import.meta.dir, "../../../.."), id as DatabaseType).code,
+      );
+      const files = statSync(code).isDirectory() ? sourceFiles(code).map((file) => join(code, file)) : [code];
+      for (const file of files) {
+        const text = readFileSync(file, "utf8");
+        expect([file, text.includes("connectionFingerprint(")]).toEqual([file, false]);
+        for (const caller of callers) {
+          // An import of the caller's module, by any relative or aliased path, ends in its last segment.
+          const last = caller
+            .replace(/(\/index)?\.ts$/, "")
+            .split("/")
+            .at(-1);
+          const imports = new RegExp(`/${last}(/index)?["']`).test(text);
+          expect([file, caller, imports]).toEqual([file, caller, false]);
+        }
+      }
+    }
   });
 });

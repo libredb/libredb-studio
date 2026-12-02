@@ -28,6 +28,9 @@ import {
   projectConnectionTables,
 } from "@/lib/db/engine-catalog/projection";
 import { BUNDLED_CLAIM_REQUESTS } from "@/lib/db/engine-catalog/claims.generated";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { composeDeclaredFieldRoles } from "@/lib/db/declared-field-roles";
 import { boundFunction } from "@/lib/db/function-table";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { sqlGrammarFor } from "@/lib/db/sql-grammar";
@@ -176,6 +179,31 @@ function unfrozen(value: unknown, at = "$"): string[] {
 }
 
 describe("the legacy adapter's records", () => {
+  test("a legacy record carries its engine's declared fields: the client entry, the role lists and the field rule classes", () => {
+    for (const [id, record] of LEGACY_ENGINES) {
+      const declared = BUNDLED_DECLARED_FIELDS[id as BundledEngineId];
+      const granted = grants.legacyEngineGrants(id).connectionFieldClasses;
+      // The client entry: each declared field's name and dialog, never its class.
+      expect([id, record.client.connection.declaredFields]).toEqual([
+        id,
+        declared.map(({ name, dialog }) => ({ name, dialog })),
+      ]);
+      // The four role lists, composed as a package engine's are, from the declaration and the register row's grant.
+      const { cacheKeyFields, fingerprintFields, agentIdentityFields, resolvableFields } = record.connection;
+      expect([id, { cacheKeyFields, fingerprintFields, agentIdentityFields, resolvableFields }]).toEqual([
+        id,
+        composeDeclaredFieldRoles(declared, granted),
+      ]);
+      // The field rules' classes, the grant's, only where the engine declares a field of its own.
+      expect([id, record.fieldRules.fieldClasses]).toEqual([
+        id,
+        declared.length === 0
+          ? undefined
+          : Object.fromEntries(granted.map(({ field, class: stored }) => [field, stored])),
+      ]);
+    }
+  });
+
   test("each legacy record's catalog entry, connection tables and field rules equal the package projection of its committed declaration", () => {
     expect(declarations).toHaveLength(legacyEngineIds().length);
     for (const declaration of declarations) {
@@ -195,6 +223,9 @@ describe("the legacy adapter's records", () => {
         connectionStringAccepted: tables.connectionStringAccepted[id],
         dialogOffersUri: tables.dialogOffersUri[id],
         cacheKeyFields: [],
+        fingerprintFields: [],
+        agentIdentityFields: [],
+        resolvableFields: [],
       } as never);
 
       const packaged = packageFieldRules(id, form, tables.fields[id] as readonly FieldName[], []);

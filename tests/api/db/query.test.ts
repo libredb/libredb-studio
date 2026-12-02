@@ -2836,6 +2836,7 @@ describe("POST /api/db/query: the server's confirmation of a run", () => {
       const issued = await mintRunConfirmation({
         issuer: runConfirmationIssuerForSession(session),
         connection: validConnection as DatabaseConnection,
+        fingerprintFields: [],
         catalog: undefined,
         route: "transaction",
         statement: "DELETE FROM t",

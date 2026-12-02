@@ -83,6 +83,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "declared-field-label-missing",
   "declared-secret-control",
   "declared-secret-cache-key",
+  "declared-secret-fingerprint",
+  "declared-secret-agent-identity",
   "dialog-entry-duplicate",
   "placement-missing",
   "options-missing",
@@ -1904,7 +1906,10 @@ const PROTOTYPE_NAMES: readonly string[] = Object.freeze(Object.getOwnPropertyNa
  * masks (`declared-secret-control`); a field declared public or identity may take any control, and is drawn unmasked
  * where Studio grants its class, masked where Studio stores it as secret and its control is a text box. A field
  * declared secret states that the provider cache key frames it (`declared-secret-cache-key`), since Studio frames every
- * field it stores as secret whatever the declaration says, and a declaration does not state what Studio overrides.
+ * field it stores as secret whatever the declaration says, and a declaration does not state what Studio overrides. For
+ * the same reason a field declared secret states that neither the server fingerprint (`declared-secret-fingerprint`)
+ * nor the agent's connection identity (`declared-secret-agent-identity`) frames it: Studio frames no field it stores as
+ * secret in either, since the fingerprint leaves the server and the identity is stored.
  */
 function declaredFieldRefusals(
   connection: EngineDeclaration["connection"],
@@ -1915,7 +1920,7 @@ function declaredFieldRefusals(
   const fields = new Set<string>(connection.fields);
   const declared = new Set<string>();
   const labelled = new Set<string>(connection.dialog.labels.map(({ field }) => field));
-  connection.declaredFields.forEach(({ name, dialog, class: declaredClass, cacheKey }, index) => {
+  connection.declaredFields.forEach(({ name, dialog, class: declaredClass, cacheKey, ...roles }, index) => {
     const entry = `${at}/connection/declaredFields/${index}`;
     if (!labelled.has(name)) refusals.push(schemaRefusal("declared-field-label-missing", entry));
     if (declaredClass === "secret" && dialog.control.kind !== "text") {
@@ -1923,6 +1928,12 @@ function declaredFieldRefusals(
     }
     if (declaredClass === "secret" && !cacheKey) {
       refusals.push(schemaRefusal("declared-secret-cache-key", `${entry}/cacheKey`));
+    }
+    if (declaredClass === "secret" && roles.fingerprint) {
+      refusals.push(schemaRefusal("declared-secret-fingerprint", `${entry}/fingerprint`));
+    }
+    if (declaredClass === "secret" && roles.agentIdentity) {
+      refusals.push(schemaRefusal("declared-secret-agent-identity", `${entry}/agentIdentity`));
     }
     const pointer = `${entry}/name`;
     const reserved =
@@ -2325,6 +2336,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The declared field at ${at} is declared secret and drawn by a control other than a text box, which the dialog cannot mask.`;
     case "declared-secret-cache-key":
       return `The declared field at ${at} is declared secret and states that the provider cache key does not frame it, but Studio frames every field it stores as secret.`;
+    case "declared-secret-fingerprint":
+      return `The declared field at ${at} is declared secret and states that the server fingerprint frames it, but Studio frames no field it stores as secret in the fingerprint.`;
+    case "declared-secret-agent-identity":
+      return `The declared field at ${at} is declared secret and states that the agent's connection identity frames it, but Studio frames no field it stores as secret in the agent identity.`;
     case "dialog-entry-duplicate":
       return `The field named at ${at} already has an entry earlier in its list.`;
     case "placement-missing":

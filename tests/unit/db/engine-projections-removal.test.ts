@@ -204,7 +204,7 @@ describe("each projection of the admitted declarations, built with and without a
     expect([entry.hostHint, entry.hostIdentity, entry.import]).toEqual([null, null, null]);
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
     // Its form composes with Studio's function table, which holds nothing for it, since it names no function.
-    expect(composeConnectionForm(FIXTURE.id as BundledEngineId, entry, CONNECTION_FORM_FUNCTIONS).label).toBe(
+    expect(composeConnectionForm(FIXTURE.id as BundledEngineId, entry, CONNECTION_FORM_FUNCTIONS, []).label).toBe(
       "Acme Foo",
     );
 

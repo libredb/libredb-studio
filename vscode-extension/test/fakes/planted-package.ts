@@ -225,6 +225,9 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
           name,
           class: "secret",
           cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
           dialog: {
             control: { kind: "text", typing: "verbatim", monospace: false, numeric: false },
             save: "typed",
@@ -235,6 +238,9 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
           name,
           class: "identity",
           cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
           dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
         },
   );

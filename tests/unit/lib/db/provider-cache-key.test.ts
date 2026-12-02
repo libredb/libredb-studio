@@ -22,6 +22,7 @@ import {
   craftedCatalog,
   packageRow,
   withCatalog,
+  withDeclaredFields,
 } from "../../../helpers/package-catalog";
 import {
   DECLARED_FIELD_GRANTS,
@@ -104,11 +105,11 @@ describe("providerCacheKey frames the DuckDB file-access posture, and only DuckD
 
 describe("the read-only mode is part of no identity digest (#1089)", () => {
   test("the server a plan is sealed to does not move with it", async () => {
-    expect(await connectionFingerprint({ ...base, readOnly: true })).toBe(await connectionFingerprint(base));
+    expect(await connectionFingerprint({ ...base, readOnly: true }, [])).toBe(await connectionFingerprint(base, []));
   });
 
   test("the database a reading came from does not move with it", () => {
-    expect(connectionIdentity({ ...base, readOnly: true })).toBe(connectionIdentity(base));
+    expect(connectionIdentity({ ...base, readOnly: true }, [])).toBe(connectionIdentity(base, []));
   });
 });
 
@@ -483,7 +484,7 @@ describe("providerCacheKey frames each field a package engine declares that the 
       const slot = `${piece.length}:${piece}`;
       const framed = `${"0:".repeat(10)}${slot.length}:${slot}${"0:".repeat(16)}`;
       const digest = createHash("sha256").update(framed, "utf8").digest("hex");
-      const server = await connectionFingerprint(connection);
+      const server = await connectionFingerprint(connection, []);
       const frame = (value: string) => `${value.length}:${value}`;
       expect(await providerCacheKey(connection)).toBe(
         `${frame("declared")}${frame(server)}${frame(digest)}${frame("read-write")}`,
@@ -491,8 +492,35 @@ describe("providerCacheKey frames each field a package engine declares that the 
       // No declared key field set: the slot is empty, as it is for every engine that declares none.
       const none = createHash("sha256").update("0:".repeat(27), "utf8").digest("hex");
       expect(await providerCacheKey(declaring)).toBe(
-        `${frame("declared")}${frame(await connectionFingerprint(declaring))}${frame(none)}${frame("read-write")}`,
+        `${frame("declared")}${frame(await connectionFingerprint(declaring, []))}${frame(none)}${frame("read-write")}`,
       );
+    });
+  });
+
+  test("the key frames the engine's declared fingerprint fields through the server part", async () => {
+    const pkg = admittedFor(
+      "acme-cache-lanes",
+      admittedManifest(
+        "acmelanes",
+        withDeclaredFields([{ name: "brokerLane", class: "identity", cacheKey: false, fingerprint: true }]),
+      ),
+    );
+    const granted = { connectionFieldClasses: [{ field: "brokerLane", class: "identity" }] } as const;
+    const catalog = composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmelanes", granted)]),
+    );
+    await withCatalog(catalog, async () => {
+      const lane = { ...declaring, type: "acmelanes", brokerLane: "east" } as unknown as DatabaseConnection;
+      const none = createHash("sha256").update("0:".repeat(27), "utf8").digest("hex");
+      const frame = (value: string) => `${value.length}:${value}`;
+      // The server part is the fingerprint with the engine's fingerprint fields; the credential part frames nothing,
+      // since the field states cacheKey false and Studio grants it identity.
+      expect(await providerCacheKey(lane)).toBe(
+        `${frame("declared")}${frame(await connectionFingerprint(lane, ["brokerLane"]))}${frame(none)}${frame("read-write")}`,
+      );
+      expect(await connectionFingerprint(lane, ["brokerLane"])).not.toBe(await connectionFingerprint(lane, []));
     });
   });
 

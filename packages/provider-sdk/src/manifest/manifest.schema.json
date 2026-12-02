@@ -1455,13 +1455,13 @@
       "additionalProperties": false
     },
     "seedOnly": {
-      "description": "The fields only this engine's provider reads, and how a seed of another type that carries one is refused; null where a seed of another type may carry every field this engine reads.",
+      "description": "The fields only this engine's provider reads, each a field of the contract's closed vocabulary or one the engine declares for itself, and how a seed of another type that carries one is refused; null where a seed of another type may carry every field this engine reads.",
       "type": ["object", "null"],
       "properties": {
         "fields": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/fieldName"
+            "$ref": "#/$defs/dialogFieldName"
           },
           "minItems": 1,
           "uniqueItems": true
@@ -1744,7 +1744,7 @@
       "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
     },
     "declaredConnectionField": {
-      "description": "One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. dialog: how the connection dialog draws and saves the field.",
+      "description": "One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: whether a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field.",
       "type": "object",
       "properties": {
         "name": {
@@ -1757,11 +1757,20 @@
         "cacheKey": {
           "type": "boolean"
         },
+        "resolvable": {
+          "type": "boolean"
+        },
+        "fingerprint": {
+          "type": "boolean"
+        },
+        "agentIdentity": {
+          "type": "boolean"
+        },
         "dialog": {
           "$ref": "#/$defs/declaredFieldDialog"
         }
       },
-      "required": ["name", "class", "cacheKey", "dialog"],
+      "required": ["name", "class", "cacheKey", "resolvable", "fingerprint", "agentIdentity", "dialog"],
       "additionalProperties": false
     },
     "declaredFieldDialog": {

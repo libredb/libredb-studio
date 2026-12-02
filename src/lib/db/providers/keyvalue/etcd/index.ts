@@ -23,7 +23,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { BaseDatabaseProvider } from "@/lib/db/base-provider";
-import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
+import { connectionFingerprint, NO_DECLARED_FIELDS } from "@/lib/db/connection-fingerprint";
 import {
   DatabaseConfigError,
   DatabaseError,
@@ -865,7 +865,7 @@ export class EtcdProvider extends BaseDatabaseProvider {
     const { client, context } = this.surfaceOver(session, grants);
     return buildEtcdValueEdit(client, context, request, {
       type: this.type,
-      connectionFingerprint: await connectionFingerprint(this.config),
+      connectionFingerprint: await connectionFingerprint(this.config, NO_DECLARED_FIELDS),
       planId: randomUUID(),
       issuedAt: new Date().toISOString(),
     });

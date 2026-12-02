@@ -327,12 +327,12 @@ describe("the database a conversation was established against", () => {
   const established = record({
     runId: "arun_1",
     objective: "count orders by region",
-    connectionIdentity: connectionIdentity(PROD),
+    connectionIdentity: connectionIdentity(PROD, []),
     events: [reportEvent("Orders in EMEA outnumber every other region")],
   });
 
   test("a follow-up on a connection re-pointed at another database carries no steps", () => {
-    const repointed = threadContextFor(established, connectionIdentity({ ...PROD, database: "staging" }));
+    const repointed = threadContextFor(established, connectionIdentity({ ...PROD, database: "staging" }, []));
 
     expect(repointed.steps).toEqual([]);
     expect(repointed.text).toBe("");
@@ -353,7 +353,7 @@ describe("the database a conversation was established against", () => {
   });
 
   test("a follow-up on an unchanged connection carries the conversation exactly as before", () => {
-    const carried = threadContextFor(established, connectionIdentity(PROD));
+    const carried = threadContextFor(established, connectionIdentity(PROD, []));
 
     expect(carried).toEqual(deriveThreadContext(established));
     expect(carried.steps).toEqual([{ runId: "arun_1", objective: "count orders by region" }]);
@@ -361,14 +361,14 @@ describe("the database a conversation was established against", () => {
   });
 
   test("a rotated credential is the same database, so the conversation survives it", () => {
-    const rotated = threadContextFor(established, connectionIdentity({ ...PROD, password: "rotated" }));
+    const rotated = threadContextFor(established, connectionIdentity({ ...PROD, password: "rotated" }, []));
 
     expect(rotated.declined).toBeUndefined();
     expect(rotated.steps).toEqual([{ runId: "arun_1", objective: "count orders by region" }]);
   });
 
   test("a renamed connection is the same database too", () => {
-    const renamed = threadContextFor(established, connectionIdentity({ ...PROD, name: "primary (prod)" }));
+    const renamed = threadContextFor(established, connectionIdentity({ ...PROD, name: "primary (prod)" }, []));
 
     expect(renamed.declined).toBeUndefined();
     expect(renamed.steps).toHaveLength(1);
@@ -379,14 +379,14 @@ describe("the database a conversation was established against", () => {
     const inEu = record({
       runId: "arun_1",
       objective: "count orders by region",
-      connectionIdentity: connectionIdentity(bigquery),
+      connectionIdentity: connectionIdentity(bigquery, []),
       events: [reportEvent("Orders in EMEA outnumber every other region")],
     });
 
-    const moved = threadContextFor(inEu, connectionIdentity({ ...bigquery, location: "US" }));
+    const moved = threadContextFor(inEu, connectionIdentity({ ...bigquery, location: "US" }, []));
     expect(moved.declined).toBe("repointed");
     expect(moved.steps).toEqual([]);
-    expect(threadContextFor(inEu, connectionIdentity(bigquery)).steps).toHaveLength(1);
+    expect(threadContextFor(inEu, connectionIdentity(bigquery, [])).steps).toHaveLength(1);
   });
 
   test("a predecessor whose ledger recorded no database identity is carried, not refused", () => {
@@ -399,14 +399,14 @@ describe("the database a conversation was established against", () => {
     */
     const older = record({ runId: "arun_1", objective: "count orders by region" });
 
-    expect(threadContextFor(older, connectionIdentity(PROD)).steps).toHaveLength(1);
+    expect(threadContextFor(older, connectionIdentity(PROD, [])).steps).toHaveLength(1);
   });
 
   test("the budget still reaches the derivation through the identity check", () => {
     const claims = Array.from({ length: 40 }, (_, index) => `Claim body ${index} `.repeat(4));
-    const previous = record({ connectionIdentity: connectionIdentity(PROD), events: [reportEvent(...claims)] });
+    const previous = record({ connectionIdentity: connectionIdentity(PROD, []), events: [reportEvent(...claims)] });
 
-    const { text } = threadContextFor(previous, connectionIdentity(PROD), 600);
+    const { text } = threadContextFor(previous, connectionIdentity(PROD, []), 600);
 
     expect(text.length).toBeLessThanOrEqual(600);
   });

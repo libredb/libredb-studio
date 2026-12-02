@@ -322,7 +322,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     "frames the same seal as the record, and the route under core's marker, with the tunnel %s",
     async (_case, given, route) => {
       const projected: MarkedConnection = providerConnection(given);
-      expect(await connectionFingerprint(projected)).toBe(await connectionFingerprint(given));
+      expect(await connectionFingerprint(projected, [])).toBe(await connectionFingerprint(given, []));
       expect(projected[TUNNEL_ROUTE]).toBe(route);
     },
   );
@@ -416,9 +416,11 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
       expect(providerFields(type)).not.toContain(field);
       const given = { ...censusConnection(type), [field]: "elsewhere" } as DatabaseConnection;
       const provider = await createDatabaseProvider(given);
-      expect(await connectionFingerprint(provider.config)).toBe(await connectionFingerprint(providerConnection(given)));
+      expect(await connectionFingerprint(provider.config, [])).toBe(
+        await connectionFingerprint(providerConnection(given), []),
+      );
       // The field is framed by the seal, so a frame of the record itself would differ from the provider's.
-      expect(await connectionFingerprint(given)).not.toBe(await connectionFingerprint(provider.config));
+      expect(await connectionFingerprint(given, [])).not.toBe(await connectionFingerprint(provider.config, []));
     },
   );
 });
