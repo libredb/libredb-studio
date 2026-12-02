@@ -21,11 +21,21 @@
  * read-only user the server proves before every agent request (`read-only-proof.ts`); this is what lets the model
  * read why it was refused, before anything is sent.
  */
-import { RequestRefusal } from "@libredb/provider-sdk/console";
-import { type MilvusPhase0, milvusPhase0, parseMilvusRequest } from "./request";
+import { ConsoleRefusal, type ConsoleRefusalCode } from "@libredb/provider-sdk/console";
+import {
+  type MilvusPhase0,
+  type MilvusPhase0Rule,
+  MilvusRuleRefusal,
+  milvusPhase0,
+  parseMilvusRequest,
+} from "./request";
 import type { MilvusOp } from "./routes";
 
-export type MilvusAgentRefusalCode = "request" | "metadata-only" | "database" | "scope";
+/**
+ * The code a refused agent request is answered by: the rule it broke, the grammar's (`ConsoleRefusalCode`) or phase
+ * 0's (`MilvusPhase0Rule`), or one of agent mode's three.
+ */
+export type MilvusAgentRefusalCode = ConsoleRefusalCode | MilvusPhase0Rule | "metadata-only" | "database" | "scope";
 
 /** A request the agent may send: one of the metadata routes. */
 export type MilvusAgentPlan = Exclude<MilvusPhase0, { readonly op: `entities/${string}` }>;
@@ -68,15 +78,20 @@ function isAgentPlan(plan: MilvusPhase0): plan is MilvusAgentPlan {
 
 /**
  * One agent request read: the console's own reading, then the agent's rules. `database` is the connection's, which
- * every call names; without it (the agent's admission) a `dbName` is not judged. Never sends anything.
+ * every call names; without it (the agent's admission) a `dbName` is not judged. Never sends anything. A refusal
+ * answers the code of the rule it broke and that rule's own sentence, which may name the part of the request it
+ * refuses: the record raises the sentence, while Studio's admission answers the code with the sentence the manifest
+ * declares for it.
  */
 export function readMilvusAgentStatement(text: string, database?: string): MilvusAgentReading {
   let plan: MilvusPhase0;
   try {
     plan = milvusPhase0(parseMilvusRequest(text), { database: database ?? "default" });
   } catch (error) {
-    if (!(error instanceof RequestRefusal)) throw error;
-    return { ok: false, code: "request", message: error.message };
+    // A refusal that names no rule, or any other throw, is a defect of the package, never a verdict.
+    if (error instanceof ConsoleRefusal) return { ok: false, code: error.reason, message: error.message };
+    if (error instanceof MilvusRuleRefusal) return { ok: false, code: error.rule, message: error.message };
+    throw error;
   }
   if (!isAgentPlan(plan)) {
     return { ok: false, code: "metadata-only", message: MILVUS_AGENT_SENTENCES.metadataOnly(plan.op) };

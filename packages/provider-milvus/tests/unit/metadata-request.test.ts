@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { MILVUS_AGENT_OPS, MILVUS_AGENT_SENTENCES, readMilvusAgentStatement } from "../../src/metadata-request";
 import { MILVUS_ROUTES } from "../../src/routes";
+import { RULE_EXAMPLES } from "../helpers/rule-examples";
 
 const request = (route: string, body?: unknown) =>
   body === undefined ? `POST /v2/vectordb/${route}` : `POST /v2/vectordb/${route}\n${JSON.stringify(body)}`;
@@ -113,7 +114,8 @@ describe("what an agent request may not be", () => {
     const reading = readMilvusAgentStatement(text);
     expect(reading.ok).toBe(false);
     if (reading.ok) return;
-    expect(reading.code).toBe("request");
+    // The rule it breaks is the grammar's unknown-route, where the legacy reader answered every refusal as "request".
+    expect(reading.code).toBe("unknown-route");
     expect(reading.message).toContain(route);
   });
 
@@ -121,18 +123,47 @@ describe("what an agent request may not be", () => {
     const reading = readMilvusAgentStatement(request("collections/describe", { collectionName: "docs", extra: 1 }));
     expect(reading.ok).toBe(false);
     if (reading.ok) return;
-    expect(reading.code).toBe("request");
+    expect(reading.code).toBe("unknown-key");
     expect(reading.message).toContain("extra");
   });
 
   test("a body that is not a request, and a name the console does not take, are refused", () => {
-    for (const text of [
-      "",
-      "GET /v2/vectordb/collections/list",
-      request("collections/describe", { collectionName: "a b" }),
+    // Each by the rule it breaks: the grammar's own code (the SDK's ConsoleRefusalCode) or phase 0's (MilvusPhase0Rule).
+    for (const [text, code] of [
+      ["", "empty"],
+      ["GET /v2/vectordb/collections/list", "unknown-method"],
+      ["POST /v2/vectordb/telemetry", "unknown-route"],
+      [request("collections/describe", { collectionName: "a b" }), "name"],
     ]) {
       const reading = readMilvusAgentStatement(text);
-      expect(reading.ok).toBe(false);
+      expect([text, reading.ok ? "admitted" : reading.code]).toEqual([text, code]);
     }
+  });
+
+  test("every grammar and phase 0 rule is answered by its own code, with the rule's own sentence", () => {
+    for (const [code, text] of RULE_EXAMPLES) {
+      const reading = readMilvusAgentStatement(text);
+      expect([code, reading.ok ? "admitted" : reading.code]).toEqual([code, code]);
+    }
+    // The sentence is the rule's own, which names the part of the request it refuses: the record raises it, and only
+    // Studio's admission answers the code with the sentence the manifest declares for it.
+    expect(readMilvusAgentStatement(request("collections/describe", { collectionName: "docs", Mx7: 1 }))).toEqual({
+      ok: false,
+      code: "unknown-key",
+      message: expect.stringContaining('"Mx7"'),
+    });
+  });
+
+  test("a version gate is no rule of the agent's reader: only the open session holds the version", () => {
+    // orderByFields is gated by the server's version, which the reader never reads, so the reader admits the key's form
+    // and the route's own rule refuses the query as a read agent mode does not make.
+    const reading = readMilvusAgentStatement(
+      request("entities/query", { collectionName: "docs", orderByFields: ["a"] }),
+    );
+    expect(reading).toEqual({
+      ok: false,
+      code: "metadata-only",
+      message: MILVUS_AGENT_SENTENCES.metadataOnly("entities/query"),
+    });
   });
 });

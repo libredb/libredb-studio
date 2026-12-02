@@ -10,7 +10,8 @@
  * dtypes and ranges, text data, id types, partition keys, grouping fields, the metric and the per-index search
  * parameters. Then it lowers the request to the exact wire request, never forwarding text.
  *
- * Every refusal is a `RequestRefusal` carrying its phase and the key it names.
+ * Every refusal is a `RequestRefusal` carrying its phase and the key it names; a phase 0 rule's is a `MilvusRuleRefusal`,
+ * which carries its rule too (`MilvusPhase0Rule`).
  */
 import {
   utf8ByteLength,
@@ -98,6 +99,72 @@ function refusal(phase: ValidationPhase, key: string | null, message: string): R
   return new RequestRefusal(message, phase, key);
 }
 
+/**
+ * The rules of phase 0, each the code of every refusal that rule raises: the agent's reader answers a refused request
+ * by it (`metadata-request.ts`), and the manifest declares each with a sentence that quotes no part of a request.
+ * - `unknown-route`: the grammar's own code, for a route written as plain route words that the table does not hold,
+ *   which `parseMilvusRequest` refuses in Milvus's own sentence (an Operations route, a write, or another route).
+ * - `value-type`, `integer`: a value is not of its key's kind (a string, a number, true or false, a list, an object), or
+ *   not a JSON integer within its key's bounds.
+ * - `name`, `field-name`: a database, collection or alias name breaks Milvus's name rule, or a field, partition, index or
+ *   metric name is empty or longer than 255 bytes.
+ * - `list-size`: a list holds more entries than Studio sends.
+ * - `unknown-key`, `refused-key`, `missing-key`, `endpoint-key`: an object holds a key its route or object does not
+ *   take, a key Milvus reads that Studio refuses by name, leaves out a key it needs, or holds, at any depth, a key that
+ *   can name a service, a model provider or a credential.
+ * - `consistency`, `output-fields`, `order-by`, `template`: a consistency level, an output field list, an order by
+ *   entry or the filter's template values (`exprParams`) are in no form Studio sends.
+ * - `page`, `filter-size`, `result-bound`: a limit of 0, a count with a limit or an offset, an offset plus limit past
+ *   the query window, the filters past their byte bound, or a search asking for more results than Studio's bound.
+ * - `ids`, `query-vector`, `search-input`, `grouping`, `search-parameter`: the ids of a get or a search, the query
+ *   vectors, a search's input (data or ids, exactly one), its grouping, or a search parameter breaks its rule.
+ * - `rerank`, `sub-requests`: a hybrid search's ranker or its list of sub-requests breaks its rule.
+ * The version gates are no rule of this set: they need the server's version, so the agent's reader never runs them,
+ * and they refuse with a plain phase 0 `RequestRefusal`. Phase 1's refusals need the schema and are plain too.
+ */
+export type MilvusPhase0Rule =
+  | "unknown-route"
+  | "value-type"
+  | "name"
+  | "field-name"
+  | "integer"
+  | "list-size"
+  | "unknown-key"
+  | "refused-key"
+  | "missing-key"
+  | "endpoint-key"
+  | "consistency"
+  | "output-fields"
+  | "page"
+  | "filter-size"
+  | "template"
+  | "order-by"
+  | "ids"
+  | "query-vector"
+  | "grouping"
+  | "search-parameter"
+  | "result-bound"
+  | "search-input"
+  | "rerank"
+  | "sub-requests";
+
+/** A phase 0 refusal, with the rule that raised it beside the sentence that names the part of the request it refuses. */
+export class MilvusRuleRefusal extends RequestRefusal {
+  constructor(
+    public readonly rule: MilvusPhase0Rule,
+    message: string,
+    key: string | null = null,
+  ) {
+    super(message, 0, key);
+    this.name = "MilvusRuleRefusal";
+    Object.setPrototypeOf(this, MilvusRuleRefusal.prototype);
+  }
+}
+
+function ruled(rule: MilvusPhase0Rule, key: string | null, message: string): MilvusRuleRefusal {
+  return new MilvusRuleRefusal(rule, message, key);
+}
+
 /** A typed value shown in a sentence, cut so a long one never fills the message. */
 function shown(text: string): string {
   return JSON.stringify(text.length <= 64 ? text : `${text.slice(0, 64)}…`);
@@ -119,7 +186,7 @@ function isList(value: TaggedJson | undefined): value is readonly TaggedJson[] {
 }
 
 function readString(value: TaggedJson | undefined, key: string): string {
-  if (typeof value !== "string") throw refusal(0, key, `${key} takes a string.`);
+  if (typeof value !== "string") throw ruled("value-type", key, `${key} takes a string.`);
   return value;
 }
 
@@ -129,8 +196,8 @@ export const MILVUS_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,254}$/;
 function readName(value: TaggedJson | undefined, key: string): string {
   const name = readString(value, key);
   if (!MILVUS_NAME.test(name)) {
-    throw refusal(
-      0,
+    throw ruled(
+      "name",
       key,
       `${key} ${shown(name)} is not a Milvus name: a letter or underscore, then letters, digits or underscores, at most 255 characters, as typed.`,
     );
@@ -142,7 +209,7 @@ function readName(value: TaggedJson | undefined, key: string): string {
 function readFieldName(value: TaggedJson | undefined, key: string): string {
   const name = readString(value, key);
   if (name === "" || utf8ByteLength(name) > MILVUS_BOUNDS.maxNameBytes) {
-    throw refusal(0, key, `${key} takes a name of 1 to 255 bytes.`);
+    throw ruled("field-name", key, `${key} takes a name of 1 to 255 bytes.`);
   }
   return name;
 }
@@ -150,12 +217,16 @@ function readFieldName(value: TaggedJson | undefined, key: string): string {
 /** An integer option: only a JSON integer literal, sent as canonical decimal (E12; ParseInt reads 010 as octal). */
 function readInteger(value: TaggedJson | undefined, key: string, min: number, max: number): number {
   if (value === undefined || value === null || !isTaggedInt(value)) {
-    throw refusal(0, key, `${key} takes a JSON integer such as 10, written without quotes, a fraction or an exponent.`);
+    throw ruled(
+      "integer",
+      key,
+      `${key} takes a JSON integer such as 10, written without quotes, a fraction or an exponent.`,
+    );
   }
   const digits = toJsonText(value);
   const number = checkIntRange(value, "safe") ? Number(digits) : Number.NaN;
   if (!(number >= min && number <= max)) {
-    throw refusal(0, key, `${key} is ${shown(digits)}; Studio accepts ${min} to ${max}.`);
+    throw ruled("integer", key, `${key} is ${shown(digits)}; Studio accepts ${min} to ${max}.`);
   }
   return number;
 }
@@ -163,26 +234,27 @@ function readInteger(value: TaggedJson | undefined, key: string, min: number, ma
 /** A number option: any finite JSON number, sent as JSON number text (E12). */
 function readNumber(value: TaggedJson | undefined, key: string): number {
   if (value === undefined || value === null || !(isTaggedInt(value) || isTaggedFloat(value))) {
-    throw refusal(0, key, `${key} takes a JSON number, written without quotes.`);
+    throw ruled("value-type", key, `${key} takes a JSON number, written without quotes.`);
   }
   const number = Number(toJsonText(value));
-  if (!Number.isFinite(number)) throw refusal(0, key, `${key} must be a finite number.`);
+  if (!Number.isFinite(number)) throw ruled("value-type", key, `${key} must be a finite number.`);
   return number;
 }
 
 function readBoolean(value: TaggedJson | undefined, key: string): boolean {
-  if (typeof value !== "boolean") throw refusal(0, key, `${key} takes true or false.`);
+  if (typeof value !== "boolean") throw ruled("value-type", key, `${key} takes true or false.`);
   return value;
 }
 
 function readList(value: TaggedJson | undefined, key: string, max: number): readonly TaggedJson[] {
-  if (!isList(value)) throw refusal(0, key, `${key} takes a list.`);
-  if (value.length > max) throw refusal(0, key, `${key} holds ${value.length} entries; Studio sends at most ${max}.`);
+  if (!isList(value)) throw ruled("value-type", key, `${key} takes a list.`);
+  if (value.length > max)
+    throw ruled("list-size", key, `${key} holds ${value.length} entries; Studio sends at most ${max}.`);
   return value;
 }
 
 function readObject(value: TaggedJson | undefined, key: string): TaggedObject {
-  if (!isObject(value)) throw refusal(0, key, `${key} takes an object.`);
+  if (!isObject(value)) throw ruled("value-type", key, `${key} takes an object.`);
   return value;
 }
 
@@ -192,10 +264,12 @@ function checkKeys(op: MilvusOp, body: TaggedObject): void {
   for (const key of Object.keys(body)) {
     if (accepted.includes(key)) continue;
     const named = own(MILVUS_DOCUMENTED_REFUSALS[op], key) ?? own(MILVUS_UNDOCUMENTED_REFUSALS[op], key);
-    throw refusal(0, key, named ?? unknownKeySentence(op, shown(key), accepted));
+    throw named === undefined
+      ? ruled("unknown-key", key, unknownKeySentence(op, shown(key), accepted))
+      : ruled("refused-key", key, named);
   }
   for (const key of MILVUS_REQUIRED_KEYS[op]) {
-    if (body[key] === undefined) throw refusal(0, key, `${op} needs ${key}.`);
+    if (body[key] === undefined) throw ruled("missing-key", key, `${op} needs ${key}.`);
   }
 }
 
@@ -208,7 +282,8 @@ function refuseEndpointKeys(value: TaggedJson, path: string): void {
   if (!isObject(value)) return;
   for (const name of Object.keys(value)) {
     const child = `${path}.${name}`;
-    if (MILVUS_ENDPOINT_KEYS.includes(name.toLowerCase())) throw refusal(0, child, endpointKeySentence(child));
+    if (MILVUS_ENDPOINT_KEYS.includes(name.toLowerCase()))
+      throw ruled("endpoint-key", child, endpointKeySentence(child));
     refuseEndpointKeys(value[name], child);
   }
 }
@@ -297,7 +372,11 @@ export function parseMilvusRequest(text: string): ConsoleRequest<MilvusOp> {
     if (error.reason !== "unknown-route") throw error;
     const route = namedRoute(text);
     if (route === undefined) throw error;
-    throw refusal(0, null, routeRefusalSentence(route, routeListText(MILVUS_CONSOLE, MILVUS_ROUTES, ["read"])));
+    throw ruled(
+      "unknown-route",
+      null,
+      routeRefusalSentence(route, routeListText(MILVUS_CONSOLE, MILVUS_ROUTES, ["read"])),
+    );
   }
 }
 
@@ -484,8 +563,8 @@ function readConsistency(value: TaggedJson | undefined): MilvusConsistency {
   if (value === undefined) return { kind: "default" };
   const level = readString(value, "consistencyLevel");
   if (level === "Strong" || level === "Bounded" || level === "Eventually") return { kind: "level", level };
-  throw refusal(
-    0,
+  throw ruled(
+    "consistency",
     "consistencyLevel",
     own(MILVUS_REFUSED_CONSISTENCY, level) ??
       `consistencyLevel takes ${MILVUS_CONSISTENCY_LEVELS.join(", ")}, not ${shown(level)}.`,
@@ -503,15 +582,19 @@ function readOutput(value: TaggedJson | undefined, countAllowed: boolean): Outpu
     readFieldName(entry, `outputFields[${index}]`),
   );
   if (entries.length === 0) {
-    throw refusal(0, "outputFields", "outputFields is empty: leave it out for the default columns, or name fields.");
+    throw ruled(
+      "output-fields",
+      "outputFields",
+      "outputFields is empty: leave it out for the default columns, or name fields.",
+    );
   }
   const isCount = (entry: string) => entry.trim().toLowerCase() === COUNT_STAR;
   if (entries.some(isCount)) {
-    if (!countAllowed) throw refusal(0, "outputFields", "count(*) is read through entities/query only.");
+    if (!countAllowed) throw ruled("output-fields", "outputFields", "count(*) is read through entities/query only.");
     const other = entries.find((entry) => !isCount(entry));
     if (other !== undefined || entries.length > 1) {
-      throw refusal(
-        0,
+      throw ruled(
+        "output-fields",
         "outputFields",
         `count(*) is read alone, and this request also names ${shown(other ?? COUNT_STAR)}.`,
       );
@@ -521,15 +604,15 @@ function readOutput(value: TaggedJson | undefined, countAllowed: boolean): Outpu
   for (const entry of entries) {
     const bracket = /^\$meta\["(.*)"\]$/.exec(entry);
     if (bracket !== null) {
-      throw refusal(
-        0,
+      throw ruled(
+        "output-fields",
         "outputFields",
         `${shown(entry)}: name the dynamic key bare, as ${shown(bracket[1])}, or name $meta for every dynamic key.`,
       );
     }
     if (entry.includes("(")) {
-      throw refusal(
-        0,
+      throw ruled(
+        "output-fields",
         "outputFields",
         `${shown(entry)} is a server aggregation, which Studio does not run: only a lone count(*) is read.`,
       );
@@ -542,7 +625,7 @@ function readOutput(value: TaggedJson | undefined, countAllowed: boolean): Outpu
 function readLimit(value: TaggedJson | undefined, key: string, max: number): number {
   if (value === undefined) return MILVUS_BOUNDS.defaultLimit;
   if (value !== null && isTaggedInt(value) && toJsonText(value) === "0") {
-    throw refusal(0, key, `${key} 0 would read every row in REST; Studio takes 1 to ${max}.`);
+    throw ruled("page", key, `${key} 0 would read every row in REST; Studio takes 1 to ${max}.`);
   }
   return readInteger(value, key, 1, max);
 }
@@ -559,8 +642,8 @@ function readFilter(value: TaggedJson | undefined, key: string): string {
 function checkFilterBytes(filters: readonly string[]): void {
   const bytes = filters.reduce((total, filter) => total + utf8ByteLength(filter), 0);
   if (bytes > MILVUS_BOUNDS.maxFilterBytes) {
-    throw refusal(
-      0,
+    throw ruled(
+      "filter-size",
       "filter",
       `The filters of this request are ${bytes} bytes; Studio sends at most 65,536 bytes of filter text in one request, because Milvus keeps parsing a filter after a cancel.`,
     );
@@ -576,13 +659,13 @@ function readTemplates(value: TaggedJson | undefined, key: string): Readonly<Rec
   const object = readObject(value, key);
   const names = Object.keys(object);
   if (names.length > MILVUS_BOUNDS.maxExprParamKeys) {
-    throw refusal(0, key, `${key} holds ${names.length} values; Studio sends at most 32.`);
+    throw ruled("template", key, `${key} holds ${names.length} values; Studio sends at most 32.`);
   }
   for (const name of names) {
     const path = `${key}.${name}`;
-    if (RESERVED_TEMPLATE_NAMES.includes(name)) throw refusal(0, path, `${name} cannot name a template value.`);
+    if (RESERVED_TEMPLATE_NAMES.includes(name)) throw ruled("template", path, `${name} cannot name a template value.`);
     if (!FILTER_IDENTIFIER.test(name)) {
-      throw refusal(0, path, `${shown(name)} cannot name a template value: a template name is an identifier.`);
+      throw ruled("template", path, `${shown(name)} cannot name a template value: a template name is an identifier.`);
     }
     templates[name] = readTemplateParam(object[name], path);
   }
@@ -597,13 +680,13 @@ function readTemplateScalar(value: TaggedJson | undefined, key: string): Templat
   if (value !== undefined && value !== null && isTaggedInt(value)) {
     const digits = checkIntRange(value, "int64") ? int64Digits(toJsonText(value)) : undefined;
     if (digits === undefined) {
-      throw refusal(0, key, `${key} is outside the Int64 range or not written as plain digits.`);
+      throw ruled("template", key, `${key} is outside the Int64 range or not written as plain digits.`);
     }
     return { kind: "int64", digits };
   }
   if (value !== undefined && value !== null && isTaggedFloat(value))
     return { kind: "double", value: readNumber(value, key) };
-  throw refusal(0, key, `${key} takes a string, a number, true or false, or a list of them.`);
+  throw ruled("template", key, `${key} takes a string, a number, true or false, or a list of them.`);
 }
 
 function readTemplateParam(value: TaggedJson | undefined, key: string): TemplateParam {
@@ -611,7 +694,7 @@ function readTemplateParam(value: TaggedJson | undefined, key: string): Template
   const items = readList(value, key, MILVUS_BOUNDS.maxExprParamArray).map((item, index) =>
     readTemplateScalar(item, `${key}[${index}]`),
   );
-  if (items.length === 0) throw refusal(0, key, `${key} is an empty list, which has no element type to send.`);
+  if (items.length === 0) throw ruled("template", key, `${key} is an empty list, which has no element type to send.`);
   const bools = items.flatMap((item) => (item.kind === "bool" ? [item.value] : []));
   const digits = items.flatMap((item) => (item.kind === "int64" ? [item.digits] : []));
   const doubles = items.flatMap((item) => (item.kind === "double" ? [item.value] : []));
@@ -622,14 +705,18 @@ function readTemplateParam(value: TaggedJson | undefined, key: string): Template
   if (strings.length === items.length) return { kind: "string-array", values: strings };
   if (digits.length + doubles.length === items.length) {
     if (!digits.every((text) => Number.isSafeInteger(Number(text)))) {
-      throw refusal(0, key, `${key} mixes fractions with an integer beyond 2^53, which no double holds exactly.`);
+      throw ruled(
+        "template",
+        key,
+        `${key} mixes fractions with an integer beyond 2^53, which no double holds exactly.`,
+      );
     }
     return {
       kind: "double-array",
       values: items.map((item) => (item.kind === "int64" ? Number(item.digits) : (item as { value: number }).value)),
     };
   }
-  throw refusal(0, key, `${key} mixes value types: a template list holds one type.`);
+  throw ruled("template", key, `${key} mixes value types: a template list holds one type.`);
 }
 
 const ORDER_BY = /^[A-Za-z_][A-Za-z0-9_]{0,254}(?::(?:asc|desc))?$/;
@@ -637,14 +724,14 @@ const ORDER_BY = /^[A-Za-z_][A-Za-z0-9_]{0,254}(?::(?:asc|desc))?$/;
 function queryPhase0(base: Phase0Base, body: TaggedObject): QueryPhase0 {
   const output = readOutput(body.outputFields, true);
   if (output.kind === "count") {
-    if (body.limit !== undefined) throw refusal(0, "limit", COUNT_TAKES_NO_PAGE);
-    if (body.offset !== undefined) throw refusal(0, "offset", COUNT_TAKES_NO_PAGE);
+    if (body.limit !== undefined) throw ruled("page", "limit", COUNT_TAKES_NO_PAGE);
+    if (body.offset !== undefined) throw ruled("page", "offset", COUNT_TAKES_NO_PAGE);
   }
   const limit = readLimit(body.limit, "limit", MILVUS_BOUNDS.maxRows);
   const offset = readOffset(body.offset, "offset");
   if (output.kind !== "count" && offset + limit > MILVUS_BOUNDS.queryWindow) {
-    throw refusal(
-      0,
+    throw ruled(
+      "page",
       "offset",
       `offset plus limit is ${offset + limit}; Milvus reads at most 16,384 rows deep, so Studio refuses past it.`,
     );
@@ -657,8 +744,8 @@ function queryPhase0(base: Phase0Base, body: TaggedObject): QueryPhase0 {
       : readList(body.orderByFields, "orderByFields", MILVUS_BOUNDS.maxOutputFields).map((entry, index) => {
           const text = readString(entry, `orderByFields[${index}]`);
           if (!ORDER_BY.test(text)) {
-            throw refusal(
-              0,
+            throw ruled(
+              "order-by",
               `orderByFields[${index}]`,
               `orderByFields[${index}] ${shown(text)}: write a field name, optionally followed by :asc or :desc.`,
             );
@@ -682,11 +769,11 @@ function queryPhase0(base: Phase0Base, body: TaggedObject): QueryPhase0 {
 
 function readIdList(value: TaggedJson | undefined, key: string, max: number): readonly TaggedJson[] {
   const ids = isList(value) ? value : [value as TaggedJson];
-  if (ids.length === 0) throw refusal(0, key, `${key} names no entity: give one id or a list of ids.`);
-  if (ids.length > max) throw refusal(0, key, `${key} names ${ids.length} ids; Studio sends at most ${max}.`);
+  if (ids.length === 0) throw ruled("ids", key, `${key} names no entity: give one id or a list of ids.`);
+  if (ids.length > max) throw ruled("ids", key, `${key} names ${ids.length} ids; Studio sends at most ${max}.`);
   ids.forEach((id, index) => {
     if (typeof id !== "string" && !(id !== null && isTaggedInt(id))) {
-      throw refusal(0, `${key}[${index}]`, `${key} takes integers or strings, as the primary key is typed.`);
+      throw ruled("ids", `${key}[${index}]`, `${key} takes integers or strings, as the primary key is typed.`);
     }
   });
   return ids;
@@ -742,16 +829,20 @@ export function milvusMetadataReads(request: MilvusPhase0): MilvusMetadataReads 
 /** `data` in phase 0: a list of query vectors, each a list, a string or an index map with no reserved key. */
 function readData(value: TaggedJson | undefined, key: string): readonly TaggedJson[] {
   const data = readList(value, key, MILVUS_BOUNDS.maxNq);
-  if (data.length === 0) throw refusal(0, key, `${key} holds no query vector.`);
+  if (data.length === 0) throw ruled("query-vector", key, `${key} holds no query vector.`);
   data.forEach((item, index) => {
     if (isObject(item)) {
       for (const name of Object.keys(item)) {
         if (RESERVED_TEMPLATE_NAMES.includes(name)) {
-          throw refusal(0, `${key}[${index}].${name}`, `${name} cannot be a key of a sparse vector.`);
+          throw ruled("query-vector", `${key}[${index}].${name}`, `${name} cannot be a key of a sparse vector.`);
         }
       }
     } else if (!isList(item) && typeof item !== "string") {
-      throw refusal(0, `${key}[${index}]`, `${key}[${index}] takes a vector: a list of numbers, an index map or text.`);
+      throw ruled(
+        "query-vector",
+        `${key}[${index}]`,
+        `${key}[${index}] takes a vector: a list of numbers, an index map or text.`,
+      );
     }
   });
   return data;
@@ -761,7 +852,7 @@ function readGrouping(body: TaggedObject): GroupingPhase0 | undefined {
   if (body.groupingField === undefined) {
     for (const key of ["groupSize", "strictGroupSize"]) {
       if (body[key] !== undefined) {
-        throw refusal(0, key, `${key} needs groupingField: without it Milvus ignores ${key}.`);
+        throw ruled("grouping", key, `${key} needs groupingField: without it Milvus ignores ${key}.`);
       }
     }
     return undefined;
@@ -784,8 +875,8 @@ function readIndexParams(value: TaggedJson | undefined, key: string, k: number):
     const path = `${key}.${name}`;
     const rule = own(MILVUS_SEARCH_PARAMETERS, name);
     if (rule === undefined) {
-      throw refusal(
-        0,
+      throw ruled(
+        "search-parameter",
         path,
         `${shown(name)} is not a search parameter Studio sends; it sends ${Object.keys(MILVUS_SEARCH_PARAMETERS).join(", ")}, each to the index types that take it.`,
       );
@@ -793,8 +884,8 @@ function readIndexParams(value: TaggedJson | undefined, key: string, k: number):
     if (rule.kind === "integer") {
       const number = readInteger(params[name], path, rule.min, rule.max);
       if (rule.atLeastK === true && number < k) {
-        throw refusal(
-          0,
+        throw ruled(
+          "search-parameter",
           path,
           `${path} is ${number}, below the ${k} results this search asks for: Milvus needs ${name} at least offset plus limit.`,
         );
@@ -805,8 +896,8 @@ function readIndexParams(value: TaggedJson | undefined, key: string, k: number):
       const aboveMax = rule.maxExclusive === true ? compared >= rule.max : compared > rule.max;
       if (compared < rule.min || aboveMax) {
         const upper = rule.maxExclusive === true ? `below ${rule.max}` : `at most ${rule.max}`;
-        throw refusal(
-          0,
+        throw ruled(
+          "search-parameter",
           path,
           `${path} is ${number}${compared === number ? "" : `, ${compared} as Milvus stores it`}; it must be at least ${rule.min} and ${upper}.`,
         );
@@ -816,7 +907,11 @@ function readIndexParams(value: TaggedJson | undefined, key: string, k: number):
     }
   }
   if (params.range_filter !== undefined && params.radius === undefined) {
-    throw refusal(0, `${key}.range_filter`, "range_filter needs radius: it bounds a range search that radius opens.");
+    throw ruled(
+      "search-parameter",
+      `${key}.range_filter`,
+      "range_filter needs radius: it bounds a range search that radius opens.",
+    );
   }
   return params;
 }
@@ -827,8 +922,8 @@ function readSearchParams(value: TaggedJson | undefined, k: number): SearchParam
   refuseEndpointKeys(object, "searchParams");
   for (const name of Object.keys(object)) {
     if (!MILVUS_SEARCH_PARAMS_KEYS.includes(name)) {
-      throw refusal(
-        0,
+      throw ruled(
+        "unknown-key",
         `searchParams.${name}`,
         unknownKeySentence("searchParams", shown(name), MILVUS_SEARCH_PARAMS_KEYS),
       );
@@ -848,8 +943,8 @@ function checkSearchEntries(nq: number, window: number, grouping: GroupingPhase0
   const group = grouping?.size ?? 1;
   const entries = nq * window * group;
   if (entries > MILVUS_BOUNDS.maxSearchEntries) {
-    throw refusal(
-      0,
+    throw ruled(
+      "result-bound",
       "limit",
       `This search asks Milvus for ${nq} times ${words} times ${group} = ${entries} results; Studio's bound is 10,240 (nq, times ${words}, times groupSize).`,
     );
@@ -858,8 +953,8 @@ function checkSearchEntries(nq: number, window: number, grouping: GroupingPhase0
 
 function searchPhase0(base: Phase0Base, body: TaggedObject): SearchPhase0 {
   if ((body.data === undefined) === (body.ids === undefined)) {
-    throw refusal(
-      0,
+    throw ruled(
+      "search-input",
       "data",
       "entities/search takes data or ids, exactly one: data searches by vectors, ids by the stored vectors of those rows.",
     );
@@ -898,10 +993,12 @@ function readSubRequest(value: TaggedJson, index: number): SubRequestPhase0 {
   for (const name of Object.keys(sub)) {
     if (MILVUS_SUB_REQUEST_KEYS.includes(name)) continue;
     const reason = own(MILVUS_SUB_REQUEST_REFUSALS, name);
-    throw refusal(0, `${key}.${name}`, reason ?? unknownKeySentence(key, shown(name), MILVUS_SUB_REQUEST_KEYS));
+    throw reason === undefined
+      ? ruled("unknown-key", `${key}.${name}`, unknownKeySentence(key, shown(name), MILVUS_SUB_REQUEST_KEYS))
+      : ruled("refused-key", `${key}.${name}`, reason);
   }
-  if (sub.annsField === undefined) throw refusal(0, `${key}.annsField`, `${key} needs annsField.`);
-  if (sub.data === undefined) throw refusal(0, `${key}.data`, `${key} needs data.`);
+  if (sub.annsField === undefined) throw ruled("missing-key", `${key}.annsField`, `${key} needs annsField.`);
+  if (sub.data === undefined) throw ruled("missing-key", `${key}.data`, `${key} needs data.`);
   if (sub.params !== undefined) refuseEndpointKeys(sub.params, `${key}.params`);
   const limit = readLimit(sub.limit, `${key}.limit`, MILVUS_BOUNDS.maxTopK);
   return {
@@ -921,42 +1018,46 @@ function readRerank(value: TaggedJson | undefined, subRequests: number): HybridP
   if (rerank.params !== undefined) refuseEndpointKeys(rerank.params, "rerank.params");
   for (const name of Object.keys(rerank)) {
     if (name !== "strategy" && name !== "params") {
-      throw refusal(0, `rerank.${name}`, unknownKeySentence("rerank", shown(name), ["strategy", "params"]));
+      throw ruled("unknown-key", `rerank.${name}`, unknownKeySentence("rerank", shown(name), ["strategy", "params"]));
     }
   }
   const strategy = readString(rerank.strategy, "rerank.strategy");
   if (strategy !== "rrf" && strategy !== "weighted") {
-    throw refusal(
-      0,
+    throw ruled(
+      "rerank",
       "rerank.strategy",
       `rerank.strategy takes rrf or weighted, and ${shown(strategy)} is refused before the request: Studio sends no other ranker.`,
     );
   }
   if (rerank.params === undefined) {
     if (strategy === "weighted")
-      throw refusal(0, "rerank.params", "weighted needs params.weights, one per sub-request.");
+      throw ruled("rerank", "rerank.params", "weighted needs params.weights, one per sub-request.");
     return { strategy, params: undefined };
   }
   const params = readObject(rerank.params, "rerank.params");
   const expected = MILVUS_RERANK_PARAMS[strategy];
   for (const name of Object.keys(params)) {
     if (name === expected) continue;
-    if (name === "norm_score") throw refusal(0, "rerank.params.norm_score", NORM_SCORE_REFUSAL);
-    throw refusal(0, `rerank.params.${name}`, unknownKeySentence(`rerank ${strategy}`, shown(name), [expected]));
+    if (name === "norm_score") throw ruled("refused-key", "rerank.params.norm_score", NORM_SCORE_REFUSAL);
+    throw ruled(
+      "unknown-key",
+      `rerank.params.${name}`,
+      unknownKeySentence(`rerank ${strategy}`, shown(name), [expected]),
+    );
   }
   if (strategy === "rrf") {
     if (params.k !== undefined) {
       const k = readNumber(params.k, "rerank.params.k");
       if (!(k > 0 && k < MILVUS_BOUNDS.maxRrfK)) {
-        throw refusal(0, "rerank.params.k", `rerank.params.k is ${k}; Milvus takes a k above 0 and below 16384.`);
+        throw ruled("rerank", "rerank.params.k", `rerank.params.k is ${k}; Milvus takes a k above 0 and below 16384.`);
       }
     }
     return { strategy, params };
   }
   const weights = readList(params.weights, "rerank.params.weights", MILVUS_BOUNDS.maxSubRequests);
   if (weights.length !== subRequests) {
-    throw refusal(
-      0,
+    throw ruled(
+      "rerank",
       "rerank.params.weights",
       `rerank.params.weights holds ${weights.length} weights for ${subRequests} sub-requests: give one per sub-request.`,
     );
@@ -964,8 +1065,8 @@ function readRerank(value: TaggedJson | undefined, subRequests: number): HybridP
   weights.forEach((weight, index) => {
     const number = readNumber(weight, `rerank.params.weights[${index}]`);
     if (number < 0 || number > 1) {
-      throw refusal(
-        0,
+      throw ruled(
+        "rerank",
         `rerank.params.weights[${index}]`,
         `rerank.params.weights[${index}] is ${number}; a weight is 0 to 1.`,
       );
@@ -976,13 +1077,13 @@ function readRerank(value: TaggedJson | undefined, subRequests: number): HybridP
 
 function hybridPhase0(base: Phase0Base, body: TaggedObject): HybridPhase0 {
   const list = readList(body.search, "search", MILVUS_BOUNDS.maxSubRequests);
-  if (list.length === 0) throw refusal(0, "search", "search holds no sub-request.");
+  if (list.length === 0) throw ruled("sub-requests", "search", "search holds no sub-request.");
   const subRequests = list.map((item, index) => readSubRequest(item, index));
   const nq = subRequests[0].data.length;
   subRequests.forEach((sub, index) => {
     if (sub.data.length !== nq) {
-      throw refusal(
-        0,
+      throw ruled(
+        "sub-requests",
         `search[${index}].data`,
         `search[0] holds ${nq} query vectors and search[${index}] holds ${sub.data.length}: Milvus needs the same number in every sub-request.`,
       );
