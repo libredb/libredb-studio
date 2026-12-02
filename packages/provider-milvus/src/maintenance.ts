@@ -8,8 +8,8 @@
  * with Success; the preview and Load both refuse while GetLoadState answers LoadStateLoading, and Release is not
  * gated, so an administrator can still release a collection whose load does not finish.
  * LoadCollection returns in 15 to 103 ms and the load continues on the server, so Load then polls
- * GetLoadingProgress at once and every second for at most 10 s; a load the server continues after the poll is not
- * covered by the lock. A lost answer reads "may have been applied" and is never resent.
+ * GetLoadingProgress at once and every second for at most 10 s, inside the run's deadline; a load the server
+ * continues after the poll is not covered by the lock. A lost answer reads "may have been applied" and is never resent.
  */
 import type { MaintenancePreview, MaintenanceRunAnswer, MaintenanceRunRequest } from "@libredb/provider-sdk/calls";
 import type { VectorFieldInfo } from "@libredb/provider-sdk/vector";
@@ -353,10 +353,13 @@ const PERCENTAGE = /^[0-9]+$/;
 
 /**
  * GetLoadingProgress at once, then every second for at most 10 seconds and never past the run's deadline, a permit
- * only for each call and none while it sleeps: the poll stops watching where its next read would come at or after the
- * end of D (time.ts), so no read is cut by the deadline. Milvus reports only 0, 50 and 100, and continues a load after
- * Studio stops watching it, or after a progress read fails: that Load was accepted, so it reads as accepted, never as
- * a failure to run again.
+ * only for each call and none while it sleeps: the poll reads only while a poll step of D is left (time.ts), so no
+ * read is cut by the deadline. A Load accepted with less than that left is not watched at all, and says so; a poll
+ * stopped before a whole second passed says it read once, so no sentence names 0 seconds watched. Milvus reports only
+ * 0, 50 and 100, and continues a load after Studio stops watching it, or after a progress read fails: that Load was
+ * accepted, so it reads as accepted, never as a failure to run again. A stop of the run's signal answers one way
+ * wherever it lands, during a progress read or during the pause: the session's close and the caller's stop each in
+ * their own sentence, and the deadline as the poll stopping watching.
  */
 async function watchLoad(
   client: MilvusMaintenanceClient,
@@ -365,6 +368,22 @@ async function watchLoad(
 ): Promise<string> {
   const { database, collection } = target;
   const started = context.now();
+  const deadlineComes = () => context.now() + MILVUS_LOAD_POLL_MS >= context.budget.end;
+  if (deadlineComes()) {
+    return `Load accepted, continues on the server: Studio stopped watching before reading its progress, and collection ${collection} reads Loaded once Milvus finishes.`;
+  }
+  const stoppedWatching = (percent: number): string => {
+    const seconds = Math.floor((context.now() - started) / 1000);
+    const watched = seconds === 0 ? "after one progress read" : `after ${seconds} seconds`;
+    return `Loading ${percent}%, continues on the server: Studio stopped watching ${watched}, and collection ${collection} reads Loaded once Milvus finishes.`;
+  };
+  /** The stop of the run's signal: the close, the caller, or the deadline, which stops the watch at `percent`. */
+  const stopped = (percent: number | undefined): string => {
+    if (context.lifetime.aborted) throw new QueryError(POLL_STOPPED);
+    if (!context.budget.stoppedAtDeadline()) throw new QueryCancelledError(POLL_CANCELLED);
+    return percent === undefined ? progressUnread(target) : stoppedWatching(percent);
+  };
+  let percent: number | undefined;
   for (;;) {
     let answer: GetLoadingProgressResponse;
     try {
@@ -373,32 +392,33 @@ async function watchLoad(
         client.getLoadingProgress({ collection_name: collection }, options),
       );
     } catch (error) {
+      if (context.budget.signal.aborted) return stopped(percent);
       // Milvus accepted the Load, so a progress read that fails is no failure of the Load and never invites a resend.
       // Anything that is not a provider error is a defect and surfaces as itself.
       if (!isProviderFailure(error)) throw error;
-      return `Load accepted: Milvus accepted the Load of collection ${collection} of database ${database} and continues it on the server, and Studio could not read its progress; do not run it again: the collection reads Loaded once Milvus finishes.`;
+      return progressUnread(target);
     }
     if (!PERCENTAGE.test(answer.progress)) {
       throw new QueryError(
         `Milvus answered the load progress of collection ${collection} with no percentage; the load continues on the server.`,
       );
     }
-    const percent = Number(answer.progress);
+    percent = Number(answer.progress);
     if (percent >= 100) return `Loaded: collection ${collection} of database ${database} is in query-node memory.`;
-    const stoppedWatching = () =>
-      `Loading ${percent}%, continues on the server: Studio stopped watching after ${Math.floor((context.now() - started) / 1000)} seconds, and collection ${collection} reads Loaded once Milvus finishes.`;
-    const deadlineComes = context.now() + MILVUS_LOAD_POLL_MS >= context.budget.end;
-    if (context.now() - started >= MILVUS_LOAD_WINDOW_MS || deadlineComes) return stoppedWatching();
+    if (context.now() - started >= MILVUS_LOAD_WINDOW_MS || deadlineComes()) return stoppedWatching(percent);
     try {
       // oxlint-disable-next-line no-await-in-loop -- the pause between two progress reads, holding no permit.
       await context.sleep(MILVUS_LOAD_POLL_MS, context.budget.signal);
     } catch {
-      if (context.lifetime.aborted) throw new QueryError(POLL_STOPPED);
       // A sleep the deadline ended: the poll stops watching, as it would have before its next read.
-      if (context.budget.stoppedAtDeadline()) return stoppedWatching();
-      throw new QueryCancelledError(POLL_CANCELLED);
+      return stopped(percent);
     }
   }
+}
+
+/** A Load Milvus accepted whose progress Studio could not read. */
+function progressUnread(target: MilvusMaintenanceTarget): string {
+  return `Load accepted: Milvus accepted the Load of collection ${target.collection} of database ${target.database} and continues it on the server, and Studio could not read its progress; do not run it again: the collection reads Loaded once Milvus finishes.`;
 }
 
 /**

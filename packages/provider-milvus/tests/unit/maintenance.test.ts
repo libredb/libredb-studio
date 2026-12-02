@@ -20,7 +20,7 @@ import {
 import { MilvusError } from "../../src/client";
 import { vectorFieldInfos } from "../../src/schema";
 import { readOnlySentence } from "../../src/write-policy";
-import { QueryCancelledError, TimeoutError } from "../../src/errors";
+import { QueryCancelledError, QueryError, TimeoutError } from "../../src/errors";
 import { callBudget } from "../../src/time";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { expectCalls } from "../helpers/call-log";
@@ -721,6 +721,76 @@ describe("Load", () => {
     expect(client.calls).toEqual([]);
     holder();
     secondHolder();
+  });
+
+  test("a Load whose deadline leaves less than a poll step stops watching before reading its progress, never after 0 seconds", async () => {
+    const client = createFakeMilvusClient({ ...CATALOG, progress: ["50"] });
+    // 1.5 seconds left: D is 1 s, so the first progress read would come with less than a poll step of D left.
+    const budget = callBudget({ deadline: 1_500, signal: new AbortController().signal }, 10_000, () => 0);
+    const { context, sleeps } = maintenance({ budget, now: () => 0 });
+    const result = await runMilvusMaintenance(client, context, "load", "docs_int64", "default");
+    expect(result.message).toBe(
+      "Load accepted, continues on the server: Studio stopped watching before reading its progress, and collection docs_int64 reads Loaded once Milvus finishes.",
+    );
+    expect(result.message).not.toContain("after 0 seconds");
+    expectCalls(client, ["getLoadState", "loadCollection"]);
+    expect(sleeps).toEqual([]);
+    expect(context.lock.held).toBe(false);
+  });
+
+  test("a first progress read that leaves less than a poll step stops watching after that one read, never after 0 seconds", async () => {
+    const client = createFakeMilvusClient({ ...CATALOG, progress: ["50"] });
+    let time = 0;
+    // 2.9 seconds left: D is 2 s. The Load is answered 0.6 s in, so the poll starts with more than a poll step left,
+    // and its first read takes 0.5 s, after which the next read would come past the deadline.
+    const budget = callBudget({ deadline: 2_900, signal: new AbortController().signal }, 10_000, () => time);
+    client.on("loadCollection", () => {
+      time += 600;
+      return undefined;
+    });
+    client.on("getLoadingProgress", () => {
+      time += 500;
+      return undefined;
+    });
+    const { context, sleeps } = maintenance({ budget, now: () => time });
+    const result = await runMilvusMaintenance(client, context, "load", "docs_int64", "default");
+    expect(result.message).toBe(
+      "Loading 50%, continues on the server: Studio stopped watching after one progress read, and collection docs_int64 reads Loaded once Milvus finishes.",
+    );
+    expect(count(client, "getLoadingProgress")).toBe(1);
+    expect(sleeps).toEqual([]);
+    expect(context.lock.held).toBe(false);
+  });
+
+  test("a caller's stop or the session's close during a progress read answers as during the poll's sleep, never 'could not read its progress'", async () => {
+    /** A Load whose first progress read is held until `stop` ends it, the session's close joined into the run's signal. */
+    async function stoppedDuringRead(stop: "caller" | "close") {
+      const client = createFakeMilvusClient(CATALOG);
+      const release = client.hold("getLoadingProgress");
+      const caller = new AbortController();
+      const closing = new AbortController();
+      const signal = AbortSignal.any([caller.signal, closing.signal]);
+      const budget = callBudget({ deadline: 9_000, signal }, 10_000, () => 0);
+      const { context } = maintenance({ budget, now: () => 0, lifetime: closing.signal });
+      const pending = failure(runMilvusMaintenance(client, context, "load", "docs_int64", "default"));
+      await settle();
+      expect(count(client, "getLoadingProgress")).toBe(1);
+      (stop === "caller" ? caller : closing).abort(new Error("stopped"));
+      const error = await pending;
+      release();
+      expect(context.lock.held).toBe(false);
+      return error;
+    }
+    const cancelled = await stoppedDuringRead("caller");
+    expect(cancelled).toBeInstanceOf(QueryCancelledError);
+    expect(cancelled.message).toBe(
+      "Studio stopped watching the load because the call was cancelled; Milvus continues the load on the server.",
+    );
+    const closed = await stoppedDuringRead("close");
+    expect(closed).toBeInstanceOf(QueryError);
+    expect(closed.message).toBe(
+      "Studio stopped watching the load because the connection closed; Milvus continues the load on the server.",
+    );
   });
 
   test("a progress answer that is no percentage is refused, and the lock is released", async () => {
