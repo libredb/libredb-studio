@@ -168,6 +168,13 @@ export interface CallContext {
    * passes it only on a read-only execute whose caller carries one; every other context carries none.
    */
   readonly readAllowance?: ReadAllowance;
+
+  /**
+   * The version of Studio the call runs in, as its build reports it, data like the deadline. Studio's host passes it on
+   * every call when its build reports a version; a context without it is one another host or a test built, or one of a
+   * build that reports no version, and the package then names no version.
+   */
+  readonly studioVersion?: string;
 }
 
 /**

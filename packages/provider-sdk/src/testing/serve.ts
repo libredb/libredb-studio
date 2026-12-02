@@ -625,8 +625,8 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     handles.set(id, handleRead.value);
     // The open's own context may have aborted, so the close a refused answer needs runs under one of its own.
     const closeSession = () => {
-      const cleanup = cleanupContext(ctx.env, ctx.socketEgress);
-      return closeProviderSession(id, providerContext<CallContext>({ deadline: cleanup.deadline }, cleanup));
+      const cleanup = cleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion);
+      return closeProviderSession(id, providerContext<CallContext>(contextData(cleanup), cleanup));
     };
     try {
       const fields = answer as Readonly<Record<string, unknown>>;

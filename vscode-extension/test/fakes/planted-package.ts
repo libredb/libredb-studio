@@ -7,8 +7,9 @@
 // execute serves, its execute honours `readOnly` and states them. The entry answers by itself, with no hook a test
 // sets, so a forked child admits it as the unit leg's process does: every open answers a handle, every statement
 // `PLANTED_ROWS` under `PLANTED_COLUMNS` but `PLANTED_CELLS_STATEMENT`, which answers one row of every cell kind outside
-// plain JSON, every tree request one container and one object of the one kind its model states, and every cancel that
-// the run was not cancelled. A call whose cue (`PLANTED_FAILURE_CUES`) is a failure cue
+// plain JSON, and `PLANTED_VERSION_STATEMENT`, which answers the Studio version its call's context carries, every tree
+// request one container and one object of the one kind its model states, and every cancel that the run was not
+// cancelled. A call whose cue (`PLANTED_FAILURE_CUES`) is a failure cue
 // rejects instead, in `PLANTED_FAILURE_WORDS`: with a kind raised as data, as the SDK's `providerError` builds it, or
 // with a plain `Error`. An open whose connection's user is `PLANTED_HOST_THREAD_USER` answers a refinement that
 // withdraws `console.cancel` and states that its statements run on the host's own thread. A package that says how
@@ -76,6 +77,12 @@ export const PLANTED_ROWS = Object.freeze([Object.freeze(["alpha", "1"]), Object
  * have no JSON form.
  */
 export const PLANTED_CELLS_STATEMENT = "planted-cells";
+
+/**
+ * The statement whose execute answers one row under `PLANTED_COLUMNS`: `studioVersion` and the `studioVersion` of the
+ * execute's context, or null where the context carries none.
+ */
+export const PLANTED_VERSION_STATEMENT = "planted-studio-version";
 
 /** The columns the cells statement answers, in its row's order. */
 export const PLANTED_CELL_COLUMNS = Object.freeze(["blob", "nan", "inf", "ninf", "big", "at", "doc", "nested"]);
@@ -259,6 +266,19 @@ function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string
     `const cellsStatement = ${JSON.stringify(PLANTED_CELLS_STATEMENT)};`,
     `const cellColumns = ${JSON.stringify(PLANTED_CELL_COLUMNS.map((name) => ({ name })))};`,
     `const cellRow = () => [${PLANTED_CELL_ROW_SOURCE}];`,
+    `const versionStatement = ${JSON.stringify(PLANTED_VERSION_STATEMENT)};`,
+    "function versionSource(ctx) {",
+    "  let sent = false;",
+    "  return {",
+    "    columns,",
+    "    next: () => {",
+    "      const batch = sent ? [] : [['studioVersion', ctx.studioVersion === undefined ? null : ctx.studioVersion]];",
+    "      sent = true;",
+    "      return Promise.resolve({ rows: batch, done: true });",
+    "    },",
+    "    close: () => Promise.resolve(),",
+    "  };",
+    "}",
     "function cellsSource() {",
     "  let sent = false;",
     "  return {",
@@ -306,9 +326,15 @@ function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string
     "  close: () => Promise.resolve(),",
     "  health: () => Promise.resolve({}),",
     "  console: {",
-    "    execute: (_handle, request) =>",
+    "    execute: (_handle, request, ctx) =>",
     "      answering(request.statement, kinds.execute, () => ({",
-    "        results: [request.statement === cellsStatement ? cellsSource() : source()],",
+    "        results: [",
+    "          request.statement === cellsStatement",
+    "            ? cellsSource()",
+    "            : request.statement === versionStatement",
+    "              ? versionSource(ctx)",
+    "              : source(),",
+    "        ],",
     "        warnings: [],",
     "        executionTimeMs: 1,",
     "        pageApplied: false,",

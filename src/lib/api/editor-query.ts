@@ -13,6 +13,7 @@ import {
   type PageBound,
   type Warning,
 } from "@libredb/provider-sdk/calls";
+import { callStudioVersion } from "@/lib/app-version";
 import { firstResultSet } from "@/lib/api/first-result-set";
 import { notePackageBound, packageWarnings } from "@/lib/api/package-errors";
 import { packageRows } from "@/lib/api/package-rows";
@@ -290,9 +291,10 @@ export function hostPorts(route: string, cancelSent: () => boolean = () => false
 /**
  * A call's context on a wait the caller already holds: `deadline`, and `signal` itself, by reference, so a caller that
  * holds a deadline signal of its own keeps one deadline and no second timer races it. `env` is the environment the
- * session's calls are given: none for a legacy provider, the declared one for a provider package's session; and
+ * session's calls are given: none for a legacy provider, the declared one for a provider package's session;
  * `socketEgress`, by reference where it is given, the socket egress service of a provider package's session, which a
- * legacy provider's calls carry none of.
+ * legacy provider's calls carry none of; and `studioVersion`, Studio's version read when the context is built, where
+ * the build reports one (`callStudioVersion`).
  */
 export function contextOn(
   deadline: number,
@@ -300,12 +302,19 @@ export function contextOn(
   env: EnvReader = NO_ENVIRONMENT,
   socketEgress?: SocketEgress,
 ): CallContext {
-  return { deadline, signal, env, ...(socketEgress !== undefined && { socketEgress }) };
+  const studioVersion = callStudioVersion();
+  return {
+    deadline,
+    signal,
+    env,
+    ...(socketEgress !== undefined && { socketEgress }),
+    ...(studioVersion !== undefined && { studioVersion }),
+  };
 }
 
 /**
- * A call's context: `deadline`, and a signal that aborts at it or when `caller` aborts first; `env` and `socketEgress`
- * as `contextOn`.
+ * A call's context: `deadline`, and a signal that aborts at it or when `caller` aborts first; `env`, `socketEgress` and
+ * `studioVersion` as `contextOn`.
  */
 export function callContext(
   deadline: number,
@@ -509,7 +518,8 @@ export function lateScopeEnd(route: string): (failure: unknown) => void {
 
 /**
  * Ends `scope` on `session` through the host core's endScope call, under a cleanup context of its own with `env`, the
- * environment the session's calls are given, and `socketEgress`, its socket egress service where it has one.
+ * environment the session's calls are given, `socketEgress`, its socket egress service where it has one, and Studio's
+ * version where the build reports one.
  */
 function endScopeRecord(
   core: HostCore,
@@ -519,7 +529,9 @@ function endScopeRecord(
   env: EnvReader = NO_ENVIRONMENT,
   socketEgress?: SocketEgress,
 ): Promise<EndScopeRecord> {
-  return core.endScopeCall(session, { scope }, cleanupContext(env, socketEgress), { late: lateScopeEnd(route) });
+  return core.endScopeCall(session, { scope }, cleanupContext(env, socketEgress, callStudioVersion()), {
+    late: lateScopeEnd(route),
+  });
 }
 
 /**

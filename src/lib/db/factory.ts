@@ -102,7 +102,7 @@ import { enabledProviderTypes } from "./enabled-providers";
 import { type DatabaseType, TUNNEL_FAR_END, type WithTunnelFarEnd } from "@/lib/types";
 import { logger } from "@/lib/logger";
 import { onProviderCacheClose } from "@/lib/shutdown";
-import { getAppVersion } from "@/lib/app-version";
+import { callStudioVersion, getAppVersion } from "@/lib/app-version";
 import {
   createOpenFlights,
   type DiscardedFlight,
@@ -1135,7 +1135,7 @@ async function teardownProvider(
  * connection, kind and code, never its text.
  */
 async function teardownSession(connectionId: string, opened: OpenedPackageSession): Promise<boolean> {
-  const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress);
+  const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress, callStudioVersion());
   if (outcome.close === "done") return true;
   logger.warn(
     outcome.close === "timed-out"

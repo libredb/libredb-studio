@@ -66,6 +66,7 @@ import { removeScratch, scratchDirectory } from "../../helpers/provider-artifact
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { legacyRow, PACKAGE_BODY_ROWS_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
 import { FakeLegacyProvider, LEGACY_STAND_IN, resetFakeLegacy } from "../../helpers/fake-legacy-provider";
+import { withStudioVersion } from "../../helpers/studio-version";
 
 /**
  * The fake legacy provider, stating the plan format its engine's provider states, so a legacy plan request is answered
@@ -1686,6 +1687,25 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
       expect((await post({ connection, sql: "SELECT 1" })).status).toBe(200);
     }
     expect(names(seen)).toEqual(["open", "execute", "execute", "execute"]);
+  });
+
+  test("the package's open and execute contexts carry Studio's version where the build reports one, and none where it reports none", async () => {
+    const version = randomUUID();
+    const contexts = async (studioVersion: string | undefined) => {
+      const seen = hooksFor(BARE);
+      const { status } = await withStudioVersion(studioVersion, () =>
+        post({ connection: connectionOf(BARE), sql: "SELECT 1" }),
+      );
+      expect(status).toBe(200);
+      expect(names(seen)).toEqual(["open", "execute"]);
+      return [seen.calls[0]?.args[0], seen.calls[1]?.args[2]] as Record<string, unknown>[];
+    };
+
+    const reported = await contexts(version);
+    const unreported = await contexts(undefined);
+
+    expect(reported.map((ctx) => ctx.studioVersion)).toEqual([version, version]);
+    expect(unreported.map((ctx) => Object.hasOwn(ctx, "studioVersion"))).toEqual([false, false]);
   });
 
   test("a refused package's engine and an unknown type answer as the server catalog answers them", async () => {

@@ -54,6 +54,7 @@ import { INSPECT_SCHEMA_DESCRIPTION, InspectSchemaInputSchema, inspectSchema } f
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import {
+  APP_VERSION,
   countMethod,
   createDuckdbFile,
   failNextCall,
@@ -1309,7 +1310,8 @@ describe("the host core", () => {
           { action: "describe", path: ["shop", "public", "t0"], kind: "view" },
         ]);
         for (const { ctx } of calls) {
-          expect(Object.keys(ctx).sort()).toEqual(["deadline", "env", "signal"]);
+          expect(Object.keys(ctx).sort()).toEqual(["deadline", "env", "signal", "studioVersion"]);
+          expect(ctx.studioVersion).toBe(APP_VERSION);
           expect(ctx.deadline).toBe(frozen + 5_000);
         }
         expect(new Set(calls.map(({ ctx }) => ctx.signal)).size).toBe(1);

@@ -961,10 +961,46 @@ describe("a session opened on a provider package", () => {
       },
       NO_ENV,
       socketEgress,
+      undefined,
     );
     expect(outcome).toEqual({ rollback: "none", close: "done" });
     expect(handed.map((ctx) => [ctx.env, ctx.socketEgress])).toEqual([[NO_ENV, socketEgress]]);
     expect(handed[0]?.socketEgress).toBe(socketEgress);
+  });
+
+  test("a cleanup close of a handle Studio does not admit carries the Studio version of the session's open, and a teardown the one it is handed, and neither carries one where none is given", async () => {
+    const studioVersion = randomUUID();
+    const cleanupOf = async (ctx: OpenContext): Promise<CallContext> => {
+      const log: Recorded[] = [];
+      const refused = await openContractSession(
+        implOf(async () => ({ handle: 5, refine: { calls: { console: { cancel: OFFERED } } } }), log),
+        ctx,
+        declared(callsOf()),
+        onLate,
+      );
+      expect(refused.kind).toBe("refused");
+      return log.find(({ name }) => name === "close")?.args[1] as CallContext;
+    };
+    const teardownOf = async (version: string | undefined): Promise<CallContext> => {
+      const handed: CallContext[] = [];
+      await teardownContractSession(
+        {
+          close: (ctx) => {
+            handed.push(ctx);
+            return Promise.resolve();
+          },
+        },
+        NO_ENV,
+        undefined,
+        version,
+      );
+      return handed[0] as CallContext;
+    };
+
+    expect((await cleanupOf({ ...contextOf(), studioVersion })).studioVersion).toBe(studioVersion);
+    expect(Object.hasOwn(await cleanupOf(contextOf()), "studioVersion")).toBe(false);
+    expect((await teardownOf(studioVersion)).studioVersion).toBe(studioVersion);
+    expect(Object.hasOwn(await teardownOf(undefined), "studioVersion")).toBe(false);
   });
 
   test("an open refused at its start calls nothing", async () => {

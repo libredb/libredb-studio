@@ -136,6 +136,7 @@
  * in Studio's server imports this module.
  */
 import { deadlineSignal, type KeyScanRequest } from "@libredb/provider-sdk/calls";
+import { callStudioVersion } from "@/lib/app-version";
 import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
 import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
 import { objectSource } from "@/lib/api/object-source";
@@ -352,7 +353,12 @@ function ownSessionHold(
   /** Closes `current`'s session under the teardown's deadlines, logging a close that failed or was cut. */
   const close = async (current: TargetEntry): Promise<void> => {
     const session = openedSession(current.opened);
-    const outcome = await teardownContractSession(session.session, session.env, session.socketEgress);
+    const outcome = await teardownContractSession(
+      session.session,
+      session.env,
+      session.socketEgress,
+      callStudioVersion(),
+    );
     if (outcome.close !== "done") {
       logger.warn("The published library's session of a provider package did not close", {
         route: route("disconnect"),

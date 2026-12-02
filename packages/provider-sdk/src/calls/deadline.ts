@@ -72,11 +72,18 @@ export function deadlineSignal(deadline: number, caller?: AbortSignal): AbortSig
 /**
  * A cleanup call's own context: a deadline `CLEANUP_DEADLINE_MS` after now, a signal that aborts only at it, never one
  * that already aborted, and `env`, the reader of the call it cleans up after, by reference, with `socketEgress`, that
- * call's socket egress service, by reference where it is given; a context without one carries none.
+ * call's socket egress service, by reference where it is given, and `studioVersion`, that call's Studio version, where
+ * it is given; a context without either carries none.
  */
-export function cleanupContext(env: EnvReader, socketEgress?: SocketEgress): CallContext {
+export function cleanupContext(env: EnvReader, socketEgress?: SocketEgress, studioVersion?: string): CallContext {
   const deadline = Date.now() + CLEANUP_DEADLINE_MS;
-  return { deadline, signal: deadlineSignal(deadline), env, ...(socketEgress !== undefined && { socketEgress }) };
+  return {
+    deadline,
+    signal: deadlineSignal(deadline),
+    env,
+    ...(socketEgress !== undefined && { socketEgress }),
+    ...(studioVersion !== undefined && { studioVersion }),
+  };
 }
 
 /**

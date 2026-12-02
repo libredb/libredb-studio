@@ -41,6 +41,7 @@ import {
   withEngineRecord,
 } from "../../../helpers/package-catalog";
 import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
+import { withStudioVersion } from "../../../helpers/studio-version";
 
 const scratch = takeReservedScratch("libredb-open-context-");
 
@@ -177,6 +178,24 @@ describe("the open context of a provider package's engine", () => {
     expect(granted.connection).toEqual({});
     expect(granted.policy).toMatchObject({ allowExternalFileAccess: true, managed: true, literalSeedFile: true });
     expect(Object.hasOwn(granted, "tls")).toBe(false);
+  });
+
+  test("the open context carries Studio's version where the build reports one, read when it is built, and no key where it reports none", async () => {
+    const version = randomUUID();
+    const build = () =>
+      packageOpenContext({
+        connection: connectionOf(plain),
+        engine: plain,
+        execution: {},
+        deadline: Date.now() + 60_000,
+        signal,
+      });
+
+    const reported = await withStudioVersion(version, build);
+    const unreported = await withStudioVersion(undefined, build);
+
+    expect(reported.studioVersion).toBe(version);
+    expect(Object.hasOwn(unreported, "studioVersion")).toBe(false);
   });
 
   test("a field value outside the contract's value forms is refused by field, never by value", () => {

@@ -62,6 +62,7 @@ import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } fro
 import type { ManagedConnection } from "@/lib/seed";
 import type { DatabaseType } from "@/lib/types";
 import {
+  APP_VERSION,
   countMethod,
   createDuckdbFile,
   failNextCall,
@@ -1145,7 +1146,8 @@ describe("the host core", () => {
           page: { limit: 101, offset: 0 },
           readOnly: { budget: { maxRows: 1000, maxBytes: 1048576 } },
         });
-        expect(Object.keys(ctx).sort()).toEqual(["deadline", "env", "signal"]);
+        expect(Object.keys(ctx).sort()).toEqual(["deadline", "env", "signal", "studioVersion"]);
+        expect(ctx.studioVersion).toBe(APP_VERSION);
         const { deadline } = ctx;
         expect(deadline).toBeGreaterThanOrEqual(before + 5_000 - 1);
         expect(deadline).toBeLessThanOrEqual(after + 5_000);

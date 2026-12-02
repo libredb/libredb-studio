@@ -303,6 +303,20 @@ describe("cleanupContext", () => {
     expect(carried.env).toBe(env);
     expect("socketEgress" in cleanupContext(env)).toBe(false);
   });
+
+  test("a cleanup context carries the Studio version it is handed, the one of the call it follows, and none where it is handed none", () => {
+    const env = envReader([], () => undefined);
+    const socketEgress: SocketEgress = { lookup: () => () => {} };
+    const studioVersion = randomUUID();
+
+    const carried = cleanupContext(env, socketEgress, studioVersion);
+
+    expect(carried.studioVersion).toBe(studioVersion);
+    expect(carried.socketEgress).toBe(socketEgress);
+    expect(cleanupContext(env, undefined, studioVersion).studioVersion).toBe(studioVersion);
+    expect("studioVersion" in cleanupContext(env, socketEgress)).toBe(false);
+    expect("studioVersion" in cleanupContext(env, socketEgress, undefined)).toBe(false);
+  });
 });
 
 describe("DEFAULT_CONNECT_BUDGET_MS", () => {
