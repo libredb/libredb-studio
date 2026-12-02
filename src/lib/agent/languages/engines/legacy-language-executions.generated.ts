@@ -22,7 +22,6 @@ export const LEGACY_LANGUAGE_EXECUTIONS = Object.freeze({
   opcuaread: NO_TOOL_EXECUTION,
   oxiacli: NO_TOOL_EXECUTION,
   promql: NO_TOOL_EXECUTION,
-  qdrantapi: NO_TOOL_EXECUTION,
   rabbitread: NO_TOOL_EXECUTION,
   rediscli: NO_TOOL_EXECUTION,
   s3api: NO_TOOL_EXECUTION,

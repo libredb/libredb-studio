@@ -7,8 +7,8 @@
  * never by `info.version`, which reads `master`. The extract keeps, for each of the 17 operations, its method, path,
  * path parameters, query parameters and the schema its request body references, and every schema a request body
  * reaches, with its prose removed: the key sets a closed console refuses an unknown key by, `Filter` and each
- * `Condition` variant among them. Studio's tests/live/qdrant-evidence.ts writes it to
- * tests/fixtures/qdrant/openapi-extract.json, which the package holds as a byte copy at the same path.
+ * `Condition` variant among them. The package's tests/live/qdrant-evidence.ts writes it to
+ * tests/fixtures/qdrant/openapi-extract.json.
  */
 
 /**

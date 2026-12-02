@@ -10,7 +10,12 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:qdrant": "bun tests/live/qdrant-live.ts",
+    "live:mcp-read": "bun tests/live/qdrant-mcp-read.ts",
+    "evidence:qdrant": "bun tests/live/qdrant-evidence.ts",
+    "evidence:openapi": "bun tests/live/qdrant-openapi.ts",
+    "evidence:surface": "bun tests/live/qdrant-surface-evidence.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

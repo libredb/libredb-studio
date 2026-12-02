@@ -1,5 +1,5 @@
 /**
- * The payload sample and its typing (vector-family spec 6.3). The requests are held equal to the ones Studio's
+ * The payload sample and its typing (vector-family spec 6.3). The requests are held equal to the ones the package's
  * tests/live/qdrant-surface-evidence.ts recorded for the seeded collections, and the typing runs over those
  * recorded answers: `payload_spread` holds a `variant` key whose type changes with the id, integral floats written
  * from JavaScript, and keys that few points carry.

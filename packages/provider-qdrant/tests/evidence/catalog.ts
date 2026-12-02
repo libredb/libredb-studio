@@ -1,7 +1,8 @@
 /**
- * What Studio's tests/live/qdrant-evidence.ts captures, as data (vector-family spec 7.3): every capture's file name,
- * the service and credential it runs against, its request, and the status the research measured for it where one was
- * measured. A copy of Studio's tests/live/qdrant-evidence-catalog.ts at 6e716e6bd, byte equal but for this docblock.
+ * What the package's tests/live/qdrant-evidence.ts captures, as data (vector-family spec 7.3): every capture's file
+ * name, the service and credential it runs against, its request, and the status the research measured for it where
+ * one was measured. A copy of Studio's tests/live/qdrant-evidence-catalog.ts at 6e716e6bd, byte equal but for this
+ * docblock.
  * Pure, so the package's tests/unit/evidence-catalog.test.ts holds the catalog without a server, and its
  * tests/helpers/fixtures.ts reads the file names from here: the harness writes exactly these.
  *
@@ -21,7 +22,7 @@ export const QDRANT_SERVICES: Readonly<
   "qdrant-mtls": { port: 6363, container: "libredb-qdrant-mtls", tls: true },
 };
 
-/** The collections docker/qdrant/seed.py creates, sorted. */
+/** The collections tests/fixtures/docker/seed.py creates, sorted. */
 export const SEEDED_COLLECTIONS = [
   "docs",
   "edge_values",

@@ -1,8 +1,7 @@
 /**
  * What a Qdrant key reaches beyond the collections it is meant to read, from the raw answers 1.19.1 gave in
- * the package's tests/fixtures/qdrant/1.19.1/mcp-scope/ (a byte copy of what Studio's tests/live/qdrant-mcp-boundary.ts
- * wrote), and what Studio withholds
- * from each answer whatever the request said.
+ * the package's tests/fixtures/qdrant/1.19.1/mcp-scope/ (what Studio's legacy MCP boundary script wrote, kept as it
+ * left them), and what Studio withholds from each answer whatever the request said.
  *
  * Two layers, each pinned on its own. The server's grants: a JWT reading one collection lists that collection alone
  * and no alias, not even its own collection's, and is refused another collection's existence, shard layout and aliases

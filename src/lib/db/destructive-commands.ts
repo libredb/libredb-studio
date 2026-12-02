@@ -8,7 +8,6 @@ import { S3_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/objectstore/s3/des
 import { KUBERNETES_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/kubectl/destructive";
 import { INFLUXDB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/influxql/destructive";
 import { MILVUS_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/vector/milvus/destructive";
-import { QDRANT_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/vector/qdrant/destructive";
 import {
   rowRefusal,
   rowTextByteLimit,
@@ -79,7 +78,6 @@ export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseTyp
   opcua: OPCUA_DESTRUCTIVE_VOCABULARY,
   oxia: OXIA_DESTRUCTIVE_VOCABULARY,
   prometheus: PROMETHEUS_DESTRUCTIVE_VOCABULARY,
-  qdrant: QDRANT_DESTRUCTIVE_VOCABULARY,
   rabbitmq: RABBITMQ_DESTRUCTIVE_VOCABULARY,
   redis: REDIS_DESTRUCTIVE_VOCABULARY,
   s3: S3_DESTRUCTIVE_VOCABULARY,

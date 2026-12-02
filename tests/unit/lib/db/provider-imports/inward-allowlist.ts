@@ -101,10 +101,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["timeseries/prometheus/agent-projection.ts"],
   },
   {
-    file: "src/lib/agent/languages/qdrantapi/adapter.ts",
-    modules: ["vector/qdrant/metadata-request.ts"],
-  },
-  {
     file: "src/lib/agent/languages/rabbitread/adapter.ts",
     modules: ["stream/rabbitmq/agent-statement.ts"],
   },
@@ -161,7 +157,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "keyvalue/etcd/destructive.ts",
       "objectstore/s3/destructive.ts",
       "vector/milvus/destructive.ts",
-      "vector/qdrant/destructive.ts",
     ],
   },
   {
@@ -190,7 +185,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "timeseries/influxdb/influxql-editor-language.ts",
       "timeseries/prometheus/editor-language.ts",
       "vector/milvus/editor-language.ts",
-      "vector/qdrant/editor-language.ts",
     ],
   },
   {
@@ -231,7 +225,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "timeseries/influxdb/influxdb3-engine-facets.ts",
       "timeseries/prometheus/engine-facets.ts",
       "vector/milvus/engine-facets.ts",
-      "vector/qdrant/engine-facets.ts",
     ],
   },
   {
@@ -286,7 +279,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "timeseries/influxdb/index.ts",
       "timeseries/prometheus/index.ts",
       "vector/milvus/index.ts",
-      "vector/qdrant/index.ts",
     ],
   },
   {
@@ -342,10 +334,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["timeseries/prometheus/agent-statement.ts"],
   },
   {
-    file: "src/lib/db/operations/qdrantapi-admission.ts",
-    modules: ["vector/qdrant/metadata-request.ts"],
-  },
-  {
     file: "src/lib/db/operations/rabbitread-admission.ts",
     modules: ["stream/rabbitmq/agent-statement.ts"],
   },
@@ -386,7 +374,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "timeseries/influxdb/influxql-generators.ts",
       "timeseries/prometheus/generators.ts",
       "vector/milvus/generators.ts",
-      "vector/qdrant/generators.ts",
     ],
   },
   {

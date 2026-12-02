@@ -1,9 +1,9 @@
 /**
  * The recorded Qdrant answers the object-surface and monitoring tests read. Two directories of the package's
  * tests/fixtures, one encoding: `vector/` holds what Studio's tests/live/vector-evidence.ts captured before any provider
- * existed (the description of every seeded collection, `GET /` and `GET /aliases`), and `surface/` what Studio's
- * tests/live/qdrant-surface-evidence.ts captured for the reads only the provider's surfaces make, both byte copies of
- * Studio's tests/fixtures/vector/qdrant/ and tests/fixtures/qdrant-surface/. Each file is
+ * existed (the description of every seeded collection, `GET /` and `GET /aliases`), byte copies of Studio's
+ * tests/fixtures/vector/qdrant/, and `surface/` what the package's tests/live/qdrant-surface-evidence.ts captured for
+ * the reads only the provider's surfaces make. Each file is
  * `{ $captured, outcome, payload }`, and `payload.body` is the exact text the server sent.
  *
  * A missing file, or one whose outcome is not `pass`, fails the test that reads it; nothing here falls back.

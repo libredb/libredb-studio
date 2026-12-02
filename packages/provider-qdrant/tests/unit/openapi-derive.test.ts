@@ -1,6 +1,6 @@
 /**
- * The derivation of tests/fixtures/qdrant/openapi-schemas.json (Studio's tests/live/qdrant-openapi-derive.ts, the
- * package's copy at tests/evidence/openapi-derive.ts): its rules over small inputs, and the committed file's header,
+ * The derivation of tests/fixtures/qdrant/openapi-schemas.json (tests/evidence/openapi-derive.ts, which the package's
+ * tests/live/qdrant-openapi.ts runs): its rules over small inputs, and the committed file's header,
  * which names the two pinned sources it was written from.
  */
 import { describe, expect, test } from "bun:test";

@@ -1,9 +1,8 @@
 /**
- * What a Qdrant 1.19.1 server answers each principal an agent connection could carry, as Studio's
- * tests/fixtures/qdrant/1.19.1/agent-boundary/run.sh recorded it, byte copies in the package's
- * tests/fixtures/qdrant/1.19.1/agent-boundary/: the facts the agent read-only proof and the agent request reader are
- * built on, each held here against the capture that shows it. The recording kit stays beside Studio's copies until
- * the legacy provider leaves, so its own rule (a fresh key and token per run) is held there.
+ * What a Qdrant 1.19.1 server answers each principal an agent connection could carry, as the package's
+ * tests/fixtures/qdrant/1.19.1/agent-boundary/run.sh recorded it beside its captures: the facts the agent read-only
+ * proof and the agent request reader are built on, each held here against the capture that shows it, and the
+ * recording kit's own rule: a fresh key and token per run.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -37,7 +36,7 @@ describe("the captures on disk", () => {
     }
   });
 
-  test("no capture holds a key or a JWT", () => {
+  test("no capture holds a key or a JWT, and run.sh generates every one per run", () => {
     for (const name of agentCaptureNames()) {
       const text = readFileSync(posix.join(QDRANT_AGENT_CAPTURES, `${name}.json`), "utf8")
         .split(DIGEST)
@@ -45,6 +44,10 @@ describe("the captures on disk", () => {
       expect({ name, key: /\b[0-9a-f]{64}\b/.test(text) }).toEqual({ name, key: false });
       expect({ name, jwt: /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\./.test(text) }).toEqual({ name, jwt: false });
     }
+    const script = readFileSync(posix.join(QDRANT_AGENT_CAPTURES, "run.sh"), "utf8");
+    expect(script).toContain('full="$(openssl rand -hex 32)"');
+    expect(script).toContain('readonly_key="$(openssl rand -hex 32)"');
+    expect(script).toContain(IMAGE);
   });
 });
 

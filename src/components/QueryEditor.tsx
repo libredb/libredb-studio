@@ -109,10 +109,10 @@ export interface QueryEditorProps {
 
 /**
  * What the Format button's tooltip names, for each language that has a formatter: JSON for MongoDB and Kafka, a
- * request of its dialect for a language whose registry row carries a console (vector-family spec 3.5; the dialect id
- * is the engine's name in lower case, so `qdrant` reads "Qdrant request"; a console the page's catalog states as data
- * is named the same way from `declared`), and SQL for the rest, the only other formatter. Read from the rows, so no
- * engine is named here.
+ * request of its dialect for a language whose registry row carries a console or whose console the page's catalog
+ * states as data, read from `declared` (vector-family spec 3.5; the dialect id is the engine's name in lower case, and
+ * the noun is that name capitalised and "request"), and SQL for the rest, the only other formatter. Read from the rows,
+ * so no engine is named here.
  */
 function formatTitleNoun(
   language: QueryEditorProps["language"],

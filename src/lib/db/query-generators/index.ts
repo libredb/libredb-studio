@@ -29,7 +29,6 @@ import { RABBITMQ_GENERATORS } from "@/lib/db/providers/stream/rabbitmq/generato
 import { INFLUXQL_GENERATORS } from "@/lib/db/providers/timeseries/influxdb/influxql-generators";
 import { PROMQL_GENERATORS } from "@/lib/db/providers/timeseries/prometheus/generators";
 import { MILVUS_GENERATORS } from "@/lib/db/providers/vector/milvus/generators";
-import { QDRANT_GENERATORS } from "@/lib/db/providers/vector/qdrant/generators";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import type { BundledQueryDialect } from "@/lib/db/query-dialects";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -67,7 +66,6 @@ const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   redis: REDIS_GENERATORS,
   etcd: ETCD_GENERATORS,
   milvus: MILVUS_GENERATORS,
-  qdrant: QDRANT_GENERATORS,
   oxia: OXIA_GENERATORS,
   firestore: FIRESTORE_GENERATORS,
   rabbitmq: RABBITMQ_GENERATORS,

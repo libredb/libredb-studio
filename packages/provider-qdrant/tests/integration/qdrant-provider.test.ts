@@ -9,9 +9,10 @@
  *
  * The answers were captured from `ghcr.io/qdrant/qdrant/qdrant:v1.19.1`
  * (`sha256:808d42530f48a2b88abe960165ffe81e9ec71f505d72e6404145444e0e085822`), the `qdrant` service of Studio's
- * `database-compose.yml` seeded by its docker/qdrant/seed.py: the descriptions, `GET /` and `GET /aliases` by Studio's
- * tests/live/vector-evidence.ts, and the surface reads by its tests/live/qdrant-surface-evidence.ts, held as byte
- * copies in the package's tests/fixtures/vector/ and tests/fixtures/surface/.
+ * `database-compose.yml` seeded by the package's tests/fixtures/docker/seed.py: the descriptions, `GET /` and
+ * `GET /aliases` by Studio's tests/live/vector-evidence.ts, held as byte copies in the package's
+ * tests/fixtures/vector/, and the surface reads by the package's tests/live/qdrant-surface-evidence.ts in its
+ * tests/fixtures/surface/.
  *
  * What is BUILT rather than captured: the 404 for a collection the seed does not hold, in the shape Qdrant writes it
  * (`collectionNotFound` in tests/helpers/surface-fixtures.ts).

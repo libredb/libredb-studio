@@ -1,6 +1,6 @@
 /**
- * The Qdrant captures (vector-family spec 7.3), byte copies of Studio's tests/fixtures/qdrant/ read through the
- * package's tests/helpers/fixtures.ts: the directory is the catalog, no capture holds a credential, and the client, the version gates and the error table are each held to
+ * The Qdrant captures (vector-family spec 7.3), which the package's tests/live/qdrant-evidence.ts writes, read through
+ * the package's tests/helpers/fixtures.ts: the directory is the catalog, no capture holds a credential, and the client, the version gates and the error table are each held to
  * what Qdrant 1.19.1 answered; and the committed extract of the pinned OpenAPI document, held to its sha256, to the
  * seam's 17 operations and to the route table PR 1v derived from the same document (QE10, QE21).
  */
@@ -54,11 +54,11 @@ const context = (op: QdrantOp, phase: "connect" | "request" = "request"): Qdrant
 
 /**
  * The agent boundary captures are written by their own run.sh in a shape of their own, and agent-captures.test.ts
- * holds them. The MCP scope captures are written by Studio's tests/live/qdrant-mcp-boundary.ts, and
- * mcp-scope.test.ts holds them. The recording kits themselves (Studio's README.md, run.sh and agent-boundary-probe.mjs
- * beside its captures) stay in Studio until the legacy provider leaves, so this directory holds none.
+ * holds them; so are the probe script and its directory. The MCP scope captures were written by Studio's legacy
+ * MCP boundary script, which drove the legacy provider and left with it, so they are frozen as it wrote them, and
+ * mcp-scope.test.ts holds them.
  */
-const AGENT_BOUNDARY = /^1\.19\.1\/(?:agent-boundary|mcp-scope)\//;
+const AGENT_BOUNDARY = /^(?:1\.19\.1\/(?:agent-boundary|mcp-scope)\/|agent-boundary-probe\.mjs$)/;
 
 function filesOnDisk(): string[] {
   return readdirSync(QDRANT_FIXTURES_DIR, { recursive: true, withFileTypes: true })
@@ -75,11 +75,23 @@ const resultOf = (name: string) =>
   (JSON.parse(quoteUnsafeIntegers(capturedAnswer(qdrantCapture(name)).text)) as { result: unknown }).result;
 
 describe("the captures on disk (7.3)", () => {
-  test("the directory holds exactly the catalog, the OpenAPI extract and the console's OpenAPI facts", () => {
+  test("the directory holds exactly the catalog, the OpenAPI extract, the console's OpenAPI facts and the README", () => {
     expect(filesOnDisk()).toEqual(
-      [...QDRANT_FIXTURE_NAMES.map((name) => `${name}.json`), "openapi-extract.json", "openapi-schemas.json"].sort(),
+      [
+        ...QDRANT_FIXTURE_NAMES.map((name) => `${name}.json`),
+        "README.md",
+        "openapi-extract.json",
+        "openapi-schemas.json",
+      ].sort(),
     );
     expect(QDRANT_FIXTURE_NAMES).toHaveLength(235);
+  });
+
+  test("the README states the catalog's count and how to run the harness", () => {
+    const readme = readFileSync(path.join(QDRANT_FIXTURES_DIR, "README.md"), "utf8");
+    expect(readme).toContain(`lists the ${QDRANT_FIXTURE_NAMES.length} captures it writes`);
+    expect(readme).toContain('bun tests/live/qdrant-evidence.ts --keys "$dir/keys" --report "$dir/report.json"');
+    expect(readme).toContain("eb3e5d71ba74e1d99124ca1a77d563bbfa47084f04a13ef9b197e339f5a4ce0a");
   });
 
   test("every capture records the pinned image, its digest, Qdrant 1.19.1, its date, its runtime and its request", () => {

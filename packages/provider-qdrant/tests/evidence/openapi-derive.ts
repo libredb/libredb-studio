@@ -1,10 +1,8 @@
 /**
  * What the Qdrant console's request rules hold against the vendor's pinned sources (QE10, QE11, QE21), derived by
- * Studio's live writer tests/live/qdrant-openapi.ts and committed as the package's
- * tests/fixtures/qdrant/openapi-schemas.json. A copy of Studio's tests/live/qdrant-openapi-derive.ts at 6e716e6bd, its
- * import pointed at the package's route-tables.ts, less the file builder (`qdrantFactsFile`) and its two source names,
- * which stay with the writer that runs them. Pure, so the package's tests/unit/openapi-derive.test.ts holds every rule
- * over small inputs.
+ * the package's live writer tests/live/qdrant-openapi.ts and committed as tests/fixtures/qdrant/openapi-schemas.json.
+ * A copy of Studio's tests/live/qdrant-openapi-derive.ts at 6e716e6bd, its import pointed at the package's
+ * route-tables.ts. Pure, so the package's tests/unit/openapi-derive.test.ts holds every rule over small inputs.
  *
  * - From the OpenAPI document at tag v1.19.1, pinned by its sha256: the 17 v1 operations with their method, path,
  *   query keys, body schema and that schema's required keys, and every schema a v1 request body reaches, as its
@@ -12,7 +10,7 @@
  * - From src/common/inference/local_model.rs at the same tag, pinned by its sha256: the model names the server
  *   runs itself.
  */
-import { QDRANT_V1_OPERATIONS } from "./route-tables";
+import { QDRANT_SPEC_SHA256, QDRANT_V1_OPERATIONS } from "./route-tables";
 
 export const QDRANT_LOCAL_MODEL_SHA256 = "ae34fad41bbea91df7f8fd6d552e9c664073a60ba60771cf24ade7862c59fe74";
 
@@ -174,4 +172,22 @@ export function localModelNames(source: string): string[] {
   const names = [...source.slice(start, end).matchAll(/^\s*"([^"]+)"\s*=>/gm)].map((match) => match[1]);
   if (names.length === 0) throw new Error("LocalModelName::from_str matches no model name");
   return names;
+}
+
+const QDRANT_OPENAPI_SOURCE = "github.com/qdrant/qdrant docs/redoc/master/openapi.json at tag v1.19.1";
+const QDRANT_LOCAL_MODEL_SOURCE = "github.com/qdrant/qdrant src/common/inference/local_model.rs at tag v1.19.1";
+
+/** The committed file's whole content, from the two sources' facts. */
+export function qdrantFactsFile(document: unknown, localModelSource: string): QdrantOpenApiFacts {
+  return {
+    $generated: {
+      by: "tests/live/qdrant-openapi.ts",
+      source: QDRANT_OPENAPI_SOURCE,
+      sha256: QDRANT_SPEC_SHA256,
+      localModelSource: QDRANT_LOCAL_MODEL_SOURCE,
+      localModelSha256: QDRANT_LOCAL_MODEL_SHA256,
+    },
+    ...qdrantOpenApiFacts(document),
+    localModels: localModelNames(localModelSource),
+  };
 }

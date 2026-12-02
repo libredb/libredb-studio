@@ -93,7 +93,8 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
 
   test("an engine whose declaration states no generator forms has no row", () => {
     const none = IDS.filter((id) => BUNDLED_SQL_GENERATORS[id] === null);
-    expect(none.length).toBeGreaterThan(30);
+    // Vacuity: most bundled engines state no generator forms, a share that holds as engines move into packages.
+    expect(none.length).toBeGreaterThan(IDS.length / 2);
     expect(none.filter((id) => rowOf(id) !== undefined)).toEqual([]);
     expect(rowOf("postgres")).toBeUndefined();
   });
