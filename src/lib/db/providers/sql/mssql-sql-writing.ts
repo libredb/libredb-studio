@@ -5,7 +5,7 @@
  * src/lib/db/engine-declarations/mssql.json.
  */
 import { normalized } from "@/lib/db/sql-writing/export-shared";
-import { firstWord, literalUnicode, unwrappedType } from "@/lib/db/sql-writing/shared";
+import { firstWord, literalUnicode } from "@/lib/db/sql-writing/shared";
 import type { InlineEditSpec, TypedWriter } from "@/lib/db/sql-writing/types";
 
 /**
@@ -63,7 +63,7 @@ export const MSSQL_TYPED_LITERAL: TypedWriter = (value, declared) => {
  */
 export const MSSQL_BOUND_EDIT: NonNullable<InlineEditSpec["boundEdit"]> = (text, declaredType, bind) =>
   declaredType !== undefined &&
-  MSSQL_DATEFORMAT_TYPES.has(firstWord(unwrappedType(declaredType))) &&
+  MSSQL_DATEFORMAT_TYPES.has(firstWord(declaredType.trim().toLowerCase())) &&
   MSSQL_DATETIME_TEXT.test(text)
     ? bind(text.replace(" ", "T"))
     : undefined;

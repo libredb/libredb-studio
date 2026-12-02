@@ -788,7 +788,7 @@ channels:
 
   - id: umbrel
     name: Umbrel App Store
-    status: pending
+    status: live
     category: paas-catalogs
     platforms: [container]
     runtime: channel_supplied
@@ -800,20 +800,21 @@ channels:
     links:
       tracking_issue: https://github.com/libredb/libredb-studio/issues/214
       first_pr: https://github.com/getumbrel/umbrel-apps/pull/5847
+      catalog: https://apps.umbrel.com/app/libredb-studio
       upstream_repo: https://github.com/getumbrel/umbrel-apps
       docs: docs/DISTRIBUTION.md
     pin:
-      strategy: none
-      note: PR getumbrel/umbrel-apps#5847 is open, so nothing is listed yet. On merge, flip to live and add
-        a remote_file pin on
-        https://raw.githubusercontent.com/getumbrel/umbrel-apps/master/libredb-studio/docker-compose.yml
-        with extract 'libredb-studio:(\d+\.\d+\.\d+)' - the image is digest-pinned (tag@sha256) and the
-        regex captures the semver and stops before the @. umbrelOS installs on the user's own device, so
-        the platform is container.
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/getumbrel/umbrel-apps/master/libredb-studio/docker-compose.yml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Merged in getumbrel/umbrel-apps#5847 (2 Dec 2026); the app store serves 1.3.0. The image is
+        digest-pinned (tag@sha256) and the regex captures the semver and stops before the @. A bump PR
+        changes the image tag and digest in docker-compose.yml together with `version` and the release
+        notes in umbrel-app.yml. umbrelOS installs on the user's own device, so the platform is container.
 
   - id: easypanel
     name: Easypanel template catalog
-    status: pending
+    status: live
     category: paas-catalogs
     platforms: [cloud]
     runtime: channel_supplied
@@ -825,15 +826,15 @@ channels:
     links:
       tracking_issue: https://github.com/libredb/libredb-studio/issues/212
       first_pr: https://github.com/easypanel-io/templates/pull/1446
-      catalog: https://easypanel.io/templates
+      catalog: https://easypanel.io/templates/libredb-studio
       upstream_repo: https://github.com/easypanel-io/templates
       docs: docs/DISTRIBUTION.md
     pin:
-      strategy: none
-      note: PR easypanel-io/templates#1446 is open, so nothing is listed yet. On merge, flip to live and add
-        a remote_file pin on
-        https://raw.githubusercontent.com/easypanel-io/templates/main/templates/libredb-studio/meta.yaml
-        with extract 'libredb-studio:(\d+\.\d+\.\d+)' - the version lives in meta.yaml's
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/easypanel-io/templates/main/templates/libredb-studio/meta.yaml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Merged in easypanel-io/templates#1446 (18 Nov 2026) at 0.17.0, the version the PR was opened
+        with, so the pin reports drift until a bump PR lands upstream. The version lives in meta.yaml's
         appServiceImage.default, not index.ts (which parameterises the image). Same PaaS-template shape as
         dokploy, so the platform is cloud.
 

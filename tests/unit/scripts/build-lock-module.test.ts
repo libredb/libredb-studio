@@ -77,6 +77,14 @@ describe("the lock command's module", () => {
     expect(namedEngineIds(fs.readFileSync(control.outfile, "utf8")).length).toBeGreaterThan(0);
   });
 
+  test("the lock module bundles the grant row schema and reader and never the committed register", () => {
+    const register = built.inputs.filter((input) => input.startsWith("packages/grant-register/"));
+    expect(register).toContain("packages/grant-register/src/parse.ts");
+    expect(register).toContain("packages/grant-register/src/register.schema.json");
+    expect(register).not.toContain("packages/grant-register/src/register.json");
+    expect(register).not.toContain("packages/grant-register/src/index.ts");
+  });
+
   test("the built lock module begins with acorn's license text as the installed package states it", () => {
     const acorn = path.join(REPOSITORY_ROOT, "node_modules", "acorn");
     const license = fs.readFileSync(path.join(acorn, "LICENSE"), "utf8");
@@ -223,8 +231,13 @@ describe("the lock command's module", () => {
 
   test("build:lib writes the lock module after tsup and the theme copy", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));
-    expect(manifest.scripts["build:lib"]).toBe(
-      "tsup && node scripts/copy-theme.mjs && node scripts/build-lock-module.mjs",
-    );
+    // The library's stage step runs before tsup, and its place step last (scripts/library-providers.ts).
+    expect(manifest.scripts["build:lib"].split(" && ")).toEqual([
+      "bun scripts/library-providers.ts stage",
+      "tsup",
+      "node scripts/copy-theme.mjs",
+      "node scripts/build-lock-module.mjs",
+      "bun scripts/library-providers.ts place",
+    ]);
   });
 });

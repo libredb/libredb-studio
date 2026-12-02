@@ -31,9 +31,23 @@ import { listedMcpToolNames } from "../../helpers/mcp-tool-names";
 import { asReply, type CapturedStep, principalCapture, probeLabel, stepFor } from "../../helpers/redis-agent";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { forgetServerCatalog } from "@/lib/db/server-catalog";
+import { type PlantedMcpSqlSeeds, plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
+import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+/** The seed the refusals name: the planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts), which MCP serves. */
+const providers = scratchDirectory("studio-mcp-planted-sql-");
+let planted: PlantedMcpSqlSeeds;
+beforeAll(async () => {
+  planted = await plantMcpSqlSeeds(providers);
+});
+afterAll(() => {
+  forgetServerCatalog();
+  removeScratch(providers);
+});
 
 /** The notice an answer carrying database content opens with on this file's redis connections. */
 const DATABASE_CONTENT_NOTICE = databaseContentNotice(providerAuthor("redis"));
@@ -145,7 +159,7 @@ beforeEach(() => {
     redisSeed("writer", "agent_full"),
     redisSeed("stock"),
     redisSeed("named-default", "default"),
-    { id: "shop", type: "sqlite", database: join(dir, "absent.db") },
+    { id: "shop", type: planted.sql.id, host: "db.example.test" },
   ]);
 });
 
@@ -192,7 +206,7 @@ describe("the tool", () => {
     try {
       const tools = (await session.client.listTools()).tools;
       const names = tools.map((tool) => tool.name);
-      expect(names).toEqual(listedMcpToolNames(new Set(["redis", "sqlite"])));
+      expect(names).toEqual(listedMcpToolNames(new Set(["redis", planted.sql.id])));
       const tool = tools.find((candidate) => candidate.name === "run_redis_read");
       expect(tool?.description).toBe(RUN_REDIS_READ_ARM.description);
       expect(tool?.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false });
@@ -396,7 +410,7 @@ describe("a refusal", () => {
       content: [
         {
           type: "text",
-          text: "run_redis_read cannot run on this connection: this tool does not serve SQLite; use run_read_query there. It runs on Redis.",
+          text: `run_redis_read cannot run on this connection: this tool does not serve ${planted.sql.record.displayName}; use run_read_query there. It runs on Redis.`,
         },
       ],
     });

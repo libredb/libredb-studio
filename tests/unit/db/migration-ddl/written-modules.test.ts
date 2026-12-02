@@ -46,8 +46,11 @@ describe("a written module lists every refusal it prints", () => {
 
   test("a printed refusal missing from reasons is named, and a module that refuses nothing prints none", () => {
     expect(refusalLines("postgres")).toEqual([]);
-    expect(unlistedRefusals("clickhouse", [])).toContain(
-      "-- ClickHouse: Cannot add a foreign key. The engine has no foreign-key constraint.",
-    );
+    // Handed no reasons, every written module whose golden prints a refusal names each line it prints, and some do.
+    const printing = written.filter((id) => refusalLines(id).length > 0);
+    expect(printing.length).toBeGreaterThan(0);
+    for (const id of printing) {
+      expect({ id, unlisted: unlistedRefusals(id, []) }).toEqual({ id, unlisted: [...new Set(refusalLines(id))] });
+    }
   });
 });

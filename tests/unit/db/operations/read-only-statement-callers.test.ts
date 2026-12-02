@@ -37,6 +37,8 @@ const CORE_CALLER = join("src", "lib", "db", "operations", "read-only-statement.
 /** The legacy bridge, whose read-only statement session is the host core's reader of a provider's read-only path. */
 const BRIDGE = join("src", "lib", "provider-host", "legacy-bridge.ts");
 const BRIDGE_SESSION = "bridgedReadOnlyStatements";
+/** The published library's session-backed provider, whose read-only statements run through the same facade. */
+const SESSION_BACKED_PROVIDER = join("src", "lib", "provider-host", "session-backed-provider.ts");
 /** The read-only execute facade, which reads the review record before it opens that session. */
 const EXECUTE_FACADE = join("src", "lib", "api", "read-only-execute.ts");
 const AGENT_AND_MCP_SOURCES = [
@@ -48,7 +50,11 @@ const AGENT_AND_MCP_SOURCES = [
 const STATISTICS_READ = "readStatisticsForGrounding";
 /** The legacy bridge's composed statement session, the plain query the statistics read reaches. */
 const COMPOSED_SESSION = "bridgedComposedStatements";
-/** The composed statement facade, the one opener of that session. */
+/**
+ * The composed statement facades' module: `runComposedStatement`, whose opener is one of the two readers of that
+ * session's builder, beside a legacy provider's console target's composed read, and `runComposedSessionStatement`, which
+ * sends a provider package engine's composed statement on its read-only metadata session instead.
+ */
 const COMPOSED_FACADE = join("src", "lib", "api", "composed-statement.ts");
 /** The session target module, the one module of the caller facades that builds a legacy provider's bridged session. */
 const SESSION_TARGET = join("src", "lib", "api", "session-target.ts");
@@ -454,9 +460,11 @@ function literalArguments(node: ts.Node, callee: string): string[][] {
   return found;
 }
 const AGENT_TOOLS = join("src", "lib", "agent", "tools.ts");
-/** The one function that opens the composed statement session, read by both composed facades. */
+/** The one function that opens the composed statement session for the statistics read's facade. */
 const COMPOSED_OPENER = "composedStatementOn";
-/** The data profile's read facade, the second reader of that opener. */
+/** A console target's composed read, which a legacy provider's target builds over the same session. */
+const TARGET_COMPOSED_READ = "composedRead";
+/** The data profile's read facade, the one caller of a console target's composed read. */
 const PROFILE_READS = join("src", "lib", "api", "profile-reads.ts");
 /** The data profile route, whose reads run through the profile's read facade. */
 const PROFILE_ROUTE = join("src", "app", "api", "db", "profile", "route.ts");
@@ -525,7 +533,7 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     expect(callersOf(PAGE_FACADE)).toEqual([`${MCP_STATEMENT} in ${MCP_STATEMENT_HELPER}`]);
   }, 60_000);
 
-  test("only the agent's statement path, the hand-over route and MCP's statement path open a read-only statement session, each under a profile that sends statements", () => {
+  test("only the agent's statement path, the hand-over route, MCP's statement path and the published library's session-backed provider open a read-only statement session, each under a profile that sends statements", () => {
     // The session is read-only for statements because its caller acquired the provider under a profile whose open
     // policy has both readOnly and sendsStatements; the host trusts the facade's word, so the callers are held here.
     const sessions = callsOutsideProviders(BRIDGE_SESSION);
@@ -540,9 +548,12 @@ describe("the agent's statements and the hand-over replay on the host core", () 
         .sort(),
     ).toEqual([`${EXECUTE_FACADE} in runReadOnlyExecute`, mcpCaller].sort());
     const facade = callsOutsideProviders("runReadOnlyExecute");
+    // The library's provider runs one only where it was built as a read-only statement session, which its own flag
+    // names; its embedder hands it the execution context (src/lib/provider-host/session-backed-provider.ts).
     const profiles: Record<string, string> = {
       [`${AGENT_TOOLS} in runStatement`]: "AGENT_EXECUTION_PROFILE",
       [`${HANDOVER_ROUTE} in POST`]: "AGENT_HANDOVER_PROFILE",
+      [`${SESSION_BACKED_PROVIDER} in queryReadOnly`]: "readOnlyStatementSession",
     };
     expect(facade.map((call) => `${call.file} in ${call.declaration}`).sort()).toEqual(Object.keys(profiles).sort());
     for (const call of facade) {
@@ -566,8 +577,9 @@ describe("the agent's statements and the hand-over replay on the host core", () 
       [`${AGENT_TOOLS} in runStatement`, `${HANDOVER_ROUTE} in POST`, `${MCP_STATEMENT} in executeOpened`].sort(),
     );
     // A provider package's read-only statement session is opened by the factory under the read-only statement policy,
-    // through one builder, which alone reads its entry as a facade target, and which agent mode's drive, in the sessions
-    // it hands a run, and MCP's statement target alone call.
+    // through one builder, which agent mode's drive, in the sessions it hands a run, the hand-over route's replay on a
+    // package engine and MCP's statement target alone call; that builder and the published library's session-backed
+    // provider, over the session it opened under that policy, alone read an entry as a facade target.
     expect(callsOutsideProviders(PACKAGE_SESSION_OPENER).map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${EDITOR_PROVIDER} in ${PACKAGE_SESSION_BUILDER}`,
     ]);
@@ -578,12 +590,17 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     ).toEqual(
       [
         `${join("src", "lib", "agent", "runtime.ts")} in readOnlyStatements`,
+        `${HANDOVER_ROUTE} in packageReplayStatements`,
         `${join("src", "lib", "mcp", "context.ts")} in statementTarget`,
       ].sort(),
     );
-    expect(callsOutsideProviders("entryReadOnlyTarget").map((call) => `${call.file} in ${call.declaration}`)).toEqual([
-      `${EDITOR_PROVIDER} in ${PACKAGE_SESSION_BUILDER}`,
-    ]);
+    expect(
+      callsOutsideProviders("entryReadOnlyTarget")
+        .map((call) => `${call.file} in ${call.declaration}`)
+        .sort(),
+    ).toEqual(
+      [`${EDITOR_PROVIDER} in ${PACKAGE_SESSION_BUILDER}`, `${SESSION_BACKED_PROVIDER} in queryReadOnly`].sort(),
+    );
     // The facade's session arm is reached only from the paged facade, after its gates.
     expect(callsOutsideProviders(SESSION_ARM).map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${EXECUTE_FACADE} in ${PAGE_FACADE}`,
@@ -603,32 +620,64 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     expect(bridged.some((read) => read.called && read.functions.includes("pagedReadOnlyStatement"))).toBe(true);
   });
 
-  test("only the agent's statistics read, under the operations profile, and the data profile's reads open a composed statement session", () => {
+  test("only the agent's statistics read, under the operations profile, and a legacy provider's console target, for the data profile's reads, open a composed statement session", () => {
     // The session sends its statement through the plain query, unprepared, so its callers are held here: one builder,
-    // read by one opener, read by two facades, each called by the one caller that composes its statements.
+    // read by the statistics read's one opener and by a legacy provider's console target's composed read, each called
+    // by the one caller that composes its statements.
     const sessions = callsOutsideProviders(COMPOSED_SESSION);
     expect(sessions.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${SESSION_TARGET} in ${COMPOSED_READ}`,
     ]);
     const reads = callsOutsideProviders(COMPOSED_READ);
-    expect(reads.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
-      `${COMPOSED_FACADE} in ${COMPOSED_OPENER}`,
-    ]);
-    // The profile's call is the `composed` read of the reads `openProfileReads` opens.
-    const opener = callsOutsideProviders(COMPOSED_OPENER);
-    expect(opener.map((call) => `${call.file} in ${call.declaration}`).sort()).toEqual(
-      [`${COMPOSED_FACADE} in runComposedStatement`, `${PROFILE_READS} in composed`].sort(),
+    expect(reads.map((call) => `${call.file} in ${call.declaration}`).sort()).toEqual(
+      [`${COMPOSED_FACADE} in ${COMPOSED_OPENER}`, `${SESSION_TARGET} in ${TARGET_COMPOSED_READ}`].sort(),
     );
-    expect(firstCall(declaredFunction(PROFILE_READS, "openProfileReads"), COMPOSED_OPENER)).toBeGreaterThan(-1);
-    // The statistics read's call is in the audited invoke it hands its pipeline, which acquires its provider.
+    const opener = callsOutsideProviders(COMPOSED_OPENER);
+    expect(opener.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
+      `${COMPOSED_FACADE} in runComposedStatement`,
+    ]);
+    // A console target's composed read is called by the profile's `composed` read alone, in the reads
+    // `openProfileReads` opens.
+    const targetReads = SOURCE_ROOTS.flatMap(sourceFiles)
+      .filter((file) => !file.startsWith(PROVIDER_CODE))
+      .map((file) => ({ file, text: readFileSync(join(ROOT, file), "utf8") }))
+      .filter(({ text }) => text.includes(TARGET_COMPOSED_READ))
+      .flatMap(({ file, text }) => memberReads(file, text, TARGET_COMPOSED_READ))
+      .filter((read) => read.called);
+    expect(targetReads.map(label)).toEqual([`${PROFILE_READS} in composed`]);
+    expect(
+      firstCall(declaredFunction(PROFILE_READS, "openProfileReads"), `target.${TARGET_COMPOSED_READ}`),
+    ).toBeGreaterThan(-1);
+    // The statistics read's call is in its legacy arm, which acquires its provider under the operations profile, and
+    // which the audited invoke it hands its pipeline sends through.
     const facade = callsOutsideProviders("runComposedStatement");
-    expect(facade.map((call) => `${call.file} in ${call.declaration}`)).toEqual([`${AGENT_TOOLS} in invoke`]);
+    expect(facade.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
+      `${AGENT_TOOLS} in sendLegacyStatistics`,
+    ]);
     expect(facade[0]?.names.has("AGENT_OPERATIONS_PROFILE")).toBe(true);
-    expect(firstCall(declaredFunction(AGENT_TOOLS, STATISTICS_READ), "runComposedStatement")).toBeGreaterThan(-1);
-    // The data profile's reads are opened by the profile route alone, on the provider it opened under the editor
-    // posture.
+    expect(firstCall(declaredFunction(AGENT_TOOLS, STATISTICS_READ), "sendLegacyStatistics")).toBeGreaterThan(-1);
+    // The data profile's reads are opened by the profile route alone, on the console target it opened under the
+    // editor posture.
     const profile = callsOutsideProviders("openProfileReads");
     expect(profile.map((call) => `${call.file} in ${call.declaration}`)).toEqual([`${PROFILE_ROUTE} in POST`]);
+  }, 60_000);
+
+  test("only the agent's statistics read sends a provider package engine's composed statement, on the read-only metadata session's composed statements target", () => {
+    // The facade sends its statement as a plain execute, so its one caller is the statistics read's package arm, whose
+    // statement is composed inside `readStatisticsForGrounding` from the engine's dialect, on the target the drive's
+    // `composedStatements` opens; that target is built only over the read-only metadata session's entry.
+    const facade = callsOutsideProviders("runComposedSessionStatement");
+    expect(facade.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
+      `${AGENT_TOOLS} in sendPackageStatistics`,
+    ]);
+    expect(firstCall(declaredFunction(AGENT_TOOLS, STATISTICS_READ), "sendPackageStatistics")).toBeGreaterThan(-1);
+    const targets = callsOutsideProviders("entryComposedStatementsTarget");
+    expect(targets.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
+      `${EDITOR_PROVIDER} in readOnlyMetadataSession`,
+    ]);
+    expect(
+      firstCall(declaredFunction(EDITOR_PROVIDER, "readOnlyMetadataSession"), "getOrCreateReadOnlyMetadataSession"),
+    ).toBeGreaterThan(-1);
   }, 60_000);
 
   test("the data profile route calls no provider statement member: its reads run through the host core", () => {
@@ -642,6 +691,18 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     expect(reached).toEqual([]);
     // The scan is not vacuous: the route reads its statements through the profile's reads.
     expect(firstCall(declaredFunction(PROFILE_ROUTE, "POST"), "openProfileReads")).toBeGreaterThan(-1);
+  });
+
+  test("the data profile route opens every engine's editor session through its console target, within the connect budget its record states", () => {
+    const post = declaredFunction(PROFILE_ROUTE, "POST");
+    const calls = (names: readonly string[]) => names.filter((name) => firstCall(post, name) > -1);
+    expect(calls(["editorTarget", "openWithinBudget", "packageConnectBudget"])).toEqual([
+      "editorTarget",
+      "openWithinBudget",
+      "packageConnectBudget",
+    ]);
+    // No second open, no open by type, and no fact read off a legacy connection or a provider's type.
+    expect(calls(["openWithinCall", "editorProvider", "legacyConnection", "servedEngineRecord"])).toEqual([]);
   });
 });
 

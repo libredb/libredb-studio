@@ -148,7 +148,9 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     // connection flags module it reads three records from, the error classes and the error codes, each named below
     // with its exact value imports. The SDK's SQL grammar facts joined it when the engine rows started importing the
     // compatibility default from `@libredb/provider-sdk/sql`: the specifier resolves through the package's `exports`,
-    // and each file it reaches value-imports only files of its own directory.
+    // and each file it reaches value-imports only files of its own directory. The grammar compiler and the canonical
+    // JSON text it compares a fact with its absent reading by are the SDK's since they moved there, so the registry
+    // reaches them through the same entry.
     const valueSpecifiers = (source: string): readonly string[] =>
       [...source.matchAll(/^(?:import|export)\s(?!type\s)[^;]*?from\s+"([^"]+)"/gm)].map((match) => match[1]);
     const resolve = (specifier: string, from: string): string => {
@@ -193,11 +195,19 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     );
     expect(outside).toEqual([]);
     const sdkFiles = [...registry].filter((file) => file.startsWith(SDK_SQL_SOURCE));
-    // The entry re-exports the shared SQL writing vocabulary beside the grammar facts, a frozen list with no import.
+    // The entry re-exports the shared SQL writing vocabulary and the functions it names, the shared migration DDL
+    // vocabulary, the declared column types collector, the span and word readers, the grammar compiler and its
+    // canonical JSON text, beside the grammar facts, each a module that imports only modules of its own directory.
     expect(sdkFiles.sort()).toEqual([
+      `${SDK_SQL_SOURCE}canonical-json.ts`,
+      `${SDK_SQL_SOURCE}column-types.ts`,
+      `${SDK_SQL_SOURCE}grammar-facts.ts`,
       `${SDK_SQL_SOURCE}grammar.ts`,
       `${SDK_SQL_SOURCE}index.ts`,
+      `${SDK_SQL_SOURCE}migration-ddl.ts`,
+      `${SDK_SQL_SOURCE}spans.ts`,
       `${SDK_SQL_SOURCE}sql-writing.ts`,
+      `${SDK_SQL_SOURCE}words.ts`,
     ]);
     for (const file of sdkFiles) {
       for (const specifier of valueSpecifiers(fs.readFileSync(path.join(ROOT, file), "utf8"))) {

@@ -36,6 +36,7 @@ import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { plantedClientCatalog, withAgentRail, withGrants } from "../../../helpers/planted-client-catalog";
 import {
+  agentRailOfRecords,
   BUNDLED_CLIENT_PACKS,
   DECLARED_AGENT_LANGUAGES,
   languageClientPack as bundledClientPack,
@@ -43,8 +44,15 @@ import {
   registryOf,
 } from "../../../helpers/bundled-agent-registry";
 import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { randomUUID } from "node:crypto";
+import { servedAvailabilityTables } from "@/lib/agent/languages/server";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
+import { canonicalJsonText } from "@/lib/db/canonical-json";
+import { withCatalog } from "../../../helpers/package-catalog";
+import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 /**
  * The rail's one-axis reading of what the selected mode does to the database.
@@ -109,17 +117,53 @@ describe("agentPosture in plan mode", () => {
     );
   });
 
-  test("the engines named as capturing by a catalog read are PostgreSQL and SQLite, written out", () => {
-    // The literal beside the derived one above: the mirror and its source could move together.
-    const posture = agentPosture({
-      catalog: CATALOG,
-      mode: "planning",
-      engine: null,
-      engineLabel: "",
-      handover: false,
+  test("the engines named as capturing by a catalog read are written out, a package's among them", () => {
+    // The literal beside the derived one above: the mirror and its source could move together. The catalog is the
+    // test's own, PostgreSQL's entry beside a planted package engine that states a capture. The legacy engines named
+    // are the legacy dialect registry's, whatever the catalog holds, so the literal pins the first of them and the
+    // package engine, which the sentence names last.
+    const capturing = plantedSqlOverlay({
+      capture: { kinds: ["columns"] as const, kindWords: [], build: () => new Map() },
+      edit: (engine: { [key: string]: unknown }) => {
+        engine.displayName = "Acme Capturing";
+      },
     });
+    const engines = new Map([...capturing.catalog.engines].filter(([id]) => id === "postgres" || id === capturing.id));
+    const catalog: ClientCatalog = JSON.parse(
+      canonicalJsonText(
+        clientCatalogOf(engines, new Map(), agentRailOfRecords(engines)),
+        "written-out capture catalog",
+      ),
+    );
 
-    expect(posture.body).toContain("On PostgreSQL and SQLite that capture is itself a catalog read");
+    const posture = agentPosture({ catalog, mode: "planning", engine: null, engineLabel: "", handover: false });
+
+    expect(posture.body).toContain("On PostgreSQL");
+    expect(posture.body).toContain(" and Acme Capturing that capture is itself a catalog read");
+  });
+
+  test("a package engine with a capture is named among the engines whose grounding is a composed catalog read", () => {
+    const capture = { kinds: ["columns"] as const, kindWords: [], build: () => new Map() };
+    const named = (displayName: string) => (engine: { [key: string]: unknown }) => {
+      engine.displayName = displayName;
+    };
+    const capturing = plantedSqlOverlay({ capture, edit: named("Acme Capturing") });
+    const ungranted = plantedSqlOverlay({ capture, grantsLanguage: false, edit: named("Acme Ungranted") });
+    const plain = plantedSqlOverlay({ edit: named("Acme Plain") });
+    const engines = new Map([...capturing.catalog.engines, ...ungranted.catalog.engines, ...plain.catalog.engines]);
+    const catalog: ClientCatalog = JSON.parse(
+      canonicalJsonText(clientCatalogOf(engines, new Map(), agentRailOfRecords(engines)), "planted capture catalog"),
+    );
+
+    const posture = agentPosture({ catalog, mode: "planning", engine: null, engineLabel: "", handover: false });
+
+    // The bundled engines by their labels, as on the bundled catalog, then the package engine by its display name.
+    const bundled = catalogPlanDialects().map((type) => getDBConfig(type as DatabaseType).label);
+    expect(posture.body).toContain(
+      `On ${namedList([...bundled, "Acme Capturing"])} that capture is itself a catalog read`,
+    );
+    expect(posture.body).not.toContain("Acme Ungranted");
+    expect(posture.body).not.toContain("Acme Plain");
   });
 
   test("an engine agent mode cannot execute on gets the identical plan posture", () => {
@@ -139,31 +183,6 @@ describe("agentPosture in plan mode", () => {
     });
 
     expect(onMongo).toEqual(onPostgres);
-  });
-
-  /**
-   * Modbus's grounding is the connection's register map, which sends the device nothing, but opening the connection
-   * dials it, so "nothing else reaches the database" was not true there. Its language pack names the dial for what it
-   * is, and the plan posture is otherwise the shared one.
-   */
-  test("on Modbus it names the dial that opening the connection makes, and says no request is sent", () => {
-    const onModbus = agentPosture({
-      catalog: CATALOG,
-      mode: "planning",
-      engine: "modbus",
-      engineLabel: getDBConfig("modbus").label,
-      handover: true,
-    });
-
-    expect(onModbus.tone).toBe("safe");
-    expect(onModbus.headline).toBe("Executes nothing it drafts");
-    expect(onModbus.qualifier).toBe(
-      "the register map grounds it; opening the connection dials the device, and no request is sent to it",
-    );
-    expect(onModbus.title).toBe("Plan mode drafts, and never runs what it drafted");
-    expect(onModbus.body).toBe(
-      "Plan mode never sends the request it wrote. It is grounded on the connection's register map, which is read without a request to the device, and it is where the inventory in Run details came from. Opening the connection to read it dials the device's port and closes the connection again, and no Modbus request is sent to the device.",
-    );
   });
 
   test("the hand-over tick cannot widen plan mode", () => {
@@ -193,8 +212,8 @@ describe("agentPosture in plan mode", () => {
       agentPosture({
         catalog: CATALOG,
         mode: "planning",
-        engine: "sqlite",
-        engineLabel: getDBConfig("sqlite").label,
+        engine: "postgres",
+        engineLabel: getDBConfig("postgres").label,
         handover: false,
       }),
     );
@@ -240,8 +259,8 @@ describe("agentPosture in agent mode, on an engine it can execute on", () => {
     const posture = agentPosture({
       catalog: CATALOG,
       mode: "agent",
-      engine: "sqlite",
-      engineLabel: getDBConfig("sqlite").label,
+      engine: "postgres",
+      engineLabel: getDBConfig("postgres").label,
       handover: true,
     });
 
@@ -571,27 +590,6 @@ describe("the posture on etcd", () => {
   });
 });
 
-describe("the posture on RabbitMQ", () => {
-  const posture = agentPosture({
-    catalog: CATALOG,
-    mode: "agent",
-    engine: "rabbitmq",
-    engineLabel: "RabbitMQ",
-    handover: false,
-  });
-
-  test("names exactly what the agent reads: each message's offset and body size, never a value", () => {
-    expect(posture.qualifier).toBe(
-      `metadata only, ${STATEMENT_BUDGETS.maxResultRows} rows and ${STATEMENT_BUDGETS.statementTimeoutMs / 1000} s per read, over a client that cannot take a message`,
-    );
-    expect(posture.body).toContain(
-      "answers each message's offset and body size, never its body, headers, properties or routing key",
-    );
-    expect(posture.body).toContain("refuses a classic or quorum queue before any frame");
-    expect(posture.body).not.toMatch(/payload|headers are shown|message cells/);
-  });
-});
-
 describe("the posture on S3-compatible object storage", () => {
   const posture = agentPosture({
     catalog: CATALOG,
@@ -649,38 +647,6 @@ describe("the posture on Google Cloud Firestore", () => {
       "Studio's agent client holds only three kinds of request, a collection id listing, a count that nothing narrows and a read of one named document's times, so it cannot",
     );
     expect(posture.body).not.toContain("those three kinds");
-  });
-});
-
-describe("the posture on SNMP", () => {
-  const posture = agentPosture({
-    catalog: CATALOG,
-    mode: "agent",
-    engine: "snmp",
-    engineLabel: "SNMP",
-    handover: false,
-  });
-
-  test("names exactly what the agent reads: the device's values through four named commands, never a write", () => {
-    expect(posture.qualifier).toBe(
-      `${STATEMENT_BUDGETS.maxResultRows} rows and ${STATEMENT_BUDGETS.statementTimeoutMs / 1000} s per read, over a client that sends only Get, GetNext and GetBulk, with the SNMP security modules withheld`,
-    );
-    expect(posture.body).toContain(
-      "each one of the console's four commands, get, next, walk and table, and answers the device's values as the console renders them",
-    );
-    expect(posture.body).toContain("Studio's agent client holds only the Get, GetNext and GetBulk requests");
-    expect(posture.body).not.toMatch(/metadata only|those three/);
-  });
-
-  test("names every withheld module, and why, and counts none of them", () => {
-    expect(posture.body).toContain(
-      "Withheld, because they hold community strings, user names, keys and access rules, are SNMP-TARGET-MIB, SNMP-NOTIFICATION-MIB, SNMP-PROXY-MIB, SNMP-USER-BASED-SM-MIB, SNMP-VIEW-BASED-ACM-MIB, SNMP-COMMUNITY-MIB, SNMP-SSH-TM-MIB, SNMP-TSM-MIB, SNMP-TLS-TM-MIB, SNMP-USM-DH-OBJECTS-MIB and Net-SNMP's NET-SNMP-VACM-MIB, and, because a command line, a script's output or a copy's login can carry credentials, the running processes (HOST-RESOURCES-MIB::hrSWRun), the commands the agent runs and what they print (NET-SNMP-AGENT-MIB::nsExtensions, UCD-SNMP-MIB::extTable and UCD-SNMP-MIB::prErrFixCmd) and Cisco's file copies (CISCO-CONFIG-COPY-MIB and CISCO-FLASH-MIB::ciscoFlashCopyTable);",
-    );
-    expect(posture.body).toContain(
-      "a walk that covers one steps over it and names it, and a walk inside one is refused",
-    );
-    expect(posture.body).not.toMatch(/\b(?:Six|six|Eleven|eleven) modules\b/);
-    expect(posture.body).toContain("The community never reaches an answer.");
   });
 });
 
@@ -809,9 +775,18 @@ describe("what a language pack supplies to the posture", () => {
       .map((entry) => entry.name);
     // Every language has a pack module but one a declaration states as data, which has no module of its own.
     const dataDeclared = new Set<string>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
-    // A census pin: no bundled declaration states a language as data since Kafka, the one engine that did, moved into
-    // its provider package.
-    expect([...dataDeclared]).toEqual([]);
+    // The bundled languages stated as data are the legacy part of the languages every shipped engine's declaration or
+    // manifest states with an agent part.
+    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData?.agent ? [{ layout, name: declaration.statementLanguageData.name }] : [],
+    );
+    expect(stated.length).toBeGreaterThan(0);
+    expect([...dataDeclared].sort()).toEqual(
+      stated
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ name }) => name)
+        .sort(),
+    );
     expect([...modules].sort()).toEqual(LANGUAGES.filter((language) => !dataDeclared.has(language)).sort());
     for (const language of modules) {
       const source = readFileSync(join(LANGUAGES_DIR, language, "client.ts"), "utf8");
@@ -853,6 +828,16 @@ describe("the agent rail's words of a language declared as data", () => {
     const rail = agentRailOf(declared, packs);
     expect(rail).toEqual({ reads: packs[language].posture.reads(STATEMENT_BUDGETS) });
     expect([Object.isFrozen(rail), Object.isFrozen(rail?.reads)]).toEqual([true, true]);
+    // A language that states no plan posture carries none, so its entry is the one it was before a language could.
+    expect(rail !== null && "plan" in rail).toBe(false);
+    // One that states one carries it beside its reads words, frozen.
+    const plan = markedWords();
+    const planned = agentRailOf(declared, {
+      ...packs,
+      [language]: { ...packs[language], posture: { ...packs[language].posture, plan: () => plan } },
+    });
+    expect(planned).toEqual({ reads: packs[language].posture.reads(STATEMENT_BUDGETS), plan });
+    expect(Object.isFrozen(planned?.plan)).toBe(true);
     for (const record of LEGACY_ENGINES.values()) {
       const granted = record.grants.statementLanguage;
       if (granted !== null && !Object.hasOwn(MODULE_CLIENT_PACKS, granted)) continue;
@@ -860,13 +845,12 @@ describe("the agent rail's words of a language declared as data", () => {
     }
   });
 
-  test("agentRailOf refuses a declared facet that offers a plan, widened words or a hand-over the catalog does not carry, and a grant its registry holds no facet for, by name", () => {
+  test("agentRailOf refuses a declared facet that offers widened words or a hand-over the catalog does not carry, and a grant its registry holds no facet for, by name", () => {
     const { record, granted, packs } = plantedGrant();
     const pack = packs[granted];
     const copy = { qualifier: "q", title: "t", body: "b" };
     const changed = (facet: AgentLanguageClientPack) => ({ ...packs, [granted]: facet });
     const cases: [AgentLanguageClientPack, string][] = [
-      [{ ...pack, posture: { ...pack.posture, plan: () => copy } }, "a plan arm"],
       [{ ...pack, posture: { ...pack.posture, widened: () => copy } }, "a widened arm"],
       [
         {
@@ -931,6 +915,30 @@ describe("the agent rail's words of a language declared as data", () => {
     expect(railLanguageOf(CATALOG.engines.find(({ id }) => id === "spark") as never)).toBeNull();
   });
 
+  test("plan mode on an engine granted a declared language shows the plan posture its catalog entry carries", () => {
+    const language = marked("acmelang");
+    const words = markedWords();
+    const plan = markedWords();
+    const catalog = withAgentRail(CATALOG, "mongodb", language, { reads: words, plan });
+    const base = { catalog, engine: "mongodb" as const, engineLabel: "MongoDB" };
+    for (const handover of [false, true]) {
+      expect(agentPosture({ ...base, mode: "planning", handover })).toEqual({
+        tone: "safe",
+        headline: "Executes nothing it drafts",
+        ...plan,
+      });
+      // Agent mode reads its reads words still.
+      expect(agentPosture({ ...base, mode: "agent", handover })).toEqual({
+        tone: "reads",
+        headline: "Reads only",
+        ...words,
+      });
+    }
+    const entry = catalog.engines.find(({ id }) => id === "mongodb");
+    if (entry === undefined) throw new Error("the catalog serves no mongodb");
+    expect(railLanguageOf(entry)).toEqual({ module: null, id: language, reads: words, plan });
+  });
+
   test("an entry granted a language that is no module language and carries no rail words is refused by name", () => {
     const language = marked("acmelang");
     const catalog = withAgentRail(CATALOG, "mongodb", language, null);
@@ -938,6 +946,64 @@ describe("the agent rail's words of a language declared as data", () => {
       expect(() => agentPosture({ catalog, mode, engine: "mongodb", engineLabel: "MongoDB", handover: false })).toThrow(
         `mongodb is granted the statement language ${JSON.stringify(language)}, which is no module language, and its engine catalog entry carries no agent rail words: a host defect of the catalog's composition.`,
       );
+    }
+  });
+});
+
+/*
+  A provider package's SQL engine whose declared dialect composes what data-analysis requires opens that workflow with
+  the hand-over at the start route, and the rail reads its catalog entry's grant as any SQL engine's: the consent is in
+  the SQL language's own terms, the very string a bundled SQL engine is shown.
+*/
+describe("the hand-over on a package SQL engine", () => {
+  test("a package SQL engine is offered the hand-over in the SQL language's own terms", async () => {
+    const planted = plantedSqlOverlay();
+    const client: ClientCatalog = JSON.parse(
+      canonicalJsonText(
+        clientCatalogOf(
+          planted.catalog.engines,
+          planted.catalog.unavailable,
+          agentRailOfRecords(planted.catalog.engines),
+        ),
+        "planted SQL overlay catalog",
+      ),
+    );
+    const entry = client.engines.find(({ id }) => id === planted.id);
+    if (entry === undefined) throw new Error(`the planted client catalog serves no ${planted.id}`);
+    const language = railLanguageOf(entry);
+    expect(language).toEqual({ module: "sql" });
+    // The start route opens data-analysis on it with the hand-over, from the variant the rail reads.
+    await withCatalog(planted.catalog, () => {
+      const availability = manifest.workflowAvailability(
+        "agent",
+        "data-analysis",
+        planted.record,
+        servedAvailabilityTables(),
+      );
+      expect(availability).toMatchObject({ open: true, variant: { canAutoExecute: true } });
+    });
+    expect(handoverLanguageOf(language as never, "data-analysis")).toBe("sql");
+    const posture = agentPosture({
+      catalog: client,
+      mode: "agent",
+      engine: planted.id as DatabaseType,
+      engineLabel: planted.record.displayName,
+      handover: true,
+    });
+    const bundled = agentPosture({
+      catalog: CATALOG,
+      mode: "agent",
+      engine: "postgres",
+      engineLabel: getDBConfig("postgres").label,
+      handover: true,
+    });
+    expect(posture).toEqual(bundled);
+    expect(posture.body).toBe(autoExecuteTerms("investigation", "sql"));
+    for (const workflow of WORKFLOW_TYPES) {
+      expect([workflow, handoverLanguageOf(language as never, workflow)]).toEqual([
+        workflow,
+        handoverLanguageOf({ module: "sql" }, workflow),
+      ]);
     }
   });
 });
@@ -954,10 +1020,15 @@ describe("the engine names follow the catalog", () => {
       ...CATALOG,
       engines: CATALOG.engines.map((engine) => ({
         ...engine,
-        grants: { ...engine.grants, agentExecution: ["postgres", "sqlite", "mysql"].includes(engine.id) },
+        grants: { ...engine.grants, agentExecution: ["postgres", "mssql", "mysql"].includes(engine.id) },
       })),
     };
-    expect(agentExecutionEngineNames(three)).toEqual(["MySQL", "PostgreSQL", "SQLite"]);
+    // The three entries' display names, in the catalog's order: read from the entries, not written.
+    const names = three.engines
+      .filter((engine) => ["postgres", "mssql", "mysql"].includes(engine.id))
+      .map((engine) => engine.client.displayName);
+    expect(names).toHaveLength(3);
+    expect(agentExecutionEngineNames(three)).toEqual(names);
     const blocked = agentPosture({
       catalog: three,
       mode: "agent",
@@ -965,10 +1036,10 @@ describe("the engine names follow the catalog", () => {
       engineLabel: getDBConfig("spark").label,
       handover: false,
     });
-    expect(blocked.body).toContain("boundary it declares: MySQL, PostgreSQL and SQLite.");
+    expect(blocked.body).toContain(`boundary it declares: ${namedList(names)}.`);
     expect(
       agentPosture({ catalog: three, mode: "agent", engine: null, engineLabel: "", handover: false }).body,
-    ).toContain("boundary it declares: MySQL, PostgreSQL and SQLite.");
+    ).toContain(`boundary it declares: ${namedList(names)}.`);
     expect(
       agentPosture({ catalog: three, mode: "agent", engine: "mysql", engineLabel: "MySQL", handover: false }).tone,
     ).toBe("reads");
@@ -1072,23 +1143,26 @@ describe("a connection whose last run was refused for the connection itself", ()
     expect(posture.body).toStartWith(refusal);
   });
 
-  test.each(["mqtt", "sparkplug", "opcua", "mtconnect"] as const)(
-    "the refused arm on an engine without a reading does not say the operations workflow runs (%s)",
-    (engine) => {
-      const posture = agentPosture({
-        catalog: CATALOG,
-        mode: "agent",
-        engine,
-        engineLabel: getDBConfig(engine).label,
-        handover: false,
-        refusedHere: refusal,
-      });
-      expect(posture.tone).toBe("blocked");
-      expect(posture.qualifier).toBe("plan mode drafts here");
-      expect(posture.body).toBe(`${refusal} Plan mode drafts on every connection.`);
-      expect(`${posture.qualifier} ${posture.body}`).not.toContain("operations workflow");
-    },
-  );
+  test("the refused arm on an engine without a reading does not say the operations workflow runs", () => {
+    // A served package engine granted a statement language and agent execution, and no reading.
+    const catalog = withGrants(plantedClientCatalog(["acmestoreone"]).client, "acmestoreone", {
+      statementLanguage: "sql",
+      agentExecution: true,
+      agentReadings: [],
+    });
+    const posture = agentPosture({
+      catalog,
+      mode: "agent",
+      engine: "acmestoreone" as DatabaseType,
+      engineLabel: "Acme Store",
+      handover: false,
+      refusedHere: refusal,
+    });
+    expect(posture.tone).toBe("blocked");
+    expect(posture.qualifier).toBe("plan mode drafts here");
+    expect(posture.body).toBe(`${refusal} Plan mode drafts on every connection.`);
+    expect(`${posture.qualifier} ${posture.body}`).not.toContain("operations workflow");
+  });
 
   test("the refused arm on an engine with a reading still names the operations workflow", () => {
     const posture = agentPosture({
@@ -1234,16 +1308,26 @@ describe("core decides the tone and the headline from the arm and the review rec
   });
 
   test("the not-reviewed arm on an engine that offers no reading names only plan mode as the way forward", () => {
-    const unreviewed = withGrants(CATALOG, "mqtt", { agentExecution: false });
-    expect(CATALOG.engines.find((engine) => engine.id === "mqtt")?.grants.agentReadings).toEqual([]);
+    // A served package engine granted a statement language without agent execution, and no reading.
+    const unreviewed = withGrants(plantedClientCatalog(["acmestoreone"]).client, "acmestoreone", {
+      statementLanguage: "sql",
+      agentExecution: false,
+      agentReadings: [],
+    });
     expect(
-      agentPosture({ catalog: unreviewed, mode: "agent", engine: "mqtt", engineLabel: "MQTT", handover: false }),
+      agentPosture({
+        catalog: unreviewed,
+        mode: "agent",
+        engine: "acmestoreone" as DatabaseType,
+        engineLabel: "Acme Store",
+        handover: false,
+      }),
     ).toEqual({
       tone: "blocked",
-      headline: "Cannot execute on MQTT",
+      headline: "Cannot execute on Acme Store",
       qualifier: "plan mode drafts here",
-      title: "Studio has not reviewed agent mode's read-only statement path on MQTT",
-      body: manifest.notReviewedSentence("MQTT", false),
+      title: "Studio has not reviewed agent mode's read-only statement path on Acme Store",
+      body: manifest.notReviewedSentence("Acme Store", false),
     });
   });
 

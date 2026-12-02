@@ -11,7 +11,7 @@
  * value it typed itself. The ids come from two places and not one:
  *
  * - The 89 BASIC languages are registered by one call per language inside
- *   `basic-languages/monaco.contribution.js`. `sql`, `pgsql`, `mysql`, `lua` and `redis` are all
+ *   `basic-languages/monaco.contribution.js`. `sql`, `pgsql`, `mysql` and `lua` are all
  *   there, and `plsql`, `tsql` and `cql` are NOT, which is the whole reason Oracle, SQL Server and
  *   Cassandra declare `sql` rather than their own dialect.
  * - The four RICH languages (`css`, `html`, `json`, `typescript`) are separate worker-backed
@@ -83,7 +83,9 @@ import { INFLUXQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/influxdb/inf
 import { KUBECTL_LANGUAGE_ID } from "@/lib/db/providers/platform/kubernetes/editor-syntax";
 import { PROMQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/prometheus/editor-syntax";
 import type { DatabaseType } from "@/lib/types";
+import { censusOf } from "../helpers/engine-census";
 import { SOURCE_PART_FALLBACK_LANGUAGE } from "../helpers/object-surface-conformance";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /**
@@ -202,6 +204,9 @@ const unconnected = (type: BundledEngineId): DatabaseConnection =>
  */
 const MARIADB_FLAVOUR = "mariadb";
 
+/** The source-bearing kinds the MariaDB branch adds to the MySQL ones: `package` and `sequence`. */
+const MARIADB_EXTRA_KINDS = 2;
+
 /**
  * The mysql provider with a MariaDB server's flavour already measured onto it.
  *
@@ -258,7 +263,7 @@ describe("the installed editor's language ids", () => {
     expect(basic.size).toBe(BASIC_LANGUAGE_COUNT);
     // Positive controls first. A broken pattern makes the size wrong, and these say the ids it did
     // find are language ids rather than whatever else the minified bundle holds.
-    for (const id of ["sql", "pgsql", "mysql", "lua", "redis"]) expect([...basic]).toContain(id);
+    for (const id of ["sql", "pgsql", "mysql", "lua"]) expect([...basic]).toContain(id);
 
     // The negative half, which is only meaningful next to the positives above: these three are the
     // dialects the fleet WOULD declare if the editor knew them, and the reason Oracle, SQL Server
@@ -300,7 +305,8 @@ describe("the installed editor's language ids", () => {
     // screen would say so. The control is an id the bundle does ship, read through the same set.
     expect(basic.has(PROMQL_LANGUAGE_ID)).toBe(false);
     expect(rich).not.toContain(PROMQL_LANGUAGE_ID);
-    expect(basic.has("redis")).toBe(true);
+    expect(basic.has("lua")).toBe(true);
+    expect(basic.has("pgsql")).toBe(true);
   });
 
   test("no id the installed editor registers is named etcd, so the etcd language's tokens provider is the one in charge (#1089)", () => {
@@ -332,11 +338,16 @@ describe("the installed editor's language ids", () => {
     expect(basic.has("sql")).toBe(true);
   });
 
-  test("no id the installed editor registers is named milvus, qdrant, oxia, s3, kubectl or firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
+  test("no id the installed editor registers is a console language an engine's census states, nor named oxia, s3, kubectl or firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
     // registerConsoleLanguage, registerOxiaLanguage, registerS3Language, registerKubectlLanguage and
     // registerFirestoreLanguage return early when their id is already registered, as registerEtcdLanguage does, so a built-in id of any of these names would leave
-    // the console lexer out of the editor.
-    for (const id of ["milvus", "qdrant", "oxia", "s3", KUBECTL_LANGUAGE_ID, FIRESTORE_LANGUAGE_ID]) {
+    // the console lexer out of the editor. The console languages are the ones whose census `editorLanguage` states a console.
+    const consoles = legacyEngineIds().flatMap((id) => {
+      const language = censusOf(id).editorLanguage;
+      return language?.console === true ? [language.id] : [];
+    });
+    expect(consoles.length).toBeGreaterThan(0);
+    for (const id of [...consoles, "oxia", "s3", KUBECTL_LANGUAGE_ID, FIRESTORE_LANGUAGE_ID]) {
       expect(basic.has(id)).toBe(false);
       expect(rich).not.toContain(id);
       expect(core.has(id)).toBe(false);
@@ -366,25 +377,10 @@ describe("the installed editor's language ids", () => {
       // first.
       expect(declared.map((entry) => entry.where)).toContain("mysql/package");
       expect(declared.map((entry) => entry.where)).toContain("mysql/sequence");
-      // 69 before etcd (#1089), whose five kinds with a source each declare `json` (object-source-declarations),
-      // 74 before Db2 (#786), whose five kinds with a source each declare `sql`, 79 before Qdrant, whose
-      // collection declares `json`, 80 before Milvus, whose collection declares `json` too, 81 before Oxia,
-      // whose shard and key each declare `json`, 83 before Databend, whose four kinds each declare `sql`, 87 before
-      // S3, whose bucket and object each declare `json`, 89 before Kubernetes, whose 37 built-in kinds each declare
-      // `yaml`, 127 before Firestore, whose document kind declares `json`, 128 before RabbitMQ, whose stream, queue
-      // and exchange each declare `json`, 131 before Snowflake, whose nine kinds with a source each declare `sql`,
-      // 140 before OPC UA, whose node declares `json` too, 141 before Apache Spark, whose table and view kinds
-      // each declare `sql`, and 143 before MTConnect, whose asset declares `xml`.
-      // falling back to plaintext (#1722).
-      // 144 since NETCONF's two kinds joined (#1724): a node declares `plaintext`, the first kind in
-      // the fleet to declare it, and a key declares `xml`. `plaintext` is the honest answer rather
-      // than a near relative: the installed bundle registers no YANG, and declaring `ini` or `sql`
-      // for a module's text would colour it as something it is not.
-      // 146 with that pair, and 148 since Sparkplug B's two kinds joined (#1720): a node and a device
-      // each declare `json`, the payload this provider decodes a birth certificate into. 149 since Weaviate's
-      // collection joined (#1566), declaring `json`, the two-part Source of its schema and its state. 146 since Kafka's
-      // topic, consumer group and broker, each declaring `json`, moved with Kafka into its provider package.
-      expect(declared).toHaveLength(146);
+      // Every source-bearing kind the census modules state (each declares a sourceLanguage, which
+      // tests/isolated/object-source-declarations.test.ts holds), plus MariaDB's `package` and `sequence`.
+      const stated = legacyEngineIds().reduce((sum, type) => sum + censusOf(type).sourceDeclarations.length, 0);
+      expect(declared).toHaveLength(stated + MARIADB_EXTRA_KINDS);
 
       const unregistered = declared.filter((entry) => !registered.has(entry.language));
       // Named, so a failure says which kind on which engine declared what, rather than false. This
@@ -394,25 +390,22 @@ describe("the installed editor's language ids", () => {
       // guard that had not executed.
       expect(unregistered.map((entry) => `${entry.where}: ${entry.language}`)).toEqual([]);
 
-      // Non-vacuous in CONTENT and not only in count: these are the seven distinct languages the
-      // fleet declares, so a population that reached only the SQL engines fails here rather than
-      // passing a membership loop that never saw `json` or `lua`. `xml` is the seventh and MTConnect's
-      // asset is the only kind that declares it (#1722): an asset IS an XML document, which is why the
-      // Source tab shows the agent's own bytes rather than a re-encoding of them.
-      expect([...new Set(declared.map((entry) => entry.language))].sort()).toEqual([
-        "json",
-        "lua",
-        "mysql",
-        "pgsql",
-        // The eighth, and the first that declares an ABSENCE rather than a language: NETCONF's node
-        // answers a YANG module's text, the bundle registers no YANG, and `plaintext` says so instead
-        // of pretending. The editor CORE registers it, which is why it passes the membership check
-        // above (#1724).
-        "plaintext",
-        "sql",
-        "xml",
-        "yaml",
-      ]);
+      // Non-vacuous in CONTENT and not only in count: these are the distinct languages the census
+      // modules state for the fleet's source-bearing kinds (each entry is `kind/language`), so a
+      // population that reached only the SQL engines fails here rather than passing a membership loop
+      // that never saw `json`. MTConnect's asset declares `xml` (#1722): an asset IS an XML document,
+      // which is why the Source tab shows the agent's own bytes rather than a re-encoding of them. And
+      // NETCONF's node declares an ABSENCE rather than a language: it answers a YANG module's text, the
+      // bundle registers no YANG, and `plaintext` says so instead of pretending. The editor CORE
+      // registers it, which is why it passes the membership check above (#1724). MariaDB's two kinds
+      // declare languages the census already states.
+      const statedLanguages = new Set(
+        legacyEngineIds().flatMap((type) =>
+          censusOf(type).sourceDeclarations.map((declaration) => declaration.slice(declaration.indexOf("/") + 1)),
+        ),
+      );
+      expect(statedLanguages).toContain("json");
+      expect([...new Set(declared.map((entry) => entry.language))].sort()).toEqual([...statedLanguages].sort());
     });
   });
 });

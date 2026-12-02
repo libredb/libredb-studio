@@ -7,16 +7,6 @@ import type { ConnectionStringEntry } from "./projection";
 export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, ConnectionStringEntry>> = Object.freeze({
   bigquery: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   cassandra: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  clickhouse: Object.freeze({
-    scheme: "clickhouse",
-    urlTls: null,
-    paste: Object.freeze({
-      reader: "pasteReader",
-      catchAll: true,
-      formats: Object.freeze(["clickhouse://", "http(s)://"] as const),
-    }),
-    seedCheck: null,
-  }),
   couchbase: Object.freeze({
     scheme: "couchbase",
     urlTls: null,
@@ -44,12 +34,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
   influxdb3: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   kubernetes: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   libredb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  libsql: Object.freeze({
-    scheme: "libsql",
-    urlTls: null,
-    paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["libsql://"] as const) }),
-    seedCheck: null,
-  }),
   milvus: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   modbus: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   mongodb: Object.freeze({
@@ -58,7 +42,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["mongodb://"] as const) }),
     seedCheck: null,
   }),
-  mqtt: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   mssql: Object.freeze({
     scheme: "mssql",
     urlTls: "urlTls",
@@ -120,8 +103,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["sc://"] as const) }),
     seedCheck: null,
   }),
-  sparkplug: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  sqlite: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   trino: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   weaviate: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
 });

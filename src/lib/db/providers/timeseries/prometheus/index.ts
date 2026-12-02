@@ -43,6 +43,8 @@
 import { BaseDatabaseProvider } from "@/lib/db/base-provider";
 import { DatabaseConfigError, QueryError, RefusedBeforeSendError } from "@/lib/db/errors";
 import { endpointUrl, httpOrigin } from "@/lib/db/http/endpoint";
+import { tunnelTlsIdentityOptions } from "@/lib/db/http/egress-policy";
+import { tlsIdentityOf } from "@/lib/db/http/node-transport";
 import type {
   ActiveSessionDetails,
   Container,
@@ -69,6 +71,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { assertReadOnlyBudget } from "@/lib/db/read-only-budget";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
@@ -356,7 +359,15 @@ export class PrometheusProvider extends BaseDatabaseProvider {
 
   public async connect(): Promise<void> {
     try {
-      const tls = tlsMaterialFor(this.config.ssl);
+      const material = tlsMaterialFor(this.config.ssl);
+      // Through an SSH tunnel the URL names the tunnel's local forward, so the certificate is checked against the far
+      // end, and a certificate that does not name it fails with that name; directly node:https checks it against the
+      // URL's host. validate() has refused a connection with no host.
+      const identity = material === null ? null : tlsIdentityOf(this.config, this.config.host ?? "");
+      const tls =
+        material !== null && identity?.throughTunnel
+          ? { ...material, ...tunnelTlsIdentityOptions(identity.name) }
+          : material;
       // Nothing is sent until both checks have passed: building the endpoint validates the host and
       // the port (#1085 S1), and building the transport validates the credential (#1085 S3), so a
       // value that cannot go into a URL or a header is refused here, before any request carries it.
@@ -673,3 +684,11 @@ export class PrometheusProvider extends BaseDatabaseProvider {
     return { provider: this.type, query, timeoutMs: this.queryTimeout, host: this.config.host, port: this.config.port };
   }
 }
+
+/**
+ * The `prometheus` provider build, which the legacy adapter's open loads through the generated legacy provider index
+ * and calls with the connection's copy, the options, the build context and core's host: it constructs a
+ * `PrometheusProvider`, unconnected. The execution context decides whether the handle answers agent reads.
+ */
+export const PROMETHEUS_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new PrometheusProvider(connection, options, context);

@@ -24,8 +24,6 @@ import { KUBECTL_MAX_TEXT_BYTES } from "@/lib/languages/kubectl/commands";
 import { kubectlRefusal } from "@/lib/languages/kubectl/guard";
 import { firestoreRefusal } from "@/lib/db/providers/document/firestore/console/guard";
 import { LIMITS as FIRESTORE_LIMITS } from "@/lib/db/providers/document/firestore/constants";
-import { milvusRefusal } from "@/lib/db/providers/vector/milvus/guard";
-import { MILVUS_CONSOLE } from "@/lib/db/providers/vector/milvus/routes";
 import { qdrantRefusal } from "@/lib/db/providers/vector/qdrant/guard";
 import { QDRANT_CONSOLE } from "@/lib/db/providers/vector/qdrant/routes";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
@@ -44,12 +42,14 @@ import {
 } from "@/lib/sql/dangerous-query";
 import { rowRefusal, rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { bundledClientCatalog } from "../../helpers/bundled-client-catalog";
+import { censusOf } from "../../helpers/engine-census";
 import { ACME_LANGUAGE_DATA } from "../../helpers/package-catalog";
 import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
 import { installStandInVocabulary, STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { statementLanguageFamilyDirectory } from "../../helpers/statement-language-family";
 import { legacyStatementLanguageTable } from "../../helpers/legacy-register";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
 const statementLanguage = legacyStatementLanguageTable();
 
@@ -77,16 +77,14 @@ function rowDecides(type?: DatabaseType): boolean {
 describe("a code row's named operations (rowNamesAsked)", () => {
   // ── The table decides which types this reader answers about ───────────────
 
-  test.each<["postgres" | "mysql" | "clickhouse" | "couchbase"]>([
-    ["postgres"],
-    ["mysql"],
-    ["clickhouse"],
-    ["couchbase"],
-  ])("answers false for %s, whose text a SQL reader reads", (type) => {
-    // Not "safe": these types have no row in the table, because their statements are
-    // read by the SQL half of the gate. A row here would be a second, weaker opinion.
-    expect(rowAsks("DROP TABLE users", type)).toBe(false);
-  });
+  test.each<["postgres" | "mysql" | "couchbase"]>([["postgres"], ["mysql"], ["couchbase"]])(
+    "answers false for %s, whose text a SQL reader reads",
+    (type) => {
+      // Not "safe": these types have no row in the table, because their statements are
+      // read by the SQL half of the gate. A row here would be a second, weaker opinion.
+      expect(rowAsks("DROP TABLE users", type)).toBe(false);
+    },
+  );
 
   test("answers false with no type at all", () => {
     expect(rowAsks("FLUSHALL")).toBe(false);
@@ -381,28 +379,14 @@ describe("a code row's named operations (rowNamesAsked)", () => {
 describe("a code row deciding alone (rowDecidesAlone)", () => {
   // The rows the gate reads without its SQL keyword test in front. MongoDB and Redis keep that
   // test as a backstop; a type with no row is read by the SQL half entirely.
-  test("is true for prometheus, etcd, neo4j, milvus, qdrant, weaviate, influxdb, oxia, s3, kubernetes, mqtt, firestore, rabbitmq, opcua, mtconnect and modbus and for no other type", () => {
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => rowDecides(type))).toEqual([
-      "etcd",
-      "firestore",
-      "influxdb",
-      "kubernetes",
-      "milvus",
-      "modbus",
-      "mqtt",
-      "mtconnect",
-      "neo4j",
-      "netconf",
-      "opcua",
-      "oxia",
-      "prometheus",
-      "qdrant",
-      "rabbitmq",
-      "s3",
-      "snmp",
-      "sparkplug",
-      "weaviate",
-    ]);
+  test("is true exactly for the legacy engines whose register row grants decidesAlone", () => {
+    // Vacuity over every shipped engine's grants: some rows decide alone, and not every one.
+    const granted = shippedEngines().filter(({ grants }) => grants.decidesAlone);
+    expect(granted.length).toBeGreaterThan(0);
+    expect(granted.length).toBeLessThan(shippedEngines().length);
+    expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => rowDecides(type))).toEqual(
+      granted.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
   });
 
   test("is false with no type at all", () => {
@@ -477,30 +461,18 @@ function rowsNotFromARowModule(source: ts.SourceFile): string[] {
 }
 
 describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
-  test("carries a row for exactly the nineteen types whose text is not SQL", () => {
-    expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual([
-      "etcd",
-      "firestore",
-      "influxdb",
-      "kubernetes",
-      "milvus",
-      "modbus",
-      "mongodb",
-      "mqtt",
-      "mtconnect",
-      "neo4j",
-      "netconf",
-      "opcua",
-      "oxia",
-      "prometheus",
-      "qdrant",
-      "rabbitmq",
-      "redis",
-      "s3",
-      "snmp",
-      "sparkplug",
-      "weaviate",
-    ]);
+  test("carries a row for exactly the legacy types whose text is not SQL and whose language is a module of Studio's", () => {
+    // A language is a module of Studio's where the declaration states no statement language data.
+    const moduleLanguage = shippedEngines().filter(
+      ({ declaration }) => declaration.sqlText?.readsSqlText !== true && declaration.statementLanguageData === null,
+    );
+    expect(moduleLanguage.length).toBeGreaterThan(0);
+    expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual(
+      moduleLanguage
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ id }) => id)
+        .sort(),
+    );
   });
 
   test("names no Neo4j operation, because the provider sends no write to name", () => {
@@ -515,10 +487,13 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     const notSql = SHIPPED_DATABASE_TYPES.filter((type) => !readsSqlText(type));
     expect(SHIPPED_DATABASE_TYPES.filter((type) => typeStatementLanguageRow(type) !== null)).toEqual(notSql);
     // The code table holds the rest: a type whose declaration states its language as data has its row compiled from
-    // it, and none here. No bundled declaration states one since Kafka, the one that did, moved into its provider
-    // package.
+    // it, and none here. The legacy types stating one are the union's legacy part of the engines that state one.
     const declared = notSql.filter((type) => BUNDLED_STATEMENT_LANGUAGE_DATA[type] !== null);
-    expect(declared).toEqual([]);
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(stating.length).toBeGreaterThan(0);
+    expect<readonly string[]>(declared).toEqual(
+      stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
     expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual(
       notSql.filter((type) => !declared.includes(type)).sort(),
     );
@@ -589,7 +564,8 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
 // each test, so each rule is pinned apart from any shipped vocabulary row; the readers tested here hand the text to
 // the row as written, so no grammar reads it. etcd's row, the one shipped row that declares both fields, is
 // pinned as well: its typed confirmation with its own commands in describe("the etcd row") below, and its
-// safetyAnalysis: false by the etcd test of describe("vocabularySendsToModel").
+// safetyAnalysis: false by etcd's census module (`sendsStatementsToModel`), which describe("vocabularySendsToModel")
+// reads.
 
 describe("vocabularyTypedConfirmation", () => {
   let remove: () => void = () => {};
@@ -654,28 +630,14 @@ describe("vocabularySendsToModel", () => {
     remove = () => {};
   });
 
-  // What the dialog did for every engine before the field existed, but for etcd, whose row keeps its statements,
-  // values included, on this deployment (#1089 E10).
-  test("keeps etcd's, Milvus's, Qdrant's, Weaviate's, InfluxDB's, Oxia's, S3's, Kubernetes's, MQTT's, Firestore's, RabbitMQ's, OPC UA's, MTConnect's, Modbus's and SNMP's statements from the AI analysis, and no other shipped type's", () => {
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type))).toEqual([
-      "etcd",
-      "firestore",
-      "influxdb",
-      "kubernetes",
-      "milvus",
-      "modbus",
-      "mqtt",
-      "mtconnect",
-      "netconf",
-      "opcua",
-      "oxia",
-      "qdrant",
-      "rabbitmq",
-      "s3",
-      "snmp",
-      "sparkplug",
-      "weaviate",
-    ]);
+  // What the dialog did for every engine before the field existed, but for the engines whose census module states
+  // `sendsStatementsToModel: false`: etcd first, whose row keeps its statements, values included, on this deployment
+  // (#1089 E10).
+  test("keeps a legacy engine's statements from the AI analysis exactly where its census module says so, and sends some", () => {
+    const kept = SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type));
+    expect(kept).toEqual(SHIPPED_DATABASE_TYPES.filter((type) => !censusOf(type).sendsStatementsToModel));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
   });
 
   test("sends with no type at all", () => {
@@ -754,11 +716,12 @@ describe("the etcd row", () => {
 
 /**
  * The editor's refusal: a statement a row's `refuse` or `maxTextBytes` refuses is never sent
- * and never stored. The first test below holds which shipped rows declare both fields and that Redis's declares a
- * refusal alone; every other rule here is driven by the stand-in row, so it is pinned apart from any shipped vocabulary
- * row, and the readers tested here hand the text to the row as written, so no grammar reads it.
- * An engine's own row is pinned in its describe block below, Weaviate's in tests/unit/db/weaviate/routes.test.ts,
- * S3's text bound in tests/unit/db/s3/console-constants.test.ts and Redis's beside its reader in
+ * and never stored. The first test below holds which shipped rows declare both fields and which a refusal alone, as
+ * each legacy engine's census states it (`consoleRefusal`); every other rule here is driven by the stand-in row, so it
+ * is pinned apart from any shipped vocabulary row, and the readers tested here hand the text to the row as written, so
+ * no grammar reads it.
+ * An engine's own row is pinned in its describe block below or in its own unit tests, S3's text bound in
+ * tests/unit/db/s3/console-constants.test.ts and Redis's beside its reader in
  * describe("a code row's named operations (rowNamesAsked)").
  */
 describe("statementRefusal and the console text bound", () => {
@@ -770,24 +733,28 @@ describe("statementRefusal and the console text bound", () => {
     remove = () => {};
   });
 
-  test("only milvus's, qdrant's, weaviate's, influxdb's, oxia's, s3's, kubernetes's and firestore's rows declare a refusal and a bound, and redis's a refusal alone", () => {
-    const declaring: readonly string[] = [
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "influxdb",
-      "oxia",
-      "s3",
-      "kubernetes",
-      "firestore",
-    ];
+  test("only the rows whose engine's census states a refusal and a bound declare both, and the ones stating a refusal alone declare a refusal alone", () => {
+    const stating = (refusal: "refusal and bound" | "refusal alone"): readonly string[] =>
+      legacyEngineIds().filter((id) => censusOf(id).consoleRefusal === refusal);
+    const declaring = stating("refusal and bound");
+    const refusingAlone = stating("refusal alone");
+    expect(declaring.length).toBeGreaterThan(0);
+    expect(refusingAlone.length).toBeGreaterThan(0);
     for (const [type, row] of Object.entries(NON_SQL_DESTRUCTIVE_VOCABULARY)) {
-      if (declaring.includes(type)) continue;
-      expect(row?.maxTextBytes).toBeUndefined();
-      // Redis's refusal is pinned beside its reader in describe("a code row's named operations (rowNamesAsked)"): it
-      // refuses a second command and never one command, so the oversize single-line text below still goes through.
-      if (type === "redis") continue;
-      expect(row?.refuse).toBeUndefined();
+      if (declaring.includes(type)) {
+        expect(row?.refuse, type).toBeDefined();
+        expect(row?.maxTextBytes, type).toBeDefined();
+        continue;
+      }
+      expect(row?.maxTextBytes, type).toBeUndefined();
+      // A refusal alone (Redis's) is pinned beside its reader in describe("a code row's named operations
+      // (rowNamesAsked)"): it refuses a second command and never one command, so the oversize single-line text below
+      // still goes through.
+      if (refusingAlone.includes(type)) {
+        expect(row?.refuse, type).toBeDefined();
+        continue;
+      }
+      expect(row?.refuse, type).toBeUndefined();
     }
     for (const type of SHIPPED_DATABASE_TYPES.filter((candidate) => !declaring.includes(candidate))) {
       expect(consoleTextByteLimit(type)).toBeUndefined();
@@ -944,46 +911,6 @@ describe("the oxia row", () => {
     const over = `get /${"x".repeat(OXIA_MAX_TEXT_BYTES - 4)}`;
     expect(Buffer.byteLength(over, "utf8")).toBe(OXIA_MAX_TEXT_BYTES + 1);
     expect(statementRefusal(over, "oxia")).toContain(`over the ${OXIA_MAX_TEXT_BYTES}-byte limit`);
-  });
-});
-
-/**
- * Milvus's row (vector-family spec 5.7, E10): the provider's own guard.ts decides, a v1 request only reads, so no
- * operation asks, the row keeps every statement from the AI analysis, and the editor refuses what guard.ts refuses,
- * before the lexer, past the dialect's own byte bound.
- */
-describe("the milvus row", () => {
-  const READ = 'POST /v2/vectordb/entities/query\n{"collectionName": "docs_int64", "filter": "seq > 1", "limit": 5}';
-  const WRITE = 'POST /v2/vectordb/entities/insert\n{"collectionName": "docs_int64", "data": [{"seq": 1}]}';
-
-  test("decides alone, names no destructive operation and asks about no read", () => {
-    const row = NON_SQL_DESTRUCTIVE_VOCABULARY.milvus;
-    expect(row?.decidesAlone).toBe(true);
-    expect(row?.operations.size).toBe(0);
-    // guard.ts answers the route's class, and no class a v1 route has is a destructive operation.
-    expect(row?.read(READ)).toEqual(["read"]);
-    expect(row?.operations.has("read")).toBe(false);
-    expect(rowAsks(READ, "milvus")).toBe(false);
-    expect(row?.typedConfirmation).toBeUndefined();
-  });
-
-  test("keeps every statement from the AI analysis", () => {
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY.milvus?.safetyAnalysis).toBe(false);
-    expect(vocabularySendsToModel("milvus")).toBe(false);
-  });
-
-  test("refuses with guard.ts's verdict, by reference, and declares the dialect's byte bound", () => {
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY.milvus?.refuse).toBe(milvusRefusal);
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY.milvus?.maxTextBytes).toBe(MILVUS_CONSOLE.maxTextBytes);
-    expect(consoleTextByteLimit("milvus")).toBe(1_048_576);
-    expect(statementRefusal(WRITE, "milvus")).toBe(milvusRefusal(WRITE));
-    expect(statementRefusal(WRITE, "milvus")).toBeDefined();
-    expect(statementRefusal(READ, "milvus")).toBeUndefined();
-  });
-
-  test("refuses a text one byte past the bound before guard.ts reads it", () => {
-    const over = `# ${"x".repeat(MILVUS_CONSOLE.maxTextBytes)}\n${READ}`;
-    expect(statementRefusal(over, "milvus")).toContain(`over the ${MILVUS_CONSOLE.maxTextBytes}-byte limit`);
   });
 });
 

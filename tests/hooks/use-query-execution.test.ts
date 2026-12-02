@@ -6,7 +6,7 @@ import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:
 import { act, waitFor } from "@testing-library/react";
 import { randomUUID } from "node:crypto";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { craftedCatalog, engineIn } from "../helpers/planted-editor-engine";
+import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
 import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
 import qdrantDocs from "../fixtures/vector/corpus/qdrant-docs.json";
@@ -30,10 +30,11 @@ mock.module("@/components/QuerySafetyDialog", () => ({
 import { useQueryExecution } from "@/hooks/use-query-execution";
 import { onSessionEnded } from "@/lib/config/base-path";
 import { oxiaRefusal } from "@/lib/languages/oxiacli/guard";
-import { milvusRefusal } from "@/lib/db/providers/vector/milvus/guard";
 import { qdrantRefusal } from "@/lib/db/providers/vector/qdrant/guard";
 import { statementRefusal } from "../helpers/browser-gate-by-type";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
+import { type EditableEngine, ownLanguagePlanFormat, withBlockComments, withPlan } from "../helpers/package-catalog";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { readingOfEngine, statementAsks } from "@/lib/sql/dangerous-query";
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
@@ -217,7 +218,7 @@ describe("useQueryExecution", () => {
   // ── the tab's own numbered database (the #1095 review) ─────────────────────
 
   /**
-   * A key browser activation opens its tab against ONE numbered database, and Redis has no
+   * A key browser activation opens its tab against ONE numbered database, and a key-space walk has no
    * database-qualified key syntax: `GET report:daily` cannot name it, so the number travels with the
    * run and this is where the tab's own fact becomes a request field.
    *
@@ -1599,9 +1600,9 @@ describe("useQueryExecution", () => {
   // ── a non-SQL dialect never takes the statement splitter ──────────────────
 
   test("executeQuery keeps a JSON-dialect buffer on /api/db/query, semicolons and all (#427)", async () => {
-    // Redis commands are not `;`-separated, so splitting one buffer into
+    // A key-value command language's commands are not `;`-separated, so splitting one buffer into
     // "statements" can only invent fragments. Measured in the browser before this
-    // gate existed: the generated Redis cheatsheet carried a `;` inside a `#`
+    // gate existed: the generated cheatsheet of such a language carried a `;` inside a `#`
     // comment, `isMultiStatement` said 2, and /api/db/multi-query executed a
     // comments-only fragment -> "No command to run (only comments or blank lines)"
     // reported to the user as a successful empty result.
@@ -2413,16 +2414,23 @@ describe("useQueryExecution", () => {
   });
 
   test("names the ENGINE's keyword, not SQL's, when the engine is not SQL", async () => {
-    // D74 gave the single-statement route the ender's `finally`, and `redis` implements the
-    // surface, so this notice now reaches a reader whose open transaction is a `MULTI`. Telling
-    // them to add COMMIT names a command Redis does not have. The control below is the same flow
+    // D74 gave the single-statement route the ender's `finally`, so this notice reaches a reader of an engine whose
+    // open transaction is ended by a keyword of its own. Telling them to add COMMIT names a command the engine does not
+    // have: a planted engine's catalog entry states a keyword generated at run time. The control below is the same flow
     // on postgres, which must still say COMMIT.
+    const planted = plantedEditorEngine();
     mockGlobalFetch({
       "/api/db/query": { ok: true, json: { ...mockQueryResult, openTransaction: "rolled-back" } },
     });
 
-    const { result } = renderHook(() =>
-      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "redis" } })),
+    const { result } = renderHook(
+      () =>
+        useQueryExecution(
+          createDefaultParams({
+            activeConnection: { ...mockConnection, type: planted.engine.id as typeof mockConnection.type },
+          }),
+        ),
+      { catalog: planted.catalog },
     );
 
     await act(async () => {
@@ -2430,7 +2438,7 @@ describe("useQueryExecution", () => {
     });
 
     const description = (mockToastSuccess.mock.calls.at(-1) as unknown[])[1] as { description?: string };
-    expect(description.description).toContain("Add EXEC to keep them");
+    expect(description.description).toContain(`Add ${planted.commitKeyword} to keep them`);
     expect(description.description).not.toContain("COMMIT");
   });
 
@@ -3243,6 +3251,108 @@ describe("useQueryExecution", () => {
 
       expect(fetchMock.mock.calls).toHaveLength(0);
       expect(onStatementSent).not.toHaveBeenCalled();
+    });
+  });
+
+  // A provider package's session states its run controls once it is open, so a run reads them before its first
+  // request: the control it draws is then the session's.
+  describe("readRunControls", () => {
+    test("a run waits for the run controls read before its first request, once per run", async () => {
+      const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
+      let release!: () => void;
+      let asked!: () => void;
+      const reached = new Promise<void>((resolve) => {
+        asked = resolve;
+      });
+      const readRunControls = mock(() => {
+        asked();
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+      const onStatementSent = mock(() => {});
+      const { result } = renderHook(() => useQueryExecution(createDefaultParams({ readRunControls, onStatementSent })));
+
+      let running!: Promise<boolean>;
+      act(() => {
+        running = result.current.executeQuery("SELECT * FROM users");
+      });
+      await reached;
+      expect(onStatementSent).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls).toHaveLength(0);
+
+      await act(async () => {
+        release();
+        await running;
+      });
+      expect(readRunControls).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(0);
+    });
+
+    // A Cancel pressed while the read is pending reaches a run that has sent nothing: no sentence may say a statement
+    // keeps running on the server, no cancel is posted, and once the read answers the run sends nothing, a SANDBOX
+    // run's transaction begin and rollback included.
+    for (const playgroundMode of [false, true]) {
+      test(`a Cancel before the run is sent sends nothing and says so${playgroundMode ? " (SANDBOX)" : ""}`, async () => {
+        const fetchMock = mockGlobalFetch({
+          "/api/db/query": { ok: true, json: mockQueryResult },
+          "/api/db/transaction": { ok: true, json: mockQueryResult },
+          "/api/db/cancel": { ok: true, json: { cancelled: true } },
+        });
+        mockToastDefault.mockClear();
+        mockToastLoading.mockClear();
+        let release!: () => void;
+        let asked!: () => void;
+        const reached = new Promise<void>((resolve) => {
+          asked = resolve;
+        });
+        const readRunControls = mock(() => {
+          asked();
+          return new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        });
+        const { result } = renderHook(() =>
+          useQueryExecution(createDefaultParams({ readRunControls, playgroundMode })),
+        );
+
+        let running!: Promise<boolean>;
+        act(() => {
+          running = result.current.executeQuery("SELECT * FROM users");
+        });
+        await reached;
+        await act(async () => {
+          await result.current.cancelQuery();
+        });
+        let outcome!: boolean;
+        await act(async () => {
+          release();
+          outcome = await running;
+        });
+
+        expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([]);
+        expect(outcome).toBe(false);
+        const sentences = [...mockToastError.mock.calls, ...mockToastDefault.mock.calls].map((call) =>
+          JSON.stringify(call),
+        );
+        expect(sentences.filter((sentence) => sentence.includes("keeps running"))).toEqual([]);
+        expect(mockToastLoading).not.toHaveBeenCalled();
+        expect(mockToastSuccess).toHaveBeenCalledWith("Query Cancelled", {
+          description: "The run was cancelled before it was sent, so nothing ran on the server.",
+        });
+      });
+    }
+
+    test("a run that sends nothing reads nothing", async () => {
+      mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
+      const readRunControls = mock(() => Promise.resolve());
+      const { result } = renderHook(() => useQueryExecution(createDefaultParams({ readRunControls })));
+
+      await act(async () => {
+        await result.current.executeQuery("DROP TABLE users");
+      });
+
+      expect(readRunControls).not.toHaveBeenCalled();
     });
   });
 
@@ -5619,8 +5729,8 @@ describe("useQueryExecution", () => {
 // A statement the connection type's editor refuses
 // =============================================================================
 //
-// Milvus's and Qdrant's rows declare `refuse` and `maxTextBytes` (describe("the real milvus row") and describe("the
-// real qdrant row") below), and the stand-in row drives every case here, so each rule is pinned apart from any shipped
+// Qdrant's row declares `refuse` and `maxTextBytes` (describe("the real qdrant row") below), as other engines' rows do in
+// their own unit tests, and the stand-in row drives every case here, so each rule is pinned apart from any shipped
 // vocabulary row, and the texts are read under Trino's grammar. The refusal runs before
 // the confirmation gate, which is why `isDangerousQueryMock` is never consulted, and before every condition that
 // Proceed, an explain run, a page and playground mode skip.
@@ -5986,110 +6096,6 @@ describe("the real oxia row", () => {
     expect(fetchMock.mock.calls.map(([input]) => new URL(String(input), "http://localhost:3000").pathname)).toEqual([
       "/api/db/query",
     ]);
-  });
-});
-
-// =============================================================================
-// The real milvus row (vector-family E10, E34, VF9)
-// =============================================================================
-//
-// A request that could make the server call another service is a phase 0 refusal of guard.ts, which the real
-// vocabulary row applies in the browser: nothing is posted to any route, the query-safety route included, and no
-// history is written. A phase 1 refusal needs the schema, so it reaches the route once and is written to history as
-// an error carrying Studio's sentence.
-describe("the real milvus row", () => {
-  const milvusConnection: DatabaseConnection = { ...mockConnection, id: "qe-milvus", name: "Vectors", type: "milvus" };
-  const ENDPOINT = "http://127.0.0.1:9/";
-  const E34_CORPUS: readonly (readonly [string, string])[] = [
-    [
-      "a model ranker in functionScore on search",
-      `POST /v2/vectordb/entities/search\n{"collectionName": "docs_int64", "annsField": "vec", "data": [[0.1, 0.2]], "limit": 5, "functionScore": {"functions": [{"name": "r", "type": "Rerank", "inputFieldNames": ["title"], "params": {"reranker": "model", "provider": "tei", "endpoint": "${ENDPOINT}"}}]}}`,
-    ],
-    [
-      "a model ranker in functionScore on hybrid search",
-      `POST /v2/vectordb/entities/hybrid_search\n{"collectionName": "docs_varchar", "search": [{"annsField": "f16", "data": [[0.1, 0.2]], "limit": 10}], "rerank": {"strategy": "rrf", "params": {"k": 60}}, "limit": 5, "functionScore": {"functions": [{"name": "m", "type": "Rerank", "params": {"reranker": "model", "endpoint": "${ENDPOINT}"}}]}}`,
-    ],
-    [
-      "functionChains with an endpoint parameter",
-      `POST /v2/vectordb/entities/search\n{"collectionName": "docs_int64", "annsField": "vec", "data": [[0.1, 0.2]], "limit": 5, "functionChains": [{"params": {"endpoint": "${ENDPOINT}"}}]}`,
-    ],
-    [
-      "an endpoint key nested in searchParams",
-      `POST /v2/vectordb/entities/search\n{"collectionName": "docs_int64", "annsField": "vec", "data": [[0.1, 0.2]], "limit": 5, "searchParams": {"params": {"ef": 64, "endpoint": "${ENDPOINT}"}}}`,
-    ],
-    [
-      "a url key in rerank.params",
-      `POST /v2/vectordb/entities/hybrid_search\n{"collectionName": "docs_varchar", "search": [{"annsField": "f16", "data": [[0.1, 0.2]], "limit": 10}], "rerank": {"strategy": "rrf", "params": {"k": 60, "url": "${ENDPOINT}"}}, "limit": 5}`,
-    ],
-    ["a write route", 'POST /v2/vectordb/entities/insert\n{"collectionName": "docs_int64", "data": [{"seq": 1}]}'],
-  ];
-  let history: ReturnType<typeof spyOn>;
-
-  beforeEach(() => {
-    history = spyOn(storage, "addToHistory").mockImplementation(() => {});
-    isDangerousQueryMock.mockClear();
-    mockToastError.mockClear();
-  });
-
-  afterEach(() => {
-    history.mockRestore();
-    restoreGlobalFetch();
-  });
-
-  function mount(route: MockFetchResponse) {
-    const tabs = [createTab({ result: { ...mockQueryResult } })];
-    const setTabs = mock((fn: unknown) => {
-      if (typeof fn === "function") tabs.splice(0, tabs.length, ...(fn as (prev: QueryTab[]) => QueryTab[])(tabs));
-    });
-    const fetchMock = mockGlobalFetch({ "/api/": route });
-    const params = createDefaultParams({ activeConnection: milvusConnection, tabs, currentTab: tabs[0], setTabs });
-    const { result } = renderHook(() => useQueryExecution(params));
-    return { result, tabs, fetchMock };
-  }
-
-  test.each(E34_CORPUS)("refuses %s in the browser, with zero fetch and zero history entries", async (_label, text) => {
-    const sentence = milvusRefusal(text);
-    expect(sentence).toBeDefined();
-    const { result, tabs, fetchMock } = mount({ json: mockQueryResult });
-    let returned: boolean | undefined;
-    await act(async () => {
-      returned = await result.current.executeQuery(text);
-    });
-    expect(returned).toBe(false);
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(history).not.toHaveBeenCalled();
-    expect(isDangerousQueryMock).not.toHaveBeenCalled();
-    expect(tabs[0].runError).toBe(sentence);
-  });
-
-  test.each(E34_CORPUS)("Proceed and an explain run refuse %s, with zero fetch", async (_label, text) => {
-    const { result, fetchMock } = mount({ json: mockQueryResult });
-    await act(async () => {
-      result.current.forceExecuteQuery(text);
-    });
-    await act(async () => {
-      await result.current.executeQuery(text, undefined, true);
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(history).not.toHaveBeenCalled();
-  });
-
-  test("a phase 1 refusal reaches the route once and is written to history as an error with Studio's sentence", async () => {
-    // Text aimed at a field an embedding function produces passes guard.ts, which cannot see the schema; the
-    // provider refuses it after its metadata read, and the route answers with Studio's sentence (VF9).
-    const text =
-      'POST /v2/vectordb/entities/search\n{"collectionName": "docs_semantic", "annsField": "embedding", "data": ["what is a vector index"], "limit": 5}';
-    expect(milvusRefusal(text)).toBeUndefined();
-    const SENTENCE = "Studio refuses this request before running it.";
-    const { result, fetchMock } = mount({ status: 400, json: { error: SENTENCE } });
-    await act(async () => {
-      await result.current.executeQuery(text);
-    });
-    expect(fetchMock.mock.calls.map(([input]) => new URL(String(input), "http://localhost:3000").pathname)).toEqual([
-      "/api/db/query",
-    ]);
-    expect(history).toHaveBeenCalledTimes(1);
-    expect(history.mock.calls[0][0]).toMatchObject({ status: "error", errorMessage: SENTENCE, query: text });
   });
 });
 
@@ -7189,9 +7195,10 @@ describe("the server's typed confirmation", () => {
 // The gate reads the connection's engine from the page's catalog, so a package engine's connection is gated by its
 // entry: its row's bound refuses before anything is sent, and an engine with no granted language is read by Studio's
 // default reading, which asks about every statement. The gate itself is this file's stub, so here it answers as the
-// real predicate does over the entry the hook hands it. Past the gate the run reads the engine's text with no grammar,
-// since the browser holds none for a package engine, so its text is never counted as one statement: it asks no plan
-// beside its run, and an explain of it is refused before any request.
+// real predicate does over the entry the hook hands it. Past the gate the run reads the engine's text under the grammar
+// its entry serves, where a register row reviewed it: a script is cut under it and an explain counted under it. An
+// engine whose entry serves none has its text read with no grammar, so its text is never counted as one statement: it
+// asks no plan beside its run, and an explain of it is refused before any request.
 describe("a planted package engine's connection", () => {
   beforeEach(() => {
     mockToastError.mockClear();
@@ -7285,6 +7292,206 @@ describe("a planted package engine's connection", () => {
     expect(requests[0].method).toBe("POST");
     expect(requests[0].body.explain).toBeUndefined();
     expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  /** A planted SQL package engine's connection, run under the real predicate with `mockMetadata`. */
+  function plantedSqlRun(reviewed = true, playgroundMode = false) {
+    const planted = plantedSqlEngine({ reviewed });
+    isDangerousQueryMock.mockImplementation(((q: string, engine: ClientEngine) =>
+      statementAsks(q, readingOfEngine(engine))) as (q: string) => boolean);
+    const requests: { path: string; body: Record<string, unknown> }[] = [];
+    const fetchMock = mockGlobalFetch({
+      "/api/db/": async (req: Request) => {
+        requests.push({ path: new URL(req.url).pathname, body: (await req.json()) as Record<string, unknown> });
+        return { json: mockQueryResult };
+      },
+    });
+    const connection = { ...mockConnection, id: "qe-planted-sql", type: planted.engine.id };
+    const hook = renderHook(
+      () => useQueryExecution(createDefaultParams({ activeConnection: connection, playgroundMode })),
+      { catalog: planted.catalog },
+    );
+    return { hook, requests, fetchMock, planted };
+  }
+
+  test("a package SQL engine's script is cut under its declared grammar", async () => {
+    const { hook, requests, planted } = plantedSqlRun();
+    expect(planted.engine.sqlText).not.toBeNull();
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT 1; SELECT 2")).toBe(true);
+    });
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT 'a;b'")).toBe(true);
+    });
+    // The runs, a one-statement run's background plan request aside.
+    const runs = requests.filter(({ body }) => body.explain === undefined);
+    expect(runs.map(({ path, body }) => [path, body.sql ?? body.query])).toEqual([
+      ["/api/db/multi-query", "SELECT 1; SELECT 2"],
+      ["/api/db/query", "SELECT 'a;b'"],
+    ]);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("SANDBOX reads a package SQL engine's statement under its served grammar, and refuses every statement of an engine whose entry serves none", async () => {
+    const served = plantedSqlRun(true, true);
+    await act(async () => {
+      expect(await served.hook.result.current.executeQuery("COMMIT")).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Statement Refused", {
+      description:
+        "SANDBOX cannot run COMMIT: it would make the changes permanent, and the rollback that follows would undo nothing. Turn SANDBOX off to commit.",
+    });
+    expect(served.requests).toHaveLength(0);
+    mockToastError.mockClear();
+    await act(async () => {
+      await served.hook.result.current.executeQuery("SELECT 1");
+    });
+    expect(mockToastError).not.toHaveBeenCalledWith("Statement Refused", expect.anything());
+    expect(served.requests.some(({ path }) => path === "/api/db/transaction")).toBe(true);
+    served.hook.unmount();
+    restoreGlobalFetch();
+
+    const none = plantedSqlRun(false, true);
+    expect(none.planted.engine.sqlText).toBeNull();
+    await act(async () => {
+      expect(await none.hook.result.current.executeQuery("SELECT 1")).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Statement Refused", {
+      description:
+        "SANDBOX cannot run a statement of this engine: Studio reads its statements with no grammar, so it cannot tell whether one ends the transaction SANDBOX rolls back. Turn SANDBOX off to run it.",
+    });
+    expect(none.fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("an explain of a package SQL engine's text is counted under its served grammar: one statement is asked, two are refused", async () => {
+    const { hook, requests } = plantedSqlRun();
+    await act(async () => {
+      await hook.result.current.executeQuery("SELECT * FROM users", undefined, true);
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].path).toBe("/api/db/query");
+    expect(mockToastError).not.toHaveBeenCalledWith("Not Supported", expect.anything());
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT 1; SELECT 2", undefined, true)).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
+      description: "Only a single statement can be explained.",
+    });
+    expect(requests).toHaveLength(1);
+  });
+
+  /**
+   * A planted SQL package engine whose declaration `edits` change, run under the real predicate with the capabilities
+   * provider-meta answers for it, so its plan offer is its record's.
+   */
+  function plannedSqlRun(edits: readonly ((engine: EditableEngine) => void)[], reviewed = true) {
+    const planted = plantedSqlEngine({
+      reviewed,
+      edit: (engine) => {
+        for (const edit of edits) edit(engine);
+      },
+    });
+    isDangerousQueryMock.mockImplementation(((q: string, engine: ClientEngine) =>
+      statementAsks(q, readingOfEngine(engine))) as (q: string) => boolean);
+    const requests: { path: string; body: Record<string, unknown> }[] = [];
+    mockGlobalFetch({
+      "/api/db/": async (req: Request) => {
+        const body = (await req.json()) as Record<string, unknown>;
+        requests.push({ path: new URL(req.url).pathname, body });
+        const named = body.explain === undefined ? {} : { explainFormat: ownLanguagePlanFormat() };
+        return { json: { ...mockQueryResult, ...named } };
+      },
+    });
+    const connection = { ...mockConnection, id: "qe-planned-sql", type: planted.engine.id };
+    const metadata: ProviderMetadata = { capabilities: planted.capabilities, labels: mockMetadata.labels };
+    const hook = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: connection, metadata })), {
+      catalog: planted.catalog,
+    });
+    return { hook, requests, planted };
+  }
+
+  test("an Explain and a background plan on a package engine ask the query route for the declared format's plan, the statement read under the grammar its entry serves", async () => {
+    const { hook, requests, planted } = plannedSqlRun([withPlan()]);
+    expect([planted.capabilities.supportsExplain, planted.capabilities.explainFormat]).toEqual([
+      true,
+      ownLanguagePlanFormat(),
+    ]);
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT * FROM t", undefined, true)).toBe(true);
+    });
+    expect(requests.map(({ path, body }) => [path, body.sql, body.explain])).toEqual([
+      ["/api/db/query", "SELECT * FROM t", { mode: "analyze" }],
+    ]);
+
+    // A run of one SELECT asks for the estimate beside it, under a plan id of its own.
+    requests.length = 0;
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT * FROM t")).toBe(true);
+    });
+    await waitFor(() => expect(requests).toHaveLength(2));
+    const run = requests.find(({ body }) => body.explain === undefined);
+    const plan = requests.find(({ body }) => body.explain !== undefined);
+    expect([plan?.path, plan?.body.sql, plan?.body.explain]).toEqual([
+      "/api/db/query",
+      "SELECT * FROM t",
+      { mode: "estimate" },
+    ]);
+    expect(plan?.body.queryId).not.toBe(run?.body.queryId);
+
+    // A statement that is not a SELECT asks for no plan beside its run.
+    requests.length = 0;
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SHOW TABLES", undefined, false, { skipSafety: true })).toBe(true);
+    });
+    expect(requests.map(({ body }) => body.explain)).toEqual([undefined]);
+    expect(mockToastError).not.toHaveBeenCalled();
+
+    // Where block comments nest, the write behind a comment that holds a SELECT is a write, and no plan is asked.
+    const nesting = plannedSqlRun([withPlan(), withBlockComments("nesting")]);
+    await act(async () => {
+      expect(
+        await nesting.hook.result.current.executeQuery("/* a /* b */ SELECT 1 */ DELETE FROM t", undefined, true),
+      ).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
+      description: "Only SELECT statements can be explained.",
+    });
+    expect(nesting.requests).toHaveLength(0);
+
+    // An engine whose grammar no register row reviewed is offered no plan.
+    mockToastError.mockClear();
+    const unreviewed = plannedSqlRun([withPlan()], false);
+    expect(unreviewed.planted.capabilities.supportsExplain).toBe(false);
+    await act(async () => {
+      expect(await unreviewed.hook.result.current.executeQuery("SELECT * FROM t", undefined, true)).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
+      description: "EXPLAIN is not available for this database type.",
+    });
+    expect(unreviewed.requests).toHaveLength(0);
+  });
+
+  test("the browser counts an explain's statements by the text Studio grants the engine, not by the text it declares", async () => {
+    // Declares text-not-SQL, and its row reviews its grammar alone: Studio grants it SQL text.
+    const { hook, requests, planted } = plannedSqlRun([
+      withPlan(),
+      (engine) => {
+        (engine.sqlText as { readsSqlText: boolean }).readsSqlText = false;
+      },
+    ]);
+    expect([planted.engine.sqlText?.declared.readsSqlText, planted.engine.grants.readsSqlText]).toEqual([false, true]);
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT 1; DELETE FROM t", undefined, true)).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
+      description: "Only a single statement can be explained.",
+    });
+    expect(requests).toHaveLength(0);
+    // A run of two statements asks for no plan beside it.
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT 1; SELECT 2")).toBe(true);
+    });
+    expect(requests.map(({ path, body }) => [path, body.explain])).toEqual([["/api/db/multi-query", undefined]]);
   });
 
   test("an explain of a planted package engine's statement is refused before any request, since a text read with no grammar is not counted as one statement", async () => {

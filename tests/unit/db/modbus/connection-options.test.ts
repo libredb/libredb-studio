@@ -13,7 +13,7 @@
 import { describe, expect, test } from "bun:test";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { modbusEndpoint } from "@/lib/db/providers/industrial/modbus/connection-options";
-import type { DatabaseConnection, SSLConfig } from "@/lib/types";
+import { type DatabaseConnection, type SSLConfig, TUNNEL_FAR_END } from "@/lib/types";
 
 const PEM = ["-----BEGIN CERTIFICATE-----", "MIIBkTCB+w==", "-----END CERTIFICATE-----"].join("\n");
 const KEY = ["-----BEGIN PRIVATE KEY-----", "MIIBkTCB+w==", "-----END PRIVATE KEY-----"].join("\n");
@@ -44,12 +44,31 @@ describe("the SSL / TLS panel reaches the dial", () => {
     expect(modbusEndpoint(connection({ ssl: { mode: "disable" } }))).not.toHaveProperty("tls");
   });
 
+  test("a plaintext dial needs no name to check a certificate against, so an empty host is dialled as given", () => {
+    expect(modbusEndpoint(connection({ host: "" }))).toEqual({ host: "", port: 502 });
+    expect(modbusEndpoint(connection({ host: "", ssl: { mode: "disable" } }))).toEqual({ host: "", port: 502 });
+  });
+
   test("a verifying mode asks for a handshake that checks the chain", () => {
     const endpoint = modbusEndpoint(connection({ ssl: { mode: "verify-full" } }));
 
     expect(endpoint.tls?.rejectUnauthorized).toBe(true);
     // The host the user typed, which is what the certificate is checked against - not the address
     // the lookup returned.
+    expect(endpoint.tls?.identity).toBe("plant.internal");
+  });
+
+  test("through an SSH tunnel the certificate is checked against the far end, not the local forward the dial reaches", () => {
+    // Core writes the tunnel's local end into host and port and the device it forwards to under TUNNEL_FAR_END.
+    const tunnelled = {
+      ...connection({ host: "127.0.0.1", port: 40502, ssl: { mode: "verify-full" } }),
+      [TUNNEL_FAR_END]: { host: "plant.internal", port: 802 },
+    };
+
+    const endpoint = modbusEndpoint(tunnelled);
+
+    expect(endpoint.host).toBe("127.0.0.1");
+    expect(endpoint.port).toBe(40502);
     expect(endpoint.tls?.identity).toBe("plant.internal");
   });
 

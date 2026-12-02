@@ -26,6 +26,7 @@
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { ProviderUnavailableError, type TypeIdRefusal, UnknownProviderError } from "@/lib/db/errors";
 import type { EngineRecord } from "@/lib/db/server-catalog";
+import type { ShowcaseEntry } from "./login-showcase";
 import {
   ABSENT_TYPE_SENTENCE,
   MALFORMED_TYPE_SENTENCE,
@@ -41,8 +42,9 @@ import {
  * (`GateGrants` in src/lib/db/statement-language-row.ts): whether the engine's statement language decides the gate's
  * answer alone and whether its text is read as SQL, which stand beside the declared confirmation part of its client facts
  * (`languageConfirmation`), whether its register row reviewed the grammar it declares, and the exempt forms it grants,
- * served only where the browser's gate reads them, an engine whose grammar Studio's grammar table holds, and empty for
- * every other engine (`clientCatalogOf` in ./client-catalog-of).
+ * empty for every engine whose grammar no register row reviewed; and the storage class granted to each field the engine
+ * declares for itself (`connectionFieldClasses`, in declaration order), which the connection dialog reads to mask and
+ * require a declared secret, empty for an engine that declares none.
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,
@@ -56,28 +58,68 @@ export type ClientEngineGrants = Pick<
   | "readsSqlText"
   | "reviewedGrammar"
   | "confirmExemptForms"
+  | "connectionFieldClasses"
 >;
 
 /**
  * The agent rail's words for an engine granted a statement language declared as data: the reads arm's qualifier, title
  * and body, composed by the server from the language's declared text and filled with the per-statement bounds agent
- * mode runs under (`agentRailOf` in src/lib/agent/posture.ts). Display text: the safety strip draws it, and no browser
- * module sends it anywhere. The members are the posture copy's (`AgentPostureCopy` in src/lib/agent/languages/pack.ts),
- * written out rather than imported, since the published package's declarations reach this module and may reach no
- * agent module (tests/unit/agent-package-boundary.test.ts).
+ * mode runs under, and the plan posture's, present exactly where the language's data states one (`agentRailOf` in
+ * src/lib/agent/posture.ts). Display text: the safety strip draws it, and no browser module sends it anywhere. The
+ * members are the posture copy's (`AgentPostureCopy` in src/lib/agent/languages/pack.ts), written out rather than
+ * imported, since the published package's declarations reach this module and may reach no agent module
+ * (tests/unit/agent-package-boundary.test.ts).
  */
 export interface ClientAgentRail {
   readonly reads: { readonly qualifier: string; readonly title: string; readonly body: string };
+  readonly plan?: { readonly qualifier: string; readonly title: string; readonly body: string };
 }
 
 /**
- * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants and its
- * agent rail's words.
+ * The SQL text of an engine the browser reads, served where its record's grant says a register row reviewed the grammar
+ * it declares (docs/providers/CONTRACT.md, clause C-116): the record's declared SQL text, by reference, which holds no
+ * redaction, and how the confirmation gate reads its grammar's explain claim. The browser composes its grammar row from
+ * `declared` (`sqlTextOf` in src/lib/db/sql-grammar), and the gate reads it with the grants the entry serves beside it.
+ */
+export interface ClientSqlText {
+  readonly declared: NonNullable<EngineRecord["sqlText"]>;
+  readonly explainReading: EngineRecord["explainReading"];
+}
+
+/**
+ * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its SQL
+ * text where a register row reviewed its grammar, its agent rail's words, its declared relatives, its declared
+ * presentation and whether its package declares a catalog capture.
  */
 export interface ClientEngine {
   readonly id: string;
   readonly client: EngineRecord["client"];
   readonly grants: ClientEngineGrants;
+  /**
+   * The engine's declared SQL text and explain reading, served only where `grants.reviewedGrammar` holds and its record
+   * states SQL text; null otherwise, and every browser reader of its statements then reads them with no grammar.
+   */
+  readonly sqlText: ClientSqlText | null;
+  /**
+   * The compatible products the engine's package declares as its relatives, as its record holds them (declared data):
+   * each product, its tested versions and its notes. Empty for a bundled engine, whose relatives are Studio's rows
+   * (`WIRE_COMPATIBLE_ENGINES` in src/lib/db/compatibility.ts) until it moves into its package.
+   */
+  readonly relatives: EngineRecord["relatives"];
+  /**
+   * How the engine's package declares Studio draws it, as its record holds it (declared data, docs/providers/CONTRACT.md,
+   * clause C-116): its labels, its icon's shapes and its identity colour. Null where it declares none and for a bundled
+   * engine, whose icon and colour are its `DB_UI_CONFIG` row (src/lib/db-ui-config.ts) until it moves into its package.
+   */
+  readonly presentation: EngineRecord["presentation"];
+  /**
+   * Whether the engine's package declares a catalog capture on the dialect its register row grants (declared data,
+   * `grantedDialect` in src/lib/db/granted-dialect.ts), which is exactly where the server composes the engine's
+   * grounding as a composed catalog read. False for a bundled engine, whose capture is its row of the client registry
+   * (src/lib/agent/languages/engines/legacy-client-overlays.generated.ts) until it moves into its package. Plan mode's
+   * posture names the engines whose grounding is a composed catalog read from it.
+   */
+  readonly declaredCatalogCapture: boolean;
   /**
    * Null where the engine is granted no statement language or a module language, whose words are Studio's code.
    * The published library's catalog (`LIBRARY_CATALOG` in src/workspace/library-catalog.ts) serves null for every
@@ -105,8 +147,16 @@ export interface LoginCatalogFacts {
   readonly databaseEngines: number;
   /** The served engines on which Studio grants agent execution. */
   readonly agentExecutionEngines: number;
-  /** The wire-compatible products' names, in their list's order. */
+  /**
+   * The wire-compatible products' names: Studio's bundled rows in their list's order, then each served engine's declared
+   * relatives in catalog order.
+   */
   readonly wireCompatibleNames: readonly string[];
+  /**
+   * Every served engine the login page's showcase draws, in the order distribution/showcase-order.json states, then
+   * each one it does not list in the picker's order (`loginShowcaseOf` in ./login-showcase).
+   */
+  readonly showcase: readonly ShowcaseEntry[];
 }
 
 /** Why `engineRefusal` refuses a value: one of the three FND-1 reasons, or an engine only refused packages name. */
@@ -219,6 +269,18 @@ export function servedEngine(catalog: ClientCatalog, value: unknown): ClientEngi
   const engine = engineOf(catalog, value);
   if (engine !== null) return engine;
   throw engineRefusalError(unservedRefusal(catalog, value));
+}
+
+/**
+ * The names of the connection fields the engine `value` names in `catalog` declares for itself
+ * (`client.connection.declaredFields`), in declaration order: what a connection of that engine holds beside core's
+ * fields that decides where it reaches, so the payload's resolution key reads them (`connectionResolutionKey` in
+ * src/hooks/use-connection-payload.ts). Empty for an engine that declares none, every bundled engine among them, and
+ * for a value `catalog` does not serve, whose connection is read by core's fields alone.
+ */
+export function declaredFieldNames(catalog: ClientCatalog, value: unknown): readonly string[] {
+  const engine = engineOf(catalog, value);
+  return engine === null ? [] : engine.client.connection.declaredFields.map(({ name }) => name);
 }
 
 /**

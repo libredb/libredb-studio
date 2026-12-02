@@ -11,6 +11,7 @@
       "database",
       "serviceName"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 1521
     },
@@ -374,16 +375,16 @@
     "transactionWrapper": null,
     "createTable": {
       "kind": "written",
-      "primaryKey": "createTablePrimaryKey",
-      "foreignKey": "createTableForeignKey"
+      "primaryKey": "createTablePrimaryKeyStandard",
+      "foreignKey": "createTableForeignKeyStandard"
     },
     "columnDef": "columnDef",
-    "createIndex": "createIndex",
+    "createIndex": "createIndexStandard",
     "dropIndex": "dropIndex",
-    "addForeignKey": "addForeignKey",
+    "addForeignKey": "addForeignKeyStandard",
     "dropForeignKey": "dropForeignKey",
     "addColumn": "addColumn",
-    "dropColumn": "dropColumn",
+    "dropColumn": "dropColumnStandard",
     "modifyColumn": "modifyColumn",
     "dropTable": "dropTable",
     "reasons": []

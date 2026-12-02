@@ -2,6 +2,8 @@
  * Boot admission (docs/providers/CONTRACT.md, clause C-105): the standalone server's `register()`
  * (src/instrumentation.ts) calls `admitProvidersAtBoot(moduleMcpTools)` once, after it installs the host core and before
  * governance, the banner and the samples, so the server's engine catalog is installed before any request is served.
+ * The VS Code backend's entry (vscode-extension/src/backend/main.ts) calls `admitBundledProvidersAtBoot(moduleMcpTools)`
+ * once before it serves, the same steps over Studio's bundled providers directory alone, its operator directory null.
  * `moduleMcpTools` is the module languages' MCP statement tools (`MODULE_MCP_TOOLS` in src/lib/agent/languages/mcp.ts),
  * which only the agent holds and this module does not import, so its caller hands them; step 3 hands them on to the
  * catalog's set rules.
@@ -21,13 +23,20 @@
  * An error thrown by any step after the boot began, from admission or composition alike, ends the boot unfinished
  * (`endServerCatalogBootUnfinished`) and is thrown on unchanged, so a reader composed once per installed catalog names
  * the boot that did not finish rather than a pending one.
- * Each composition is handed Studio's grant register, `STUDIO_GRANT_REGISTER` (src/lib/db/claim-grants.ts), in which
- * the composer looks up each admitted package engine's row by the package's name, version and the digest its lock
- * entry pins, which the lock's read verified, and so are the catalog's set rules, which read each admitted engine's
- * grant of its statement language from it.
+ * A package engine's grant comes from one place, decided by the directory the package was admitted from (clause M-84): a
+ * package of Studio's bundled providers directory is granted by its manifest's `grants` members (./manifest-grants), an
+ * operator package by its lock entry's `grants`. `bootAdmission` is handed Studio's grant register,
+ * `STUDIO_GRANT_REGISTER` (src/lib/db/claim-grants.ts), and reads the catalog's set rules, which read each admitted
+ * engine's grant of its statement language, against that register with each verified operator package's lock grants
+ * and each admitted bundled package's manifest grants added as its package rows (`withPackageRows`), and answers that
+ * register, which step 4 composes with. Both are keyed by the package's name, version and the digest its lock entry
+ * pins, which the lock's read verified, and the composer looks each admitted package engine's row up by that key, so a
+ * grant serves only the artifact its lock entry pins; an engine no grant names reads every claim at its restrictive
+ * value.
  *
- * `bootAdmission(directories, deadlineMs, register, moduleMcpTools)` reads the bundled lock first (`readProvidersLock`,
- * with no bundled package), then the operator's with the packages the bundled lock names, verified or refused, so an
+ * `bootAdmission(directories, deadlineMs, register, moduleMcpTools)` reads the bundled lock first
+ * (`readBundledProvidersLock`, which refuses a lock whose entry holds a grant, since a bundled package's grants are its
+ * manifest's), then the operator's with the packages the bundled lock names, verified or refused, so an
  * operator package that has one of their names (`bundled-package-name`) or serves one of their engines
  * (`bundled-package`) is refused as `PROVIDER_ID_COLLISION` before any of its files is read, and no two admitted
  * packages share a name; a lock refused as a whole answers its refusal and which directory's lock it is, and the other lock
@@ -37,22 +46,38 @@
  * admits each verified package of the bundled directory, then of the operator's, each directory's in package-name
  * order, the order its lock's read answers, one at a time, each import under `deadlineMs` (`admitPackage`,
  * ./admission), each manifest's explain formats, query languages, Monaco languages and formatter languages held to
- * Studio's own tables, `STUDIO_HELD_NAMES` (src/lib/db/studio-held-names.ts). The catalog's set rules
+ * Studio's own tables, `STUDIO_HELD_NAMES` (src/lib/db/studio-held-names.ts). Before the first import it adds every
+ * verified package's lock grants to `register` as package rows, so a lock grant whose key `register` already holds is
+ * thrown as `duplicate-key`, an error of the register handed, not of the lock; only an operator's lock holds one. Each
+ * bundled package admitted adds its manifest's grants the same way, once its manifest is validated; a row the
+ * register's code rules refuse is thrown, naming the package and its version and listing the register's refusal lines,
+ * so the boot ends unfinished, since the bundled directory is LibreDB's own build. An operator package's manifest
+ * grants are never handed to the register. The catalog's set rules
  * (`catalogConflicts`, and `moduleMcpToolConflicts` over `moduleMcpTools`) then run once over every admitted package of
- * both directories and its rows of `register`, every claimant refused, a bundled package included (C-43, C-106), each
- * package they refuse is logged once with `PROVIDER_CATALOG_CONFLICT`, by the first rule it breaks, and only the
+ * both directories and its rows of that register, every claimant refused, a bundled package included (C-43, C-106),
+ * each package they refuse is logged once with `PROVIDER_CATALOG_CONFLICT`, by the first rule it breaks, and only the
  * packages they keep are registered (`registerAdmission`), in that order, so the loader's registry and the server's
- * catalog name the same packages. The composer is handed, for a refused package of the operator's directory, only its
- * engine ids the bundled lock does not name, since those are the bundled package's to serve or answer as unavailable.
+ * catalog name the same packages. Each admitted package it hands the composer states the directory it came from as
+ * `bundled`, true for Studio's bundled providers directory and false for the operator's, which the sample service reads
+ * (src/lib/provider-host/declared-samples.ts). The composer is handed, for a refused package of the operator's
+ * directory, only its engine ids the bundled lock does not name, since those are the bundled package's to serve or
+ * answer as unavailable.
  *
  * Every refused package is logged once, by its refusal's one-line sentence: at warn, or at error with the value the
  * entry threw as the logged error for `import-threw`, so the thrown value is never in the sentence. An admitted package
- * is logged at info with its name, version, engine ids and the directory it came from, `bundled` or `operator`. An import that settles after its deadline is logged at warn
- * by its package and stays refused. A synchronous hang at import blocks the boot (C-37).
+ * is logged at info with its name, version, engine ids and the directory it came from, `bundled` or `operator`. An
+ * import that settles after its deadline is logged at warn by its package and stays refused. A synchronous hang at
+ * import blocks the boot (C-37). For each package of the operator's directory the set rules keep, each claim its lock
+ * grants loosen (`loosenedClaims` in src/lib/db/server-catalog-compose.ts) is logged once at warn, `An operator grant
+ * loosens a claim of a provider package`, with the package, the engine and the claim's member name, never its value,
+ * `hostPathFields` among them where the grant makes Studio admit the engine's host files; a bundled package's grants
+ * are LibreDB's review shipped with Studio and are not named. Each package of the operator's directory the set rules
+ * keep whose manifest states `grants` on any engine is logged once at warn, `A provider package's manifest grants are
+ * not read`, with the package and the advice that its grant is written with providers lock --grants, never a value.
  */
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { GrantRegister } from "@libredb/grant-register";
+import type { GrantRegister, RegisterPackageRow } from "@libredb/grant-register";
 import type { ManifestValidator } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -67,6 +92,7 @@ import {
   type CatalogConflict,
   catalogConflicts,
   composeServerCatalog,
+  loosenedClaims,
   moduleMcpToolConflicts,
   type RefusedForCatalog,
   sortedConflicts,
@@ -74,16 +100,36 @@ import {
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { logger } from "@/lib/logger";
 import * as admission from "./admission";
+import { PROVIDER_IMPORT_DEADLINE_MS } from "./admission-record";
+import { logAdmitted, logLateSettle, logRefusal } from "./admission-log";
 import { recordPackageDirectories } from "./package-directories";
+import { withManifestGrants } from "./manifest-grants";
 import { catalogConflictRefusal, type LockRefusal, type PackageRefusal } from "./provider-refusals";
 import { bundledProvidersDirectory, providersDirectory } from "./providers-dir";
 import * as providersLock from "./providers-lock";
 
-/** How long the import of one package's entry may take, in milliseconds. */
-export const PROVIDER_IMPORT_DEADLINE_MS = 10_000;
+/** How long the import of one package's entry may take, in milliseconds (./admission-record). */
+export { PROVIDER_IMPORT_DEADLINE_MS };
 
 /** The route every boot admission log line names. */
 const ROUTE = "provider-boot";
+
+/** The line each claim an operator's lock grant loosens is named with, once per package, engine and claim. */
+const LOOSENED = "An operator grant loosens a claim of a provider package";
+
+/** The line an operator package whose manifest states grants is named with, once per package, with the advice. */
+const MANIFEST_GRANTS_NOT_READ =
+  "A provider package's manifest grants are not read: a package of the operator's providers directory is granted by its lock entry, written with providers lock --grants";
+
+/** The grants of `pkg`'s lock entry, each as the grant register's package row of its name, version and digest. */
+function lockRows(pkg: providersLock.VerifiedPackage): RegisterPackageRow[] {
+  return pkg.grants.map(({ engine, grants, reasons }) => ({
+    package: { name: pkg.name, version: pkg.version, digest: pkg.digest },
+    engine,
+    grants,
+    ...(reasons === undefined ? {} : { reasons }),
+  }));
+}
 
 /** Which providers directory a package or a lock came from: Studio's bundled one or the operator's. */
 type DirectoryKind = "bundled" | "operator";
@@ -104,24 +150,12 @@ export type BootAdmission =
       readonly read: true;
       readonly admitted: readonly AdmittedForCatalog[];
       readonly refused: readonly RefusedForCatalog[];
+      /**
+       * The register handed, with each verified package's lock grants and each admitted bundled package's manifest
+       * grants as its package rows: the one to compose with.
+       */
+      readonly register: GrantRegister;
     };
-
-/** The settle the loader reports for an import that settled after its deadline. */
-type LateSettle = Parameters<admission.AdmissionOptions["onLateSettle"]>[0];
-
-/** Logs a refused package once, by its sentence; the value its entry threw, when there is one, as the logged error. */
-function logRefusal(refusal: PackageRefusal, cause?: unknown): void {
-  if (cause === undefined) logger.warn(refusal.sentence, { route: ROUTE });
-  else logger.error(refusal.sentence, cause, { route: ROUTE });
-}
-
-/** Logs an import of `pkg` that settled after its deadline: the package stays refused and is never registered. */
-function logLateSettle(pkg: providersLock.VerifiedPackage, settle: LateSettle): void {
-  const context = { route: ROUTE, package: `${pkg.name} ${pkg.version}`, outcome: settle.outcome };
-  const line = "A provider package's entry settled after its import deadline; the package stays refused";
-  if (settle.outcome === "rejected") logger.error(line, settle.cause, context);
-  else logger.warn(line, context);
-}
 
 /** The package a refusal names, as the composer reads it, with the engine ids its lock entry names. */
 function refusedOf(refusal: PackageRefusal, engines: readonly string[]): RefusedForCatalog {
@@ -131,8 +165,9 @@ function refusedOf(refusal: PackageRefusal, engines: readonly string[]): Refused
 /**
  * Reads the locks of Studio's bundled providers directory and the operator's, `directories`, admits each package they
  * verified, the bundled directory's first, with each import under `deadlineMs`, runs the catalog's set rules against
- * `register` and the module languages' MCP statement tools `moduleMcpTools` and registers the packages they keep; see
- * the module's docblock.
+ * `register` with the verified packages' lock grants, the admitted bundled packages' manifest grants and the module
+ * languages' MCP statement tools `moduleMcpTools`,
+ * registers the packages they keep and answers that register; see the module's docblock.
  */
 export async function bootAdmission(
   directories: BootDirectories,
@@ -146,7 +181,7 @@ export async function bootAdmission(
   }[] = [];
   let bundledPackages: readonly providersLock.BundledPackage[] = [];
   if (directories.bundled !== null) {
-    const lock = providersLock.readProvidersLock(directories.bundled, []);
+    const lock = providersLock.readBundledProvidersLock(directories.bundled);
     if (!lock.read) return Object.freeze({ read: false, refusal: lock.refusal, directory: "bundled" });
     bundledPackages = lock.packages;
     reads.push({ directory: "bundled", lock });
@@ -168,10 +203,12 @@ export async function bootAdmission(
         verified.push({ directory, pkg });
         continue;
       }
-      logRefusal(pkg.refusal);
+      logRefusal(ROUTE, pkg.refusal);
       refused.push(refusedOf(pkg.refusal, catalogEngines(directory, pkg.engines)));
     }
   }
+  // Before any import: a lock grant whose key `register` already holds is thrown here, as `duplicate-key`.
+  let granted = register.withPackageRows(verified.flatMap(({ pkg }) => lockRows(pkg)));
   const admittedPackages: {
     readonly directory: DirectoryKind;
     readonly pkg: providersLock.VerifiedPackage;
@@ -197,28 +234,41 @@ export async function bootAdmission(
         validator,
         heldNames: STUDIO_HELD_NAMES,
         deadlineMs,
-        onLateSettle: (settle) => logLateSettle(pkg, settle),
+        onLateSettle: (settle) => logLateSettle(ROUTE, pkg, settle),
       });
       if (answer.admitted) {
+        // A bundled package's grants are its manifest's, read once its manifest is validated, before the set rules.
+        if (directory === "bundled") {
+          granted = withManifestGrants(
+            granted,
+            { name: pkg.name, version: pkg.version, digest: pkg.digest },
+            answer.manifest,
+          );
+        }
         admittedPackages.push({ directory, pkg, answer });
         continue;
       }
-      logRefusal(answer.refusal, answer.cause);
+      logRefusal(ROUTE, answer.refusal, answer.cause);
       refused.push(refusedOf(answer.refusal, catalogEngines(directory, pkg.engines)));
     }
   }
-  const forCatalog = (pkg: providersLock.VerifiedPackage, answer: admission.AdmittedPackage): AdmittedForCatalog =>
+  const forCatalog = (
+    directory: DirectoryKind,
+    pkg: providersLock.VerifiedPackage,
+    answer: admission.AdmittedPackage,
+  ): AdmittedForCatalog =>
     Object.freeze({
       name: answer.name,
       version: answer.version,
       digest: pkg.digest,
       directory: pkg.directory,
+      bundled: directory === "bundled",
       manifest: answer.manifest,
       record: answer.record,
     });
   const conflicts = setRuleConflicts(
-    admittedPackages.map(({ pkg, answer }) => forCatalog(pkg, answer)),
-    register,
+    admittedPackages.map(({ directory, pkg, answer }) => forCatalog(directory, pkg, answer)),
+    granted,
     moduleMcpTools,
   );
   const kept: AdmittedForCatalog[] = [];
@@ -229,19 +279,29 @@ export async function bootAdmission(
     const refusal =
       conflict === undefined ? admission.registerAdmission(answer) : catalogConflictRefusal(answer, conflict.rule);
     if (refusal !== undefined) {
-      logRefusal(refusal);
+      logRefusal(ROUTE, refusal);
       refused.push(refusedOf(refusal, catalogEngines(directory, pkg.engines)));
       continue;
     }
-    logger.info("A provider package was admitted", {
-      route: ROUTE,
-      package: `${answer.name} ${answer.version}`,
-      engines: answer.engines.join(","),
-      directory,
-    });
-    kept.push(forCatalog(pkg, answer));
+    logAdmitted(ROUTE, answer, answer.engines, directory);
+    if (directory === "operator") {
+      if (answer.manifest.engines.some((engine) => engine.grants !== undefined)) {
+        logger.warn(MANIFEST_GRANTS_NOT_READ, { route: ROUTE, package: `${answer.name} ${answer.version}` });
+      }
+      for (const { engine } of pkg.grants) {
+        for (const claim of loosenedClaims(forCatalog(directory, pkg, answer), engine, granted)) {
+          logger.warn(LOOSENED, { route: ROUTE, package: `${answer.name} ${answer.version}`, engine, claim });
+        }
+      }
+    }
+    kept.push(forCatalog(directory, pkg, answer));
   }
-  return Object.freeze({ read: true, admitted: Object.freeze(kept), refused: Object.freeze(refused) });
+  return Object.freeze({
+    read: true,
+    admitted: Object.freeze(kept),
+    refused: Object.freeze(refused),
+    register: granted,
+  });
 }
 
 /**
@@ -299,10 +359,23 @@ function refuseBoot(refusal: LockRefusal, directory: DirectoryKind): false {
  * when the lock is refused as a whole. See the module's docblock.
  */
 export async function admitProvidersAtBoot(moduleMcpTools: readonly string[]): Promise<boolean> {
+  return bootOnce(moduleMcpTools, () => ({ bundled: bundledProvidersDirectory(), operator: providersDirectory() }));
+}
+
+/**
+ * The VS Code backend's boot: `admitProvidersAtBoot` over Studio's bundled providers directory alone, so it never reads
+ * `LIBREDB_PROVIDERS_DIR` nor an operator's lock. See the module's docblock.
+ */
+export async function admitBundledProvidersAtBoot(moduleMcpTools: readonly string[]): Promise<boolean> {
+  return bootOnce(moduleMcpTools, () => ({ bundled: bundledProvidersDirectory(), operator: null }));
+}
+
+/** Step 1 of the module's docblock, then steps 2 to 4 over the directories `directoriesOf` reads once the boot began. */
+async function bootOnce(moduleMcpTools: readonly string[], directoriesOf: () => BootDirectories): Promise<boolean> {
   if (serverCatalogInstalled()) return true;
   beginServerCatalogBoot();
   try {
-    return await admitAndInstall(moduleMcpTools);
+    return await admitAndInstall(moduleMcpTools, directoriesOf());
   } catch (error) {
     endServerCatalogBootUnfinished();
     throw error;
@@ -310,14 +383,13 @@ export async function admitProvidersAtBoot(moduleMcpTools: readonly string[]): P
 }
 
 /** Steps 2 to 4 of the module's docblock, run once the catalog's boot has begun. */
-async function admitAndInstall(moduleMcpTools: readonly string[]): Promise<boolean> {
-  const directories: BootDirectories = { bundled: bundledProvidersDirectory(), operator: providersDirectory() };
+async function admitAndInstall(moduleMcpTools: readonly string[], directories: BootDirectories): Promise<boolean> {
   if (directories.bundled === null && directories.operator === null) {
     installServerCatalog(composeServerCatalog([], [], STUDIO_GRANT_REGISTER));
     return true;
   }
   const answer = await bootAdmission(directories, PROVIDER_IMPORT_DEADLINE_MS, STUDIO_GRANT_REGISTER, moduleMcpTools);
   if (!answer.read) return refuseBoot(answer.refusal, answer.directory);
-  installServerCatalog(composeServerCatalog(answer.admitted, answer.refused, STUDIO_GRANT_REGISTER));
+  installServerCatalog(composeServerCatalog(answer.admitted, answer.refused, answer.register));
   return true;
 }

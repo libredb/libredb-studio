@@ -4,12 +4,18 @@ import { describe, test, expect, mock, beforeEach } from "bun:test";
 import { act, waitFor } from "@testing-library/react";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 
 // Shared mocks — process-wide singletons (no contamination)
 import { mockToastDefault, mockToastDismiss, mockToastError } from "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
-import { useTabManager, PREVIEW_PAGE_SIZE } from "@/hooks/use-tab-manager";
+import {
+  useTabManager,
+  PREVIEW_PAGE_SIZE,
+  SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+  type ServerRequestWriter,
+} from "@/hooks/use-tab-manager";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 
@@ -74,23 +80,6 @@ const defaultMetadata: ProviderMetadata = {
     vacuumGlobalDesc: "Vacuum all tables in the database",
   },
 };
-
-/**
- * The same labels over a Redis-shaped declaration.
- *
- * `queryDialect: "redis"` is what routes generation to the command grammar (#427); the labels are the
- * postgres ones because nothing under test reads them, and copying twenty strings would suggest it
- * does.
- */
-const redisMetadata = {
-  capabilities: {
-    ...defaultMetadata.capabilities,
-    queryLanguage: "json",
-    queryDialect: "redis",
-    defaultPort: 6379,
-  },
-  labels: defaultMetadata.labels,
-} as ProviderMetadata;
 
 // Helper schema
 const testSchema: DetailedObject[] = [
@@ -157,14 +146,21 @@ describe("useTabManager", () => {
     });
   });
 
-  test.each([
-    null,
-    { ...defaultMetadata, capabilities: { ...defaultMetadata.capabilities, queryDialect: "redis" as const } },
-  ])("unresolved or unsupported metadata never creates a count tab (%#)", (metadata) => {
-    // The engine whose entry states the dialect the second case's capabilities name.
-    const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "redis" }), metadata, schema: [] }),
-    );
+  test.each([null, "declared"] as const)("unresolved or unsupported metadata never creates a count tab (%#)", (row) => {
+    // A planted engine whose entry states a dialect of its own that offers no count, the dialect the second case's
+    // capabilities name.
+    const planted = plantedEditorEngine();
+    const metadata =
+      row === null
+        ? null
+        : {
+            ...defaultMetadata,
+            capabilities: { ...defaultMetadata.capabilities, queryDialect: planted.capabilities.queryDialect },
+          };
+    const activeConnection = makeConnection({ type: planted.engine.id as DatabaseConnection["type"] });
+    const { result } = renderHook(() => useTabManager({ activeConnection, metadata, schema: [] }), {
+      catalog: planted.catalog,
+    });
     act(() => result.current.handleGenerateCount(["user:*"]));
     expect(result.current.tabs).toHaveLength(1);
     expect(result.current.activeTabId).toBe("default");
@@ -1105,125 +1101,6 @@ describe("useTabManager", () => {
     expect(result.current.currentTab.id).toBe("default");
   });
 
-  /**
-   * A key activated in the key browser.
-   *
-   * A key is NOT a schema node — the cache this hook looks objects up in holds prefix groups — so its
-   * type is handed in. The two tests below are the pair that makes the parameter load-bearing: the
-   * same path, the same cache, and the only difference is whether the caller knew the type.
-   */
-  test("handleTableClick generates from columns the caller supplies", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: testSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["videobackend:login:refreshToken:1"], executeFn, [
-        { name: "type", type: "hash", nullable: false, isPrimary: false },
-      ]);
-    });
-
-    // A READ, because the type was known: `HGETALL` rather than a probe for what the value is.
-    expect(result.current.tabs[1].query).toBe("HGETALL videobackend:login:refreshToken:1");
-  });
-
-  /**
-   * A key whose name ends in `:*` is spelled like the prefix group the tree draws for it, so the key
-   * browser says the path names a key, and the tab it opens reads that key rather than scanning.
-   */
-  test("handleTableClick reads a key named like a prefix group when the caller says it names a key", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: testSchema,
-      }),
-    );
-    const stringType = [{ name: "type", type: "string", nullable: false, isPrimary: false }];
-
-    act(() => {
-      result.current.handleTableClick(["cache:*"], executeFn);
-    });
-    act(() => {
-      result.current.handleTableClick(["cache:*"], executeFn, stringType, undefined, true);
-    });
-
-    // Two tabs: the group's scan does not capture the key's activation, though the path is the same.
-    expect(result.current.tabs.map((tab) => tab.query)).toEqual([
-      expect.any(String),
-      "SCAN 0 MATCH cache:* COUNT 50",
-      "GET cache:*",
-    ]);
-
-    act(() => {
-      result.current.handleTableClick(["cache:*"], executeFn, stringType, undefined, true);
-    });
-
-    // A second activation of the key focuses the key's tab.
-    expect(result.current.tabs).toHaveLength(3);
-    expect(result.current.activeTabId).toBe(result.current.tabs[2].id);
-  });
-
-  /**
-   * The key browser's mark changes nothing for a key no group is spelled like, so it is not recorded and
-   * not compared: the tree and the key browser share one tab for `plain`, as a tab saved before the mark
-   * existed is shared too.
-   */
-  test("handleTableClick shares one tab between the tree and the key browser for a key the mark does not change", () => {
-    const executeFn = mock(() => {});
-    const stringType = [{ name: "type", type: "string", nullable: false, isPrimary: false }];
-    const plainSchema: DetailedObject[] = [
-      { name: "plain", kind: "table", path: ["plain"], columns: stringType, indexes: [] },
-    ];
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: plainSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["plain"], executeFn);
-    });
-    act(() => {
-      result.current.handleTableClick(["plain"], executeFn, stringType, undefined, true);
-    });
-    act(() => {
-      result.current.handleTableClick(["plain"], executeFn);
-    });
-
-    expect(result.current.tabs.map((tab) => tab.query)).toEqual([expect.any(String), "GET plain"]);
-    expect(result.current.tabs[1].origin?.namesKey).toBeUndefined();
-    expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
-  });
-
-  test("handleTableClick falls back to the type probe for a key nobody described", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: testSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["videobackend:login:refreshToken:1"], executeFn);
-    });
-
-    // The generator's own unknown branch (#427), reached because no schema node holds this key: the
-    // editor opens on a command that FINDS OUT what the key is, which is the honest answer when
-    // nobody knows — and it is exactly what the shell avoids by passing the type the page carried.
-    expect(result.current.tabs[1].query).toBe("TYPE videobackend:login:refreshToken:1");
-  });
-
   test("handleTableClick without metadata uses fallback query", () => {
     const executeFn = mock(() => {});
     const { result } = renderHook(() =>
@@ -1337,122 +1214,6 @@ describe("useTabManager", () => {
     expect(newTab.type).toBe("mongodb");
     expect(newTab.query).toContain('"collection": "users"');
     expect(newTab.query).toContain('"operation": "find"');
-  });
-});
-
-// ─── Redis: dialect-aware tab type and type-aware generation (#427) ───
-
-describe("useTabManager — Redis dialect", () => {
-  const redisMetadata: ProviderMetadata = {
-    capabilities: {
-      ...defaultMetadata.capabilities,
-      queryLanguage: "json" as const,
-      queryDialect: "redis" as const,
-      defaultPort: 6379,
-    },
-    labels: defaultMetadata.labels,
-  } as ProviderMetadata;
-
-  // The provider's schema nodes: a `:`-prefix grouping and a bare key, each
-  // carrying the sampled Redis type on the `type` column (redis.ts getSchema).
-  const redisSchema: DetailedObject[] = [
-    {
-      name: "session:*",
-      kind: "table",
-      path: ["session:*"],
-      columns: [
-        { name: "key", type: "string", nullable: false, isPrimary: true },
-        { name: "type", type: "hash", nullable: false, isPrimary: false },
-        { name: "value", type: "hash", nullable: true, isPrimary: false },
-      ],
-      indexes: [],
-    },
-    {
-      name: "counter",
-      kind: "table",
-      path: ["counter"],
-      columns: [
-        { name: "key", type: "string", nullable: false, isPrimary: true },
-        { name: "type", type: "hash", nullable: false, isPrimary: false },
-        { name: "value", type: "hash", nullable: true, isPrimary: false },
-      ],
-      indexes: [],
-    },
-  ];
-
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  test("addTab creates a redis tab type", () => {
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: redisSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.addTab();
-    });
-
-    expect(result.current.tabs[1].type).toBe("redis");
-  });
-
-  test("handleTableClick creates a redis tab and passes the table's columns to the generator", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: redisSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["session:*"], executeFn);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("redis");
-    expect(newTab.query).toBe("SCAN 0 MATCH session:* COUNT 50");
-  });
-
-  test("handleTableClick on a bare key uses the sampled type from its columns", () => {
-    const executeFn = mock(() => {});
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: redisSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["counter"], executeFn);
-    });
-
-    expect(result.current.tabs[1].query).toBe("HGETALL counter");
-  });
-
-  test("handleGenerateSelect creates a redis tab", () => {
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: redisMetadata,
-        schema: redisSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleGenerateSelect(["session:*"]);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("redis");
-    expect(newTab.query).toContain("SCAN 0 MATCH session:* COUNT 50");
-    expect(newTab.query).not.toContain('"collection"');
   });
 });
 
@@ -1955,50 +1716,80 @@ describe("useTabManager addresses an object by its path", () => {
   });
 
   /**
-   * `handleTableClick` has a lookup of its own, and only the Redis dialect reads what it
-   * finds: the reader a key gets comes from its SAMPLED TYPE, which lives on the schema
-   * node's columns (#427). So this is the one shape that can tell the two joins apart in
-   * that handler - two keys with one name, in two databases, with different types.
+   * The tree click's columns, on a planted SQL package engine stating no forms of its own, whose capabilities declare a
+   * preview projection: the one SQL tree click that reads its columns, so its statement names each column it was
+   * handed. No engine is named: the rules below are the hook's, over any generator that reads columns.
    */
-  test("handleTableClick joins on the path too, so a same-named key gets ITS OWN reader", () => {
-    const executeFn = mock(() => {});
-    const redisTwoDatabases: DetailedObject[] = [
-      {
-        name: "counter",
-        kind: "key",
-        path: ["0", "counter"],
-        columns: [{ name: "type", type: "string", nullable: false, isPrimary: false }],
-        indexes: [],
-      },
-      {
-        name: "counter",
-        kind: "key",
-        path: ["1", "counter"],
-        columns: [{ name: "type", type: "hash", nullable: false, isPrimary: false }],
-        indexes: [],
-      },
-    ];
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "redis", port: 6379 }),
-        metadata: {
-          ...defaultMetadata,
-          capabilities: {
-            ...defaultMetadata.capabilities,
-            queryLanguage: "json",
-            queryDialect: "redis",
-            defaultPort: 6379,
-          },
+  describe("the tree click hands its generator the columns", () => {
+    const { catalog, shared } = plantedSqlEngines();
+    const projected: ProviderMetadata = {
+      capabilities: {
+        ...shared.capabilities,
+        previewProjection: {
+          rules: [],
+          omittedNote: "Not projected.",
+          unprojectedNote: "The columns are not loaded.",
         },
-        schema: redisTwoDatabases,
-      }),
-    );
+      },
+      labels: defaultMetadata.labels,
+    };
+    const openOn = (schema: DetailedObject[]) =>
+      renderHook(
+        () =>
+          useTabManager({
+            activeConnection: makeConnection({ type: shared.engine.id as DatabaseConnection["type"] }),
+            metadata: projected,
+            schema,
+          }),
+        { catalog },
+      );
 
-    act(() => {
-      result.current.handleTableClick(["1", "counter"], executeFn);
+    test("from the columns the caller supplies, for an object the schema does not hold", () => {
+      const { result } = openOn(twoSchemas);
+
+      act(() => {
+        result.current.handleTableClick(["app", "orders"], () => {}, [
+          { name: "handed_in", type: "int", nullable: false, isPrimary: false },
+        ]);
+      });
+
+      expect(result.current.tabs[1].query).toBe("SELECT handed_in FROM app.orders;");
     });
 
-    expect(result.current.tabs[1].query).toBe("HGETALL counter");
+    test("from the columns of the object at the clicked path, never a same-named one", () => {
+      const { result } = openOn(twoSchemas);
+
+      act(() => {
+        result.current.handleTableClick(["app", "customers"], () => {});
+      });
+
+      expect(result.current.tabs[1].query).toBe("SELECT app_only FROM app.customers;");
+    });
+
+    /**
+     * The key browser's mark counts only where it changes the statement. No generator here reads it, so the marked
+     * activation shares the tree click's tab, records no mark, and a third activation focuses that tab again.
+     */
+    test("and shares one tab with a marked activation the mark does not change", () => {
+      const { result } = openOn(twoSchemas);
+
+      act(() => {
+        result.current.handleTableClick(["app", "customers"], () => {});
+      });
+      act(() => {
+        result.current.handleTableClick(["app", "customers"], () => {}, undefined, undefined, true);
+      });
+      act(() => {
+        result.current.handleTableClick(["app", "customers"], () => {});
+      });
+
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual([
+        expect.any(String),
+        "SELECT app_only FROM app.customers;",
+      ]);
+      expect(result.current.tabs[1].origin?.namesKey).toBeUndefined();
+      expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
+    });
   });
 
   test("without capabilities the fallback statement is qualified too", () => {
@@ -2555,13 +2346,29 @@ describe("useTabManager opens a Source tab", () => {
  * The walked database, carried onto the tab (the #1095 review).
  *
  * A key activation happens in ONE numbered database, and the statement that reads the key cannot
- * name it: Redis has no database-qualified key syntax, so the database is a property of the
+ * name it: a key-space walk has no database-qualified key syntax, so the database is a property of the
  * connection and `GET report:daily` reads whichever one the connection sits in. The number
  * therefore has to outlive the call that opened the tab - the Run after this one, a selection, an
  * inline edit and the next page are all about the same key - so it goes ON the tab. These tests pin
  * the fact landing there and the control that an ordinary activation carries nothing at all.
  */
 describe("useTabManager carries the walked database", () => {
+  // A planted engine with a dialect of its own, its capabilities stating a container level: the engine a key walk names a
+  // database on.
+  const planted = plantedEditorEngine();
+  const plantedType = planted.engine.id as DatabaseConnection["type"];
+  const walkMetadata: ProviderMetadata = {
+    capabilities: {
+      ...planted.capabilities,
+      containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
+    },
+    labels: defaultMetadata.labels,
+  };
+  const row = planted.engine.client.editor.dialect;
+  if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
+  /** The statement the planted engine's tree click writes for the key. */
+  const keyRead = writtenRequest(row.generators.table, ["report:daily"]);
+
   /** A key activation: the key, its known type, and the database the panel walked. */
   const openKey = (handleTableClick: ReturnType<typeof useTabManager>["handleTableClick"], database?: number): void => {
     handleTableClick(
@@ -2573,17 +2380,19 @@ describe("useTabManager carries the walked database", () => {
   };
 
   test("puts the walked database on the tab it opens", () => {
-    const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "redis" }), metadata: redisMetadata, schema: [] }),
+    const { result } = renderHook(
+      () =>
+        useTabManager({ activeConnection: makeConnection({ type: plantedType }), metadata: walkMetadata, schema: [] }),
+      { catalog: planted.catalog },
     );
 
     act(() => openKey(result.current.handleTableClick, 3));
 
     expect(result.current.tabs).toHaveLength(2);
     expect(result.current.tabs[1].databaseOverride).toBe(3);
-    // The statement itself is untouched: the database is not something Redis lets it say, which is
+    // The statement itself is untouched: the database is not something the engine's request says, which is
     // the whole reason the tab has to carry the fact.
-    expect(result.current.tabs[1].query).toBe("GET report:daily");
+    expect(result.current.tabs[1].query).toBe(keyRead);
   });
 
   test("an ordinary activation carries no override at all", () => {
@@ -2614,9 +2423,10 @@ describe("useTabManager carries the walked database", () => {
      * has always written and adds nothing else.
      */
     const storageKey = "libredb_workspace_tabs_v1:override-persist";
-    const connection = makeConnection({ id: "override-persist", type: "redis" });
-    const first = renderHook(() =>
-      useTabManager({ activeConnection: connection, metadata: redisMetadata, schema: [], persistWorkspace: true }),
+    const connection = makeConnection({ id: "override-persist", type: plantedType });
+    const first = renderHook(
+      () => useTabManager({ activeConnection: connection, metadata: walkMetadata, schema: [], persistWorkspace: true }),
+      { catalog: planted.catalog },
     );
 
     act(() => openKey(first.result.current.handleTableClick, 3));
@@ -2633,16 +2443,17 @@ describe("useTabManager carries the walked database", () => {
     expect(persisted.tabs[1]).toEqual({
       id: first.result.current.tabs[1].id,
       name: "report:daily",
-      query: "GET report:daily",
-      type: "redis",
+      query: keyRead,
+      type: planted.engine.client.editor.tabType,
       databaseOverride: 3,
     });
 
     // The reload itself: the same stored record read by a fresh hook, which is what a page
     // reload is to this hook.
     first.unmount();
-    const second = renderHook(() =>
-      useTabManager({ activeConnection: connection, metadata: redisMetadata, schema: [], persistWorkspace: true }),
+    const second = renderHook(
+      () => useTabManager({ activeConnection: connection, metadata: walkMetadata, schema: [], persistWorkspace: true }),
+      { catalog: planted.catalog },
     );
 
     await waitFor(() => expect(second.result.current.tabs).toHaveLength(2));
@@ -2666,18 +2477,20 @@ describe("useTabManager carries the walked database", () => {
         activeTabId: "key",
         tabs: [
           { id: "ordinary", name: "Query 1", query: "SELECT 1;", type: "sql" },
-          { id: "key", name: "report:daily", query: "GET report:daily", type: "redis" },
+          { id: "key", name: "report:daily", query: keyRead, type: planted.engine.client.editor.tabType },
         ],
       }),
     );
 
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ id: "override-absent", type: "redis" }),
-        metadata: redisMetadata,
-        schema: [],
-        persistWorkspace: true,
-      }),
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ id: "override-absent", type: plantedType }),
+          metadata: walkMetadata,
+          schema: [],
+          persistWorkspace: true,
+        }),
+      { catalog: planted.catalog },
     );
 
     await waitFor(() => expect(result.current.tabs).toHaveLength(2));
@@ -3318,5 +3131,335 @@ describe("the generators read the active engine's catalog entry", () => {
     ]);
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(executeFn).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A package engine whose dialect row names request functions writes its tree click and Generate Query on Studio's
+ * server: the hook asks the shell's `writeServerRequest` for the text, opens the tab it answered, and runs a tree
+ * click's as any other; a refused request opens nothing and says why, an answer that arrives after the connection
+ * changed opens nothing, and a shell that hands no writer refuses the click in a fixed sentence. Every other engine
+ * writes in the browser and calls no writer. Each double answers a promise the case settles with a plain await.
+ */
+describe("a package engine whose requests its package writes on the server", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockToastError.mockClear();
+  });
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
+
+  /** The planted engine whose row names request functions; its functions are never called in the browser. */
+  function requestEngine() {
+    return plantedEditorEngine({
+      requests: {
+        table: () => {
+          throw new Error("a package's function ran in the browser");
+        },
+        select: () => {
+          throw new Error("a package's function ran in the browser");
+        },
+      },
+    });
+  }
+
+  /** A writer double whose every call answers a promise the case resolves or rejects. */
+  function pendingWriter() {
+    const pending: PromiseWithResolvers<string>[] = [];
+    const writer = mock<ServerRequestWriter>(() => {
+      const next = Promise.withResolvers<string>();
+      pending.push(next);
+      return next.promise;
+    });
+    return { writer, pending };
+  }
+
+  test("a tree click on an engine whose package writes its requests opens and runs the text the server wrote", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const text = `walk ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer.mock.calls).toEqual([["table", ["u1", "coil"], []]]);
+    expect(result.current.tabs).toHaveLength(1);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    const tab = result.current.tabs[1];
+    expect(tab?.query).toBe(text);
+    expect(tab?.name).toBe("coil");
+    expect<string | undefined>(tab?.type).toBe(planted.engine.client.editor.tabType);
+    expect(result.current.activeTabId).toBe(tab?.id);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledWith(text, tab?.id, false, { limit: PREVIEW_PAGE_SIZE }));
+
+    // A second click while that tab is unedited focuses it and asks the server for nothing.
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer).toHaveBeenCalledTimes(1);
+    expect(result.current.tabs).toHaveLength(2);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("a second click while the first request is in flight asks nothing and opens one tab", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const text = `walk ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs.slice(1).map((tab) => tab.query)).toEqual([text]);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(executeFn).toHaveBeenCalledTimes(1);
+  });
+
+  test("a click after a refused request asks the server again", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    await act(async () => {
+      pending[0]?.reject(new Error(`refused ${crypto.randomUUID()}`));
+      await pending[0]?.promise.catch(() => undefined);
+    });
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer).toHaveBeenCalledTimes(2);
+  });
+
+  test("Generate Query on such an engine opens an unrun tab with the text the server wrote", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const text = `{\n  "read": ["${crypto.randomUUID()}"]\n}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleGenerateSelect(["u1", "coil"]));
+    expect(writer.mock.calls).toEqual([["select", ["u1", "coil"], []]]);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs.slice(1).map((tab) => [tab.name, tab.query, tab.isExecuting])).toEqual([
+      ["Query: coil", text, false],
+    ]);
+  });
+
+  /** A schema entry for `["u1", name]` holding two columns, each with more members than a request reads. */
+  function entryOf(name: string): DetailedObject {
+    return {
+      name,
+      kind: "table",
+      path: ["u1", name],
+      columns: [
+        { name: `v${name}`, type: "Vector(3)", nullable: true, isPrimary: false, provenance: "sampled" },
+        { name: "id", type: "text", nullable: false, isPrimary: true },
+      ],
+      indexes: [],
+    };
+  }
+
+  test("Generate Query hands a package's request function the columns the tree holds", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const marker = crypto.randomUUID();
+    const entry = entryOf(marker);
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [entry],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleGenerateSelect(["u1", marker]));
+    expect(writer.mock.calls).toEqual([["select", ["u1", marker], entry.columns]]);
+    await act(async () => {
+      pending[0]?.resolve(`walk ${marker}`);
+      await pending[0]?.promise;
+    });
+  });
+
+  test("a tree click hands the server writer the object's columns, the key browser's override, or none", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const marker = crypto.randomUUID();
+    const entry = entryOf(marker);
+    const override = [{ name: "type", type: `hash${marker}`, nullable: false, isPrimary: false }];
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [entry],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", marker], executeFn));
+    act(() => result.current.handleTableClick(["u1", "unheld"], executeFn));
+    act(() => result.current.handleTableClick(["u1", "key"], executeFn, override, 0, true));
+    expect(writer.mock.calls).toEqual([
+      ["table", ["u1", marker], entry.columns],
+      ["table", ["u1", "unheld"], []],
+      ["table", ["u1", "key"], override],
+    ]);
+    await act(async () => {
+      for (const next of pending) next.reject(new Error("refused"));
+      await Promise.all(pending.map((next) => next.promise.catch(() => undefined)));
+    });
+  });
+
+  test("a refused server request opens nothing and says why", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    act(() => result.current.handleGenerateSelect(["u1", "coil"]));
+    await act(async () => {
+      for (const call of pending) call.reject(new Error(sentence));
+      await Promise.all(pending.map((call) => call.promise.catch(() => undefined)));
+    });
+    expect(result.current.tabs).toHaveLength(1);
+    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([sentence, sentence]);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("an answer the server wrote after the active connection changed opens nothing", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const type = planted.engine.id as DatabaseConnection["type"];
+    const { result, rerender } = renderHook(
+      ({ connectionId }: { connectionId: string }) =>
+        useTabManager({
+          activeConnection: makeConnection({ id: connectionId, type }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog, initialProps: { connectionId: "conn-a" } },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    rerender({ connectionId: "conn-b" });
+    await act(async () => {
+      pending[0]?.resolve("walk coil");
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs).toHaveLength(1);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("a shell that hands no server writer refuses the click and Generate Query in a fixed sentence", async () => {
+    const planted = requestEngine();
+    const executeFn = mock(() => {});
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    act(() => result.current.handleGenerateSelect(["u1", "coil"]));
+    expect(result.current.tabs).toHaveLength(1);
+    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+      SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+    ]);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("an engine whose requests are written in the browser writes them there and calls no server writer", async () => {
+    const templated = plantedEditorEngine();
+    const executeFn = mock(() => {});
+    const { writer } = pendingWriter();
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: templated.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: templated.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: templated.catalog },
+    );
+    act(() => result.current.handleTableClick(["c0", "orders"], executeFn));
+    act(() => result.current.handleGenerateSelect(["c0", "orders"]));
+    expect(result.current.tabs.slice(1).map((tab) => tab.query)).toEqual([
+      generateTableQuery(["c0", "orders"], templated.engine, templated.capabilities, []),
+      generateSelectQuery(["c0", "orders"], [], templated.engine, templated.capabilities),
+    ]);
+    expect(writer).not.toHaveBeenCalled();
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
   });
 });

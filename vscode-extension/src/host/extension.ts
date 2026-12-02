@@ -64,11 +64,17 @@ export function activate(context: vscode.ExtensionContext): void {
   const opened = new OpenConnections();
   const client = new BackendClient(
     supervisor,
-    new ProfileConnectionSource({ store, window: vscode.window, workspace: vscode.workspace }),
+    // Read only at an open, once activate has returned, so the catalog declared below is set by then.
+    new ProfileConnectionSource({
+      store,
+      catalog: () => catalog.read(),
+      window: vscode.window,
+      workspace: vscode.workspace,
+    }),
     opened,
   );
   const catalog = new BackendCatalog(supervisor, () => client.servedCatalog());
-  const icons = new EngineIcons(context.extensionUri, index);
+  const icons = new EngineIcons(context.extensionUri, index, catalog);
   const tree = new ConnectionsTree({
     store,
     client,

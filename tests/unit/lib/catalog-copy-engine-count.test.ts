@@ -33,6 +33,7 @@ import {
   publishedConnectableProductCount,
   publishedExternalEngines,
   publishedPackageEngineDeclarations,
+  publishedWireCompatibleNames,
 } from "../../helpers/published-engines";
 
 const REPO_ROOT = join(import.meta.dir, "../../..");
@@ -310,8 +311,14 @@ describe("the published engine set", () => {
     for (const root of roots) removePlantedRoot(root);
   });
 
-  /** A planted root whose list bundles one package whose manifest declares `engines`. */
-  function plantedList(engines: readonly Record<string, string>[]): string {
+  /**
+   * A planted root whose list bundles one package whose manifest declares `engines` and `compatibility` (none by
+   * default), or no compatibility array where `compatibility` is null.
+   */
+  function plantedList(
+    engines: readonly Record<string, string>[],
+    compatibility: readonly Record<string, string>[] | null = [],
+  ): string {
     const root = plantedRoot({
       copy: [],
       workspaces: false,
@@ -319,7 +326,7 @@ describe("the published engine set", () => {
       files: {
         [BUNDLED_LIST]: `${JSON.stringify({ packages: ["packages/provider-planted"] })}\n`,
         "packages/provider-planted/package.json": `${JSON.stringify({ name: "@acme/provider-planted", version: "1.0.0" })}\n`,
-        "packages/provider-planted/libredb-provider.json": `${JSON.stringify({ engines })}\n`,
+        "packages/provider-planted/libredb-provider.json": `${JSON.stringify(compatibility === null ? { engines } : { engines, compatibility })}\n`,
       },
     });
     roots.push(root);
@@ -335,19 +342,48 @@ describe("the published engine set", () => {
     expect(listed.length).toBeGreaterThan(0);
     expect(publishedExternalEngines().map(({ type }) => type)).toEqual([...EXTERNAL_DATABASE_TYPES, ...listed]);
     expect(publishedConnectableProductCount()).toBe(
-      EXTERNAL_DATABASE_TYPES.length + listed.length + WIRE_COMPATIBLE_ENGINES.length,
+      EXTERNAL_DATABASE_TYPES.length + listed.length + publishedWireCompatibleNames().length,
     );
 
-    const root = plantedList([
-      { id: "acmeplantedext", displayName: "Acme Planted External", location: "external" },
-      { id: "acmeplantedemb", displayName: "Acme Planted Embedded", location: "embedded" },
-    ]);
+    const root = plantedList(
+      [
+        { id: "acmeplantedext", displayName: "Acme Planted External", location: "external" },
+        { id: "acmeplantedemb", displayName: "Acme Planted Embedded", location: "embedded" },
+      ],
+      [
+        { engine: "acmeplantedext", product: "Acme Planted External" },
+        { engine: "acmeplantedemb", product: "Acme Planted Embedded" },
+      ],
+    );
     const published = publishedExternalEngines(root);
     expect(published.length).toBe(EXTERNAL_DATABASE_TYPES.length + 1);
     expect(published.at(-1)).toEqual({ type: "acmeplantedext", name: "Acme Planted External" });
     expect(published.map(({ type }) => type)).not.toContain("acmeplantedemb");
     expect(publishedConnectableProductCount(root)).toBe(
       EXTERNAL_DATABASE_TYPES.length + 1 + WIRE_COMPATIBLE_ENGINES.length,
+    );
+    // An entry naming another product than its engine's display name is a relative, counted after the bundled rows.
+    const related = plantedList(
+      [{ id: "acmeplantedext", displayName: "Acme Planted External", location: "external" }],
+      [
+        { engine: "acmeplantedext", product: "Acme Planted External" },
+        { engine: "acmeplantedext", product: "Acme Planted Relative" },
+      ],
+    );
+    expect(publishedWireCompatibleNames(related)).toEqual([
+      ...WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
+      "Acme Planted Relative",
+    ]);
+    expect(publishedConnectableProductCount(related)).toBe(
+      EXTERNAL_DATABASE_TYPES.length + 1 + WIRE_COMPATIBLE_ENGINES.length + 1,
+    );
+    // A listed manifest with no compatibility array is named.
+    const uncounted = plantedList(
+      [{ id: "acmeplantedext", displayName: "Acme Planted External", location: "external" }],
+      null,
+    );
+    expect(() => publishedWireCompatibleNames(uncounted)).toThrow(
+      `${join(uncounted, "packages", "provider-planted", "libredb-provider.json")} states no compatibility array`,
     );
 
     // A listed package serving an engine id Studio's bundled catalog serves is a fault of the list, named.

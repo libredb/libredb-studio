@@ -35,10 +35,11 @@
  * The query editor facts answer, per query dialect, the row its declarations state (`editor.dialect`), its tab type the
  * dialect's name; per tab type, the Monaco language its tabs render in (`editor.language.monacoId`), the tab type a
  * declaration's tabs open under being its dialect's name or, for a declaration with no dialect, its query language's
- * tab type; and per Monaco language, its accent and whether it is a console dialect (`editor.language.accent` and
- * `console`). Several declarations may state one dialect, one tab type or one language, and each must state it alike:
- * a dialect stated with different rows, a tab type stated in different languages and a language stated with a
- * different accent or console are refused by name, naming both engines, before any entry is built. The dialect, tab
+ * tab type; and per Monaco language, its accent, whether it is a console dialect and, where the declaration states it,
+ * the console's dialect and routes as data (`editor.language.accent`, `console` and `consoleData`). Several
+ * declarations may state one dialect, one tab type or one language, and each must state it alike: a dialect stated with
+ * different rows, a tab type stated in different languages and a language stated with a different accent, console or
+ * console data are refused by name, naming both engines, before any entry is built. The dialect, tab
  * type and Monaco language vocabularies are closed, so the SDK's validator refuses a value outside them.
  *
  * The SQL text answers, per engine, whether its statement text is SQL, its grammar facts, its update target words and
@@ -86,12 +87,12 @@
  * The client facts answer, per engine, what the browser reads of it (`ClientFactsEntry`): its display name and
  * location, its connection form and the connection tables a browser reads, its connection string, its editor facts,
  * the query dialect row, tab type editor and editor language its tabs open with, its explain format, its SQL generator
- * forms and SQL writing as its declaration states them, its statement language data's name and confirmation part only,
- * its monitoring panels, and its object model or null. `clientFactsOf` composes one entry from a `ClientFactsSource`, the one composer
+ * forms, SQL writing and migration DDL as its declaration states them, its statement language data's name and
+ * confirmation part only, its monitoring panels, and its object model or null. `clientFactsOf` composes one entry from a `ClientFactsSource`, the one composer
  * of a legacy engine's record's client facts (src/lib/provider-host/legacy-adapter/records.ts, from the generated
  * modules and its engine facets row) and of a package engine's (`composeServerCatalog` in ../server-catalog-compose,
  * through `projectClientFacts`), refusing by name a dialect, tab type or editor language its keyed records lack. No
- * grant, claim request, grammar, SQL text, migration DDL or language agent part is read into it.
+ * grant, claim request, grammar, SQL text or language agent part is read into it.
  *
  * Every member a projection reads is one a declaration authors (scripts/generate-engine-catalog.ts,
  * `AUTHORED_MEMBERS`), so none reads anything the declaration generator writes but `agent.overlay`, which it writes
@@ -122,7 +123,9 @@
  */
 import type {
   ConnectBudget,
+  ConsoleData,
   CredentialWarning,
+  DeclaredConnectionField,
   DialectRequests,
   Editor,
   EditorAccent,
@@ -153,6 +156,7 @@ export interface AuthoredDeclaration {
   readonly location: EngineLocation;
   readonly connection: {
     readonly fields: Connection["fields"];
+    readonly declaredFields: Connection["declaredFields"];
     readonly defaults: Connection["defaults"];
     readonly seedOnly: Connection["seedOnly"];
     readonly refused: Connection["refused"];
@@ -320,7 +324,8 @@ export type EngineCatalog = Readonly<Record<string, CatalogEntry>>;
  * declaration's `connection.seedOnly`, its `scope` read as `kind`, and both sentences as the templates it states.
  */
 export interface SeedOnlyTemplate {
-  readonly fields: readonly FieldName[];
+  /** Each field a seed of another type may not carry, of the contract's closed vocabulary or one the engine declares. */
+  readonly fields: NonNullable<EngineDeclaration["connection"]["seedOnly"]>["fields"];
   /** "each": one refusal per present field; "set": one refusal for the whole set, at the first present field. */
   readonly kind: "each" | "set";
   /** The refusal sentence, in which `{field}` stands for the field refused. */
@@ -331,7 +336,14 @@ export interface SeedOnlyTemplate {
 
 /** The data-only connection tables, each keyed in ascending code-unit order of the ids, frozen at every level. */
 export interface ConnectionTables {
-  readonly fields: Readonly<Record<string, readonly FieldName[]>>;
+  /** Each engine's fields, a field of the contract's closed vocabulary or one the engine declares for itself. */
+  readonly fields: Readonly<Record<string, EngineDeclaration["connection"]["fields"]>>;
+  /**
+   * Each engine's fields of its own, `connection.declaredFields`, each entry as the declaration states it: its name,
+   * the class it asks to be stored as, its roles and its dialog. Only the grant reader reads an entry's class; every
+   * other reader reads the class Studio grants (src/lib/db/claim-grants.ts).
+   */
+  readonly declaredFields: Readonly<Record<string, Connection["declaredFields"]>>;
   readonly seedOnly: Readonly<Record<string, SeedOnlyTemplate | null>>;
   /**
    * Each refused field mapped to its sentence, in the order the declaration lists them, which is the order core
@@ -365,8 +377,9 @@ export interface ConnectionFormEntry {
 export type ConnectionForms = Readonly<Record<string, ConnectionFormEntry>>;
 
 /**
- * One engine's connection string: the scheme shown for it, and the names of its URL TLS reader, its paste reader with
- * its catch-all flag and formats, and its seed check, each as the declaration states it, a function as its name.
+ * One engine's connection string: the scheme shown for it, and the names of its URL TLS reader, its paste (a named
+ * reader or a URL form) with its catch-all flag and formats, and its seed check, each as the declaration states it, a
+ * function as its name.
  */
 export interface ConnectionStringEntry {
   readonly scheme: ConnectionStringOffer["scheme"];
@@ -396,8 +409,10 @@ export interface EditorFacts {
 
 /**
  * One query dialect's row: the tab type its tabs open as, the dialect's name, and what the editor offers for it, every
- * member present, the history mask null where history keeps a statement as typed, and the generators null where the row
- * states no request templates. The tab type is a plain name here; `QUERY_DIALECTS` (src/lib/db/query-dialects.ts)
+ * member present, the history mask null where history keeps a statement as typed, the generators null where the row
+ * states no request templates, and the request functions, the names of the package's own functions that write its
+ * requests on Studio's server (src/lib/provider-host/dialect-requests.ts), present only where the row names them, as
+ * the manifest states them. The tab type is a plain name here; `QUERY_DIALECTS` (src/lib/db/query-dialects.ts)
  * types the generated record over core's own tab types.
  */
 export interface QueryDialectEntry {
@@ -408,6 +423,7 @@ export interface QueryDialectEntry {
   readonly offersSqlExport: boolean;
   readonly historyMask: HistoryMask;
   readonly generators: DialectRequests;
+  readonly requestFunctions?: { readonly table: string; readonly select: string };
 }
 
 /**
@@ -418,10 +434,14 @@ export interface DialectEditorEntry {
   readonly monacoId: string;
 }
 
-/** One Monaco language's facts: the accent an agent answer's statement block takes, and whether it is a console. */
+/**
+ * One Monaco language's facts: the accent an agent answer's statement block takes, whether it is a console, and the
+ * console's dialect and routes where its declaration states them as data, a member absent otherwise.
+ */
 export interface EditorLanguageEntry {
   readonly accent: EditorAccent;
   readonly console: boolean;
+  readonly consoleData?: ConsoleData;
 }
 
 /**
@@ -535,6 +555,7 @@ export function projectConnectionTables(declarations: readonly AuthoredDeclarati
   const ordered = inIdOrder(declarations);
   return Object.freeze({
     fields: recordOf(ordered, ({ connection }) => Object.freeze([...connection.fields])),
+    declaredFields: recordOf(ordered, ({ connection }) => frozenCopy(connection.declaredFields)),
     seedOnly: recordOf(ordered, ({ connection: { seedOnly } }) =>
       seedOnly === null
         ? null
@@ -695,7 +716,10 @@ function valuesOf<Value>(stated: ReadonlyMap<string, { readonly value: Value }>)
   return new Map([...stated].map(([key, { value }]) => [key, value]));
 }
 
-/** The dialect row `dialect` states, frozen, member by member in one order, its flag list and request templates copied. */
+/**
+ * The dialect row `dialect` states, frozen, member by member in one order, its flag list, request templates and request
+ * function names copied; the request functions left out where the row names none, as the manifest leaves them out.
+ */
 function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEntry {
   return frozenCopy<QueryDialectEntry>({
     tabType: dialect.name,
@@ -705,6 +729,9 @@ function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEn
     offersSqlExport: dialect.offersSqlExport,
     historyMask: dialect.historyMask === null ? null : { credentialFlags: dialect.historyMask.credentialFlags },
     generators: dialect.generators,
+    ...(dialect.requestFunctions === undefined
+      ? {}
+      : { requestFunctions: { table: dialect.requestFunctions.table, select: dialect.requestFunctions.select } }),
   });
 }
 
@@ -713,8 +740,8 @@ function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEn
  * declaration authors.
  *
  * @throws {Error} When two declarations state the same `id`, naming it; and, declarations taken in ascending id order,
- * when a later one states a dialect with another row, a tab type in another language or a language with another accent
- * or console than an earlier one, naming the dialect, tab type or language and both engines; and when a declaration
+ * when a later one states a dialect with another row, a tab type in another language or a language with another accent,
+ * console or console data than an earlier one, naming the dialect, tab type or language and both engines; and when a declaration
  * with no dialect states a query language Studio holds no tab type for, naming the engine and the language.
  */
 export function projectQueryEditorFacts(declarations: readonly AuthoredDeclaration[]): QueryEditorFacts {
@@ -729,7 +756,11 @@ export function projectQueryEditorFacts(declarations: readonly AuthoredDeclarati
     const tabType = dialect === null ? languageTabType(id, language.queryLanguage) : dialect.name;
     const tabEditor = Object.freeze({ monacoId: language.monacoId });
     stateOnce(editors, { key: tabType, value: tabEditor, id }, "tab type", "in different editor languages");
-    const facts = Object.freeze({ accent: language.accent, console: language.console });
+    const facts = frozenCopy<EditorLanguageEntry>({
+      accent: language.accent,
+      console: language.console,
+      ...(language.consoleData === undefined ? {} : { consoleData: language.consoleData }),
+    });
     stateOnce(
       languages,
       { key: language.monacoId, value: facts, id },
@@ -866,7 +897,11 @@ export interface ClientFactsSource {
   readonly id: string;
   readonly catalog: CatalogEntry;
   readonly form: ConnectionFormEntry;
-  readonly fields: readonly FieldName[];
+  readonly fields: EngineDeclaration["connection"]["fields"];
+  /**
+   * The fields the engine declares for itself, as its declaration states them; empty for an engine that declares none.
+   */
+  readonly declaredFields: EngineDeclaration["connection"]["declaredFields"];
   readonly refused: Readonly<Partial<Record<FieldName, string>>>;
   readonly credentialWarnings: readonly CredentialWarning[];
   readonly connectionStringAccepted: boolean;
@@ -880,6 +915,7 @@ export interface ClientFactsSource {
   readonly queryEditor: QueryEditorFacts;
   readonly sqlGenerators: SqlGeneratorsEntry;
   readonly sqlWriting: SqlWritingEntry | null;
+  readonly migrationDdl: MigrationDdlEntry | null;
   readonly statementLanguageData: StatementLanguageEntry;
   /** The monitoring panels the engine offers, each stated as offered or not. */
   readonly monitoring: MonitoringPanels;
@@ -893,11 +929,22 @@ export interface LanguageConfirmationEntry {
 }
 
 /**
+ * A field an engine declares for itself as the browser reads it: its name and how the connection dialog draws and saves
+ * it, never the class its declaration asks for, which is a claim. The class the browser reads is Studio's grant, served
+ * as the engine's `connectionFieldClasses` grant (`ClientEngineGrants` in src/lib/catalog/client-catalog.ts).
+ */
+export interface ClientDeclaredField {
+  readonly name: DeclaredConnectionField["name"];
+  readonly dialog: DeclaredConnectionField["dialog"];
+}
+
+/**
  * One engine's client facts: what the browser reads of the engine, every member declared data, frozen to its leaves and
  * JSON-serialisable.
  * - `displayName` and `location`: the engine's name and where it lives;
  * - `connection`: its connection form (`ConnectionFormEntry`) and its data-only connection tables a browser reads, the
- *   fields, the refused fields with their sentences, the credential warnings and the connection string flags;
+ *   fields, the fields it declares for itself with their dialogs (`ClientDeclaredField`, in declaration order), the
+ *   refused fields with their sentences, the credential warnings and the connection string flags;
  * - `connectionString`: its connection string offer, each function as its name;
  * - `editor`: its execution UI, its fence aliases, its query language, its explain format, its query dialect's name and
  *   row or null for each, the tab type its tabs open under (the dialect's name, else its query language's tab type,
@@ -910,19 +957,24 @@ export interface LanguageConfirmationEntry {
  *   browser binds each name in Studio's SQL writing function table under the engine's id (`sqlWritingOf`,
  *   src/lib/db/sql-writing/index.ts), and a package names only Studio's shared functions, which admission holds it to
  *   (docs/providers/CONTRACT.md, clause S-16);
+ * - `migrationDdl`: the migration DDL its declaration states, each function as its name, each declined change as
+ *   its line and each column statement as its data, null where it states none. The schema diff composes its row once
+ *   per entry (`migrationDdlOf`, src/lib/db/migration-ddl/index.ts), and a package names only Studio's shared
+ *   functions, which the manifest validator holds it to (docs/providers/CONTRACT.md, clause S-19);
  * - `languageConfirmation`: its statement language data's name and confirmation part, or null where it states none,
  *   never its agent part;
  * - `monitoring`: the seven monitoring panels, each offered or not, the panels its session reads (a legacy engine's
  *   engine facets row, a package's declared `facets.monitoring`);
  * - `objectModel`: the object model its declaration states, or null.
- * It holds no claim request, no grant, no grammar, no SQL text or migration DDL, and no function.
+ * It holds no claim request, no grant, no grammar, no SQL text, and no function.
  */
 export interface ClientFactsEntry {
   readonly displayName: string;
   readonly location: EngineLocation;
   readonly connection: {
     readonly form: ConnectionFormEntry;
-    readonly fields: readonly FieldName[];
+    readonly fields: EngineDeclaration["connection"]["fields"];
+    readonly declaredFields: readonly ClientDeclaredField[];
     readonly refused: Readonly<Partial<Record<FieldName, string>>>;
     readonly credentialWarnings: readonly CredentialWarning[];
     readonly connectionStringAccepted: boolean;
@@ -942,6 +994,7 @@ export interface ClientFactsEntry {
   };
   readonly sqlGenerators: SqlGeneratorsEntry;
   readonly sqlWriting: SqlWritingEntry | null;
+  readonly migrationDdl: MigrationDdlEntry | null;
   readonly languageConfirmation: LanguageConfirmationEntry | null;
   readonly monitoring: MonitoringPanels;
   readonly objectModel: ObjectModel | null;
@@ -998,6 +1051,9 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
     connection: Object.freeze({
       form: source.form,
       fields: source.fields,
+      declaredFields: Object.freeze(
+        source.declaredFields.map(({ name, dialog }) => Object.freeze({ name, dialog: frozenCopy(dialog) })),
+      ),
       refused: source.refused,
       credentialWarnings: source.credentialWarnings,
       connectionStringAccepted: source.connectionStringAccepted,
@@ -1017,6 +1073,7 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
     }),
     sqlGenerators: source.sqlGenerators,
     sqlWriting: source.sqlWriting,
+    migrationDdl: source.migrationDdl,
     languageConfirmation:
       statementLanguageData === null
         ? null
@@ -1042,12 +1099,13 @@ export function projectClientFacts(declarations: readonly ClientDeclaration[]): 
   const queryEditor = projectQueryEditorFacts(ordered);
   const languageData = projectStatementLanguageData(ordered);
   const sqlGenerators = projectSqlGenerators(ordered);
-  return recordOf(ordered, ({ id, editor, sqlWriting, objects, facets }) =>
+  return recordOf(ordered, ({ id, connection, editor, sqlWriting, migrationDdl, objects, facets }) =>
     clientFactsOf({
       id,
       catalog: catalog[id],
       form: forms[id],
       fields: tables.fields[id],
+      declaredFields: connection.declaredFields,
       refused: tables.refused[id],
       // The projection holds a row only for an engine that declares a warning.
       credentialWarnings: tables.credentialWarnings[id] ?? Object.freeze([]),
@@ -1064,6 +1122,7 @@ export function projectClientFacts(declarations: readonly ClientDeclaration[]): 
       queryEditor,
       sqlGenerators: sqlGenerators[id],
       sqlWriting: sqlWriting === null ? null : frozenCopy<SqlWritingEntry>(sqlWriting),
+      migrationDdl: migrationDdl === null ? null : frozenCopy<MigrationDdlEntry>(migrationDdl),
       statementLanguageData: languageData[id],
       monitoring: facets.monitoring,
       objectModel: objects === undefined ? null : frozenCopy(objects),

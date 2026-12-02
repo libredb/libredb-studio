@@ -43,6 +43,8 @@ import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { censusConnection } from "../../helpers/census-connection";
 import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
+import { TRIGGER_BODY_SCRIPT } from "../../helpers/planted-sql-grammar";
+import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 
 /**
  * One row per acceptance case of #2204, section 5 (the HTTP rows aside), with its expected answer as the issue states
@@ -322,13 +324,6 @@ const CASES: readonly Case[] = [
     ...at(25),
     expected: run("SELECT 1 # DELETE FROM t", 0, 24),
   },
-  {
-    id: "W15",
-    type: "sqlite",
-    text: "CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM u; END;",
-    ...at(61),
-    expected: run("CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM u; END", 0, 60),
-  },
 
   // 5.4 Engines whose text is not SQL.
   { id: "C1", type: "redis", text: "SET k 'a;b'", ...at(6), expected: confirm("SET k 'a;b'", 0, 11) },
@@ -470,14 +465,18 @@ function inputOf(c: Case): StatementAnalysisInput {
     cursor: c.cursor,
     reading: readingOfType(c.type),
     capabilities,
+    editorLanguage: editorLanguageOf(capabilities),
     connectionName: c.name ?? "census",
   };
 }
 
 describe("analyzeStatement", () => {
   test("the table holds the 62 cases of section 5 that are not about HTTP, each id once", () => {
-    expect(CASES.length).toBe(62);
-    expect(new Set(CASES.map((c) => c.id)).size).toBe(62);
+    // W15, a trigger body, runs on a package engine whose grammar reads one (the describe "analyzeStatement of a
+    // package engine's reading").
+    const ids = [...CASES.map((c) => c.id), "W15"];
+    expect(ids.length).toBe(62);
+    expect(new Set(ids).size).toBe(62);
   });
 
   test.each(ALL_CASES.map((c) => [c.id, c] as const))("%s", (_id, c) => {
@@ -645,13 +644,17 @@ describe("runsAsScript", () => {
     expect(runsAsScript("SELECT 1; SELECT 2", "postgres", "json")).toBe(false);
   });
 
-  test("an engine whose grammar the browser does not hold is never cut into a script in the browser", () => {
-    // A package engine states SQL text, and the browser holds none of its grammar, so its whole text goes to the
-    // single-statement route rather than to a split under a grammar it was not declared with.
+  test("an engine whose entry serves no grammar is never cut into a script in the browser, and one whose entry serves its grammar is cut under it", () => {
+    // A package engine states SQL text; where no register row reviewed its grammar its entry serves none, so its whole
+    // text goes to the single-statement route rather than to a split under a grammar it was not declared with.
     const planted = plantedGateCatalog();
     expect(readingOfEngine(planted.entry("sql")).grammar).toBeNull();
     expect(entryRunsAsScript("SELECT 1; SELECT 2", planted.entry("sql"), "sql")).toBe(false);
-    expect(entryRunsAsScript("SELECT 1; SELECT 2", planted.entry("sqlReviewed"), "sql")).toBe(false);
+    // Where its row reviewed the grammar, the entry serves it, and the text is cut under it.
+    expect(readingOfEngine(planted.entry("sqlReviewed")).grammar).not.toBeNull();
+    expect(entryRunsAsScript("SELECT 1; SELECT 2", planted.entry("sqlReviewed"), "sql")).toBe(true);
+    expect(entryRunsAsScript("SELECT 1", planted.entry("sqlReviewed"), "sql")).toBe(false);
+    expect(entryRunsAsScript("SELECT 'a;b'", planted.entry("sqlReviewed"), "sql")).toBe(false);
   });
 });
 
@@ -729,7 +732,7 @@ describe("confirmationVerdict", () => {
     };
     const postgres = readingOfType("postgres");
     expect(postgres.row).toBeNull();
-    expect(postgres.grammar).toBe(resolveSqlGrammar("postgres"));
+    expect(postgres.grammar).toEqual(resolveSqlGrammar("postgres"));
     expect(postgres.explainReading).toBe("declared");
     const reading: StatementReading = { ...postgres, row: firstWord };
 
@@ -871,6 +874,7 @@ describe("the connection's environment", () => {
       ...at(0),
       reading: readingOfType("postgres"),
       capabilities,
+      editorLanguage: editorLanguageOf(capabilities),
       connectionName: name,
     };
     expect(analyzeStatement({ ...input, connectionEnvironment: "production" })).toStrictEqual(
@@ -908,6 +912,29 @@ describe("the connection's environment", () => {
     expect(typedConfirmationFor("del /a /b", "etcd", name, undefined)).toStrictEqual({ type: "text", expected: "/a" });
     expect(typedConfirmationFor("DELETE FROM t", "postgres", "", "production")).toBeUndefined();
     expect(typedConfirmationFor(ETCD_EVERY_KEY, "etcd", undefined, "development")).toBeUndefined();
+  });
+});
+
+describe("analyzeStatement of a package engine's reading", () => {
+  test("W15: a trigger body is one statement to run", () => {
+    // The engine's grammar reads a trigger body, so the `;` inside it ends no statement and the caret after the
+    // trigger's own `;` targets the whole trigger, whose inner DELETE is the body's, not a statement of its own.
+    const { engine, capabilities } = plantedSqlEngine({
+      edit: (planted) => {
+        (planted.sqlText.grammar as Record<string, unknown>).script = TRIGGER_BODY_SCRIPT;
+      },
+    });
+    const text = "CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM u; END;";
+    expect(
+      analyzeStatement({
+        text,
+        ...at(61),
+        reading: readingOfEngine(engine),
+        capabilities,
+        editorLanguage: editorLanguageOf(capabilities),
+        connectionName: "census",
+      }),
+    ).toStrictEqual(run("CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM u; END", 0, 60));
   });
 });
 

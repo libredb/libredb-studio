@@ -75,7 +75,7 @@ import {
   requireSourceKind,
 } from "@/lib/db/object-kinds";
 import { EDIT_CHARACTER_LIMIT, userPositionOf } from "@/lib/db/object-edit";
-import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
+import { connectionFingerprint, NO_DECLARED_FIELDS } from "@/lib/db/connection-fingerprint";
 import {
   type ActiveSessionDetails,
   type Container,
@@ -112,6 +112,7 @@ import {
   type SlowQueryStats,
   type StorageStats,
   type TableStats,
+  type LegacyProviderBuild,
 } from "@/lib/db/types";
 import {
   assertReadOnlyBudget,
@@ -180,7 +181,7 @@ import {
   trinoTranslationRefusal,
   trinoUnreadableSourceReason,
 } from "./objects";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   TRINO_DIALECTS,
   TrinoAnswerTooLargeError,
@@ -1937,7 +1938,7 @@ export class TrinoProvider extends SQLBaseProvider {
         planVersion: 1,
         planId: randomUUID(),
         issuedAt: new Date().toISOString(),
-        connectionFingerprint: await connectionFingerprint(this.config),
+        connectionFingerprint: await connectionFingerprint(this.config, NO_DECLARED_FIELDS),
         type: this.type,
         path: [...request.path],
         kind: request.kind,
@@ -2390,3 +2391,11 @@ export class TrinoProvider extends SQLBaseProvider {
     };
   }
 }
+
+/**
+ * The `trino` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `TrinoProvider`,
+ * unconnected.
+ */
+export const TRINO_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new TrinoProvider(connection, options, context);

@@ -1,12 +1,19 @@
+import type {
+  HostPaging as DeclaredHostPaging,
+  ReadQueryForms as DeclaredReadQueryForms,
+} from "@libredb/provider-sdk/manifest";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { typeIdRow } from "@/lib/db/type-id";
+import type { HostPaging } from "@/lib/db/host-paging";
+import type { EngineRecord } from "@/lib/db/server-catalog";
 
 /**
  * What `run_read_query` tells a caller about one engine's SQL: the statements the
  * engine runs among those the MCP execution fence admits (a `SELECT` or `WITH`, `VALUES`, `TABLE`, and `EXPLAIN`
  * without `ANALYZE`), and how the engine's own SQL pages a result. The fence is one rule for every engine, so a
  * refusal that listed its whole set would offer `TABLE` on SQLite, which has no such statement; the refusal reads the
- * engine's row instead (`src/lib/mcp/tools/read-query-limits.ts`).
+ * engine's forms instead (`src/lib/mcp/tools/read-query-limits.ts`). Every engine's record carries its forms
+ * (`EngineRecord.readQueryForms`): a legacy engine's are its row of `READ_QUERY_FORMS` below, and a provider package
+ * engine's are composed from its declaration (`composeReadQueryForms`, docs/providers/CONTRACT.md, clause S-27).
  *
  * Measured on 2026-10-27 by running each form: SQLite 3.53.4 refuses `TABLE`; DuckDB 1.5.5 runs all four; SQL Server
  * 2022 refuses a bare `VALUES` and `TABLE` and has no `EXPLAIN`; MySQL runs `VALUES ROW(...)` and `TABLE`, and MariaDB
@@ -62,9 +69,11 @@ const LIMIT_OFFSET = "LIMIT n OFFSET m";
  * An exhaustive Record over the bundled ids, `BundledEngineId`, checked on its literal, so a bundled engine cannot join
  * without someone answering and a row for an engine no longer bundled fails the typecheck. `null` is an engine whose
  * statements `run_read_query` does not run: an engine that opens there adds its row in the same change, and
- * `tests/unit/mcp/read-query-limits.test.ts` holds every served engine to having one.
+ * `tests/unit/mcp/read-query-limits.test.ts` holds every served engine to having one. Only the legacy adapter reads it,
+ * once per legacy record (src/lib/provider-host/legacy-adapter/records.ts), which holds each row by reference, so every
+ * row is frozen to its leaves (`frozenRows`), as every record is; every other reader reads the record.
  */
-export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms | null>> = Object.freeze({
+export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms | null>> = frozenRows({
   postgres: {
     statements: "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE",
     paging: LIMIT_OFFSET,
@@ -79,10 +88,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     paging: LIMIT_OFFSET,
     pagesWithOffset: true,
   },
-  // No TABLE statement, and EXPLAIN takes no ANALYZE.
-  sqlite: { statements: "a SELECT (a WITH is fine), VALUES, or EXPLAIN", paging: LIMIT_OFFSET, pagesWithOffset: true },
-  // SQLite's grammar over Hrana: no TABLE statement, and EXPLAIN takes no ANALYZE.
-  libsql: { statements: "a SELECT (a WITH is fine), VALUES, or EXPLAIN", paging: LIMIT_OFFSET, pagesWithOffset: true },
   duckdb: {
     statements: "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE",
     paging: LIMIT_OFFSET,
@@ -108,12 +113,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   mssql: {
     statements: "a SELECT (a WITH is fine)",
     paging: "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY",
-    pagesWithOffset: true,
-  },
-  // A bare VALUES and TABLE are syntax errors (code 62); EXPLAIN runs.
-  clickhouse: {
-    statements: "a SELECT (a WITH is fine), or EXPLAIN without ANALYZE",
-    paging: LIMIT_OFFSET,
     pagesWithOffset: true,
   },
   druid: null,
@@ -166,7 +165,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   databend: null,
   s3: null,
   kubernetes: null,
-  mqtt: null,
   firestore: null,
   rabbitmq: null,
   opcua: null,
@@ -174,19 +172,53 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   modbus: null,
   netconf: null,
   snmp: null,
-  sparkplug: null,
   libredb: null,
 } satisfies Record<BundledEngineId, ReadQueryForms | null>);
 
+/** `rows` with each row, its row limit and the table itself frozen, answered by reference. */
+function frozenRows<T extends Record<string, ReadQueryForms | null>>(rows: T): Readonly<T> {
+  for (const row of Object.values(rows)) {
+    if (row === null) continue;
+    if (row.rowLimit !== undefined) Object.freeze(row.rowLimit);
+    Object.freeze(row);
+  }
+  return Object.freeze(rows);
+}
+
 /**
- * The row of an engine `run_read_query` serves, read through `typeIdRow`, so a value that is not a bundled engine's
- * type id, a package engine's among them, is refused by name before the table is read; a bundled engine without a row
- * is a server fault, refused by name.
- *
- * @throws {UnknownProviderError} When `type` is absent, not text, or names no bundled engine.
+ * The paging words of each clause a package engine's declared paging may state (`sqlText.paging.clause`): an exhaustive
+ * Record over the schema's clause values, so a clause the schema adds fails the typecheck until it has words. They are
+ * the words a legacy row of the same clause holds, so a package engine's forms agree with its declared paging by
+ * construction and state no paging words of their own.
  */
-export function readQueryFormsOf(type: unknown): ReadQueryForms {
-  const forms = typeIdRow(READ_QUERY_FORMS, type);
-  if (forms === null) throw new Error(`run_read_query has no accepted-forms row for ${String(type)}`);
-  return forms;
+const CLAUSE_PAGING_WORDS: Readonly<
+  Record<DeclaredHostPaging["clause"], Pick<ReadQueryForms, "paging" | "pagesWithOffset">>
+> = Object.freeze({
+  "limit-offset": Object.freeze({ paging: LIMIT_OFFSET, pagesWithOffset: true }),
+});
+
+/**
+ * The read query forms of a package engine whose declaration states `declared` (its `sqlText.readQueryForms`, undefined
+ * where it states none) and whose pages Studio writes as `paging` states (`EngineRecord.paging`): its declared
+ * statements and the paging words of the clause Studio writes, frozen; null where it states none or Studio does not
+ * write its pages, so `run_read_query` reads a package's statement only under a grammar a register row reviewed and
+ * every page it names is Studio's own writing. Composed once per record (`composeServerCatalog`).
+ */
+export function composeReadQueryForms(
+  declared: DeclaredReadQueryForms | undefined,
+  paging: Pick<HostPaging, "clause"> | null,
+): ReadQueryForms | null {
+  if (declared === undefined || paging === null) return null;
+  return Object.freeze({ statements: declared.statements, ...CLAUSE_PAGING_WORDS[paging.clause] });
+}
+
+/**
+ * The read query forms `engine`'s record carries, by reference; a record that carries none, an engine
+ * `run_read_query` does not serve, is a server fault, refused by name.
+ *
+ * @throws {Error} Naming the engine, for a record whose `readQueryForms` is null.
+ */
+export function readQueryFormsOf(engine: Pick<EngineRecord, "id" | "readQueryForms">): ReadQueryForms {
+  if (engine.readQueryForms === null) throw new Error(`run_read_query has no read query forms for ${engine.id}`);
+  return engine.readQueryForms;
 }

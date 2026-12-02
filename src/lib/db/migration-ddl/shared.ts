@@ -1,7 +1,9 @@
 /**
- * The PostgreSQL-shaped statements the migration generator falls through to when an engine says
- * nothing else. Each is a named export, so an engine module shares one by importing it, never by
- * spreading another module's spec.
+ * Studio's shared migration DDL functions: the PostgreSQL-shaped statements the migration generator falls through to
+ * when an engine says nothing else, and the foreign key inside CREATE TABLE. Each is a named export, so an engine module
+ * shares one by importing it, never by spreading another module's spec, and Studio's migration DDL function table binds
+ * each under its vocabulary name, the SDK's `SHARED_MIGRATION_DDL_FUNCTIONS`, for every engine alike. `declinedLine`
+ * writes the line of a declined change an engine states in a statement's place.
  */
 import type { ColumnDiff, ForeignKeyDdl, IndexDdl, InsideOrAfter, TableDdlWritten } from "./types";
 
@@ -9,6 +11,26 @@ import type { ColumnDiff, ForeignKeyDdl, IndexDdl, InsideOrAfter, TableDdlWritte
 // newline in a -- comment can start an executable statement outside that quote.
 export function commentName(name: string): string {
   return name.replace(/[\r\n\u2028\u2029]/g, " ");
+}
+
+/** A fill of a declined change's line, `{name}`, the only braces the manifest schema admits in one. */
+const DECLINE_FILL = /\{([a-z][a-z0-9]*)\}/g;
+
+/**
+ * A declined change's line (docs/providers/CONTRACT.md, clause S-19) with each fill replaced by its value in `values`,
+ * written through `commentName`, in one pass: a value holding a fill's own text, a `$&` or a brace is written as it is,
+ * never read again as a fill or a replacement pattern.
+ *
+ * @throws {Error} Naming the fill, for a fill `values` holds no value for: the manifest validator refuses a fill its
+ * slot does not take, so this is a host defect.
+ */
+export function declinedLine(line: string, values: Readonly<Record<string, string>>): string {
+  return line.replace(DECLINE_FILL, (_fill, name: string) => {
+    if (!Object.hasOwn(values, name)) {
+      throw new Error(`The declined change's line names the fill {${name}}, which Studio fills no value into there.`);
+    }
+    return commentName(values[name] as string);
+  });
 }
 
 /**
@@ -49,6 +71,11 @@ export const standardAddForeignKey: TableDdlWritten["addForeignKey"] = (fk: Fore
 
 export const standardCreateTableForeignKey = (fk: ForeignKeyDdl, table: string): InsideOrAfter => ({
   after: standardAddForeignKey(fk, table),
+});
+
+/** The foreign key as a constraint line of the CREATE TABLE column list, for an engine that declares one only there. */
+export const insideCreateTableForeignKey = (fk: ForeignKeyDdl): InsideOrAfter => ({
+  inside: `,  FOREIGN KEY (${fk.column}) REFERENCES ${fk.references}`,
 });
 
 export const standardDropForeignKey: TableDdlWritten["dropForeignKey"] = (constraint, table) =>

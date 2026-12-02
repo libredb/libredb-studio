@@ -1,13 +1,13 @@
 /**
  * The grant register's reader: it validates a register against the register's schema, then refuses a repeated key and a
  * legacy row for an engine the legacy adapter does not serve, reports every refusal of one read together, and answers
- * a frozen row for a key or none, and every package row in its order. Every engine id here is synthetic and every
- * digest generated at run time.
+ * a frozen row for a key or none, every package row in its order, and a new register of its rows and package rows
+ * handed to it. Every engine id here is synthetic and every digest generated at run time.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import committed from "../src/register.json";
-import { LEGACY_KEY, parseGrantRegister, readGrantRegister } from "../src/index";
+import { LEGACY_KEY, parseGrantRegister, type RegisterPackage, readGrantRegister } from "../src/index";
 import { schemaRefusals } from "../src/schema-subset";
 import { digest, ENGINE_A, ENGINE_B, grants, hexDigest, legacyRow, omit, packageRow } from "./helpers/rows";
 
@@ -293,6 +293,50 @@ describe("refusals", () => {
     }
   });
 
+  test("a row grants a connection field class at most once", () => {
+    const rowWith = (classes: unknown) => [
+      legacyRow(ENGINE_A, { grants: grants({ connectionFieldClasses: classes }) }),
+    ];
+
+    expect(
+      refusalLines(() =>
+        parseGrantRegister(
+          rowWith([
+            { field: "brokerMode", class: "identity" },
+            { field: "brokerMode", class: "public" },
+          ]),
+          SERVED,
+        ),
+      ),
+    ).toEqual([
+      "connection-field-repeated at /0/grants/connectionFieldClasses/1: the row grants this connection field a class at /0/grants/connectionFieldClasses/0 already",
+    ]);
+    // A class outside the two a row grants, a field name outside the declared form, and a member outside the entry.
+    expect(refusalLines(() => parseGrantRegister(rowWith([{ field: "brokerMode", class: "secret" }]), SERVED))).toEqual(
+      [
+        'value-not-allowed at /0/grants/connectionFieldClasses/0/class: the value is not one the schema allows here, "public", "identity"',
+      ],
+    );
+    expect(refusalLines(() => parseGrantRegister(rowWith([{ field: "Broker", class: "public" }]), SERVED))).toEqual([
+      "pattern-mismatch at /0/grants/connectionFieldClasses/0/field: the value does not have the form the schema defines here",
+    ]);
+    expect(
+      refusalLines(() => parseGrantRegister(rowWith([{ field: "brokerMode", class: "public", why: "a" }]), SERVED)),
+    ).toEqual(['unknown-key at /0/grants/connectionFieldClasses/0: the key "why" is not one the schema defines here']);
+    // Vacuity: two fields, each granted once, are read in their order.
+    const register = parseGrantRegister(
+      rowWith([
+        { field: "brokerMode", class: "identity" },
+        { field: "shownNote", class: "public" },
+      ]),
+      SERVED,
+    );
+    expect(register.rowFor({ legacy: LEGACY_KEY, engine: ENGINE_A })?.grants.connectionFieldClasses).toEqual([
+      { field: "brokerMode", class: "identity" },
+      { field: "shownNote", class: "public" },
+    ]);
+  });
+
   test("a register that is not a list is refused at the top level", () => {
     expect(refusalLines(() => parseGrantRegister({ rows: [] }, SERVED))).toEqual([
       "wrong-type at the top level: the value is not of the type the schema defines here, array",
@@ -360,6 +404,35 @@ describe("answers", () => {
     }
     expect(register.packageRows()).toBe(rows);
     expect(parseGrantRegister([legacyRow(), legacyRow(ENGINE_B)], SERVED).packageRows()).toEqual([]);
+  });
+
+  test("withPackageRows answers its rows and the rows handed, read by the same rules", () => {
+    const own = [legacyRow(ENGINE_A), packageRow(ENGINE_B)];
+    const handed = packageRow(ENGINE_A, { name: "@planted/provider-c" });
+    const register = parseGrantRegister(own, SERVED);
+    const widened = register.withPackageRows([handed as never]);
+    const handedKey = { package: handed.package as RegisterPackage, engine: ENGINE_A };
+
+    expect(widened.rowFor({ legacy: LEGACY_KEY, engine: ENGINE_A })?.engine).toBe(ENGINE_A);
+    expect(widened.packageRows()).toEqual([own[1], handed] as never);
+    expect(widened.rowFor(handedKey)).toEqual(handed as never);
+    expect(Object.isFrozen(widened.rowFor(handedKey))).toBe(true);
+    expect(Object.isFrozen(handed)).toBe(false);
+    // The register it was built from is unchanged.
+    expect(register.rowFor(handedKey)).toBeNull();
+    // A handed row repeating a key, and one outside the schema, are refused by the reader's own rules.
+    expect(refusalLines(() => register.withPackageRows([own[1] as never]))).toEqual([
+      "duplicate-key at /2: the row repeats the key of the row at /1",
+    ]);
+    expect(
+      refusalLines(() =>
+        register.withPackageRows([packageRow(ENGINE_A, {}, { grants: grants({ writeReach: "wide" }) }) as never]),
+      ),
+    ).toEqual([
+      'value-not-allowed at /2/grants/writeReach: the value is not one the schema allows here, "open", "guarded", "none"',
+    ]);
+    // The served legacy engines are the register's own, so a legacy engine it serves stays read.
+    expect(() => register.withPackageRows([])).not.toThrow();
   });
 
   test("the committed register is read through the same validation, with the engines of its legacy rows served", () => {
@@ -519,7 +592,12 @@ describe("the schema reader", () => {
       },
     ]);
     expect(schemaRefusals(schema, JSON.parse('{"toString": "x"}'))).toEqual([
-      { rule: "unknown-key", pointer: "", sentence: 'the key "toString" is not one the schema defines here' },
+      {
+        rule: "unknown-key",
+        pointer: "",
+        key: "toString",
+        sentence: 'the key "toString" is not one the schema defines here',
+      },
     ]);
   });
 

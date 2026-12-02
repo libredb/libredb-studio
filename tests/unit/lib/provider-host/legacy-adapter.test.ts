@@ -28,6 +28,9 @@ import {
   projectConnectionTables,
 } from "@/lib/db/engine-catalog/projection";
 import { BUNDLED_CLAIM_REQUESTS } from "@/lib/db/engine-catalog/claims.generated";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { composeDeclaredFieldRoles } from "@/lib/db/declared-field-roles";
 import { boundFunction } from "@/lib/db/function-table";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { sqlGrammarFor } from "@/lib/db/sql-grammar";
@@ -39,6 +42,7 @@ import {
 import { LEGACY_ENGINES, LEGACY_OFFERS } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseType } from "@/lib/types";
 import { legacyAgentCredentialTable, legacyRegisterTable } from "../../../helpers/legacy-register";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 const DECLARATIONS = path.join(ROOT, "src/lib/db/engine-declarations");
@@ -131,6 +135,10 @@ const GRANT_TABLES: Readonly<Record<keyof EngineRecord["grants"], Readonly<Recor
   serverLevelAtCatalogChoice: SERVER_LEVEL_AT_CATALOG_CHOICE,
   sshTunnel: legacyRegisterTable("sshTunnel"),
   agentCredential: legacyAgentCredentialTable(),
+  // No legacy engine declares a connection field of its own, so none is granted a class.
+  connectionFieldClasses: Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id) => [id, []])) as Readonly<
+    Record<DatabaseType, unknown>
+  >,
   // A legacy engine's request equals its row, so the language and the readings granted are the row's.
   statementLanguage: legacyRegisterTable("statementLanguage"),
   agentReadings: legacyRegisterTable("agentReadings"),
@@ -151,6 +159,7 @@ const GRANT_TABLES: Readonly<Record<keyof EngineRecord["grants"], Readonly<Recor
 
 /** The grant members the grant reader builds as a new value rather than handing on its row's own. */
 const COPIED_GRANT_MEMBERS: ReadonlySet<string> = new Set([
+  "connectionFieldClasses",
   "maskingExemptColumns",
   "hostPathFields",
   "agentCredential",
@@ -170,8 +179,33 @@ function unfrozen(value: unknown, at = "$"): string[] {
 }
 
 describe("the legacy adapter's records", () => {
+  test("a legacy record carries its engine's declared fields: the client entry, the role lists and the field rule classes", () => {
+    for (const [id, record] of LEGACY_ENGINES) {
+      const declared = BUNDLED_DECLARED_FIELDS[id as BundledEngineId];
+      const granted = grants.legacyEngineGrants(id).connectionFieldClasses;
+      // The client entry: each declared field's name and dialog, never its class.
+      expect([id, record.client.connection.declaredFields]).toEqual([
+        id,
+        declared.map(({ name, dialog }) => ({ name, dialog })),
+      ]);
+      // The four role lists, composed as a package engine's are, from the declaration and the register row's grant.
+      const { cacheKeyFields, fingerprintFields, agentIdentityFields, resolvableFields } = record.connection;
+      expect([id, { cacheKeyFields, fingerprintFields, agentIdentityFields, resolvableFields }]).toEqual([
+        id,
+        composeDeclaredFieldRoles(declared, granted),
+      ]);
+      // The field rules' classes, the grant's, only where the engine declares a field of its own.
+      expect([id, record.fieldRules.fieldClasses]).toEqual([
+        id,
+        declared.length === 0
+          ? undefined
+          : Object.fromEntries(granted.map(({ field, class: stored }) => [field, stored])),
+      ]);
+    }
+  });
+
   test("each legacy record's catalog entry, connection tables and field rules equal the package projection of its committed declaration", () => {
-    expect(declarations).toHaveLength(42);
+    expect(declarations).toHaveLength(legacyEngineIds().length);
     for (const declaration of declarations) {
       const { id } = declaration;
       const engine = legacyRecord(id);
@@ -188,9 +222,13 @@ describe("the legacy adapter's records", () => {
         readsTrustMaterial: tables.readsTrustMaterial[id],
         connectionStringAccepted: tables.connectionStringAccepted[id],
         dialogOffersUri: tables.dialogOffersUri[id],
+        cacheKeyFields: [],
+        fingerprintFields: [],
+        agentIdentityFields: [],
+        resolvableFields: [],
       } as never);
 
-      const packaged = packageFieldRules(id, form, tables.fields[id] as readonly FieldName[]);
+      const packaged = packageFieldRules(id, form, tables.fields[id] as readonly FieldName[], []);
       const ruled = packaged.connectionFields;
       expect(engine.fieldRules.connectionFields.filter((field) => ruled.includes(field))).toEqual([...ruled]);
       expect(Object.keys(engine.fieldRules.fieldRules ?? {})).toEqual(Object.keys(packaged.fieldRules ?? {}));
@@ -257,6 +295,7 @@ describe("the legacy adapter's records", () => {
       keyScan: true,
       connectionDeclarations: true,
       readOnlyStatements: true,
+      editorStatements: true,
     });
     const version = (JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string }).version;
     expect([LEGACY_SOURCE_NAME, LEGACY_SOURCE_VERSION]).toEqual(["@libredb/studio", version]);

@@ -2149,6 +2149,7 @@ describe("POST /api/db/multi-query: the server's confirmation of a run", () => {
       const issued = await mintRunConfirmation({
         issuer: runConfirmationIssuerForSession(session),
         connection: validConnection as never,
+        fingerprintFields: [],
         catalog: undefined,
         route: "query",
         statement: SCRIPT,

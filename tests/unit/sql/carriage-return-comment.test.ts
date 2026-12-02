@@ -23,7 +23,6 @@ const TYPES: readonly (DatabaseType | undefined)[] = [
   "postgres",
   "mssql",
   "mysql",
-  "sqlite",
   "duckdb",
   "cassandra",
   "spark",

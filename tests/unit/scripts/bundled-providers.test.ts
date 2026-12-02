@@ -2,7 +2,8 @@
  * The bundled step (scripts/bundled-providers.ts, `bun scripts/bundled-providers.ts --out <directory>`): it reads the
  * distribution list `distribution/bundled-providers.json`, which names provider packages of the repository, each once,
  * packs the listed packages with the pack step into an empty directory outside the repository and locks that directory
- * with the lock command, so the lock a payload ships is written as an operator's is.
+ * with the lock command, so the lock a payload ships is written as an operator's is. It carries no grant: a bundled
+ * package's grants are its own manifest's (docs/providers/CONTRACT.md, clause M-84).
  *
  * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
  * packages/: the isolation ratchet counts any `packages/provider-<id>/` directory there as an engine. A build is a
@@ -13,8 +14,9 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
-import { readProvidersLock } from "@/lib/provider-host/providers-lock";
+import { readBundledProvidersLock, readProvidersLock } from "@/lib/provider-host/providers-lock";
 import { LOCK_FILE_NAME, serializeProvidersLock } from "@/lib/provider-host/providers-lock-format";
+import { packageRow } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { BUNDLED_LIST, buildBundledProviders, bundledProviderPackages, main } from "../../../scripts/bundled-providers";
@@ -49,8 +51,11 @@ function root(files: Readonly<Record<string, string>>): string {
   return planted;
 }
 
-/** The files of a provider package `packages/<directory>/` whose `node build.mjs` runs `build`. */
-function plantedPackage(directory: string, name: string, build: string): Record<string, string> {
+/**
+ * The files of a provider package `packages/<directory>/` whose `node build.mjs` runs `build`, its engine stating
+ * `grants` where `grants` is given.
+ */
+function plantedPackage(directory: string, name: string, build: string, grants?: unknown): Record<string, string> {
   const id = directory.replace(/[^a-z]/g, "").slice(0, 32);
   return {
     [`packages/${directory}/package.json`]: `${JSON.stringify(
@@ -59,7 +64,7 @@ function plantedPackage(directory: string, name: string, build: string): Record<
       2,
     )}\n`,
     [`packages/${directory}/${MANIFEST_FILE_NAME}`]: `${JSON.stringify(
-      { engines: [{ id }], runtime: { entry: "dist/index.mjs" } },
+      { engines: [{ id, ...(grants === undefined ? {} : { grants }) }], runtime: { entry: "dist/index.mjs" } },
       null,
       2,
     )}\n`,
@@ -137,6 +142,15 @@ describe("the bundled list", () => {
       shippedList.packages.filter((directory) => !providerPackageDirectories(REPOSITORY_ROOT).includes(directory)),
     ).toEqual([]);
     expect(new Set(shippedList.packages).size).toBe(shippedList.packages.length);
+    // Two tests pack this whole list under a 60 s timeout, sized for up to 20 packages; past that the bound is re-measured.
+    const timeoutSizedFor = 20;
+    expect(
+      shippedList.packages.length <= timeoutSizedFor
+        ? []
+        : [
+            `the bundled list names ${shippedList.packages.length} packages, over the ${timeoutSizedFor} that the 60 s timeouts of "an empty list writes an empty lock and packs nothing" and "the launcher runs the Next.js CLI this checkout installs" were sized for (2026-11-30 measurement, about 2.4 s per package on a loaded CI runner); backlog PP117 moves the repository-list packing out of the unit tests before then`,
+          ],
+    ).toEqual([]);
 
     const cases: [string | null, string][] = [
       [null, "the list is missing"],
@@ -194,6 +208,31 @@ describe("the bundled step", () => {
     expect(fs.readdirSync(out).sort()).toEqual(["@acme", LOCK_FILE_NAME]);
   });
 
+  test("the bundled lock carries no grant", () => {
+    const { grants } = packageRow({ name: "@acme/provider-granted", version: "1.0.0", digest: "" }, "providergranted", {
+      agentExecution: true,
+    });
+    const planted = root({
+      ...plantedPackage("provider-granted", "@acme/provider-granted", WRITING_BUILD, { grants }),
+      ...plantedPackage("provider-plain", "@acme/provider-plain", WRITING_BUILD),
+      [BUNDLED_LIST]: list(["packages/provider-granted", "packages/provider-plain"]),
+    });
+    const out = fresh("out");
+    const { answer, errors } = captured(() => buildBundledProviders(options(planted, out)));
+    expect([answer, errors]).toEqual([{ refusals: [] }, []]);
+
+    // The lock reads back as a bundled lock, every entry verified with no grant, though a manifest states one.
+    const read = readBundledProvidersLock(out);
+    if (!read.read) throw new Error(read.refusal.sentence);
+    expect(read.packages.map((pkg) => [pkg.name, pkg.verified, pkg.verified && pkg.grants])).toEqual([
+      ["@acme/provider-granted", true, []],
+      ["@acme/provider-plain", true, []],
+    ]);
+    expect(fs.readFileSync(path.join(out, LOCK_FILE_NAME), "utf8")).not.toContain('"grants"');
+  });
+
+  // main() packs the repository's own list: 1.05 s idle, 7,331 ms on CI (run 46315514848), so 60 s is about eight times
+  // CI's slowest run; about 2.4 s per package on CI, derived as 7,331 ms over the three listed packages.
   test("an empty list writes an empty lock and packs nothing", () => {
     const planted = root({
       ...plantedPackage("provider-planted", "@acme/provider-planted", WRITING_BUILD),
@@ -241,7 +280,7 @@ describe("the bundled step", () => {
       const refused = captured(() => main(argv));
       expect([argv, refused.answer, refused.errors]).toEqual([argv, 2, [USAGE]]);
     }
-  });
+  }, 60_000);
 
   test("a package the pack refuses leaves no lock", () => {
     const planted = root({

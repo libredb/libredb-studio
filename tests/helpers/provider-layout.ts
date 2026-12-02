@@ -16,16 +16,15 @@
  * - a package serves only the type-id its directory names until the provider manifest can declare several, so a doc
  *   or an integration test for a type-id in any other package is refused;
  * - the agent leg (a non-null statement language in the engine's legacy register row) has a place only in the legacy
- *   layout so far,
- *   `src/lib/agent/languages/<language>/engines/<type-id>.ts` beside that language's `client.ts`, so a type-id with
+ *   layout so far, the one overlay module `src/lib/agent/languages/<language>/engines/<type-id>.ts`, so a type-id with
  *   such a row is refused in a package until the change that moves it gives the package a place for it;
  * - a package whose manifest's engine for its type-id states its statement language as data (`statementLanguageData`)
  *   needs no agent leg, its overlay being its manifest's `agent.overlay`, so it is admitted whatever its legacy row
- *   says, and either leg file left for that language is refused by name; a package's engine with no legacy row (the
+ *   says, and an overlay module left for that language is refused by name; a package's engine with no legacy row (the
  *   move rewrote it as a package row) and no language data speaks no language Studio holds a leg for;
  * - a legacy type-id whose declaration (`src/lib/db/engine-declarations/<type-id>.json` under the root) states its
  *   statement language as data (`statementLanguageData`) keeps no agent leg, its overlay being its declaration's
- *   `agent.overlay`: either leg file left for that language is refused by name, since the change that writes a language
+ *   `agent.overlay`: an overlay module left for that language is refused by name, since the change that writes a language
  *   as data deletes its agent leg; a type-id that speaks a language needs its declaration to say which case it is in.
  *
  * Every path is absolute, built with `path.join(root, ...)`; messages name repository-relative paths joined with `/`,
@@ -47,8 +46,8 @@ export interface ProviderTriad {
   readonly code: string;
   readonly doc: string;
   readonly integrationTest: string;
-  /** The overlay module and its language's client module, or null when the type-id speaks no statement language. */
-  readonly agent: { readonly overlay: string; readonly client: string } | null;
+  /** The overlay module, or null when the type-id speaks no statement language. */
+  readonly agent: { readonly overlay: string } | null;
 }
 
 type Segments = readonly string[];
@@ -115,13 +114,7 @@ function resolve(root: string, type: DatabaseType): Resolution {
   const legacyDoc = ["docs", "providers", `${type}.md`];
   const legacyTest = ["tests", "integration", "db", `${type}-provider.test.ts`];
   const language = statementLanguage[type];
-  const agentLegs = (name: string): Segments[] => {
-    const engines = ["src", "lib", "agent", "languages", name, "engines"];
-    return [
-      [...engines, `${type}.ts`],
-      [...engines, "client.ts"],
-    ];
-  };
+  const agentLegs = (name: string): Segments[] => [["src", "lib", "agent", "languages", name, "engines", `${type}.ts`]];
   const missing = (legs: Segments[]) => {
     for (const leg of legs)
       if (!existsSync(path.join(root, ...leg))) problems.push(`${type}: ${relative(leg)} is missing.`);
@@ -173,16 +166,16 @@ function resolve(root: string, type: DatabaseType): Resolution {
   const declaration = ["src", "lib", "db", "engine-declarations", `${type}.json`];
   if (language !== null && !isFile(root, declaration)) missing([declaration]);
   if (language !== null && isFile(root, declaration)) {
-    const [overlay, client] = agentLegs(language);
+    const [overlay] = agentLegs(language) as [Segments];
     if (statesLanguageData(root, declaration)) {
-      for (const leg of [overlay, client].filter((leg) => existsSync(path.join(root, ...leg)))) {
+      for (const leg of [overlay].filter((leg) => existsSync(path.join(root, ...leg)))) {
         problems.push(
           `${type} declares ${language} as data, so ${relative(leg)} has no place: the change that writes a language as data deletes its agent leg.`,
         );
       }
     } else {
-      missing([overlay, client]);
-      agent = { overlay: path.join(root, ...overlay), client: path.join(root, ...client) };
+      missing([overlay]);
+      agent = { overlay: path.join(root, ...overlay) };
     }
   }
   return finish(problems, {

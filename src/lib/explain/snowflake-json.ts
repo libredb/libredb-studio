@@ -1,15 +1,9 @@
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { hasConfirmCodeForm } from "@/lib/sql/confirm-forms";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { readOperativeKeyword } from "@/lib/sql/operative-keyword";
 import { findCodeWord } from "@/lib/sql/words";
 import { classifySelectPrefix } from "./select-prefix";
 import type { ExplainStrategy, ExplainTreeNode } from "./types";
-
-/**
- * This strategy's dialect, resolved once. Reached only through `explainFormat: "snowflake-json"`, which only the
- * Snowflake provider declares, so the module's identity IS the dialect. It reads a `//` comment as Snowflake does.
- */
-const SNOWFLAKE_GRAMMAR = resolveSqlGrammar("snowflake");
 
 /**
  * The prefix, and the decision behind it.
@@ -53,20 +47,17 @@ const MAX_PLAN_DEPTH = 64;
  * A `WITH` that declares an anonymous procedure (`WITH p AS PROCEDURE () ... CALL p()`) is one too: the operative
  * keyword reader cannot read past the procedure's body, so the code word `PROCEDURE` after the `WITH` names it.
  */
-function isScripting(sql: string): boolean {
-  const operative = readOperativeKeyword(sql, SNOWFLAKE_GRAMMAR);
+function isScripting(sql: string, grammar: SqlGrammar): boolean {
+  const operative = readOperativeKeyword(sql, grammar);
   if (operative !== null && SCRIPTING_KEYWORDS.has(operative.keyword)) return true;
-  return (
-    classifySelectPrefix(sql, SNOWFLAKE_GRAMMAR) === "with" &&
-    findCodeWord(sql, "PROCEDURE", 0, SNOWFLAKE_GRAMMAR) !== null
-  );
+  return classifySelectPrefix(sql, grammar) === "with" && findCodeWord(sql, "PROCEDURE", 0, grammar) !== null;
 }
 
 /** Whether the statement is a query this strategy wraps: a SELECT, or a WITH whose operative keyword is SELECT. */
-function isQuery(sql: string): boolean {
-  const prefix = classifySelectPrefix(sql, SNOWFLAKE_GRAMMAR);
+function isQuery(sql: string, grammar: SqlGrammar): boolean {
+  const prefix = classifySelectPrefix(sql, grammar);
   if (prefix === "select") return true;
-  return prefix === "with" && readOperativeKeyword(sql, SNOWFLAKE_GRAMMAR)?.keyword === "SELECT";
+  return prefix === "with" && readOperativeKeyword(sql, grammar)?.keyword === "SELECT";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -159,13 +150,13 @@ function readSteps(raw: unknown): SnowflakeOperation[][] | null {
 export const snowflakeJsonStrategy: ExplainStrategy = {
   format: "snowflake-json",
   // Both modes build the one form.
-  buildSql(sql: string) {
-    if (isScripting(sql) || !isQuery(sql) || hasConfirmCodeForm(sql, SNOWFLAKE_GRAMMAR)) return null;
+  buildSql(sql: string, _mode, grammar: SqlGrammar) {
+    if (isScripting(sql, grammar) || !isQuery(sql, grammar) || hasConfirmCodeForm(sql, grammar)) return null;
     return `${EXPLAIN_PREFIX}${sql}`;
   },
-  declineReason(sql: string) {
-    if (isScripting(sql)) return SNOWFLAKE_EXPLAIN_DECLINE;
-    return hasConfirmCodeForm(sql, SNOWFLAKE_GRAMMAR) ? SNOWFLAKE_EXPLAIN_GATED_DECLINE : null;
+  declineReason(sql: string, _mode, grammar: SqlGrammar) {
+    if (isScripting(sql, grammar)) return SNOWFLAKE_EXPLAIN_DECLINE;
+    return hasConfirmCodeForm(sql, grammar) ? SNOWFLAKE_EXPLAIN_GATED_DECLINE : null;
   },
   // The plan arrives as one row whose first column is the JSON text; an unreadable plan is null.
   extractPlan(result) {

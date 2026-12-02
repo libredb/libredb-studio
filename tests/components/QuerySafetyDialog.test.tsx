@@ -26,6 +26,9 @@ import { SAMPLED_MARKER, sampledSchema } from "../fixtures/sampled-schema";
 import { generatorEngine } from "../helpers/generator-engine";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { isDangerousQuery as entryIsDangerousQuery } from "@/lib/sql/dangerous-query";
+import { TRIGGER_BODY_SCRIPT } from "../helpers/planted-sql-grammar";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 
 function createStreamResponse({
   chunks,
@@ -1295,14 +1298,15 @@ describe("QuerySafetyDialog", () => {
     });
 
     test("an engine whose row declares neither field keeps today's dialog", async () => {
+      remove = installStandInVocabulary({});
       const fetchMock = mock(async () => createStreamResponse({ chunks: [JSON.stringify(SAFE_PAYLOAD)] }));
       globalThis.fetch = fetchMock as unknown as typeof fetch;
       render(
         <QuerySafetyDialog
           isOpen
-          query="FLUSHALL"
+          query="wipe everything"
           schemaContext=""
-          databaseType="redis"
+          databaseType={STAND_IN_TYPE}
           connectionName="cache"
           onClose={onClose}
           onProceed={onProceed}
@@ -1440,9 +1444,15 @@ describe("isDangerousQuery", () => {
   // BEGIN or CREATE. The writes inside it still ask, as they did when the splitter cut them.
   test("a write inside a procedural body still asks", () => {
     expect(isDangerousQuery("BEGIN x := 1; DELETE FROM emp; END;", "oracle")).toBe(true);
-    expect(isDangerousQuery("CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; DELETE FROM b; END", "sqlite")).toBe(
-      true,
-    );
+    // An engine whose grammar reads a trigger body: the DELETE inside the body asks.
+    const triggers = plantedSqlEngine({
+      edit: (planted) => {
+        (planted.sqlText.grammar as Record<string, unknown>).script = TRIGGER_BODY_SCRIPT;
+      },
+    });
+    expect(
+      entryIsDangerousQuery("CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; DELETE FROM b; END", triggers.engine),
+    ).toBe(true);
     expect(isDangerousQuery("BEGIN x := 1; SELECT 1 INTO y FROM dual; END;", "oracle")).toBe(false);
   });
 
@@ -1943,21 +1953,11 @@ describe("isDangerousQuery", () => {
   });
 
   /**
-   * The same class on SQLite, because the shared name reading honours SQL Server's
-   * doubled `]` for it: the escape swallows the real closer, so the run never
-   * terminates and the statement asks. SQLite rejects the text either way - recorded
-   * in `docs/providers/sqlite.md` beside the bound that divergence already cost.
-   */
-  test("prompts for a SQLite name whose doubled bracket swallows its closer", () => {
-    expect(isDangerousQuery("SELECT [a]] FROM t", "sqlite")).toBe(true);
-  });
-
-  /**
    * Both execution paths ask about whatever is in the editor, so this predicate is
-   * handed MongoDB documents and Redis commands too - and the unresolvable-run rule
+   * handed MongoDB documents and other engines' commands too - and the unresolvable-run rule
    * must not fire on them. Their text is not SQL, so a SQL span reader's verdict
    * about it is not evidence of anything: the escaped quote below closes perfectly
-   * in JSON and in Redis's own argument parsing, and the dialog would have said
+   * in JSON, and the dialog would have said
    * "part of this statement could not be read" about text that reads fine.
    *
    * The rule that keeps this honest is the one the repo already applies to
@@ -1967,10 +1967,6 @@ describe("isDangerousQuery", () => {
   test("does not prompt for non-SQL query text whose escaped quote a SQL reader cannot resolve", () => {
     expect(isDangerousQuery('{"operation":"find","filter":{"msg":"say \\"hi\\""}}', "mongodb")).toBe(false);
     expect(isDangerousQuery('{"operation":"find","filter":{"msg":"hi"}}', "mongodb")).toBe(false);
-    // A READ whose argument carries the same escaped quote. This case used to be
-    // `SET k "a\"b"`, which the non-SQL vocabulary now prompts for on its own merits
-    // (S8) - so the escaped quote is asserted through a command that asks for nothing.
-    expect(isDangerousQuery('GETRANGE k "a\\"b" 0 1', "redis")).toBe(false);
   });
 
   // ── The non-SQL half of the vocabulary (S8) ──────────────────────────────
@@ -1981,28 +1977,23 @@ describe("isDangerousQuery", () => {
   // means, and which of them these two providers can actually dispatch, is pinned in
   // tests/unit/db/destructive-commands.test.ts; these rows pin that the GATE reads it.
 
-  test.each<[string, "mongodb" | "redis", string]>([
+  test.each<[string, "mongodb", string]>([
     ["a MongoDB deleteMany", "mongodb", '{"collection":"users","operation":"deleteMany","filter":{}}'],
     ["a MongoDB updateMany", "mongodb", '{"collection":"u","operation":"updateMany","filter":{},"update":{}}'],
-    ["a Redis FLUSHALL", "redis", "FLUSHALL"],
-    ["a Redis DEL", "redis", "DEL session:1"],
-    ["a Redis DEL in the JSON form", "redis", '{"command":"DEL","args":["session:1"]}'],
   ])("prompts for %s", (_label, type, query) => {
     expect(isDangerousQuery(query, type)).toBe(true);
   });
 
-  test.each<[string, "mongodb" | "redis", string]>([
+  test.each<[string, "mongodb", string]>([
     ["a MongoDB find", "mongodb", '{"collection":"users","operation":"find","filter":{}}'],
     ["a MongoDB aggregate that only groups", "mongodb", '{"collection":"o","operation":"aggregate","pipeline":[]}'],
-    ["a Redis SCAN", "redis", "SCAN 0 MATCH session:* COUNT 50"],
-    ["a Redis HGETALL", "redis", "HGETALL user:1"],
   ])("does not prompt for %s", (_label, type, query) => {
     expect(isDangerousQuery(query, type)).toBe(false);
   });
 
   // An empty tab is not a command, and both call sites hand this predicate the buffer
   // as it stands - so the unreadable-asks rule must not fire on nothing.
-  test.each<["mongodb" | "redis"]>([["mongodb"], ["redis"]])("does not prompt for an empty %s buffer", (type) => {
+  test.each<["mongodb"]>([["mongodb"]])("does not prompt for an empty %s buffer", (type) => {
     expect(isDangerousQuery("", type)).toBe(false);
   });
 
@@ -2067,13 +2058,6 @@ describe("isDangerousQuery", () => {
     expect(isDangerousQuery(query, "prometheus")).toBe(false);
   });
 
-  // The change is prometheus's own row, not a new order for every non-SQL type: the SQL
-  // keyword test still reads a Redis buffer in front of the Redis vocabulary, as the
-  // MongoDB row above pins for MongoDB.
-  test("still prompts for a destructive keyword under redis", () => {
-    expect(isDangerousQuery("DROP TABLE users", "redis")).toBe(true);
-  });
-
   // ── InfluxQL is read by its own lexer, and what it refuses never runs (InfluxDB spec 5.7, A.11) ──
   //
   // The `influxdb` row decides alone: the browser-safe InfluxQL policy the provider runs reads the text, so a
@@ -2133,11 +2117,15 @@ describe("isDangerousQuery", () => {
       const planted = plantedEditorEngine({ grantedLanguage: true });
       const row = planted.engine.client.editor.dialect;
       if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
+      const { table, select } = row.generators;
+      if (table.objectMember === null || select.objectMember === null) {
+        throw new Error("the planted engine's request templates name no object member");
+      }
       const click = generateTableQuery([name], planted.engine, planted.capabilities);
       const buffer = generateSelectQuery([name], [], planted.engine, planted.capabilities);
       // The premise: both texts are requests naming the object, and neither is a MongoDB command.
-      expect(JSON.parse(click)[row.generators.table.objectMember]).toBe(name);
-      expect(JSON.parse(buffer)[row.generators.select.objectMember]).toBe(name);
+      expect(JSON.parse(click)[table.objectMember]).toBe(name);
+      expect(JSON.parse(buffer)[select.objectMember]).toBe(name);
       expect(isDangerousQuery(click, "mongodb")).toBe(true);
       expect(isDangerousQuery(buffer, "mongodb")).toBe(true);
 
@@ -2179,33 +2167,42 @@ describe("isDangerousQuery", () => {
   });
 
   // The bracket grammar reaches this predicate for the same reason (#295): under
-  // ClickHouse's reading a nested array closes, so the keyword after the CTE list
+  // the subscript reading a nested array closes, so the keyword after the CTE list
   // is read and asked about, where the quoted-name reading took the closing `]]`
   // for an escape and never closed the run.
   //
-  // Both readings ask now, and for two different reasons - ClickHouse's because it
-  // read the `DELETE`, the name reading because it could not read the statement at
-  // all (#297), which is also what the dialog then tells the operator. Which
-  // reading resolves that text is pinned in tests/unit/sql/spans.test.ts.
+  // Both readings ask now, and for two different reasons - the subscript reading
+  // because it read the `DELETE`, the name reading because it could not read the
+  // statement at all (#297), which is also what the dialog then tells the operator.
+  // Which reading resolves that text is pinned in the "hasUnterminatedSpan" describe
+  // of packages/provider-sdk/tests/sql/spans.test.ts. The subscript reading is a
+  // planted engine whose grammar states it.
+  const subscriptEngine = (): ClientEngine =>
+    plantedSqlEngine({
+      edit: (planted) => {
+        (planted.sqlText.grammar as Record<string, unknown>).bracket = "subscript";
+      },
+    }).engine;
+
   test("prompts for a DELETE a nested array hid, whether or not the dialect is named", () => {
     const query = "WITH [[1,2],[3,4]] AS x DELETE FROM t";
 
     expect(isDangerousQuery(query)).toBe(true);
-    expect(isDangerousQuery(query, "clickhouse")).toBe(true);
+    expect(entryIsDangerousQuery(query, subscriptEngine())).toBe(true);
   });
 
   /**
    * The narrowing #295 recorded here, now closed by #297's rule rather than left
    * pinned: bracket text that does not balance is undeterminable under the subscript
-   * reading, so naming ClickHouse used to LOSE this prompt (the name reading happened
-   * to close its run at the inner `]` and read the `DELETE`). Both readings ask now -
-   * one because it read the statement, the other because it could not.
+   * reading, so naming a subscript dialect used to LOSE this prompt (the name reading
+   * happened to close its run at the inner `]` and read the `DELETE`). Both readings
+   * ask now - one because it read the statement, the other because it could not.
    */
   test("asks for bracket text no reader can resolve, under either reading", () => {
     const query = "WITH [[1,2] AS x DELETE FROM t";
 
     expect(isDangerousQuery(query)).toBe(true);
-    expect(isDangerousQuery(query, "clickhouse")).toBe(true);
+    expect(entryIsDangerousQuery(query, subscriptEngine())).toBe(true);
   });
 
   // ── `//` is a line comment on two engines and an operator on the rest (S1) ──
@@ -2223,7 +2220,7 @@ describe("isDangerousQuery", () => {
   // whether there IS a second fragment to ask about - which is what makes the answer
   // differ by dialect for one identical string.
 
-  test.each<["cassandra" | "clickhouse"]>([["cassandra"], ["clickhouse"]])(
+  test.each<["cassandra"]>([["cassandra"]])(
     "stays silent on %s, where the destructive half is commented out",
     (type) => {
       expect(isDangerousQuery("SELECT 1 // note; DROP TABLE users", type)).toBe(false);
@@ -2262,7 +2259,7 @@ describe("isDangerousQuery", () => {
   // statement written after a nested comment ran with no confirmation at all on
   // every dialect that nests - which is PostgreSQL, SQL Server and ClickHouse.
 
-  test.each<["postgres" | "mssql" | "clickhouse"]>([["postgres"], ["mssql"], ["clickhouse"]])(
+  test.each<["postgres" | "mssql"]>([["postgres"], ["mssql"]])(
     "prompts on %s for a destructive statement a nested comment hid",
     (type) => {
       const query = "/* outer /* inner */ still a note */ DROP TABLE users";
@@ -2288,7 +2285,6 @@ describe("isDangerousQuery", () => {
 
     expect(isDangerousQuery(query)).toBe(false);
     expect(isDangerousQuery(query, "mysql")).toBe(false);
-    expect(isDangerousQuery(query, "sqlite")).toBe(false);
   });
 
   // One opener too many: the comment never closes under a nesting grammar, so the
@@ -2443,26 +2439,6 @@ describe("isDangerousQuery", () => {
     const attack = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
 
     expect(isDangerousQuery(attack, "mysql")).toBe(true);
-  });
-
-  /**
-   * The narrowing that keeps this from becoming a false-prompt machine on the two
-   * dialects whose text is not SQL: a `;` in a Mongo document or a Redis command
-   * separates nothing, so a fragment cut there is invented (#427) - and the
-   * multi-statement route is a SQL route those never take.
-   *
-   * Written so that removing the narrowing changes the answer. The first fixture of
-   * this test put the `;` inside quotes, where the splitter cuts nothing under any
-   * grammar, so both arms produced one fragment either way and the assertion held
-   * with the guard deleted.
-   */
-  test("does not cut a Redis buffer at a `;` outside quotes to invent a fragment to prompt about", () => {
-    // A Redis key may contain a `;`, and this is one command - `GET`, a read. Cut
-    // under the SQL grammar the same text is `GET migration` plus
-    // `drop table users`, and that second, invented fragment is a write: measured
-    // here as two fragments from `splitStatements`, the second of which
-    // `isDangerousQuery` alone calls dangerous.
-    expect(isDangerousQuery("GET migration;drop table users", "redis")).toBe(false);
   });
 
   test("answers a MongoDB buffer from its own vocabulary, not from a split reading", () => {
@@ -3539,48 +3515,6 @@ describe("MySQL's statements that overwrite rows through an INSERT ask", () => {
   test.each(["postgres", "mssql", "oracle"] as const)("%s keeps its verdicts", (type) => {
     expect(isDangerousQuery("SELECT REPLACE(v, 'a', 'b') FROM t", type)).toBe(false);
     expect(isDangerousQuery("INSERT INTO t VALUES (1, 'a') ON DUPLICATE KEY UPDATE v = 'b'", type)).toBe(false);
-  });
-});
-
-describe("SQLite's statements that overwrite rows through an INSERT ask", () => {
-  // REPLACE INTO and INSERT OR REPLACE delete the row a new one collides with on a primary or unique key, and so a
-  // different row than the one the key names. OR ROLLBACK, OR ABORT and OR FAIL refuse the new row with an error and
-  // OR IGNORE skips it, so none of them changes a row that is there (measured through bun:sqlite on SQLite 3.53.4, and
-  // on sqld 0.24.33 for libSQL, which reads the same grammar).
-  const ENGINES = ["sqlite", "libsql"] as const;
-  const pairs = (statements: readonly string[]) =>
-    ENGINES.flatMap((type) => statements.map((sql) => [type, sql] as const));
-
-  test.each(
-    pairs([
-      "REPLACE INTO t (id, v) VALUES (1, 'a')",
-      "INSERT OR REPLACE INTO t (id, v) VALUES (1, 'a')",
-      "replace into t values (1, 'a')",
-      "insert or replace into t values (1, 'a')",
-      "INSERT /* c */ OR -- d\nREPLACE INTO t VALUES (1, 'a')",
-      "WITH c AS (SELECT 1 AS id) REPLACE INTO t SELECT id, 'a' FROM c",
-      "WITH c AS (SELECT 1 AS id) INSERT OR REPLACE INTO t SELECT id, 'a' FROM c",
-      "SELECT 1; REPLACE INTO t VALUES (1, 'a')",
-      "BEGIN; INSERT OR REPLACE INTO t VALUES (1, 'a'); COMMIT;",
-    ]),
-  )("%s asks for %j", (type, sql) => {
-    expect(isDangerousQuery(sql, type)).toBe(true);
-  });
-
-  test.each(
-    pairs([
-      "INSERT INTO t (id, v) VALUES (1, 'a')",
-      "INSERT INTO t SELECT id, v FROM u",
-      "INSERT OR IGNORE INTO t VALUES (1, 'a')",
-      "INSERT OR ABORT INTO t VALUES (1, 'a')",
-      "INSERT OR FAIL INTO t VALUES (1, 'a')",
-      "INSERT OR ROLLBACK INTO t VALUES (1, 'a')",
-      "SELECT replace(v, 'a', 'b') FROM t",
-      "BEGIN; SELECT replace(v, 'a', 'b') FROM t; COMMIT;",
-      "SELECT 'INSERT OR REPLACE INTO t' AS note",
-    ]),
-  )("%s does not ask for %j", (type, sql) => {
-    expect(isDangerousQuery(sql, type)).toBe(false);
   });
 });
 

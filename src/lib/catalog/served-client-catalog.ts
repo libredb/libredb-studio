@@ -5,25 +5,33 @@
  * - `servedClientCatalog` answers the client catalog `GET /api/engines` serves (src/app/api/engines/route.ts): every
  *   served engine, legacy or package alike and in the catalog's order, with its id, its client facts as its record
  *   holds them (`EngineRecord.client`, declared data) and the grants the browser reads, each Studio's grant from the
- *   record, the exempt forms only where the browser's gate reads them (`ClientEngineGrants` in ./client-catalog);
+ *   record (`ClientEngineGrants` in ./client-catalog), its declared SQL text and explain reading where the record's
+ *   grant says a register row reviewed its grammar (`ClientSqlText`), its declared relatives and presentation as
+ *   its record holds them (`EngineRecord.relatives` and `EngineRecord.presentation`, declared data), and whether its
+ *   package declares a catalog capture on the dialect its register row grants (`ClientEngine.declaredCatalogCapture`);
  *   then every id only refused packages name, with the codes they were refused with and no package name. Each served
  *   engine granted a statement language declared as data carries its agent rail's words (`ClientAgentRail`), the
- *   reads arm of the language's client facet filled with the per-statement bounds agent mode runs under, composed by
+ *   reads arm of the language's client facet filled with the per-statement bounds agent mode runs under, and its plan
+ *   arm where the language states one, composed by
  *   `agentRailOf` (src/lib/agent/posture.ts) over the server's registry of client facets,
  *   `clientPacksOf(composeDeclaredLanguages(servedLanguageData()))`, the very registry object `servedClientPacks()`
- *   answers (both are memoized per list), without loading the server packs; every other engine carries null. It never
- *   reads a record's source, its offers, its grammar, its statement language data or any other grant, so the body
- *   holds no package name, version, digest or code, no register row, no claim request, no grammar or SQL text, no
- *   agent text of a language but the rail's posture words of an engine's granted declared language, and no MCP or
- *   request-form text. It composes with `clientCatalogOf` (./client-catalog-of), the pure composer the published
+ *   answers (both are memoized per list), without loading the server packs; every other engine carries null. It reads
+ *   a record's source only for that one boolean of its granted dialect, and never its offers, its composed grammar, its
+ *   statement language data or any other grant, so the
+ *   body holds no package name, version, digest or code, no register row, no claim request, no redaction, no grammar
+ *   or SQL text no register row reviews, no agent text of a language but the rail's posture words of an engine's
+ *   granted declared language, and no MCP or request-form text. It composes with `clientCatalogOf` (./client-catalog-of), the pure composer the published
  *   library composes its catalog with.
  * - With it, the catalog's canonical text (`canonicalJsonText`, members sorted, no white space) and its strong entity
  *   tag, the text's SHA-256 in lower-case hex between double quotes. One catalog has one text and one tag in every
  *   module instance of the process, and a process that installs another package set answers another tag.
  * - `loginCatalogFacts` answers what the public login page draws (`LoginCatalogFacts`): the count of served engines
  *   whose location is external, the count on which Studio grants agent execution, both read from the served records,
- *   and the wire-compatible products' names, from `WIRE_COMPATIBLE_ENGINES` (src/lib/db/compatibility.ts), which no
- *   record holds yet.
+ *   and the wire-compatible products' names: the bundled rows of `WIRE_COMPATIBLE_ENGINES`
+ *   (src/lib/db/compatibility.ts), which no record holds, then each served record's declared relatives in catalog
+ *   order; and the showcase, every served engine in the order distribution/showcase-order.json states
+ *   (`loginShowcaseOf` in ./login-showcase), the file imported here so the server's bundle carries it and read once
+ *   when this module loads.
  *
  * Each is composed once per installed catalog, keyed by the Map of served records (`servedEngines`), so a catalog
  * installed later is never answered from an earlier composition and nothing is composed at load. Both read the boot's
@@ -37,6 +45,7 @@ import { clientPacksOf, composeDeclaredLanguages } from "@/lib/agent/languages/d
 import { agentRailOf } from "@/lib/agent/posture";
 import type { ClientCatalog, LoginCatalogFacts } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
+import { loginShowcaseOf, readShowcaseOrder } from "@/lib/catalog/login-showcase";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import {
@@ -47,7 +56,10 @@ import {
   unavailableEngines,
 } from "@/lib/db/server-catalog";
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
+import showcaseOrder from "../../../distribution/showcase-order.json";
+
+/** The showcase order the distribution states, read once: a malformed file stops the module's load by name. */
+const SHOWCASE_ORDER = readShowcaseOrder(showcaseOrder);
 
 /** A read of the client catalog or the login page's facts while boot has begun and not installed the catalog. */
 export class ClientCatalogOrderError extends Error {
@@ -121,9 +133,7 @@ const LOGIN = new WeakMap<ReadonlyMap<string, EngineRecord>, LoginCatalogFacts>(
 export function servedClientCatalog(): ServedClientCatalog {
   return composedOnce(SERVED, "The client catalog was", (engines) => {
     const packs = clientPacksOf(composeDeclaredLanguages(servedLanguageData()));
-    const catalog = clientCatalogOf(engines, unavailableEngines(), gateHoldsGrammar, (record) =>
-      agentRailOf(record, packs),
-    );
+    const catalog = clientCatalogOf(engines, unavailableEngines(), (record) => agentRailOf(record, packs));
     const text = canonicalJsonText(catalog, "client catalog");
     const etag = `"${createHash("sha256").update(text).digest("hex")}"`;
     return Object.freeze({ catalog, text, etag });
@@ -132,8 +142,9 @@ export function servedClientCatalog(): ServedClientCatalog {
 
 /**
  * The login page's engine facts of the served records, composed once per installed catalog: the external engines and
- * the engines Studio grants agent execution on, counted, and `WIRE_COMPATIBLE_ENGINES`' names until the records hold the
- * wire-compatible products.
+ * the engines Studio grants agent execution on, counted, the wire-compatible products' names, the bundled rows of
+ * `WIRE_COMPATIBLE_ENGINES` and then each served record's declared relatives in catalog order, and the showcase of the
+ * served records in the distribution's order (`loginShowcaseOf`).
  *
  * @throws {ClientCatalogOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {ClientCatalogBootUnfinishedError} After a boot that ended by an error before it installed the catalog.
@@ -144,7 +155,11 @@ export function loginCatalogFacts(): LoginCatalogFacts {
     return Object.freeze({
       databaseEngines: records.filter(({ client }) => client.location === "external").length,
       agentExecutionEngines: records.filter(({ grants }) => grants.agentExecution).length,
-      wireCompatibleNames: Object.freeze(WIRE_COMPATIBLE_ENGINES.map(({ name }) => name)),
+      wireCompatibleNames: Object.freeze([
+        ...WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
+        ...records.flatMap(({ relatives }) => relatives.map(({ product }) => product)),
+      ]),
+      showcase: loginShowcaseOf(records, SHOWCASE_ORDER),
     });
   });
 }

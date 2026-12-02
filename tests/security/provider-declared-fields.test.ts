@@ -22,7 +22,7 @@ import { join } from "node:path";
 import ts from "typescript";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { REFUSED_CONNECTION_FIELDS, type ConnectionField } from "@/lib/db/connection-fields";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { CONNECTION_FORM, type DialogField } from "@/lib/db/connection-form";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider, readProviderDeclarations } from "@/lib/db/factory";
 import { providerFields } from "@/lib/db/provider-connection";
@@ -38,6 +38,8 @@ import {
   type DatabaseType,
 } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
+import { censusOf } from "../helpers/engine-census";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 import { markersReachableFrom } from "../helpers/reachable-markers";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
@@ -113,10 +115,10 @@ function notPlainRecords(): ReadonlyArray<[string, DatabaseConnection]> {
     port = 1;
     createdAt = new Date(0);
   }
-  const inherited = Object.assign(Object.create({ readOnly: true }) as object, CENSUS_CONNECTION.etcd);
-  const accessor: DatabaseConnection = { ...CENSUS_CONNECTION.etcd };
+  const inherited = Object.assign(Object.create({ readOnly: true }) as object, censusConnection("etcd"));
+  const accessor: DatabaseConnection = { ...censusConnection("etcd") };
   Object.defineProperty(accessor, "readOnly", { get: () => true, enumerable: true });
-  const hidden: DatabaseConnection = { ...CENSUS_CONNECTION.etcd };
+  const hidden: DatabaseConnection = { ...censusConnection("etcd") };
   Object.defineProperty(hidden, "readOnly", { value: true, enumerable: false });
   return [
     ["a class instance", new Connection() as unknown as DatabaseConnection],
@@ -202,51 +204,15 @@ describe("every provider is built from only the fields its engine declares (FND-
 
 /**
  * Each refused (type, field) with the sentence it is refused with: the words the engine's provider said before core
- * took the refusal over (FND-2 slice 6c), which each engine's provider doc quotes.
+ * took the refusal over (FND-2 slice 6c), which each engine's provider doc quotes, read from each legacy engine's
+ * census (`refusedConnectionFields`), in census order and each engine's fields in core's check order.
  */
-const OPENSEARCH_API_KEY =
-  "OpenSearch does not accept API key authentication. Elasticsearch publishes Authorization: ApiKey; nothing here has measured whether OpenSearch's security plugin accepts that scheme, so the pair is refused rather than sent as Basic or as a guessed header.";
-const REFUSED_SENTENCES: readonly (readonly [DatabaseType, ConnectionField, string])[] = [
-  ["opensearch", "apiKeyId", OPENSEARCH_API_KEY],
-  ["opensearch", "apiKeySecret", OPENSEARCH_API_KEY],
-  [
-    "qdrant",
-    "user",
-    "Qdrant has no user name: clear the connection's user, and put the API key or JWT in the password. Nothing was sent.",
-  ],
-  [
-    "weaviate",
-    "user",
-    "Weaviate takes no user name: clear the connection's user, and put the API key or OIDC access token in the password. Nothing was sent.",
-  ],
-  ["influxdb3", "user", "InfluxDB 3 has no user name: clear User and put the token in Token."],
-  ["oxia", "user", "Oxia has no user name: clear User. A bearer token goes under Token."],
-  [
-    "spark",
-    "user",
-    "Apache Spark connections take no user: every Studio request uses one fixed Spark Connect user id, and Token is the credential. Clear User. Nothing was sent.",
-  ],
-  [
-    "kubernetes",
-    "user",
-    "Kubernetes connections take no user name: basic authentication is refused. Clear User, and put a bearer token under Token or a client certificate under SSL / TLS. Nothing was sent.",
-  ],
-  [
-    "rabbitmq",
-    "database",
-    "RabbitMQ connections take no Database: Studio discovers the virtual hosts from the management API. Clear the field; nothing was sent.",
-  ],
-  [
-    "rabbitmq",
-    "namespaces",
-    "RabbitMQ connections take no Namespaces: Studio discovers the virtual hosts from the management API. Clear the field; nothing was sent.",
-  ],
-  [
-    "rabbitmq",
-    "tlsServerName",
-    "RabbitMQ connections take no TLS server name: the certificate is always checked against Host. Clear the field; nothing was sent.",
-  ],
-];
+const REFUSED_SENTENCES: readonly (readonly [DatabaseType, ConnectionField, string])[] = legacyEngineIds().flatMap(
+  (type) =>
+    Object.entries(censusOf(type).refusedConnectionFields ?? {}).map(
+      ([field, sentence]) => [type as DatabaseType, field as ConnectionField, sentence] as const,
+    ),
+);
 
 /** The census record of `type` with `field` set to `value`, or without it when `value` is undefined. */
 function refusedRecord(type: DatabaseType, field: string, value: unknown): DatabaseConnection {
@@ -265,14 +231,15 @@ async function buildOutcome(record: DatabaseConnection): Promise<unknown> {
 }
 
 describe("a field its engine refuses is refused by core, by name, before the provider is built (FND-2 slice 6c)", () => {
-  test("the entries are the eleven the row declares, each with the sentence its engine said", () => {
+  test("the entries are the ones each engine's census states, each with the sentence its engine said", () => {
     const declared = SHIPPED_DATABASE_TYPES.flatMap((type) =>
       Object.entries(REFUSED_CONNECTION_FIELDS[type]).map(([field, sentence]) => [type, field, sentence]),
     );
     const key = (entry: readonly unknown[]): string => `${String(entry[0])}.${String(entry[1])}`;
     const byKey = (entries: readonly (readonly unknown[])[]) =>
       [...entries].sort((left, right) => key(left).localeCompare(key(right))).map((entry) => entry.slice());
-    expect(declared.length).toBe(11);
+    expect(REFUSED_SENTENCES.length).toBeGreaterThan(0);
+    expect(declared.length).toBe(REFUSED_SENTENCES.length);
     expect(byKey(declared)).toEqual(byKey(REFUSED_SENTENCES));
   });
 
@@ -318,10 +285,10 @@ describe("a field its engine refuses is refused by core, by name, before the pro
 
 interface RequiredSecret {
   readonly type: DatabaseType;
-  readonly field: ConnectionField;
+  readonly field: DialogField;
   readonly sentence: string;
   /** The field and value that show it, when a `fieldShownWhen` condition does. */
-  readonly shownWhen?: { readonly field: ConnectionField; readonly equals: string };
+  readonly shownWhen?: { readonly field: DialogField; readonly equals: string };
   /** Whether that value is the controlling field's declared default, so a record without the field shows it too. */
   readonly byDefault: boolean;
 }
@@ -330,7 +297,8 @@ interface RequiredSecret {
 const REQUIRED_SECRETS: readonly RequiredSecret[] = Object.entries(CONNECTION_FORM).flatMap(([type, config]) =>
   config.connectionFields.flatMap((field) => {
     const sentence = config.fieldRules?.[field]?.required;
-    if (sentence === undefined || FIELD_CLASS[field] !== "secret") return [];
+    // Every bundled engine's field is one of core's: no bundled declaration declares a field of its own.
+    if (sentence === undefined || FIELD_CLASS[field as ConnectionField] !== "secret") return [];
     const shownWhen = config.fieldShownWhen?.[field];
     const byDefault = shownWhen !== undefined && config.fieldDefaults?.[shownWhen.field] === shownWhen.equals;
     return [{ type: type as DatabaseType, field, sentence, shownWhen, byDefault }];

@@ -26,6 +26,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createLocalWorld } from "@workflow/world-local";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { installHostCore } from "@/lib/provider-host/instance";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
@@ -65,7 +67,7 @@ import type {
   WorkloadProfileReading,
 } from "@/lib/db/types";
 import type { DatabaseType, QueryResult } from "@/lib/types";
-import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 import {
   answersProse,
   callsTool,
@@ -648,7 +650,7 @@ const ordersCollection = (indexes: AgentInventoryObject["indexes"] = []): AgentI
 
 const captured = (objects: readonly AgentInventoryObject[]): AgentRunEvent => {
   const snapshot: AgentContextSnapshot = {
-    connectionId: CENSUS_CONNECTION.mongodb.id,
+    connectionId: censusConnection("mongodb").id,
     fingerprint: "ctx_golden",
     capturedAtMs: 0,
     objects,
@@ -1029,4 +1031,8 @@ export async function goldenLanguageAgentSurface(): Promise<string> {
   }
 }
 
-if (import.meta.main) process.stdout.write(await goldenLanguageAgentSurface());
+// Run on its own, the module installs the host core the agent's statements run through, as its test does.
+if (import.meta.main) {
+  installHostCore(createHostCore(), "test");
+  process.stdout.write(await goldenLanguageAgentSurface());
+}

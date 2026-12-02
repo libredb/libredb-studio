@@ -1,9 +1,10 @@
 # Workspace packages
 
 This directory holds Studio's bun workspace packages: code staged as separate packages inside this repository before it moves to a repository of its own.
-The grant register, `packages/grant-register/`, `@libredb/grant-register`, is the exception: it holds LibreDB's review of each engine's grants and stays in Studio's repository (`docs/providers/CONTRACT.md`, M-84), unlike the packages staged for a repository of their own.
+The grant register, `packages/grant-register/`, `@libredb/grant-register`, is the exception: it holds the schema and reader of an engine's grants and LibreDB's review of each engine Studio still serves through its legacy adapter, and stays in Studio's repository until those engines move, unlike the packages staged for a repository of their own.
+A package engine's grant is its own manifest's `grants` member for a package Studio bundles, and its providers lock entry's for an operator's package, instead (`docs/providers/CONTRACT.md`, M-84).
 The root `package.json` declares them with `"workspaces": ["packages/*"]`.
-The first package is `packages/provider-sdk/`, `@libredb/provider-sdk`: the provider contract's schema, its generated types and its validator under `/manifest`, the value codec and the JSON text and byte count readers under `/values`, the error record's contract under `/errors`, the call surface a provider package implements, with the metadata-only projection and its check, under `/calls`, the SQL grammar facts under `/sql`, and the memory test transport its tests and the kit call a provider through under `/testing` (`docs/providers/CONTRACT.md`).
+The first package is `packages/provider-sdk/`, `@libredb/provider-sdk`: the provider contract's schema, its generated types and its validator under `/manifest`, the value codec and the JSON text and byte count readers under `/values`, the error record's contract under `/errors`, the call surface a provider package implements, with the metadata-only projection and its check and the function table's slots and answer check, under `/calls`, the SQL grammar facts, Studio's shared SQL writing functions, the declared column types collector, Studio's SQL span and word readers and the grammar compiler that turns declared grammar facts into a grammar under `/sql`, the row helpers (column naming and rows keyed by position) under `/rows`, the JSON values a console body is read into and the console grammar (a dialect and route table as data, the line tokeniser, the one reader of a request text and its refusals, the refused route sentence and the body readers) under `/console`, the vector family's pure layer (what a vector field, a score and a count are, and the checks, readers and labels every vector engine shares) under `/vector`, the order of object paths under `/objects`, the HTTP request a provider dials with (the origin builder, the endpoint joiner, the text transport and the failure wording) under `/net`, the gRPC channel a provider dials with, its credentials and its TLS reader under `/grpc`, which needs `@grpc/grpc-js`, the SDK's one optional peer dependency, and which the package root does not carry, what an SQL dialect composes agent statements with (the composed statement building blocks, the catalog cell readers, and the table index and helpers a catalog capture builder fills) under `/agent`, the bounded XML reader a provider reads a service's XML answers with (the tree reader, the walk over the elements a caller keeps and the text cutter, every bound passed in by the caller) under `/xml`, and the memory test transport its tests and the kit call a provider through under `/testing` (`docs/providers/CONTRACT.md`).
 
 ## Layout
 
@@ -24,7 +25,8 @@ A package serves only the type-id its directory names, until the provider manife
 The agent leg has no place in a package yet, so a type-id whose granted statement language is non-null stays in the legacy layout until the change that moves it gives its package one, unless its manifest states that language as data (`statementLanguageData`), whose overlay is the manifest's own and which keeps no agent leg file in core.
 `tests/unit/db/provider-triad.test.ts` holds these rules for every shipped type-id, and `tests/helpers/provider-layout.ts` is how a test finds a provider's files in either layout.
 A provider package's manifest is `packages/provider-<type-id>/libredb-provider.json`, the artifact's own name and place.
-Its `package.json` has a `build` script, `node <file>` for a JavaScript module the package holds outside `src/` and `tests/`, that takes `--outdir <absolute directory>` and writes the manifest's `runtime.entry` and every other file the artifact needs there.
+Its `package.json` has a `build` script, `node <file>` for a JavaScript module the package holds outside `src/` and `tests/`, that takes `--outdir <absolute directory>` and writes the manifest's `runtime.entry` and every other file the artifact needs there, among them the file an engine's `sample` member names as its `asset`, with its attribution beside it.
+Studio reads a declared sample only from a package its distribution bundles (`docs/SEED_CONNECTIONS.md`, "A sample a provider package declares").
 `bun run providers:pack` runs that script and places the artifact in a providers directory (`docs/TOOLCHAIN.md`, "The provider pack step (`providers:pack`)").
 
 ## Install
@@ -43,6 +45,7 @@ The rule reads the specifiers written in a module, so a computed `import()` or a
 A package never imports an `@/` path or a path out of its own directory, so it depends on no other package's internals and on none of Studio's, and moving it to a repository of its own changes no import.
 Studio's own code, under `src/`, `bin/`, `scripts/`, `tests/`, `e2e/` and `vscode-extension/src/`, reaches a package only by its name, never by a path into `packages/`, so what Studio sees of a package is what its `exports` publish.
 Studio's own code never imports a provider package, by name or by path, so a provider's code reaches Studio only through admission; `@libredb/provider-sdk` and `@libredb/provider-loader` are the two `@libredb/provider-` names it imports.
+The published library's composed module, `.lib-build/library-bundled-packages.mjs`, is a git-ignored build output outside Studio's code directories: the library's stage step writes it from its lock's data, and it imports a staged artifact by its path in the staging directory, never `packages/` or a package name, and only for a package the stage step admitted (scripts/library-providers.ts).
 Nor does it import a driver a provider package declares in its `dependencies`, `optionalDependencies` or `peerDependencies`, unless `CORE_IMPORTED_DRIVERS` in `scripts/check-build-output.ts` names that importer, so a driver leaves Studio with its engine.
 A package never imports or declares another provider package: only `@libredb/provider-sdk`, and `@libredb/provider-kit` in its tests and its `devDependencies`.
 A root file that imports a package by name needs the package in the root `devDependencies` as `"workspace:*"`, or knip reports it as unlisted.
@@ -70,6 +73,7 @@ Every `exports` entry is therefore one path string; a conditional-exports object
 A package is never a root `dependencies`, `peerDependencies` or `optionalDependencies` entry, since a consumer's install would look for it on the registry; the root may list it under `devDependencies`.
 Every `dependencies` and `peerDependencies` name of a package is also a root `dependencies` or `peerDependencies` name, because the bundled package's drivers are the library's own.
 A provider package is the exception to that rule: nothing under `src/` imports one, so the library bundles no provider package's source, and a provider package ships as its own packed artifact with its driver inside.
+The library's build imports each carried artifact's entry by its path in `dist/providers/`, from the module its stage step wrote (`docs/TOOLCHAIN.md`, `build:lib`).
 `bun run lib:load` enforces all of this on the packed package (`docs/TOOLCHAIN.md`, "The packed library loads (`lib:load`)").
 
 ## The SDK tarball
@@ -100,7 +104,7 @@ Every gate that finds its files by a `src/` or `tests/` path also reads a packag
 - The root `tsc` checks every `.ts` file under the root, packages included.
 - The packed library check (`bun run lib:load`) fails on a dist or a packed manifest that names a package, and on a package dependency the root does not declare.
 - The package import rule (`tests/unit/package-imports.test.ts`) reads every module of every package and its `build` script, and every core file that names `packages/`, as "Imports" says.
-- The VS Code extension's bundle checks (`vscode-extension/scripts/bundle-checks.mjs`) refuse package code in the host bundle, and in the webview bundle every package file but the SDK's SQL grammar entry.
+- The VS Code extension's bundle checks (`vscode-extension/scripts/bundle-checks.mjs`) refuse package code in the host bundle, and in the webview bundle every package file but the SDK's SQL grammar, row helper, vector and tagged JSON entries.
 
 `tests/unit/package-gates.test.ts` plants a violation in a throwaway package for the install, Biome, ESLint and knip, and fails when one of them stops seeing it.
 `docs/TOOLCHAIN.md`, "Workspace packages (`packages/`)", records the measurements behind these choices.

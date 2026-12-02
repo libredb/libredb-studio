@@ -19,8 +19,9 @@
  * M-78), which only src/lib/db/sql-grammar/index.ts reads, so no other module's readers load its grammar data; and
  * src/lib/db/engine-catalog/sql-writing.generated.ts, each engine's SQL writing (clause M-79), which only
  * src/lib/db/sql-writing/index.ts reads, so no grammar reader loads the export's type vocabulary; and
- * src/lib/db/engine-catalog/migration-ddl.generated.ts, each engine's migration DDL (clause M-80), which only
- * src/lib/db/migration-ddl/index.ts reads, so only the schema diff loads it; and
+ * src/lib/db/engine-catalog/migration-ddl.generated.ts, each engine's migration DDL (clause M-80), which
+ * src/lib/db/migration-ddl/index.ts composes and the legacy adapter's records serve as declared client facts, so only
+ * the schema diff composes a row of it; and
  * src/lib/db/engine-catalog/sql-generators.generated.ts, each SQL engine's generator forms (clause M-81), which only
  * src/lib/db/query-generators/index.ts reads, so the schema diff never loads them; and
  * src/lib/db/engine-catalog/claims.generated.ts, each engine's policy, MCP, connection and agent mode claim requests
@@ -29,6 +30,27 @@
  * data (clause M-85), which src/lib/provider-host/legacy-adapter/records.ts compiles into each legacy record's
  * confirmation row and holds on each legacy record, whose data the agent's server registries compose the declared
  * languages from, so no reader of another module loads the languages' text.
+ *
+ * It also writes the legacy module index, which `projectLegacyModules` (scripts/legacy-module-index.ts) projects from
+ * the declarations and the file paths of src/lib/db/providers rather than from the declarations alone:
+ * src/lib/db/engine-catalog/legacy-engine-facets.generated.ts, each legacy engine's facets row imported from the module
+ * beside its provider, which only src/lib/db/engine-facets/index.ts reads, and
+ * src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts, each legacy engine's own migration DDL functions, which
+ * only src/lib/db/migration-ddl/index.ts reads. It writes the legacy agent overlay index beside them, which
+ * `projectLegacyAgentOverlays` projects from the declarations and the file paths of src/lib/agent/languages:
+ * src/lib/agent/languages/engines/legacy-server-overlays.generated.ts, each legacy engine's server overlay imported
+ * from its agent leg, which only src/lib/agent/languages/engines/server.ts reads, and
+ * src/lib/agent/languages/engines/legacy-client-overlays.generated.ts, each one's family and client dialect as data,
+ * which only src/lib/agent/languages/engines/client.ts reads. It writes the legacy provider index beside them, which
+ * `projectLegacyProviders` projects from the declarations and the same provider file paths:
+ * src/lib/db/engine-catalog/legacy-providers.generated.ts, a thunk per legacy engine that loads the build its entry
+ * module exports, which only `openLegacyEngine` (src/lib/provider-host/legacy-adapter/open.ts) reads. It writes the
+ * legacy language index beside them, which `projectLegacyLanguages` projects from the declarations' module languages
+ * and the file paths of src/lib/agent/languages: five modules under src/lib/agent/languages/engines/, each module
+ * language's family types, client, server, MCP and execution facets, which the agent language registries read. The
+ * facets, migration DDL, server overlay and language facet modules import modules by value, and the provider index
+ * imports them on demand, so unlike every other module here they are not literals and type imports only; each mode
+ * writes or checks them as it does the rest.
  *
  * Admission happens here, once for every module, in `--check`: every `.json` file of src/lib/db/engine-declarations is
  * parsed and admitted through the SDK's `compileManifestValidator`, which checks the SHA-256 of the schema's bytes
@@ -118,6 +140,34 @@ import {
   projectSqlWriting,
   projectStatementLanguageData,
 } from "../src/lib/db/engine-catalog/projection";
+import {
+  agentLanguageFiles,
+  LEGACY_CLIENT_OVERLAYS_MODULE,
+  LEGACY_ENGINE_FACETS_MODULE,
+  LEGACY_LANGUAGE_CLIENT_PACKS_MODULE,
+  LEGACY_LANGUAGE_EXECUTIONS_MODULE,
+  LEGACY_LANGUAGE_FAMILIES_MODULE,
+  LEGACY_LANGUAGE_MCP_FACETS_MODULE,
+  LEGACY_LANGUAGE_SERVER_PACKS_MODULE,
+  LEGACY_MIGRATION_DDL_MODULE,
+  LEGACY_PROVIDERS_MODULE,
+  LEGACY_SERVER_OVERLAYS_MODULE,
+  projectLegacyAgentOverlays,
+  projectLegacyLanguages,
+  projectLegacyModules,
+  projectLegacyProviders,
+  providerFiles,
+  renderLegacyClientOverlays,
+  renderLegacyEngineFacets,
+  renderLegacyLanguageClientPacks,
+  renderLegacyLanguageExecutions,
+  renderLegacyLanguageFamilies,
+  renderLegacyLanguageMcpFacets,
+  renderLegacyLanguageServerPacks,
+  renderLegacyMigrationDdl,
+  renderLegacyProviders,
+  renderLegacyServerOverlays,
+} from "./legacy-module-index";
 
 /** The declarations' directory in the repository. */
 export const ENGINE_DECLARATIONS_DIRECTORY = "src/lib/db/engine-declarations";
@@ -167,7 +217,7 @@ export const ENGINE_SQL_WRITING_MODULE = "src/lib/db/engine-catalog/sql-writing.
 
 /**
  * The generated migration DDL module in the repository: each engine's migration DDL, which
- * src/lib/db/migration-ddl/index.ts reads.
+ * src/lib/db/migration-ddl/index.ts composes and the legacy adapter's records serve as declared client facts.
  */
 export const ENGINE_MIGRATION_DDL_MODULE = "src/lib/db/engine-catalog/migration-ddl.generated.ts";
 
@@ -211,6 +261,7 @@ export const AUTHORED_MEMBERS = [
   "displayName",
   "location",
   "connection.fields",
+  "connection.declaredFields",
   "connection.defaults",
   "connection.seedOnly",
   "connection.refused",
@@ -349,6 +400,7 @@ export function authoredMembersOf(value: unknown, file: string): AuthoredMembers
     location: read("location") as EngineDeclaration["location"],
     connection: {
       fields: read("connection.fields") as Connection["fields"],
+      declaredFields: read("connection.declaredFields") as Connection["declaredFields"],
       defaults: read("connection.defaults") as Connection["defaults"],
       seedOnly: read("connection.seedOnly") as Connection["seedOnly"],
       refused: read("connection.refused") as Connection["refused"],
@@ -506,19 +558,26 @@ export function renderCatalog(catalog: EngineCatalog): string {
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /**
- * A character the module does not write: a control character other than the line feed, below U+0020 and U+007F
- * to U+009F; the line and paragraph separators U+2028 and U+2029; the soft hyphen U+00AD; a zero-width character,
- * U+200B to U+200D and U+FEFF; and a lone surrogate. Each is invisible or breaks a line where it is read, and the
- * formatter may spell its escape otherwise. The line feed, which ends each of the schema's comment lines, is written as
- * its escape.
+ * A control character the module writes as its four-digit `\u` escape: below U+0020 but the line feed, which is
+ * written as `\n`, and U+007F to U+009F. A name rule's character range that admits every code point but NUL starts at
+ * U+0001, so a statement language's data can hold one; the escape keeps it visible where the module is read, and the
+ * formatter leaves it as written.
  */
-const UNQUOTED_CHARACTER = /[\x00-\x09\x0b-\x1f\x7f-\x9f\u00ad\u200b-\u200d\u2028\u2029\ufeff]|\p{Cs}/u;
+const ESCAPED_CHARACTER = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/g;
+
+/**
+ * A character the module does not write: the line and paragraph separators U+2028 and U+2029; the soft hyphen U+00AD;
+ * a zero-width character, U+200B to U+200D and U+FEFF; and a lone surrogate. Each is invisible or breaks a line where
+ * it is read, and no declaration's text holds one.
+ */
+const UNQUOTED_CHARACTER = /[\u00ad\u200b-\u200d\u2028\u2029\ufeff]|\p{Cs}/u;
 
 /**
  * `text` as a string literal in the formatter's quotes: double quotes, unless the text holds more double quotes than
  * single ones, as the one projection refusal that quotes `{id}` and `{type}` does. A backslash is written doubled, a
- * line feed as `\n` and the quote escaped, and a printable character outside ASCII, such as an ellipsis, is written as
- * itself: spellings the formatter leaves as they are.
+ * line feed as `\n`, a control character `ESCAPED_CHARACTER` names as its `\u` escape and the quote escaped, and a
+ * printable character outside ASCII, such as an ellipsis, is written as itself: spellings the formatter leaves as they
+ * are.
  *
  * @throws {Error} For a text holding a character `UNQUOTED_CHARACTER` names, which no declaration's text holds.
  */
@@ -528,7 +587,10 @@ function quoted(text: string): string {
       `The generated module cannot write ${JSON.stringify(text)}: it holds a character it does not quote`,
     );
   }
-  const escaped = text.replaceAll("\\", "\\\\").replaceAll("\n", "\\n");
+  const escaped = text
+    .replaceAll("\\", "\\\\")
+    .replaceAll("\n", "\\n")
+    .replaceAll(ESCAPED_CHARACTER, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
   const doubles = text.split('"').length - 1;
   const singles = text.split("'").length - 1;
   return doubles > singles ? `'${escaped.replaceAll("'", "\\'")}'` : `"${escaped.replaceAll('"', '\\"')}"`;
@@ -632,9 +694,12 @@ function renderedRecord(
 export function renderConnectionTables(tables: ConnectionTables): string {
   return [
     ...HEADER,
-    'import type { CredentialWarning, FieldName } from "@libredb/provider-sdk/manifest";',
+    'import type { CredentialWarning, EngineDeclaration, FieldName } from "@libredb/provider-sdk/manifest";',
     'import type { RefusedFieldRow, SeedOnlyFields } from "@/lib/db/connection-fields";',
     'import type { BundledEngineId } from "./catalog.generated";',
+    "",
+    "/** One engine's own connection fields, as its declaration states them. */",
+    'type DeclaredFields = EngineDeclaration["connection"]["declaredFields"];',
     "",
     ...renderedRecord(
       ENGINE_CONNECTION_MODULE,
@@ -642,6 +707,13 @@ export function renderConnectionTables(tables: ConnectionTables): string {
       "export const BUNDLED_CONNECTION_FIELDS =",
       tables.fields,
       " satisfies Readonly<Record<BundledEngineId, readonly FieldName[]>>",
+    ),
+    "",
+    ...renderedRecord(
+      ENGINE_CONNECTION_MODULE,
+      "Each engine's own fields, `connection.declaredFields`, read by the legacy records and the grant reader.",
+      "export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredFields>> =",
+      tables.declaredFields,
     ),
     "",
     ...renderedRecord(
@@ -823,7 +895,7 @@ export function renderQueryEditorFacts(facts: QueryEditorFacts): string {
     "",
     ...renderedRecord(
       ENGINE_QUERY_EDITOR_MODULE,
-      "Each editor language's accent and console, `editor.language`, read by `EDITOR_LANGUAGES` (CONTRACT.md, M-77).",
+      "Each editor language's accent, console and console data, `editor.language`, read by `EDITOR_LANGUAGES`.",
       "export const BUNDLED_EDITOR_LANGUAGES =",
       facts.editorLanguages,
     ),
@@ -957,6 +1029,12 @@ function main(argv: readonly string[]): number {
   const declarations: readonly SqlFamilyDeclaration[] =
     mode === "--check" ? admittedDeclarations() : authoredDeclarations();
   const tables = projectConnectionTables(declarations);
+  const files = providerFiles(REPO_ROOT);
+  const legacyModules = projectLegacyModules(declarations, files);
+  const legacyProviders = projectLegacyProviders(declarations, files);
+  const agentFiles = agentLanguageFiles(REPO_ROOT);
+  const agentOverlays = projectLegacyAgentOverlays(declarations, agentFiles);
+  const languages = projectLegacyLanguages(declarations, agentFiles);
   const modules = [
     { file: fileOf(ENGINE_CATALOG_MODULE), text: renderCatalog(projectCatalog(declarations)) },
     { file: fileOf(ENGINE_CONNECTION_MODULE), text: renderConnectionTables(tables) },
@@ -980,6 +1058,16 @@ function main(argv: readonly string[]): number {
       file: fileOf(ENGINE_STATEMENT_LANGUAGE_MODULE),
       text: renderStatementLanguageData(projectStatementLanguageData(declarations)),
     },
+    { file: fileOf(LEGACY_ENGINE_FACETS_MODULE), text: renderLegacyEngineFacets(legacyModules) },
+    { file: fileOf(LEGACY_MIGRATION_DDL_MODULE), text: renderLegacyMigrationDdl(legacyModules) },
+    { file: fileOf(LEGACY_PROVIDERS_MODULE), text: renderLegacyProviders(legacyProviders) },
+    { file: fileOf(LEGACY_SERVER_OVERLAYS_MODULE), text: renderLegacyServerOverlays(agentOverlays) },
+    { file: fileOf(LEGACY_CLIENT_OVERLAYS_MODULE), text: renderLegacyClientOverlays(agentOverlays) },
+    { file: fileOf(LEGACY_LANGUAGE_FAMILIES_MODULE), text: renderLegacyLanguageFamilies(languages) },
+    { file: fileOf(LEGACY_LANGUAGE_CLIENT_PACKS_MODULE), text: renderLegacyLanguageClientPacks(languages) },
+    { file: fileOf(LEGACY_LANGUAGE_SERVER_PACKS_MODULE), text: renderLegacyLanguageServerPacks(languages) },
+    { file: fileOf(LEGACY_LANGUAGE_MCP_FACETS_MODULE), text: renderLegacyLanguageMcpFacets(languages) },
+    { file: fileOf(LEGACY_LANGUAGE_EXECUTIONS_MODULE), text: renderLegacyLanguageExecutions(languages) },
   ];
 
   if (mode === "--check") {

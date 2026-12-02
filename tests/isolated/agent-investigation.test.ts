@@ -76,6 +76,8 @@ import {
   responsesToolCallStream,
 } from "./fixtures/agent-transport";
 import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
+import { engineServerDialect } from "@/lib/agent/languages/engines/server";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "../helpers/bundled-agent-registry";
 
 /**
@@ -128,6 +130,17 @@ const CAPABILITIES: ProviderCapabilities = {
   defaultPort: 5432,
   schemaRefreshPattern: "manual",
 };
+
+/**
+ * A legacy engine whose agent dialect states no composed catalog capture, so a plan run grounds on the provider's
+ * own inventory, which `describesSchema` answers here: read at run time by that property, never named, and
+ * refused by name when no engine has it. Whether the rows are derived groupings is the capability below alone.
+ */
+function providerInventoryEngine(): DatabaseType {
+  const found = [...LEGACY_ENGINE_IDS].find((id) => engineServerDialect(id).catalogCapture === "unsupported");
+  if (found === undefined) throw new Error("no legacy engine grounds a plan run on its provider's inventory");
+  return found as DatabaseType;
+}
 
 /** One object as a grounding fixture declares it, before the walk addresses it. */
 interface GroundedObject {
@@ -1525,7 +1538,7 @@ describe("planning mode runs no statement of the user's", () => {
       });
 
       /*
-        The bound nobody had stated. MongoDB stops at 200 collections, Redis scans 1000
+        The bound nobody had stated. MongoDB stops at 200 collections, a key-value scan at 1000
         keys, LibreDB 10000 — so a provider inventory can be a PARTIAL reading carrying
         a whole-looking table count, and a model told only "here is the inventory" would
         conclude from a table's absence that it does not exist. The clause also refuses
@@ -1821,7 +1834,7 @@ describe("planning mode runs no statement of the user's", () => {
     /*
       #414, second finding, and it came from a browser rather than from any gate here.
 
-      Plan mode grounded on a seeded local Redis read 17 real key prefixes through the
+      Plan mode grounded on a seeded local key-value store read 17 real key prefixes through the
       provider — the grounding worked — and then drafted `KEYS user:*` in one run and
       `ZCARD user:*` in another. Both name a key that does not exist: `user:*` is a
       GROUPING this server synthesised, by SCANning a bounded slice of the keyspace and
@@ -1861,7 +1874,7 @@ describe("planning mode runs no statement of the user's", () => {
           model: await modelOver(script.fetch),
           resources: {
             ...b.resources,
-            connection: { ...CONNECTION, type: "redis" },
+            connection: { ...CONNECTION, type: providerInventoryEngine() },
             capabilities: {
               ...OBJECT_CAPABILITIES,
               queryLanguage: "json",
@@ -1934,7 +1947,7 @@ describe("planning mode runs no statement of the user's", () => {
       /*
         The prose deliverable is the other half of the plan surface and reads the same
         inventory, so the noun and the nature of the rows have to reach it as well —
-        `operations` is the workflow a user is most likely to open on a Redis connection.
+        `operations` is the workflow a user is most likely to open on a key-value connection.
       */
       test("an operations plan on the same engine is told both things too", async () => {
         const { rules, transcript } = await planOnKeyspace("operations");
@@ -2402,7 +2415,7 @@ describe("planning mode runs no statement of the user's", () => {
       expect(rules).toContain("A reading is not always prose");
       expect(rules).toContain("fenced block tagged `postgres`");
       // Welcome is not required: an engine that expresses no reading as a statement
-      // must be able to answer with none, which is the Redis and MongoDB case.
+      // must be able to answer with none, which is the key-value and MongoDB case.
       expect(rules).toContain("a plan with no block in it is a complete answer here");
       // The bound that keeps this from becoming a fifth statement workflow.
       expect(rules).toContain("READ WHAT THE ENGINE REPORTS ABOUT ITSELF");
@@ -2570,50 +2583,18 @@ describe("planning mode runs no statement of the user's", () => {
       SPECIFIC without making them right: a grounded plan on a SQLite connection named
       the eight real tables of the inventory and then proposed reading
       `pg_stat_user_indexes` and `pg_total_relation_size`, and an ungrounded plan on a
-      Redis connection correctly said it could name no object and then proposed wait
+      key-value connection correctly said it could name no object and then proposed wait
       event statistics, lock management views and a blocking chain dependency tree.
-      Redis has no locks and no wait events; SQLite has neither of those views. The
+      That engine has no locks and no wait events; SQLite has neither of those views. The
       confident half of the answer was about a different database engine.
 
       Naming the type is measurably not enough on its own: `planningUngroundedNote`
-      already interpolates "on this redis connection" and that run still proposed lock
+      already interpolated the engine's type into its sentence and that run still proposed lock
       trees. So the rule asserted here is about the READINGS — that a named one must be
       one this engine offers — and it is asserted on both the grounded and the
       ungrounded path, because the live defect appeared on one of each.
     */
     describe("an operations plan is told which engine its readings would come from", () => {
-      /**
-       * A SQLite catalog, keyed the way `composed-sql.ts` composes it.
-       *
-       * The statistics probe answers with NO ROW, which on this engine means the
-       * database has never been analysed rather than that anything failed — so this
-       * fixture also holds the grounded-without-statistics arm, which is the arm a real
-       * SQLite file most often presents.
-       */
-      const sqliteCatalog = async (sql: string): Promise<QueryResult> => {
-        if (sql.includes("type IN ('table', 'view')")) {
-          return queryResult({
-            rows: [{ name: "payment", type: "table", sql: "CREATE TABLE payment (amount NUMERIC)" }],
-            fields: ["name", "type", "sql"],
-            rowCount: 1,
-          });
-        }
-        if (sql.includes("type = 'index'")) {
-          return queryResult({
-            rows: [
-              {
-                name: "idx_payment_amount",
-                tbl_name: "payment",
-                sql: "CREATE INDEX idx_payment_amount ON payment (amount)",
-              },
-            ],
-            fields: ["name", "tbl_name", "sql"],
-            rowCount: 1,
-          });
-        }
-        return queryResult({ rows: [], fields: [], rowCount: 0 });
-      };
-
       /** The rules of an operations plan opened on one engine, with that engine's catalog. */
       const operationsPlanRulesOn = async (
         type: DatabaseType,
@@ -2634,14 +2615,28 @@ describe("planning mode runs no statement of the user's", () => {
         return { rules: rulesOfTurn(turn), transcript: turn.transcript };
       };
 
-      test("a grounded operations plan on SQLite may name only readings SQLite offers", async () => {
-        const { rules } = await operationsPlanRulesOn("sqlite", { answer: sqliteCatalog });
+      test("a grounded operations plan on MySQL may name only readings MySQL offers", async () => {
+        // Grounded through the provider's own description of its objects (`OBJECT_CAPABILITIES`), so the
+        // inventory holds one table whatever the engine's catalog SQL would be.
+        const { rules } = await operationsPlanRulesOn(
+          "mysql",
+          {
+            describesSchema: async () => [
+              {
+                name: "payment",
+                columns: [{ name: "amount", type: "numeric", nullable: true, isPrimary: false }],
+                indexes: [],
+              },
+            ],
+          },
+          OBJECT_CAPABILITIES,
+        );
 
         // Grounded, so this is the arm that produced the live defect: it names the real
         // tables AND the wrong engine's views.
         expect(rules).toContain("A schema inventory for this database is in this conversation");
-        expect(rules).toContain("This database is sqlite and nothing else");
-        expect(rules).toContain("every reading you name must be one a sqlite engine actually offers");
+        expect(rules).toContain("This database is mysql and nothing else");
+        expect(rules).toContain("every reading you name must be one a mysql engine actually offers");
         // The constraint has to bite on the readings rather than on the engine's name,
         // because naming the engine alone is what was already happening.
         expect(rules).toContain("belongs to a different engine");
@@ -2652,7 +2647,7 @@ describe("planning mode runs no statement of the user's", () => {
 
       /*
         The same rule on the other grounded engine, so the type is spliced from the
-        connection rather than written into the sentence. A rule that said "sqlite" for
+        connection rather than written into the sentence. A rule that said "mysql" for
         every engine would pass the test above and be worse than saying nothing.
       */
       test("the same plan on PostgreSQL names PostgreSQL, and no other engine", async () => {
@@ -2660,26 +2655,27 @@ describe("planning mode runs no statement of the user's", () => {
 
         expect(rules).toContain("This database is postgres and nothing else");
         expect(rules).toContain("every reading you name must be one a postgres engine actually offers");
-        expect(rules).not.toContain("sqlite");
+        expect(rules).not.toContain("mysql");
       });
 
       /*
-        The ungrounded arm, and the one the live Redis run failed. A run that has seen no
+        The ungrounded arm, and the one the live key-value run failed. A run that has seen no
         inventory is MORE exposed to this, not less: it has no real object to be
         specific about, so everything it can be specific about is the mechanism it names.
       */
-      test("an ungrounded operations plan on Redis is told the engine as well as that it saw nothing", async () => {
+      test("an ungrounded operations plan is told the engine as well as that it saw nothing", async () => {
         // `OBJECT_CAPABILITIES` so the walk reaches this fixture's provider and is refused BY
         // IT, which is what "this server cannot ground this engine" means here.
-        const { rules, transcript } = await operationsPlanRulesOn("redis", {}, OBJECT_CAPABILITIES);
+        const engine = providerInventoryEngine();
+        const { rules, transcript } = await operationsPlanRulesOn(engine, {}, OBJECT_CAPABILITIES);
 
         expect(rules).toContain("No schema inventory is available to this run");
-        expect(rules).toContain("This database is redis and nothing else");
-        expect(rules).toContain("every reading you name must be one a redis engine actually offers");
+        expect(rules).toContain(`This database is ${engine} and nothing else`);
+        expect(rules).toContain(`every reading you name must be one a ${engine} engine actually offers`);
         expect(rules).not.toContain("inspect_operations");
         // The capture's own diagnosis still reaches the model, unchanged by this rule.
-        // It names the reading rather than the dialect since #414: Redis takes the
-        // provider path now, and this fixture's object reads reject.
+        // It names the reading rather than the dialect since #414: the engine takes the
+        // provider path, and this fixture's object reads reject.
         expect(transcript).toContain("this database refused to describe its own objects");
       });
 
@@ -6710,17 +6706,19 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
 
   test("a schema workflow is grounded and still refused at its first read", async () => {
     // The acquisition the CAPTURE makes is granted — it asks for `agent-operations`,
-    // and Redis serves it. Every acquisition after it is the tool path asking for
+    // and the engine serves it. Every acquisition after it is the tool path asking for
     // `agent-read-only`, which is what `factory.ts` refuses on a provider with no
     // `queryReadOnly`. One fixture, both real behaviours, in the order a live run meets
     // them.
+    // An engine whose plan grounds on the provider's own inventory, as the key-value run this pins did.
+    const engine = providerInventoryEngine();
     let acquisitions = 0;
     const b = boot(freshDataDir(), {
       describesSchema: async () => [{ name: "orders", columns: [column("customerId")], indexes: [], foreignKeys: [] }],
       acquireFails: () =>
         ++acquisitions > 1
           ? new ExecutionProfileError(
-              'Provider type "redis" implements no read-only statement path (queryReadOnly)',
+              `Provider type "${engine}" implements no read-only statement path (queryReadOnly)`,
               "PROFILE_UNSUPPORTED_BY_PROVIDER",
             )
           : undefined,
@@ -6729,7 +6727,7 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
     const script = scriptedModel(
       // `run_read_query` rather than `inspect_schema`: both are refused, but for
       // different reasons and only this one reaches the profile. `inspect_schema`
-      // composes a catalog statement per dialect and there is none for Redis, so it
+      // composes a catalog statement per dialect and there is none for this engine, so it
       // is refused before a provider is asked for. The statement tool is where a
       // schema-workflow agent run really meets the engine limit.
       callsTool("run_read_query", { sql: "SELECT 1", rationale: "size the collection" }),
@@ -6741,7 +6739,7 @@ describe("agent mode is no wider than it was, on an engine grounding now reaches
         model: await modelOver(script.fetch),
         resources: {
           ...b.resources,
-          connection: { ...CONNECTION, type: "redis" },
+          connection: { ...CONNECTION, type: engine },
           capabilities: { ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false },
         },
       }),

@@ -1,9 +1,10 @@
 /**
  * The standalone results panel renders a provider package engine's rows: `BottomPanel` reads the grammar its grid reads
- * the result's statement under from the connection's served engine, and Studio holds none for a package engine, whose
- * grammar the browser is never served (docs/providers/CONTRACT.md, C-116). So the grid claims no row order for it,
- * where the published by-type `ResultsGrid` refused its type. A bundled engine's result is read under Studio's own row,
- * as before.
+ * the result's statement under from the connection's served engine's catalog entry (`sqlTextOf`), which serves the
+ * engine's declared SQL text only where a register row reviewed its grammar (docs/providers/CONTRACT.md, C-116). So a
+ * package engine whose entry serves its grammar is told when a paged result has no order, as a bundled engine is, and
+ * the grid claims no row order for one whose entry serves none, where the published by-type `ResultsGrid` refused its
+ * type.
  *
  * The real panel and the real grid render here. Beyond the DOM, the toasts and navigation, only the virtualizer is
  * replaced, by one that lays out every row, since the test DOM measures no size and the real one would render none.
@@ -19,7 +20,7 @@ import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { renderWithEngineCatalog } from "../../helpers/engine-catalog";
-import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 
 mock.module("@tanstack/react-virtual", () => ({
   useVirtualizer: (opts: { count: number }) => ({
@@ -36,9 +37,6 @@ const { BottomPanel } = await import("@/components/studio/BottomPanel");
 
 /** The order notice's sentence, as the grid's stats bar prints it for a screen reader. */
 const ORDER_NOTICE = /Without an ORDER BY the engine may return rows that repeat or are skipped between pages/;
-
-/** A neutral fixture id naming no engine of Studio's, as a package engine's id is. */
-const PACKAGE_ID = "acmegrid";
 
 /** One full page of rows, with a next page on offer. */
 const PAGED_RESULT: QueryResult = {
@@ -115,10 +113,19 @@ function renderResults(type: string, catalog?: ClientCatalog) {
 afterEach(() => cleanup());
 
 describe("the results panel on a provider package engine's connection", () => {
-  test("a package engine's rows render in the results grid, which claims no order across pages", () => {
-    const { getAllByText, queryAllByText } = renderResults(PACKAGE_ID, plantedClientCatalog([PACKAGE_ID]).client);
-    expect(getAllByText("planted row 1").length).toBeGreaterThan(0);
-    expect(queryAllByText(ORDER_NOTICE)).toHaveLength(0);
+  test("a package engine whose entry serves its grammar is told when a paged result has no order, and one whose entry serves none is claimed nothing", () => {
+    const reviewed = plantedSqlEngine();
+    expect(reviewed.engine.sqlText).not.toBeNull();
+    const served = renderResults(reviewed.engine.id, reviewed.catalog);
+    expect(served.getAllByText("planted row 1").length).toBeGreaterThan(0);
+    expect(served.queryAllByText(ORDER_NOTICE).length).toBeGreaterThan(0);
+    cleanup();
+
+    const unreviewed = plantedSqlEngine({ reviewed: false });
+    expect(unreviewed.engine.sqlText).toBeNull();
+    const none = renderResults(unreviewed.engine.id, unreviewed.catalog);
+    expect(none.getAllByText("planted row 1").length).toBeGreaterThan(0);
+    expect(none.queryAllByText(ORDER_NOTICE)).toHaveLength(0);
   });
 
   test("a bundled engine's result keeps its order notice, read under Studio's grammar row", () => {

@@ -18,7 +18,7 @@ import {
   type ContainerPathShapeEngine,
   type ObjectPathShapeEngine,
 } from "@/lib/db/object-kinds";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import { formatBytes } from "@libredb/provider-sdk/values";
 import { MAX_UNLIMITED_ROWS } from "@/lib/db/utils/query-limiter";
 import type {
@@ -46,6 +46,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { SQLBaseProvider } from "../sql-base";
 import { resolveBigQueryCredential } from "./credential-policy";
@@ -758,3 +759,11 @@ export class BigQueryProvider extends SQLBaseProvider {
     throw new QueryError(`BigQuery has no maintenance operation "${type}"`, this.type);
   }
 }
+
+/**
+ * The `bigquery` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `BigQueryProvider`,
+ * unconnected.
+ */
+export const BIGQUERY_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new BigQueryProvider(connection, options, context);

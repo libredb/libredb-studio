@@ -47,7 +47,7 @@ import {
   PROVIDER_REFUSAL_RULES,
 } from "@/lib/provider-host/provider-refusals";
 import { readProvidersLock, type VerifiedPackage } from "@/lib/provider-host/providers-lock";
-import { acmereadData } from "../../../helpers/declared-agent-language";
+import { acmereadData, acmetextData } from "../../../helpers/declared-agent-language";
 import { describeIf, MISSING_POSIX_FILE_MODES } from "../../../helpers/posix-tools";
 import {
   lockEntryOf,
@@ -188,6 +188,7 @@ function verifiedFromWalk(written: Written, overrides: Partial<VerifiedPackage> 
     entryFile: path.join(written.directory, "dist", "index.mjs"),
     files: walked.files,
     imports: [],
+    grants: [],
     ...overrides,
   };
 }
@@ -763,6 +764,39 @@ describe("before the import", () => {
     expect(await outcome(verified(admittedWritten))).toBe("admitted");
   });
 
+  test("admission refuses a caution whose slot names no declared value as PROVIDER_SCHEMA_INVALID at its pointer", async () => {
+    const marker = `m${randomUUID().replaceAll("-", "")}`;
+    const declaredAs = (sentence: string): { own: ReturnType<typeof names>; manifest: Manifest } => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      Object.assign(manifest.engines[0] as Record<string, unknown>, {
+        cautions: [{ id: "quiet-plant", sentence, values: [{ name: "seconds", kind: "count" }] }],
+      });
+      return { own, manifest };
+    };
+    const pointer = "/engines/0/cautions/0/sentence";
+
+    const { own, manifest } = declaredAs(`Nothing for {seconds} seconds, {minutes} minutes (${marker}).`);
+    const written = write({ name: own.name, id: own.id, manifest });
+    const refusal = refusalOf(await admit(verified(written)));
+    expect(refusal).toEqual({
+      code: "PROVIDER_SCHEMA_INVALID",
+      rule: "caution-slot-undeclared",
+      name: own.name,
+      version: "1.0.0",
+      pointer,
+      more: 0,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: caution-slot-undeclared at ${pointer}`,
+    });
+    expect(JSON.stringify(refusal).includes(marker)).toBe(false);
+    expect(fs.existsSync(written.sentinel)).toBe(false);
+
+    // Vacuity: the same package whose sentence holds only its declared value's slot is admitted.
+    const declared = declaredAs(`Nothing for {seconds} seconds (${marker}).`);
+    const admittedWritten = write({ name: declared.own.name, id: declared.own.id, manifest: declared.manifest });
+    expect(await outcome(verified(admittedWritten))).toBe("admitted");
+  });
+
   test("admission refuses an over-long or engine-less MCP description as PROVIDER_SCHEMA_INVALID at its pointer", async () => {
     // The language's name is generated, of the form, and no language Studio holds.
     const describedAs = (description: unknown): { own: ReturnType<typeof names>; manifest: Manifest } => {
@@ -1112,7 +1146,7 @@ describe("the import and the record", () => {
       const refusal = refusalOf(await admit(verified(written)));
       expect([refusal.code, refusal.rule]).toEqual(["PROVIDER_RECORD_INVALID", "record-proxy"]);
       expect(refusal.sentence).toBe(
-        `PROVIDER_RECORD_INVALID: ${written.name} 1.0.0: its record's implementation is a Proxy`,
+        `PROVIDER_RECORD_INVALID: ${written.name} 1.0.0: its record's implementation or function table is a Proxy`,
       );
     }
     for (const trap of traps) expect([trap, fs.existsSync(trap)]).toEqual([trap, false]);
@@ -1211,16 +1245,19 @@ describe("the import and the record", () => {
     expect(objects).toBeGreaterThan(50);
   });
 
-  test("a package naming functions of its own in every slot outside sqlWriting, none of which Studio's tables hold, is admitted", async () => {
+  test("a package naming functions of its own in every slot outside sqlWriting and migrationDdl, none of which Studio's tables hold, is admitted", async () => {
     const own = names();
     const manifest = manifestFor(own.id);
     const engine = manifest.engines[0] as Record<string, Record<string, unknown>>;
     const fresh = (slot: string): string => `acme${slot}${counter}`;
-    // Its SQL writing names Studio's shared functions, the only names a package's engine states there (S-16).
+    // Its SQL writing and its migration DDL name Studio's shared functions, the only names a package's engine states
+    // there (S-16, S-19).
     const writing = engine.sqlWriting as Record<string, Record<string, unknown>>;
     expect([writing.escapeLiteral, writing.export?.binaryLiteral]).toEqual(["literalStandard", "binaryStandardHex"]);
-    const ddl = engine.migrationDdl as Record<string, unknown>;
-    for (const slot of ["columnDef", "createIndex", "dropIndex", "addColumn", "dropTable"]) ddl[slot] = fresh(slot);
+    expect([engine.migrationDdl?.columnDef, engine.migrationDdl?.dropTable]).toEqual([
+      "columnDefStandard",
+      "dropTableStandard",
+    ]);
     const generators = engine.sqlGenerators as Record<string, unknown>;
     generators.quote = fresh("quote");
     generators.selectList = fresh("selectList");
@@ -1273,6 +1310,78 @@ describe("the import and the record", () => {
     expect(await outcome(verified(sharedWritten))).toBe("admitted");
   });
 
+  test("a package naming a migration DDL function outside Studio's shared functions is refused as value-not-allowed at that slot", async () => {
+    type Ddl = Record<string, unknown> & { createTable: Record<string, unknown> };
+    const ddlOf = (manifest: Manifest): Ddl => (manifest.engines[0] as { migrationDdl: Ddl }).migrationDdl;
+    // A slot's own name, the name a legacy declaration gives an engine's own function, is no shared function.
+    const own = names();
+    const ownManifest = manifestFor(own.id);
+    const fresh = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    ddlOf(ownManifest).columnDef = "columnDef";
+    ddlOf(ownManifest).dropTable = fresh;
+    const ownWritten = write({ name: own.name, id: own.id, manifest: ownManifest });
+    // The SDK's manifest validator, which admission runs first, refuses the names; admission answers its refusal.
+    const refusal = refusalOf(await admit(verified(ownWritten)));
+    expect(refusal).toEqual({
+      code: "PROVIDER_SCHEMA_INVALID",
+      rule: "value-not-allowed",
+      name: own.name,
+      version: "1.0.0",
+      pointer: "/engines/0/migrationDdl/columnDef",
+      more: 1,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/migrationDdl/columnDef, and 1 more`,
+    });
+    expect(JSON.stringify(refusal).includes(fresh)).toBe(false);
+    expect(fs.existsSync(ownWritten.sentinel)).toBe(false);
+
+    // Shared names and declined changes are admitted.
+    const declining = names();
+    const decliningManifest = manifestFor(declining.id);
+    Object.assign(ddlOf(decliningManifest), {
+      createTable: {
+        kind: "written",
+        primaryKey: "createTablePrimaryKeyStandard",
+        foreignKey: "createTableForeignKeyInside",
+      },
+      addForeignKey: { decline: "-- Acme: Cannot add a foreign key on {column}." },
+      modifyColumn: { decline: '-- Acme: Cannot alter column "{name}".' },
+    });
+    const decliningWritten = write({ name: declining.name, id: declining.id, manifest: decliningManifest });
+    expect(await outcome(verified(decliningWritten))).toBe("admitted");
+  });
+
+  test("a package naming a completion reader is refused as value-not-allowed at that slot", async () => {
+    type Completion = { formatSegment: string | null; readQuotedQualifier: string | null };
+    const completionOf = (manifest: Manifest): Completion =>
+      (manifest.engines[0] as { sqlText: { completion: Completion } }).sqlText.completion;
+    const reader = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    const own = names();
+    const ownManifest = manifestFor(own.id);
+    completionOf(ownManifest).readQuotedQualifier = reader;
+    const ownWritten = write({ name: own.name, id: own.id, manifest: ownManifest });
+    // The SDK's manifest validator, which admission runs first, refuses the name; admission answers its refusal.
+    const refusal = refusalOf(await admit(verified(ownWritten)));
+    expect(refusal).toEqual({
+      code: "PROVIDER_SCHEMA_INVALID",
+      rule: "value-not-allowed",
+      name: own.name,
+      version: "1.0.0",
+      pointer: "/engines/0/sqlText/completion/readQuotedQualifier",
+      more: 0,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/sqlText/completion/readQuotedQualifier`,
+    });
+    // The refusal carries the pointer and never the name, and the entry never ran.
+    expect(JSON.stringify(refusal).includes(reader)).toBe(false);
+    expect(fs.existsSync(ownWritten.sentinel)).toBe(false);
+
+    // The SDK's minimal manifest names no completion reader, and is admitted.
+    expect(completionOf(manifestFor(own.id))).toEqual({ formatSegment: null, readQuotedQualifier: null });
+    const plain = names();
+    expect(await outcome(verified(write({ name: plain.name, id: plain.id, manifest: manifestFor(plain.id) })))).toBe(
+      "admitted",
+    );
+  });
+
   test("admission refuses no claim request and grants none", async () => {
     const own = names();
     const manifest = manifestFor(own.id);
@@ -1288,7 +1397,327 @@ describe("the import and the record", () => {
     if (!answer.admitted) return;
     expect<unknown>(answer.manifest.engines[0]?.policy).toEqual(engine.policy);
     expect(Object.keys(answer).sort()).toEqual(["admitted", "engines", "manifest", "name", "record", "version"]);
-    expect(Object.keys(answer.record).sort()).toEqual(["contract", "impl", "manifest"]);
+    expect(Object.keys(answer.record).sort()).toEqual(["contract", "functions", "impl", "manifest"]);
+  });
+});
+
+/** The names of eight of the nine overlay functions Studio binds, as `withSqlOverlay` states them, each once. */
+const BOUND_NAMES = [
+  "catalogColumns",
+  "catalogIndexes",
+  "catalogStatistics",
+  "declaredSchema",
+  "emailShapeTest",
+  "digitRunShapeTest",
+  "statisticsBuild",
+] as const;
+
+/**
+ * `manifest`'s one engine as an SQL engine naming eight of the nine overlay functions Studio binds, its column and
+ * relation composers one function under one name, changed by `change` on the dialect.
+ */
+function withSqlOverlay(
+  manifest: Manifest,
+  change: (dialect: Record<string, Record<string, unknown>>) => void = () => {},
+): Manifest {
+  const dialect: Record<string, Record<string, unknown>> = {
+    catalogRead: {
+      compose: {
+        columns: "catalogColumns",
+        relations: "catalogColumns",
+        indexes: "catalogIndexes",
+        statistics: "catalogStatistics",
+      },
+      declaredSchema: "declaredSchema",
+      retry: null,
+      commandShaped: false,
+      mapRows: null,
+    },
+    planEstimate: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
+    profileComposition: {
+      shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
+      incomparableType: { source: "\\bjson\\b", flags: "i" },
+      uncountableType: null,
+    },
+    statistics: { probe: null, build: "statisticsBuild", limitNote: null },
+  };
+  (dialect as Record<string, unknown>).catalogCapture = null;
+  change(dialect);
+  (manifest.engines[0] as Record<string, unknown>).agent = {
+    statementLanguage: "sql",
+    overlay: { dialect, grounding: null },
+  };
+  return manifest;
+}
+
+/** The entry statement that sets the record's function table for engine `id` to `names`, each the entry's `f`. */
+function tableEdit(id: string, names: readonly string[] = BOUND_NAMES): string {
+  return `record.functions = { ${JSON.stringify(id)}: { ${names.map((name) => `${name}: () => ${JSON.stringify(name)}`).join(", ")} } };`;
+}
+
+describe("the function table", () => {
+  test("a function the manifest names and the record does not export is refused, and so is one it exports and does not name", async () => {
+    const missing = names();
+    const missingWritten = write({
+      ...missing,
+      manifest: withSqlOverlay(manifestFor(missing.id)),
+      edit: tableEdit(
+        missing.id,
+        BOUND_NAMES.filter((name) => name !== "statisticsBuild"),
+      ),
+    });
+    const missingRefusal = refusalOf(await admit(verified(missingWritten)));
+    expect([missingRefusal.code, missingRefusal.rule, missingRefusal.more]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-missing",
+      0,
+    ]);
+
+    const undeclared = names();
+    const undeclaredWritten = write({
+      ...undeclared,
+      manifest: withSqlOverlay(manifestFor(undeclared.id)),
+      edit: tableEdit(undeclared.id, [...BOUND_NAMES, "retryMatches"]),
+    });
+    expect(await outcome(verified(undeclaredWritten))).toBe("PROVIDER_RECORD_INVALID function-undeclared");
+
+    // A name an object inherits is never resolved to the inherited function.
+    const inherited = names();
+    const inheritedWritten = write({
+      ...inherited,
+      manifest: withSqlOverlay(manifestFor(inherited.id), (dialect) => {
+        (dialect.catalogRead as Record<string, unknown>).declaredSchema = "toString";
+        (dialect.statistics as Record<string, unknown>).build = "constructor";
+      }),
+      edit: tableEdit(
+        inherited.id,
+        BOUND_NAMES.filter((name) => name !== "declaredSchema" && name !== "statisticsBuild"),
+      ),
+    });
+    const inheritedRefusal = refusalOf(await admit(verified(inheritedWritten)));
+    expect([inheritedRefusal.rule, inheritedRefusal.more]).toEqual(["function-missing", 1]);
+
+    // With no table at all, every stated name is missing.
+    const none = names();
+    const noneWritten = write({ ...none, manifest: withSqlOverlay(manifestFor(none.id)) });
+    const noneRefusal = refusalOf(await admit(verified(noneWritten)));
+    expect([noneRefusal.rule, noneRefusal.more]).toEqual(["function-missing", 7]);
+  });
+
+  test("a capture builder the manifest names is admitted with its function, refused as function-missing without it, and a function exported under no stated name is refused as function-undeclared", async () => {
+    const withCapture = (manifest: Manifest): Manifest =>
+      withSqlOverlay(manifest, (dialect) => {
+        dialect.catalogCapture = { kinds: ["columns"], build: "captureBuild", kindWords: [] };
+      });
+
+    const stated = names();
+    const statedAnswer = await admit(
+      verified(
+        write({
+          ...stated,
+          manifest: withCapture(manifestFor(stated.id)),
+          edit: tableEdit(stated.id, [...BOUND_NAMES, "captureBuild"]),
+        }),
+      ),
+    );
+    expect(statedAnswer.admitted).toBe(true);
+    if (!statedAnswer.admitted) return;
+    expect(Object.keys(statedAnswer.record.functions[stated.id] ?? {}).sort()).toEqual(
+      [...BOUND_NAMES, "captureBuild"].sort(),
+    );
+
+    const missing = names();
+    const missingRefusal = refusalOf(
+      await admit(
+        verified(write({ ...missing, manifest: withCapture(manifestFor(missing.id)), edit: tableEdit(missing.id) })),
+      ),
+    );
+    expect([missingRefusal.code, missingRefusal.rule, missingRefusal.more]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-missing",
+      0,
+    ]);
+
+    const undeclared = names();
+    const undeclaredWritten = write({
+      ...undeclared,
+      manifest: withSqlOverlay(manifestFor(undeclared.id)),
+      edit: tableEdit(undeclared.id, [...BOUND_NAMES, "captureBuild"]),
+    });
+    expect(await outcome(verified(undeclaredWritten))).toBe("PROVIDER_RECORD_INVALID function-undeclared");
+  });
+
+  test("a request reader the manifest's language names is admitted with its function, and refused as function-missing without it", async () => {
+    // The language's name is generated, of the form, and no language Studio holds.
+    const reading = (): { own: ReturnType<typeof names>; manifest: Manifest } => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      const language = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+      Object.assign(manifest.engines[0] as Record<string, unknown>, {
+        agent: { statementLanguage: language, overlay: { dialect: null, grounding: null } },
+        statementLanguageData: acmetextData(language, `run_${language}_read`),
+      });
+      return { own, manifest };
+    };
+
+    const stated = reading();
+    const answer = await admit(
+      verified(write({ ...stated.own, manifest: stated.manifest, edit: tableEdit(stated.own.id, ["readAcmeText"]) })),
+    );
+    expect(answer.admitted).toBe(true);
+    if (!answer.admitted) return;
+    expect(Object.keys(answer.record.functions[stated.own.id] ?? {})).toEqual(["readAcmeText"]);
+
+    const missing = reading();
+    const missingRefusal = refusalOf(await admit(verified(write({ ...missing.own, manifest: missing.manifest }))));
+    expect([missingRefusal.code, missingRefusal.rule, missingRefusal.more]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-missing",
+      0,
+    ]);
+  });
+
+  test("a package that names a seed check is admitted with its function, and refused without it", async () => {
+    const naming = (): { own: ReturnType<typeof names>; manifest: Manifest } => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      const engine = manifest.engines[0] as { connection: { connectionString: Record<string, unknown> } };
+      engine.connection.connectionString.seedCheck = "acmeSeedCheck";
+      return { own, manifest };
+    };
+
+    const stated = naming();
+    const answer = await admit(
+      verified(write({ ...stated.own, manifest: stated.manifest, edit: tableEdit(stated.own.id, ["acmeSeedCheck"]) })),
+    );
+    expect(answer.admitted).toBe(true);
+    if (!answer.admitted) return;
+    expect(Object.keys(answer.record.functions[stated.own.id] ?? {})).toEqual(["acmeSeedCheck"]);
+
+    const missing = naming();
+    const missingRefusal = refusalOf(await admit(verified(write({ ...missing.own, manifest: missing.manifest }))));
+    expect([missingRefusal.code, missingRefusal.rule, missingRefusal.more]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-missing",
+      0,
+    ]);
+  });
+
+  test("an admitted table is Studio's own null-prototype frozen copy, so a later write to the package's table is never called", async () => {
+    const own = names();
+    const written = write({
+      ...own,
+      manifest: withSqlOverlay(manifestFor(own.id)),
+      edit: `${tableEdit(own.id)}\nglobalThis[Symbol.for(manifest.engines[0].id)] = record;`,
+    });
+    const answer = await admit(verified(written));
+    expect(answer.admitted).toBe(true);
+    if (!answer.admitted) return;
+    const packageTable = (
+      (globalThis as Record<symbol, unknown>)[Symbol.for(own.id)] as {
+        functions: Record<string, Record<string, unknown>>;
+      }
+    ).functions;
+    const studioTable = answer.record.functions;
+    const engineTable = studioTable[own.id] as Record<string, unknown>;
+
+    expect([Object.getPrototypeOf(studioTable), Object.getPrototypeOf(engineTable)]).toEqual([null, null]);
+    expect([Object.isFrozen(studioTable), Object.isFrozen(engineTable)]).toEqual([true, true]);
+    expect(Object.keys(engineTable).sort()).toEqual([...BOUND_NAMES].sort());
+    const original = packageTable[own.id]?.catalogColumns;
+    expect(engineTable.catalogColumns).toBe(original);
+    // The package's own table was never frozen: a write after admission reaches its object and not Studio's copy.
+    (packageTable[own.id] as Record<string, unknown>).catalogColumns = () => "replaced";
+    (packageTable[own.id] as Record<string, unknown>).added = () => "added";
+    expect(engineTable.catalogColumns).toBe(original);
+    expect(Object.hasOwn(engineTable, "added")).toBe(false);
+
+    // A package naming no overlay function is admitted with an empty table for each of its engines.
+    const plain = names();
+    const plainAnswer = await admit(verified(write(plain)));
+    expect(plainAnswer.admitted).toBe(true);
+    if (!plainAnswer.admitted) return;
+    expect(Object.keys(plainAnswer.record.functions)).toEqual([plain.id]);
+    expect(Object.keys(plainAnswer.record.functions[plain.id] ?? { missing: true })).toEqual([]);
+  });
+
+  test("a function table that is a Proxy is refused before the check reads it", async () => {
+    const traps: string[] = [];
+    const proxy = (target: string): string => {
+      const file = path.join(scratch, `trap-${randomUUID()}`);
+      traps.push(file);
+      return `new Proxy(${target}, Object.fromEntries(["get", "has", "ownKeys", "getOwnPropertyDescriptor", "getPrototypeOf", "isExtensible", "preventExtensions"].map((trap) => [trap, (...args) => { writeFileSync(${JSON.stringify(file)}, trap); return Reflect[trap](...args); }])))`;
+    };
+    const engineTable = `{ ${BOUND_NAMES.map((name) => `${name}: f`).join(", ")} }`;
+    for (const table of [
+      (id: string) => proxy(`{ ${JSON.stringify(id)}: ${engineTable} }`),
+      (id: string) => `{ ${JSON.stringify(id)}: ${proxy(engineTable)} }`,
+    ]) {
+      const own = names();
+      const written = write({
+        ...own,
+        manifest: withSqlOverlay(manifestFor(own.id)),
+        edit: `record.functions = ${table(own.id)};`,
+      });
+      const refusal = refusalOf(await admit(verified(written)));
+      expect([refusal.code, refusal.rule]).toEqual(["PROVIDER_RECORD_INVALID", "record-proxy"]);
+      expect(refusal.sentence).toBe(
+        `PROVIDER_RECORD_INVALID: ${written.name} 1.0.0: its record's implementation or function table is a Proxy`,
+      );
+    }
+    for (const trap of traps) expect([trap, fs.existsSync(trap)]).toEqual([trap, false]);
+  });
+
+  test("a name at an overlay slot Studio binds no function for is refused before the import", async () => {
+    const DIALECT_AT = "/engines/0/agent/overlay/dialect";
+    const cases: [string, (manifest: Manifest) => void, string, number][] = [
+      [
+        "retry",
+        (manifest) =>
+          withSqlOverlay(manifest, (dialect) => {
+            (dialect.catalogRead as Record<string, unknown>).retry = {
+              matches: "retryMatches",
+              rewrite: "retryRewrite",
+            };
+          }),
+        `${DIALECT_AT}/catalogRead/retry/matches`,
+        1,
+      ],
+      [
+        "mapRows",
+        (manifest) =>
+          withSqlOverlay(manifest, (dialect) => {
+            (dialect.catalogRead as Record<string, unknown>).mapRows = "mapRows";
+          }),
+        `${DIALECT_AT}/catalogRead/mapRows`,
+        0,
+      ],
+      [
+        "grounding",
+        (manifest) => {
+          withSqlOverlay(manifest);
+          (manifest.engines[0] as { agent: { overlay: Record<string, unknown> } }).agent.overlay.grounding =
+            "groundingOverride";
+        },
+        "/engines/0/agent/overlay/grounding",
+        0,
+      ],
+    ];
+    for (const [slot, state, pointer, more] of cases) {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      state(manifest);
+      const written = write({ ...own, manifest, edit: tableEdit(own.id) });
+      const refusal = refusalOf(await admit(verified(written)));
+      expect({ slot, code: refusal.code, rule: refusal.rule, pointer: refusal.pointer, more: refusal.more }).toEqual({
+        slot,
+        code: "PROVIDER_SCHEMA_INVALID",
+        rule: "value-not-allowed",
+        pointer,
+        more,
+      });
+      expect({ slot, ran: fs.existsSync(written.sentinel) }).toEqual({ slot, ran: false });
+    }
   });
 });
 

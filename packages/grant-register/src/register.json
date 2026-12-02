@@ -42,7 +42,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "bd9e2ce282af18e46d49598a7dd71310c59fc369a4d01f7eabd3b6edab79e65c",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "agentCredentialForm": "A service-account key JSON, from which the provider mints its own token at the scope it asks for."
@@ -88,63 +89,13 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "58394dadd8d98cb30432a7a45ee2c8bae297cd4b9ec6c7f872cd22af4a8be6e9",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a role proven before every statement to hold only SELECT on the connection's keyspace, on a server that enforces it, and a provider check that sends one SELECT of that keyspace or of system_schema (docs/providers/cassandra.md section 14).",
       "sshTunnel": "A route per node the server advertises is a later contract minor; until then the engine takes no tunnel, and no direct dial is made in its place.",
       "agentExecution": "The boundary is the role's: one holding only SELECT on the connection's keyspace, which the server refuses every write, DDL and GRANT statement as Unauthorized, proven before every statement to be no superuser, to hold no other permission, and to reach no column masked with a user-defined function, on a 5.0 server whose own refusal of a DROP proves it enforces grants, each statement on a session of its own."
-    }
-  },
-  {
-    "legacy": "@libredb/studio",
-    "engine": "clickhouse",
-    "grants": {
-      "writeReach": "open",
-      "readsFileAccessPosture": false,
-      "deniedFileAccessRefusal": null,
-      "singleWriterFile": false,
-      "readRootsRequired": false,
-      "agentCredentialForm": null,
-      "maskingExemptColumns": null,
-      "exposable": true,
-      "statementRead": true,
-      "metadataReadChangesState": false,
-      "agentCredentialRequired": false,
-      "opensLocalFile": false,
-      "hostPathFields": [],
-      "serverLevelWithoutDatabase": false,
-      "sshTunnel": null,
-      "agentCredential": {
-        "form": "pair",
-        "supersededBy": []
-      },
-      "statementLanguage": "sql",
-      "agentReadings": [
-        "sessions",
-        "slow-queries",
-        "table-stats",
-        "index-stats",
-        "storage",
-        "health"
-      ],
-      "catalogReadCommandShaped": false,
-      "servesOneSession": null,
-      "agentExecution": true,
-      "ownWords": "scrubbed",
-      "redaction": {
-        "kind": "sql",
-        "nameQuote": null
-      },
-      "readsSqlText": true,
-      "confirmExemptForms": [],
-      "decidesAlone": false,
-      "grammarSha256": "e92329108b9b8a398d7641e0fcb74e309b72a446c7e46e2e419504b2f6fe1fc4",
-      "languageSha256": null
-    },
-    "reasons": {
-      "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, `readonly = 1` on every request and a user proven at open to hold only reads (docs/providers/clickhouse.md section 5.6).",
-      "agentExecution": "The engine refuses writes for the request itself, under `readonly = 1`, and its user is proven at open to hold nothing that setting leaves usable."
     }
   },
   {
@@ -190,7 +141,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "bae829a4b4b81cb2d13cbc5e286b9d2b58094b7938a346b3bac09ec5ba94f32c",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user whose only roles are query_select on named scopes of the bucket, checked at open and again before every statement on a server proven to enforce it, and a fence that sends one SELECT (docs/providers/couchbase.md section 15).",
@@ -242,7 +194,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "2b6be9c13c8d8d453023a7acb4429d4a29c2613f7671212adde886ca0bb723d1",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "No read-only mode: the provider sends the statement the editor holds, as Db2's does.",
@@ -289,7 +242,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "fed30e2ef394b30ad5a5249fdafd92fb84afde6bdb3fa68e0612ce64e73cf6ee",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user checked before every statement, on the statement's own connection, to hold nothing but CONNECT and SELECT (docs/providers/db2.md section 10.1).",
@@ -337,7 +291,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "d5cf430b0e8c1f66a64d0cf5a7910dc2f29c9ed3d80a035b0d7b97bc1a003726",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Druid native SQL refuses a write, but that is the engine's grammar: Studio sends the statement the editor holds.",
@@ -384,7 +339,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "399ed678ad79dac9e87920db725c1e966518463bc5c63c19f8f80b12c4ffc396",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "readsFileAccessPosture": "The engine whose editor handle opens under the posture: external access off for every role but admin, and for every role on a seed a non-admin role can use. SQLite refuses a denied handle instead.",
@@ -440,7 +396,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "b3a9996d6632deb419846df4acb1b56f2957e6c78192acdf2025bd0abe262308",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "As Druid: the SQL grammar has no write, and Studio sends whatever the editor holds.",
@@ -489,7 +446,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "The first engine that keeps the mode (#1089 E6): its provider refuses every write command, value edit and maintenance operation before any request while the mode holds (`write-policy.ts`).",
@@ -535,7 +493,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Read-only whatever the flag says: the client builds only the read requests of its closed table, before any socket, and the provider offers no object edit and no maintenance operation.",
@@ -584,7 +543,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Read-only whatever the flag says: on 1.x and 2.x the InfluxQL lexer policy (`src/lib/languages/influxql/policy.ts`) is the only boundary between a Studio user and `DROP DATABASE`, so it refuses every statement that is not one `SELECT`, `SHOW` or `EXPLAIN` before any request; the route table reaches no write endpoint.",
@@ -634,67 +594,14 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "3e7627b29dcaa935ae955eb55a67242a529b3e6f15de5e0d92e4aca0eadb9712",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Read-only whatever the flag says: the closed route table reaches no write, configure, token, cache or plugin endpoint, the SQL policy refuses every statement that does not lead with a read keyword before any request, and the 3.12 planner refuses every write besides.",
       "agentCredentialForm": "The agent's token, sent as the bearer credential instead of the connection's own.",
       "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, the 3.12 Core planner's write refusals on a server checked at open to be that line, behind the read policy and the system schema fence (docs/providers/influxdb3.md section 3.5).",
       "agentExecution": "The boundary is the engine's: the 3.12 Core planner refuses every write and DDL statement on the one route that carries statement text, whatever the token, and the open checks the server is that line."
-    }
-  },
-  {
-    "package": {
-      "name": "@libredb/provider-kafka",
-      "version": "0.1.0",
-      "digest": "sha256:8ff72c0c323f8e3f6664ed966b8ca193e57e9ba0d088eaaf45d2c7fc837a2b72"
-    },
-    "engine": "kafka",
-    "grants": {
-      "writeReach": "none",
-      "readsFileAccessPosture": false,
-      "deniedFileAccessRefusal": null,
-      "singleWriterFile": false,
-      "readRootsRequired": false,
-      "agentCredentialForm": null,
-      "maskingExemptColumns": null,
-      "exposable": true,
-      "statementRead": true,
-      "metadataReadChangesState": false,
-      "agentCredentialRequired": false,
-      "opensLocalFile": false,
-      "hostPathFields": [],
-      "serverLevelWithoutDatabase": false,
-      "sshTunnel": "Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly.",
-      "agentCredential": {
-        "form": "pair",
-        "supersededBy": []
-      },
-      "statementLanguage": "kafkaread",
-      "agentReadings": [
-        "health"
-      ],
-      "catalogReadCommandShaped": false,
-      "servesOneSession": null,
-      "agentExecution": true,
-      "ownWords": "scrubbed",
-      "redaction": {
-        "kind": "none"
-      },
-      "readsSqlText": false,
-      "confirmExemptForms": [],
-      "decidesAlone": true,
-      "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": "b4ff7074932bd3e7e6858f7ec4ac102dd1883c66603939ec842c9db2bc834270"
-    },
-    "reasons": {
-      "writeReach": "Read-only whatever the flag says: the client sends only the read APIs of `KAFKA_READ_APIS`, and a live run left the topic list, every end offset and every group's committed offsets unchanged after every provider surface.",
-      "statementRead": "Opened on its own: run_kafka_read runs under the boundary agent mode uses, a client that holds the Metadata and ListOffsets reads alone, answered metadata-only with a platform's own topics withheld (packages/provider-kafka/docs/kafka.md, \"Agent mode and MCP\").",
-      "sshTunnel": "A route per node the server advertises is a later contract minor; until then the engine takes no tunnel, and no direct dial is made in its place.",
-      "agentReadings": "`storage` is withheld: the agent handle's storage read refuses it.",
-      "readsSqlText": "A Kafka read request is one JSON object naming a topic, whose strings escape with a backslash (#1088).",
-      "decidesAlone": "A Kafka read request is parsed as one read of one topic or refused before anything is sent, and its topic may carry any SQL keyword (#1088, section 2).",
-      "languageSha256": "Kafka: the provider's structural closed table: one read of a closed table of four metadata reads (the topic listing, the broker listing, one topic's partitions, one topic's earliest and end offsets), sent through an agent client that holds the Metadata request, with topic auto-creation off, and the ListOffsets request at the earliest and latest sentinels alone, so no fetch, produce, topic, config, ACL or group call, offset commit or timestamp lookup can be sent, and no internal topic is ever named. A record's key, value, headers and timestamp, a broker's host and port, configs, log directories and consumer groups are withheld: every answer is projected to names, counts and offsets (agent-metadata-read.ts), a request whose limit passes the row budget is refused before it is sent, and a result past the byte budget is refused, never truncated."
     }
   },
   {
@@ -735,7 +642,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Read-only whatever the flag says: the request policy admits GET and the three self reviews only, before any socket, and the provider offers no object edit and no maintenance operation.",
@@ -783,7 +691,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Studio's own store: the editor sends `put` and `delete`, and no gate refuses them on a connection.",
@@ -794,56 +703,6 @@
       "opensLocalFile": "The embedded store this app creates, a file on Studio's own volume.",
       "sshTunnel": "The sentence says how to clear the tunnel because a stored connection may still carry one switched on, written by the dialog before it stopped writing a tunnel for this engine; the dialog's save writes none.",
       "agentExecution": "The boundary is the handle's: an embedded file with no principal, which each statement opens on a handle of its own through Studio's read-only file adapter, with no writer lock, so it opens beside the editor's writer, and with no call that can write the file, the engine's one write path refusing before any write; Studio's reader admits get, prefix and range only."
-    }
-  },
-  {
-    "legacy": "@libredb/studio",
-    "engine": "libsql",
-    "grants": {
-      "writeReach": "open",
-      "readsFileAccessPosture": false,
-      "deniedFileAccessRefusal": null,
-      "singleWriterFile": false,
-      "readRootsRequired": false,
-      "agentCredentialForm": "token",
-      "maskingExemptColumns": null,
-      "exposable": true,
-      "statementRead": true,
-      "metadataReadChangesState": false,
-      "agentCredentialRequired": false,
-      "opensLocalFile": false,
-      "hostPathFields": [],
-      "serverLevelWithoutDatabase": false,
-      "sshTunnel": null,
-      "agentCredential": {
-        "form": "secret",
-        "supersededBy": []
-      },
-      "statementLanguage": "sql",
-      "agentReadings": [
-        "table-stats",
-        "index-stats",
-        "storage",
-        "health"
-      ],
-      "catalogReadCommandShaped": false,
-      "servesOneSession": null,
-      "agentExecution": true,
-      "ownWords": "scrubbed",
-      "redaction": {
-        "kind": "sql",
-        "nameQuote": null
-      },
-      "readsSqlText": true,
-      "confirmExemptForms": [],
-      "decidesAlone": false,
-      "grammarSha256": "3a9ee2629afcb205d6c8e03d15edb4671265d80dc5debc7cdd1e25b00cf68346",
-      "languageSha256": null
-    },
-    "reasons": {
-      "agentCredentialForm": "The agent's bearer token for the database, sent instead of the connection's own.",
-      "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a token proven at open to be read-only and refused every write by the server (docs/providers/libsql.md section 3.6).",
-      "agentExecution": "The boundary is the token: one the server refuses every write for, proven at open by writes that change nothing and that the server must refuse, and by the token's own read-only claim."
     }
   },
   {
@@ -886,7 +745,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Its provider refuses Load and Release before any request while the mode holds, and every v1 console request is a read (vector-family E8).",
@@ -935,7 +795,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Structural rather than configured: the encoder names four read function codes and device identification, and there is no code in the provider that can build a write (#1723 MB-S1, `src/lib/db/providers/industrial/modbus/valve.ts` re-checks every outbound byte).",
@@ -990,59 +851,13 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "agentExecution": "This engine has no read-only session: the connection's user is the boundary, proven, when a connection that sends statements opens, by the server's own account of its privileges and by a write the server must refuse, with the provider's command reader in front of the engine and `maxTimeMS` plus Studio's kill of a read's session as its deadline.",
       "redaction": "The JSON document the provider parses: its keys and the names it runs on are kept.",
       "readsSqlText": "A MongoDB command is a JSON document the provider parses, and it never reaches the SQL readers on the query path (#297)."
-    }
-  },
-  {
-    "legacy": "@libredb/studio",
-    "engine": "mqtt",
-    "grants": {
-      "writeReach": "none",
-      "readsFileAccessPosture": false,
-      "deniedFileAccessRefusal": null,
-      "singleWriterFile": false,
-      "readRootsRequired": false,
-      "agentCredentialForm": null,
-      "maskingExemptColumns": null,
-      "exposable": true,
-      "statementRead": true,
-      "metadataReadChangesState": false,
-      "agentCredentialRequired": false,
-      "opensLocalFile": false,
-      "hostPathFields": [],
-      "serverLevelWithoutDatabase": false,
-      "sshTunnel": null,
-      "agentCredential": {
-        "form": "pair",
-        "supersededBy": []
-      },
-      "statementLanguage": "mqttread",
-      "agentReadings": [],
-      "catalogReadCommandShaped": false,
-      "servesOneSession": "Its tree reads nothing from the broker, so a second session would only cost one more broker read at its open.",
-      "agentExecution": true,
-      "ownWords": "scrubbed",
-      "redaction": {
-        "kind": "none"
-      },
-      "readsSqlText": false,
-      "confirmExemptForms": [],
-      "decidesAlone": true,
-      "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
-    },
-    "reasons": {
-      "writeReach": "Structural rather than a mode: the encoder has no function that writes a PUBLISH, so there is no write to enforce against. The valve repeats the check on the bytes.",
-      "exposable": "Offered with every answer metadata only, as agent mode reads it: topic names and payloads are withheld, so `inspect_schema` refuses an MQTT connection by name, since a broker declares no relation kind, and `run_mqtt_read` answers one window's totals or one named topic's counts and flags, with its window and the completeness sentence.",
-      "statementRead": "Opened on its own: run_mqtt_read runs under the boundary agent mode uses, the provider's closed five-packet encoder and valve, which send no PUBLISH and no Will, with every answer projected to one window's counts and flags, never a topic name or a payload, and carrying its window and the completeness sentence as notes (docs/providers/mqtt.md section 15).",
-      "agentReadings": "`health` is withheld: the agent handle's health read refuses it, so no reading is offered.",
-      "readsSqlText": "The MQTT provider has no console and takes no statement text at all (#1635).",
-      "decidesAlone": "The provider has no console and no code that can write to a broker (#1635)."
     }
   },
   {
@@ -1089,7 +904,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "017c96a4eed714183e4ea0c545db705335a8ca7a7a91bb06c70275d4f32ce87b",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "agentExecution": "This engine has no read-only transaction of any kind, so the open verifies that the session's principal cannot write, and each statement is then admitted one at a time by asking the optimizer to compile it without running it.",
@@ -1129,7 +945,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Structural rather than a mode: the request table holds nine routes and every one of them is a GET, so there is no write to enforce against (`src/lib/db/providers/industrial/mtconnect/routes.ts`).",
@@ -1185,7 +1002,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "7ecefd131952e83c3cadec3c0741bd44c65d6687d5e9a474c750cf7cfa0176da",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "agentExecution": "A two-layer boundary: a least-privilege principal, because DDL ends a read-only transaction through its implicit commit, and a read-only transaction (`START TRANSACTION READ ONLY`) for the writes the grants alone would not stop.",
@@ -1233,7 +1051,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Read-only whatever the flag says: this version of the provider refuses every write before it is sent, offers no object edit and no maintenance operation, so a connection marked read-only keeps the promise.",
@@ -1282,7 +1101,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Structural rather than a mode: the request builder writes four read bodies and `<close-session>`, and no function in the provider builds an `<edit-config>` or any other write (`src/lib/db/providers/network/netconf/requests.ts`).",
@@ -1331,7 +1151,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Structural rather than a mode: the client seam names eight read services and none of them writes, so there is no write to enforce against (`src/lib/db/providers/industrial/opcua/client.ts`).",
@@ -1384,7 +1205,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "0a90dd07fd435c4eb44f486b0084dc69ab307860c77153ccd1b7cbae163f0f5d",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "As Elasticsearch, and the server's own DELETE can be switched on in 2.x.",
@@ -1437,7 +1259,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "3cffccea45ceaa9f849d13e65d7b8fa65766453c00c61baa842c1b9e6015b10e",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "statementRead": "Opened on its own: run_read_query runs under the boundary agent mode uses, a user set READ ONLY, checked before every statement on that statement's own session to reach nothing READ ONLY leaves open and to hold no grant on a schema Oracle maintains beyond the policy catalogs (docs/providers/oracle.md section 5.7).",
@@ -1480,7 +1303,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Read-only whatever the flag says: the adapter's stub holds only `GetShardAssignments`, `Read`, `List`, `RangeScan` and `Health/Check` (O8), and the parser refuses every write verb by name, naming the read-only mode while it holds (O1).",
@@ -1535,7 +1359,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "0f541b8aa712365a939312edb0917ee7bb560b0975319092f6c789eac066dbdf",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "serverLevelWithoutDatabase": "An empty `database` on discrete fields reaches the whole server (`serverLevel` in providers/sql/postgres.ts); a connection string never does.",
@@ -1583,7 +1408,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Read-only whatever the flag says: the transport requests only the closed endpoint table `PATHS`, every one a read, and a live run left the TSDB's series count unchanged after every provider surface.",
@@ -1632,7 +1458,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Every v1 console request is a read and the provider has no maintenance operation, and while the mode holds it refuses every route that is not a read before any request (vector-family spec 4.4).",
@@ -1682,7 +1509,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Read-only whatever the flag says: the management client's closed route table holds GET routes only, and the AMQP client has no encoder for a publish, a get, a reject or any queue or exchange method, so no request path writes.",
@@ -1734,7 +1562,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "statementRead": "Opened on its own: run_redis_read runs under the boundary agent mode uses, the closed table of metadata reads and an ACL user the server refuses every write probe before every command, on that command's own connection, with every answer projected to counts, types and sizes (docs/providers/redis.md section 16).",
@@ -1780,7 +1609,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Read-only whatever the flag says: the console's closed command table reaches no write, and the provider sends only GET and HEAD.",
@@ -1828,7 +1658,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "Structural rather than a mode: the statement grammar holds four read commands (get, next, walk, table), and the valve refuses a Set PDU on every datagram it can read (`src/lib/db/providers/network/snmp/valve.ts`).",
@@ -1891,7 +1722,8 @@
       ],
       "decidesAlone": false,
       "grammarSha256": "ef4009ef7a241d0e9979323053f316a0fdfbfa9559acf03e5d6407ba06b5d5d1",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "metadataReadChangesState": "Not marked though its provider declares `resumesBilledCompute`: this engine lists its catalog with `SHOW` statements that need no running warehouse.",
@@ -1935,105 +1767,11 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "cd205f2352246d37e1b2873d1cdcf23ce6696cbc4a769f3bc69b3564d7fc3c71",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "agentCredential": "Null although the granted agent credential form is the pair: this engine signs in with a secret and no user, so a user and a password cannot open it."
-    }
-  },
-  {
-    "legacy": "@libredb/studio",
-    "engine": "sparkplug",
-    "grants": {
-      "writeReach": "none",
-      "readsFileAccessPosture": false,
-      "deniedFileAccessRefusal": null,
-      "singleWriterFile": false,
-      "readRootsRequired": false,
-      "agentCredentialForm": null,
-      "maskingExemptColumns": null,
-      "exposable": true,
-      "statementRead": true,
-      "metadataReadChangesState": false,
-      "agentCredentialRequired": false,
-      "opensLocalFile": false,
-      "hostPathFields": [],
-      "serverLevelWithoutDatabase": false,
-      "sshTunnel": null,
-      "agentCredential": null,
-      "statementLanguage": "sparkplugread",
-      "agentReadings": [],
-      "catalogReadCommandShaped": false,
-      "servesOneSession": "Its tree is the session's own connect read, so a second session would answer another read's snapshot after a broker read of its own.",
-      "agentExecution": true,
-      "ownWords": "scrubbed",
-      "redaction": {
-        "kind": "none"
-      },
-      "readsSqlText": false,
-      "confirmExemptForms": [],
-      "decidesAlone": true,
-      "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
-    },
-    "reasons": {
-      "writeReach": "Structural rather than a mode, and the structure is an absence: `encoder.ts` encodes CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT and has no function that writes a PUBLISH, while the CONNECT takes no will parameter at all, so no later edit can register a death certificate by passing a value (5.4).",
-      "exposable": "Offered with every answer metadata only, as agent mode reads it: ids, metric names and values are withheld, so `inspect_schema` answers an empty page, since an agent-mode handle declares no kind, and `run_sparkplug_read` answers one window's totals or one named object's counts, with its window and the completeness sentence.",
-      "statementRead": "Opened on its own: run_sparkplug_read runs under the boundary agent mode uses, the provider's closed encoder, which sends no PUBLISH, command or Will, with every answer projected to one window's counts and flags, never an id, a metric name or a value, and carrying its window and the completeness sentence as notes (docs/providers/sparkplug.md section 15).",
-      "agentCredential": "Null although the granted agent credential form is the pair: this engine's connection has no password field to carry an agent password in.",
-      "agentReadings": "`health` is withheld: the agent handle's health read refuses it, so no reading is offered.",
-      "readsSqlText": "A Sparkplug read request is one JSON object naming a group, an edge node and a window, so no span of it is SQL (#1720).",
-      "decidesAlone": "The encoder has no function that writes a PUBLISH, so no console text can change a plant (#1720)."
-    }
-  },
-  {
-    "legacy": "@libredb/studio",
-    "engine": "sqlite",
-    "grants": {
-      "writeReach": "open",
-      "readsFileAccessPosture": true,
-      "deniedFileAccessRefusal": "SQLite connections require an administrator because this driver cannot confine statement-level file access",
-      "singleWriterFile": false,
-      "readRootsRequired": false,
-      "agentCredentialForm": null,
-      "maskingExemptColumns": null,
-      "exposable": true,
-      "statementRead": true,
-      "metadataReadChangesState": false,
-      "agentCredentialRequired": false,
-      "opensLocalFile": true,
-      "hostPathFields": [],
-      "serverLevelWithoutDatabase": false,
-      "sshTunnel": "SQLite opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-      "agentCredential": null,
-      "statementLanguage": "sql",
-      "agentReadings": [
-        "table-stats",
-        "index-stats",
-        "storage",
-        "health"
-      ],
-      "catalogReadCommandShaped": false,
-      "servesOneSession": null,
-      "agentExecution": true,
-      "ownWords": "scrubbed",
-      "redaction": {
-        "kind": "sql",
-        "nameQuote": null
-      },
-      "readsSqlText": true,
-      "confirmExemptForms": [],
-      "decidesAlone": false,
-      "grammarSha256": "3a9ee2629afcb205d6c8e03d15edb4671265d80dc5debc7cdd1e25b00cf68346",
-      "languageSha256": null
-    },
-    "reasons": {
-      "deniedFileAccessRefusal": "Its open refuses a denied handle before it opens anything, and the provider factory before it is built.",
-      "opensLocalFile": "A database file opened through `bun:sqlite` or `node:sqlite` in Studio's own process.",
-      "sshTunnel": "The sentence says how to clear the tunnel because a stored connection may still carry one switched on, written by the dialog before it stopped writing a tunnel for this engine; the dialog's save writes none.",
-      "agentCredential": "Null although the granted agent credential form is the pair: this engine's connection has no password field to carry an agent password in.",
-      "servesOneSession": "A file serves a second session; an in-memory database is another database per handle, which the class reads from the connection.",
-      "agentExecution": "This engine bounds a statement with its own read-only mechanism: the database file is opened read-only."
     }
   },
   {
@@ -2079,7 +1817,8 @@
       "confirmExemptForms": [],
       "decidesAlone": false,
       "grammarSha256": "785de0c50e7f795f39d4bddd06e5d75345de2408f7656547459cf92b95c75133",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "statementRead": "Agent mode executes statements on Trino, and MCP read stays closed on it: the read-only access control lets every identity read other users' query text in `system.runtime.queries`, and only the statement fence keeps it out (backlog B166).",
@@ -2126,7 +1865,8 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": null,
+      "connectionFieldClasses": []
     },
     "reasons": {
       "writeReach": "As Qdrant (#1566 spec 3.5): every console request is a read, the provider has no maintenance operation, and it refuses every route that is not a read, and every request that would wake a cold tenant, before any request.",

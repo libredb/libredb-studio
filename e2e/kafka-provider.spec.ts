@@ -37,12 +37,42 @@ test.describe("Apache Kafka in the connection dialog", () => {
     ).toBeVisible();
   });
 
+  test("its picker option draws the icon and colour its package's presentation declares, not the neutral icon", async ({
+    page,
+  }) => {
+    const option = page.locator('[role="dialog"]').getByRole("button", { name: "Apache Kafka", exact: true });
+    await expect(option.locator("svg.lucide-database")).toHaveCount(0);
+    // The legacy mark the manifest states: five circles and four paths, in Studio's own 24-unit frame.
+    const mark = option.locator('svg[viewBox="0 0 24 24"]');
+    await expect(mark.locator("circle")).toHaveCount(5);
+    await expect(mark.locator("path")).toHaveCount(4);
+    // Chosen, the option draws its declared identity colour.
+    await option.click();
+    await expect(mark).toHaveClass(/(^|\s)text-hue-green(\s|$)/);
+  });
+
   test("selecting Apache Kafka prefills port 9092 and offers no connection string", async ({ page }) => {
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByRole("button", { name: "Apache Kafka", exact: true }).click();
 
     await expect(dialog.locator('input[value="9092"]')).toBeVisible();
     await expect(dialog.getByText("Connection String", { exact: true })).toHaveCount(0);
+  });
+
+  test("selecting Apache Kafka shows Redpanda from the package's record, with its tested version and four notes and no tier", async ({
+    page,
+  }) => {
+    const dialog = page.locator('[role="dialog"]');
+    await dialog.getByRole("button", { name: "Apache Kafka", exact: true }).click();
+
+    // The relative is the one Kafka's manifest declares, served from its record through the page's catalog.
+    const hint = dialog.getByTestId("wire-compat-hint");
+    await expect(hint).toBeVisible();
+    await expect(hint).toContainText("Redpanda");
+    await expect(hint).toContainText("(tested on 26.2.2)");
+    await expect(hint.getByTestId("wire-compat-notes-Redpanda").getByRole("listitem")).toHaveCount(4);
+    await expect(hint.getByTestId("wire-compat-tier-Redpanda")).toHaveCount(0);
+    await expect(hint.getByTestId("wire-compat-caveat-notice")).toHaveCount(0);
   });
 
   test("renders no Database box and no SSH Tunnel toggle, while its own fields and the TLS panel are there", async ({

@@ -6,6 +6,7 @@
 !THIRD_PARTY_NOTICES.txt
 !dist/extension.js
 !dist/backend.js
+!dist/providers/**
 !dist/webview/results.js
 !dist/webview/results.css
 !media/icon.png

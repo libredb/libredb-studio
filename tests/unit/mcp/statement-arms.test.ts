@@ -5,6 +5,7 @@
  * from the arms.
  */
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -34,7 +35,11 @@ import type { McpConnectionContext } from "@/lib/mcp/context";
 import { MCP_UNTRUSTED_NOTICE } from "@/lib/mcp/output";
 import { mcpToolInputSchemas, type McpToolName } from "@/lib/mcp/tools";
 import { listedConnectionSchema, registerListConnections } from "@/lib/mcp/tools/list-connections";
-import { classifyReadQueryFailure, MCP_STATEMENT_LIMITS } from "@/lib/mcp/tools/read-query-limits";
+import {
+  classifyReadQueryFailure,
+  MCP_STATEMENT_LIMITS,
+  MCP_TIMEOUT_BOUNDS_MS,
+} from "@/lib/mcp/tools/read-query-limits";
 import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
 import { registerStatementTools } from "@/lib/mcp/tools/run-statement";
 import { mcpStatementEngines } from "@/lib/mcp/tools/served-engines";
@@ -52,12 +57,16 @@ import {
 import type { DatabaseType } from "@/lib/types";
 import { censusConnection } from "../../helpers/census-connection";
 import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
-import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
+import { mcpPackageLanguageCatalog, mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
+import { plantedEngineId } from "../../helpers/generator-engine";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { legacyRegisterTable, legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const statementRead = legacyRegisterTable("statementRead");
+/** The SDK's manifest schema, from this file's directory. */
+const SDK_SCHEMA = "../../../packages/provider-sdk/src/manifest/manifest.schema.json";
 const statementLanguage = legacyStatementLanguageTable();
 
 /**
@@ -75,12 +84,7 @@ const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
 const RUN_RABBITMQ_READ_ARM = mcpStatementArm("run_rabbitmq_read");
 const RUN_CYPHER_READ_ARM = mcpStatementArm("run_cypher_read");
 const RUN_REDIS_READ_ARM = mcpStatementArm("run_redis_read");
-const RUN_WEAVIATE_READ_ARM = mcpStatementArm("run_weaviate_read");
 const RUN_MTCONNECT_READ_ARM = mcpStatementArm("run_mtconnect_read");
-const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
-const RUN_MQTT_READ_ARM = mcpStatementArm("run_mqtt_read");
-const RUN_SPARKPLUG_READ_ARM = mcpStatementArm("run_sparkplug_read");
-const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_S3_READ_ARM = mcpStatementArm("run_s3_read");
 const RunKubectlReadInputSchema = RUN_KUBECTL_READ_ARM.inputSchema;
@@ -180,11 +184,11 @@ describe("the statement arms", () => {
         ]);
       }
     }
+    // Vacuity over every shipped engine: some language states its own least timeout, so both branches above are the
+    // product's; a module language's is read in the loop, and declared-language-pack holds a declared language's.
     expect(
-      ARMS.filter((arm) => (agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet).leastTimeout).map(
-        (arm) => arm.tool,
-      ),
-    ).toEqual(["run_mqtt_read", "run_sparkplug_read"]);
+      shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp?.leastTimeout).length,
+    ).toBeGreaterThan(0);
   });
 
   test("carries the provider's warnings as notes only where its facet says they are Studio's own sentences", () => {
@@ -192,17 +196,9 @@ describe("the statement arms", () => {
       const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
       expect(arm.answersWarnings).toBe(facet.answersWarnings === true);
     }
-    // The window tools say what a window cannot; SNMP names the withheld subtrees a read stepped over or answered; S3
-    // says a pinned connection's bucket list holds its one bucket; OPC UA lists the read roots and counts a member's
+    // S3 says a pinned connection's bucket list holds its one bucket; OPC UA lists the read roots and counts a member's
     // references that lead outside them.
-    for (const arm of [
-      RUN_MQTT_READ_ARM,
-      RUN_SPARKPLUG_READ_ARM,
-      RUN_SNMP_READ_ARM,
-      RUN_S3_READ_ARM,
-      RUN_OPCUA_READ_ARM,
-    ])
-      expect(arm.answersWarnings).toBe(true);
+    for (const arm of [RUN_S3_READ_ARM, RUN_OPCUA_READ_ARM]) expect(arm.answersWarnings).toBe(true);
     expect(RUN_READ_QUERY_ARM.answersWarnings).toBe(false);
     expect(RUN_ETCD_READ_ARM.answersWarnings).toBe(false);
   });
@@ -212,12 +208,12 @@ describe("the statement arms", () => {
       const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
       expect(arm.withholdsDatabase).toBe(facet.withholdsDatabase === true);
     }
-    expect(ARMS.filter((arm) => arm.withholdsDatabase).map((arm) => arm.tool)).toEqual([
-      "run_mqtt_read",
-      "run_sparkplug_read",
-    ]);
-    expect(mcpWithholdsDatabase("mqtt")).toBe(true);
-    expect(mcpWithholdsDatabase("sparkplug")).toBe(true);
+    // Vacuity over every shipped engine: some language withholds the database setting, so both answers above are the
+    // product's; a module language's is read in the loop, and declared-language-pack holds a declared language's.
+    expect(
+      shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp?.withholdsDatabase)
+        .length,
+    ).toBeGreaterThan(0);
     expect(mcpWithholdsDatabase("postgres")).toBe(false);
     // Spark's record grants it no statement language, so no reviewed facet says what its database setting is.
     expect(mcpWithholdsDatabase("spark")).toBe(true);
@@ -245,9 +241,18 @@ describe("the statement arms", () => {
     const declared = new Set(
       [...LEGACY_ENGINES.values()].flatMap((record) => record.statementLanguageData?.name ?? []),
     );
-    // A census pin: no bundled declaration states a language as data since Kafka, the one engine that did, moved into
-    // its provider package; the filter holds the rule for the next one.
-    expect([...declared]).toEqual([]);
+    // The bundled languages stated as data are the legacy part of the languages every shipped engine's declaration or
+    // manifest states as data.
+    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData === null ? [] : [{ layout, name: declaration.statementLanguageData.name }],
+    );
+    expect(stated.length).toBeGreaterThan(0);
+    expect([...declared].sort()).toEqual(
+      stated
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ name }) => name)
+        .sort(),
+    );
     const composed = Object.entries(agentLanguageMcpFacets()).flatMap(([language, facet]) =>
       facet === null || declared.has(language) ? [] : [facet.tool],
     );
@@ -359,11 +364,11 @@ describe("the SQL arm", () => {
     expect(RUN_READ_QUERY_ARM.inputSchema.shape).toHaveProperty("offset");
     expect(RUN_READ_QUERY_ARM.canonicalize("SELECT 1")).toBe("SELECT 1");
     expect(RUN_READ_QUERY_ARM.canonicalize({ sql: "SELECT 1" })).toBeNull();
-    expect(RUN_READ_QUERY_ARM.fence("SELECT 1", "sqlite")).toBeNull();
-    expect(RUN_READ_QUERY_ARM.fence("DROP TABLE users", "sqlite")).toStartWith(
+    expect(RUN_READ_QUERY_ARM.fence("SELECT 1", "postgres")).toBeNull();
+    expect(RUN_READ_QUERY_ARM.fence("DROP TABLE users", "postgres")).toStartWith(
       "The statement was refused before it reached the database (",
     );
-    expect(RUN_READ_QUERY_ARM.tooLarge("SELECT 1", "sqlite")).toEqual({});
+    expect(RUN_READ_QUERY_ARM.tooLarge("SELECT 1", "postgres")).toEqual({});
     // Elasticsearch SQL has no OFFSET, so its row refusal does not tell the client to page with offset.
     expect(RUN_READ_QUERY_ARM.tooLarge("SELECT k FROM probe_buckets LIMIT 2000", "elasticsearch")).toEqual({
       rows: "The result has more than 1000 rows, the most this server reads for one call. Add a LIMIT of 1000 or less, and page it in SQL: ORDER BY a unique field, and for the next page add WHERE that field > the last value read.",
@@ -396,6 +401,28 @@ describe("the SQL arm", () => {
       `Runs on ${RUN_READ_QUERY_ARM.engines}; other engines refuse it, and list_connections' read_tool names the tool that reads each connection.`,
     );
     expect(RUN_READ_QUERY_ARM.description).not.toContain("inspect_schema");
+  });
+
+  test("the SQL arm serves a package engine that takes a read-only execute", async () => {
+    const id = plantedEngineId();
+    const statements = `a SELECT, or a planted ${randomUUID()}`;
+    await withCatalog(mcpPackageSqlCatalog({ id, statements }), () => {
+      const engine = servedEngineRecord(id);
+      // The premise: a package's record, which offers no execution profile, takes a read-only execute, and holds
+      // the forms it declares.
+      expect(engine.offers).toMatchObject({ executionProfiles: false, readOnlyStatements: true });
+      expect(engine.readQueryForms?.statements).toBe(statements);
+      const served = mcpStatementEngines("sql");
+      expect(served[served.length - 1]).toBe(engine);
+      expect<readonly string[]>(served.slice(0, -1).map((record) => record.id)).toEqual(RUN_READ_QUERY_TYPES);
+      const arm = mcpStatementSurface().arms.sql;
+      expect<readonly string[] | undefined>(arm?.types).toEqual([...RUN_READ_QUERY_TYPES, id]);
+      expect(arm?.description).toContain(engine.displayName);
+      expect(mcpStatementToolFor(id as DatabaseType)).toBe("run_read_query");
+      expect(arm?.fence("DROP TABLE t", id as DatabaseType)).toEndWith(
+        `On this engine run_read_query runs one read-only statement: ${statements}.`,
+      );
+    });
   });
 });
 
@@ -589,101 +616,6 @@ describe("the kubectl arm", () => {
   });
 });
 
-describe("the Weaviate arm", () => {
-  const server = languageServer("weaviateapi");
-  const Input = RUN_WEAVIATE_READ_ARM.inputSchema;
-
-  test("takes one request, no offset and no database, and sends it as written", () => {
-    expect(RUN_WEAVIATE_READ_ARM.title).toBe("Run a read-only Weaviate metadata read");
-    expect(RUN_WEAVIATE_READ_ARM.argument).toBe("statement");
-    expect(RUN_WEAVIATE_READ_ARM.paging).toBe("none");
-    expect<readonly string[]>(RUN_WEAVIATE_READ_ARM.types).toEqual(["weaviate"]);
-    expect(RUN_WEAVIATE_READ_ARM.inputSchema.shape).not.toHaveProperty("offset");
-    expect(RUN_WEAVIATE_READ_ARM.inputSchema.shape).not.toHaveProperty("database");
-    for (const extra of [{ offset: 5 }, { database: "Note" }, { sql: "SELECT 1" }]) {
-      expect(Input.safeParse({ connection_id: "seed:w", statement: "GET /v1/meta", ...extra }).success).toBe(false);
-    }
-    expect(Input.safeParse({ connection_id: "seed:w", statement: "" }).success).toBe(false);
-  });
-
-  test("reads its argument with the agent's canonicalize", () => {
-    expect(RUN_WEAVIATE_READ_ARM.canonicalize("GET /v1/schema")).toBe(server.canonicalize("GET /v1/schema"));
-    expect(RUN_WEAVIATE_READ_ARM.canonicalize({ statement: "GET /v1/schema" })).toBeNull();
-  });
-
-  test.each([
-    ["an object read", "GET /v1/objects?class=Note"],
-    ["a search", 'POST /v1/search/Note/bm25 {"query": "x"}'],
-    ["an aggregate's groupBy", 'POST /v1/aggregate/Note {"groupBy": ["body"]}'],
-    ["a write", "DELETE /v1/schema/Note"],
-  ])("fences %s with the agent's admission and quotes its sentence", (_what, statement) => {
-    const refusal = server.admit?.(statement);
-    expect(refusal).not.toBeNull();
-    expect(RUN_WEAVIATE_READ_ARM.fence(statement, "weaviate")).toBe(
-      `The request was refused before it reached the server (${refusal?.code}). ${refusal?.message}`,
-    );
-  });
-
-  test("admits each metadata read", () => {
-    for (const statement of [
-      "GET /v1/meta",
-      "GET /v1/schema/Note",
-      "GET /v1/schema/Tenanted/tenants",
-      "GET /v1/aliases",
-      "GET /v1/nodes?output=verbose",
-      'POST /v1/aggregate/Tenanted {"tenant": "hot"}',
-    ]) {
-      expect(RUN_WEAVIATE_READ_ARM.fence(statement, "weaviate")).toBeNull();
-    }
-  });
-
-  test("answers a row refusal with the request's own row-cap advice", () => {
-    const statement = "GET /v1/schema/Tenanted/tenants";
-    const rows = classifyReadQueryFailure(
-      new RowBudgetRefusal("Read-only execution exceeded the row budget: 1001 rows > 1000 allowed"),
-      1,
-      2,
-      RUN_WEAVIATE_READ_ARM.tooLarge(statement, "weaviate"),
-    );
-    expect(rows).toEqual({
-      kind: "too-large",
-      text: `The result has more than 1000 rows, the most this server reads for one call. ${server.rowCapAdvice(statement, "1000")}`,
-    });
-  });
-
-  test("says how to narrow a cut result in Weaviate's words, never with a stage, a clause or an offset", () => {
-    const statement = "GET /v1/schema/Tenanted/tenants";
-    const hint = RUN_WEAVIATE_READ_ARM.moreRows(statement, "weaviate", { maxRows: 100, shown: 100, cut: "max_rows" });
-    expect(hint).toBe(
-      `More rows exist than this result holds, and this tool does not page with offset. ${server.rowCapAdvice(statement, "100")} To read past the 100 rows returned, read one collection, tenant or alias at a time, since a Weaviate read is never paged.`,
-    );
-    const bytes = RUN_WEAVIATE_READ_ARM.moreRows("GET /v1/schema", "weaviate", {
-      maxRows: 100,
-      shown: 4,
-      cut: "result_bytes",
-    });
-    expect(bytes).toBe(
-      "More rows exist than the 32 KiB result limit holds, and 4 of them fitted; this tool does not page with offset. Read one collection's schema, tenants or nodes rather than the whole server's to fit more rows, and to read past the 4 rows returned, read one collection, tenant or alias at a time, since a Weaviate read is never paged.",
-    );
-    for (const text of [hint, bytes, RUN_WEAVIATE_READ_ARM.rowOverCap]) {
-      expect(text).not.toContain("$skip");
-      expect(text).not.toContain("LIMIT");
-    }
-    expect(RUN_WEAVIATE_READ_ARM.rowOverCap).toBe(
-      "One row of this result is larger than the 32 KiB result limit. Read one collection, tenant or alias instead, and run it again.",
-    );
-  });
-
-  test("describes the reads it takes, the refusals, what an answer carries, the key and its engine", () => {
-    const description = RUN_WEAVIATE_READ_ARM.description;
-    expect(description.startsWith("Run one read-only Weaviate metadata read")).toBe(true);
-    expect(description).toContain("Runs on Weaviate; other engines refuse it.");
-    expect(description).toContain("this tool takes no offset");
-    expect(description).toContain("never a stored object, property or vector");
-    expect(description).toContain("viewer");
-    expect(description).toContain("more than 1000 tenants");
-  });
-});
 describe("the qdrantapi arm", () => {
   const server = languageServer("qdrantapi");
 
@@ -1290,106 +1222,6 @@ describe("the s3api arm", () => {
   });
 });
 
-describe("the Milvus arm", () => {
-  const server = languageServer("milvusrpc");
-  const collections = "POST /v2/vectordb/collections/list";
-
-  test("takes one request, no offset and no database, and sends it as written", () => {
-    expect(RUN_MILVUS_READ_ARM.title).toBe("Run a read-only Milvus metadata read");
-    expect(RUN_MILVUS_READ_ARM.argument).toBe("statement");
-    expect(RUN_MILVUS_READ_ARM.paging).toBe("none");
-    expect<readonly string[]>(RUN_MILVUS_READ_ARM.types).toEqual(["milvus"]);
-    expect(RUN_MILVUS_READ_ARM.inputSchema.shape).not.toHaveProperty("offset");
-    expect(RUN_MILVUS_READ_ARM.inputSchema.shape).not.toHaveProperty("database");
-    for (const extra of [{ offset: 5 }, { database: "default" }, { sql: "SELECT 1" }]) {
-      expect(
-        RUN_MILVUS_READ_ARM.inputSchema.safeParse({ connection_id: "seed:m", statement: collections, ...extra })
-          .success,
-      ).toBe(false);
-    }
-    expect(RUN_MILVUS_READ_ARM.inputSchema.safeParse({ connection_id: "seed:m", statement: "" }).success).toBe(false);
-  });
-
-  test("reads its argument with the agent's canonicalize", () => {
-    expect(RUN_MILVUS_READ_ARM.canonicalize(collections)).toBe(server.canonicalize(collections));
-    expect(RUN_MILVUS_READ_ARM.canonicalize({ route: "collections/list" })).toBeNull();
-  });
-
-  test.each([
-    ["a query of stored values", 'POST /v2/vectordb/entities/query\n{"collectionName": "docs", "filter": "id > 0"}'],
-    ["a search", 'POST /v2/vectordb/entities/search\n{"collectionName": "docs", "annsField": "vec", "data": [[0.1]]}'],
-    ["a write", 'POST /v2/vectordb/collections/drop\n{"collectionName": "docs"}'],
-    ["a Load", 'POST /v2/vectordb/collections/load\n{"collectionName": "docs"}'],
-    ["every alias of the database", "POST /v2/vectordb/aliases/list"],
-  ])("fences %s with the agent's admission and quotes its sentence", (_what, request) => {
-    const refusal = server.admit?.(request);
-    expect(refusal).not.toBeNull();
-    expect(RUN_MILVUS_READ_ARM.fence(request, "milvus")).toBe(
-      `The request was refused before it reached the server (${refusal?.code}). ${refusal?.message}`,
-    );
-  });
-
-  test("admits each metadata read", () => {
-    for (const request of [
-      collections,
-      "POST /v2/vectordb/databases/list",
-      'POST /v2/vectordb/collections/describe\n{"collectionName": "docs"}',
-      'POST /v2/vectordb/aliases/list\n{"collectionName": "docs"}',
-      'POST /v2/vectordb/aliases/describe\n{"aliasName": "docs_alias"}',
-    ]) {
-      expect(RUN_MILVUS_READ_ARM.fence(request, "milvus")).toBeNull();
-    }
-  });
-
-  test("answers a row refusal with the read's own row-cap advice", () => {
-    const rows = classifyReadQueryFailure(
-      new RowBudgetRefusal("Read-only execution exceeded the row budget: 1001 rows > 1000 allowed"),
-      1,
-      2,
-      RUN_MILVUS_READ_ARM.tooLarge(collections, "milvus"),
-    );
-    expect(rows).toEqual({
-      kind: "too-large",
-      text: `The result has more than 1000 rows, the most this server reads for one call. ${server.rowCapAdvice(collections, "1000")}`,
-    });
-  });
-
-  test("reads past a cut with a narrower route, never an offset, a SQL clause or a MongoDB stage", () => {
-    const hint = RUN_MILVUS_READ_ARM.moreRows(collections, "milvus", { maxRows: 100, shown: 100, cut: "max_rows" });
-    expect(hint).toBe(
-      `More rows exist than this result holds, and this tool does not page with offset. ${server.rowCapAdvice(collections, "100")} To read past the 100 rows returned, read a narrower route, one collection instead of a whole list, since a Milvus read is never paged.`,
-    );
-    const bytes = RUN_MILVUS_READ_ARM.moreRows(collections, "milvus", { maxRows: 100, shown: 40, cut: "result_bytes" });
-    expect(bytes).toContain("40 of them fitted; this tool does not page with offset.");
-    for (const text of [hint, bytes, RUN_MILVUS_READ_ARM.rowOverCap]) {
-      expect(text).not.toContain("$skip");
-      expect(text).not.toContain("LIMIT");
-    }
-  });
-
-  test("a cut at one row names one row", () => {
-    const hint = RUN_MILVUS_READ_ARM.moreRows(collections, "milvus", { maxRows: 1, shown: 1, cut: "max_rows" });
-    expect(hint).toBe(
-      `More rows exist than this result holds, and this tool does not page with offset. ${server.rowCapAdvice(collections, "1")} To read past the 1 row returned, read a narrower route, one collection instead of a whole list, since a Milvus read is never paged.`,
-    );
-    const bytes = RUN_MILVUS_READ_ARM.moreRows(collections, "milvus", { maxRows: 100, shown: 1, cut: "result_bytes" });
-    expect(bytes).toContain("to read past the 1 row returned,");
-  });
-
-  test("describes the reads, what is never read, the data scope, the proof and its engine", () => {
-    const description = RUN_MILVUS_READ_ARM.description;
-    expect(description.startsWith("Run one read-only Milvus metadata read")).toBe(true);
-    expect(description).toContain("Runs on Milvus; other engines refuse it.");
-    expect(description).toContain("this tool takes no offset");
-    for (const route of ["databases/list", "collections/list", "collections/describe", "aliases/describe"]) {
-      expect(description).toContain(route);
-    }
-    expect(description).toContain("never a stored field value or vector");
-    expect(description).toContain("only of the collections collections/list lists the connection's user");
-    expect(description).toContain("before every read the server must prove the user read-only");
-  });
-});
-
 describe("the tool each engine is read with", () => {
   test("is the tool whose arm serves it, and null where none does", () => {
     for (const type of SHIPPED_DATABASE_TYPES) {
@@ -1431,14 +1263,14 @@ describe("the tool each engine is read with", () => {
       arms,
     );
     expect(reachMongo.mock.calls).toEqual([]);
-    const reachSqlite = mock<(name: string) => undefined>(() => undefined);
+    const reachSql = mock<(name: string) => undefined>(() => undefined);
     registerStatementTools(
-      { registerTool: reachSqlite } as unknown as McpServer,
+      { registerTool: reachSql } as unknown as McpServer,
       {} as McpConnectionContext,
-      new Set(["sqlite"]),
+      new Set(["postgres"]),
       arms,
     );
-    expect(reachSqlite.mock.calls.map(([name]) => name)).toEqual(["run_read_query"]);
+    expect(reachSql.mock.calls.map(([name]) => name)).toEqual(["run_read_query"]);
   });
 });
 
@@ -1571,7 +1403,7 @@ describe("listedStatementArms", () => {
   });
 
   test("lists each arm once, in record order, however many of its engines are reached", () => {
-    expect(listedStatementArms(new Set(["redis", "duckdb", "sqlite"]))).toEqual([
+    expect(listedStatementArms(new Set(["redis", "duckdb", "postgres"]))).toEqual([
       RUN_READ_QUERY_ARM,
       RUN_REDIS_READ_ARM,
     ]);
@@ -1584,7 +1416,7 @@ describe("listedStatementArms", () => {
       sql: RUN_READ_QUERY_ARM,
       mongo: idle,
     } as unknown as McpStatementSurface["arms"];
-    expect(listedStatementArms(new Set(["mongodb", "sqlite"]), arms)).toEqual([RUN_READ_QUERY_ARM]);
+    expect(listedStatementArms(new Set(["mongodb", "postgres"]), arms)).toEqual([RUN_READ_QUERY_ARM]);
   });
 
   test("lists every serving arm for a reach of every served engine", () => {
@@ -1795,12 +1627,11 @@ describe("the rabbitread arm", () => {
  * to its provider's own declaration: no relation kind where the arm says none, at least one where it does not.
  */
 describe("the arms whose engines hold no table", () => {
-  test("kubectl, MQTT and S3 declare it, SQL, MongoDB, libredbkv, Weaviate, Qdrant, etcd, rabbitread, Cypher, Milvus, Redis, MTConnect, Sparkplug and SNMP do not", () => {
+  test("kubectl and S3 declare it, SQL, MongoDB, libredbkv, Qdrant, etcd, rabbitread, Cypher, Redis and MTConnect do not", () => {
     expect(RUN_KUBECTL_READ_ARM.holdsNoTables).toBe(true);
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
     expect(RUN_MONGO_COMMAND_ARM.holdsNoTables).toBe(false);
     // A LibreDB table, collection and keyspace are relations, so inspect_schema lists them.
-    expect(RUN_WEAVIATE_READ_ARM.holdsNoTables).toBe(false);
     expect(RUN_LIBREDB_READ_ARM.holdsNoTables).toBe(false);
     expect(RUN_QDRANT_READ_ARM.holdsNoTables).toBe(false);
     // A key prefix is a relation kind; every agent-mode handle lists none, so inspect_schema answers an empty page.
@@ -1808,17 +1639,9 @@ describe("the arms whose engines hold no table", () => {
     // A RabbitMQ stream is a relation, so inspect_schema lists the streams and their agent columns.
     expect(RUN_RABBITMQ_READ_ARM.holdsNoTables).toBe(false);
     expect(RUN_CYPHER_READ_ARM.holdsNoTables).toBe(false);
-    expect(RUN_MILVUS_READ_ARM.holdsNoTables).toBe(false);
     // A Redis key grouping is a `keyspace` relation, which inspect_schema lists.
     expect(RUN_REDIS_READ_ARM.holdsNoTables).toBe(false);
     expect(RUN_MTCONNECT_READ_ARM.holdsNoTables).toBe(false);
-    // An MQTT broker declares no relation kind: a topic is a key, so inspect_schema refuses it by name.
-    expect(RUN_MQTT_READ_ARM.holdsNoTables).toBe(true);
-    // An edge node and a device are relation kinds; an agent-mode handle declares none, so inspect_schema answers an
-    // empty page.
-    expect(RUN_SPARKPLUG_READ_ARM.holdsNoTables).toBe(false);
-    // A conceptual table and a group of scalars are relation kinds, so inspect_schema lists the bundled catalog's.
-    expect(RUN_SNMP_READ_ARM.holdsNoTables).toBe(false);
     // A bucket and an object are config kinds, not relations, so inspect_schema refuses an S3 connection by name.
     expect(RUN_S3_READ_ARM.holdsNoTables).toBe(true);
   });
@@ -1882,7 +1705,8 @@ describe("a provider package's own language", () => {
       );
       expect(arm.description.length).toBeLessThanOrEqual(2048);
       // The fence is the language's own admission: a request its form refuses answers the declared sentence.
-      const topicRefusal = data.agent?.request.reads[0]?.refuses[0]?.refusal;
+      const form = data.agent?.request;
+      const topicRefusal = form?.kind === "json-object" ? form.reads[0]?.refuses[0]?.refusal : undefined;
       expect(arm.fence('{"read":"topics","topic":"orders"}', id as DatabaseType)).toContain(
         topicRefusal?.sentence as string,
       );
@@ -1895,5 +1719,71 @@ describe("a provider package's own language", () => {
     });
     // Forgotten: the bundled set, which declares no such language.
     expect(mcpStatementSurface().arms[language]).toBeUndefined();
+  });
+
+  test("a declared MCP tool's least timeout refuses a smaller timeout_ms before anything is acquired, and its withheld database is left out of list_connections", async () => {
+    const data = acmereadData("acmeleastql", "run_acmeleast_read");
+    const mcp = data.agent?.mcp;
+    if (mcp === null || mcp === undefined) throw new Error("the crafted language states an MCP tool");
+    const why = `Each read waits for its window ${randomUUID()}`;
+    const declared = {
+      ...data,
+      agent: {
+        ...data.agent,
+        mcp: { ...mcp, leastTimeout: { ms: 5000, why: [why, "."] }, withholdsDatabase: true },
+      },
+    } as typeof data;
+    const language = data.name as AgentStatementLanguageId;
+    const id = "acmeleast";
+    await withCatalog(mcpPackageLanguageCatalog({ id, data: declared }), async () => {
+      const arm = mcpStatementSurface().arms[language];
+      if (arm === null || arm === undefined) throw new Error("the installed catalog composes the language's arm");
+      const call = { connection_id: "c", [arm.argument]: '{"read":"topics"}' };
+      // The schema refuses a smaller timeout in the declared words, so the call is refused before a connection is read.
+      expect(
+        arm.inputSchema.safeParse({ ...call, timeout_ms: 4999 }).error?.issues.map((issue) => issue.message),
+      ).toEqual([`timeout_ms must be at least 5000 for run_acmeleast_read: ${why}.`]);
+      expect(arm.inputSchema.safeParse({ ...call, timeout_ms: 5000 }).success).toBe(true);
+      // A call that names no timeout runs under the default, which the SDK's ceiling keeps at or above the least.
+      expect(arm.inputSchema.parse(call).timeout_ms).toBe(10000);
+      expect(mcpWithholdsDatabase(id as DatabaseType)).toBe(true);
+
+      let handler: ((args: unknown, ctx: unknown) => Promise<{ structuredContent?: unknown }>) | undefined;
+      const registerTool = (_name: string, _config: unknown, callback: typeof handler) => {
+        handler = callback;
+      };
+      const record = {
+        id: `seed:${id}`,
+        name: "Acme Store",
+        type: id,
+        database: `filter-${randomUUID()}`,
+        createdAt: new Date(),
+        managed: true,
+        // The planted package's engine opens host files, which an admin reaches only on a seed limited to admins.
+        roles: ["admin"],
+        seedId: id,
+      };
+      const context = {
+        caller: { username: "alice", role: "admin" },
+        visibleConnections: async () => [record],
+      } as unknown as McpConnectionContext;
+      registerListConnections({ registerTool } as unknown as McpServer, context);
+      if (handler === undefined) throw new Error("list_connections was not registered");
+      const result = await handler(
+        { environment: "all", offset: 0 },
+        { mcpReq: { signal: new AbortController().signal } },
+      );
+      const [listed] = (result.structuredContent as { connections: Record<string, unknown>[] }).connections;
+      expect(listed?.read_tool).toBe("run_acmeleast_read");
+      expect(listed !== undefined && Object.hasOwn(listed, "database")).toBe(false);
+      expect(JSON.stringify(result)).not.toContain(record.database);
+    });
+    // The SDK bounds a declared least above the shared least and at most the default a call that names no timeout
+    // takes, so that call is never below it.
+    const least = JSON.parse(readFileSync(join(import.meta.dir, SDK_SCHEMA), "utf8")).$defs.agentMcpLeastTimeout;
+    expect(least.properties.ms.minimum).toBe(MCP_TIMEOUT_BOUNDS_MS.min + 1);
+    expect(least.properties.ms.maximum).toBe(
+      RUN_READ_QUERY_ARM.inputSchema.parse({ connection_id: "c", sql: "x" }).timeout_ms,
+    );
   });
 });

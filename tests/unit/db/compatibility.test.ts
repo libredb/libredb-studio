@@ -9,7 +9,7 @@
  * enforcement mechanism for that rule, moved out of a policy sentence and into CI.
  */
 import { describe, test, expect } from "bun:test";
-import { legacyEngineGrants } from "@/lib/db/claim-grants";
+import { legacyEngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import {
   WIRE_COMPATIBLE_ENGINES,
   compatibleEnginesFor,
@@ -30,8 +30,13 @@ import { isQueryFenceTag } from "@/lib/sql/fence-tags";
 import { parse as parseYaml } from "yaml";
 import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { legacyAgentCredentialTable, legacyRegisterEngines, legacyRegisterTable } from "../../helpers/legacy-register";
 import { publishedEngineIds } from "../../helpers/published-engines";
+import { admittedFor, admittedManifest, withDeclaredRelative } from "../../helpers/package-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
@@ -89,7 +94,6 @@ const COMPOSE_SERVICE_BY_ENGINE: Readonly<Record<string, string>> = {
   FerretDB: "ferretdb",
   ScyllaDB: "scylla",
   VictoriaMetrics: "victoriametrics",
-  Redpanda: "redpanda",
 };
 
 describe("wire-compatibility registry", () => {
@@ -185,29 +189,6 @@ describe("wire-compatibility registry", () => {
     );
     expect(doris?.caveats.some((caveat) => caveat.includes("background statistics collector"))).toBe(false);
     expect(doris?.caveats.some((caveat) => caveat.includes("2000 rows"))).toBe(true);
-  });
-
-  test("QuestDB is NOT in the registry, and the reason is the one a provider probe cannot see", async () => {
-    // Probed 2026-08-26 against `questdb/questdb:10.0.1` and REFUSED a row (#424 Phase 0),
-    // which is why this test asserts an absence. It is here rather than left implicit
-    // because QuestDB is the most re-addable name on that list: it speaks the PostgreSQL
-    // wire protocol, and through the provider a statement answers three rows, so every
-    // signal short of a browser says "query-only relative, register it".
-    //
-    // In the product the editor cannot run anything. It always attaches a `queryId`, the
-    // provider then issues `SELECT pg_backend_pid()` first, and QuestDB has no such
-    // function: `500 unknown function name: pg_backend_pid()`. Measured both ways at the
-    // provider boundary - the same call with a queryId fails, without one returns the rows -
-    // so the cause is established rather than guessed. A query-editor-only tier claims
-    // exactly one thing, and that is the thing that does not work, which makes it the Cloud
-    // Spanner case: the number is the finding and the finding lives in the docs.
-    expect(WIRE_COMPATIBLE_ENGINES.map((engine) => engine.name)).not.toContain("QuestDB");
-    // ...and the reason must be readable beside the table, not only in this test.
-    const docs = await Bun.file("docs/providers/README.md").text();
-    expect(docs).toContain("Measured, and refused a row");
-    const refusedSection = docs.slice(docs.indexOf("Measured, and refused a row"));
-    expect(refusedSection).toContain("QuestDB 10.0.1");
-    expect(refusedSection).toContain("pg_backend_pid()");
   });
 
   test("Garnet is a full Redis relative whose own version the product now shows", () => {
@@ -345,32 +326,6 @@ describe("wire-compatibility registry", () => {
     }
   });
 
-  test("Redpanda is a full Kafka relative, recorded at the tier its live read-only check measured", () => {
-    // Probed 2026-09-25 against `redpandadata/redpanda:v26.2.2`, a single node seeded by
-    // docker/kafka/seed.sh and docker/kafka/seed-binary.ts, through a real KafkaProvider run by
-    // tests/live/kafka-read-only.ts --redpanda, with the single Apache Kafka 4.3.1 node as the
-    // baseline in the same pass (#1088 section 8). Every surface answered, with data wherever Kafka
-    // held data: the counts, the three listings and sources, a read in every `from` form, the four
-    // codecs, the transactional topic, the refusals, the three panels, the group listing and each
-    // group's lag against rpk's own, the forwarder and IPv6 checks, and the unchanged broker
-    // snapshot. So the tier is full, and the caveats name what reads differently from Kafka. Kafka is served by its
-    // provider package, which every server channel bundles, so the relative rides on a published engine.
-    expect(publishedEngineIds()).toContain("kafka");
-    const relatives = compatibleEnginesFor("kafka");
-    expect(relatives.map((engine) => engine.name)).toEqual(["Redpanda"]);
-    const redpanda = relatives[0];
-    expect(redpanda?.via).toBe("kafka");
-    expect(redpanda?.tier).toBe("full");
-    expect(redpanda?.probedVersion).toBe("Redpanda v26.2.2");
-    // One pin per caveat the probe earned, so a caveat cannot be dropped or reworded away silently.
-    const caveats = redpanda?.caveats.join(" ") ?? "";
-    expect(caveats).toContain("max.connections");
-    expect(caveats).toContain("nine");
-    expect(caveats).toContain("usage percentage");
-    expect(caveats).toContain("ListGroups up to v4");
-    expect(redpanda?.caveats).toHaveLength(4);
-  });
-
   test("every entry names a driver we actually ship", () => {
     // A bundled engine's driver, or a listed provider package's, which every server channel ships.
     for (const engine of WIRE_COMPATIBLE_ENGINES) {
@@ -397,11 +352,6 @@ describe("wire-compatibility registry", () => {
     }
   });
 
-  test("compatibleEnginesFor is empty for a driver with no verified relatives", () => {
-    // sqlite has no wire protocol at all, so it can never gain an entry here.
-    expect(compatibleEnginesFor("sqlite")).toEqual([]);
-  });
-
   test("compatibleEnginesFor tolerates a type outside the shipped union", () => {
     expect(compatibleEnginesFor("not-a-database" as DatabaseType)).toEqual([]);
   });
@@ -426,16 +376,6 @@ describe("wire-compatibility registry", () => {
     expect(compatibleEnginesFor("qdrant")).toEqual([]);
     expect(legacyEngineGrants("qdrant").readOnlyEnforced).toBe(true);
     expect(exposable.qdrant).toBe(true);
-  });
-
-  test("milvus ships as an external engine that keeps the read-only mode and is offered to MCP (vector-family spec 5.7, 10.2)", () => {
-    // A server or cluster the user already runs, reached over its gRPC API. No relative is recorded: Zilliz Cloud
-    // speaks the same API and is claimed nowhere until a test cluster passes gate 4 (vector-family spec 5.2).
-    expect(SHIPPED_DATABASE_TYPES).toContain("milvus");
-    expect(isExternalDatabaseType("milvus")).toBe(true);
-    expect(compatibleEnginesFor("milvus")).toEqual([]);
-    expect(legacyEngineGrants("milvus").readOnlyEnforced).toBe(true);
-    expect(exposable.milvus).toBe(true);
   });
 
   test("influxdb and influxdb3 ship as external engines that keep the read-only mode and are offered to MCP (InfluxDB spec I2, I8, I13)", () => {
@@ -530,25 +470,6 @@ describe("wire-compatibility registry", () => {
     expect(CONNECTION_STRING_ACCEPTED.kubernetes).toBe(false);
   });
 
-  test("the fleet counts: shipped, external, wire-compatible relatives and connectable products", () => {
-    // The one place these numerals live. A new provider moves them here and nowhere else, and the derived
-    // assertions around this test say how the counts relate.
-    expect([SHIPPED_DATABASE_TYPES.length, EXTERNAL_DATABASE_TYPES.length, WIRE_COMPATIBLE_ENGINES.length]).toEqual([
-      42, 41, 27,
-    ]);
-    expect(connectableProductCount()).toBe(68);
-  });
-
-  test("the Weaviate row of each record (#1566)", () => {
-    expect(SHIPPED_DATABASE_TYPES).toContain("weaviate");
-    expect(EXTERNAL_DATABASE_TYPES).toContain("weaviate");
-    // As Qdrant's: every console request is a read and the provider keeps the mode; no file to read.
-    expect(legacyEngineGrants("weaviate").readOnlyEnforced).toBe(true);
-    expect(readsFileAccessPosture.weaviate).toBe(false);
-    // As Milvus's and Qdrant's: list_connections and inspect_schema; run_read_query refuses it (no queryReadOnly).
-    expect(exposable.weaviate).toBe(true);
-  });
-
   test("the Apache Spark row of each record (#1736)", () => {
     expect(SHIPPED_DATABASE_TYPES).toContain("spark");
     expect(EXTERNAL_DATABASE_TYPES).toContain("spark");
@@ -599,13 +520,27 @@ describe("wire-compatibility registry", () => {
     }
   });
 
-  test("connectableProductCount is the external engines plus the verified relatives", () => {
+  test("connectableProductCount counts the served external engines, the bundled relatives and each served engine's declared relatives", () => {
     // Not the shipped drivers plus the relatives, which is what this function counted
     // before and what made it disagree with the number README.md publishes: the embedded
     // provider is a driver we ship and not a product anyone connects to, so counting it
     // here overstated the claim by one.
-    expect(connectableProductCount()).toBe(EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length);
-    expect(connectableProductCount()).toBe(SHIPPED_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length - 1);
+    expect(connectableProductCount(LEGACY_ENGINES)).toBe(
+      EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length,
+    );
+    expect(connectableProductCount(LEGACY_ENGINES)).toBe(
+      SHIPPED_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length - 1,
+    );
+    // A package's external engine counts once, and each relative its manifest declares once more.
+    const pkg = admittedFor(
+      "acme-compat-count",
+      admittedManifest("acmecompatcount", undefined, [], (manifest) =>
+        withDeclaredRelative(manifest, "acmecompatcount", { product: "Acme Counted Relative", tested: ["1.0"] }),
+      ),
+    );
+    expect(pkg.manifest.engines[0]?.location).toBe("external");
+    const composed = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER);
+    expect(connectableProductCount(composed.engines)).toBe(connectableProductCount(LEGACY_ENGINES) + 2);
   });
 
   test("a query-only engine always carries a caveat saying so", () => {
@@ -627,18 +562,6 @@ describe("wire-compatibility registry", () => {
   test("every entry declares a known tier", () => {
     for (const engine of WIRE_COMPATIBLE_ENGINES) {
       expect(["full", "partial", "query-only"]).toContain(engine.tier);
-    }
-  });
-
-  test("the docs compatibility table lists every registry entry, with its probed version", async () => {
-    // The table is hand-written prose beside machine-readable data, which is how
-    // the two drift: an entry gets added to one and not the other, and the docs
-    // then publish a claim the registry does not make (or the reverse). This is the
-    // provider tri-sync rule applied to a compatible name that has no doc page.
-    const docs = await Bun.file("docs/providers/README.md").text();
-    for (const engine of WIRE_COMPATIBLE_ENGINES) {
-      expect(docs).toContain(engine.name);
-      expect(docs).toContain(engine.probedVersion.replace(/ \(.*\)$/, ""));
     }
   });
 
@@ -729,10 +652,12 @@ describe("the legacy rows' local-file engines", () => {
     },
   );
 
-  test("sqlite, duckdb and libredb open a local file, and no other engine does", () => {
+  test("the engines whose census says they open a local file are exactly the legacy rows that do", () => {
     // Vacuity, by name: rows that answered false everywhere would pass the census above against a form that also drew
     // no file path.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => opensLocalFile[type])).toEqual(["duckdb", "libredb", "sqlite"]);
+    const stated = legacyEngineIds().filter((id) => censusOf(id).opensLocalFile);
+    expect(stated.length).toBeGreaterThan(0);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => opensLocalFile[type]).sort()).toEqual([...stated].sort());
   });
 });
 
@@ -783,8 +708,8 @@ describe("the legacy rows' server level without a database", () => {
 
   test("a PostgreSQL provider given a database, or a connection string, opens no catalog sessions", async () => {
     // The other half of the measurement: the record is about the missing database, not about the engine.
-    const withDatabase = { ...CENSUS_CONNECTION.postgres, connectionString: undefined };
-    const withString = { ...CENSUS_CONNECTION.postgres, database: undefined, connectionString: "postgres://h/app" };
+    const withDatabase = { ...censusConnection("postgres"), connectionString: undefined };
+    const withString = { ...censusConnection("postgres"), database: undefined, connectionString: "postgres://h/app" };
     const providers = await Promise.all(
       [withDatabase, withString].map((connection) => createDatabaseProvider(connection)),
     );

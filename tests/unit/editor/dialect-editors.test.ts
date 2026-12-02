@@ -1,65 +1,34 @@
 import { describe, expect, test } from "bun:test";
 import { EDITOR_LANGUAGES } from "@/lib/db/editor-language";
+import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { DIALECT_EDITORS } from "@/lib/editor/dialect-editors";
+import { shippedEngines } from "../../helpers/shipped-engines";
+
+/**
+ * The tab type and Monaco language each legacy declaration states, read from its JSON: its dialect's name, or for a
+ * declaration with no dialect the tab type Studio holds for its query language.
+ */
+const LEGACY_TABS = shippedEngines()
+  .filter(({ layout }) => layout === "legacy")
+  .map(({ declaration: { editor } }) => ({
+    tabType:
+      editor.dialect?.name ??
+      QUERY_LANGUAGE_TAB_TYPES[editor.language.queryLanguage as keyof typeof QUERY_LANGUAGE_TAB_TYPES],
+    monacoId: editor.language.monacoId,
+  }));
 
 describe("DIALECT_EDITORS", () => {
-  test("holds one record per tab type, the dialect-less ones included", () => {
-    expect(Object.keys(DIALECT_EDITORS).sort()).toEqual([
-      "cypher",
-      "etcd",
-      "firestore",
-      "influxql",
-      "kubectl",
-      "libredb",
-      "milvus",
-      "modbus",
-      "mongodb",
-      "mqtt",
-      "mtconnect",
-      "netconf",
-      "opcua",
-      "oxia",
-      "promql",
-      "qdrant",
-      "rabbitmq",
-      "redis",
-      "s3",
-      "snmp",
-      "sparkplug",
-      "sql",
-      "weaviate",
-    ]);
+  test("holds one record per tab type a legacy declaration states, the dialect-less ones included", () => {
+    const tabTypes = new Set(LEGACY_TABS.map(({ tabType }) => tabType));
+    expect(tabTypes.size).toBeGreaterThan(1);
+    expect(Object.keys(DIALECT_EDITORS).sort()).toEqual([...tabTypes].sort());
   });
 
-  test("each tab type renders in the Monaco language it rendered in before the registry", () => {
-    const monacoIds = Object.fromEntries(
+  test("each tab type renders in the Monaco language its legacy declarations state", () => {
+    const monacoIds: Readonly<Record<string, string>> = Object.fromEntries(
       Object.entries(DIALECT_EDITORS).map(([type, editor]) => [type, editor.monacoId]),
     );
-    expect(monacoIds).toEqual({
-      sql: "sql",
-      mongodb: "json",
-      mqtt: "json",
-      modbus: "json",
-      opcua: "json",
-      mtconnect: "mtconnect",
-      netconf: "json",
-      snmp: "json",
-      sparkplug: "json",
-      libredb: "libredb",
-      redis: "redis",
-      promql: "promql",
-      etcd: "etcd",
-      cypher: "graph-cypher",
-      milvus: "milvus",
-      qdrant: "qdrant",
-      weaviate: "weaviate",
-      influxql: "influxql",
-      oxia: "oxia",
-      s3: "s3",
-      kubectl: "kubectl",
-      firestore: "firestore",
-      rabbitmq: "json",
-    });
+    expect(monacoIds).toEqual(Object.fromEntries(LEGACY_TABS.map(({ tabType, monacoId }) => [tabType, monacoId])));
   });
 
   test("every tab type renders in a language the editor language registry holds", () => {

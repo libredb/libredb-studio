@@ -20,10 +20,12 @@ import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseType } from "@/lib/types";
 import { shippedStatementLanguages } from "../../helpers/declared-language-census";
+import { legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { ACME_LANGUAGE_DATA } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { providerTriad } from "../../helpers/provider-layout";
-import { valueImportClosure } from "../../helpers/value-import-closure";
+import { valueImportClosure, valueImportsOf } from "../../helpers/value-import-closure";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.join(import.meta.dir, "..", "..", "..");
 
@@ -88,6 +90,12 @@ function declaredLanguages(root: string = ROOT): DeclaredLanguage[] {
   );
 }
 
+/** The statement languages whose family directory under src/lib/languages/ `closure` reaches, in closure order. */
+function familyLanguages(closure: readonly string[]): string[] {
+  const names = closure.flatMap((member) => /^src\/lib\/languages\/([^/]+)\//.exec(member)?.[1] ?? []);
+  return [...new Set(names)];
+}
+
 /** `file` repository-relative, with forward slashes on every platform. */
 function repoRelative(file: string): string {
   return path.relative(ROOT, file).split(path.sep).join("/");
@@ -121,15 +129,26 @@ function declaredLanguageModules(closure: readonly string[], declared: readonly 
 describe("the confirmation gate's imports", () => {
   test("the confirmation gate imports no module of a statement language some engine declares as data", () => {
     const declared = declaredLanguages();
-    // No committed declaration states its language as data any more: every such language is a provider package's, so
-    // the walk below holds that the gate imports no module of any package.
+    // Every language a shipped engine's declaration or manifest states as data, the committed declarations' exactly the
+    // legacy engines' part of them; the walk below holds that the gate imports no module of any of them.
     expect(declared.length).toBeGreaterThan(0);
-    expect(declared.filter(({ packageDirectory }) => packageDirectory === undefined)).toEqual([]);
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(
+      declared
+        .filter(({ packageDirectory }) => packageDirectory === undefined)
+        .map(({ engine }) => engine)
+        .sort(),
+    ).toEqual(
+      stating
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ id }) => id)
+        .sort(),
+    );
     const closure = gateClosure();
     expect(declaredLanguageModules(closure, declared)).toEqual([]);
 
     // Vacuity: the walk reaches the language modules the gate imports today, so an empty answer is not an empty walk.
-    expect(closure).toContain("src/lib/languages/rabbitread/destructive.ts");
+    expect(familyLanguages(closure).length).toBeGreaterThan(0);
     expect(closure).toContain("src/lib/db/providers/keyvalue/etcd/destructive.ts");
     for (const entry of GATE_MODULES) expect(closure).toContain(entry);
   });
@@ -152,11 +171,65 @@ describe("the confirmation gate's imports", () => {
     expect(valueImportClosure("src/lib/provider-host/legacy-adapter/records.ts").modules).toContain(data);
   }, 30_000); // Eleven walks of the browser's module graph, each a few hundred modules read and scanned.
 
+  test("the console-route reader is the one confirmation gate module that reads a console stated as data", () => {
+    const modules = new Set(gateClosure());
+    for (const entry of BROWSER_GATE_MODULES) {
+      const closure = valueImportClosure(entry);
+      expect([entry, closure.unresolved]).toEqual([entry, []]);
+      for (const reached of closure.modules) modules.add(reached);
+    }
+    const closure = [...modules].sort();
+    // A console an engine states as data is registered by the editor's console language from
+    // src/lib/db/editor-language/; no gate module reaches either.
+    expect(
+      closure.filter(
+        (member) => member.startsWith("src/lib/db/editor-language/") || member === "src/lib/editor/console-language.ts",
+      ),
+    ).toEqual([]);
+    // The gate reads a console stated as data only through the console-route reader, which builds its table with the
+    // editor's own builder from the engine's own admitted data, handed by the row's composers; a module added here is
+    // a second reader of stated route classes, which reach confirmation only under a language's grant and the digest
+    // that covers its console (src/lib/db/language-digest.ts).
+    const table = "src/lib/db/declared-console-table.ts";
+    expect(closure).toContain(table);
+    expect(closure.filter((member) => /\.tsx?$/.test(member) && valueImportsOf(member).includes(table))).toEqual([
+      "src/lib/db/console-route-reader.ts",
+    ]);
+    // The gate modules that parse or classify a console text, each over the route table its own code holds: Milvus's
+    // guard and request reader over MILVUS_ROUTES, Qdrant's over QDRANT_ROUTES, weaviateapi's over WEAVIATE_ROUTES, and
+    // the shared guard, which classifies by the table its caller passes. A module added here is read for where its
+    // table comes from: a route class stated as data reaches confirmation only through the console-route reader above.
+    const consoleReaders = closure.filter(
+      (member) =>
+        /\.tsx?$/.test(member) &&
+        valueImportsOf(member).some(
+          (imported) => imported === "src/lib/db/console/guard.ts" || imported === "src/lib/db/console/parser.ts",
+        ),
+    );
+    expect(consoleReaders).toEqual([
+      "src/lib/db/console/guard.ts",
+      "src/lib/db/providers/vector/milvus/guard.ts",
+      "src/lib/db/providers/vector/milvus/request.ts",
+      "src/lib/db/providers/vector/qdrant/request.ts",
+      "src/lib/languages/weaviateapi/request.ts",
+    ]);
+    // Vacuity: the editor, which is no gate module, reaches the reader of a console stated as data.
+    expect(valueImportClosure("src/components/QueryEditor.tsx").modules).toContain(
+      "src/lib/db/editor-language/declared-console.ts",
+    );
+  }, 30_000); // Twelve walks of the module graph, each a few hundred modules read and scanned.
+
   test("the check names a gate module of a crafted declared language", () => {
     const closure = gateClosure();
-    expect(declaredLanguageModules(closure, [{ engine: "rabbitmq", name: "rabbitread" }])).toContain(
-      "src/lib/languages/rabbitread/destructive.ts",
-    );
+    // The first language family module the gate reaches, crafted as declared by the engine Studio grants it to.
+    const [name] = familyLanguages(closure);
+    const engine = Object.entries(legacyStatementLanguageTable()).find(([, language]) => language === name)?.[0];
+    expect([name, engine]).toEqual([name, expect.any(String)]);
+    expect(
+      declaredLanguageModules(closure, [{ engine: engine as string, name }]).some((member) =>
+        member.startsWith(`src/lib/languages/${name}/`),
+      ),
+    ).toBe(true);
     expect(declaredLanguageModules(closure, [{ engine: "etcd", name: "etcdctl" }])).toEqual([
       "src/lib/db/providers/keyvalue/etcd/destructive.ts",
     ]);

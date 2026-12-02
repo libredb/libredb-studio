@@ -18,11 +18,14 @@ import {
   CONNECTION_STRING_PASTE_OVERLAPS,
   CONNECTION_STRING_PASTES,
   connectionStringFor,
+  type PasteSource,
   pasteRows,
+  servedPasteRows,
 } from "@/lib/db/connection-string";
 import type { ConnectionStringPaste } from "@/lib/db/connection-string/types";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseType } from "@/lib/types";
+import { admittedManifest, withUrlForm } from "../../../helpers/package-catalog";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
@@ -71,7 +74,7 @@ const DECLARED = new Set(CONNECTION_STRING_PASTE_OVERLAPS.map(({ first, second }
 
 /**
  * The rows that claim `text`, in the order they are walked, and each pair of them the registry does not declare as an
- * overlap. A catch-all is held to this too: a row that claims ClickHouse's `http://` is a pair nobody declared.
+ * overlap. A catch-all is held to this too: a row that claims a catch-all's text is a pair nobody declared.
  */
 function claimants(
   rows: readonly Row[],
@@ -103,6 +106,22 @@ function planted(type: DatabaseType, catchAll: boolean, claims: (text: string) =
   return { type, paste: { catchAll, claims, names: claims, parse: () => null, formats: ["planted://"] } };
 }
 
+/** The planted catch-all row's type, a label no bundled row reads. */
+const CATCH_ALL = "acmecatch" as DatabaseType;
+
+/** A planted row that claims every `acmecatch://` text as a catch-all. */
+const plantedCatchAll = (): Row => planted(CATCH_ALL, true, (text) => text.startsWith("acmecatch://"));
+
+/** A served engine whose admitted manifest states a catch-all URL form of a scheme of its own. */
+function catchAllFormSource(): PasteSource {
+  const [engine] = admittedManifest(
+    "acmepastecatch",
+    withUrlForm({ schemes: [["acmepastecatch", 9000, null]] }, { catchAll: true }),
+  ).engines;
+  if (engine === undefined) throw new Error("the planted manifest of acmepastecatch has no engine");
+  return { id: "acmepastecatch", client: { connectionString: engine.connection.connectionString } };
+}
+
 describe("the paste order", () => {
   test("lists every row that reads a paste exactly once, and no other row", () => {
     expect(new Set(CONNECTION_STRING_PASTE_ORDER).size).toBe(CONNECTION_STRING_PASTE_ORDER.length);
@@ -118,13 +137,23 @@ describe("the paste order", () => {
   });
 
   test("a listed row that reads no paste is refused by name", () => {
-    expect(() => pasteRows(["rabbitmq"], CONNECTION_STRING)).toThrow(
-      "the paste order lists rabbitmq, whose row reads no paste",
-    );
+    // A planted row: a row that reads a paste, with its paste taken away.
+    const planted = "acmenopaste" as BundledEngineId;
+    const rows = {
+      ...CONNECTION_STRING,
+      [planted]: { ...CONNECTION_STRING[CONNECTION_STRING_PASTE_ORDER[0]], paste: null },
+    };
+    expect(() => pasteRows([planted], rows)).toThrow("the paste order lists acmenopaste, whose row reads no paste");
   });
 
   test("a catch-all row comes after every row that claims its own spellings", () => {
-    const flags = CONNECTION_STRING_PASTES.map(({ paste }) => paste.catchAll);
+    // The bundled order, whether or not a bundled row is a catch-all.
+    const bundled = CONNECTION_STRING_PASTES.map(({ paste }) => paste.catchAll);
+    expect(bundled.indexOf(true) === -1 || bundled.slice(bundled.indexOf(true)).every(Boolean)).toBe(true);
+    // The served walk, with a planted catch-all URL form listed first among the served engines.
+    const flags = servedPasteRows([catchAllFormSource(), ...LEGACY_ENGINES.values()]).map(
+      ({ paste }) => paste.catchAll,
+    );
     expect(flags.indexOf(true)).toBeGreaterThan(-1);
     expect(flags.slice(flags.indexOf(true)).every(Boolean)).toBe(true);
   });
@@ -182,20 +211,18 @@ describe("each fixture text is claimed by exactly one row", () => {
     ]);
   });
 
-  test("a planted row walked before ClickHouse that claims its http:// texts fails by name", () => {
-    const thief = planted("trino", false, (text) => text.startsWith("http://"));
-    const rows = [...CONNECTION_STRING_PASTES.slice(0, -1), thief, ...CONNECTION_STRING_PASTES.slice(-1)];
-    expect(rows.at(-1)?.type).toBe("clickhouse");
-    const faults = pasteFaults(rows);
-    expect(faults.length).toBeGreaterThan(0);
-    expect(faults.every((fault) => fault.includes("=> trino, clickhouse"))).toBe(true);
+  test("a planted row walked before a catch-all that claims its texts fails by name", () => {
+    const thief = planted("trino", false, (text) => text.startsWith("acmecatch://"));
+    const rows = [...CONNECTION_STRING_PASTES, thief, plantedCatchAll()];
+    expect(rows.at(-1)?.paste.catchAll).toBe(true);
+    expect(claimants(rows, "acmecatch://h/d", "claims").undeclared).toEqual([`trino, ${CATCH_ALL}`]);
   });
 
-  test("a planted catch-all after ClickHouse fails by name too", () => {
-    const wide = planted("druid", true, (text) => text.startsWith("https://"));
-    expect(claimants([...CONNECTION_STRING_PASTES, wide], "https://h", "claims").undeclared).toEqual([
-      "clickhouse, druid",
-    ]);
+  test("a planted catch-all after another catch-all fails by name too", () => {
+    const wide = planted("druid", true, (text) => text.startsWith("acmecatch://"));
+    expect(
+      claimants([...CONNECTION_STRING_PASTES, plantedCatchAll(), wide], "acmecatch://h", "claims").undeclared,
+    ).toEqual([`${CATCH_ALL}, druid`]);
   });
 });
 
@@ -213,8 +240,12 @@ describe("the Paste URL box's formats", () => {
     const text = pasteFormatsText(LEGACY_ENGINES.values());
     expect(text).toBe(listed.join(", "));
     expect(listed.toSorted()).toEqual(CONNECTION_STRING_PASTES.flatMap(({ paste }) => paste.formats).toSorted());
-    // The picker's order starts with Apache Cassandra and ClickHouse, whose formats lead the list.
-    expect(text.startsWith("sc://, clickhouse://")).toBe(true);
+    // The list starts with the formats of the first engine in the picker's order that names any.
+    const first = inPickerOrder(LEGACY_ENGINES.values())
+      .map(({ id }) => connectionStringFor(id).paste?.formats ?? [])
+      .find((formats) => formats.length > 0);
+    if (first === undefined) throw new Error("no engine of the picker names a paste format");
+    expect(text.startsWith(`${first.join(", ")}, `)).toBe(true);
   });
 
   test("a served engine the paste parser holds no row for names no format", () => {
@@ -236,6 +267,29 @@ describe("the Paste URL box's formats", () => {
     const text = pasteFormatsText(client.engines);
     expect(text).not.toContain("acmepaste");
     expect(text).toBe(pasteFormatsText(LEGACY_ENGINES.values()));
+  });
+});
+
+describe("the Paste URL box's declared formats", () => {
+  test("a served engine whose paste states a URL form names its formats, in the picker's order", () => {
+    const { client } = plantedClientCatalog(["acmeurlform"], [], {
+      acmeurlform: withUrlForm({
+        schemes: [
+          ["acmeurlform", 7443, null],
+          ["acmeurlform+tls", 7443, null],
+        ],
+      }),
+    });
+    const ordered = inPickerOrder(client.engines);
+    const at = ordered.findIndex(({ id }) => id === "acmeurlform");
+    const before = pasteFormatsText(ordered.slice(0, at));
+    const after = pasteFormatsText(ordered.slice(at + 1));
+
+    expect(at).toBeGreaterThan(-1);
+    expect(before).not.toBe("");
+    expect(pasteFormatsText(client.engines)).toBe(
+      [before, "acmeurlform://, acmeurlform+tls://", after].filter((part) => part !== "").join(", "),
+    );
   });
 });
 

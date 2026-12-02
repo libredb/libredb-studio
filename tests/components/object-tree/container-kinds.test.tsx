@@ -1,7 +1,8 @@
 import "../../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, waitFor } from "@testing-library/react";
+import { renderHookWithEngineCatalog as renderHook } from "../../helpers/engine-catalog";
 import { groupRowId } from "@/components/object-tree/flatten";
 import { type ObjectReadRequest, type ObjectSource, useTreeNodes } from "@/components/object-tree/use-tree-nodes";
 import type { DatabaseObject, ProviderCapabilities } from "@/lib/db/types";

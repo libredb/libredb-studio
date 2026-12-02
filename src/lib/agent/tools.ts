@@ -11,7 +11,9 @@
  * operations profile, which sends a statement it composes itself, exactly as composed,
  * through the host core's console execute (`runComposedStatement`,
  * `src/lib/api/composed-statement.ts`), and only after the statement guard admits it as
- * `sql.query.read`'s input contract would. Every other
+ * `sql.query.read`'s input contract would; on a provider package's engine the same
+ * statement goes as a plain execute on its read-only metadata session
+ * (`runComposedSessionStatement`), after the same guard. Every other
  * statement goes through `runReadOnlyExecute` (`src/lib/api/read-only-execute.ts`), the
  * host core's read-only execute, which holds the provider's answer to the row, byte and
  * time budget this layer handed out.
@@ -75,6 +77,7 @@ import {
 import { z } from "zod";
 import { type GrantedObjectTree, grantedObjectTree } from "@/lib/api/object-tree";
 import {
+  type ComposedStatementsTarget,
   type MonitoringTarget,
   type ObjectRead,
   providerMonitoringTarget,
@@ -88,7 +91,7 @@ import {
 import { type PackageAnswers, packageAnswers, packageFailureAnswer } from "@/lib/api/package-errors";
 import { hostCore } from "@/lib/provider-host/instance";
 import { driveCaller, type GrantedRead, readGrantedHealth, readGrantedPanel } from "@/lib/api/provider-monitoring";
-import { runComposedStatement } from "@/lib/api/composed-statement";
+import { runComposedSessionStatement, runComposedStatement } from "@/lib/api/composed-statement";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
 import { type AuditReason, emitAuditEvent } from "@/lib/audit";
 import type { PanelMember } from "@/lib/db/engine-facets/monitoring";
@@ -103,7 +106,6 @@ import {
   QueryError,
   RefusedBeforeSendError,
   StudioObjectModelRefusal,
-  StudioProfileRefusal,
   StudioTimeoutRefusal,
   waitedSeconds,
 } from "@/lib/db/errors";
@@ -357,16 +359,19 @@ export type AgentProviderAcquirer = (
 /**
  * The sessions of a run's engine a tool opens through the engine's record rather than the acquirer: the package's
  * read-only metadata session (`readOnlyMetadataSession` in src/lib/api/editor-provider.ts), opened under the read-only
- * policy that sends no statement, as a tree target, which the grounding walk of a run that sends no statement reads a
- * provider package's engine on, and as a monitoring target, which the curated readings read it on, both of one entry;
- * and the package's read-only statement session (`readOnlyStatementSession`), its statements target and its tree target
- * on one entry, which the grounding walk of a statement-sending run and its statements open. The drive builds all three
- * for every record; only a package engine's walk, readings and statements call them.
+ * policy that does not send the model's statements, as a tree target, which the grounding walk of a run that sends no
+ * statement reads a provider package's engine on, as a monitoring target, which the curated readings read it on, and as
+ * a composed statements target, which the statistics read's composed statements are sent on
+ * (`readStatisticsForGrounding`, clause M-69), all of one entry; and the package's read-only statement session
+ * (`readOnlyStatementSession`), its statements target and its tree target on one entry, which the grounding walk of a
+ * statement-sending run and its statements open. The drive builds all four for every record; only a package engine's
+ * walk, readings, statements and composed statements call them.
  */
 export interface AgentEngineSessions {
   metadataTree(): Promise<TreeTarget>;
   monitoring(): Promise<MonitoringTarget>;
   readOnlyStatements(): Promise<{ readonly statements: ReadOnlyStatementTarget; readonly tree: TreeTarget }>;
+  composedStatements(): Promise<ComposedStatementsTarget>;
 }
 
 /**
@@ -462,8 +467,9 @@ export function runEngine(context: Pick<AgentToolContext, "connection">): Engine
 /**
  * Core's scrub of the run's connection, read by its record, the twin of MCP's (`mcpTextScrub` in src/lib/mcp/context.ts):
  * a record that offers execution profiles scrubs what its profiled providers receive (`"profiled"`), and a provider
- * package's session opens with the connection's own credential (docs/providers/CONTRACT.md, clause C-109), so its scrub
- * covers every secret (`"any"`).
+ * package's scrub covers every secret of the connection (`"any"`), the connection's own password beside the agent's: a
+ * package's read-only sessions receive the seed's agent credential where the seed states one and the connection's own
+ * otherwise (docs/providers/CONTRACT.md, clause C-109), and `"any"` is a superset of what either receives.
  */
 export function runTextScrub(context: Pick<AgentToolContext, "connection">): ProviderTextScrub {
   const engine = runEngine(context);
@@ -492,13 +498,13 @@ export function legacyRunReading(context: Pick<AgentToolContext, "connection">):
 }
 
 /**
- * The run's engine as the `DatabaseType` a statement path of a legacy provider takes: a statistics, catalog or curated
- * read, which a provider package's engine never reaches, since its run composes no statement and acquires no profiled
- * provider.
+ * The run's engine as the `DatabaseType` a statement path of a legacy provider takes: the statistics read's legacy arm
+ * and a curated read, which a provider package's engine never reaches, since its run acquires no profiled provider and
+ * sends its composed statements on its own session (`readStatisticsForGrounding`).
  *
  * @throws {Error} A host defect, `legacyConnection`'s: when the run's engine is a provider package's.
  */
-export function legacyRunType(context: Pick<AgentToolContext, "connection">): DatabaseType {
+function legacyRunType(context: Pick<AgentToolContext, "connection">): DatabaseType {
   return legacyConnection(runEngine(context), context.connection).type;
 }
 
@@ -1645,8 +1651,8 @@ function isStatementFailure(error: unknown): error is DatabaseError {
  * the acquisition's own refusal, so reaching it means the injected acquirer is not the profile
  * seam, a server fault that propagates and is never a model-visible outcome. The sibling fault,
  * a provider that has `queryReadOnly` but was not opened under the profile, is detected inside
- * the provider (`postgres.ts`, `sqlite.ts` both throw when the read-only execution context is
- * absent), which lands at the query phase and becomes a repairable database error; it is
+ * the provider (`postgres.ts` throws when the read-only execution context is absent, as SQLite's
+ * legacy provider did), which lands at the query phase and becomes a repairable database error; it is
  * unreachable through `acquireExecutionProfileProvider`, which sets that context for the
  * profile it was asked for.
  *
@@ -1699,9 +1705,9 @@ const AGENT_STATEMENT_ROUTE = "agent/statement";
 
 /**
  * The statements target of `engine`'s read-only statement session, a provider package's, which the run's statements
- * are sent on. A failed open sent nothing: Studio's refusal is answered as raised, and the package's own failure as a
- * not-sent error of the kind it raised (docs/providers/CONTRACT.md, clause E-9) or else a not-sent `ConnectionError`,
- * logged once (`packageFailureAnswer`).
+ * are sent on. A failed open sent nothing: Studio's refusal is answered as Studio's own, and the package's own failure
+ * as a not-sent error of the kind it raised (docs/providers/CONTRACT.md, clause E-9) or else a not-sent
+ * `ConnectionError`, logged once (`packageFailureAnswer`).
  */
 async function packageStatements(context: AgentToolContext, engine: EngineRecord): Promise<ReadOnlyStatementTarget> {
   try {
@@ -1754,7 +1760,7 @@ function withMappedRows(
 
 /** The row mapper of `dialect`'s catalog read for one kind, or undefined where its statement answers the rows itself. */
 function catalogRowMapper(
-  dialect: DatabaseConnection["type"],
+  dialect: string,
   kind: AgentCatalogKind,
 ): ((rows: readonly Record<string, unknown>[]) => AgentCatalogRows) | undefined {
   // Supplied: every caller has already composed this dialect's catalog statement, which refuses an unsupported one.
@@ -1853,7 +1859,9 @@ function columnsThatExist(message: string, connection: EngineConnection): string
   // taking the first two would look up "e" and find nothing. Measured — the only database error
   // this fix could have answered in a whole sweep had that shape, and the first version missed it.
   const qualified = /no such column:\s*(?:\w+\.)*?(\w+)\.(\w+)\s*$/i.exec(message.trim());
-  const snapshot = heldSnapshotForConnection(connectionIdentity(connection));
+  const snapshot = heldSnapshotForConnection(
+    connectionIdentity(connection, servedEngineRecord(connection.type).connection.agentIdentityFields),
+  );
   if (snapshot === null) return undefined;
   /*
     The column named with NO table in front of it, which is what a model writes most of the time.
@@ -2818,8 +2826,9 @@ export type AgentObjectInventoryRead =
 /**
  * Whether a run's object-inventory grounding is taken under the execution profile its statements are sent under: an
  * agent-mode run of a workflow that sends statements, on an engine whose statement language is its own (`kubectl`,
- * `mongo`). Such a run is refused at its grounding exactly where its first statement would be. A PostgreSQL or SQLite
- * run grounds through the composed catalog (its overlay's `catalogCapture`), under the read-only profile already; the other SQL
+ * `mongo`). Such a run is refused at its grounding exactly where its first statement would be. A run on an engine whose
+ * dialect states a catalog capture, a bundled overlay's or a provider package's, grounds through the composed catalog
+ * (its dialect's `catalogCapture`), under the read-only profile already; the other SQL
  * engines ground through `readObjectInventoryForGrounding` under the operations profile, which refuses only what their
  * own read-only open refuses, such as SQL Server's privileged principal (#1744's D345). Plan mode and the operations
  * workflow send no statement of the model's and ground under the operations profile.
@@ -2830,8 +2839,9 @@ export function groundsUnderExecutionProfile(context: AgentToolContext): boolean
 
 /**
  * Whether this run's grounding STATEMENTS are sent under the execution profile: its object inventory is
- * (`groundsUnderExecutionProfile`), or its dialect grounds through the composed catalog (its overlay's
- * `catalogCapture`), whose statements are sent under the read-only profile in every mode. The statistics read follows
+ * (`groundsUnderExecutionProfile`), or its dialect grounds through the composed catalog (its dialect's
+ * `catalogCapture`, a bundled overlay's or a provider package's), whose statements are sent under the read-only profile
+ * in every mode. The statistics read follows
  * it (`readStatisticsForGrounding`), so a run that grounds under the operations profile never acquires the read-only
  * one: that acquisition runs the engine's own read-only open, which refuses a login that can write and may send a
  * write probe to find out, on a run that is documented to run no statement of the user's and to write nothing.
@@ -2995,14 +3005,14 @@ export async function readObjectInventoryForGrounding(context: AgentToolContext)
  * A record that offers execution profiles: the provider the run's acquirer opens under the grounding's profile, read
  * through the legacy bridge with the run's read allowance (`providerTreeTarget`).
  *
- * Any other record, a provider package's engine, after a refusal by name that no package open precedes: a connection
- * that names an agent credential is refused, since the package's session opens with the connection's own credential
- * (docs/providers/CONTRACT.md, clause C-109), which would read as a login the seed did not name for the agent. A
- * statement-sending run grounds on the read-only statement session its statements are sent through, its own boundary
+ * Any other record, a provider package's engine: its read-only sessions open as the seed's agent credential where the
+ * connection states one, and refuse by name, before the package opens, one the record's grant does not take
+ * (`agentSessionConnection` in src/lib/db/factory.ts; docs/providers/CONTRACT.md, clause C-109). A statement-sending
+ * run grounds on the read-only statement session its statements are sent through, its own boundary
  * (`context.sessions.readOnlyStatements()`), whose opener refuses by name every engine it opens none for; a plan-mode
  * or operations run on its read-only metadata session (`context.sessions.metadataTree()`), the session MCP's
- * `inspect_schema` reads, opened under the read-only policy that sends no statement, never the tree routes' except on a
- * connection that serves one session (clause C-66). A failed open is answered by the record (`answers`): Studio's
+ * `inspect_schema` reads, opened under the read-only policy that does not send the model's statements, never the tree
+ * routes' (clause C-66). A failed open is answered by the record (`answers`): Studio's
  * refusal as raised, so the drive ends a statement-sending run before its first model turn, and the package's own
  * failure as a not-sent error of the kind it raised or else a not-sent `ConnectionError`, logged once, so the capture
  * is unavailable and the plan run goes on as on a legacy engine it could not reach. The target records every value the
@@ -3033,7 +3043,6 @@ async function groundingTreeTarget(
       context.readAllowance === undefined ? {} : { readAllowance: context.readAllowance },
     );
   }
-  refusePackageAgentCredential(context);
   let target: TreeTarget;
   try {
     target = groundsUnderExecutionProfile(context)
@@ -3043,23 +3052,6 @@ async function groundingTreeTarget(
     throw answers.answer("open", error);
   }
   return recordingRaised(target, raised);
-}
-
-/**
- * Refuses by name a run on a provider package's engine whose connection names an agent credential, before the package's
- * session opens: that session opens with the connection's own credential (docs/providers/CONTRACT.md, clause C-109),
- * which would read as a login the seed did not name for the agent. Read by the grounding walk's and the curated
- * readings' package arms.
- *
- * @throws {StudioProfileRefusal} `AGENT_CREDENTIAL_NOT_TAKEN`, where the connection names an agent user or password.
- */
-function refusePackageAgentCredential(context: AgentToolContext): void {
-  if (context.connection.agentUser || context.connection.agentPassword) {
-    throw new StudioProfileRefusal(
-      `Connection "${context.connection.id}" configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, which receives no agent credential, so agent mode reads nothing on it.`,
-      "AGENT_CREDENTIAL_NOT_TAKEN",
-    );
-  }
 }
 
 /**
@@ -3111,9 +3103,9 @@ async function walkObjectInventory(
     };
   }
 
-  // A provider that declares a walk scope is read in its session-default container and the ones it names; the
-  // rest are counted, and a parent the scope reads nothing below whose listing failed is named, so the inventory
-  // can say what it did not read.
+  // A provider that declares a session-default walk scope is read in its session-default container and the ones it
+  // names; the rest are counted, and a parent the scope reads nothing below whose listing failed is named, so the
+  // inventory can say what it did not read.
   const grounding = await enumerateGroundingContainers(tree, capabilities, words.scrub, top.containers);
   const { unlistedParents, unlistedParentsNotNamed } = grounding;
   const scoped = scopeGroundingContainers(grounding.enumeration, capabilities.agentWalkScope, grounding.parentDefault);
@@ -3446,23 +3438,27 @@ export type AgentStatisticsStatement = "availability" | "estimates";
  * for the probe and `readCatalogForGrounding` for the estimates, through `queryReadOnly`. Under the operations profile
  * it is the curated family `readObjectInventoryForGrounding` belongs to, and audited the same way, under the
  * `db.schema.read` descriptor with an empty input: the statement is composed HERE from the dialect's own composers,
- * the caller names only which of the two it wants, and no text from a caller or a model reaches the engine. It is sent
- * through the host core's console execute on the legacy bridge's composed statement session (`runComposedStatement`),
- * which hands the provider's plain `query` the statement exactly as composed, because the operations profile opens no
- * read-only statement path and the console session's prepare would append a page bound, after the statement guard
- * admits it as `sql.query.read`'s input contract admits the same statement on the execution profile (a refusal is the
- * pipeline's audited input denial, and nothing is acquired or sent). It is bounded the way the curated reads are: a
- * result over the run's row budget, or over its byte budget by each row's UTF-8 JSON bytes summed, is refused rather
- * than cut, and a read that outlasts the time the call was granted, at whatever wait of the host's, is refused as a
+ * the caller names only which of the two it wants, and no text from a caller or a model reaches the engine. After the
+ * statement guard admits it as `sql.query.read`'s input contract admits the same statement on the execution profile (a
+ * refusal is the pipeline's audited input denial, and nothing is acquired, opened or sent), it is sent exactly as
+ * composed: on a legacy engine through the host core's console execute on the legacy bridge's composed statement
+ * session (`runComposedStatement`), which hands the provider's plain `query` the statement, because the operations
+ * profile opens no read-only statement path and the console session's prepare would append a page bound; on a provider
+ * package's engine as a plain execute on its read-only metadata session (`sendPackageStatistics`, clause M-69), the
+ * session its grounding walk reads, opened under the same context to the member. The one fork is the record's
+ * `offers.executionProfiles`, as the grounding walk's (`groundingTreeTarget`). It is bounded the way the curated reads
+ * are: a result over the run's row budget, or over its byte budget by each row's UTF-8 JSON bytes summed, is refused
+ * rather than cut, and a read that outlasts the time the call was granted, at whatever wait of the host's, is refused as a
  * timeout, which `readSchemaStatistics` reports like any other read that did not complete. The read counts against the
- * run's concurrency until its provider call settles, as a read-only statement does, and a failure after Studio stopped
- * waiting is logged under `agent/statistics` by kind and code.
+ * run's concurrency until its provider or session call settles, as a read-only statement does, and a failure after
+ * Studio stopped waiting is logged under `agent/statistics` by kind and code.
  */
 export async function readStatisticsForGrounding(
   context: AgentToolContext,
   statement: AgentStatisticsStatement,
 ): Promise<AgentToolOutcome> {
-  const dialect = legacyRunType(context);
+  const engine = runEngine(context);
+  const dialect = engine.id;
   if (groundingStatementsUnderExecutionProfile(context)) {
     return statement === "availability"
       ? readStatementForGrounding(context, { sql: availabilityProbe(dialect), label: STATISTICS_AVAILABILITY_LABEL })
@@ -3474,6 +3470,10 @@ export async function readStatisticsForGrounding(
   // is validated plain, as `readStatementForGrounding` sends it. Supplied: `readSchemaStatistics` asks only where the
   // composer serves this dialect.
   const admission = statement === "estimates" ? catalogReadAdmission(dialect, sql) : {};
+  // A provider package's engine sends it on its read-only metadata session (`sendPackageStatistics`), the session its
+  // grounding walk reads, as a legacy engine's goes on the operations profile's (`sendLegacyStatistics`).
+  const legacy = engine.offers.executionProfiles;
+  const type = legacy ? legacyRunType(context) : undefined;
   return runAuditedAgentCall(context, {
     operationId: "db.schema.read",
     fingerprintSource: `statistics:${statement}:${context.connection.id}`,
@@ -3482,26 +3482,20 @@ export async function readStatisticsForGrounding(
     label: statement === "availability" ? STATISTICS_AVAILABILITY_LABEL : CATALOG_LABELS.statistics,
     grounding: true,
     invoke: async (_validatedInput, budget, phase, holdUntilSettled) => {
-      const provider = await context.acquireProvider(context.connection, AGENT_OPERATIONS_PROFILE);
       const startedAtMs = context.clock?.() ?? Date.now();
-      const reading = runComposedStatement(provider, {
-        statement: sql,
-        deadline: Date.now() + budget.statementTimeoutMs,
-        timeRefusal: () =>
-          new StudioTimeoutRefusal("the statistics read did not answer in time", dialect, budget.statementTimeoutMs),
-        route: STATISTICS_ROUTE,
-        holdUntilSettled,
-      });
+      const { reading } = legacy
+        ? await sendLegacyStatistics(context, sql, budget, holdUntilSettled)
+        : await sendPackageStatistics(context, engine, sql, budget, holdUntilSettled);
       phase.statementSent = true;
       let read: QueryResult;
       try {
         read = await reading;
       } catch (error) {
-        throw asReadingFailure(error, dialect);
+        throw asReadingFailure(error, type);
       }
       // Each row's UTF-8 JSON bytes summed, a bigint as its decimal text, as the read-only path measures (B172).
       holdReadOnlyRows(read.rows, {
-        type: dialect,
+        type,
         statement: sql,
         maxRows: budget.maxResultRows,
         maxBytes: budget.maxResultBytes,
@@ -3522,13 +3516,78 @@ export async function readStatisticsForGrounding(
   });
 }
 
+/** The statistics read sent: its pending answer, wrapped so awaiting the send never awaits the read itself. */
+interface SentStatistics {
+  readonly reading: Promise<QueryResult>;
+}
+
+/**
+ * The legacy arm of the statistics read: `sql` through the host core's console execute on the legacy bridge's composed
+ * statement session of the provider acquired under the operations profile (`runComposedStatement`), within the call's
+ * budget. Answers the pending read once the provider is acquired, so the statement counts as sent from then.
+ */
+async function sendLegacyStatistics(
+  context: AgentToolContext,
+  sql: string,
+  budget: ExecutionBudget,
+  holdUntilSettled: (settled: Promise<unknown>) => void,
+): Promise<SentStatistics> {
+  const dialect = legacyRunType(context);
+  const provider = await context.acquireProvider(context.connection, AGENT_OPERATIONS_PROFILE);
+  const reading = runComposedStatement(provider, {
+    statement: sql,
+    deadline: Date.now() + budget.statementTimeoutMs,
+    timeRefusal: () =>
+      new StudioTimeoutRefusal("the statistics read did not answer in time", dialect, budget.statementTimeoutMs),
+    route: STATISTICS_ROUTE,
+    holdUntilSettled,
+  });
+  return { reading };
+}
+
+/**
+ * The package arm of the statistics read (docs/providers/CONTRACT.md, clauses M-69 and C-118): `sql` exactly as
+ * composed, a plain execute on the console target of the engine's read-only metadata session
+ * (`AgentEngineSessions.composedStatements`, `runComposedSessionStatement`), within the call's budget. An engine whose
+ * execute serves no editor statement (`offers.editorStatements` false) takes no plain execute, so its composed statement
+ * is refused by name before anything opens, as a curated reading the engine serves no kind of, which the run goes on
+ * from with its statistics unavailable. Answers the pending read once the session is open.
+ *
+ * @throws {AgentCuratedReadError} `KIND_UNSUPPORTED_BY_PROVIDER`, naming the engine, before anything opens, for an engine
+ *   whose execute serves no editor statement.
+ */
+async function sendPackageStatistics(
+  context: AgentToolContext,
+  engine: EngineRecord,
+  sql: string,
+  budget: ExecutionBudget,
+  holdUntilSettled: (settled: Promise<unknown>) => void,
+): Promise<SentStatistics> {
+  if (!engine.offers.editorStatements) {
+    throw new AgentCuratedReadError(
+      "KIND_UNSUPPORTED_BY_PROVIDER",
+      `The provider package of the engine "${engine.id}" takes no statement Studio composed, since its execute serves no editor statement, so Studio sent its statistics read nowhere.`,
+    );
+  }
+  const target = await context.sessions.composedStatements();
+  const reading = runComposedSessionStatement(target, {
+    statement: sql,
+    deadline: Date.now() + budget.statementTimeoutMs,
+    timeRefusal: () =>
+      new StudioTimeoutRefusal("the statistics read did not answer in time", undefined, budget.statementTimeoutMs),
+    route: STATISTICS_ROUTE,
+    holdUntilSettled,
+  });
+  return { reading };
+}
+
 const STATISTICS_AVAILABILITY_LABEL = "statistics availability";
 
 /** The route the statistics read's failures after Studio stopped waiting are logged under. */
 const STATISTICS_ROUTE = "agent/statistics";
 
 /** The dialect's availability probe. Asked for only where `readSchemaStatistics` found one, so its absence is a defect. */
-function availabilityProbe(dialect: DatabaseConnection["type"]): string {
+function availabilityProbe(dialect: string): string {
   const probe = composeStatisticsAvailabilityProbe(dialect);
   if (probe === null) throw new Error(`agent tool layer: ${dialect} has no statistics availability probe to send`);
   return probe;
@@ -3544,10 +3603,7 @@ function availabilityProbe(dialect: DatabaseConnection["type"]): string {
  * @throws {UnknownProviderError | ProviderUnavailableError} For a type the server catalog does not serve, as
  * `servedEngineRecord` raises it.
  */
-function catalogReadAdmission(
-  type: DatabaseConnection["type"],
-  sql: string,
-): { readonly composed?: ComposedStatementAdmission } {
+function catalogReadAdmission(type: string, sql: string): { readonly composed?: ComposedStatementAdmission } {
   return servedEngineRecord(type).grants.catalogReadCommandShaped ? { composed: admitComposedStatement(sql) } : {};
 }
 
@@ -3560,7 +3616,7 @@ async function readCatalog(
   const parsed = parseToolInput(selectorSchema, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
   const selector = normalizeSelector(parsed.value);
-  const type = legacyRunType(context);
+  const type = context.connection.type;
   let sql: string;
   try {
     sql = composeCatalogRead(type, selector);
@@ -4071,8 +4127,8 @@ async function runCuratedRead(
   try {
     answered = await started;
   } catch (error) {
-    // A provider package's failure is answered by its record and logged once; a legacy provider's error and Studio's
-    // own, its timeout refusal among them, are answered as raised (`packageFailureAnswer`).
+    // A provider package's failure is answered by its record and logged once; a legacy provider's error is answered as
+    // raised, and Studio's own, its timeout refusal among them, as Studio's (`packageFailureAnswer`).
     throw asReadingFailure(answers.answer(reading.call, error), legacyProviderType(engine));
   }
   if (answered.kind === "not-offered") throw new AgentCuratedReadError("KIND_UNSUPPORTED_BY_PROVIDER");
@@ -4087,7 +4143,7 @@ async function runCuratedRead(
   // `<label>, <rowCount> row(s)` with nothing in it saying rows were dropped — a cap read
   // as a count, which is that same defect one reading over (#513). So an unnarrowed reading that
   // overflows is refused the way the byte bound refuses below and the way the read path
-  // refuses a row overflow (`postgres.ts`, `sqlite.ts`), while a reading the model asked to
+  // refuses a row overflow (`postgres.ts`, SQLite's provider package), while a reading the model asked to
   // cut is delivered cut, because ten rows asked for and ten delivered is a complete
   // answer to what was asked.
   if (modelLimit === undefined && narrowed.length > budget.maxResultRows) {
@@ -4115,10 +4171,10 @@ async function runCuratedRead(
  *
  * Any other record, a provider package's engine: its read-only metadata session, opened through the record under the
  * read-only policy that sends no statement (`context.sessions.monitoring()`), never the session the monitoring and
- * health routes read except on a connection that serves one session (clause C-66), after the host core's boot order is
- * read and a connection that names an agent credential is refused by name (`refusePackageAgentCredential`), so no
- * package open precedes either. A failed open is answered by the record (`answers`), so the reading is refused before
- * its call is sent.
+ * health routes read (clause C-66), after the host core's boot order is read, so no package open precedes it. The
+ * session opens as the seed's agent credential where the connection states one, and its opener refuses by name one
+ * the record's grant does not take (`agentSessionConnection` in src/lib/db/factory.ts). A failed open is answered by
+ * the record (`answers`), so the reading is refused before its call is sent.
  */
 async function curatedReadingSession(
   context: AgentToolContext,
@@ -4130,7 +4186,6 @@ async function curatedReadingSession(
     return () => providerMonitoringTarget(provider);
   }
   hostCore();
-  refusePackageAgentCredential(context);
   let target: MonitoringTarget;
   try {
     target = await context.sessions.monitoring();
@@ -4213,7 +4268,7 @@ export async function inspectPlanTool(
 ): Promise<AgentToolOutcome> {
   const parsed = parseToolInput(REFERENCE_STATEMENT_DEFINITIONS.inspect_plan.inputSchema, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
-  const type = legacyRunType(context);
+  const type = context.connection.type;
   let plan: AgentEstimatingExplain;
   try {
     plan = composeEstimatingExplain(type, parsed.value.sql);
@@ -4434,7 +4489,7 @@ export function planTableProfile(
   // for the next batch — without it, columns past the first bound could never be
   // assessed while the run still counted as having profiled the table.
   const columns = target.entry.columns.slice(from, from + MAX_PROFILE_COLUMNS);
-  const type = legacyRunType(context);
+  const type = context.connection.type;
 
   try {
     // Composed from what was RESOLVED, never from what was asked for.

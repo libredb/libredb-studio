@@ -2,6 +2,10 @@ import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { couchbaseJsonStrategy } from "@/lib/explain/couchbase-json";
 import type { ExplainTreeNode } from "@/lib/explain/types";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+
+/** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
+const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
 
 // Shape verified against a live Couchbase Server 8.0.2 node: the plan tree nests
 // under both "~children" (array) and "~child" (single operator).
@@ -43,8 +47,10 @@ describe("couchbaseJsonStrategy", () => {
   });
 
   test("buildSql prefixes EXPLAIN in estimate mode", () => {
-    expect(couchbaseJsonStrategy.buildSql("SELECT * FROM hotel", "estimate")).toBe("EXPLAIN SELECT * FROM hotel");
-    expect(couchbaseJsonStrategy.buildSql("  SELECT 1", "estimate")).toBe("EXPLAIN   SELECT 1");
+    expect(couchbaseJsonStrategy.buildSql("SELECT * FROM hotel", "estimate", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN SELECT * FROM hotel",
+    );
+    expect(couchbaseJsonStrategy.buildSql("  SELECT 1", "estimate", HANDED_GRAMMAR)).toBe("EXPLAIN   SELECT 1");
   });
 
   // SQL++ has no EXPLAIN ANALYZE, and ExplainStrategy emits SQL only so it cannot
@@ -54,17 +60,19 @@ describe("couchbaseJsonStrategy", () => {
   // direct Explain action outright: `useQueryExecution` in use-query-execution.ts builds that action
   // with mode "analyze" and refuses the run when the strategy declines it.
   test("buildSql returns the estimate plan in analyze mode, matching the SQLite strategy", () => {
-    expect(couchbaseJsonStrategy.buildSql("SELECT * FROM hotel", "analyze")).toBe("EXPLAIN SELECT * FROM hotel");
+    expect(couchbaseJsonStrategy.buildSql("SELECT * FROM hotel", "analyze", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN SELECT * FROM hotel",
+    );
   });
 
   test("buildSql declines a non-SELECT in analyze mode too", () => {
-    expect(couchbaseJsonStrategy.buildSql("UPDATE hotel SET city = 'Bursa'", "analyze")).toBeNull();
+    expect(couchbaseJsonStrategy.buildSql("UPDATE hotel SET city = 'Bursa'", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 
   test("buildSql returns null for non-SELECT statements", () => {
-    expect(couchbaseJsonStrategy.buildSql("UPDATE hotel SET city = 'Bursa'", "estimate")).toBeNull();
-    expect(couchbaseJsonStrategy.buildSql("EXPLAIN SELECT 1", "estimate")).toBeNull();
-    expect(couchbaseJsonStrategy.buildSql("INFER `travel`", "estimate")).toBeNull();
+    expect(couchbaseJsonStrategy.buildSql("UPDATE hotel SET city = 'Bursa'", "estimate", HANDED_GRAMMAR)).toBeNull();
+    expect(couchbaseJsonStrategy.buildSql("EXPLAIN SELECT 1", "estimate", HANDED_GRAMMAR)).toBeNull();
+    expect(couchbaseJsonStrategy.buildSql("INFER `travel`", "estimate", HANDED_GRAMMAR)).toBeNull();
   });
 
   test("extractPlan stores the plan carried by the EXPLAIN result row", () => {
@@ -157,15 +165,17 @@ describe("couchbaseJsonStrategy", () => {
   // there is no write that could hide in a binding.
   test("buildSql explains a WITH binding and a commented SELECT", () => {
     const withBinding = "WITH t AS ([{'x':1}]) SELECT * FROM t";
-    expect(couchbaseJsonStrategy.buildSql(withBinding, "analyze")).toBe(`EXPLAIN ${withBinding}`);
-    expect(couchbaseJsonStrategy.buildSql("-- note\nSELECT RAW 1", "estimate")).toBe("EXPLAIN -- note\nSELECT RAW 1");
-    expect(couchbaseJsonStrategy.buildSql("/* note */ SELECT RAW 1", "estimate")).toBe(
+    expect(couchbaseJsonStrategy.buildSql(withBinding, "analyze", HANDED_GRAMMAR)).toBe(`EXPLAIN ${withBinding}`);
+    expect(couchbaseJsonStrategy.buildSql("-- note\nSELECT RAW 1", "estimate", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN -- note\nSELECT RAW 1",
+    );
+    expect(couchbaseJsonStrategy.buildSql("/* note */ SELECT RAW 1", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN /* note */ SELECT RAW 1",
     );
   });
 
   test("buildSql still declines a comment with no statement behind it", () => {
-    expect(couchbaseJsonStrategy.buildSql("-- only a comment", "analyze")).toBeNull();
-    expect(couchbaseJsonStrategy.buildSql("/* only a comment */", "analyze")).toBeNull();
+    expect(couchbaseJsonStrategy.buildSql("-- only a comment", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(couchbaseJsonStrategy.buildSql("/* only a comment */", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 });

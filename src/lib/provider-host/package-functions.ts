@@ -1,0 +1,485 @@
+/**
+ * Studio's one entry into a provider package's function table (docs/providers/CONTRACT.md, clause M-32).
+ *
+ * `callPackageFunction(engine, slot, args)` takes a slot Studio binds (`BOUND_FUNCTION_SLOTS` in ./bound-function-slots),
+ * never a name: it reads the name the admitted manifest states at that slot for the engine, and the function Studio's
+ * own copy of the package's table holds under it (`AdmittedProviderRecord.functions`, built at admission's step 13 from
+ * the descriptors it read, null-prototype and frozen, so a name an object inherits and a later write to the package's
+ * table are never reached). It runs on Studio's server only, in process.
+ *
+ * The call is synchronous, with `this` undefined, and hands frozen copies: a plain record argument (a selector) as a
+ * frozen shallow copy, a list argument (a statistics read's rows) as a frozen list of frozen shallow copies of its plain
+ * records, a map argument (a capture's rows by kind) as a new map of such lists, and anything else (a text, a number,
+ * Studio's literal writer) as it is. So a function that writes into what it was handed fails or writes into its own
+ * copy, and the run's own values are left as they were. A map's copy is not frozen, so a write into it succeeds in the
+ * function's own copy; the answer's bound is read from Studio's own arguments, which that write never reaches.
+ *
+ * The answer is held to its slot's form and bound by the SDK's `checkFunctionAnswer`, after a Proxy answer is refused
+ * before anything reads it, and the value answered is the check's: a statistics read's estimates and a catalog
+ * capture's tables are Studio's own copy. Every slot's call runs through one private step, `invokePackageFunction`, so
+ * the call, the answer's check and the failure log are written once.
+ *
+ * A catalog capture's builder is called through `callCaptureBuilder`, which hands it a resolver of its own that answers
+ * the run's resolver's answer only until the builder returns or throws and throws a `TypeError` from then on, and
+ * refuses as `wrong-form` an answer holding a table whose kind that resolver did not answer during the call: a builder
+ * keeps neither argument past its return, and names no kind the connection does not declare.
+ * A promise is refused as `thenable`; a native one is first given a rejection handler that does nothing, so a rejected
+ * answer never becomes an unhandled rejection of the process, which nothing here awaits.
+ *
+ * A function that throws a value whose own data property `reasonCode` is one of the composed SQL reason codes
+ * (`AGENT_COMPOSED_SQL_DENY_CODES`) is answered with Studio's `AgentComposedSqlError` of that code, in Studio's words:
+ * the package's refusal of a request, which the agent maps as it maps a bundled composer's. The value is read by its
+ * descriptor, never by its class, since the package bundles its own copy of the SDK. Any other throw, and any refused
+ * answer, is a `PackageFunctionError` naming the engine and the slot in Studio's words, logged once by engine, slot and
+ * kind. The thrown value is never the error's cause or text and is not logged: no connection is at hand here to scrub
+ * its words by (a function's text can echo a selector or a row it was handed), so it reaches no position a bundled
+ * composer's text does not. A
+ * `PackageFunctionError` is not a database error and a model cannot repair it: it ends the call that asked.
+ *
+ * A statement language's request reader is called through `readPackageRequest`, never `callPackageFunction`: its
+ * failure ends no call but refuses the request. It is handed the request text alone, and answers an admitted request's
+ * repair identity or the code of a refusal its language declares (`readerRefusals.answered`), answered with that
+ * refusal's declared code and sentence; any failure, a throw of any value or an answer the check refuses or whose code
+ * the language does not declare, is answered with the language's generic refusal (`readerRefusals.failed`) and logged
+ * once by engine, slot and kind, nothing the package wrote among them. Every word the model reads is the language's
+ * data, under the digest its engine's grant reviewed, so the reader is read only for an engine whose grant names its
+ * language.
+ *
+ * A connection string's seed check is called through `checkPackageSeed`, never `callPackageFunction`: its failure ends
+ * no call but refuses the seed entry it was handed (src/lib/seed/types.ts). It is handed what the seed load reads of
+ * one entry (`SeedCheckEntry`, a deep-frozen copy), and answers its refusals, each of a field the engine's seed entry may
+ * write; any failure, a throw of any value, an answer the check refuses or a refusal of any other field, is answered
+ * as failed and logged once by engine, slot and kind, nothing the package wrote among them.
+ *
+ * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
+ * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
+ * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
+ */
+import { types } from "node:util";
+import {
+  AGENT_COMPOSED_SQL_DENY_CODES,
+  type AgentCatalogSelector,
+  type AgentComposedSqlDenyCode,
+  AgentComposedSqlError,
+  type CapturedTable,
+  type CatalogRows,
+  type ComposedKindResolver,
+} from "@libredb/provider-sdk/agent";
+import {
+  type AnsweredFunctionSlot,
+  checkFunctionAnswer,
+  type DialectRequestColumn,
+  type FunctionAnswer,
+  type FunctionAnswerRefusal,
+  readFunctionSlots,
+  type SeedCheckEntry,
+  type SeedRefusal,
+} from "@libredb/provider-sdk/calls";
+import type { AgentRequestRefusal } from "@libredb/provider-sdk/manifest";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import { logger } from "@/lib/logger";
+import { BOUND_FUNCTION_SLOTS } from "./bound-function-slots";
+
+/** The arguments Studio hands the function at each slot it binds. */
+export interface PackageFunctionArguments {
+  readonly "/agent/overlay/dialect/catalogRead/compose/columns": readonly [
+    selector: AgentCatalogSelector,
+    quoteLiteral: (value: string) => string,
+  ];
+  readonly "/agent/overlay/dialect/catalogRead/compose/relations": PackageFunctionArguments["/agent/overlay/dialect/catalogRead/compose/columns"];
+  readonly "/agent/overlay/dialect/catalogRead/compose/indexes": PackageFunctionArguments["/agent/overlay/dialect/catalogRead/compose/columns"];
+  readonly "/agent/overlay/dialect/catalogRead/compose/statistics": PackageFunctionArguments["/agent/overlay/dialect/catalogRead/compose/columns"];
+  readonly "/agent/overlay/dialect/catalogRead/declaredSchema": readonly [schema: string];
+  readonly "/agent/overlay/dialect/profileComposition/shapeTests/email": readonly [
+    quotedColumn: string,
+    likePattern: string,
+  ];
+  readonly "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": readonly [
+    quotedColumn: string,
+    runLength: number,
+  ];
+  readonly "/agent/overlay/dialect/statistics/build": readonly [rows: readonly Record<string, unknown>[]];
+  readonly "/agent/overlay/dialect/catalogCapture/build": readonly [rows: CatalogRows, kindOf: ComposedKindResolver];
+  readonly "/statementLanguageData/agent/request/reader": readonly [text: string];
+  readonly "/editor/dialect/requestFunctions/table": readonly [
+    path: readonly string[],
+    columns: readonly DialectRequestColumn[],
+  ];
+  readonly "/editor/dialect/requestFunctions/select": PackageFunctionArguments["/editor/dialect/requestFunctions/table"];
+  readonly "/connection/connectionString/seedCheck": readonly [entry: SeedCheckEntry];
+}
+
+/** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
+const READER_SLOT = "/statementLanguageData/agent/request/reader";
+
+/** The slot of a connection string's seed check, read through `checkPackageSeed` alone. */
+const SEED_CHECK_SLOT = "/connection/connectionString/seedCheck";
+
+/** A slot `callPackageFunction` binds: every bound slot but the request reader's and the seed check's. */
+export type ComposingFunctionSlot = Exclude<AnsweredFunctionSlot, typeof READER_SLOT | typeof SEED_CHECK_SLOT>;
+
+/** How a package's function failed: it threw, or its answer was refused. */
+export type PackageFunctionFailure = "threw" | FunctionAnswerRefusal;
+
+/**
+ * How a request reading failed: as a function fails, or, read by Studio past the answer's form, a refusal by a code its
+ * language does not declare.
+ */
+export type PackageReadingFailure = PackageFunctionFailure | "undeclared-refusal";
+
+/**
+ * How a seed check failed: as a function fails, or, read by Studio past the answer's form, a refusal of a field the
+ * engine's seed entry may not write.
+ */
+export type PackageSeedFailure = PackageFunctionFailure | "undeclared-field";
+
+/** The line an agent overlay function's failure is logged under. */
+const AGENT_FAILURE_LINE = "[agent] A provider package's function failed, so Studio composed nothing from it.";
+
+/** The line a request reader's failure is logged under. */
+const READER_FAILURE_LINE =
+  "[agent] A provider package's request reader failed, so Studio refused the request with its language's generic refusal.";
+
+/** The line a dialect request function's failure is logged under. */
+const EDITOR_FAILURE_LINE =
+  "[editor] A provider package's request function failed, so Studio wrote no request from it.";
+
+/** The line a seed check's failure is logged under. */
+const SEED_FAILURE_LINE = "[seed] A provider package's seed check failed, so Studio did not load the connection.";
+
+/** What each bound slot is for, in Studio's words. */
+const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
+  "/agent/overlay/dialect/catalogRead/compose/columns": "its catalog read of columns",
+  "/agent/overlay/dialect/catalogRead/compose/relations": "its catalog read of relations",
+  "/agent/overlay/dialect/catalogRead/compose/indexes": "its catalog read of indexes",
+  "/agent/overlay/dialect/catalogRead/compose/statistics": "its catalog read of statistics",
+  "/agent/overlay/dialect/catalogRead/declaredSchema": "its schema fold",
+  "/agent/overlay/dialect/profileComposition/shapeTests/email": "its email shape test",
+  "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": "its digit run shape test",
+  "/agent/overlay/dialect/statistics/build": "its statistics builder",
+  "/agent/overlay/dialect/catalogCapture/build": "its catalog capture",
+  "/statementLanguageData/agent/request/reader": "its request reader",
+  "/editor/dialect/requestFunctions/table": "its tree click request",
+  "/editor/dialect/requestFunctions/select": "its Generate Query request",
+  "/connection/connectionString/seedCheck": "its seed check",
+});
+
+/** How a function failed, in Studio's words. */
+const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.freeze({
+  threw: "threw",
+  thenable: "answered a promise where it answers at once",
+  "wrong-form": "answered a value of another form than its slot's",
+  empty: "answered an empty text",
+  "over-bound": "answered past its slot's bound",
+  "control-character": "answered a text holding a control character other than a line feed",
+  "format-character": "answered a text holding a format character or a line or paragraph separator",
+});
+
+/**
+ * The line a failure is logged under, by slot: an editor's request functions are not the agent's, so they are logged
+ * under their own prefix, every slot of the agent overlay under the agent's, the request reader under the agent's
+ * with the refusal Studio answered in its place, and the seed check under the seed load's.
+ */
+const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
+  "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogRead/compose/relations": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogRead/compose/indexes": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogRead/compose/statistics": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogRead/declaredSchema": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/profileComposition/shapeTests/email": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/statistics/build": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogCapture/build": AGENT_FAILURE_LINE,
+  "/statementLanguageData/agent/request/reader": READER_FAILURE_LINE,
+  "/editor/dialect/requestFunctions/table": EDITOR_FAILURE_LINE,
+  "/editor/dialect/requestFunctions/select": EDITOR_FAILURE_LINE,
+  "/connection/connectionString/seedCheck": SEED_FAILURE_LINE,
+});
+
+/** A composed SQL refusal a package's function raised, in Studio's words. */
+const REFUSAL_WORDS: Readonly<Record<AgentComposedSqlDenyCode, string>> = Object.freeze({
+  UNSUPPORTED_DIALECT: "composes no statement for this request",
+  INVALID_SELECTOR: "refused the selector as a name it cannot quote",
+  SELECTOR_UNSUPPORTED_BY_DIALECT: "refused a selector that has no meaning on this engine",
+  INVALID_STATEMENT: "found nothing to compose",
+});
+
+/** A package's function at a slot Studio binds failed; Studio composed nothing from it. */
+export class PackageFunctionError extends Error {
+  constructor(
+    readonly engine: string,
+    readonly slot: ComposingFunctionSlot,
+    readonly kind: PackageFunctionFailure,
+  ) {
+    super(
+      `The function the provider package engine "${engine}" names for ${SLOT_WORDS[slot]} ${FAILURE_WORDS[kind]}, so Studio composed nothing from it.`,
+    );
+    this.name = "PackageFunctionError";
+  }
+}
+
+/** Whether `value` is a plain record: an object, no Proxy, whose prototype is `Object.prototype` or none. */
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || types.isProxy(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * `value` as a function is handed it: a plain record or a list of them as frozen copies, a map as a new map of such
+ * copies of its values, anything else as it is.
+ */
+function handedCopy(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return Object.freeze(value.map((item: unknown) => (isPlainRecord(item) ? Object.freeze({ ...item }) : item)));
+  }
+  if (types.isMap(value)) {
+    return new Map([...value].map(([key, item]: [unknown, unknown]) => [key, handedCopy(item)]));
+  }
+  return isPlainRecord(value) ? Object.freeze({ ...value }) : value;
+}
+
+/** The composed SQL reason code a thrown value carries as its own data property, or undefined. */
+function thrownReasonCode(thrown: unknown): AgentComposedSqlDenyCode | undefined {
+  if (typeof thrown !== "object" || thrown === null || types.isProxy(thrown)) return undefined;
+  const descriptor = Object.getOwnPropertyDescriptor(thrown, "reasonCode");
+  const code: unknown = descriptor !== undefined && "value" in descriptor ? descriptor.value : undefined;
+  const codes: readonly unknown[] = AGENT_COMPOSED_SQL_DENY_CODES;
+  return codes.includes(code) ? (code as AgentComposedSqlDenyCode) : undefined;
+}
+
+/**
+ * Logs the failure of the function at `slot` of `engine` once, by engine, slot and kind and nothing it wrote: the one
+ * log line of every failed package function.
+ */
+function logFailure(
+  engine: string,
+  slot: AnsweredFunctionSlot,
+  kind: PackageReadingFailure | PackageSeedFailure,
+): void {
+  const named = { engine, slot, kind };
+  logger.error(FAILURE_LINES[slot], named);
+}
+
+/** The failure of the function at `slot` of `engine`, logged once by engine, slot and kind and nothing it wrote. */
+function failure(engine: string, slot: ComposingFunctionSlot, kind: PackageFunctionFailure): Error {
+  logFailure(engine, slot, kind);
+  return new PackageFunctionError(engine, slot, kind);
+}
+
+/**
+ * Gives a native promise a rejection handler that does nothing, so its rejection is never an unhandled one; Studio
+ * refuses the promise as an answer and never awaits it. A promise of another kind is left as it is, since attaching a
+ * handler would run its own code.
+ */
+function settleIgnored(answer: unknown): void {
+  if (!(answer instanceof Promise)) return;
+  if (Object.getPrototypeOf(answer) !== Promise.prototype || Object.hasOwn(answer, "constructor")) return;
+  Reflect.apply(Promise.prototype.then, answer, [undefined, () => undefined]);
+}
+
+/** What one call of a package's function came to: its answer held to its slot's form, a throw, or a refused answer. */
+type Invocation<Slot extends AnsweredFunctionSlot> =
+  | { readonly kind: "read"; readonly answer: FunctionAnswer<Slot> }
+  | { readonly kind: "threw"; readonly thrown: unknown }
+  | { readonly kind: "refused"; readonly refusal: FunctionAnswerRefusal };
+
+/**
+ * Calls the function the package serving `engine` exports for `slot`, by the name its admitted manifest states there,
+ * with frozen copies of `args`, and answers what the call came to, logging nothing: its answer held to the slot's form
+ * and bound, what it threw, or why its answer is refused, a Proxy answer refused before anything reads it and a throw
+ * inside the check read as a throw.
+ *
+ * @throws {TypeError} A host defect: `engine` is served by no package, `slot` is not one Studio binds, the engine
+ * states no name at it, or admission copied no function under that name.
+ */
+function invokePackageFunction<Slot extends AnsweredFunctionSlot>(
+  engine: EngineRecord,
+  slot: Slot,
+  args: PackageFunctionArguments[Slot],
+): Invocation<Slot> {
+  const served = engine.source.package;
+  if (served === null) {
+    throw new TypeError(`callPackageFunction: the engine ${engine.id} is served by no provider package`);
+  }
+  if (!BOUND_FUNCTION_SLOTS.includes(slot)) {
+    throw new TypeError(`callPackageFunction: Studio binds no function at ${slot}`);
+  }
+  const declaration = served.record.manifest.engines.find((candidate) => candidate.id === engine.id);
+  const name = declaration && readFunctionSlots(declaration).names.find((item) => item.slot === slot)?.name;
+  if (name === undefined) {
+    throw new TypeError(`callPackageFunction: the engine ${engine.id} states no function at ${slot}`);
+  }
+  const fn = served.record.functions[engine.id]?.[name];
+  if (fn === undefined) {
+    throw new TypeError(`callPackageFunction: admission copied no function ${name} of the engine ${engine.id}`);
+  }
+  const handed = Object.freeze(args.map((arg) => handedCopy(arg)));
+  let answer: unknown;
+  try {
+    answer = Reflect.apply(fn, undefined, handed);
+  } catch (thrown) {
+    return { kind: "threw", thrown };
+  }
+  if (typeof answer === "object" && answer !== null && types.isProxy(answer)) {
+    return { kind: "refused", refusal: "wrong-form" };
+  }
+  settleIgnored(answer);
+  try {
+    // The bound is read from Studio's own arguments, never from the copies handed: a function can write into a map.
+    return checkFunctionAnswer(slot, answer, args);
+  } catch (thrown) {
+    // The check throws only where a Proxy inside the answer runs the package's own trap.
+    return { kind: "threw", thrown };
+  }
+}
+
+/**
+ * Calls the function the package serving `engine` exports for `slot`, by the name its admitted manifest states there,
+ * with frozen copies of `args`, and answers its answer held to the slot's form and bound.
+ *
+ * @throws {AgentComposedSqlError} Of the code a function threw as its own `reasonCode`, in Studio's words.
+ * @throws {PackageFunctionError} For any other throw, and for an answer the check refuses.
+ * @throws {TypeError} A host defect: `engine` is served by no package, `slot` is not one Studio binds, the engine
+ * states no name at it, or admission copied no function under that name.
+ */
+export function callPackageFunction<Slot extends ComposingFunctionSlot>(
+  engine: EngineRecord,
+  slot: Slot,
+  args: PackageFunctionArguments[Slot],
+): FunctionAnswer<Slot> {
+  const invoked = invokePackageFunction(engine, slot, args);
+  if (invoked.kind === "read") return invoked.answer;
+  if (invoked.kind === "refused") throw failure(engine.id, slot, invoked.refusal);
+  const code = thrownReasonCode(invoked.thrown);
+  if (code === undefined) throw failure(engine.id, slot, "threw");
+  throw new AgentComposedSqlError(`The engine "${engine.id}" ${REFUSAL_WORDS[code]} (${SLOT_WORDS[slot]}).`, code);
+}
+
+/** What Studio answers for one request a package's reader read: admitted with its identity, or a declared refusal. */
+export type PackageRequestReading =
+  | { readonly admitted: true; readonly identity: string }
+  | { readonly admitted: false; readonly refusal: AgentRequestRefusal };
+
+/**
+ * Reads the request `text` of `engine`'s statement language with the reader its package exports, the function its
+ * granted language's request form names (`statementLanguageData.agent.request.reader`), through the same entry as
+ * `callPackageFunction`: the reader is called synchronously in Studio's process, with `this` undefined and the text as
+ * its one argument, and its answer is held to the slot's form. An admitted reading answers the reader's identity; a
+ * refusal whose code the language declares (`readerRefusals.answered`) answers that refusal, its declared code and
+ * sentence; and every failure, a throw of any value, a composed SQL reason code among them, an answer the check
+ * refuses, or a refusal by any other code, the generic one's included, answers the generic refusal
+ * (`readerRefusals.failed`), logged once by engine, slot and kind and nothing the reader wrote.
+ *
+ * No worker runs it and no timeout bounds it: a reader that never returns blocks the process, as any in-process package
+ * code can, and its cost is held at author time by the SDK's request reader check (`checkRequestReader` of
+ * `@libredb/provider-sdk/testing`).
+ *
+ * @throws {TypeError} A host defect: `engine` is served by no package, its grant names no statement language its data
+ * states, its granted form names no reader, or, as `callPackageFunction`'s, admission copied no function by that name.
+ */
+export function readPackageRequest(engine: EngineRecord, text: string): PackageRequestReading {
+  const data = engine.statementLanguageData;
+  if (engine.source.package === null) {
+    throw new TypeError(`readPackageRequest: the engine ${engine.id} is served by no provider package`);
+  }
+  if (data === null || data.agent === null || engine.grants.statementLanguage !== data.name) {
+    throw new TypeError(`readPackageRequest: the engine ${engine.id} is granted no statement language it declares`);
+  }
+  const { readerRefusals } = data.agent.request;
+  if (readerRefusals === undefined) {
+    throw new TypeError(`readPackageRequest: the engine ${engine.id}'s request form names no reader`);
+  }
+  const invoked = invokePackageFunction(engine, READER_SLOT, [text]);
+  let kind: PackageReadingFailure;
+  if (invoked.kind === "read") {
+    const reading = invoked.answer;
+    if (reading.admitted) return { admitted: true, identity: reading.identity };
+    const declared = readerRefusals.answered.find(({ code }) => code === reading.refusal);
+    if (declared !== undefined) return { admitted: false, refusal: declared };
+    kind = "undeclared-refusal";
+  } else {
+    kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
+  }
+  logFailure(engine.id, READER_SLOT, kind);
+  return { admitted: false, refusal: readerRefusals.failed };
+}
+
+/** What a seed check came to: the refusals it answered, none where it admits the entry, or its failure. */
+export type PackageSeedCheck =
+  | { readonly kind: "read"; readonly refusals: readonly SeedRefusal[] }
+  | { readonly kind: "failed" };
+
+/**
+ * Runs the seed check the package serving `engine` exports for its connection string
+ * (`connection.connectionString.seedCheck`) on `entry`, through the same entry as `callPackageFunction`: the check is
+ * called synchronously in Studio's process, with `this` undefined and `entry` as its one argument, and its answer is
+ * held to the slot's form. Its refusals are answered, as Studio's frozen copy, where each names one of `members`, the
+ * members the engine's seed entry may write, whether or not the entry writes it; every failure, a throw of any value,
+ * an answer the check refuses, or a refusal of any other field, answers failed, logged once by engine, slot and kind
+ * and nothing the check wrote.
+ *
+ * No worker runs it and no timeout bounds it: a check that never returns blocks the process, as any in-process package
+ * code can.
+ *
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, it states no seed
+ * check, or admission copied no function by that name.
+ */
+export function checkPackageSeed(
+  engine: EngineRecord,
+  entry: SeedCheckEntry,
+  members: readonly string[],
+): PackageSeedCheck {
+  const invoked = invokePackageFunction(engine, SEED_CHECK_SLOT, [entry]);
+  let kind: PackageSeedFailure;
+  if (invoked.kind === "read") {
+    const refusals = invoked.answer;
+    if (refusals.every(({ field }) => members.includes(field))) return { kind: "read", refusals };
+    kind = "undeclared-field";
+  } else {
+    kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
+  }
+  logFailure(engine.id, SEED_CHECK_SLOT, kind);
+  return { kind: "failed" };
+}
+
+/** The slot of a catalog capture's builder. */
+const CAPTURE_SLOT = "/agent/overlay/dialect/catalogCapture/build";
+
+/**
+ * Calls the catalog capture builder the package serving `engine` exports, through `callPackageFunction`, with `rows`
+ * and a resolver of its own: it answers what `kindOf` answers until the builder returns or throws, and throws a
+ * `TypeError` from then on, so a builder that keeps it, for a later call included, fails there. Answers the tables the
+ * check copied, once every table's kind is absent or one that resolver answered during the call.
+ *
+ * @throws {PackageFunctionError} For a throw, for an answer the check refuses, and, as `wrong-form`, for a table whose
+ * kind the resolver did not answer during the call.
+ * @throws {AgentComposedSqlError} Of the code a builder threw as its own `reasonCode`, as `callPackageFunction` does.
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s.
+ */
+export function callCaptureBuilder(
+  engine: EngineRecord,
+  rows: CatalogRows,
+  kindOf: ComposedKindResolver,
+): ReadonlyMap<string, CapturedTable> {
+  const answered = new Set<string>();
+  let open = true;
+  const resolver: ComposedKindResolver = (word) => {
+    if (!open) {
+      throw new TypeError("A catalog capture's kind resolver answers only during the call it was handed to.");
+    }
+    const kind = kindOf(word);
+    if (kind !== undefined) answered.add(kind);
+    return kind;
+  };
+  let tables: ReadonlyMap<string, CapturedTable>;
+  try {
+    tables = callPackageFunction(engine, CAPTURE_SLOT, [rows, resolver]);
+  } finally {
+    open = false;
+  }
+  for (const table of tables.values()) {
+    if (table.kind !== undefined && !answered.has(table.kind)) throw failure(engine.id, CAPTURE_SLOT, "wrong-form");
+  }
+  return tables;
+}

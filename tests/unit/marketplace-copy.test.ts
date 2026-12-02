@@ -29,6 +29,8 @@ import { basename, dirname, join, relative, sep } from "node:path";
 import { DB_UI_CONFIG, getDBConfig } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
+import { censusOf } from "../helpers/engine-census";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 
 const REPO_ROOT = join(import.meta.dir, "../..");
 const PROVIDER_ROOT = join(REPO_ROOT, "src/lib/db/providers");
@@ -264,7 +266,7 @@ describe("no listing claims data management on an engine that cannot edit", () =
     // matched every provider would make the complement empty.
     expect(editable.length).toBeGreaterThan(0);
     expect(notEditable.length).toBeGreaterThan(0);
-    for (const type of ["postgres", "mysql", "sqlite"]) {
+    for (const type of ["postgres", "mysql"]) {
       expect<readonly string[]>(editable).toContain(type);
     }
     for (const type of ["mongodb", "redis", "elasticsearch", "opensearch"]) {
@@ -282,20 +284,16 @@ describe("no listing claims data management on an engine that cannot edit", () =
       "Apache Druid, Elasticsearch, OpenSearch, Apache Trino and Apache Cassandra.";
     const claims = manageDataClaims(submitted);
     expect(claims).toHaveLength(1);
-    // The nine it named, by id. Pinned rather than read from `notEditable`, which grows with every
-    // engine that ships unable to edit: Prometheus (#1085) is in that set and was never in this
-    // sentence, which predates it.
-    expect(overclaimed(claims[0])).toEqual([
-      "cassandra",
-      "clickhouse",
-      "couchbase",
-      "druid",
-      "elasticsearch",
-      "mongodb",
-      "opensearch",
-      "redis",
-      "trino",
-    ]);
+    // The engines it named that cannot edit, by id: the legacy engines whose census states their provider declares no
+    // inline row editing (`declaresInlineRowEdit`, tests/helpers/engine-census/) and whose label the sentence names.
+    // Read from the transcribed census rather than from `notEditable`, which the provider files derive, so the two
+    // halves are independent; and filtered by the sentence, since `notEditable` grows with every engine that ships
+    // unable to edit: Prometheus (#1085) is in that set and was never in this sentence, which predates it.
+    const named = legacyEngineIds()
+      .filter((type) => !censusOf(type).declaresInlineRowEdit && submitted.includes(getDBConfig(type).label))
+      .sort();
+    expect(named.length).toBeGreaterThan(0);
+    expect(overclaimed(claims[0])).toEqual(named);
     expect(notEditable).toContain("prometheus");
   });
 
@@ -364,19 +362,6 @@ describe("the Rancher overlay names no storage default the chart does not set", 
   });
 });
 
-describe("the Druid write claim matches the provider documentation", () => {
-  test("no listing says Druid has no INSERT", () => {
-    // Flattened: the sentence is hard-wrapped in the file, so matching the raw text would
-    // assert on where a line broke and a reflow would read as a lost claim.
-    const rancher = submittedCopy(LISTINGS.rancher).replace(/\s+/g, " ");
-    // `INSERT` and `REPLACE` do exist on Druid through the MSQ task engine
-    // (docs/providers/druid.md §5.5). The precise form is the one the README and the
-    // provider doc both carry.
-    expect(rancher).not.toMatch(/no\s+`?INSERT`?,\s*`?UPDATE`?\s+or\s+`?CREATE TABLE`?/i);
-    expect(rancher).toMatch(/no `UPDATE`, no `DELETE` and no `CREATE TABLE`/);
-  });
-});
-
 describe("the Rancher file's own accuracy gate audits against the corrected claims", () => {
   /**
    * The editorial blockquote, which is the half of the file that is NOT submitted, with its
@@ -397,11 +382,6 @@ describe("the Rancher file's own accuracy gate audits against the corrected clai
     expect(gate).toContain("handover/route.ts");
     expect(gate).toContain("posture.ts");
     expect(gate).toMatch(/drafts/);
-  });
-
-  test("it carries the true Druid sentence rather than the blanket one", () => {
-    expect(gate).toContain("no `UPDATE`, no `DELETE` and no `CREATE TABLE`");
-    expect(gate).toContain("MSQ task engine");
   });
 });
 

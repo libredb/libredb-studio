@@ -27,7 +27,7 @@ import type {
   ActiveSession,
   ActiveSessionDetails,
   ColumnSchema,
-  ConnectionFieldValues,
+  ContractFieldValues,
   Container,
   DatabaseObject,
   DatabaseOverview,
@@ -61,6 +61,8 @@ import type {
   ObjectDetailBatch,
   ObjectPartEdit,
   ObjectReadRange,
+  KeyScanAnswer,
+  KeyScanRequest,
   ObjectSourceDocument,
   ObjectSourcePart,
   OpenAnswer,
@@ -80,6 +82,8 @@ import type {
   SourceRequest,
   StorageStats,
   TableStats,
+  TestConnectionCheckAnswer,
+  CheckCaution,
   TlsSettings,
   TransactionAnswer,
   TransactionRequest,
@@ -123,8 +127,11 @@ interface Optional {
 /** One entry per member of `T`, `required` or `optional` as the member is. */
 export type ShapeOf<T> = { readonly [K in keyof T]-?: Partial<Pick<T, K>> extends Pick<T, K> ? Optional : Required };
 
-/** The data a context carries in a frame: everything but its host services, `signal` and `env`. */
-export type ContextData<C extends CallContext> = Omit<C, "signal" | "env">;
+/**
+ * The data a context carries in a frame: everything but its host services, `signal`, `env`, `socketEgress` and
+ * `readAllowance`.
+ */
+export type ContextData<C extends CallContext> = Omit<C, "signal" | "env" | "socketEgress" | "readAllowance">;
 
 /** The data a pull's limit carries in a frame: its numbers, without the host's measure. */
 export type BatchLimitData = Omit<BatchLimit, "measure">;
@@ -177,6 +184,11 @@ export interface FrameShapes {
     readonly request: SourceRequest;
     readonly answer: ObjectSourceDocument;
   };
+  readonly "objects.keyScan": {
+    readonly context: ContextData<CallContext>;
+    readonly request: KeyScanRequest;
+    readonly answer: KeyScanAnswer;
+  };
   readonly "maintenance.run": {
     readonly context: ContextData<CallContext>;
     readonly request: MaintenanceRunRequest;
@@ -193,6 +205,10 @@ export interface FrameShapes {
     readonly answer: MonitoringPanelAnswer;
   };
   readonly "monitoring.poolStats": { readonly context: ContextData<CallContext>; readonly answer: PoolStats };
+  readonly "testConnection.check": {
+    readonly context: ContextData<CallContext>;
+    readonly answer: TestConnectionCheckAnswer;
+  };
   readonly "result.next": { readonly request: BatchLimitData; readonly answer: RowBatch };
   readonly "result.close": Readonly<Record<never, never>>;
 }
@@ -249,18 +265,26 @@ function listOf(reader: Reader): Reader {
   };
 }
 
+/** Keys a closed record admits beside its shape's: each key of the form `name`, read by `reader`. */
+interface OtherKeys {
+  readonly name: RegExp;
+  readonly reader: Reader;
+}
+
 /**
- * A reader of a closed record of `shape`: every own key, enumerable or not, is one the shape defines, each required
- * key is present, and each member is a data property its reader admits. A getter is never called.
+ * A reader of a closed record of `shape`: every own key, enumerable or not, is one the shape defines, or of the form
+ * `others` admits, each required key is present, and each member is a data property its reader admits. A getter is
+ * never called.
  */
-function record<T>(shape: ShapeOf<T>): Reader {
+function record<T>(shape: ShapeOf<T>, others?: OtherKeys): Reader {
   const entries: Readonly<Record<string, Required | Optional>> = shape;
   return (item, pointer, found) => {
     if (!isPlainRecord(item)) return unreadable(pointer, found);
     const keys = Object.getOwnPropertyNames(item);
     for (const key of keys) {
       const at = pointerTo(pointer, key);
-      const entry = Object.hasOwn(entries, key) ? entries[key] : undefined;
+      const other = others !== undefined && others.name.test(key) ? { optional: others.reader } : undefined;
+      const entry = Object.hasOwn(entries, key) ? entries[key] : other;
       if (entry === undefined) {
         found.push({ rule: "frame-key-unknown", pointer: at, name: key });
         continue;
@@ -647,6 +671,33 @@ const sourceAnswer = record<ObjectSourceDocument>({
   parts: required(listOf(sourcePart)),
 });
 
+const keyScanRequest = record<KeyScanRequest>({
+  cursor: required(text),
+  pattern: optional(text),
+  count: required(number),
+});
+
+const READ_OUTCOME_SCOPES = Object.freeze<Record<NonNullable<KeyScanAnswer["readOutcome"]>["scope"], true>>({
+  incomplete: true,
+  unknown: true,
+});
+
+/** A key scan page: its keys, cursor, descriptors by key and total, and what it skipped and could not establish. */
+const keyScanAnswer = record<KeyScanAnswer>({
+  keys: required(listOf(text)),
+  cursor: required(text),
+  types: required(mapOf(text)),
+  total: required(number),
+  skipped: optional(record<NonNullable<KeyScanAnswer["skipped"]>>({ count: required(number), reason: required(text) })),
+  readOutcome: optional(
+    record<NonNullable<KeyScanAnswer["readOutcome"]>>({
+      scope: required(vocabulary(READ_OUTCOME_SCOPES)),
+      endReason: required(text),
+      provenLoss: optional(listOf(text)),
+    }),
+  ),
+});
+
 const MAINTENANCE_OPERATION_WORDS = Object.freeze<Record<MaintenanceRunRequest["operation"], true>>({
   vacuum: true,
   analyze: true,
@@ -910,6 +961,10 @@ const poolStats = record<PoolStats>({
   max: optional(number),
 });
 
+const testConnectionCheck = record<TestConnectionCheckAnswer>({
+  cautions: required(listOf(record<CheckCaution>({ text: required(text), id: optional(text) }))),
+});
+
 const health = record<HealthInfo>({
   activeConnections: optional(number),
   databaseSize: required(text),
@@ -941,15 +996,23 @@ const connectionValue: Reader = (item, pointer, found) => {
 
 const field = optional(connectionValue);
 
-/** The connection's values, keyed by the contract's field names, every one optional. */
-const CONNECTION = Object.freeze<ShapeOf<ConnectionFieldValues>>({
+/**
+ * A field an engine declares for itself, keyed by a name of the manifest's `declaredFieldName` form, read as a
+ * connection value beside the contract's fields: the open context carries each one the connection sets.
+ */
+const DECLARED_CONNECTION_FIELDS: OtherKeys = Object.freeze({
+  name: /^[a-z][A-Za-z0-9]{0,63}$/,
+  reader: connectionValue,
+});
+
+/** The values of the contract's connection fields, keyed by field name, every one optional. */
+const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   host: field,
   port: field,
   connectionString: field,
   allowInsecureAuth: field,
   user: field,
   password: field,
-  saslMechanism: field,
   authMethod: field,
   privateKey: field,
   privateKeyPassphrase: field,
@@ -980,20 +1043,22 @@ const CONNECTION = Object.freeze<ShapeOf<ConnectionFieldValues>>({
   agentReadRoots: field,
 });
 
-const callContext = record<ContextData<CallContext>>({ deadline: required(number) });
+const callContext = record<ContextData<CallContext>>({ deadline: required(number), studioVersion: optional(text) });
 
 const openContext = record<ContextData<OpenContext>>({
   deadline: required(number),
+  studioVersion: optional(text),
   engine: required(text),
   connectionId: required(text),
   seedId: optional(text),
-  connection: required(record<ConnectionFieldValues>(CONNECTION)),
+  connection: required(record<ContractFieldValues>(CONNECTION, DECLARED_CONNECTION_FIELDS)),
   tunnelFarEnd: optional(record<TunnelFarEnd>({ host: required(text), port: required(number) })),
   tunnelRoute: optional(text),
   admittedFile: optional(text),
   admittedHostPaths: optional(
     record<AdmittedHostPaths>({ clientCertificatePath: optional(text), clientPrivateKeyPath: optional(text) }),
   ),
+  stateDirectory: optional(text),
   tls: optional(
     record<TlsSettings>({
       mode: required(vocabulary(TLS_MODES)),
@@ -1032,6 +1097,7 @@ const openAnswer = record<OpenAnswerFrame>({
   serverVersion: optional(text),
   refine: optional(anyValue),
   engineUser: optional(text),
+  cautions: optional(anyValue),
 });
 
 const executeRequest = record<ExecuteRequest>({
@@ -1115,10 +1181,12 @@ const READERS = Object.freeze<{
   },
   "objects.tree": { context: callContext, request: treeRequest, answer: treeAnswer },
   "objects.source": { context: callContext, request: sourceRequest, answer: sourceAnswer },
+  "objects.keyScan": { context: callContext, request: keyScanRequest, answer: keyScanAnswer },
   "maintenance.run": { context: callContext, request: maintenanceRunRequest, answer: maintenanceRunAnswer },
   "maintenance.preview": { context: callContext, request: maintenancePreviewRequest, answer: maintenancePreview },
   "monitoring.panel": { context: callContext, request: panelRequest, answer: panelAnswer },
   "monitoring.poolStats": { context: callContext, answer: poolStats },
+  "testConnection.check": { context: callContext, answer: testConnectionCheck },
   "result.next": {
     request: record<BatchLimitData>({ maxRows: required(number), maxBytes: required(number) }),
     answer: record<RowBatch>({ rows: required(listOf(listOf(anyValue))), done: required(boolean) }),

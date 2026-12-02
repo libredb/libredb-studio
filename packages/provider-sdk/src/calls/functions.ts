@@ -1,0 +1,716 @@
+/**
+ * A package's function table (docs/providers/CONTRACT.md, clause M-32): the slots of an engine declaration whose names
+ * the table serves, the reader of the names an engine states there, and the check of what a function Studio calls
+ * answers.
+ *
+ * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
+ * value a function. The table serves exactly the seventeen function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of an
+ * engine's agent overlay, the reader of its statement language's request form, the two request functions of its
+ * editor's dialect row and its connection string's seed check; every other function name a declaration states (its
+ * connection string readers, hints, field rule checks, import, SQL writing and migration DDL, among them) is decided
+ * elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names both ways.
+ *
+ * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
+ * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
+ * container (a statistics read's estimates, a catalog capture's tables, a seed check's refusals). It reads every value
+ * by its own property descriptors, so a getter is never called but refused, and no refusal carries a value of the
+ * answer.
+ */
+import type { CapturedTable } from "../agent/catalog-rows";
+import { MAX_CATALOG_SELECTOR_LENGTH } from "../agent/composed-sql";
+import type { AgentColumnEstimate, AgentTableEstimate } from "../agent/types";
+import { ANSWER_LIST_MAX } from "./answers";
+import { fieldsOf, isPlainRecord, readOwn } from "./records";
+import type { ColumnSchema, ForeignKeySchema, IndexSchema } from "./types";
+
+/**
+ * The function slots of an engine declaration the table serves, each a JSON Pointer relative to the engine, in the
+ * order the schema states them: the four catalog composers, the schema fold, the retry's two functions, the row mapper,
+ * the two profile shape tests, the statistics builder, the capture builder and the grounding derivation of the agent
+ * overlay, the reader of a request the statement language's declared form admits, the two functions a dialect row
+ * names for its requests, the tree click's and Generate Query's, then the seed check its connection string offer names.
+ */
+export const FUNCTION_TABLE_SLOTS = Object.freeze([
+  "/agent/overlay/dialect/catalogRead/compose/columns",
+  "/agent/overlay/dialect/catalogRead/compose/relations",
+  "/agent/overlay/dialect/catalogRead/compose/indexes",
+  "/agent/overlay/dialect/catalogRead/compose/statistics",
+  "/agent/overlay/dialect/catalogRead/declaredSchema",
+  "/agent/overlay/dialect/catalogRead/retry/matches",
+  "/agent/overlay/dialect/catalogRead/retry/rewrite",
+  "/agent/overlay/dialect/catalogRead/mapRows",
+  "/agent/overlay/dialect/profileComposition/shapeTests/email",
+  "/agent/overlay/dialect/profileComposition/shapeTests/digitRun",
+  "/agent/overlay/dialect/statistics/build",
+  "/agent/overlay/dialect/catalogCapture/build",
+  "/agent/overlay/grounding",
+  "/statementLanguageData/agent/request/reader",
+  "/editor/dialect/requestFunctions/table",
+  "/editor/dialect/requestFunctions/select",
+  "/connection/connectionString/seedCheck",
+] as const);
+
+export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
+
+/** A function a package exports in its table. Studio calls it synchronously, with `this` undefined. */
+export type ProviderFunction = (...args: never[]) => unknown;
+
+/** A package's function table: by engine id, then by the name its manifest states. */
+export type ProviderFunctions = Readonly<Record<string, Readonly<Record<string, ProviderFunction>>>>;
+
+/** One slot's name as an engine states it. */
+export interface StatedFunctionName {
+  readonly slot: FunctionTableSlot;
+  readonly name: string;
+}
+
+/**
+ * Where reading the slots stopped short of a name: an accessor, whose getter was not called, or a value of another type
+ * than the schema states there, each at its JSON Pointer relative to the engine.
+ */
+export interface UnreadSlot {
+  readonly kind: "accessor" | "unreadable";
+  readonly pointer: string;
+}
+
+/**
+ * The names `engine` states at the table's slots, in `FUNCTION_TABLE_SLOTS` order, a name stated at two slots once at
+ * each, and where the read stopped short of one. A member that is absent or null on the way to a slot, a dialect of
+ * null among them, states no name there. Each member is read as an own data property; an accessor or a value of another
+ * type is reported once, at its pointer, and nothing under it is read.
+ */
+export function readFunctionSlots(engine: unknown): {
+  readonly names: readonly StatedFunctionName[];
+  readonly unread: readonly UnreadSlot[];
+} {
+  const names: StatedFunctionName[] = [];
+  const unread: UnreadSlot[] = [];
+  const report = (kind: UnreadSlot["kind"], pointer: string): void => {
+    if (!unread.some((item) => item.pointer === pointer)) unread.push({ kind, pointer });
+  };
+  for (const slot of FUNCTION_TABLE_SLOTS) {
+    const tokens = slot.split("/").slice(1);
+    let current: unknown = engine;
+    for (let index = 0; index < tokens.length; index += 1) {
+      const pointer = `/${tokens.slice(0, index + 1).join("/")}`;
+      const read = readOwn(current, tokens[index] as string);
+      if (read.kind === "accessor") {
+        report("accessor", pointer);
+        break;
+      }
+      if (read.kind === "absent" || read.value === null) break;
+      if (index === tokens.length - 1) {
+        if (typeof read.value === "string") names.push({ slot, name: read.value });
+        else report("unreadable", pointer);
+      } else if (fieldsOf(read.value) === undefined) {
+        report("unreadable", pointer);
+        break;
+      }
+      current = read.value;
+    }
+  }
+  return { names, unread };
+}
+
+/**
+ * The most UTF-8 bytes a composed catalog statement may hold: about ten times the longest composition of Studio's own
+ * engines, 1,665 bytes, measured 2026-11-30 over the agent dialect golden.
+ */
+export const COMPOSED_STATEMENT_MAX_BYTES = 16_384;
+
+/**
+ * The most UTF-8 bytes a profile shape test may answer: a predicate over one column, a fragment of a profile statement
+ * the statement fence then reads whole; the longest profile statement of Studio's own engines is 1,548 bytes.
+ */
+export const SHAPE_TEST_MAX_BYTES = 1_024;
+
+/**
+ * The most characters a table name or a column name a statistics builder answers may hold: four times the longest
+ * identifier an engine Studio serves names, so a qualified name of two identifiers and its quoting fit.
+ */
+export const ESTIMATE_NAME_MAX_CHARACTERS = 512;
+
+/**
+ * The most characters a name a capture builder answers may hold: a table's name and its kind, a column's, an index's,
+ * and a foreign key's three names. Equal to `ESTIMATE_NAME_MAX_CHARACTERS`, since a statistics read's estimates are
+ * keyed by the names a capture's tables carry.
+ */
+export const CAPTURE_NAME_MAX_CHARACTERS = 512;
+
+/**
+ * The most characters any other text a capture builder answers may hold: a column's type, base type, declared type,
+ * default value and default expression, and an index's column, which may be an expression. Each is at most a fragment
+ * of a catalog's own definition, so it takes the bound of a whole composed statement, `COMPOSED_STATEMENT_MAX_BYTES`.
+ */
+export const CAPTURE_TEXT_MAX_CHARACTERS = 16_384;
+
+/**
+ * The most UTF-16 code units the identity a request reader answers may hold, as `String.length` counts them: the largest
+ * bound a request form may declare, so a reader may answer a request's own text as its identity.
+ */
+export const REQUEST_IDENTITY_MAX_CHARACTERS = 65_536;
+
+/** The pattern of a refusal code a request reader answers: the form of a declared refusal's code. */
+const REFUSAL_CODE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/** The most characters a refusal code a request reader answers may hold, as a declared refusal's code may. */
+const REFUSAL_CODE_MAX_CHARACTERS = 32;
+
+/**
+ * What a request reader answers for one request: admitted, with the request's repair identity, the text two requests
+ * share exactly where they are one read; or refused, by the code of one of the refusals its language declares for it.
+ */
+export type RequestReading =
+  | { readonly admitted: true; readonly identity: string }
+  | { readonly admitted: false; readonly refusal: string };
+
+/**
+ * The most UTF-8 bytes a dialect's request function may answer: a request a tree click runs or Generate Query writes.
+ * A Generate Query request written from a vector column carries a probe vector of the column's dimension, so its size
+ * grows with it: the largest such request Studio's legacy vector generators wrote, over every dimension their engines
+ * admit, is 1,507,505 bytes (Weaviate at 65,531 dimensions; Qdrant's largest 1,507,384, Milvus's 458,975), measured
+ * 2026-12-02. The bound is the next power of two above it, so every request those generators write is answered as it
+ * is written.
+ */
+export const DIALECT_REQUEST_MAX_BYTES = 2_097_152;
+
+/**
+ * What a dialect's request function reads of one of the object's columns: its name and the type its column reader
+ * answered (`ColumnSchema.name` and `ColumnSchema.type`), and nothing else, since a request is written from those two
+ * alone.
+ */
+export interface DialectRequestColumn {
+  readonly name: string;
+  readonly type: string;
+}
+
+/**
+ * The form of a function at either request slot of a dialect row (`editor.dialect.requestFunctions`): handed the
+ * object's path and its columns as the caller holds them (an empty list where it holds none), it answers the request's
+ * text, or null where it writes no request for the object. A package types its function table's request functions
+ * with it.
+ */
+export type DialectRequestFunction = (
+  path: readonly string[],
+  columns: readonly DialectRequestColumn[],
+) => string | null;
+
+/**
+ * The arguments Studio hands a dialect's request function: a frozen copy of `path`, and a frozen list of a frozen
+ * `{ name, type }` record per column, each built from those two members alone, so no other member of a column row
+ * reaches the package. Studio calls it for every request function call; a package's own test calls it to hand its
+ * functions what Studio hands.
+ */
+export function dialectRequestArguments(
+  path: readonly string[],
+  columns: readonly Pick<ColumnSchema, "name" | "type">[],
+): readonly [path: readonly string[], columns: readonly DialectRequestColumn[]] {
+  const handedColumns = Object.freeze(columns.map(({ name, type }) => Object.freeze({ name, type })));
+  return Object.freeze([Object.freeze([...path]), handedColumns] as const);
+}
+
+/** The most refusals a seed check may answer for one seed entry. */
+export const SEED_REFUSALS_MAX = 64;
+
+/**
+ * The most UTF-16 code units a seed check's refusal sentence may hold, as `String.length` counts them: the bound the
+ * manifest schema gives a seed-only refusal sentence, which a load refusal shows as a seed check's sentence is shown.
+ */
+export const SEED_REFUSAL_SENTENCE_MAX_CHARACTERS = 2_000;
+
+/** The pattern of the field a seed check refuses: the form of a connection field's name. */
+const SEED_REFUSAL_FIELD = /^[a-z][A-Za-z0-9]{0,63}$/;
+
+/**
+ * What a seed check is handed, once per seed entry of its engine at each seed load, as Studio's own deep-frozen copy.
+ * The members it reads are its engine's seed members: its declared connection fields, its declared seed-only names, its
+ * connection string where its grant reads one, then `mcp`, `agentUser` and `agentPassword`; each list below is in that
+ * order.
+ * - `fields`: each of those members the entry writes whose value the file holds and that is not of the secret class,
+ *   as the file writes it;
+ * - `unjudged`: the names of those members the entry writes whose value the file does not hold, a credential reference
+ *   Studio resolves after the load; a reference's text is never handed;
+ * - `nonBlankSecrets`: the names of those members of the secret class (a password, a private key, a connection string,
+ *   an agent password, a declared field Studio grants the secret class) the entry writes as a text that is not blank,
+ *   absent or only white space being blank, a reference among them; a secret's value is never handed.
+ */
+export interface SeedCheckEntry {
+  readonly fields: Readonly<Record<string, unknown>>;
+  readonly unjudged: readonly string[];
+  readonly nonBlankSecrets: readonly string[];
+}
+
+/**
+ * One refusal a seed check answers: the field it refuses, one of the members its engine's seed entry may write,
+ * whether or not the entry writes it, and a sentence of one line that never quotes a value of the entry.
+ */
+export interface SeedRefusal {
+  readonly field: string;
+  readonly sentence: string;
+}
+
+/**
+ * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
+ * name, the estimates of a statistics read, the tables of a catalog capture, a request reading, a dialect's request,
+ * a text or null where the function writes no request for the object it was handed, or a seed check's refusals.
+ */
+export const FUNCTION_ANSWER_FORMS = Object.freeze({
+  "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
+  "/agent/overlay/dialect/catalogRead/compose/relations": "statement",
+  "/agent/overlay/dialect/catalogRead/compose/indexes": "statement",
+  "/agent/overlay/dialect/catalogRead/compose/statistics": "statement",
+  "/agent/overlay/dialect/catalogRead/declaredSchema": "schema",
+  "/agent/overlay/dialect/profileComposition/shapeTests/email": "fragment",
+  "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": "fragment",
+  "/agent/overlay/dialect/statistics/build": "estimates",
+  "/agent/overlay/dialect/catalogCapture/build": "tables",
+  "/statementLanguageData/agent/request/reader": "request-reading",
+  "/editor/dialect/requestFunctions/table": "request",
+  "/editor/dialect/requestFunctions/select": "request",
+  "/connection/connectionString/seedCheck": "seed-refusals",
+} as const satisfies Partial<Record<FunctionTableSlot, string>>);
+
+/** A slot whose answer form the SDK states. */
+export type AnsweredFunctionSlot = keyof typeof FUNCTION_ANSWER_FORMS;
+
+/** What each answer form reads as, once held to it. */
+interface AnswerForms {
+  readonly statement: string;
+  readonly fragment: string;
+  readonly schema: string;
+  readonly estimates: ReadonlyMap<string, AgentTableEstimate>;
+  readonly tables: ReadonlyMap<string, CapturedTable>;
+  readonly "request-reading": RequestReading;
+  readonly request: string | null;
+  readonly "seed-refusals": readonly SeedRefusal[];
+}
+
+/** The answer of a function at `Slot`, once held to its form. */
+export type FunctionAnswer<Slot extends AnsweredFunctionSlot> = AnswerForms[(typeof FUNCTION_ANSWER_FORMS)[Slot]];
+
+/**
+ * Why an answer is refused: a promise, where every slot answers synchronously; a value of another form; an empty text;
+ * a text, a list or a map past its bound; a request holding a control character other than a line feed, or a seed
+ * refusal's sentence holding any control character; or either holding a format character or a line or paragraph
+ * separator.
+ */
+export type FunctionAnswerRefusal =
+  | "thenable"
+  | "wrong-form"
+  | "empty"
+  | "over-bound"
+  | "control-character"
+  | "format-character";
+
+/** An answer held to its slot's form: the value Studio reads, or why it is refused. */
+export type FunctionAnswerCheck<Slot extends AnsweredFunctionSlot> =
+  | { readonly kind: "read"; readonly answer: FunctionAnswer<Slot> }
+  | { readonly kind: "refused"; readonly refusal: FunctionAnswerRefusal };
+
+/** The UTF-8 length of `value`, or more than `max` without encoding it where its UTF-16 length already is. */
+function utf8Bytes(value: string, max: number): number {
+  // Every UTF-16 code unit encodes to at least one byte, so a longer text is over the bound unread.
+  if (value.length > max) return value.length;
+  return new TextEncoder().encode(value).length;
+}
+
+/** A text answer held to a byte bound, or, with `characters`, to a character bound. */
+function textRefusal(answer: unknown, max: number, characters = false): FunctionAnswerRefusal | undefined {
+  if (typeof answer !== "string") return "wrong-form";
+  if (answer.length === 0) return "empty";
+  return (characters ? answer.length : utf8Bytes(answer, max)) > max ? "over-bound" : undefined;
+}
+
+/**
+ * A control character of Unicode category Cc other than the line feed: U+0000 to U+0009, U+000B to U+001F and U+007F
+ * to U+009F. A request is run or shown as it is written, so a carriage return, a tab or an escape could make the text
+ * a reader sees differ from the text that runs.
+ */
+const REQUEST_CONTROL_CHARACTER = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
+
+/**
+ * A format character of Unicode category Cf (a soft hyphen, a zero width character, a byte order mark, a bidirectional
+ * mark, embedding, override or isolate, among others), or the line separator U+2028 or the paragraph separator U+2029.
+ * Each is drawn as nothing or as a break where a reader looks for none, so the text a reader sees could differ from the
+ * text that runs; a request's one line break is the line feed.
+ */
+const REQUEST_FORMAT_CHARACTER = /[\p{Cf}\u2028\u2029]/u;
+
+/**
+ * A request answer held to its form: null, a decline, is read; otherwise a text of at least one and at most
+ * `DIALECT_REQUEST_MAX_BYTES` UTF-8 bytes holding no control character but a line feed, no format character and no
+ * line or paragraph separator.
+ */
+function requestRefusal(answer: unknown): FunctionAnswerRefusal | undefined {
+  if (answer === null) return undefined;
+  const refusal = textRefusal(answer, DIALECT_REQUEST_MAX_BYTES);
+  if (refusal !== undefined) return refusal;
+  if (REQUEST_CONTROL_CHARACTER.test(answer as string)) return "control-character";
+  return REQUEST_FORMAT_CHARACTER.test(answer as string) ? "format-character" : undefined;
+}
+
+/**
+ * The size of `value` when it is a `Map` whose prototype is `Map.prototype`, read by that prototype's own size getter,
+ * so neither an own `size` member nor a subclass's is read.
+ */
+function mapSize(value: unknown): number | undefined {
+  if (typeof value !== "object" || value === null || Object.getPrototypeOf(value) !== Map.prototype) return undefined;
+  const size = Object.getOwnPropertyDescriptor(Map.prototype, "size")?.get;
+  return size === undefined ? undefined : (Reflect.apply(size, value, []) as number);
+}
+
+/** An own data member that is a finite number or null, or undefined where it is not. */
+function estimateNumber(record: object, key: string): { readonly value: number | null } | undefined {
+  const read = readOwn(record, key);
+  if (read.kind !== "data") return undefined;
+  const { value } = read;
+  return value === null || (typeof value === "number" && Number.isFinite(value)) ? { value } : undefined;
+}
+
+/** A name a builder answers: a text of at most `ESTIMATE_NAME_MAX_CHARACTERS` characters. */
+function isEstimateName(value: unknown): value is string {
+  return typeof value === "string" && value.length <= ESTIMATE_NAME_MAX_CHARACTERS;
+}
+
+/** One column estimate as Studio's own frozen object, or undefined where it is not of the form. */
+function columnEstimate(value: unknown): AgentColumnEstimate | undefined {
+  if (!isPlainRecord(value)) return undefined;
+  const column = readOwn(value, "column");
+  const distinct = estimateNumber(value, "distinct");
+  const nullFraction = estimateNumber(value, "nullFraction");
+  if (column.kind !== "data" || !isEstimateName(column.value) || distinct === undefined || nullFraction === undefined) {
+    return undefined;
+  }
+  return Object.freeze({ column: column.value, distinct: distinct.value, nullFraction: nullFraction.value });
+}
+
+/**
+ * The estimates a statistics builder answered for `rows` rows, copied into Studio's own map of frozen plain objects:
+ * a `Map` of at most `rows` entries, each keyed by a name of at most `ESTIMATE_NAME_MAX_CHARACTERS` characters, each
+ * value a plain record of `estimatedRows`, a finite number or null, and `columns`, a list of plain records of `column`,
+ * `distinct` and `nullFraction`, at most `rows` column estimates in all, since a builder keeps no row it was not given.
+ * Members besides these are not copied.
+ */
+function estimatesOf(
+  answer: unknown,
+  rows: number,
+): { readonly map: ReadonlyMap<string, AgentTableEstimate> } | FunctionAnswerRefusal {
+  const size = mapSize(answer);
+  if (size === undefined) return "wrong-form";
+  if (size > rows) return "over-bound";
+  const copy = new Map<string, AgentTableEstimate>();
+  let columnCount = 0;
+  for (const [name, value] of Reflect.apply(Map.prototype.entries, answer, []) as Iterable<[unknown, unknown]>) {
+    if (!isEstimateName(name) || !isPlainRecord(value)) return "wrong-form";
+    const estimatedRows = estimateNumber(value, "estimatedRows");
+    const columns = readOwn(value, "columns");
+    if (estimatedRows === undefined || columns.kind !== "data" || !Array.isArray(columns.value)) return "wrong-form";
+    const list: unknown[] = columns.value;
+    columnCount += list.length;
+    if (columnCount > rows) return "over-bound";
+    const read: AgentColumnEstimate[] = [];
+    for (let index = 0; index < list.length; index += 1) {
+      const item = readOwn(list, String(index));
+      const estimate = item.kind === "data" ? columnEstimate(item.value) : undefined;
+      if (estimate === undefined) return "wrong-form";
+      read.push(estimate);
+    }
+    copy.set(name, Object.freeze({ estimatedRows: estimatedRows.value, columns: Object.freeze(read) }));
+  }
+  return { map: copy };
+}
+
+/** A value read where a capture answers a member, or why it is refused. */
+type CaptureRead<T> = { readonly value: T } | FunctionAnswerRefusal;
+
+/** A text of at most `max` characters, at an own data member that is required unless `optional`. */
+function captureText(record: object, key: string, max: number, optional = false): CaptureRead<string | undefined> {
+  const read = readOwn(record, key);
+  if (read.kind === "accessor") return "wrong-form";
+  if (read.kind === "absent" || read.value === undefined) return optional ? { value: undefined } : "wrong-form";
+  if (typeof read.value !== "string") return "wrong-form";
+  return read.value.length > max ? "over-bound" : { value: read.value };
+}
+
+/** A boolean at an own data member that is required unless `optional`. */
+function captureBoolean(record: object, key: string, optional = false): CaptureRead<boolean | undefined> {
+  const read = readOwn(record, key);
+  if (read.kind === "accessor") return "wrong-form";
+  if (read.kind === "absent" || read.value === undefined) return optional ? { value: undefined } : "wrong-form";
+  return typeof read.value === "boolean" ? { value: read.value } : "wrong-form";
+}
+
+/**
+ * The list at the own data member `key` of `record`, at most `max` items, each read by its own index descriptor and
+ * held by `item`, as a frozen list of what `item` answered; a hole is refused.
+ */
+function captureList<T>(
+  record: object,
+  key: string,
+  max: number,
+  item: (value: unknown) => CaptureRead<T>,
+): CaptureRead<readonly T[]> {
+  const read = readOwn(record, key);
+  if (read.kind !== "data" || !Array.isArray(read.value)) return "wrong-form";
+  const list: unknown[] = read.value;
+  if (list.length > max) return "over-bound";
+  const copy: T[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const at = readOwn(list, String(index));
+    if (at.kind !== "data") return "wrong-form";
+    const held = item(at.value);
+    if (typeof held === "string") return held;
+    copy.push(held.value);
+  }
+  return { value: Object.freeze(copy) };
+}
+
+/** The members of `entries` whose value is defined, as one frozen record. */
+function definedRecord<T>(entries: readonly (readonly [string, unknown])[]): T {
+  return Object.freeze(Object.fromEntries(entries.filter(([, value]) => value !== undefined))) as T;
+}
+
+/** One column a capture answered, as Studio's own frozen record of `ColumnSchema`'s members. */
+function capturedColumn(value: unknown): CaptureRead<ColumnSchema> {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const name = captureText(value, "name", CAPTURE_NAME_MAX_CHARACTERS);
+  const type = captureText(value, "type", CAPTURE_TEXT_MAX_CHARACTERS);
+  const baseType = captureText(value, "baseType", CAPTURE_TEXT_MAX_CHARACTERS, true);
+  const declaredType = captureText(value, "declaredType", CAPTURE_TEXT_MAX_CHARACTERS, true);
+  const nullable = captureBoolean(value, "nullable");
+  const isPrimary = captureBoolean(value, "isPrimary");
+  const defaultValue = captureText(value, "defaultValue", CAPTURE_TEXT_MAX_CHARACTERS, true);
+  const defaultExpression = captureText(value, "defaultExpression", CAPTURE_TEXT_MAX_CHARACTERS, true);
+  const provenance = captureText(value, "provenance", CAPTURE_NAME_MAX_CHARACTERS, true);
+  const projectable = captureBoolean(value, "projectable", true);
+  const reads = {
+    name,
+    type,
+    baseType,
+    declaredType,
+    nullable,
+    isPrimary,
+    defaultValue,
+    defaultExpression,
+    provenance,
+    projectable,
+  };
+  const entries: [string, unknown][] = [];
+  for (const [key, read] of Object.entries(reads)) {
+    if (typeof read === "string") return read;
+    entries.push([key, read.value]);
+  }
+  if (typeof provenance !== "string" && provenance.value !== undefined && provenance.value !== "sampled") {
+    return "wrong-form";
+  }
+  return { value: definedRecord<ColumnSchema>(entries) };
+}
+
+/** One index a capture answered, as Studio's own frozen record of `IndexSchema`'s members. */
+function capturedIndex(value: unknown): CaptureRead<IndexSchema> {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const name = captureText(value, "name", CAPTURE_NAME_MAX_CHARACTERS);
+  if (typeof name === "string") return name;
+  const columns = captureList(value, "columns", ANSWER_LIST_MAX.columns, (column) =>
+    typeof column !== "string"
+      ? "wrong-form"
+      : column.length > CAPTURE_TEXT_MAX_CHARACTERS
+        ? "over-bound"
+        : { value: column },
+  );
+  if (typeof columns === "string") return columns;
+  const unique = captureBoolean(value, "unique");
+  if (typeof unique === "string") return unique;
+  // The SDK's `IndexSchema` types its columns as a mutable list, as Studio's own type has them; the copy is frozen.
+  return {
+    value: Object.freeze({ name: name.value, columns: columns.value as string[], unique: unique.value }) as IndexSchema,
+  };
+}
+
+/** One foreign key a capture answered, as Studio's own frozen record of `ForeignKeySchema`'s members. */
+function capturedForeignKey(value: unknown): CaptureRead<ForeignKeySchema> {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const entries: [string, unknown][] = [];
+  for (const key of ["columnName", "referencedTable", "referencedColumn"]) {
+    const read = captureText(value, key, CAPTURE_NAME_MAX_CHARACTERS);
+    if (typeof read === "string") return read;
+    entries.push([key, read.value]);
+  }
+  return { value: definedRecord<ForeignKeySchema>(entries) };
+}
+
+/** The count of rows over every kind in the map of lists a capture builder was called with, the caller's own map. */
+function rowCount(rows: unknown): number {
+  if (mapSize(rows) === undefined) return 0;
+  let count = 0;
+  for (const list of Reflect.apply(Map.prototype.values, rows, []) as Iterable<unknown>) {
+    if (Array.isArray(list)) count += list.length;
+  }
+  return count;
+}
+
+/**
+ * The tables a capture builder answered for `rows` rows in all, copied into Studio's own map of frozen plain objects:
+ * a `Map` whose prototype is `Map.prototype` and that holds no own member, of at most `rows` entries, since a builder
+ * names no table it read no row of; each keyed by a text of at most `CAPTURE_NAME_MAX_CHARACTERS` characters, each
+ * value a plain record whose `name` equals its key, whose `kind` is absent or such a text, and whose `columns`,
+ * `indexes` and `foreignKeys` are lists of the members of `ColumnSchema`, `IndexSchema` and `ForeignKeySchema`, each list
+ * at most its bound in an object detail (`ANSWER_LIST_MAX`). A name is at most `CAPTURE_NAME_MAX_CHARACTERS`
+ * characters and any other text at most `CAPTURE_TEXT_MAX_CHARACTERS`. An optional member present as undefined is read
+ * as absent, and members besides these are not copied.
+ */
+function tablesOf(
+  answer: unknown,
+  rows: number,
+): { readonly map: ReadonlyMap<string, CapturedTable> } | FunctionAnswerRefusal {
+  const size = mapSize(answer);
+  if (size === undefined || Reflect.ownKeys(answer as object).length !== 0) return "wrong-form";
+  if (size > rows) return "over-bound";
+  const copy = new Map<string, CapturedTable>();
+  for (const [key, value] of Reflect.apply(Map.prototype.entries, answer, []) as Iterable<[unknown, unknown]>) {
+    if (typeof key !== "string" || !isPlainRecord(value)) return "wrong-form";
+    if (key.length > CAPTURE_NAME_MAX_CHARACTERS) return "over-bound";
+    const name = captureText(value, "name", CAPTURE_NAME_MAX_CHARACTERS);
+    if (typeof name === "string") return name;
+    if (name.value !== key) return "wrong-form";
+    const kind = captureText(value, "kind", CAPTURE_NAME_MAX_CHARACTERS, true);
+    if (typeof kind === "string") return kind;
+    const columns = captureList(value, "columns", ANSWER_LIST_MAX.columns, capturedColumn);
+    if (typeof columns === "string") return columns;
+    const indexes = captureList(value, "indexes", ANSWER_LIST_MAX.indexes, capturedIndex);
+    if (typeof indexes === "string") return indexes;
+    const foreignKeys = captureList(value, "foreignKeys", ANSWER_LIST_MAX.foreignKeys, capturedForeignKey);
+    if (typeof foreignKeys === "string") return foreignKeys;
+    copy.set(
+      key,
+      Object.freeze({
+        name: key,
+        ...(kind.value !== undefined && { kind: kind.value }),
+        columns: columns.value,
+        indexes: indexes.value,
+        foreignKeys: foreignKeys.value,
+      }),
+    );
+  }
+  return { map: copy };
+}
+
+/**
+ * A request reading, held to its form and copied into Studio's own frozen record: a plain record whose own keys are
+ * exactly `admitted`, a boolean, and, where it is true, `identity`, a text of 1 to `REQUEST_IDENTITY_MAX_CHARACTERS`
+ * code units, or, where it is false, `refusal`, a text of the refusal code form. Each is read by its own data
+ * descriptor, so a getter is refused and never called. Whether the code is one the language declares is its caller's to
+ * read, since the reader is handed the request alone.
+ */
+function readingOf(answer: unknown): RequestReading | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer)) return "wrong-form";
+  const admitted = readOwn(answer, "admitted");
+  if (admitted.kind !== "data" || typeof admitted.value !== "boolean") return "wrong-form";
+  const member = admitted.value ? "identity" : "refusal";
+  const keys = Reflect.ownKeys(answer);
+  if (keys.length !== 2 || !keys.includes(member)) return "wrong-form";
+  const read = readOwn(answer, member);
+  if (read.kind !== "data" || typeof read.value !== "string") return "wrong-form";
+  if (admitted.value) {
+    const refusal = textRefusal(read.value, REQUEST_IDENTITY_MAX_CHARACTERS, true);
+    return refusal ?? Object.freeze({ admitted: true, identity: read.value });
+  }
+  return read.value.length <= REFUSAL_CODE_MAX_CHARACTERS && REFUSAL_CODE.test(read.value)
+    ? Object.freeze({ admitted: false, refusal: read.value })
+    : "wrong-form";
+}
+
+/**
+ * A control character of Unicode category Cc, the line feed included: a seed refusal's sentence is shown as one line of
+ * a load refusal, which the server log and the admin seed report show as written.
+ */
+const SENTENCE_CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
+
+/**
+ * A seed check's refusals, held to their form and copied into Studio's own frozen list of frozen records: an `Array`
+ * whose prototype is `Array.prototype`, of at most `SEED_REFUSALS_MAX` items, each index an own data property, no hole;
+ * each item a plain record whose own keys are exactly `field` and `sentence`, each an own data property: `field` a text
+ * of the connection field name form, and `sentence` a text of 1 to `SEED_REFUSAL_SENTENCE_MAX_CHARACTERS` code units
+ * holding no control character, no format character and no line or paragraph separator. Whether the field is one the
+ * engine's seed entry may write is its caller's to read, since the check's engine is not handed here.
+ */
+function seedRefusalsOf(answer: unknown): readonly SeedRefusal[] | FunctionAnswerRefusal {
+  if (!Array.isArray(answer) || Object.getPrototypeOf(answer) !== Array.prototype) return "wrong-form";
+  const list: unknown[] = answer;
+  if (list.length > SEED_REFUSALS_MAX) return "over-bound";
+  const copy: SeedRefusal[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const item = readOwn(list, String(index));
+    if (item.kind !== "data" || !isPlainRecord(item.value)) return "wrong-form";
+    const keys = Reflect.ownKeys(item.value);
+    if (keys.length !== 2 || !keys.includes("field") || !keys.includes("sentence")) return "wrong-form";
+    const field = readOwn(item.value, "field");
+    const sentence = readOwn(item.value, "sentence");
+    if (field.kind !== "data" || typeof field.value !== "string" || !SEED_REFUSAL_FIELD.test(field.value)) {
+      return "wrong-form";
+    }
+    if (sentence.kind !== "data") return "wrong-form";
+    const refusal = textRefusal(sentence.value, SEED_REFUSAL_SENTENCE_MAX_CHARACTERS, true);
+    if (refusal !== undefined) return refusal;
+    const text = sentence.value as string;
+    if (SENTENCE_CONTROL_CHARACTER.test(text)) return "control-character";
+    if (REQUEST_FORMAT_CHARACTER.test(text)) return "format-character";
+    copy.push(Object.freeze({ field: field.value, sentence: text }));
+  }
+  return Object.freeze(copy);
+}
+
+/**
+ * `answer`, what the function at `slot` answered when it was called with copies of `args`, held to the slot's form and
+ * bound: a composed statement, a text of at least one and at most `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a shape
+ * test, a text of at least one and at most `SHAPE_TEST_MAX_BYTES` bytes; a schema name, a text of at least one and at
+ * most `MAX_CATALOG_SELECTOR_LENGTH` characters; a statistics read's estimates as `estimatesOf` reads them, against the
+ * rows the builder was called with, `args[0]`; a catalog capture's tables as `tablesOf` reads them, against the
+ * rows of every kind the builder was called with, `args[0]`, a map of lists; a request reading as `readingOf` reads it;
+ * a dialect's request as `requestRefusal` reads it, null read as the function's decline; and a seed check's refusals
+ * as `seedRefusalsOf` reads them. `args` are the caller's own arguments,
+ * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
+ * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
+ * answer, and never throws for an answer that holds no Proxy, whose traps are the package's own code.
+ */
+export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
+  slot: Slot,
+  answer: unknown,
+  args: readonly unknown[],
+): FunctionAnswerCheck<Slot> {
+  if (answer instanceof Promise) return { kind: "refused", refusal: "thenable" };
+  const form = FUNCTION_ANSWER_FORMS[slot];
+  if (form === "estimates") {
+    const [rows] = args;
+    const estimates = estimatesOf(answer, Array.isArray(rows) ? rows.length : 0);
+    if (typeof estimates === "string") return { kind: "refused", refusal: estimates };
+    return { kind: "read", answer: estimates.map as FunctionAnswer<Slot> };
+  }
+  if (form === "tables") {
+    const tables = tablesOf(answer, rowCount(args[0]));
+    if (typeof tables === "string") return { kind: "refused", refusal: tables };
+    return { kind: "read", answer: tables.map as FunctionAnswer<Slot> };
+  }
+  if (form === "request-reading") {
+    const reading = readingOf(answer);
+    if (typeof reading === "string") return { kind: "refused", refusal: reading };
+    return { kind: "read", answer: reading as FunctionAnswer<Slot> };
+  }
+  if (form === "seed-refusals") {
+    const refusals = seedRefusalsOf(answer);
+    if (typeof refusals === "string") return { kind: "refused", refusal: refusals };
+    return { kind: "read", answer: refusals as FunctionAnswer<Slot> };
+  }
+  const refusal =
+    form === "statement"
+      ? textRefusal(answer, COMPOSED_STATEMENT_MAX_BYTES)
+      : form === "fragment"
+        ? textRefusal(answer, SHAPE_TEST_MAX_BYTES)
+        : form === "request"
+          ? requestRefusal(answer)
+          : textRefusal(answer, MAX_CATALOG_SELECTOR_LENGTH, true);
+  // The text reader that refused nothing read a string, the form of every text slot, or a request's null.
+  return refusal === undefined
+    ? { kind: "read", answer: answer as FunctionAnswer<Slot> }
+    : { kind: "refused", refusal };
+}

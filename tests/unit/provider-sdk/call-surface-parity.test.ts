@@ -171,6 +171,7 @@ import type {
   WithAdmittedFile,
   WithAdmittedHostPaths,
 } from "@/lib/types";
+import type { getAppVersion } from "@/lib/app-version";
 import { ADMITTED_FILE, ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END, TUNNEL_ROUTE } from "@/lib/types";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -322,7 +323,6 @@ const CONNECTION_CENSUS = {
   instanceName: connectionField(),
   localDataCenter: connectionField(),
   authSource: connectionField(),
-  saslMechanism: connectionField(),
   allowInsecureAuth: connectionField(),
   dataServers: connectionField(),
   warehouse: connectionField(),
@@ -540,9 +540,9 @@ const READ_ONLY_BUDGET_CENSUS = {
   maxResultRows: { where: "read-budget", member: "maxRows" },
   maxResultBytes: { where: "read-budget", member: "maxBytes" },
   readAllowance: {
-    where: "host",
-    reason:
-      "The billed-read allowance is a ledger the host charges synchronously as each request is sent, which no frame carries, so it reaches only a legacy provider, through the bridge's read-only statement session, until the contract carries it in a form that crosses a frame.",
+    where: "call-context",
+    member: "readAllowance",
+    note: "the run's or the call's ledger, a host service on a read-only execute's context",
   },
 } as const satisfies { readonly [K in keyof Required<ReadOnlyStatementBudget>]: ConsolePlacement };
 
@@ -617,9 +617,9 @@ const TREE_ARGUMENT_COUNTS: { readonly [K in keyof ObjectTreeProvider]-?: number
   describeObjects: 4 satisfies Required<Parameters<ObjectTreeProvider["describeObjects"]>>["length"],
 };
 
-/** Why the billed-read allowance stays with the host. */
+/** Why the billed-read allowance stays with the host on the tree reads. */
 const READ_ALLOWANCE_REASON =
-  "The billed-read allowance is the per-run ledger of the agent and MCP, which read the tree on the profiled cache; the object routes and the VS Code backend never pass one, and it reaches a legacy provider's tree reads through the bridge's session input until the contract carries it.";
+  "The billed-read allowance is the per-run ledger of the agent and MCP, which read the tree on the profiled cache; the object routes and the VS Code backend never pass one, and it reaches a legacy provider's tree reads through the bridge's session input; the contract carries it only on a read-only execute's context.";
 
 const OBJECT_READ_OPTIONS_CENSUS = {
   readAllowance: { where: "host", reason: READ_ALLOWANCE_REASON },
@@ -1044,9 +1044,8 @@ describe("the call surface census", () => {
       ["ReadOnlyStatementBudget.statementTimeoutMs", "call-context"],
       ["ReadOnlyStatementBudget.maxResultRows", "read-budget"],
       ["ReadOnlyStatementBudget.maxResultBytes", "read-budget"],
-      ["ReadOnlyStatementBudget.readAllowance", "host"],
+      ["ReadOnlyStatementBudget.readAllowance", "call-context"],
     ]);
-    expect(READ_ONLY_BUDGET_CENSUS.readAllowance.reason).toMatch(/^[A-Z][^\n]*\.$/);
     expect(sameModes).toBe(true);
     expect<readonly string[]>([...READ_ONLY_MODES]).toEqual(["execute", "estimate-plan"]);
   });
@@ -1719,7 +1718,8 @@ describe("the call surface census", () => {
       Mutual<EndScopeAnswer["openTransaction"], OpenQueryTransactionOutcome>,
       Mutual<CancelAnswer["cancelled"], Awaited<ReturnType<QueryCancelProvider["cancelQuery"]>>>,
       Mutual<NonNullable<TransactionAnswer["stateReported"]>, BeginTransactionResult["stateReported"]>,
-    ] = [true, true, true, true, true, true, true, true, true, true, true];
+      Mutual<NonNullable<CallContext["studioVersion"]>, NonNullable<ReturnType<typeof getAppVersion>>>,
+    ] = [true, true, true, true, true, true, true, true, true, true, true, true];
 
     // A sample of each shape crosses both ways, so the types above are not only declared but used.
     const tls: SSLConfig = { mode: "verify-full", caCert: "ca", rejectUnauthorized: true };
@@ -1736,7 +1736,7 @@ describe("the call surface census", () => {
     const sdkFarEnd: SdkTunnelFarEnd = farEnd;
     const farEndBack: TunnelFarEnd = sdkFarEnd;
 
-    expect(parity).toEqual([true, true, true, true, true, true, true, true, true, true, true]);
+    expect(parity).toEqual([true, true, true, true, true, true, true, true, true, true, true, true]);
     expect(back).toEqual([tls, egress, trust, pool]);
     expect(farEndBack).toEqual(farEnd);
   });

@@ -307,14 +307,21 @@ cp THIRD_PARTY_NOTICES.txt "$PAYLOAD_DIR/THIRD_PARTY_NOTICES.txt"
 # SEED_ASSETS_DIR, which every launcher sets to this directory of its payload
 # (docs/DISTRIBUTION.md, "Built-in sample assets"), so output file tracing
 # never includes them: copy explicitly (mirrors the Dockerfile runner stage
-# COPY). Every asset the sample table
-# (src/lib/seed/samples.ts) pins must be here.
-for asset in seed-assets/sqlite/employee.db seed-assets/libredb/sample.libredb; do
+# COPY). Every file the repository tracks under seed-assets/, the assets the
+# sample table (src/lib/seed/samples.ts) pins among them, must be here; no
+# asset is named, so a sample that moves into its provider package, whose
+# asset ships in its artifact under providers/, leaves this step as it is.
+TRACKED_SEED_ASSETS="$(git ls-files seed-assets)"
+if [ -z "$TRACKED_SEED_ASSETS" ]; then
+  echo "git lists no tracked file under seed-assets - the repo checkout is incomplete" >&2
+  exit 1
+fi
+while IFS= read -r asset; do
   if [ ! -f "$asset" ]; then
     echo "$asset not found - the repo checkout is incomplete" >&2
     exit 1
   fi
-done
+done <<< "$TRACKED_SEED_ASSETS"
 rm -rf "$PAYLOAD_DIR/seed-assets"
 cp -R seed-assets "$PAYLOAD_DIR/seed-assets"
 

@@ -16,6 +16,7 @@ import { NextRequest } from "next/server";
 import * as realAuth from "@/lib/auth";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
+import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import { servedClientPacks } from "@/lib/agent/languages/server";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
@@ -27,9 +28,11 @@ import {
   servedEngines,
 } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { committedDeclarations, MARKER, sentencesOf, stringsOf } from "../helpers/client-facts-census";
+import { shippedEngines } from "../helpers/shipped-engines";
 import { AGENT_PACKAGE_ENGINES, agentPackageCatalog } from "../helpers/agent-package-catalog";
 import { acmereadData } from "../helpers/declared-agent-language";
 import {
@@ -64,6 +67,7 @@ const CLIENT_GRANT_KEYS = [
   "agentExecution",
   "agentReadings",
   "confirmExemptForms",
+  "connectionFieldClasses",
   "decidesAlone",
   "maskingExemptColumns",
   "readsSqlText",
@@ -75,7 +79,8 @@ const CLIENT_GRANT_KEYS = [
 
 /**
  * The names no member of the body holds at any level: a register row's and a claim request's top members, the
- * declaration segments the browser is never served, and the grants the record keeps that the browser does not read.
+ * declaration segments the browser is never served, the SQL text's redaction, which is a claim, and the grants the
+ * record keeps that the browser does not read.
  */
 const FORBIDDEN_KEYS = [
   "legacy",
@@ -88,9 +93,8 @@ const FORBIDDEN_KEYS = [
   "agent",
   "safeguards",
   "request",
-  "sqlText",
-  "grammar",
-  "migrationDdl",
+  "redaction",
+  "grammarSha256",
   "maintenanceSpecs",
   "seedOnly",
   "readsTrustMaterial",
@@ -152,33 +156,42 @@ function languageManifest(data: NonNullable<StatementLanguageData>): ProviderMan
   });
 }
 
-/** The planted engine whose SQL text states the completion keyword `keyword`. */
-function sqlManifest(keyword: string): ProviderManifest {
-  return admittedManifest("acmecatsql", (engine) => {
+/** The planted engine `id` whose SQL text states the completion keyword `keyword`. */
+function sqlManifest(keyword: string, id = "acmecatsql"): ProviderManifest {
+  return admittedManifest(id, (engine) => {
     const sqlText = engine.sqlText as { grammar: { completionWords: { keywords: string[] } } };
     sqlText.grammar.completionWords.keywords = [keyword];
   });
 }
 
 /**
- * The catalog of the legacy records, two plain admitted packages, the language engine, the SQL engine and one refused
- * package naming `acmecatgone`. With `reviewLanguage`, the language engine's register row reviews its statement language
- * data and grants its language, decides-alone and text-not-SQL; without, it has no row. The SQL engine's row reviews no
- * grammar.
+ * The catalog of the legacy records, two plain admitted packages, the language engine, the SQL engine, the reviewed SQL
+ * engine and one refused package naming `acmecatgone`. With `reviewLanguage`, the language engine's register row
+ * reviews its statement language data and grants its language, decides-alone and text-not-SQL; without, it has no row.
+ * The SQL engine's row reviews no grammar; the reviewed SQL engine's reviews the grammar it declares.
  */
 function plantedCatalog(reviewLanguage: boolean) {
   const data = acmereadData("acmecatql");
   const keyword = markedKeyword();
+  const reviewedKeyword = markedKeyword();
   const lang = markedPackage("lang", languageManifest(data));
   const sql = markedPackage("sql", sqlManifest(keyword));
+  const reviewedManifest = sqlManifest(reviewedKeyword, "acmecatsqlreviewed");
+  const reviewed = markedPackage("sqlreviewed", reviewedManifest);
   const admitted = [
     markedPackage("one", admittedManifest("acmecatone")),
     markedPackage("two", admittedManifest("acmecattwo")),
     lang,
     sql,
+    reviewed,
   ];
   const refused = { name: `acme-cat-gone-${randomUUID()}`, version: markedVersion(2), engines: ["acmecatgone"] };
-  const rows: RegisterRow[] = [packageRow(sql, "acmecatsql")];
+  const reviewedText = reviewedManifest.engines[0]?.sqlText;
+  if (reviewedText === null || reviewedText === undefined) throw new Error("the fixture manifest states no SQL text");
+  const rows: RegisterRow[] = [
+    packageRow(sql, "acmecatsql"),
+    packageRow(reviewed, "acmecatsqlreviewed", { grammarSha256: grammarSha256(reviewedText.grammar) }),
+  ];
   if (reviewLanguage) {
     rows.push(
       packageRow(lang, "acmecatlang", {
@@ -194,7 +207,7 @@ function plantedCatalog(reviewLanguage: boolean) {
     [{ ...refused, code: "PROVIDER_LOAD_FAILED" }],
     parseGrantRegister(rows, LEGACY_ENGINE_IDS),
   );
-  return { catalog, admitted, refused, data, keyword };
+  return { catalog, admitted, refused, data, keyword, reviewedKeyword };
 }
 
 /** The entry of `id` in `catalog`. */
@@ -212,14 +225,29 @@ function entryOf(catalog: ClientCatalog, id: string) {
 function expectedRail(entry: { readonly grants: { readonly statementLanguage: string | null } }) {
   const granted = entry.grants.statementLanguage;
   if (granted === null || Object.hasOwn(MODULE_CLIENT_PACKS, granted)) return null;
-  const packs = servedClientPacks() as Readonly<Record<string, (typeof MODULE_CLIENT_PACKS)["sql"]>>;
-  return { reads: packs[granted]?.posture.reads(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets) };
+  const packs = servedClientPacks() as Readonly<Record<string, AgentLanguageClientPack>>;
+  const posture = packs[granted]?.posture;
+  const plan = posture?.plan?.();
+  return {
+    reads: posture?.reads(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets),
+    ...(plan === undefined ? {} : { plan: { qualifier: plan.qualifier, title: plan.title, body: plan.body } }),
+  };
 }
 
-/** The posture texts of the statement language data `data`'s agent part: the only text of it the body may carry. */
+/**
+ * The posture texts of the statement language data `data`'s agent part, its plan posture's included where it states
+ * one: the only text of it the body may carry.
+ */
 function postureTextsOf(data: NonNullable<StatementLanguageData>): unknown[] {
   const posture = data.agent?.text.posture;
-  return posture === undefined ? [] : [posture.qualifier, posture.title, posture.body];
+  if (posture === undefined) return [];
+  const plan = posture.plan ?? null;
+  return [
+    posture.qualifier,
+    posture.title,
+    posture.body,
+    ...(plan === null ? [] : [plan.qualifier, plan.title, plan.body]),
+  ];
 }
 
 /** Every key of every object `value` holds, itself included, with its path. */
@@ -255,7 +283,7 @@ describe("GET /api/engines", () => {
     expect(body.engines.map(({ id }) => id).slice(LEGACY_ENGINES.size)).toEqual(
       [...catalog.engines.keys()].slice(LEGACY_ENGINES.size),
     );
-    expect(body.engines.length).toBe(LEGACY_ENGINES.size + 4);
+    expect(body.engines.length).toBe(LEGACY_ENGINES.size + 5);
     for (const engine of body.engines) {
       const record = catalog.engines.get(engine.id);
       if (record === undefined) throw new Error(`no record of ${engine.id}`);
@@ -309,15 +337,18 @@ describe("GET /api/engines", () => {
     expect(other.headers.get("ETag")).not.toBe(etag);
   });
 
-  test("the body holds no register row, claim request, grammar, or agent, MCP or request-form text but the agent rail's posture words", async () => {
-    const { catalog, data, keyword } = plantedCatalog(true);
+  test("the body holds no register row, claim request, redaction, grammar no register row reviews, or agent, MCP or request-form text but the agent rail's posture words", async () => {
+    const { catalog, data, keyword, reviewedKeyword } = plantedCatalog(true);
     installServerCatalog(catalog);
     const { catalog: body, text } = await catalogOf(await get());
 
     // Exact key sets.
     expect(Object.keys(body).sort()).toEqual(["engines", "unavailable"]);
     for (const engine of body.engines) {
-      expect([engine.id, Object.keys(engine).sort()]).toEqual([engine.id, ["agentRail", "client", "grants", "id"]]);
+      expect([engine.id, Object.keys(engine).sort()]).toEqual([
+        engine.id,
+        ["agentRail", "client", "declaredCatalogCapture", "grants", "id", "presentation", "relatives", "sqlText"],
+      ]);
       expect([engine.id, Object.keys(engine.grants).sort()]).toEqual([engine.id, CLIENT_GRANT_KEYS]);
     }
     for (const entry of body.unavailable) expect(Object.keys(entry).sort()).toEqual(["codes", "id"]);
@@ -329,27 +360,49 @@ describe("GET /api/engines", () => {
     const unserved = registerGrantKeys.filter((key) => !CLIENT_GRANT_KEYS.includes(key));
     expect(unserved.length).toBeGreaterThan(0);
     const forbidden = new Set([...FORBIDDEN_KEYS, ...unserved]);
-    const stray = keysOf(body).filter((at) => forbidden.has(at.slice(at.lastIndexOf(".") + 1)));
+    // A migration DDL's reasons are its declared refusal sentences, served with it, not a register row's reasons.
+    const stray = keysOf(body).filter(
+      (at) => forbidden.has(at.slice(at.lastIndexOf(".") + 1)) && !/\.client\.migrationDdl\.reasons$/.test(at),
+    );
     expect(stray).toEqual([]);
 
     // No agent, MCP or request-form sentence of a bundled declaration's language, nor any text of the planted one's,
     // but the parts of its posture's qualifier, title and body, which the agent rail draws.
-    const bundled = committedDeclarations().flatMap((declaration) => {
-      const declared = declaration.statementLanguageData;
-      if (declared === null) return [];
+    const unpostured = (declared: NonNullable<StatementLanguageData>): string[] => {
       const posture = new Set(stringsOf(postureTextsOf(declared)));
       return sentencesOf(declared.agent).filter((sentence) => !posture.has(sentence));
+    };
+    const bundled = committedDeclarations().flatMap((declaration) => {
+      const declared = declaration.statementLanguageData;
+      return declared === null ? [] : unpostured(declared);
     });
     const plantedPosture = new Set(stringsOf(postureTextsOf(data)));
     const planted = stringsOf(data.agent).filter((sentence) => MARKER.test(sentence) && !plantedPosture.has(sentence));
-    // Vacuity: the census reads at least one planted sentence. No bundled declaration states a language as data since
-    // Kafka, the one engine that did, moved into its provider package.
-    expect(bundled).toEqual([]);
+    // Vacuity: the census reads at least one planted sentence, and the shipped engines' declarations and manifests state
+    // such sentences; the committed declarations read here state exactly the legacy engines' part of them.
+    const shipped = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData === null
+        ? []
+        : unpostured(declaration.statementLanguageData).map((sentence) => ({ layout, sentence })),
+    );
+    expect(shipped.length).toBeGreaterThan(0);
+    expect([...bundled].sort()).toEqual(
+      shipped
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ sentence }) => sentence)
+        .sort(),
+    );
     expect(planted.length).toBeGreaterThan(0);
     const found = [...bundled, ...planted].filter((sentence) => text.includes(JSON.stringify(sentence).slice(1, -1)));
     expect(found).toEqual([]);
-    // No grammar text: the planted completion keyword is nowhere in the body.
+    // No grammar text no row reviews: the unreviewed engine's completion keyword is nowhere in the body, and the
+    // reviewed engine's grammar is served, its keyword with it.
     expect(text.includes(keyword)).toBe(false);
+    expect(entryOf(body, "acmecatsql").sqlText).toBeNull();
+    expect(entryOf(body, "acmecatsqlreviewed").sqlText?.declared.grammar.completionWords.keywords).toEqual([
+      reviewedKeyword,
+    ]);
+    expect(text.includes(reviewedKeyword)).toBe(true);
   });
 
   test("a served engine's entry carries its agent rail texts composed by the server", async () => {
@@ -358,10 +411,17 @@ describe("GET /api/engines", () => {
     const seconds = String(bounds.statementTimeoutMs / 1000);
 
     // Nothing installed: every bundled engine granted a language declared as data carries its words, every other null.
-    // None is granted one since Kafka, the one engine that was, moved into its provider package.
+    // Those are the legacy part of the shipped engines whose declaration or manifest states agent data.
     const bundled = (await catalogOf(await get())).catalog;
     const worded = bundled.engines.filter((engine) => engine.agentRail !== null).map(({ id }) => id);
-    expect(worded).toEqual([]);
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent);
+    expect(stating.length).toBeGreaterThan(0);
+    expect([...worded].sort()).toEqual(
+      stating
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ id }) => id)
+        .sort(),
+    );
     for (const engine of bundled.engines) {
       expect([engine.id, engine.agentRail]).toEqual([engine.id, expectedRail(engine) as never]);
     }
@@ -431,8 +491,7 @@ describe("GET /api/engines", () => {
         expect([id, grants.reviewedGrammar, grants.confirmExemptForms]).toEqual([id, false, []]);
       }
       for (const id of ["acmecatlang", "acmecatsql"]) {
-        const entry = entryOf(body, id);
-        expect([id, keysOf(entry).filter((at) => /\.(grammar|sqlText)$/.test(at))]).toEqual([id, []]);
+        expect([id, entryOf(body, id).sqlText]).toEqual([id, null]);
       }
       expect(text.includes(keyword)).toBe(false);
       forgetServerCatalog();

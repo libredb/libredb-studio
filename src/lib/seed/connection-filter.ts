@@ -1,11 +1,14 @@
 import { SEED_ONLY_FIELDS, seedOnlyProjectionRefusal } from "@/lib/db/connection-fields";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineRecord, servedEngineRecord, serverEngine } from "@/lib/db/server-catalog";
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
+import { withoutSecretFields } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection, DatabaseType, SSLConfig } from "@/lib/types";
 import { KUBERNETES_REVIEWED_ROLE } from "./roles";
 import {
   isBundledSeedConnection,
   type ManagedConnection,
   type PackageSeedConnection,
+  packageSeedFields,
   type SeedConnection,
   type SeedDefaults,
   type SeedFileConnection,
@@ -92,6 +95,15 @@ function assertAgentCredentialNotSuperseded(conn: SeedFileConnection): void {
 }
 
 /**
+ * A copy of `connection`, a listed connection, without every secret field: core's, and those its engine declares
+ * secret under Studio's grant (`storedFieldClasses`). What GET /api/connections/managed hands a reader that may use a
+ * connection but must not hold its credentials, as `withoutSecretFields` (src/lib/storage/secret-fields.ts) walks it.
+ */
+export function withoutListedSecrets(connection: ManagedConnection): ManagedConnection {
+  return withoutSecretFields(connection, storedFieldClasses(connection.type));
+}
+
+/**
  * The connections of `connections` these roles may see, each projected for them: a bundled engine's by
  * `projectSeedConnection`, a provider package engine's by `projectPackageSeedConnection` with the record its type names.
  *
@@ -129,7 +141,17 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
   assertReadOnlySeedIsManaged(conn);
   assertAgentCredentialSeedIsManaged(conn);
   assertAgentCredentialNotSuperseded(conn);
+  // Each field the connection's engine declares for itself that the entry sets, read by its name, and no other: its
+  // engine's seed schema took exactly these besides core's fields (`legacySeedSchema` in ./types). A connection built
+  // in memory with a type the catalog serves no record of has no engine to declare one, so it carries none.
+  const declared: Record<string, unknown> = {};
+  const written = conn as Readonly<Record<string, unknown>>;
+  const served = serverEngine(conn.type);
+  for (const { name } of served.kind === "served" ? served.engine.client.connection.declaredFields : []) {
+    if (written[name] !== undefined) declared[name] = written[name];
+  }
   return {
+    ...declared,
     id: `seed:${conn.id}`,
     name: conn.name,
     type: conn.type,
@@ -157,9 +179,6 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     // about for skipObjectScan below.
     apiKeyId: conn.apiKeyId,
     apiKeySecret: conn.apiKeySecret,
-    // Kafka's SASL mechanism (#1088). Dropping it here would list a seeded SCRAM connection
-    // with its user and password and no mechanism to send them by, which the provider refuses.
-    saslMechanism: conn.saslMechanism,
     schema: conn.schema,
     // The agent credential, copied for the reason skipObjectScan is: dropped here, a seed that declared an agent
     // credential would run its agent and MCP calls under its own login, the wider principal.
@@ -240,9 +259,10 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
 
 /**
  * The managed connection a seed connection of `engine`, a provider package's engine, becomes for a caller holding
- * `userRoles`, whether or not its roles select it: the members every seed carries, each field the engine declares
- * (`connection.fields`) and each seed-only name it declares (`connection.seedOnly.fields`) that the connection sets,
- * and nothing else, so no field of another engine reaches the listing or the open. Its roles are narrowed and
+ * `userRoles`, whether or not its roles select it: the members every seed carries, and each of the engine's own seed
+ * members (`packageSeedFields` in ./types: its declared fields, its declared seed-only names, and `connectionString`
+ * where its record accepts one and grants `opensLocalFile`) that the connection sets, and nothing else, so no field of another engine reaches the
+ * listing or the open. Its roles are narrowed and
  * `sharedWithNonAdminRoles` set as `projectSeedConnection` does, and it runs the same managed and supersession gates;
  * the bundled engines' seed-only gate (`assertSeedOnlyFieldsBelong`) is Studio's table of its own engines, which a
  * package's seed schema never reads.
@@ -260,8 +280,9 @@ function projectPackageSeedConnection(
   assertAgentCredentialSeedIsManaged(conn);
   assertAgentCredentialNotSuperseded(conn);
   const declared: Record<string, unknown> = {};
-  for (const field of [...engine.connection.fields, ...(engine.connection.seedOnly?.fields ?? [])]) {
-    if (conn[field] !== undefined) declared[field] = conn[field];
+  const written = conn as Readonly<Record<string, unknown>>;
+  for (const field of packageSeedFields(engine)) {
+    if (written[field] !== undefined) declared[field] = written[field];
   }
   return {
     ...declared,

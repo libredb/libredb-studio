@@ -31,13 +31,6 @@ src/lib/db/
 │   │   ├── sql-base.ts         # SQL-specific base class
 │   │   ├── postgres.ts         # PostgreSQL Strategy
 │   │   ├── mysql.ts            # MySQL Strategy
-│   │   ├── sqlite.ts           # SQLite Strategy
-│   │   ├── sqlite-driver.ts    # SQLite runtime driver adapter (bun:sqlite | node:sqlite)
-│   │   ├── libsql/             # libSQL Strategy (SQLite's dialect over the Hrana protocol, no driver)
-│   │   │   ├── index.ts        #   LibSQLProvider
-│   │   │   ├── transport.ts    #   LibSQLTransport seam + neutral result types
-│   │   │   ├── hrana-transport.ts # The one HTTP implementation (fetch); POST /v2/pipeline
-│   │   │   └── introspect.ts   #   sqlite_master + pragma_* + dbstat -> schema and sizes
 │   │   ├── duckdb/             # DuckDB Strategy (embedded analytical engine, native N-API driver)
 │   │   │   ├── index.ts        #   DuckDBProvider
 │   │   │   ├── client.ts       #   The one file that imports @duckdb/node-api (instance, connection, interrupt)
@@ -51,11 +44,6 @@ src/lib/db/
 │   │   │   ├── catalog.ts      #   Every SYSCAT statement the provider sends
 │   │   │   └── objects.ts      #   Catalog rows -> the object surface
 │   │   ├── mssql.ts            # SQL Server Strategy
-│   │   ├── clickhouse/         # ClickHouse Strategy (SQL over HTTP, no driver)
-│   │   │   ├── index.ts        #   ClickHouseProvider
-│   │   │   ├── transport.ts    #   ClickHouseTransport seam + neutral result types
-│   │   │   ├── http-transport.ts # The one HTTP implementation (fetch)
-│   │   │   └── introspect.ts   #   system.* catalogs (databases/tables/columns/data_skipping_indices)
 │   │   ├── druid/              # Apache Druid Strategy (SQL over POST /druid/v2/sql, no driver)
 │   │   │   ├── index.ts        #   DruidProvider
 │   │   │   ├── transport.ts    #   DruidTransport seam + neutral result types + error categories
@@ -174,13 +162,10 @@ BaseDatabaseProvider (abstract)
 ├── SQLBaseProvider (abstract) ─────────────┐
 │   ├── PostgresProvider                    │
 │   ├── MySQLProvider                       │ SQL Databases
-│   ├── SQLiteProvider                      │ (shared SQL utilities)
-│   ├── LibSQLProvider                      │
-│   ├── DuckDBProvider                      │
+│   ├── DuckDBProvider                      │ (shared SQL utilities)
 │   ├── OracleProvider                      │
 │   ├── Db2Provider                         │
 │   ├── MSSQLProvider                       │
-│   ├── ClickHouseProvider                  │
 │   ├── DruidProvider                       │
 │   ├── ElasticsearchProvider               │
 │   ├── OpenSearchProvider                  │
@@ -220,13 +205,13 @@ carries three dialect traps rather than one - no `OFFSET` at all, `ALLOW FILTERI
 and a line comment must be closed by a newline (CQL has `//` as well as `--`) - and the seam behind
 it is a driver adapter rather than an HTTP one. See [providers/cassandra.md](./providers/cassandra.md).
 
-Being driver-free and reached over HTTP is not what decides the base class. `ClickHouseProvider`, `DruidProvider` and `TrinoProvider` add no driver either, and all three extend `SQLBaseProvider`: double-quoted identifiers are correct in each dialect, so identifier escaping is inherited rather than rewritten. A placeholder helper is not inherited either — `SQLBaseProvider` no longer has one (#304 removed it). Two of them override only `prepareQuery()`, and for opposite reasons. Druid rejects `OFFSET n LIMIT m` — a statement that already ends in an `OFFSET` is therefore sent unlimited instead of being rewritten into a syntax error. Trino rejects the other order: its grammar is `[ OFFSET count ] [ LIMIT count ]`, so measured on 476 `... LIMIT 3 OFFSET 1` answers `mismatched input 'OFFSET'` while the transposed form returns the rows, and the override transposes what the shared limiter emitted rather than rewriting the statement. See [providers/clickhouse.md](./providers/clickhouse.md), [providers/druid.md](./providers/druid.md) and [providers/trino.md](./providers/trino.md).
+Being driver-free and reached over HTTP is not what decides the base class. `DruidProvider` and `TrinoProvider` add no driver either, and both extend `SQLBaseProvider`: double-quoted identifiers are correct in each dialect, so identifier escaping is inherited rather than rewritten. A placeholder helper is not inherited either: `SQLBaseProvider` no longer has one (#304 removed it). Both override only `prepareQuery()`, and for opposite reasons. Druid rejects `OFFSET n LIMIT m` — a statement that already ends in an `OFFSET` is therefore sent unlimited instead of being rewritten into a syntax error. Trino rejects the other order: its grammar is `[ OFFSET count ] [ LIMIT count ]`, so measured on 476 `... LIMIT 3 OFFSET 1` answers `mismatched input 'OFFSET'` while the transposed form returns the rows, and the override transposes what the shared limiter emitted rather than rewriting the statement. See [providers/druid.md](./providers/druid.md) and [providers/trino.md](./providers/trino.md).
 
-`DatabendProvider` is a fourth and overrides no `prepareQuery()` at all: `LIMIT n OFFSET m` is native, so the shared limiter's clauses run as written under the Databend grammar row, and its capabilities declare every name quoted in backticks (`identifierQuoting: "backtick-always"`). See [providers/databend.md](./providers/databend.md).
+`DatabendProvider` is a third and overrides no `prepareQuery()` at all: `LIMIT n OFFSET m` is native, so the shared limiter's clauses run as written under the Databend grammar row, and its capabilities declare every name quoted in backticks (`identifierQuoting: "backtick-always"`). See [providers/databend.md](./providers/databend.md).
 
 The search providers are the same pattern with one twist: **two type-ids, one module.** `ElasticsearchProvider` and `OpenSearchProvider` are thin subclasses of an internal base in `providers/sql/search/`, because measured against live servers the two products differ only in wire detail (endpoint path, envelope keys, fault names — one row each in the transport's dialect table) and in exactly one thing above the wire. That one thing is `OFFSET`: `LIMIT 2 OFFSET 1` is HTTP 200 on OpenSearch 3.8.0 and HTTP 400 `parsing_exception` on Elasticsearch 9.1.4, so `prepareQuery()` is overridden to **refuse** the second page on Elasticsearch rather than send a clause the grammar has no rule for, or silently drop it and hand the editor page one to append as if it were page two. The difference is declared as a per-product trait, never asked as `this.dialect === …` — the same rule `CLAUDE.md` states for `=== 'mongodb'`. See [providers/elasticsearch.md](./providers/elasticsearch.md) and [providers/opensearch.md](./providers/opensearch.md).
 
-The `SQLiteProvider` loads its embedded driver at runtime through `sqlite-driver.ts`: `bun:sqlite` under Bun, `node:sqlite` under plain Node (Node >= 24 built-in). Set `LIBREDB_SQLITE_DRIVER=bun|node` to force a driver. `better-sqlite3` is **not** used by the DB provider — it is only the SQLite driver for the storage layer (`src/lib/storage/`).
+SQLite's provider package opens every database through the runtime's `node:sqlite`, under Bun and under Node alike ([packages/provider-sqlite/docs/sqlite.md](../packages/provider-sqlite/docs/sqlite.md)). `better-sqlite3` is **not** used by the DB provider: it is only the SQLite driver for the storage layer (`src/lib/storage/`).
 
 **Key files:**
 
@@ -283,14 +268,14 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | Oracle | `oracle` | SQL | [providers/oracle.md](./providers/oracle.md) |
 | Db2 LUW | `db2` | SQL | [providers/db2.md](./providers/db2.md) |
 | Microsoft SQL Server | `mssql` | SQL | [providers/mssql.md](./providers/mssql.md) |
-| SQLite | `sqlite` | SQL (embedded) | [providers/sqlite.md](./providers/sqlite.md) |
-| libSQL | `libsql` | SQL (SQLite over a network) | [providers/libsql.md](./providers/libsql.md) |
+| SQLite | `sqlite` | SQL (embedded) | [packages/provider-sqlite/docs/sqlite.md](../packages/provider-sqlite/docs/sqlite.md) |
+| libSQL | `libsql` | SQL (SQLite over a network) | [packages/provider-libsql/docs/libsql.md](../packages/provider-libsql/docs/libsql.md) |
 | DuckDB | `duckdb` | SQL (embedded, analytical) | [providers/duckdb.md](./providers/duckdb.md) |
 | Redis | `redis` | Key-Value | [providers/redis.md](./providers/redis.md) |
 | MongoDB | `mongodb` | Document | [providers/mongodb.md](./providers/mongodb.md) |
 | Couchbase | `couchbase` | Document (SQL++) | [providers/couchbase.md](./providers/couchbase.md) |
 | Google Cloud Firestore | `firestore` | Document (the Admin SDK query chain, read-only) | [providers/firestore.md](./providers/firestore.md) |
-| ClickHouse | `clickhouse` | SQL | [providers/clickhouse.md](./providers/clickhouse.md) |
+| ClickHouse | `clickhouse` | SQL | [packages/provider-clickhouse/docs/clickhouse.md](../packages/provider-clickhouse/docs/clickhouse.md) |
 | Apache Druid | `druid` | SQL (analytics, over HTTP) | [providers/druid.md](./providers/druid.md) |
 | Elasticsearch | `elasticsearch` | Search (SQL) | [providers/elasticsearch.md](./providers/elasticsearch.md) |
 | OpenSearch | `opensearch` | Search (SQL) | [providers/opensearch.md](./providers/opensearch.md) |
@@ -302,7 +287,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | Prometheus | `prometheus` | Time series (PromQL over HTTP, read-only) | [providers/prometheus.md](./providers/prometheus.md) |
 | InfluxDB (InfluxQL) | `influxdb` | Time series (InfluxQL over HTTP, read-only) | [providers/influxdb.md](./providers/influxdb.md) |
 | InfluxDB 3 (SQL) | `influxdb3` | Time series (SQL, Apache DataFusion, read-only) | [providers/influxdb3.md](./providers/influxdb3.md) |
-| Apache Kafka | `kafka` | Stream (JSON read requests over the Kafka protocol, read-only) | [providers/kafka.md](./providers/kafka.md) |
+| Apache Kafka | `kafka` | Stream (JSON read requests over the Kafka protocol, read-only) | [packages/provider-kafka/docs/kafka.md](../packages/provider-kafka/docs/kafka.md) |
 | RabbitMQ | `rabbitmq` | Stream (JSON stream read requests over AMQP 0-9-1, read-only) | [providers/rabbitmq.md](./providers/rabbitmq.md) |
 | etcd | `etcd` | Key-Value (etcdctl commands over gRPC) | [providers/etcd.md](./providers/etcd.md) |
 | Neo4j | `neo4j` | Graph (Cypher over Bolt, read-only) | [providers/neo4j.md](./providers/neo4j.md) |
@@ -313,13 +298,13 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | S3-compatible object storage | `s3` | Object storage (AWS CLI read commands over the S3 REST API, read-only) | [providers/s3.md](./providers/s3.md) |
 | Kubernetes | `kubernetes` | Platform (kubectl read commands over the API server's REST API, read-only) | [providers/kubernetes.md](./providers/kubernetes.md) |
 | BigQuery | `bigquery` | SQL (analytics, GoogleSQL over REST) | [providers/bigquery.md](./providers/bigquery.md) |
-| MQTT | `mqtt` | Key-Value (broker topics over MQTT, read-only) | [providers/mqtt.md](./providers/mqtt.md) |
+| MQTT | `mqtt` | Key-Value (broker topics over MQTT, read-only) | [packages/provider-mqtt/docs/mqtt.md](../packages/provider-mqtt/docs/mqtt.md) |
 | OPC UA | `opcua` | Industrial (an address space over `opc.tcp`, read-only) | [providers/opcua.md](./providers/opcua.md) |
 | MTConnect | `mtconnect` | Industrial (an agent over HTTP, read-only) | [providers/mtconnect.md](./providers/mtconnect.md) |
 | Modbus | `modbus` | Industrial (a device or a gateway over TCP, read-only) | [providers/modbus.md](./providers/modbus.md) |
 | NETCONF | `netconf` | Network (a device's YANG datastores over NETCONF on SSH, read-only) | [providers/netconf.md](./providers/netconf.md) |
 | SNMP | `snmp` | Device (managed objects over UDP, read-only) | [providers/snmp.md](./providers/snmp.md) |
-| Sparkplug B | `sparkplug` | Industrial (one MQTT broker, read-only) | [providers/sparkplug.md](./providers/sparkplug.md) |
+| Sparkplug B | `sparkplug` | Industrial (one MQTT broker, read-only) | [packages/provider-sparkplug/docs/sparkplug.md](../packages/provider-sparkplug/docs/sparkplug.md) |
 | LibreDB | `libredb` | Embedded (key-value) | [providers/libredb.md](./providers/libredb.md) |
 
 ## Write reach
@@ -516,7 +501,7 @@ A provider carries no protected `getSafeConfig` or `getConnectionInfo` helper; n
 The first call reads `DB_HTTP_BLOCK_PRIVATE_HOSTS`, logs which way it decided and whether that is the default in one info line, which a `LOG_LEVEL` of `warn` or `error` hides, and keeps the decision for the life of the process, so set the variable before the first call: a later change takes effect when the process restarts.
 A value other than `true`, `on`, `1`, `false`, `off`, `0` or empty (trimmed, any case) is refused with a `DatabaseConfigError` naming the variable, on that call and every later one, and nothing is built.
 A standalone Studio takes the decision at boot instead, and refuses to start on such a value.
-Every provider but Spark is built with that decision, and Spark passes no guard, so no provider reads the variable itself.
+Every provider but Spark is built with that decision, and core's gRPC binding reads it at each channel open for the gRPC dials of etcd, Milvus, Oxia and Apache Spark, so no provider reads the variable itself.
 
 A Db2 provider is built with the CA certificates of the file `NODE_EXTRA_CA_CERTS` names, since its TLS library, unlike Node.js's, does not read that variable.
 The first Db2 build of a process reads the file and keeps its certificates for the life of the process, logging how many in one info line, which a `LOG_LEVEL` of `warn` or `error` hides, so set the variable before the first call: a later change takes effect when the process restarts, as it does for Node.js itself.
@@ -532,7 +517,7 @@ The first call of a process, whatever engine it builds, takes Studio's storage l
 
 Both factories take a third argument, a server-side execution context.
 `createDatabaseProvider` takes only a plain-data context, as an object literal or parsed JSON is: a class instance, a getter, an inherited field or a field that is not enumerable is refused with a `DatabaseConfigError` and nothing is built, because the provider receives a copy of it.
-`getOrCreateProvider` reads only the context's fields, so it does not refuse such an object.
+For an engine a legacy provider serves, `getOrCreateProvider` reads only the context's fields, so it does not refuse such an object; for an engine a provider package serves, it refuses one as `createDatabaseProvider` does.
 Several providers read its `readOnly` field, but only DuckDB reads its `allowExternalFileAccess` field.
 Without it, a DuckDB handle opens with `enable_external_access: 'false'`: a statement that reads or writes a file or reaches the network (`read_csv`, `COPY`, `ATTACH` of a file, `INSTALL`) is refused outside the handle's private temp directory and its database's own file names ([section 3.16 of the DuckDB page](providers/duckdb.md)), while the database the connection names stays writable.
 That default is fail-closed on purpose, and it changed what a call without the argument does: before it, every DuckDB handle had that reach.
@@ -560,7 +545,7 @@ examples live in their prime docs:
 - **Redis** (plain command or `{command, args}`): [providers/redis.md](./providers/redis.md).
 - **Prometheus** (a PromQL expression): [providers/prometheus.md](./providers/prometheus.md).
 - **InfluxDB (InfluxQL)** (one read-only InfluxQL statement): [providers/influxdb.md](./providers/influxdb.md).
-- **Apache Kafka** (a JSON read request): [providers/kafka.md](./providers/kafka.md).
+- **Apache Kafka** (a JSON read request): [packages/provider-kafka/docs/kafka.md](../packages/provider-kafka/docs/kafka.md).
 - **RabbitMQ** (a JSON stream read request): [providers/rabbitmq.md](./providers/rabbitmq.md).
 - **etcd** (one etcdctl command): [providers/etcd.md](./providers/etcd.md).
 - **Neo4j** (one read-only Cypher statement): [providers/neo4j.md](./providers/neo4j.md).

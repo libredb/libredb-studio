@@ -14,8 +14,9 @@
  * edited in its file under src/lib/db/engine-declarations and regenerated with `bun run engines:generate`; a function
  * an engine needs of its own is added to `SQL_WRITING_FUNCTIONS` under its engine. `composeSharedSqlWriting` composes
  * the row of an engine Studio holds no function of its own for, a package's engine among them, from the shared
- * functions alone, reading no table keyed by engine id. The browser reads an engine's row from its catalog entry with
- * `sqlWritingOf`, never by its type.
+ * functions alone, reading no table keyed by engine id; such an engine's composite cells are written from the composite
+ * literal forms its declaration states (`compositeLiteralWriter`, ./composite-literals), which name no function. The
+ * browser reads an engine's row from its catalog entry with `sqlWritingOf`, never by its type.
  */
 import type { SharedSqlWritingFunction, SqlWritingSlot } from "@libredb/provider-sdk/sql";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
@@ -25,7 +26,6 @@ import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/f
 import { MONGODB_INSERT_DOCUMENTS } from "@/lib/db/providers/document/mongodb/sql-writing";
 import { CASSANDRA_CREATE_TABLE_KEY_CLAUSE } from "@/lib/db/providers/sql/cassandra/sql-writing";
 import { cassandraLiteral, cqlFrozenNested } from "@/lib/db/providers/sql/cassandra/typed-literals";
-import { clickhouseLiteral } from "@/lib/db/providers/sql/clickhouse/typed-literals";
 import { databendLiteral } from "@/lib/db/providers/sql/databend/typed-literals";
 import { duckdbLiteral } from "@/lib/db/providers/sql/duckdb/typed-literals";
 import { MSSQL_BOUND_EDIT, MSSQL_TYPED_LITERAL } from "@/lib/db/providers/sql/mssql-sql-writing";
@@ -50,6 +50,7 @@ import {
   binaryUnhex,
   binaryZeroX,
 } from "./export-shared";
+import { compositeLiteralWriter } from "./composite-literals";
 import { NO_CONNECTION_SQL_WRITING } from "./no-connection";
 import {
   identifierBacktickBackslash,
@@ -145,7 +146,7 @@ function frozenSlots<T extends object>(table: T): T {
 
 /**
  * The functions the committed declarations name: in `shared`, the building blocks of ./shared.ts and ./export-shared.ts,
- * each under its export name, which is its vocabulary name and binds with no engine; and in each slot kind, the 17
+ * each under its export name, which is its vocabulary name and binds with no engine; and in each slot kind, the
  * functions an engine holds of its own, from the module beside its provider, each named by its slot's own name under
  * its engine (clause M-31), so each kind is built by `slotFunctionTable` and a kind no engine fills of its own is
  * empty. tests/unit/db/sql-writing/compose.test.ts holds the shared table to the SDK's vocabulary and the engine tables
@@ -207,7 +208,6 @@ export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
   }),
   typedLiterals: slotFunctionTable("typedLiteral", {
     cassandra: cassandraLiteral,
-    clickhouse: clickhouseLiteral,
     databend: databendLiteral,
     duckdb: duckdbLiteral,
     mssql: MSSQL_TYPED_LITERAL,
@@ -348,13 +348,25 @@ function vocabularyOf(vocabulary: SqlWritingEntry["export"]["typeVocabulary"]): 
   });
 }
 
+/**
+ * The typed literal `facts` declares: its named function bound through `bind`, or where it states composite literal
+ * forms instead, the writer `compositeLiteralWriter` builds from them, the compiled `vocabulary` and its non-finite
+ * literals; none where it states neither. The manifest validator refuses the forms beside a named function.
+ */
+function typedLiteralOf(facts: SqlWritingEntry["export"], vocabulary: ExportTypeVocabulary, bind: Binder) {
+  const { typedLiteral, compositeLiterals } = facts;
+  if (typedLiteral !== null) return { typedLiteral: bind("typedLiteral", typedLiteral) };
+  if (compositeLiterals === undefined) return {};
+  return { typedLiteral: compositeLiteralWriter(compositeLiterals, vocabulary, Object.freeze({ ...facts.nonFinite })) };
+}
+
 /** The export hooks `facts` declares, each bound through `bind`, a hook stated as null left out. */
-function optionalHooksOf(facts: SqlWritingEntry["export"], bind: Binder) {
-  const { rewriteDeclared, declareFromSample, typedLiteral, columnWriters, createTableKey } = facts;
+function optionalHooksOf(facts: SqlWritingEntry["export"], vocabulary: ExportTypeVocabulary, bind: Binder) {
+  const { rewriteDeclared, declareFromSample, columnWriters, createTableKey } = facts;
   return {
     ...(rewriteDeclared === null ? {} : { rewriteDeclared: bind("rewriteDeclared", rewriteDeclared) }),
     ...(declareFromSample === null ? {} : { declareFromSample: bind("declareFromSample", declareFromSample) }),
-    ...(typedLiteral === null ? {} : { typedLiteral: bind("typedLiteral", typedLiteral) }),
+    ...typedLiteralOf(facts, vocabulary, bind),
     ...(columnWriters === null ? {} : { columnWriters: bind("columnWriters", columnWriters) }),
     ...(createTableKey === null
       ? {}
@@ -367,17 +379,21 @@ function optionalHooksOf(facts: SqlWritingEntry["export"], bind: Binder) {
   } satisfies Partial<ExportSpec>;
 }
 
-/** The export `facts` declares: its data as frozen copies in the declared member order, and its functions bound. */
+/**
+ * The export `facts` declares: its data as frozen copies in the declared member order, its functions bound, and its
+ * composite literal forms, where it states them, as its typed literal.
+ */
 function exportOf(facts: SqlWritingEntry["export"], bind: Binder): ExportSpec {
+  const typeVocabulary = vocabularyOf(facts.typeVocabulary);
   return Object.freeze({
     ddlTypes: Object.freeze({ ...facts.ddlTypes }),
     standsAlone: Object.freeze([...facts.standsAlone]),
     bareSpelling: Object.freeze(Object.fromEntries(facts.bareSpelling.map(({ name, spelling }) => [name, spelling]))),
-    typeVocabulary: vocabularyOf(facts.typeVocabulary),
+    typeVocabulary,
     binaryLiteral: bind("binaryLiteral", facts.binaryLiteral),
     nonFinite: Object.freeze({ ...facts.nonFinite }),
     insertForm: facts.insertForm,
-    ...optionalHooksOf(facts, bind),
+    ...optionalHooksOf(facts, typeVocabulary, bind),
   });
 }
 

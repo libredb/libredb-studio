@@ -1,0 +1,1644 @@
+{
+  "//": [
+    "The parity ledger: every surface an engine moved into a provider package lost against its legacy row, each gap with the item that closes it, read and validated by scripts/isolation-ratchet.ts, whose gate parity.openGaps counts the open gaps and may only fall.",
+    "Hand-edited; after a change that opens or closes a gap, run bun run isolation:baseline and commit the baseline with it.",
+    "A switch opens no gap on a user-visible surface unless its closing item is in the same milestone and named in the row.",
+    "A gap found on an engine already moved enters as kind found with foundIn naming where it was found, in a pull request that adds ledger rows and nothing else, its baseline regenerated upward there.",
+    "Closing a gap is a pull request whose test is the row's heldBy: state closed, closedBy naming the closing issue, heldBy naming a test file and a test title the file holds as a whole quoted literal.",
+    "A row never leaves the ledger, it closes; a new surface joins surfaces in the pull request that finds it.",
+    "Every legacy answer names a path at a commit, path@sha, so git show sha:path reads it.",
+    "An answer change is an answer that changed without losing a surface; it is recorded, not counted.",
+    "The ledger is deleted when the provider isolation program ends with every row closed."
+  ],
+  "surfaces": {
+    "labels": "The words Studio draws for an engine's objects, rows and actions, its ProviderLabels; legacy: the provider's getLabels, answered by POST /api/db/provider-meta and the VS Code backend's declarationsOf.",
+    "agentStatementSentence": "The sentences agent mode and a statement plan add to their prompts, Write every statement in <sentence>. and Write it in <sentence>., from the engine's labels.statementLanguage or its granted statement language's writtenIn; legacy: the provider's getLabels, said by systemPrompt and planningStatementContract in src/lib/agent/investigation.ts.",
+    "icon": "The icon and colour Studio draws beside an engine's name; legacy: the engine's DB_UI_CONFIG row in src/lib/db-ui-config.ts, drawn by enginePresentation.",
+    "vscodeIcon": "The engine logo the VS Code Connections tree draws; legacy: media/engines/<id>.light.svg and .dark.svg, rendered by vscode-extension/scripts/engine-icons.tsx from the engine's DB_UI_CONFIG row.",
+    "showcase": "The engine's place on the login page showcase; legacy: its SHOWCASE_RANK entry in src/lib/db-showcase.ts over the DB_UI_CONFIG keys, listed by listShowcaseDatabases.",
+    "testCautions": "The cautions Test Connection shows beside a successful open; legacy: the provider's connectWarnings, read by src/lib/api/test-connection.ts where the record offers testCautions.",
+    "treeClickRequest": "The statement or request a click on a tree object writes into the editor; legacy: the engine's query generator row, its DialectGenerators.",
+    "libraryStatements": "The published library's whole provider for the engine, statements, counts and descriptions included; legacy: createDatabaseProvider in src/exports/providers.ts.",
+    "libraryCachedProvider": "The published library's cached provider for the engine, one a host shares by connection and closes with removeProvider; legacy: getOrCreateProvider in src/exports/providers.ts.",
+    "agentCredential": "The seed's agent credential an agent or MCP read signs in with on the engine's read-only sessions, in place of the connection's own login; legacy: resolveAgentCredential and the overlay into the fields the engine receives in acquireExecutionProfileProvider of src/lib/db/factory.ts, under the declaration's connection.agentCredential form.",
+    "migrationDdl": "What the schema diff's migration view writes for the engine, its header and statements or its refusal line; legacy: the engine's migration DDL row from its declaration's migrationDdl, written by generateMigrationSQL in src/lib/schema-diff/migration-generator.ts.",
+    "editorFormat": "The Format button, the format shortcut and the palette item of the engine's editor tab, which format its text with the tab language's formatter; legacy: the provider's getCapabilities, answered by POST /api/db/provider-meta, where an absent supportsSqlFormat left Format to the tab's formatter in src/components/QueryEditor.tsx.",
+    "agentForeignKeys": "What an agent or plan run's relations block says when its inventory reads no foreign key: that the engine declares none at all, or that none could be read; legacy: the provider's declaresForeignKeys, handed on by agentEngineDeclarations in src/lib/agent/engine-view.ts and read by renderErDiagram in src/lib/agent/er-diagram.ts.",
+    "docLinks": "Relative links in Studio's docs to the engine's provider doc or legacy source; legacy: docs/providers/<id>.md and the provider's files as link targets.",
+    "agentUngroundedGuidance": "What an agent or plan run on a read-only session whose inventory the engine withholds is told about reading named ids; legacy: the statement language's grounding.ungrounded text, said after the capture's no-inventory sentence."
+  },
+  "gaps": [
+    {
+      "id": "kafka/labels",
+      "engine": "kafka",
+      "surface": "labels",
+      "kind": "found",
+      "openedBy": "#2737",
+      "foundIn": "#2777",
+      "legacy": "KafkaProvider.getLabels in src/lib/db/providers/stream/kafka/index.ts@6db7f11c0: Topic, Read Latest 50, Generate Read Request, Search topics..., Analyze Topic, Compact Topic.",
+      "now": "Kafka's manifest states its legacy labels as presentation.labels, which provider-meta and the VS Code backend's declarationsOf answer.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/api/db/provider-meta.test.ts",
+        "test": "a package engine's declared labels are answered, and none where it declares none"
+      }
+    },
+    {
+      "id": "kafka/agentStatementSentence",
+      "engine": "kafka",
+      "surface": "agentStatementSentence",
+      "kind": "found",
+      "openedBy": "#2737",
+      "foundIn": "#2777",
+      "legacy": "statementLanguage of KafkaProvider.getLabels in src/lib/db/providers/stream/kafka/index.ts@6db7f11c0, the JSON read request sentence, said by systemPrompt in src/lib/agent/investigation.ts@6db7f11c0.",
+      "now": "Kafka's declared language states the legacy sentence as agent.text.writtenIn, which agent mode and a statement plan say under the register row's grant of kafkaread.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/isolated/agent-package-engine-drive.test.ts",
+        "test": "agent mode and a statement plan state a package engine's writtenIn sentence under its language grant, and neither under a digest one byte off"
+      }
+    },
+    {
+      "id": "kafka/icon",
+      "engine": "kafka",
+      "surface": "icon",
+      "kind": "found",
+      "openedBy": "#2737",
+      "foundIn": "#2777",
+      "legacy": "DB_UI_CONFIG.kafka in src/lib/db-ui-config.ts@6db7f11c0: KafkaIcon in text-hue-green.",
+      "now": "enginePresentation draws the icon Kafka's manifest declares, KafkaIcon's shapes, in text-hue-green.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/lib/engine-presentation.test.ts",
+        "test": "a package engine's declared icon and colour are drawn, and an engine that declares none is drawn with the neutral pair"
+      }
+    },
+    {
+      "id": "kafka/vscodeIcon",
+      "engine": "kafka",
+      "surface": "vscodeIcon",
+      "kind": "found",
+      "openedBy": "#2737",
+      "foundIn": "#2777",
+      "legacy": "media/engines/kafka.light.svg and .dark.svg, rendered by writeEngineIcons in vscode-extension/scripts/engine-icons.tsx@6db7f11c0 from DB_UI_CONFIG.kafka.",
+      "now": "The VSIX build writes media/engines/kafka.light.svg and .dark.svg from the icon Kafka's bundled manifest declares.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "vscode-extension/test/unit/tree/engine-icons.test.ts",
+        "test": "a bundled package's declared icon is written as its tree logo"
+      }
+    },
+    {
+      "id": "kafka/showcase",
+      "engine": "kafka",
+      "surface": "showcase",
+      "kind": "found",
+      "openedBy": "#2737",
+      "foundIn": "#2777",
+      "legacy": "SHOWCASE_RANK.kafka, rank 20, in src/lib/db-showcase.ts@6db7f11c0.",
+      "now": "distribution/showcase-order.json lists kafka at its legacy place, 20, and the login showcase lists every served engine in that order.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/login-showcase.test.ts",
+        "test": "the showcase lists every served engine in the distribution's order, a package engine included, and an unlisted one after them by display name"
+      }
+    },
+    {
+      "id": "kafka/libraryStatements",
+      "engine": "kafka",
+      "surface": "libraryStatements",
+      "kind": "switch",
+      "openedBy": "#2737",
+      "foundIn": null,
+      "legacy": "createDatabaseProvider in src/exports/providers.ts@6db7f11c0 built Kafka's whole provider.",
+      "now": "createDatabaseProvider answers Kafka's engine a session-backed provider of the published shape, its statements, tree reads, source reads and panels each read through the host core call Studio's route of it reads through.",
+      "closingItem": "LP-G6 (#2818)",
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, createDatabaseProvider answers its engine a provider whose members reach the calls its manifest offers, and refuses or omits the others"
+      }
+    },
+    {
+      "id": "kafka/libraryCachedProvider",
+      "engine": "kafka",
+      "surface": "libraryCachedProvider",
+      "kind": "found",
+      "openedBy": "#2737",
+      "foundIn": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@6db7f11c0 answered Kafka's cached provider.",
+      "now": "getOrCreateProvider answers Kafka's engine a connected session-backed provider of the published shape over the provider factory's cached session of the connection, which removeProvider, clearProviderCache, getProviderCacheStats and the idle sweep act on.",
+      "closingItem": "LP-G6 PR C (#2818)",
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, getOrCreateProvider answers its engine a connected provider over one cached session whose members reach the calls its manifest offers, and removeProvider closes it"
+      }
+    },
+    {
+      "id": "kafka/agentCredential",
+      "engine": "kafka",
+      "surface": "agentCredential",
+      "kind": "found",
+      "openedBy": "#2737",
+      "foundIn": "#2816",
+      "legacy": "connection.agentCredential, form pair, in src/lib/db/engine-declarations/kafka.json@6db7f11c0, taken by acquireExecutionProfileProvider in src/lib/db/factory.ts@6db7f11c0, which overlaid a seed's agent user and agent password onto Kafka's user and password fields, so an agent or MCP read signed in as the agent.",
+      "now": "Kafka's manifest grants the pair, and its read-only statement and metadata sessions open through its package as the seed's agent credential, the agent user and agent password handed as its user and password (agentSessionConnection in src/lib/db/factory.ts), so an agent or MCP read signs in as the agent.",
+      "closingItem": "LP-09 (#2816)",
+      "state": "closed",
+      "closedBy": "#2816",
+      "heldBy": {
+        "file": "tests/isolated/factory-package-read-only-session.test.ts",
+        "test": "a package's read-only metadata session opens with the same credential, and neither is the editor's session"
+      }
+    },
+    {
+      "id": "kafka/migrationDdl",
+      "engine": "kafka",
+      "surface": "migrationDdl",
+      "kind": "found",
+      "openedBy": "#2737",
+      "foundIn": "#2817",
+      "legacy": "Kafka's migrationDdl, tableDdl refused, in src/lib/db/engine-declarations/kafka.json@6db7f11c0, held in MIGRATION_DDL and written by generateMigrationSQL in src/lib/schema-diff/migration-generator.ts@6db7f11c0: the migration header, then its refusal line, which opens -- Apache Kafka: Cannot generate table DDL.",
+      "now": "Kafka's catalog entry serves its manifest's migrationDdl, and the migration view of src/components/SchemaDiff.tsx writes it from that entry through migrationDdlOf: the migration header, then its declared refusal line.",
+      "closingItem": "LP-10 (#2817)",
+      "state": "closed",
+      "closedBy": "#2817",
+      "heldBy": {
+        "file": "tests/unit/schema-diff/migration-generator.test.ts",
+        "test": "every shipped package engine's migration is written from its served entry as its manifest declares it"
+      }
+    },
+    {
+      "id": "kafka/editorFormat",
+      "engine": "kafka",
+      "surface": "editorFormat",
+      "kind": "found",
+      "openedBy": "#2737",
+      "foundIn": "#2812",
+      "legacy": "KafkaProvider.getCapabilities in src/lib/db/providers/stream/kafka/index.ts@6db7f11c0 states no supportsSqlFormat, so provider-meta answered none and QueryEditor in src/components/QueryEditor.tsx@6db7f11c0 drew Format with the JSON formatter of Kafka's json tab: the Format button, the shortcut and the palette item formatted a read request.",
+      "now": "recordCapabilities in src/lib/db/client-capabilities.ts answers supportsSqlFormat false for a package engine (NOT_OFFERED), so QueryEditor draws no Format button and its shortcut does nothing on Kafka's json tab, and the command palette and the mobile header offer no Format.",
+      "closingItem": "LP-06 slice A (#2812)",
+      "state": "closed",
+      "closedBy": "#2812",
+      "heldBy": {
+        "file": "tests/components/QueryEditor.test.tsx",
+        "test": "a package engine whose tab is JSON is offered Format, which writes its text with the JSON formatter"
+      }
+    },
+    {
+      "id": "kafka/agentForeignKeys",
+      "engine": "kafka",
+      "surface": "agentForeignKeys",
+      "kind": "found",
+      "openedBy": "#2737",
+      "foundIn": "#2812",
+      "legacy": "KafkaProvider.getCapabilities in src/lib/db/providers/stream/kafka/index.ts@6db7f11c0 states declaresForeignKeys false, which agentEngineDeclarations in src/lib/agent/engine-view.ts@6db7f11c0 handed on as the provider's own capabilities, so renderErDiagram in src/lib/agent/er-diagram.ts@6db7f11c0 told a run whose inventory read no foreign key that the engine declares none at all.",
+      "now": "Kafka's manifest states no declaresForeignKeys in its object model, so agentEngineDeclarations states none for it and renderErDiagram tells the run that no foreign key was read and that this is not the same as there being none.",
+      "closingItem": "LP-06 follow-up: state declaresForeignKeys in the three manifests",
+      "state": "closed",
+      "closedBy": "#2812",
+      "heldBy": {
+        "file": "tests/unit/lib/agent/engine-view.test.ts",
+        "test": "every package engine the distribution bundles states its foreign key claim, and its view and an empty relations block say it as its manifest states it"
+      }
+    },
+    {
+      "id": "kafka/docLinks",
+      "engine": "kafka",
+      "surface": "docLinks",
+      "kind": "switch",
+      "openedBy": "#2737",
+      "foundIn": null,
+      "legacy": "docs/providers/kafka.md@6db7f11c0 and src/lib/db/providers/stream/kafka/index.ts@6db7f11c0 as link targets.",
+      "now": "Both targets are deleted; Studio's docs link packages/provider-kafka/docs/kafka.md and packages/provider-kafka/src/provider.ts in their place.",
+      "closingItem": "m9-07 (#2782)",
+      "state": "closed",
+      "closedBy": "#2782",
+      "heldBy": {
+        "file": "tests/unit/doc-links.test.ts",
+        "test": "every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs"
+      }
+    },
+    {
+      "id": "mqtt/labels",
+      "engine": "mqtt",
+      "surface": "labels",
+      "kind": "switch",
+      "openedBy": "#2768",
+      "foundIn": null,
+      "legacy": "MQTT_LABELS in src/lib/db/providers/keyvalue/mqtt/labels.ts@73be42bd4: Topic, Message, Read, Filter topics, and the not-available maintenance texts.",
+      "now": "MQTT's manifest states its legacy labels as presentation.labels, which provider-meta and the VS Code backend's declarationsOf answer.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/api/db/provider-meta.test.ts",
+        "test": "a package engine's declared labels are answered, and none where it declares none"
+      }
+    },
+    {
+      "id": "mqtt/icon",
+      "engine": "mqtt",
+      "surface": "icon",
+      "kind": "found",
+      "openedBy": "#2768",
+      "foundIn": "#2777",
+      "legacy": "DB_UI_CONFIG.mqtt in src/lib/db-ui-config.ts@73be42bd4: MqttIcon in text-hue-pink-alt.",
+      "now": "enginePresentation draws the icon MQTT's manifest declares, MqttIcon's shapes, in text-hue-pink-alt.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/lib/engine-presentation.test.ts",
+        "test": "a package engine's declared icon and colour are drawn, and an engine that declares none is drawn with the neutral pair"
+      }
+    },
+    {
+      "id": "mqtt/vscodeIcon",
+      "engine": "mqtt",
+      "surface": "vscodeIcon",
+      "kind": "found",
+      "openedBy": "#2768",
+      "foundIn": "#2777",
+      "legacy": "media/engines/mqtt.light.svg and .dark.svg, rendered by writeEngineIcons in vscode-extension/scripts/engine-icons.tsx@73be42bd4 from DB_UI_CONFIG.mqtt.",
+      "now": "The VSIX build writes media/engines/mqtt.light.svg and .dark.svg from the icon MQTT's bundled manifest declares.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "vscode-extension/test/unit/tree/engine-icons.test.ts",
+        "test": "a bundled package's declared icon is written as its tree logo"
+      }
+    },
+    {
+      "id": "mqtt/showcase",
+      "engine": "mqtt",
+      "surface": "showcase",
+      "kind": "found",
+      "openedBy": "#2768",
+      "foundIn": "#2777",
+      "legacy": "SHOWCASE_RANK.mqtt, rank 27, in src/lib/db-showcase.ts@73be42bd4.",
+      "now": "distribution/showcase-order.json lists mqtt at its place, 28, among the 43 shipped engines, and the login showcase lists every served engine in that order.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/login-showcase.test.ts",
+        "test": "the showcase lists every served engine in the distribution's order, a package engine included, and an unlisted one after them by display name"
+      }
+    },
+    {
+      "id": "mqtt/libraryStatements",
+      "engine": "mqtt",
+      "surface": "libraryStatements",
+      "kind": "found",
+      "openedBy": "#2768",
+      "foundIn": "#2777",
+      "legacy": "createDatabaseProvider in src/exports/providers.ts@73be42bd4 built MQTT's whole provider.",
+      "now": "createDatabaseProvider answers MQTT's engine a session-backed provider of the published shape, its statements, source reads, key scan and panels each read through the host core call Studio's route of it reads through.",
+      "closingItem": "LP-G6 (#2818)",
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, createDatabaseProvider answers its engine a provider whose members reach the calls its manifest offers, and refuses or omits the others"
+      }
+    },
+    {
+      "id": "mqtt/libraryCachedProvider",
+      "engine": "mqtt",
+      "surface": "libraryCachedProvider",
+      "kind": "found",
+      "openedBy": "#2768",
+      "foundIn": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@73be42bd4 answered MQTT's cached provider.",
+      "now": "getOrCreateProvider answers MQTT's engine a connected session-backed provider of the published shape over the provider factory's cached session of the connection, which removeProvider, clearProviderCache, getProviderCacheStats and the idle sweep act on.",
+      "closingItem": "LP-G6 PR C (#2818)",
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, getOrCreateProvider answers its engine a connected provider over one cached session whose members reach the calls its manifest offers, and removeProvider closes it"
+      }
+    },
+    {
+      "id": "mqtt/agentCredential",
+      "engine": "mqtt",
+      "surface": "agentCredential",
+      "kind": "found",
+      "openedBy": "#2768",
+      "foundIn": "#2816",
+      "legacy": "connection.agentCredential, form pair, in src/lib/db/engine-declarations/mqtt.json@73be42bd4, taken by acquireExecutionProfileProvider in src/lib/db/factory.ts@73be42bd4, which overlaid a seed's agent user and agent password onto MQTT's user and password fields, so an agent or MCP read signed in as the agent.",
+      "now": "MQTT's manifest grants the pair, and its read-only statement and metadata sessions open through its package as the seed's agent credential, the agent user and agent password handed as its user and password (agentSessionConnection in src/lib/db/factory.ts), so an agent or MCP read signs in as the agent.",
+      "closingItem": "LP-09 (#2816)",
+      "state": "closed",
+      "closedBy": "#2816",
+      "heldBy": {
+        "file": "tests/isolated/factory-package-read-only-session.test.ts",
+        "test": "a package's read-only metadata session opens with the same credential, and neither is the editor's session"
+      }
+    },
+    {
+      "id": "mqtt/migrationDdl",
+      "engine": "mqtt",
+      "surface": "migrationDdl",
+      "kind": "found",
+      "openedBy": "#2768",
+      "foundIn": "#2817",
+      "legacy": "MQTT's migrationDdl, tableDdl refused, in src/lib/db/engine-declarations/mqtt.json@73be42bd4, held in MIGRATION_DDL and written by generateMigrationSQL in src/lib/schema-diff/migration-generator.ts@73be42bd4: the migration header, then its refusal line, which opens -- MQTT: Cannot generate table DDL.",
+      "now": "MQTT's catalog entry serves its manifest's migrationDdl, and the migration view of src/components/SchemaDiff.tsx writes it from that entry through migrationDdlOf: the migration header, then its declared refusal line.",
+      "closingItem": "LP-10 (#2817)",
+      "state": "closed",
+      "closedBy": "#2817",
+      "heldBy": {
+        "file": "tests/unit/schema-diff/migration-generator.test.ts",
+        "test": "every shipped package engine's migration is written from its served entry as its manifest declares it"
+      }
+    },
+    {
+      "id": "mqtt/editorFormat",
+      "engine": "mqtt",
+      "surface": "editorFormat",
+      "kind": "found",
+      "openedBy": "#2768",
+      "foundIn": "#2812",
+      "legacy": "MqttProvider.getCapabilities in src/lib/db/providers/keyvalue/mqtt/index.ts@73be42bd4 states no supportsSqlFormat, so provider-meta answered none and QueryEditor in src/components/QueryEditor.tsx@73be42bd4 drew Format with the JSON formatter of MQTT's json tab: the Format button, the shortcut and the palette item formatted the tab's text, though its editor query is refused and the Keys panel reads the broker.",
+      "now": "recordCapabilities in src/lib/db/client-capabilities.ts answers supportsSqlFormat false for a package engine (NOT_OFFERED), so QueryEditor draws no Format button and its shortcut does nothing on MQTT's json tab, and the command palette and the mobile header offer no Format.",
+      "closingItem": "LP-06 slice A (#2812)",
+      "state": "closed",
+      "closedBy": "#2812",
+      "heldBy": {
+        "file": "tests/components/QueryEditor.test.tsx",
+        "test": "a package engine whose tab is JSON is offered Format, which writes its text with the JSON formatter"
+      }
+    },
+    {
+      "id": "mqtt/agentForeignKeys",
+      "engine": "mqtt",
+      "surface": "agentForeignKeys",
+      "kind": "found",
+      "openedBy": "#2768",
+      "foundIn": "#2812",
+      "legacy": "MqttProvider.getCapabilities in src/lib/db/providers/keyvalue/mqtt/index.ts@73be42bd4 states declaresForeignKeys false, which agentEngineDeclarations in src/lib/agent/engine-view.ts@73be42bd4 handed on as the provider's own capabilities, so renderErDiagram in src/lib/agent/er-diagram.ts@73be42bd4 told a run whose inventory read no foreign key that the engine declares none at all.",
+      "now": "MQTT's manifest states no declaresForeignKeys in its object model, so agentEngineDeclarations states none for it and renderErDiagram tells the run that no foreign key was read and that this is not the same as there being none.",
+      "closingItem": "LP-06 follow-up: state declaresForeignKeys in the three manifests",
+      "state": "closed",
+      "closedBy": "#2812",
+      "heldBy": {
+        "file": "tests/unit/lib/agent/engine-view.test.ts",
+        "test": "every package engine the distribution bundles states its foreign key claim, and its view and an empty relations block say it as its manifest states it"
+      }
+    },
+    {
+      "id": "mqtt/docLinks",
+      "engine": "mqtt",
+      "surface": "docLinks",
+      "kind": "found",
+      "openedBy": "#2768",
+      "foundIn": "#2777",
+      "legacy": "docs/providers/mqtt.md@73be42bd4 as link target.",
+      "now": "The target is deleted; Studio's docs link packages/provider-mqtt/docs/mqtt.md in its place.",
+      "closingItem": "m9-07 (#2782)",
+      "state": "closed",
+      "closedBy": "#2782",
+      "heldBy": {
+        "file": "tests/unit/doc-links.test.ts",
+        "test": "every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs"
+      }
+    },
+    {
+      "id": "sparkplug/labels",
+      "engine": "sparkplug",
+      "surface": "labels",
+      "kind": "switch",
+      "openedBy": "#2783",
+      "foundIn": null,
+      "legacy": "SPARKPLUG_LABELS in src/lib/db/providers/industrial/sparkplug/labels.ts@b588b3b17: Edge node, Metric value, Read, Draft a read, Filter metrics, and the not-available maintenance texts.",
+      "now": "Sparkplug B's manifest states its legacy labels as presentation.labels, which provider-meta and the VS Code backend's declarationsOf answer.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/api/db/provider-meta.test.ts",
+        "test": "a package engine's declared labels are answered, and none where it declares none"
+      }
+    },
+    {
+      "id": "sparkplug/agentStatementSentence",
+      "engine": "sparkplug",
+      "surface": "agentStatementSentence",
+      "kind": "found",
+      "openedBy": "#2783",
+      "foundIn": "#2777",
+      "legacy": "SPARKPLUG_LABELS.statementLanguage, json, in src/lib/db/providers/industrial/sparkplug/labels.ts@b588b3b17, said by systemPrompt in src/lib/agent/investigation.ts@b588b3b17.",
+      "now": "Sparkplug B's declared language states json as agent.text.writtenIn, which agent mode says under the register row's grant of sparkplugread; its plan is prose, so a plan says none, as legacy.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/isolated/agent-package-engine-drive.test.ts",
+        "test": "agent mode and a statement plan state a package engine's writtenIn sentence under its language grant, and neither under a digest one byte off"
+      }
+    },
+    {
+      "id": "sparkplug/icon",
+      "engine": "sparkplug",
+      "surface": "icon",
+      "kind": "switch",
+      "openedBy": "#2783",
+      "foundIn": null,
+      "legacy": "DB_UI_CONFIG.sparkplug in src/lib/db-ui-config.ts@b588b3b17: SparkplugIcon in text-hue-olive.",
+      "now": "enginePresentation draws the icon Sparkplug B's manifest declares, SparkplugIcon's shapes, in text-hue-olive.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/lib/engine-presentation.test.ts",
+        "test": "a package engine's declared icon and colour are drawn, and an engine that declares none is drawn with the neutral pair"
+      }
+    },
+    {
+      "id": "sparkplug/vscodeIcon",
+      "engine": "sparkplug",
+      "surface": "vscodeIcon",
+      "kind": "found",
+      "openedBy": "#2783",
+      "foundIn": "#2777",
+      "legacy": "media/engines/sparkplug.light.svg and .dark.svg, rendered by writeEngineIcons in vscode-extension/scripts/engine-icons.tsx@b588b3b17 from DB_UI_CONFIG.sparkplug.",
+      "now": "The VSIX build writes media/engines/sparkplug.light.svg and .dark.svg from the icon Sparkplug B's bundled manifest declares.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "vscode-extension/test/unit/tree/engine-icons.test.ts",
+        "test": "a bundled package's declared icon is written as its tree logo"
+      }
+    },
+    {
+      "id": "sparkplug/showcase",
+      "engine": "sparkplug",
+      "surface": "showcase",
+      "kind": "found",
+      "openedBy": "#2783",
+      "foundIn": "#2777",
+      "legacy": "SHOWCASE_RANK.sparkplug, rank 40, in src/lib/db-showcase.ts@b588b3b17.",
+      "now": "distribution/showcase-order.json lists sparkplug at its place, 42, among the 43 shipped engines, and the login showcase lists every served engine in that order.",
+      "closingItem": "m9-04 (#2779)",
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/login-showcase.test.ts",
+        "test": "the showcase lists every served engine in the distribution's order, a package engine included, and an unlisted one after them by display name"
+      }
+    },
+    {
+      "id": "sparkplug/testCautions",
+      "engine": "sparkplug",
+      "surface": "testCautions",
+      "kind": "switch",
+      "openedBy": "#2783",
+      "foundIn": null,
+      "legacy": "SparkplugProvider.connectWarnings in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17: the quiet-plant caution when the broker sent nothing for 3 seconds.",
+      "now": "The package declares the quiet-plant caution in the legacy words with a seconds count, its editor open names it where its read saw no message, and Test Connection shows it beside Connection successful.",
+      "closingItem": "m9-05 (#2780)",
+      "state": "closed",
+      "closedBy": "#2780",
+      "heldBy": {
+        "file": "packages/provider-sparkplug/tests/unit/cautions.test.ts",
+        "test": "a window that saw no message answers the quiet-plant caution with its seconds, in the legacy words"
+      }
+    },
+    {
+      "id": "sparkplug/treeClickRequest",
+      "engine": "sparkplug",
+      "surface": "treeClickRequest",
+      "kind": "found",
+      "openedBy": "#2783",
+      "foundIn": "#2777",
+      "legacy": "SPARKPLUG_GENERATORS (sparkplugReadRequest) in src/lib/db/providers/industrial/sparkplug/generators.ts@b588b3b17: the JSON read request of the clicked path's group, edge node and device.",
+      "now": "Sparkplug B's manifest states both request templates with no object member and the segments group 0, edgeNode 1 and device 2, which Studio's writer writes as the legacy request.",
+      "closingItem": "m9-06 (#2781)",
+      "state": "closed",
+      "closedBy": "#2781",
+      "heldBy": {
+        "file": "tests/unit/lib/query-generators-dialect-templates.test.ts",
+        "test": "each committed dialect template answers what the generator functions it replaced answered"
+      }
+    },
+    {
+      "id": "sparkplug/libraryStatements",
+      "engine": "sparkplug",
+      "surface": "libraryStatements",
+      "kind": "found",
+      "openedBy": "#2783",
+      "foundIn": "#2777",
+      "legacy": "createDatabaseProvider in src/exports/providers.ts@b588b3b17 built Sparkplug B's whole provider.",
+      "now": "createDatabaseProvider answers Sparkplug B's engine a session-backed provider of the published shape, its read requests, tree reads, source reads and panels each read through the host core call Studio's route of it reads through.",
+      "closingItem": "LP-G6 (#2818)",
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, createDatabaseProvider answers its engine a provider whose members reach the calls its manifest offers, and refuses or omits the others"
+      }
+    },
+    {
+      "id": "sparkplug/libraryCachedProvider",
+      "engine": "sparkplug",
+      "surface": "libraryCachedProvider",
+      "kind": "found",
+      "openedBy": "#2783",
+      "foundIn": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@b588b3b17 answered Sparkplug B's cached provider.",
+      "now": "getOrCreateProvider answers Sparkplug B's engine a connected session-backed provider of the published shape over the provider factory's cached session of the connection, which removeProvider, clearProviderCache, getProviderCacheStats and the idle sweep act on.",
+      "closingItem": "LP-G6 PR C (#2818)",
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, getOrCreateProvider answers its engine a connected provider over one cached session whose members reach the calls its manifest offers, and removeProvider closes it"
+      }
+    },
+    {
+      "id": "sparkplug/migrationDdl",
+      "engine": "sparkplug",
+      "surface": "migrationDdl",
+      "kind": "found",
+      "openedBy": "#2783",
+      "foundIn": "#2817",
+      "legacy": "Sparkplug B's migrationDdl, tableDdl refused, in src/lib/db/engine-declarations/sparkplug.json@b588b3b17, held in MIGRATION_DDL and written by generateMigrationSQL in src/lib/schema-diff/migration-generator.ts@b588b3b17: the migration header, then its refusal line, which opens -- Sparkplug B: Cannot generate table DDL.",
+      "now": "Sparkplug B's catalog entry serves its manifest's migrationDdl, and the migration view of src/components/SchemaDiff.tsx writes it from that entry through migrationDdlOf: the migration header, then its declared refusal line.",
+      "closingItem": "LP-10 (#2817)",
+      "state": "closed",
+      "closedBy": "#2817",
+      "heldBy": {
+        "file": "tests/unit/schema-diff/migration-generator.test.ts",
+        "test": "every shipped package engine's migration is written from its served entry as its manifest declares it"
+      }
+    },
+    {
+      "id": "sparkplug/editorFormat",
+      "engine": "sparkplug",
+      "surface": "editorFormat",
+      "kind": "found",
+      "openedBy": "#2783",
+      "foundIn": "#2812",
+      "legacy": "SparkplugProvider.getCapabilities in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17 states no supportsSqlFormat, so provider-meta answered none and QueryEditor in src/components/QueryEditor.tsx@b588b3b17 drew Format with the JSON formatter of Sparkplug B's json tab: the Format button, the shortcut and the palette item formatted a read request.",
+      "now": "recordCapabilities in src/lib/db/client-capabilities.ts answers supportsSqlFormat false for a package engine (NOT_OFFERED), so QueryEditor draws no Format button and its shortcut does nothing on Sparkplug B's json tab, and the command palette and the mobile header offer no Format.",
+      "closingItem": "LP-06 slice A (#2812)",
+      "state": "closed",
+      "closedBy": "#2812",
+      "heldBy": {
+        "file": "tests/components/QueryEditor.test.tsx",
+        "test": "a package engine whose tab is JSON is offered Format, which writes its text with the JSON formatter"
+      }
+    },
+    {
+      "id": "sparkplug/agentForeignKeys",
+      "engine": "sparkplug",
+      "surface": "agentForeignKeys",
+      "kind": "found",
+      "openedBy": "#2783",
+      "foundIn": "#2812",
+      "legacy": "SparkplugProvider.getCapabilities in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17 states declaresForeignKeys false, which agentEngineDeclarations in src/lib/agent/engine-view.ts@b588b3b17 handed on as the provider's own capabilities, so renderErDiagram in src/lib/agent/er-diagram.ts@b588b3b17 told a run whose inventory read no foreign key that the engine declares none at all.",
+      "now": "Sparkplug B's manifest states no declaresForeignKeys in its object model, so agentEngineDeclarations states none for it and renderErDiagram tells the run that no foreign key was read and that this is not the same as there being none.",
+      "closingItem": "LP-06 follow-up: state declaresForeignKeys in the three manifests",
+      "state": "closed",
+      "closedBy": "#2812",
+      "heldBy": {
+        "file": "tests/unit/lib/agent/engine-view.test.ts",
+        "test": "every package engine the distribution bundles states its foreign key claim, and its view and an empty relations block say it as its manifest states it"
+      }
+    },
+    {
+      "id": "sparkplug/docLinks",
+      "engine": "sparkplug",
+      "surface": "docLinks",
+      "kind": "found",
+      "openedBy": "#2783",
+      "foundIn": "#2777",
+      "legacy": "docs/providers/sparkplug.md@b588b3b17 as link target.",
+      "now": "The target is deleted; Studio's docs link packages/provider-sparkplug/docs/sparkplug.md in its place.",
+      "closingItem": "m9-07 (#2782)",
+      "state": "closed",
+      "closedBy": "#2782",
+      "heldBy": {
+        "file": "tests/unit/doc-links.test.ts",
+        "test": "every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs"
+      }
+    },
+    {
+      "id": "sparkplug/agentUngroundedGuidance",
+      "engine": "sparkplug",
+      "surface": "agentUngroundedGuidance",
+      "kind": "switch",
+      "openedBy": "#2783",
+      "foundIn": null,
+      "legacy": "SPARKPLUGREAD_GROUNDING.ungrounded in src/lib/agent/languages/sparkplugread/server.ts@b588b3b17: not one edge node name, why no group, edge node or device is listed, and how a read names one, after the capture's no-inventory sentence.",
+      "now": "Sparkplug B's manifest states an agent walk scope of none, so an agent or plan run opens no session to ground and is told Studio's withheld sentence followed by sparkplugread's ungrounded text in agent mode and Studio's planning note in plan mode, as before the move.",
+      "closingItem": "m9-09 (#2784)",
+      "state": "closed",
+      "closedBy": "#2784",
+      "heldBy": {
+        "file": "tests/isolated/agent-package-engine-drive.test.ts",
+        "test": "a run on a package engine whose object model states an agent walk scope of none grounds nothing: its package never opens, and the run is told Studio's withheld sentence and its language's ungrounded text"
+      }
+    }
+  ],
+  "answerChanges": [
+    {
+      "id": "kafka/providerMetaDefaultPort",
+      "engine": "kafka",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2737",
+      "legacy": "KafkaProvider.getCapabilities defaultPort in src/lib/db/providers/stream/kafka/index.ts@6db7f11c0, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), not from provider-meta."
+    },
+    {
+      "id": "mqtt/providerMetaDefaultPort",
+      "engine": "mqtt",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2768",
+      "legacy": "The MQTT provider's getCapabilities defaultPort 1883 in src/lib/db/providers/keyvalue/mqtt/index.ts@73be42bd4, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills 1883 from the catalog (formOf in src/hooks/use-connection-form.ts), not from provider-meta."
+    },
+    {
+      "id": "mqtt/codeGeneration",
+      "engine": "mqtt",
+      "surface": "codeGeneration",
+      "openedBy": "#2768",
+      "legacy": "MQTT_GENERATORS in src/lib/db/providers/keyvalue/mqtt/generators.ts@73be42bd4: a comment line saying MQTT has no query console and the object opens in its Source tab from the Keys panel.",
+      "now": "The standard refusal, DIALECT_GENERATORS_REFUSED_SENTENCE.",
+      "why": "Neither answer writes a request, so no surface is lost."
+    },
+    {
+      "id": "mqtt/editorStatementBeforeOpen",
+      "engine": "mqtt",
+      "surface": "editorStatementBeforeOpen",
+      "openedBy": "#2768",
+      "legacy": "The MQTT provider's query in src/lib/db/providers/keyvalue/mqtt/index.ts@73be42bd4, refusing an editor statement after the open.",
+      "now": "An editor statement is refused before any open, since the package serves only the read-only statement session.",
+      "why": "MQTT has no query console; the refusal comes earlier and opens nothing."
+    },
+    {
+      "id": "mqtt/sidebar",
+      "engine": "mqtt",
+      "surface": "sidebar",
+      "openedBy": "#2768",
+      "legacy": "The MQTT provider's object tree and Keys panel in src/lib/db/providers/keyvalue/mqtt/index.ts@73be42bd4.",
+      "now": "The Keys panel is MQTT's whole sidebar: the package's topic kind is enumeratedBy key-browser with hasSource true, so every topic and its Source tab stay reachable there.",
+      "why": "The package declares no object tree; the topics are listed by the key scan."
+    },
+    {
+      "id": "mqtt/enginesCatalog",
+      "engine": "mqtt",
+      "surface": "enginesCatalog",
+      "openedBy": "#2768",
+      "legacy": "MQTT's row of GET /api/engines from src/lib/db/engine-declarations/mqtt.json@73be42bd4, with no object model and no relatives.",
+      "now": "The row carries MQTT's declared object model and its declared relatives, Eclipse Mosquitto and EMQX.",
+      "why": "The package states them as manifest data."
+    },
+    {
+      "id": "sparkplug/providerMetaDefaultPort",
+      "engine": "sparkplug",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2783",
+      "legacy": "SparkplugProvider.getCapabilities defaultPort 1883 in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills 1883 from the catalog (formOf in src/hooks/use-connection-form.ts), not from provider-meta."
+    },
+    {
+      "id": "sparkplug/codeGeneration",
+      "engine": "sparkplug",
+      "surface": "codeGeneration",
+      "openedBy": "#2783",
+      "legacy": "SPARKPLUG_GENERATORS in src/lib/db/providers/industrial/sparkplug/generators.ts@b588b3b17.",
+      "now": "The legacy request, written by Studio's request template writer from the manifest's request templates; the dialect row's offersCodeGeneration stays false, as its legacy row stated.",
+      "why": "The switch answered the standard refusal, DIALECT_GENERATORS_REFUSED_SENTENCE, until #2781 closed the sparkplug/treeClickRequest gap; the generators now answer what they answered before the move."
+    },
+    {
+      "id": "sparkplug/idBound",
+      "engine": "sparkplug",
+      "surface": "idBound",
+      "openedBy": "#2774",
+      "legacy": "An agent request id bounded at 1,024 UTF-8 bytes, SPARKPLUG_AGENT_MAX_ID_BYTES in src/lib/db/providers/industrial/sparkplug/constants.ts@b2c081c80.",
+      "now": "An id is bounded at 256 code points.",
+      "why": "The declared form's name rule counts code points."
+    },
+    {
+      "id": "sparkplug/mcpDescription",
+      "engine": "sparkplug",
+      "surface": "mcpDescription",
+      "openedBy": "#2783",
+      "legacy": "The run_sparkplug_read description of src/lib/agent/languages/sparkplugread/mcp.ts@b588b3b17.",
+      "now": "The description rendered from the package's statement language data, at most 1,800 code units.",
+      "why": "A declared MCP description is bounded at 1,800 code units."
+    },
+    {
+      "id": "sparkplug/stringPort",
+      "engine": "sparkplug",
+      "surface": "stringPort",
+      "openedBy": "#2783",
+      "legacy": "SparkplugProvider in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17 read the port with Number(port), so a string port such as 1884 connected.",
+      "now": "A wrong-typed connection field is refused by name before any dial: The connection's port must be a number; nothing was sent.",
+      "why": "The package reads the declared connection fields by type; the connection form always sends a number."
+    },
+    {
+      "id": "sparkplug/egressLookupRefusal",
+      "engine": "sparkplug",
+      "surface": "egressLookupRefusal",
+      "openedBy": "#2783",
+      "legacy": "SparkplugProvider in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17 turned a refusal at the egress lookup into the dial-failed ConnectionError (503).",
+      "now": "The egress service's own sentence reaches Studio (400, config, not sent).",
+      "why": "The package dials through the socket egress service, whose refusal is the answer; a literal private address is refused before any dial on both."
+    },
+    {
+      "id": "sparkplug/connectionErrorFields",
+      "engine": "sparkplug",
+      "surface": "connectionErrorFields",
+      "openedBy": "#2783",
+      "legacy": "ConnectionError raised by SparkplugProvider in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17 carried host and port as fields.",
+      "now": "The package's connection error kind carries the sentence alone, which names host:port.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "sparkplug/describeManyLimit",
+      "engine": "sparkplug",
+      "surface": "describeManyLimit",
+      "openedBy": "#2783",
+      "legacy": "SparkplugProvider.describeObjects in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17 took no limit.",
+      "now": "describeMany honours a caller's limit and answers truncated with its reason.",
+      "why": "The contract's describeMany takes the caller's bound; no Studio route passes one below the listing."
+    },
+    {
+      "id": "sparkplug/consoleRowIsNull",
+      "engine": "sparkplug",
+      "surface": "consoleRowIsNull",
+      "openedBy": "#2783",
+      "legacy": "buildRows in src/lib/db/providers/industrial/sparkplug/results.ts@b588b3b17: each row object carried an isNull member its fields did not name.",
+      "now": "Rows are positional under the 17 declared fields, so isNull is gone; values, warnings and every named field are equal.",
+      "why": "The column was never declared, and the grid never showed it."
+    },
+    {
+      "id": "sparkplug/consolePageLimit",
+      "engine": "sparkplug",
+      "surface": "consolePageLimit",
+      "openedBy": "#2783",
+      "legacy": "The console read's pagination.limit 0 from SparkplugProvider.query in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17.",
+      "now": "pagination.limit 500, the host's page bound; hasMore and wasLimited are false on both.",
+      "why": "The host pages every package engine's rows."
+    },
+    {
+      "id": "sparkplug/enginesCatalog",
+      "engine": "sparkplug",
+      "surface": "enginesCatalog",
+      "openedBy": "#2783",
+      "legacy": "Sparkplug B's row of GET /api/engines from src/lib/db/engine-declarations/sparkplug.json@b588b3b17: agentRail, languageConfirmation and objectModel null.",
+      "now": "The row carries the language data's rail, the confirmation row and the package's object model.",
+      "why": "The package states its statement language sparkplugread and its object model as manifest data."
+    },
+    {
+      "id": "sparkplug/mcpSchemaNames",
+      "engine": "sparkplug",
+      "surface": "mcpSchemaNames",
+      "openedBy": "#2783",
+      "legacy": "inspect_schema with include_schema_names answered schema_names as unavailable, since the agent-mode handle of src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17 declared no level.",
+      "now": "schema_names is an empty list over the declared levels of a read-only session that lists nothing.",
+      "why": "The package declares its levels on every session and withholds the listing instead."
+    },
+    {
+      "id": "sparkplug/mcpProvenance",
+      "engine": "sparkplug",
+      "surface": "mcpProvenance",
+      "openedBy": "#2783",
+      "legacy": "MCP's untrusted-data provenance line named the Sparkplug B provider bundled with Studio, for the legacy provider of src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17.",
+      "now": "The line names the provider package @libredb/provider-sparkplug and its version.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "sparkplug/icon",
+      "engine": "sparkplug",
+      "surface": "icon",
+      "openedBy": "#2779",
+      "legacy": "DB_UI_CONFIG.sparkplug in src/lib/db-ui-config.ts@b588b3b17: SparkplugIcon in text-hue-olive.",
+      "now": "The mark draws text-hue-olive, a theme token since #2779.",
+      "why": "The legacy class named a token no stylesheet declared, so the legacy mark drew its surrounding text colour."
+    },
+    {
+      "id": "sparkplug/agentGroundingDetail",
+      "engine": "sparkplug",
+      "surface": "agentGroundingDetail",
+      "openedBy": "#2784",
+      "legacy": "captureFromProvider in src/lib/agent/context-snapshot.ts@b588b3b17: This server has no inventory to read for a sparkplug connection: the provider declares no object kinds, so there is nothing to list.",
+      "now": "This server reads no inventory for a sparkplug connection: the engine withholds its object names from agent mode, so nothing is listed.",
+      "why": "The package declares two kinds, so the legacy sentence would be false of it; the words after it are unchanged."
+    },
+    {
+      "id": "kafka/libraryCachedProviderIdentity",
+      "engine": "kafka",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@6db7f11c0 answered Kafka's cached provider as the same object to every call while its cache entry lived, a call with another statement timeout replacing the entry.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "kafka/libraryCachedProviderDisconnect",
+      "engine": "kafka",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@6db7f11c0: disconnect() on Kafka's cached provider left its entry cached and disconnected until the next call replaced it, and its pooled SSH tunnel open.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection, and closes the pooled SSH tunnel once nothing else serves the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "kafka/libraryCachedProviderContext",
+      "engine": "kafka",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@6db7f11c0 read only the execution context's fields for Kafka, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent, as createDatabaseProvider refuses it.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "mqtt/libraryCachedProviderIdentity",
+      "engine": "mqtt",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@73be42bd4 answered MQTT's cached provider as the same object to every call while its cache entry lived, a call with another statement timeout replacing the entry.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "mqtt/libraryCachedProviderDisconnect",
+      "engine": "mqtt",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@73be42bd4: disconnect() on MQTT's cached provider left its entry cached and disconnected until the next call replaced it, and its pooled SSH tunnel open.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection, and closes the pooled SSH tunnel once nothing else serves the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "mqtt/libraryCachedProviderContext",
+      "engine": "mqtt",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@73be42bd4 read only the execution context's fields for MQTT, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent, as createDatabaseProvider refuses it.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "sparkplug/libraryCachedProviderIdentity",
+      "engine": "sparkplug",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@b588b3b17 answered Sparkplug B's cached provider as the same object to every call while its cache entry lived, a call with another statement timeout replacing the entry.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "sparkplug/libraryCachedProviderDisconnect",
+      "engine": "sparkplug",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@b588b3b17: disconnect() on Sparkplug B's cached provider left its entry cached and disconnected until the next call replaced it, and its pooled SSH tunnel open.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection, and closes the pooled SSH tunnel once nothing else serves the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "sparkplug/libraryCachedProviderContext",
+      "engine": "sparkplug",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@b588b3b17 read only the execution context's fields for Sparkplug B, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent, as createDatabaseProvider refuses it.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "libsql/proxyEnvironment",
+      "engine": "libsql",
+      "surface": "proxyEnvironment",
+      "openedBy": "#2819",
+      "legacy": "LibSQLHranaTransport in src/lib/db/providers/sql/libsql/hrana-transport.ts@e840ad020 sent each request through the runtime's fetch, so a server under Bun sent it to the proxy HTTP_PROXY or HTTPS_PROXY names (measured on Bun 1.4.4: POST http://probe.invalid:8080/v2/pipeline reached the listener), and one under Node 26.13.1, the runtime Studio ships, did only with NODE_USE_ENV_PROXY=1 (a POST in absolute form for plain HTTP, a CONNECT for TLS on 443); Node as shipped, without it, sent nothing to the proxy.",
+      "now": "The package dials every request itself through the SDK's request on an agent of its own, so no request reaches a proxy the environment names, under any runtime.",
+      "why": "A provider package reads no proxy variable and never uses the runtime's fetch or global agent, as core's Node transport never does: the destination is the connection's host, checked by the egress decision, not a proxy's."
+    },
+    {
+      "id": "libsql/governance",
+      "engine": "libsql",
+      "surface": "governance",
+      "openedBy": "#2819",
+      "legacy": "The row admission in src/lib/governance/admission.ts@e840ad020 admitted a governed libSQL connection, and GOVERNANCE_ALLOWED_ENGINES could name libsql (src/lib/governance/preflight.ts@e840ad020).",
+      "now": "Governance mode admits no provider package engine: a governed libSQL row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names libsql does not start, refused in the sentence No provider for the connection type \"libsql\" is installed in this LibreDB Studio.",
+      "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then libSQL leaves governance mode, as Kafka, MQTT and Sparkplug B did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "libsql/editorAnswerBound",
+      "engine": "libsql",
+      "surface": "editorAnswerBound",
+      "openedBy": "#2819",
+      "legacy": "LibSQLHranaTransport.send in src/lib/db/providers/sql/libsql/hrana-transport.ts@e840ad020 read an editor statement's answer whole, with no bound below the runtime's memory.",
+      "now": "An editor answer is read up to 268435456 bytes (256 MiB, ANSWER_MAX_BYTES in the package's hrana-transport.ts); past it the read stops and the statement fails as a connection failure, libSQL answered more than 268435456 bytes.",
+      "why": "The package reads every answer through the SDK's request, which counts a body as it streams and stops at a cap, so an answer no editor page could hold is never pulled into memory."
+    },
+    {
+      "id": "libsql/byteBudgetWording",
+      "engine": "libsql",
+      "surface": "byteBudgetWording",
+      "openedBy": "#2819",
+      "legacy": "LibSQLProvider's agentReadFailure in src/lib/db/providers/sql/libsql/index.ts@e840ad020 refused an agent or MCP read past the wire cap with the bytes it had read: Read-only execution exceeded the byte budget: <bytes read> bytes > <budget> allowed.",
+      "now": "The same refusal names the wire cap, not the bytes read: Read-only execution exceeded the byte budget: <cap> bytes > <budget> allowed; the server's answer passed that many bytes and was not read further. Its kind, a byte budget refusal, is unchanged.",
+      "why": "The SDK's request stops reading at the cap and counts no further, so the cap is the one count the package holds; the wording is the one core's Couchbase provider uses for the same stop."
+    },
+    {
+      "id": "libsql/timeBudgetWording",
+      "engine": "libsql",
+      "surface": "timeBudgetWording",
+      "openedBy": "#2819",
+      "legacy": "LibSQLProvider's agentReadFailure in src/lib/db/providers/sql/libsql/index.ts@e840ad020 refused an agent or MCP read that did not answer in time with the budget's statement time: Read-only execution exceeded the time budget: no answer within <statementTimeoutMs>ms.",
+      "now": "The refusal names the time the call was given, from its start to its deadline: Read-only execution exceeded the time budget: no answer within <ms>ms. Its kind, a time budget refusal, is unchanged.",
+      "why": "A package's call is handed its deadline, not the budget, so the time it can name is its own."
+    },
+    {
+      "id": "libsql/providerMetaDefaultPort",
+      "engine": "libsql",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2819",
+      "legacy": "LibSQLProvider.getCapabilities in src/lib/db/providers/sql/libsql/index.ts@e840ad020: defaultPort 8080, supportsConnectionString true, and supportsExternalQueryLimiting true from BaseDatabaseProvider's default, agentCredential token, containerLevels [] and containerPathShapes exact, answered by POST /api/db/provider-meta as its capabilities alone, and by the library's getCapabilities() with no supportsQueryCancel member.",
+      "now": "defaultPort null, supportsConnectionString false and supportsExternalQueryLimiting false, from recordCapabilities in src/lib/db/client-capabilities.ts, which writes no agentCredential and leaves out the model members whose value is the one their absence reads as (containerLevels [] and containerPathShapes exact); POST /api/db/provider-meta also answers engine (id and displayName) and the declared objectModel beside the capabilities, and the library's getCapabilities() answers supportsQueryCancel false.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), not from provider-meta, and no Studio code reads supportsConnectionString or supportsExternalQueryLimiting; the agent credential is the record's grant (grants.agentCredential), and provider-meta answers a provider package's engine its record and declared session, whose console offers no cancel."
+    },
+    {
+      "id": "libsql/egressLinkLocal",
+      "engine": "libsql",
+      "surface": "egressLinkLocal",
+      "openedBy": "#2819",
+      "legacy": "LibSQLHranaTransport in src/lib/db/providers/sql/libsql/hrana-transport.ts@e840ad020 sent each request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch with no address check, so a host that is or resolves to a link-local or instance metadata address was reached.",
+      "now": "Such a host is refused before any request, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says: Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says.",
+      "why": "The package dials through the socket egress service, core's socket rule with link-local and metadata addresses always refused (packageSocketEgress in src/lib/provider-host/open-context.ts), as the legacy socket dialers apply it; with DB_HTTP_BLOCK_PRIVATE_HOSTS on both refuse them."
+    },
+    {
+      "id": "libsql/stringPort",
+      "engine": "libsql",
+      "surface": "stringPort",
+      "openedBy": "#2819",
+      "legacy": "LibSQLHranaTransport in src/lib/db/providers/sql/libsql/hrana-transport.ts@e840ad020 read the port through validatePort, which takes a string of digits, so a string port such as 8080 connected.",
+      "now": "A wrong-typed connection field is refused by name before any request: The libSQL connection's port is not a number, and for host, user, password and connectionString The libSQL connection's <field> is not text.",
+      "why": "The package reads the declared connection fields by type (textField and portField in the package's connection.ts); the connection form always sends a number."
+    },
+    {
+      "id": "libsql/connectionErrorFields",
+      "engine": "libsql",
+      "surface": "connectionErrorFields",
+      "openedBy": "#2819",
+      "legacy": "ConnectionError raised by LibSQLProvider's describeConnectFailure and mapLibSQLError in src/lib/db/providers/sql/libsql/index.ts@e840ad020 carried the connection's host and port as fields.",
+      "now": "The package's connection error kind carries its sentence alone, Failed to connect to libSQL: followed by the transport's words.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "libsql/openRefusalWording",
+      "engine": "libsql",
+      "surface": "openRefusalWording",
+      "openedBy": "#2819",
+      "legacy": "assertReadOnlyHonoured and assertOwnerPoolHonoured in src/lib/db/open-check.ts@e840ad020 named libSQL's provider: readOnly: true is refused for libsql: its provider does not enforce a read-only mode, and an owner without a pool size is told the size is the most connections the owner's provider may open.",
+      "now": "readOnly: true is refused for libsql: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, and the pool size is the most connections the owner's session may open; the rest of each sentence is unchanged.",
+      "why": "Both sentences read the record's offers, and a provider package's engine is served by a session, not by a provider of Studio's."
+    },
+    {
+      "id": "libsql/mcpProvenance",
+      "engine": "libsql",
+      "surface": "mcpProvenance",
+      "openedBy": "#2819",
+      "legacy": "MCP's untrusted-data notice named the libSQL provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@e840ad020 for the legacy provider.",
+      "now": "The notice names the libSQL provider, from the provider package @libredb/provider-libsql and its version.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "libsql/enginesCatalog",
+      "engine": "libsql",
+      "surface": "enginesCatalog",
+      "openedBy": "#2819",
+      "legacy": "libSQL's row of GET /api/engines from src/lib/db/engine-declarations/libsql.json@e840ad020, which declares no object model, so the row's objectModel was null.",
+      "now": "The row carries the object model the package declares.",
+      "why": "The package states its object model as manifest data."
+    },
+    {
+      "id": "libsql/refusalLogLevel",
+      "engine": "libsql",
+      "surface": "refusalLogLevel",
+      "openedBy": "#2819",
+      "legacy": "A libSQL statement the server refused was a QueryError, logged at WARN as Query error by the QueryError arm in src/lib/api/error-body.ts@e840ad020.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "libsql/seedUndeclaredField",
+      "engine": "libsql",
+      "surface": "seedUndeclaredField",
+      "openedBy": "#2819",
+      "legacy": "SeedConfigSchema in src/lib/seed/types.ts@e840ad020 loaded a libSQL seed entry carrying a field libSQL never read, such as database, schema, role or authMethod, and the provider ignored the field.",
+      "now": "The seed file is refused as a whole (OperatorSourceError invalid, from src/lib/seed/sources/config-text.ts) with Seed connection \"<id>\": <field> is refused: the libsql engine's provider package declares no such connection field, so its provider would never read it. Remove <field> from this connection. No connection of that file is seeded until the field is removed.",
+      "why": "A provider package's seed entry admits only the fields its engine declares (undeclaredMemberRefusal in src/lib/seed/types.ts), so a field the package would never read is refused by name rather than dropped unseen."
+    },
+    {
+      "id": "libsql/tunnelledUrl",
+      "engine": "libsql",
+      "surface": "tunnelledUrl",
+      "openedBy": "#2819",
+      "legacy": "resolveConnection in src/lib/db/providers/sql/libsql/index.ts@e840ad020 took the host and port it dialled from a libsql:// URL whenever one was given.",
+      "now": "With an SSH tunnel configured the package dials the tunnel, the URL supplying its token and TLS mode; a URL whose host is not the Host field is refused by name before anything is sent, and a URL beside a tunnel with no Host field stays refused before any open (resolveConnection in the package's connection.ts).",
+      "why": "The tunnel forwards to the connection's host and port fields, so the forward is the one route to the server the connection names."
+    },
+    {
+      "id": "libsql/libraryCachedProviderIdentity",
+      "engine": "libsql",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2819",
+      "legacy": "getOrCreateProvider in src/lib/provider-host/library-admission.ts@e840ad020 answered libSQL's cached provider as the same object to every call while its cache entry lived, a call with another statement timeout replacing the entry.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "libsql/libraryCachedProviderDisconnect",
+      "engine": "libsql",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2819",
+      "legacy": "getOrCreateProvider in src/lib/provider-host/library-admission.ts@e840ad020: disconnect() on libSQL's cached provider left its entry cached and disconnected until the next call replaced it, and its pooled SSH tunnel open.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection, and closes the pooled SSH tunnel once nothing else serves the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "libsql/libraryCachedProviderContext",
+      "engine": "libsql",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2819",
+      "legacy": "getOrCreateProvider in src/lib/provider-host/library-admission.ts@e840ad020 read only the execution context's fields for libSQL, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent, as createDatabaseProvider refuses it.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "libsql/libraryMaintenanceRefusal",
+      "engine": "libsql",
+      "surface": "libraryMaintenanceRefusal",
+      "openedBy": "#2819",
+      "legacy": "LibSQLProvider.runMaintenance in src/lib/db/providers/sql/libsql/index.ts@f4b581dfe refused a maintenance type other than check and reindex, such as vacuum, called through the library's provider, with a QueryError: libSQL servers do not accept VACUUM: only REINDEX and PRAGMA integrity_check are allowed.",
+      "now": "The library's provider refuses it with a FacetNotOfferedError (FACET_NOT_OFFERED), not-sent, before any maintenance session is asked for: \"vacuum\" is not a maintenance operation LibreDB Studio offers on libSQL, which offers reindex, check; no connection was opened and nothing was run. A library host that caught QueryError there no longer does.",
+      "why": "The session-backed provider refuses an operation the engine's record does not list as POST /api/db/maintenance refuses it (assertMaintenanceOffered in src/lib/db/engine-facets/maintenance.ts), so the web route and the library answer one sentence."
+    },
+    {
+      "id": "libsql/explainAnalyzeConfirmation",
+      "engine": "libsql",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#2819",
+      "legacy": "The confirmation gate read libSQL's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@f4b581dfe), so EXPLAIN ANALYZE DELETE under confirmation ask was sent without a confirmation, and sqld answered a syntax error (400 QUERY_ERROR).",
+      "now": "The gate asks first: 428 CONFIRMATION_REQUIRED, nothing sent until the user confirms.",
+      "why": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either in src/lib/db/server-catalog-compose.ts), since neither value is the restrictive one."
+    },
+    {
+      "id": "libsql/emptyHostBesideUrl",
+      "engine": "libsql",
+      "surface": "emptyHostBesideUrl",
+      "openedBy": "#2819",
+      "legacy": "resolveConnection in src/lib/db/providers/sql/libsql/index.ts@f4b581dfe read a libsql:// URL's host over the host field, and the open check held no legacy record's host (assertHostAndPort in src/lib/db/open-check.ts@f4b581dfe), so a connection sending host as the empty text beside a connectionString connected through the URL.",
+      "now": "Such a connection is refused before any request, 400 config, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address. The connection form sends no host in connection string mode; an API caller or a hand-written seed that sends the empty text meets the refusal.",
+      "why": "The open check holds a provider package's host field, when it is set, to core's host rule (assertHostAndPort in src/lib/db/open-check.ts), the same for every package engine."
+    },
+    {
+      "id": "sqlite/driverSelection",
+      "engine": "sqlite",
+      "surface": "driverSelection",
+      "openedBy": "#2856",
+      "legacy": "The in-process handle took bun:sqlite under Bun and node:sqlite under Node, LIBREDB_SQLITE_DRIVER=bun|node forcing one (selectSqliteDriver in src/lib/db/providers/sql/sqlite-driver.ts@8b1724858).",
+      "now": "The package opens every database through node:sqlite, under Bun too, and LIBREDB_SQLITE_DRIVER is no longer read: a server that sets it opens the same database through node:sqlite.",
+      "why": "A provider package imports no bun: module, which admission refuses, and Bun 1.4.4's node:sqlite serves every member the in-process handle reads with Node's answers, so one driver serves both runtimes."
+    },
+    {
+      "id": "sqlite/cancelledStatement",
+      "engine": "sqlite",
+      "surface": "cancelledStatement",
+      "openedBy": "#2856",
+      "legacy": "cancelQuery killed the child that ran the statement (SQLiteProvider.cancelQuery in src/lib/db/providers/sql/sqlite.ts@8b1724858), and the statement's caller met the killed child as a failed statement, not a cancelled one.",
+      "now": "A statement a cancel stopped is answered with kind cancelled, as every package engine answers a cancelled statement.",
+      "why": "The package maps the cancel it made to the SDK's cancelled kind (toThrown in packages/provider-sqlite/src/errors.ts), so the editor and the run ledger read a cancel as a cancel."
+    },
+    {
+      "id": "sqlite/logLines",
+      "engine": "sqlite",
+      "surface": "logLines",
+      "openedBy": "#2856",
+      "legacy": "The provider logged an info line when it opened a file read-only (SQLiteProvider in src/lib/db/providers/sql/sqlite.ts@8b1724858), and the worker logged a warning when its child exited, a warning or a debug line when a pipe failed, and relayed the child's stderr to Studio's (SQLiteWorker in src/lib/db/providers/sql/sqlite-worker.ts@8b1724858).",
+      "now": "None of these lines is written to Studio's log: where the child dies before answering, its last stderr text is carried in the failure's message.",
+      "why": "A provider package has no logger of Studio's; what an operator needs from a failure travels in the error the host logs."
+    },
+    {
+      "id": "sqlite/pipeWriteLog",
+      "engine": "sqlite",
+      "surface": "pipeWriteLog",
+      "openedBy": "#2856",
+      "legacy": "A pipe write that failed after terminate() was logged at debug, [sqlite-worker] <stream> failed after terminate() (onStreamError in src/lib/db/providers/sql/sqlite-worker.ts@8b1724858).",
+      "now": "The write is rejected with the worker's named error and logged nowhere.",
+      "why": "The package writes no log line; the rejection is what its caller reads."
+    },
+    {
+      "id": "sqlite/iconTint",
+      "engine": "sqlite",
+      "surface": "iconTint",
+      "openedBy": "#2856",
+      "legacy": "The connection form drew SQLiteIcon with the text-hue-cyan tint on its paths (the sqlite row of DB_UI_CONFIG in src/lib/db-ui-config.ts@8b1724858).",
+      "now": "The icon is the manifest's presentation.icon, drawn without that tint, in the declared hue-cyan colour.",
+      "why": "A declared icon has no opacity member, and adding one would raise the contract's single-consumer count with no engine behind it (plan D8)."
+    },
+    {
+      "id": "sqlite/errorRecords",
+      "engine": "sqlite",
+      "surface": "errorRecords",
+      "openedBy": "#2856",
+      "legacy": "A refused statement was a QueryError from mapDatabaseError, and a closed or missing connection a DatabaseConfigError (SQLiteProvider in src/lib/db/providers/sql/sqlite.ts@8b1724858).",
+      "now": "Every failure crosses the host as an error record with a kind (query, config, connection, cancelled, timeout, database) and its sentence, which Studio maps to its own classes.",
+      "why": "A provider package states what failed through the SDK's error kinds, the same for every package engine."
+    },
+    {
+      "id": "sqlite/closeDuringPanelRead",
+      "engine": "sqlite",
+      "surface": "closeDuringPanelRead",
+      "openedBy": "#2856",
+      "legacy": "A close that landed while the tables panel read failed the read with DatabaseConfigError: Provider is not connected. Call connect() first. (SQLiteProvider in src/lib/db/providers/sql/sqlite.ts@8b1724858).",
+      "now": "The read fails with kind database, naming the stopped worker: SQLite worker is not running.",
+      "why": "The panel read runs on the session's child, which the close stops, so the read names what stopped it."
+    },
+    {
+      "id": "sqlite/refusedListing",
+      "engine": "sqlite",
+      "surface": "refusedListing",
+      "openedBy": "#2856",
+      "legacy": "A refused tree listing raised a DatabaseError that carried its statement in a query member (mapDatabaseError, called by SQLiteProvider in src/lib/db/providers/sql/sqlite.ts@8b1724858).",
+      "now": "The refusal is kind database with SQLite's own sentence alone, and no statement rides on it.",
+      "why": "The listing statement is the package's own, never the user's, and the error record carries a sentence, not a statement."
+    },
+    {
+      "id": "sqlite/blobAtHost",
+      "engine": "sqlite",
+      "surface": "blobAtHost",
+      "openedBy": "#2856",
+      "legacy": "A BLOB cell reached Studio as a Node Buffer (SQLiteProvider in src/lib/db/providers/sql/sqlite.ts@8b1724858).",
+      "now": "A BLOB cell reaches the host as a Uint8Array through the SDK's value codec; the grid and the three exports draw the same bytes.",
+      "why": "The value codec carries bytes across the package boundary as a Uint8Array for every package engine."
+    },
+    {
+      "id": "sqlite/editorDeadline",
+      "engine": "sqlite",
+      "surface": "editorDeadline",
+      "openedBy": "#2856",
+      "legacy": "An editor statement was stopped at the statement timeout the provider was given (runWithStatementTimeout in src/lib/db/providers/sql/sqlite.ts@8b1724858).",
+      "now": "An editor statement on a file is stopped when the call's deadline passes, which the host sets from the same timeout.",
+      "why": "The SDK hands a package the call's deadline, never Studio's statement timeout, so the package stops the child at the deadline."
+    },
+    {
+      "id": "sqlite/grantReasonFileOpen",
+      "engine": "sqlite",
+      "surface": "grantReasonFileOpen",
+      "openedBy": "#2856",
+      "legacy": "The grant register's reason for opensLocalFile read A database file opened through `bun:sqlite` or `node:sqlite` in Studio's own process. (the sqlite row of packages/grant-register/src/register.json@8b1724858).",
+      "now": "The manifest's grant reason reads A database file opened through `node:sqlite` in Studio's own process.",
+      "why": "The package opens no database through bun:sqlite, so the sentence naming it would be false."
+    },
+    {
+      "id": "sqlite/mcpProvenance",
+      "engine": "sqlite",
+      "surface": "mcpProvenance",
+      "openedBy": "#2856",
+      "legacy": "MCP's untrusted-data notice named the SQLite provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@8b1724858 for the legacy provider.",
+      "now": "The notice names the SQLite provider, from the provider package @libredb/provider-sqlite and its version.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "sqlite/enginesCatalog",
+      "engine": "sqlite",
+      "surface": "enginesCatalog",
+      "openedBy": "#2856",
+      "legacy": "SQLite's row of GET /api/engines from src/lib/db/engine-declarations/sqlite.json@8b1724858, which declares no object model, so the row's objectModel was null.",
+      "now": "The row carries the object model the package declares.",
+      "why": "The package states its object model as manifest data."
+    },
+    {
+      "id": "sqlite/wrongTypedField",
+      "engine": "sqlite",
+      "surface": "wrongTypedField",
+      "openedBy": "#2856",
+      "legacy": "A connection whose database or connectionString is not text was refused by core's file admission, 400 config, not-sent: Invalid database path: the file a connection names must be text (FILE_NAME_NOT_TEXT in src/lib/db/provider-files.ts@5fe58b6e6), for a number and for an object alike.",
+      "now": "A number is refused with the same sentence; an object is refused earlier, by the host's check of the values it hands a provider package, 400 config, not-sent: The connection's database is not a value Studio hands a provider package: it takes a text, a finite number, true or false, or a list of texts.",
+      "why": "A provider package is handed only plain connection values (src/lib/provider-host/open-context.ts), so a value of no such form is refused before the file admission reads it."
+    },
+    {
+      "id": "sqlite/openRefusalWording",
+      "engine": "sqlite",
+      "surface": "openRefusalWording",
+      "openedBy": "#2856",
+      "legacy": "assertReadOnlyHonoured in src/lib/db/open-check.ts@5fe58b6e6 named SQLite's provider: readOnly: true is refused for sqlite: its provider does not enforce a read-only mode, and the refusal, like the SSH tunnel refusal, was answered with outcome unknown.",
+      "now": "readOnly: true is refused for sqlite: its provider package's engine does not enforce a read-only mode in this LibreDB Studio; the rest of the sentence is unchanged, and both refusals answer outcome not-sent.",
+      "why": "The sentence reads the record's offers, and a provider package's engine is served by a session, not by a provider of Studio's; a package's open is refused before anything is sent."
+    },
+    {
+      "id": "sqlite/explainAnalyzeConfirmation",
+      "engine": "sqlite",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#2856",
+      "legacy": "The confirmation gate read SQLite's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@5fe58b6e6), so EXPLAIN ANALYZE DELETE under confirmation ask was sent without a confirmation, and SQLite answered a syntax error (400 QUERY_ERROR).",
+      "now": "The gate asks first: 428 CONFIRMATION_REQUIRED, nothing sent until the user confirms.",
+      "why": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either in src/lib/db/server-catalog-compose.ts), since neither value is the restrictive one."
+    },
+    {
+      "id": "sqlite/inProcessCancel",
+      "engine": "sqlite",
+      "surface": "inProcessCancel",
+      "openedBy": "#2856",
+      "legacy": "On an in-memory database, and on a file with the worker turned off (LIBREDB_SQLITE_WORKER=0), POST /api/db/cancel answered 200 with cancelled false (SQLiteProvider.cancelQuery in src/lib/db/providers/sql/sqlite.ts@5fe58b6e6), provider-meta answered supportsQueryCancel true for it, and the library's provider answered false from cancelQuery.",
+      "now": "On both, POST /api/db/cancel refuses it, 400: Query cancellation is not supported for this database type, and provider-meta answers supportsQueryCancel false once the session is open; the library's provider answers supportsQueryCancel false while it holds the session, and refuses cancelQuery with FacetNotOfferedError, not-sent.",
+      "why": "The package's open of an in-process session, an in-memory database or a file with the worker off, withdraws console.cancel, since its statements run on the host's thread, and the host answers that session's run controls."
+    },
+    {
+      "id": "sqlite/governance",
+      "engine": "sqlite",
+      "surface": "governance",
+      "openedBy": "#2856",
+      "legacy": "The row admission in src/lib/governance/admission.ts@5fe58b6e6 skipped a governed SQLite connection as ENGINE_UNSUPPORTED, since its engine record granted opensLocalFile, and GOVERNANCE_ALLOWED_ENGINES could name sqlite (src/lib/governance/preflight.ts@5fe58b6e6).",
+      "now": "Governance mode admits no provider package engine: a governed SQLite row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names sqlite does not start, refused in the sentence No provider for the connection type \"sqlite\" is installed in this LibreDB Studio.",
+      "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then SQLite leaves governance mode, as Kafka, MQTT, Sparkplug B and libSQL did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "sqlite/sampleAssetDirectory",
+      "engine": "sqlite",
+      "surface": "sampleAssetDirectory",
+      "openedBy": "#2856",
+      "legacy": "With SEED_ASSETS_DIR unset or blank, the built-in SQLite sample was listed unavailable as asset-directory-unset and not copied (the sample table's asset directory in src/lib/seed/samples.ts@5fe58b6e6).",
+      "now": "The sample is copied from the provider package that declares it, whatever SEED_ASSETS_DIR says, and is listed and opened as when the variable is set.",
+      "why": "A sample a bundled provider package declares rides inside the package's artifact under its digest, so it needs no assets directory."
+    },
+    {
+      "id": "sqlite/refusalLogLevel",
+      "engine": "sqlite",
+      "surface": "refusalLogLevel",
+      "openedBy": "#2856",
+      "legacy": "A SQLite statement or maintenance operation the engine refused was a QueryError, logged at WARN as Query error, and a failed open at ERROR as Connection error, by the arms of src/lib/api/error-body.ts@5fe58b6e6.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "sqlite/libraryMaintenanceRefusal",
+      "engine": "sqlite",
+      "surface": "libraryMaintenanceRefusal",
+      "openedBy": "#2856",
+      "legacy": "SQLiteProvider.runMaintenance in src/lib/db/providers/sql/sqlite.ts@5fe58b6e6 refused a maintenance type it does not run, such as kill, called through the library's provider, with a QueryError: Unsupported maintenance type for SQLite: kill.",
+      "now": "The library's provider refuses it with a FacetNotOfferedError (FACET_NOT_OFFERED), not-sent, before any maintenance session is asked for: \"kill\" is not a maintenance operation LibreDB Studio offers on SQLite, which offers vacuum, analyze, reindex, check; no connection was opened and nothing was run.",
+      "why": "The session-backed provider refuses an operation the engine's record does not list, as POST /api/db/maintenance does."
+    },
+    {
+      "id": "sqlite/providerMetaCapabilities",
+      "engine": "sqlite",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2856",
+      "legacy": "POST /api/db/provider-meta answered SQLite's legacy provider's capabilities (SQLiteProvider.getCapabilities in src/lib/db/providers/sql/sqlite.ts@5fe58b6e6): supportsExternalQueryLimiting true, readsFileAccessPosture true, containerLevels [] and containerPathShapes exact, and blocksServerWhileRunning false on a file the worker runs (an in-process session's cancel members are row sqlite/inProcessCancel).",
+      "now": "supportsExternalQueryLimiting is false, readsFileAccessPosture, containerLevels and containerPathShapes are left out (the body's objectModel carries the container facts, and GET /api/engines the grant), blocksServerWhileRunning is left out on a file the worker runs, and the body adds engine, objectModel and runControls.",
+      "why": "A provider package's engine answers the record's capabilities composed from its declarations (recordCapabilities in src/lib/db/client-capabilities.ts); no reader in src or vscode-extension/src reads the two members that changed value."
+    },
+    {
+      "id": "sqlite/libraryCachedProviderIdentity",
+      "engine": "sqlite",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2856",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@5fe58b6e6 answered SQLite's cached provider as the same object to every call while its cache entry lived.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "sqlite/libraryCachedProviderDisconnect",
+      "engine": "sqlite",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2856",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@5fe58b6e6: disconnect() on SQLite's cached provider left its entry cached until the next call replaced it, so getProviderCacheStats still counted the connection.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "sqlite/libraryCachedProviderContext",
+      "engine": "sqlite",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2856",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@5fe58b6e6 read only the execution context's fields for SQLite, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent: The execution context must be a plain object of data fields; no provider was built.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "clickhouse/midstreamExceptionTag",
+      "engine": "clickhouse",
+      "surface": "midstreamExceptionTag",
+      "openedBy": "#2880",
+      "legacy": "midstreamError in src/lib/db/providers/sql/clickhouse/http-transport.ts@a2b360bb6 put the X-ClickHouse-Exception-Tag header's value into a regular expression as it came, so a tag holding a pattern's syntax, such as an unclosed parenthesis, threw a SyntaxError past the transport instead of answering the statement's failure.",
+      "now": "The tag is escaped before it enters the pattern, so the failure is answered and the closing fence cut whatever the tag holds (midstreamError in the package's results.ts).",
+      "why": "The tag is the server's text, not Studio's; reading it as a pattern let its content decide whether a failure was reported."
+    },
+    {
+      "id": "clickhouse/agentTimeFloor",
+      "engine": "clickhouse",
+      "surface": "agentTimeFloor",
+      "openedBy": "#2880",
+      "legacy": "agentRequestSettings in src/lib/db/providers/sql/clickhouse/agent-read.ts@a2b360bb6 sent max_execution_time as the budget's statement time in whole seconds, rounded up.",
+      "now": "It sends the whole seconds left before the call's deadline, rounded up and never below 1 (agentRequestSettings in the package's agent-read.ts).",
+      "why": "A provider package's call is handed its deadline, not the budget, and 0 is ClickHouse's word for no limit, so a deadline already spent must still bound the server."
+    },
+    {
+      "id": "clickhouse/noServerCodeKind",
+      "engine": "clickhouse",
+      "surface": "noServerCodeKind",
+      "openedBy": "#2880",
+      "legacy": "mapClickHouseError in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 ran a failure with no server code and no network failure kind through Studio's message-based mapping (mapError), whose answer depended on the message's words.",
+      "now": "Such a failure is answered with kind database and its sentence (mapClickHouseError in the package's errors.ts).",
+      "why": "A provider package cannot import Studio's message-based mapping; with nothing below the SQL layer named, the database kind is the one the record can state."
+    },
+    {
+      "id": "clickhouse/byteBudgetWording",
+      "engine": "clickhouse",
+      "surface": "byteBudgetWording",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseProvider's read-only path in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 refused an agent or MCP read past the wire cap with the bytes the transport had read when it stopped (ClickHouseBodyLimitError's bytesRead): Read-only execution exceeded the byte budget: <bytes read> bytes > <budget> allowed.",
+      "now": "The same refusal names the wire cap, not the bytes read: Read-only execution exceeded the byte budget: <cap> bytes > <budget> allowed; the server's answer passed that many bytes and was not read further. Its kind, a byte budget refusal, is unchanged.",
+      "why": "The SDK's request stops reading at the cap and counts no further, so the cap is the one count the package holds; the wording is libSQL's for the same stop."
+    },
+    {
+      "id": "clickhouse/editorAnswerBound",
+      "engine": "clickhouse",
+      "surface": "editorAnswerBound",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseHttpTransport in src/lib/db/providers/sql/clickhouse/http-transport.ts@a2b360bb6 read an editor statement's answer whole, with no bound below the runtime's memory.",
+      "now": "An editor answer is read up to 268435456 bytes (256 MiB, ANSWER_MAX_BYTES in the package's http-transport.ts); past it the read stops and the statement fails, refused unread rather than cut.",
+      "why": "The package reads every answer through the SDK's request, which counts a body as it streams and stops at a cap, so an answer no editor page could hold is never pulled into memory."
+    },
+    {
+      "id": "clickhouse/exportWrongShapeSentence",
+      "engine": "clickhouse",
+      "surface": "exportWrongShapeSentence",
+      "openedBy": "#2880",
+      "legacy": "clickhouseLiteral in src/lib/db/providers/sql/clickhouse/typed-literals.ts@a2b360bb6 skipped a cell whose container did not have its declared shape naming ClickHouse's type: -- Row 1 skipped: column \"c\" holds a Tuple that does not have its declared elements (or a Array, a Map that does not have its declared shape), which clickhouse has no literal for.",
+      "now": "The skipped row's sentence names the kind in engine-neutral words: holds a row, an array or a map that does not have its declared shape; the row is skipped as before.",
+      "why": "Studio's composite literal writer reads every engine's declared forms (src/lib/db/sql-writing/composite-literals.ts) and words a refusal by the form's kind, not by one engine's type names (CH-04, OQ2)."
+    },
+    {
+      "id": "clickhouse/exportContainerCase",
+      "engine": "clickhouse",
+      "surface": "exportContainerCase",
+      "openedBy": "#2880",
+      "legacy": "clickhouseLiteral in src/lib/db/providers/sql/clickhouse/typed-literals.ts@a2b360bb6 matched Array, Map and Tuple by exact case, so a declared type spelled array(...), map(...) or MAP(...) was written as quoted JSON.",
+      "now": "Container names are compared without regard to ASCII case: such a cell is written as the container literal, or skipped as a container of the wrong shape. ClickHouse reports Array, Map and Tuple in that case only, so no column it reports changes.",
+      "why": "Studio's composite literal writer compares a declared form's name without regard to ASCII case for every engine (CH-04, OQ4)."
+    },
+    {
+      "id": "clickhouse/migrationTypelessColumn",
+      "engine": "clickhouse",
+      "surface": "migrationTypelessColumn",
+      "openedBy": "#2880",
+      "legacy": "The legacy column change in src/lib/db/providers/sql/clickhouse/migration-ddl.ts@a2b360bb6 restated a changed column whose diff carries no type as String.",
+      "now": "It is restated as TEXT, the type Studio's shared writer gives a column with none.",
+      "why": "The declared column statements read Studio's shared fallback (CH-04, OQ5); an introspected diff always carries a type, so the case is reached only by a hand-built diff."
+    },
+    {
+      "id": "clickhouse/csvBFloat16",
+      "engine": "clickhouse",
+      "surface": "csvBFloat16",
+      "openedBy": "#2880",
+      "legacy": "The CSV export over ClickHouse's bundled entry (src/lib/db/engine-declarations/clickhouse.json@a2b360bb6) formula-guarded a BFloat16 or Nullable(BFloat16) column's -Infinity as '-Infinity, since its declared float type did not name BFloat16.",
+      "now": "It is written plain, -Infinity, as a Float64 column's already was.",
+      "why": "The package's vocabulary states BFloat16 as a float type, which the SQL INSERT writer needs to write its non-finite words bare; the CSV writer reads the same vocabulary."
+    },
+    {
+      "id": "clickhouse/governance",
+      "engine": "clickhouse",
+      "surface": "governance",
+      "openedBy": "#2880",
+      "legacy": "The row admission in src/lib/governance/admission.ts@a2b360bb6 admitted a governed ClickHouse connection, and GOVERNANCE_ALLOWED_ENGINES could name clickhouse (src/lib/governance/preflight.ts@a2b360bb6).",
+      "now": "Governance mode admits no provider package engine: a governed ClickHouse row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names clickhouse does not start, refused in the sentence No provider for the connection type \"clickhouse\" is installed in this LibreDB Studio.",
+      "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then ClickHouse leaves governance mode, as Kafka, MQTT, Sparkplug B, libSQL and SQLite did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "clickhouse/cancelLog",
+      "engine": "clickhouse",
+      "surface": "cancelLog",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseProvider.cancelQuery in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 logged a failed KILL QUERY as an error line (logError cancelQuery) and answered false.",
+      "now": "A failed KILL is answered as not stopped and no line is written to Studio's log; a KILL refused by the egress service raises as itself.",
+      "why": "A provider package has no logger of Studio's; what an operator needs travels in the answer or the error the host logs."
+    },
+    {
+      "id": "clickhouse/connectionErrorFields",
+      "engine": "clickhouse",
+      "surface": "connectionErrorFields",
+      "openedBy": "#2880",
+      "legacy": "ConnectionError raised by mapClickHouseError in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 carried the connection's host and port as fields.",
+      "now": "The package's connection error kind carries its sentence alone.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "clickhouse/stringPort",
+      "engine": "clickhouse",
+      "surface": "stringPort",
+      "openedBy": "#2880",
+      "legacy": "The transport read the port through httpOrigin and validatePort in src/lib/db/http/endpoint.ts@a2b360bb6, which take a string of digits, so a string port such as 8123 connected.",
+      "now": "A wrong-typed connection field is refused by name before any request: The ClickHouse connection's port is not a number, and for host, user, password, database and connectionString The ClickHouse connection's <field> is not text.",
+      "why": "The package reads the declared connection fields by type (textField and portField in the package's connection.ts); the connection form always sends a number."
+    },
+    {
+      "id": "clickhouse/proxyEnvironment",
+      "engine": "clickhouse",
+      "surface": "proxyEnvironment",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseHttpTransport in src/lib/db/providers/sql/clickhouse/http-transport.ts@a2b360bb6 sent each request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch, so a server under Bun sent it to the proxy HTTP_PROXY or HTTPS_PROXY names, as libSQL's legacy transport did (row libsql/proxyEnvironment).",
+      "now": "The package dials every request itself through the SDK's request on an agent of its own, so no request reaches a proxy the environment names, under any runtime.",
+      "why": "A provider package reads no proxy variable and never uses the runtime's fetch or global agent: the destination is the connection's host, checked by the egress decision, not a proxy's."
+    },
+    {
+      "id": "clickhouse/egressLinkLocal",
+      "engine": "clickhouse",
+      "surface": "egressLinkLocal",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseHttpTransport in src/lib/db/providers/sql/clickhouse/http-transport.ts@a2b360bb6 sent each request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch with no address check, so a host that is or resolves to a link-local or instance metadata address was reached.",
+      "now": "Such a host is refused before any request, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says: Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says.",
+      "why": "The package dials through the socket egress service, core's socket rule with link-local and metadata addresses always refused (packageSocketEgress in src/lib/provider-host/open-context.ts)."
+    },
+    {
+      "id": "clickhouse/pasteFormats",
+      "engine": "clickhouse",
+      "surface": "pasteFormats",
+      "openedBy": "#2880",
+      "legacy": "The Paste URL box listed ClickHouse's formats as src/lib/db/engine-declarations/clickhouse.json@a2b360bb6 declared them, clickhouse:// and http(s)://, read by CLICKHOUSE_PASTE_READER (src/lib/db/connection-string/index.ts@a2b360bb6).",
+      "now": "It lists the URL form's three schemes, clickhouse://, http:// and https://, read by the declared URL form after every bundled reader; a pasted text fills the same host, port, user, password, database and TLS mode.",
+      "why": "A provider package states its paste as a URL form (paste.urlForm), whose formats are its schemes one by one."
+    },
+    {
+      "id": "clickhouse/grantReasonDocPath",
+      "engine": "clickhouse",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#2880",
+      "legacy": "The statementRead reason of ClickHouse's register row (packages/grant-register/src/register.json@a2b360bb6) named docs/providers/clickhouse.md section 5.6.",
+      "now": "The reason names packages/provider-clickhouse/docs/clickhouse.md, \"Agent mode and MCP\"; the grant is unchanged.",
+      "why": "The per-engine doc moved into the package with the engine."
+    },
+    {
+      "id": "clickhouse/mcpProvenance",
+      "engine": "clickhouse",
+      "surface": "mcpProvenance",
+      "openedBy": "#2880",
+      "legacy": "MCP's untrusted-data notice named the ClickHouse provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@a2b360bb6 for the legacy provider.",
+      "now": "The notice names the ClickHouse provider, from the provider package @libredb/provider-clickhouse and its version.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "clickhouse/enginesCatalog",
+      "engine": "clickhouse",
+      "surface": "enginesCatalog",
+      "openedBy": "#2880",
+      "legacy": "ClickHouse's row of GET /api/engines from src/lib/db/engine-declarations/clickhouse.json@a2b360bb6, which declares no object model, so the row's objectModel was null.",
+      "now": "The row carries the object model the package declares.",
+      "why": "The package states its object model as manifest data."
+    },
+    {
+      "id": "clickhouse/refusalLogLevel",
+      "engine": "clickhouse",
+      "surface": "refusalLogLevel",
+      "openedBy": "#2880",
+      "legacy": "A ClickHouse statement the server refused was a QueryError, logged at WARN as Query error, and a failed open at ERROR as Connection error, by the arms of src/lib/api/error-body.ts@a2b360bb6.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "clickhouse/libraryMaintenanceRefusal",
+      "engine": "clickhouse",
+      "surface": "libraryMaintenanceRefusal",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseProvider.runMaintenance in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 refused a maintenance type it does not run, such as vacuum, called through the library's provider, with a QueryError: Unsupported maintenance operation for ClickHouse: vacuum. Supported: optimize, analyze, kill.",
+      "now": "The library's provider refuses it with a FacetNotOfferedError (FACET_NOT_OFFERED), not-sent, before any maintenance session is asked for, naming the operations the engine's record offers.",
+      "why": "The session-backed provider refuses an operation the engine's record does not list, as POST /api/db/maintenance does (assertMaintenanceOffered in src/lib/db/engine-facets/maintenance.ts)."
+    },
+    {
+      "id": "clickhouse/libraryCachedProviderIdentity",
+      "engine": "clickhouse",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2880",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@a2b360bb6 answered ClickHouse's cached provider as the same object to every call while its cache entry lived.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "clickhouse/libraryCachedProviderDisconnect",
+      "engine": "clickhouse",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2880",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@a2b360bb6: disconnect() on ClickHouse's cached provider left its entry cached until the next call replaced it, so getProviderCacheStats still counted the connection.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "clickhouse/libraryCachedProviderContext",
+      "engine": "clickhouse",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2880",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@a2b360bb6 read only the execution context's fields for ClickHouse, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent: The execution context must be a plain object of data fields; no provider was built.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "clickhouse/explainAnalyzeConfirmation",
+      "engine": "clickhouse",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#2880",
+      "legacy": "The confirmation gate read ClickHouse's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@a2b360bb6), so EXPLAIN ANALYZE DELETE under confirmation ask was sent without a confirmation, and the server answered a syntax error (400 QUERY_ERROR, code 62).",
+      "now": "The gate asks first: 428 CONFIRMATION_REQUIRED, nothing sent until the user confirms.",
+      "why": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either in src/lib/db/server-catalog-compose.ts), since neither value is the restrictive one."
+    },
+    {
+      "id": "clickhouse/providerMetaCapabilities",
+      "engine": "clickhouse",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseProvider.getCapabilities in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6: defaultPort 8123, supportsConnectionString true, supportsExternalQueryLimiting true and containerPathShapes exact, answered by POST /api/db/provider-meta as its capabilities alone, and by the library's getCapabilities() with no supportsQueryCancel member.",
+      "now": "defaultPort null, supportsConnectionString false and supportsExternalQueryLimiting false, and containerPathShapes left out, from recordCapabilities in src/lib/db/client-capabilities.ts; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls session, and the library's getCapabilities() answers supportsQueryCancel true and labels carrying vacuumActionOperation optimize, as the web route's labels already did.",
+      "why": "The connection dialog fills the port from the catalog, not from provider-meta, and no Studio code reads supportsConnectionString or supportsExternalQueryLimiting; the container facts are the body's objectModel."
+    },
+    {
+      "id": "clickhouse/connectionFailureSentence",
+      "engine": "clickhouse",
+      "surface": "connectionFailureSentence",
+      "openedBy": "#2880",
+      "legacy": "A connection failure was mapped twice on the legacy route (mapDatabaseError in src/lib/db/map-database-error.ts@a2b360bb6), so a refused port read Failed to connect to ClickHouse: Failed to connect to clickhouse database: ClickHouse request failed: connection refused at <host>:<port>, and the runtime's fetch named its own failures: fetch failed: bad port for port 1, UND_ERR_SOCKET for a reset connection and ERR_SSL_WRONG_VERSION_NUMBER for TLS to a plain port.",
+      "now": "Failed to connect to ClickHouse: ClickHouse request failed: connection refused at <host>:<port>, with the SDK's request naming the socket's code: connection refused at <host>:1 for port 1, ECONNRESET for a reset connection and EPROTO for TLS to a plain port.",
+      "why": "The package dials through the SDK's request (fetch-failure.ts in packages/provider-sdk/src/net), not the runtime's fetch, and its connection error crosses the host once."
+    },
+    {
+      "id": "clickhouse/multiStatementBound",
+      "engine": "clickhouse",
+      "surface": "multiStatementBound",
+      "openedBy": "#2880",
+      "legacy": "SQLBaseProvider.prepareQuery in src/lib/db/providers/sql/sql-base.ts@a2b360bb6 wrote the page's LIMIT into the last statement of a text of several statements that leads with a SELECT, so the server's refusal quoted it: Syntax error (Multi-statements are not allowed): ... ; SELECT 2 LIMIT 501.",
+      "now": "Studio writes no page into a text of several statements, so it is sent as written and the server's refusal quotes it unchanged: ... ; SELECT 2. The server refuses it either way (code 62).",
+      "why": "Studio writes a package engine's page through its paging record (hostPagedStatement in src/lib/api/session-target.ts), which bounds one statement only."
+    },
+    {
+      "id": "clickhouse/unwrittenOffset",
+      "engine": "clickhouse",
+      "surface": "unwrittenOffset",
+      "openedBy": "#2880",
+      "legacy": "SQLBaseProvider.prepareQuery in src/lib/db/providers/sql/sql-base.ts@a2b360bb6 sent a statement it wrote no page into (its own LIMIT larger than the page, LIMIT BY followed by LIMIT, a FORMAT ending) whatever the request's offset, and answered its rows from the first with the offset echoed and hasMore false.",
+      "now": "A non-zero offset on a statement Studio wrote no page into is refused before anything is sent, 400 studio-offset-refusal, not-sent: Studio did not write a page into this statement, so it did not send it at offset <n>: its first rows would have been answered as the page that offset names. The editor never asks it, since such a page answers hasMore false.",
+      "why": "unwrittenOffsetRefusal in src/lib/db/host-paging.ts refuses an offset a package engine's statement would not honour."
+    },
+    {
+      "id": "clickhouse/editPlanRefusal",
+      "engine": "clickhouse",
+      "surface": "editPlanRefusal",
+      "openedBy": "#2880",
+      "legacy": "POST /api/db/objects/edit-plan on a ClickHouse view was refused after the session opened, by requireEditableKind (src/lib/db/object-kinds.ts@a2b360bb6): 400 QUERY_ERROR, outcome unknown, clickhouse does not apply an edited definition for the kind \"view\".",
+      "now": "It is refused before any session opens: 400 FACET_NOT_OFFERED, not-sent, This connection's engine offers no object edit plan in this LibreDB Studio, so Studio opened nothing. The Source tab offers no edit on either, so only a hand-made request meets it.",
+      "why": "The package offers no object edit plan, so the route answers the record's facet refusal (src/lib/api/object-route.ts)."
+    },
+    {
+      "id": "clickhouse/engineListOrder",
+      "engine": "clickhouse",
+      "surface": "engineListOrder",
+      "openedBy": "#2880",
+      "legacy": "The engines agent mode executes on were listed in the bundled catalog's order, ClickHouse second: run_read_query's description and its refusals (Runs on Apache Cassandra, ClickHouse, Couchbase, ...) and the posture's executing engines (agentExecutionEngineNames in src/lib/agent/posture.ts@a2b360bb6).",
+      "now": "ClickHouse is listed among the provider package engines, after PostgreSQL and before libSQL and SQLite: Runs on Apache Cassandra, Couchbase, ..., PostgreSQL, ClickHouse, libSQL and SQLite.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order."
+    },
+    {
+      "id": "clickhouse/readOnlySwitchSentence",
+      "engine": "clickhouse",
+      "surface": "readOnlySwitchSentence",
+      "openedBy": "#2880",
+      "legacy": "assertReadOnlyHonoured in src/lib/db/open-check.ts@a2b360bb6 named ClickHouse's provider: readOnly: true is refused for clickhouse: its provider does not enforce a read-only mode, so the connection would open able to write.",
+      "now": "readOnly: true is refused for clickhouse: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write; the rest of the sentence is unchanged.",
+      "why": "The open check names a provider package's engine in its own words."
+    },
+    {
+      "id": "clickhouse/emptyHostBesideUrl",
+      "engine": "clickhouse",
+      "surface": "emptyHostBesideUrl",
+      "openedBy": "#2880",
+      "legacy": "A connection sending host \"\" beside a connectionString connected through the URL (ClickHouseProvider's connection resolution in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6).",
+      "now": "It is refused before anything is sent, 400 CONFIG_ERROR, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address. The web form sends no host in connection-string mode, so only an API caller or a hand-written seed meets it.",
+      "why": "Core's open check holds a package record's host field, when set, to validateHost (assertHostAndPort in src/lib/db/open-check.ts)."
+    }
+  ]
+}

@@ -12,13 +12,17 @@ import { POSTGRES_CREATE_TABLE } from "@/lib/db/providers/sql/postgres-create-ta
 import { MYSQL_CREATE_TABLE } from "@/lib/db/providers/sql/mysql-create-table";
 import { MSSQL_CREATE_TABLE } from "@/lib/db/providers/sql/mssql-create-table";
 import { ORACLE_CREATE_TABLE } from "@/lib/db/providers/sql/oracle-create-table";
-import { SQLITE_CREATE_TABLE } from "@/lib/db/providers/sql/sqlite-create-table";
 import { DUCKDB_CREATE_TABLE } from "@/lib/db/providers/sql/duckdb/create-table";
 import { TRINO_CREATE_TABLE } from "@/lib/db/providers/sql/trino/create-table";
 import { generatorEngine } from "../helpers/generator-engine";
+import { withWritingForms } from "../helpers/package-catalog";
+import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 
-/** The eight engines whose providers declare a `createTable` grammar, the only ones that reach this form. */
-type Engine = "postgres" | "mysql" | "mssql" | "oracle" | "sqlite" | "libsql" | "duckdb" | "trino";
+/**
+ * The engines whose providers declare a `createTable` grammar of their own, the only grammars that reach this form. An
+ * engine that declares another engine's grammar is held to that declaration in its own suite.
+ */
+type Engine = "postgres" | "mysql" | "mssql" | "oracle" | "duckdb" | "trino";
 
 /**
  * The fields of each engine's capabilities that the form reads: its create-table grammar, how it
@@ -30,8 +34,6 @@ const CAPS = {
   mysql: { queryLanguage: "sql", defaultPort: 3306, createTable: MYSQL_CREATE_TABLE },
   mssql: { queryLanguage: "sql", defaultPort: 1433, createTable: MSSQL_CREATE_TABLE },
   oracle: { queryLanguage: "sql", defaultPort: 1521, createTable: ORACLE_CREATE_TABLE },
-  sqlite: { queryLanguage: "sql", defaultPort: null, createTable: SQLITE_CREATE_TABLE },
-  libsql: { queryLanguage: "sql", defaultPort: 8080, createTable: SQLITE_CREATE_TABLE },
   duckdb: { queryLanguage: "sql", defaultPort: null, identifierQuoting: "double", createTable: DUCKDB_CREATE_TABLE },
   trino: { queryLanguage: "sql", defaultPort: 8080, identifierQuoting: "double", createTable: TRINO_CREATE_TABLE },
 } as unknown as Record<Engine, ProviderCapabilities>;
@@ -166,6 +168,59 @@ describe("CreateTableModal", () => {
     return { baseElement, sql: (baseElement.querySelector("pre") as HTMLElement).textContent || "" };
   }
 
+  test("a package engine's Create Table form writes the grammar its declaration states, under its declared SQL writing", () => {
+    // Under the engine's served entry, which states the planted SQL writing; the form reads its grammar from the
+    // capabilities provider-meta answers.
+    const planted = plantedSqlEngine({
+      edit: (engine) => {
+        withPlantedSqlWriting(engine);
+        withWritingForms()(engine);
+        // Studio's shared SQL forms write its names, as its declared identifier quoting says (S-20).
+        (engine as Record<string, unknown>).sqlGenerators = null;
+      },
+    });
+    const { capabilities } = planted;
+    const names: CreateTableNames = {
+      typed: (name) => quoteTypedName(name, planted.engine, capabilities),
+      container: (path) => quoteObjectPath(path, planted.engine, capabilities),
+    };
+    const { baseElement } = render(
+      <CreateTableModal
+        isOpen
+        capabilities={capabilities}
+        names={names}
+        onClose={mock(() => {})}
+        onTableCreated={mock(() => {})}
+      />,
+    );
+    act(() => {
+      fireEvent.change(baseElement.querySelector("#tableName") as HTMLInputElement, {
+        target: { value: "Acme Orders" },
+      });
+      fireEvent.change(baseElement.querySelector('input[placeholder="column_name"]') as HTMLInputElement, {
+        target: { value: "Order Id" },
+      });
+    });
+    // The declared auto-increment clause on the key, each name quoted as the engine's served entry quotes it.
+    const table = names.typed("Acme Orders");
+    const key = names.typed("Order Id");
+    expect(table).not.toBe("Acme Orders");
+    expect((baseElement.querySelector("pre") as HTMLElement).textContent).toBe(
+      `CREATE TABLE ${table} (\n  ${key} ACME_SERIAL PRIMARY KEY\n);`,
+    );
+    // An added column starts on the first declared type.
+    act(() => {
+      fireEvent.click(within(baseElement).getByText("Add Column"));
+    });
+    const inputs = baseElement.querySelectorAll('input[placeholder="column_name"]');
+    act(() => {
+      fireEvent.change(inputs[inputs.length - 1] as HTMLInputElement, { target: { value: "Label Text" } });
+    });
+    expect((baseElement.querySelector("pre") as HTMLElement).textContent).toContain(
+      `${names.typed("Label Text")} ACME_INT`,
+    );
+  });
+
   test("table name input keeps case and special characters as typed", () => {
     const { baseElement } = render(<Modal isOpen onClose={mock(() => {})} onTableCreated={mock(() => {})} />);
 
@@ -202,7 +257,6 @@ describe("CreateTableModal", () => {
     ["postgres", 'A"B', '"A""B"'],
     ["mysql", "A`B", "`A``B`"],
     ["mssql", "A]B", "[A]]B]"],
-    ["sqlite", 'A"B', '"A""B"'],
     ["trino", 'A"B', '"A""B"'],
   ] as Array<[Engine, string, string]>) {
     test(`${dbType}: a quote character inside a typed name is escaped`, () => {
@@ -625,19 +679,15 @@ describe("CreateTableModal", () => {
   }
 
   /**
-   * The eight engines that declare a `createTable` grammar and therefore reach this form,
+   * The engines with a `createTable` grammar of their own, which therefore reach this form,
    * with the default `id` column each one has to produce. Before #648 every row of this
-   * table read `id SERIAL PRIMARY KEY`, which parses on two of the eight.
+   * table read `id SERIAL PRIMARY KEY`, which parsed on two of the eight engines then in it.
    */
   const AUTO_INCREMENT_BY_ENGINE: ReadonlyArray<[Engine, string]> = [
     ["postgres", "id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY"],
     ["mysql", "id INT AUTO_INCREMENT PRIMARY KEY"],
     ["mssql", "id INT IDENTITY(1,1) PRIMARY KEY"],
     ["oracle", "id NUMBER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY"],
-    // AUTOINCREMENT has to follow PRIMARY KEY and the type has to be exactly INTEGER;
-    // both were measured on SQLite 3.53.4, where the other orderings are syntax errors.
-    ["sqlite", "id INTEGER PRIMARY KEY AUTOINCREMENT"],
-    ["libsql", "id INTEGER PRIMARY KEY AUTOINCREMENT"],
     ["duckdb", "id INTEGER PRIMARY KEY DEFAULT nextval('widgets_id_seq')"],
     // Trino's column grammar is a name, a type and an optional NOT NULL — no generated
     // value, and no PRIMARY KEY to attach one to.
@@ -705,13 +755,11 @@ describe("CreateTableModal", () => {
       expect(options).toContain("JSON");
       cleanup();
     }
-    // The three with no JSON type of their own: SQL Server 2022 stores JSON in
-    // NVARCHAR(MAX), Oracle before 21c in CLOB, and SQLite in TEXT.
+    // The two with no JSON type of their own: SQL Server 2022 stores JSON in
+    // NVARCHAR(MAX), and Oracle before 21c in CLOB.
     for (const [dbType, textType] of [
       ["mssql", "NVARCHAR(MAX)"],
       ["oracle", "CLOB"],
-      ["sqlite", "TEXT"],
-      ["libsql", "TEXT"],
     ] as Array<[Engine, string]>) {
       const options = typeOptionsFor(dbType);
       expect(options).not.toContain("JSONB");
@@ -732,29 +780,6 @@ describe("CreateTableModal", () => {
     const oracle = typeOptionsFor("oracle");
     expect(oracle).toContain("VARCHAR2(255)");
     expect(oracle).not.toContain("BIGINT");
-    cleanup();
-    // SQLite has type affinities rather than types: it accepts any word, which is why the
-    // old list looked fine there and silently mis-filed every column.
-    expect(typeOptionsFor("sqlite")).toEqual(["TEXT", "INTEGER", "REAL", "BLOB", "NUMERIC"]);
-  });
-
-  test("an added column starts on a type the engine has", () => {
-    const { baseElement } = render(
-      <Modal isOpen engine="sqlite" onClose={mock(() => {})} onTableCreated={mock(() => {})} />,
-    );
-    const body = within(baseElement);
-    act(() => {
-      fireEvent.change(baseElement.querySelector("#tableName") as HTMLInputElement, {
-        target: { value: "notes" },
-      });
-      fireEvent.click(body.getByText("Add Column"));
-    });
-    const colInputs = baseElement.querySelectorAll('input[placeholder="column_name"]');
-    act(() => {
-      fireEvent.change(colInputs[1], { target: { value: "body" } });
-    });
-    // SQLite's list starts at TEXT; "VARCHAR(255)" is not one of its affinity spellings.
-    expect(baseElement.querySelector("pre")?.textContent).toContain("body TEXT");
   });
 
   /** Capabilities that quote like PostgreSQL's and declare no create-table grammar, as Db2's and Cassandra's do. */
@@ -867,20 +892,20 @@ describe("CreateTableModal", () => {
       fireEvent.click(within(baseElement).getByText("CREATE TABLE"));
     });
 
-    // Switching to SQLite has to bring SQLite's default key back. Carrying Trino's plain
+    // Switching to MySQL has to bring MySQL's default key back. Carrying Trino's plain
     // `id INTEGER NOT NULL` over is the silently-broken key this PR set out to close,
     // arriving through the reset instead of through the dialect table.
-    rerender(<Modal {...props} engine="sqlite" />);
+    rerender(<Modal {...props} engine="mysql" />);
     act(() => {
       fireEvent.change(baseElement.querySelector("#tableName") as HTMLInputElement, {
         target: { value: "notes" },
       });
     });
-    expect(baseElement.querySelector("pre")?.textContent).toContain("id INTEGER PRIMARY KEY AUTOINCREMENT");
+    expect(baseElement.querySelector("pre")?.textContent).toContain("id INT AUTO_INCREMENT PRIMARY KEY");
   });
 
   test("a type chosen on one engine does not survive into the next", () => {
-    // JSONB is a PostgreSQL spelling; SQLite takes it silently on NUMERIC affinity.
+    // JSONB is a PostgreSQL spelling; MySQL has no such type, its own is JSON.
     const props = { isOpen: true as const, onClose: mock(() => {}), onTableCreated: mock(() => {}) };
     const { baseElement, rerender } = render(<Modal {...props} engine="postgres" />);
     const body = within(baseElement);
@@ -905,7 +930,7 @@ describe("CreateTableModal", () => {
     });
     expect(baseElement.querySelector("pre")?.textContent).toContain("payload JSONB");
 
-    rerender(<Modal {...props} engine="sqlite" />);
+    rerender(<Modal {...props} engine="mysql" />);
     act(() => {
       fireEvent.change(baseElement.querySelector("#tableName") as HTMLInputElement, {
         target: { value: "notes" },
@@ -913,7 +938,7 @@ describe("CreateTableModal", () => {
     });
     const sql = baseElement.querySelector("pre")?.textContent || "";
     expect(sql).not.toContain("JSONB");
-    expect(sql).toContain("id INTEGER PRIMARY KEY AUTOINCREMENT");
+    expect(sql).toContain("id INT AUTO_INCREMENT PRIMARY KEY");
   });
 
   // ── 18. Unchecking PK on an auto-increment column ──────────────────────────

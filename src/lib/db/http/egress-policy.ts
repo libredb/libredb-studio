@@ -1,11 +1,12 @@
 /** Optional outbound address policy for HTTP database transports. */
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpRequest, type RequestOptions } from "node:http";
-import { request as httpsRequest } from "node:https";
+import { request as httpsRequest, type RequestOptions as HttpsRequestOptions } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { PassThrough, Readable } from "node:stream";
 import { urlToHttpOptions } from "node:url";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
+import { type TlsConnectOptions, tlsIdentityOptions } from "@libredb/provider-sdk/net";
 import { DatabaseConfigError, DatabaseError } from "@/lib/db/errors";
 import type { EgressDecision } from "@/lib/db/types";
 
@@ -279,23 +280,84 @@ class SwitchedProtocolsError extends DatabaseError {
   }
 }
 
+/** Node's code for a certificate that does not name the host it was checked against. */
+const CERTIFICATE_NAME_MISMATCH = "ERR_TLS_CERT_ALTNAME_INVALID";
+
+/**
+ * A certificate that does not name the SSH tunnel's far end, the host the connection's record names. The request
+ * dialled the tunnel's local forward, so a sentence naming the address dialled would point at the wrong name, and
+ * Node's own sentence lists the names the certificate carries, which come from the server. This one names only the
+ * host checked. It carries no `code`, so a caller that words a coded failure by its code alone keeps this sentence.
+ */
+export class TunnelCertificateNameError extends Error {
+  constructor(farEnd: string) {
+    super(
+      `the server's certificate does not name ${farEnd}, the host the SSH tunnel forwards to (${CERTIFICATE_NAME_MISMATCH})`,
+    );
+    this.name = "TunnelCertificateNameError";
+    Object.setPrototypeOf(this, TunnelCertificateNameError.prototype);
+  }
+}
+
+/**
+ * The name half of the TLS options through an SSH tunnel: the SDK's `tlsIdentityOptions` of the far end, whose name
+ * check answers a certificate that does not name the far end with TunnelCertificateNameError. Node destroys the socket
+ * with whatever error the check returns, so the request fails with it as it would with Node's own.
+ */
+export function tunnelTlsIdentityOptions(
+  farEnd: string,
+): Pick<TlsConnectOptions, "servername" | "checkServerIdentity"> {
+  const options = tlsIdentityOptions(farEnd);
+  return {
+    ...options,
+    checkServerIdentity: (dialled, certificate) => {
+      const failure: (Error & { code?: unknown }) | undefined = options.checkServerIdentity?.(dialled, certificate);
+      return failure?.code === CERTIFICATE_NAME_MISMATCH ? new TunnelCertificateNameError(farEnd) : failure;
+    },
+  };
+}
+
+/**
+ * The name an https request checks its server's certificate against when it is not the URL's host: through an SSH
+ * tunnel the URL names the tunnel's local forward, and `identity` is the tunnel's far end (`tlsIdentityOf` in
+ * `./node-transport`).
+ */
+export interface HttpTransportTls {
+  readonly identity: string;
+}
+
 /**
  * The restricted mode uses Node's request socket so its DNS lookup can validate and
- * pin the address. The default path remains the transport's native fetch, including
- * its test injection point and normal local-network behavior. On the restricted path a
- * 101 that announces an upgrade rejects at once with SwitchedProtocolsError, as the
- * native fetch fails one at once. `egress` is the decision the calling provider was
- * built with, and it decides which path a request takes.
+ * pin the address. Without it, a request with no TLS identity takes the transport's
+ * native fetch, including its test injection point and normal local-network behavior,
+ * and the native fetch checks the certificate against the URL's host. An https request
+ * with a TLS identity (`tls`, null for none) takes Node's request socket on either path,
+ * because the native fetch takes no other name to check: it verifies the certificate
+ * against the runtime's store, as the native fetch does, and checks that it names the
+ * identity rather than the URL's host, failing with TunnelCertificateNameError when it
+ * does not. A plain http request carries no certificate, so it takes the path it takes
+ * without one. On Node's request socket a 101 that announces
+ * an upgrade rejects at once with SwitchedProtocolsError, as the native fetch fails one
+ * at once. `egress` is the decision the calling provider was built with, and it decides
+ * whether the guard's lookup checks the address the request dials.
  */
-export function httpTransportFetch(input: string | URL, init: RequestInit, egress: EgressDecision): Promise<Response> {
-  if (!egress.blocksPrivateHosts) return globalThis.fetch(input, init);
-
+export function httpTransportFetch(
+  input: string | URL,
+  init: RequestInit,
+  egress: EgressDecision,
+  tls: HttpTransportTls | null,
+): Promise<Response> {
+  if (!egress.blocksPrivateHosts && tls === null) return globalThis.fetch(input, init);
   const url = new URL(String(input));
+  const identity = tls !== null && url.protocol === "https:" ? tls.identity : null;
+  if (!egress.blocksPrivateHosts && identity === null) return globalThis.fetch(input, init);
+
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new DatabaseConfigError(BLOCKED_HOST);
   const target = urlToHttpOptions(url);
-  const options: RequestOptions = {
+  const options: HttpsRequestOptions = {
     ...target,
     ...guardedNodeOptions(target.hostname, egress),
+    ...(identity === null ? {} : { rejectUnauthorized: true, ...tunnelTlsIdentityOptions(identity) }),
     method: init.method ?? "GET",
     headers: Object.fromEntries(new Headers(init.headers)),
     signal: init.signal ?? undefined,

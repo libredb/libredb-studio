@@ -196,7 +196,7 @@ import {
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
-import type { EngineConnection } from "@/lib/db/server-catalog";
+import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
 import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
 import type { AgentEngineCapabilities } from "./engine-view";
 
@@ -404,9 +404,11 @@ interface PlanningEngine {
    */
   readonly derivedGroupings: boolean;
   /**
-   * `ProviderLabels.statementLanguage`, and absent on every engine that declares
-   * none, which is all but the two search products, and every provider package's
-   * engine, whose declaration states no such label. See the contract below.
+   * The words the engine's statements are written in: a legacy engine's `ProviderLabels.statementLanguage`, or the
+   * `writtenIn` of a package engine's declared language, carried by the run's own server pack only under the register
+   * row's grant of that language. The two never meet: no legacy declaration states statement language data, and a
+   * package engine's labels state no statement language. Absent on every engine that states neither. Said by agent
+   * mode's rules and by `planningStatementContract`.
    */
   readonly statementLanguage?: string;
   /**
@@ -425,6 +427,14 @@ interface PlanningEngine {
   readonly toolRules: Readonly<Partial<Record<AgentRunWorkflowType, string>>>;
 }
 
+/**
+ * The identity a held snapshot of `connection` is kept under (`connectionIdentity`), with the fields its engine
+ * declares for the agent identity.
+ */
+function heldIdentity(connection: EngineConnection): string {
+  return connectionIdentity(connection, servedEngineRecord(connection.type).connection.agentIdentityFields);
+}
+
 /** The engine facts a run's prose needs, taken from what its engine declared (`AgentToolContext.capabilities`). */
 function planningEngine(context: AgentToolContext): PlanningEngine {
   const server = runServerPack(context.statementLanguage, context.connection.type);
@@ -433,7 +443,11 @@ function planningEngine(context: AgentToolContext): PlanningEngine {
     language: context.capabilities.queryLanguage,
     noun: inventoryNoun(context.labels),
     derivedGroupings: context.capabilities.tablesAreDerivedGroupings === true,
-    ...(context.labels.statementLanguage === undefined ? {} : { statementLanguage: context.labels.statementLanguage }),
+    ...(context.labels.statementLanguage !== undefined
+      ? { statementLanguage: context.labels.statementLanguage }
+      : server.writtenIn !== undefined
+        ? { statementLanguage: server.writtenIn }
+        : {}),
     planningRules: server.grounding.planningRules ?? [],
     ...(server.grounding.ungroundedPlanning === undefined
       ? {}
@@ -1232,8 +1246,9 @@ const planningStatementContract = (
     engine.language === "sql"
       ? `Produce ONE runnable statement: ${deliverable.noun}.`
       : `Produce ONE runnable statement or command, written in this ${engine.type} database's own query language: ${deliverable.noun}. This engine speaks no SQL, and SQL written for it would answer a question about a different database.`,
-    // Only where the PROVIDER declared one, which today is the two search engines and
-    // nothing else. `queryLanguage: "sql"` is true of them and settles nothing for a
+    // Only where the engine states one (`PlanningEngine.statementLanguage`): a legacy
+    // provider's label, or a granted declared language's writtenIn. For the search
+    // engines `queryLanguage: "sql"` is true and settles nothing for a
     // model: asked for a statement on a connection stamped `elasticsearch`, a live run
     // on 2026-08-19 wrote a native aggregation body, which is correct for the product
     // and unrunnable through the SQL endpoint this provider speaks to. The sentence
@@ -1702,8 +1717,9 @@ function systemPrompt(record: AgentRunRecord, grounding: PlanningGrounding, engi
           ? planningNoSchemaRules(deliverable, engine.noun)
           : [...engine.ungroundedPlanning, planningStatementContract(deliverable, engine, false)].join(" ");
   const planningRules = `${PLANNING_TOOLLESS_RULE} ${planningDeliverableRules}`;
-  // The language sentence is said only where the engine declares a language of its own;
-  // no SQL agent engine does, so the SQL prompt is unchanged.
+  // The language sentence is said only where the engine states the words its statements are
+  // written in (`PlanningEngine.statementLanguage`); no SQL agent engine does, so the SQL
+  // prompt is unchanged.
   const languageSentence =
     engine.statementLanguage === undefined ? "" : ` Write every statement in ${engine.statementLanguage}.`;
   const rules =
@@ -3173,7 +3189,7 @@ export async function runInvestigation(
 
     const establishPlanningContext = async (): Promise<void> => {
       const recorded = reusableSnapshot(record.events, record.connectionId);
-      const held = recorded === null ? heldSnapshotForConnection(connectionIdentity(context.connection)) : null;
+      const held = recorded === null ? heldSnapshotForConnection(heldIdentity(context.connection)) : null;
       let snapshot = recorded ?? held;
       // Only the process-held reading is somebody else's. A recorded one is this run's
       // own earlier drive, and telling the model otherwise would be a false
@@ -3237,7 +3253,7 @@ export async function runInvestigation(
       // what another run may later be handed is an inventory durably part of some run's
       // own history. Re-holding a reading that came from the hold is not a no-op either
       // — it moves the connection back to the newest end of the eviction order.
-      holdSnapshotForConnection(snapshot, connectionIdentity(context.connection));
+      holdSnapshotForConnection(snapshot, heldIdentity(context.connection));
       // What the prompt is shown: a recorded or held snapshot may predate the walk's scrub of its provider sentences.
       const packed = scrubSnapshotSentences(snapshot, runTextScrub(context));
       if (operations) {
@@ -3397,7 +3413,7 @@ export async function runInvestigation(
         // Held on the reuse path too, not only on the capture: a resumed drive in a
         // fresh process is exactly where the hold is empty, and this is the reading
         // that refills it from what the ledger already proved.
-        holdSnapshotForConnection(recorded, connectionIdentity(context.connection));
+        holdSnapshotForConnection(recorded, heldIdentity(context.connection));
         show(recorded);
         return;
       }
@@ -3442,7 +3458,7 @@ export async function runInvestigation(
       // After the ledger, never before it: what a plan run may later be handed is an
       // inventory that is durably part of some run's own history, not one this process
       // read and failed to write down.
-      holdSnapshotForConnection(snapshot, connectionIdentity(context.connection));
+      holdSnapshotForConnection(snapshot, heldIdentity(context.connection));
       contextCaptured = true;
       show(snapshot);
     };

@@ -1,6 +1,6 @@
 /**
  * What the host refuses of a call or of its answer (docs/providers/CONTRACT.md, clauses C-9, C-10, C-15, C-17, C-27,
- * C-57, C-62, C-67, C-71, C-78, C-112, C-115, M-62 and M-89).
+ * C-57, C-62, C-67, C-71, C-78, C-112, C-115, C-117, C-120, M-62 and M-89), and of a Test Connection check's answer.
  *
  * One vocabulary for every such refusal, each naming its rule and a JSON Pointer rooted at the thing it names, stated
  * beside each rule. No refusal and no sentence carries a value of a request, a refinement or a row: a sentence names
@@ -51,6 +51,11 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    * container path plus the object's name, plus its parent's for an attached kind; the pointer is into the request.
    */
   "request-path-not-admitted",
+  /**
+   * A key scan cursor that is not text in the spelling the session's engine's key scan shape states; the pointer is
+   * into the request.
+   */
+  "request-cursor-unreadable",
   /** A facet the session's calls do not offer; the pointer is into the calls, `name` the facet's call name. */
   "facet-not-offered",
   /** A key a refinement cannot have; the pointer is into the refinement, `name` the key. */
@@ -164,6 +169,35 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    * pointer is into the answer, and the whole answer is withheld.
    */
   "metadata-only-answer-unreadable",
+  /**
+   * A key scan page the host reads that is not the SDK's `KeyScanAnswer` for its request and the engine's key scan
+   * shape: not a plain record, a member missing or behind an accessor, a key the form cannot have (`name` the key), a
+   * key repeated, empty, ill-formed, outside the request's pattern or past its count, a cursor outside the shape's
+   * spelling, a descriptor that is no short word of an answered key (pointed at `/types`, never at a key), a total
+   * other than the shape's, a skipped count that is no positive count, an empty sentence, a list past its bound, the
+   * page's text past `PAGE_MAX_BYTES` (pointed at the page), or a value whose reading throws; the pointer is into the
+   * answer.
+   */
+  "key-scan-answer-unreadable",
+  /**
+   * An open answer's `cautions` the host reads that are not the cautions the engine's declaration states (clause C-120):
+   * no own data list, or one longer than the declared cautions (the pointer `/cautions`); an item that is a hole, an
+   * accessor or no plain record, a key other than `id` and `values` (`name` the key), an `id` that is missing, an
+   * accessor, no text, no declared caution's or one an earlier item named; `values` where the caution declares none,
+   * or missing or no plain record where it declares some, a key it does not declare (`name` the key), or a declared
+   * value that is missing, an accessor or not an integer from 0 to 2^31 - 1; the pointer is into the open answer.
+   */
+  "open-answer-unreadable",
+  /**
+   * A Test Connection check answer the host reads that is not the SDK's `TestConnectionCheckAnswer` within its bounds:
+   * not a plain record of exactly `cautions` (`name` a key it cannot have), `cautions` missing, behind an accessor or no
+   * own data list, a list whose length is no count or past `CHECK_CAUTIONS_MAX`, a list's first hole, an item that is
+   * behind an accessor or no plain record, a key a caution cannot have (`name` the key), a `text` that is missing,
+   * behind an accessor, no text, empty, past `CHECK_CAUTION_TEXT_MAX` or holding an excluded character, an `id` that is
+   * behind an accessor or not in a declared caution id's form, or a value whose reading throws; the pointer is into the
+   * answer.
+   */
+  "test-connection-answer-unreadable",
 ] as const);
 
 export type CallRefusalRule = (typeof CALL_REFUSAL_RULES)[number];
@@ -177,7 +211,9 @@ export interface CallRefusal {
    * The request field, for a field not honoured, sent empty or out of range, the facet's call name, for a facet not
    * offered, or the key, for a key a refinement, a transaction answer, an execute answer's warning, a tree answer, a
    * source answer, a monitoring panel, pool statistics, health, maintenance run, maintenance preview, cancel or end of
-   * scope answer, or a maintenance run's row cannot have, or the declared column, for a metadata-only answer's cell.
+   * scope answer, a key scan page, a Test Connection check answer, or a maintenance run's row cannot have, or the
+   * declared column, for a metadata-only
+   * answer's cell.
    */
   readonly name?: string;
   /** For a budget, what was asked for: a count of rows or of bytes. */
@@ -245,6 +281,8 @@ export function callRefusalSentence(refusal: CallRefusal): string {
       return `The request names at ${at} an object kind whose source the engine's object model does not state, so the call was not made.`;
     case "request-path-not-admitted":
       return `The request names at ${at} an object path deeper than the engine's object model admits for its kind, so the call was not made.`;
+    case "request-cursor-unreadable":
+      return `The request carries at ${at} a cursor that is not in the spelling the engine's key scan shape states, so the call was not made.`;
     case "facet-not-offered":
       return `The session does not offer the facet ${name} at ${at}, so the call was not made.`;
     case "refinement-key-unknown":
@@ -318,11 +356,25 @@ export function callRefusalSentence(refusal: CallRefusal): string {
       return refusal.name === undefined
         ? `The metadata-only answer at ${at} does not hold the columns of one operation the engine's declaration states, in order, so Studio withheld the whole answer.`
         : `The metadata-only answer value at ${at} is not what the engine's declaration states for its column ${name}, so Studio withheld the whole answer.`;
+    case "key-scan-answer-unreadable":
+      return answerSentence(
+        "key scan page",
+        " for the request and the engine's key scan shape",
+        at,
+        refusal.name === undefined ? undefined : name,
+      );
+    case "open-answer-unreadable":
+      return refusal.name === undefined
+        ? `The open answer value at ${at} is missing, an accessor, or not a caution or a value the engine's declaration states there, so Test Connection shows that its checks did not finish.`
+        : `The open answer has the key ${name} at ${at}, which the engine's declaration does not state there, so Test Connection shows that its checks did not finish.`;
+    case "test-connection-answer-unreadable":
+      return answerSentence("Test Connection check answer", "", at, refusal.name === undefined ? undefined : name);
   }
 }
 
 /**
- * The sentence of a refusal of `answer`, a monitoring, health, maintenance, cancel or end of scope answer, at `at`: the key `name`, quoted,
+ * The sentence of a refusal of `answer`, a monitoring, health, maintenance, cancel, end of scope or Test Connection check
+ * answer, at `at`: the key `name`, quoted,
  * which the provider contract does not define there, where one is given, and otherwise a value that is missing, an
  * accessor, or not what the contract allows there, `forRequest` naming the request where the call has one.
  */

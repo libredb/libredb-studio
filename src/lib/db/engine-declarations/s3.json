@@ -12,6 +12,7 @@
       "region",
       "allowInsecureAuth"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 9000
     },

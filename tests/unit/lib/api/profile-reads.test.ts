@@ -1,9 +1,11 @@
 /**
- * The data profile's reads (src/lib/api/profile-reads.ts; docs/providers/CONTRACT.md, clause C-86): each read the
- * profile route composes runs through the host core's console execute on the legacy bridge's composed statement
- * session, exactly as written, and the sample on the bridge's console session asking a page of its own; each read under
- * a deadline of its own, the statement timeout plus the host's slack from that read's start, and the request's signal,
- * answering the accessor's classes when it does not answer.
+ * The data profile's reads on a legacy provider's console target (src/lib/api/profile-reads.ts;
+ * docs/providers/CONTRACT.md, clause C-86): each read the profile route composes runs through the host core's console
+ * execute on the legacy bridge's composed statement session the target states, exactly as written, and the sample on
+ * the bridge's console session asking a page of its own; each read under a deadline of its own, the target's statement
+ * timeout plus the host's slack from that read's start, and the request's signal, answering the accessor's classes when
+ * it does not answer. tests/unit/lib/api/package-paging.test.ts holds the same reads on a provider package's console
+ * target.
  *
  * The real host core is installed for the file; a case that needs to see the call installs the recording core around
  * it. A deadline case sets the facade's clock so the deadline is 30 ms out and settles the read with a plain `await`
@@ -14,8 +16,10 @@ import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:te
 import { randomUUID } from "node:crypto";
 import { EXECUTE_SLACK_MS, executeViews } from "@/lib/api/editor-query";
 import { openProfileReads } from "@/lib/api/profile-reads";
+import { providerConsoleTarget } from "@/lib/api/session-target";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
 import { QueryCancelledError, StudioByteBudgetRefusal, StudioTimeoutRefusal } from "@/lib/db/errors";
+import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, PreparedQuery, QueryPrepareOptions } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -76,6 +80,21 @@ function providerOf(answer: () => Promise<QueryResult>) {
   return { provider, query, prepareQuery, reached: reached.promise };
 }
 
+/** Core's scrub of the providers' connection, which a legacy provider's reads never read. */
+const SCRUB = providerTextScrub(createMockProvider().config, "any");
+
+/**
+ * The profile's reads on `provider`'s console target for the request whose signal is `caller`, its late failures
+ * logged under `route`, each failure answered as itself, as the request's answer of a legacy record's failure is.
+ */
+function readsOf(provider: DatabaseProvider, caller: AbortSignal, route: string, now?: () => number) {
+  return openProfileReads(
+    providerConsoleTarget(provider),
+    { caller, route, scrub: SCRUB, answer: (error) => error },
+    now,
+  );
+}
+
 /** A clock that reads so the deadline of a read starting now falls `ms` from now: negative for one already passed. */
 const deadlineIn = (ms: number) => () => Date.now() - (STATEMENT_TIMEOUT_MS + EXECUTE_SLACK_MS) + ms;
 
@@ -119,7 +138,7 @@ describe("openProfileReads: the composed reads", () => {
     const statement = `SELECT COUNT(*) AS total FROM ${marker()}`;
 
     const record = await withRecordingHostCore(async (recorded) => {
-      const answer = await openProfileReads(provider, caller.signal, ROUTE, () => start).composed(statement);
+      const answer = await readsOf(provider, caller.signal, ROUTE, () => start).composed(statement);
       expect(answer).toBe(result);
       return recorded;
     });
@@ -144,7 +163,7 @@ describe("openProfileReads: the composed reads", () => {
     const clock = mock(() => starts.shift() as number);
 
     const record = await withRecordingHostCore(async (recorded) => {
-      const reads = openProfileReads(provider, new AbortController().signal, ROUTE, clock);
+      const reads = readsOf(provider, new AbortController().signal, ROUTE, clock);
       expect(clock).not.toHaveBeenCalled();
       await reads.composed("SELECT 1");
       await reads.composed("SELECT 2");
@@ -166,7 +185,7 @@ describe("openProfileReads: the composed reads", () => {
     const second = wide();
     const answers = [first, second];
     const { provider } = providerOf(async () => answers.shift() as QueryResult);
-    const reads = openProfileReads(provider, new AbortController().signal, ROUTE);
+    const reads = readsOf(provider, new AbortController().signal, ROUTE);
 
     expect(await reads.composed("SELECT wide FROM t")).toBe(first);
     expect(await reads.composed("SELECT wide FROM t")).toBe(second);
@@ -180,9 +199,7 @@ describe("openProfileReads: the composed reads", () => {
 
     const warned = await warningsOf(async (seen) => {
       // A plain await of the read, which its real deadline, 30 ms out, ends.
-      const stopped = await failure(() =>
-        openProfileReads(provider, caller.signal, ROUTE, deadlineIn(30)).composed("SELECT 1"),
-      );
+      const stopped = await failure(() => readsOf(provider, caller.signal, ROUTE, deadlineIn(30)).composed("SELECT 1"));
 
       expect(stopped).toBeInstanceOf(StudioTimeoutRefusal);
       expect((stopped as Error).message).toBe(executeViews(provider, caller.signal).view.deadlineSentence);
@@ -206,7 +223,7 @@ describe("openProfileReads: the composed reads", () => {
     const { provider, reached } = providerOf(() => pending.promise);
     const caller = new AbortController();
 
-    const read = failure(() => openProfileReads(provider, caller.signal, ROUTE).composed("SELECT 1"));
+    const read = failure(() => readsOf(provider, caller.signal, ROUTE).composed("SELECT 1"));
     await reached;
     caller.abort();
     const cancelled = await read;
@@ -224,10 +241,8 @@ describe("openProfileReads: the composed reads", () => {
     left.abort();
     const caller = new AbortController();
 
-    const cancelled = await failure(() => openProfileReads(provider, left.signal, ROUTE).composed("SELECT 1"));
-    const late = await failure(() =>
-      openProfileReads(provider, caller.signal, ROUTE, deadlineIn(-1)).composed("SELECT 1"),
-    );
+    const cancelled = await failure(() => readsOf(provider, left.signal, ROUTE).composed("SELECT 1"));
+    const late = await failure(() => readsOf(provider, caller.signal, ROUTE, deadlineIn(-1)).composed("SELECT 1"));
 
     expect(cancelled).toBeInstanceOf(QueryCancelledError);
     expect(errorOutcome(cancelled)).toBe("not-sent");
@@ -242,7 +257,7 @@ describe("openProfileReads: the composed reads", () => {
     const { provider } = providerOf(async () => resultOf([{ wide }]));
 
     const refused = await failure(() =>
-      openProfileReads(provider, new AbortController().signal, ROUTE).composed("SELECT wide FROM t"),
+      readsOf(provider, new AbortController().signal, ROUTE).composed("SELECT wide FROM t"),
     );
 
     expect(refused).toBeInstanceOf(StudioByteBudgetRefusal);
@@ -258,9 +273,9 @@ describe("openProfileReads: the composed reads", () => {
       throw thrown;
     });
 
-    expect(
-      await failure(() => openProfileReads(provider, new AbortController().signal, ROUTE).composed("SELECT 1")),
-    ).toBe(thrown);
+    expect(await failure(() => readsOf(provider, new AbortController().signal, ROUTE).composed("SELECT 1"))).toBe(
+      thrown,
+    );
   });
 
   test("opening the profile's reads before the host core is installed throws by name and calls no provider", () => {
@@ -269,7 +284,7 @@ describe("openProfileReads: the composed reads", () => {
     forgetHostCore();
     let thrown: unknown;
     try {
-      openProfileReads(provider, new AbortController().signal, ROUTE);
+      readsOf(provider, new AbortController().signal, ROUTE);
     } catch (error) {
       thrown = error;
     } finally {
@@ -293,7 +308,7 @@ describe("openProfileReads: the sample", () => {
     const statement = 'SELECT "id" FROM public.users';
 
     const { record, rows, few } = await withRecordingHostCore(async (recorded) => {
-      const reads = openProfileReads(provider, caller.signal, ROUTE, () => start);
+      const reads = readsOf(provider, caller.signal, ROUTE, () => start);
       return { record: recorded, rows: await reads.sample(statement, 5), few: await reads.sample(statement, 5) };
     });
 
@@ -328,11 +343,9 @@ describe("openProfileReads: the sample", () => {
     const caller = new AbortController();
 
     // A plain await of the sample, which its real deadline, 30 ms out, ends.
-    const stopped = await failure(() =>
-      openProfileReads(provider, caller.signal, ROUTE, deadlineIn(30)).sample("SELECT 1", 5),
-    );
+    const stopped = await failure(() => readsOf(provider, caller.signal, ROUTE, deadlineIn(30)).sample("SELECT 1", 5));
     const leaving = new AbortController();
-    const read = failure(() => openProfileReads(provider, leaving.signal, ROUTE).sample("SELECT 1", 5));
+    const read = failure(() => readsOf(provider, leaving.signal, ROUTE).sample("SELECT 1", 5));
     await secondReached.promise;
     leaving.abort();
     const cancelled = await read;

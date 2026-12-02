@@ -896,11 +896,14 @@ describe("the wire module's import closure stays free of the server", () => {
     // pass for the wrong reason: the two value imports this module's docblock names, and what THEY
     // reach, must all be in it.
     expect([...walked].map(repoRelative).sort()).toEqual([
+      "packages/provider-sdk/src/agent/composed-sql.ts",
       "packages/provider-sdk/src/calls/answers.ts",
+      "packages/provider-sdk/src/calls/cautions.ts",
       "packages/provider-sdk/src/calls/deadline.ts",
       "packages/provider-sdk/src/calls/define-provider.ts",
       "packages/provider-sdk/src/calls/env.ts",
       "packages/provider-sdk/src/calls/freeze.ts",
+      "packages/provider-sdk/src/calls/functions.ts",
       "packages/provider-sdk/src/calls/index.ts",
       "packages/provider-sdk/src/calls/metadata-only.ts",
       "packages/provider-sdk/src/calls/records.ts",
@@ -908,6 +911,7 @@ describe("the wire module's import closure stays free of the server", () => {
       "packages/provider-sdk/src/calls/results.ts",
       "packages/provider-sdk/src/calls/session.ts",
       "packages/provider-sdk/src/calls/source.ts",
+      "packages/provider-sdk/src/calls/test-connection-check.ts",
       "packages/provider-sdk/src/calls/transaction.ts",
       "packages/provider-sdk/src/calls/types.ts",
       "packages/provider-sdk/src/errors/index.ts",

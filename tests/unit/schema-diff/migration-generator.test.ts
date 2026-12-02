@@ -1,12 +1,26 @@
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect, setSystemTime } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { ALLOWED_OPERATIONS } from "@/lib/db/providers/network/netconf/requests";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
-import { MIGRATION_DDL } from "@/lib/db/migration-ddl";
-import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import { MIGRATION_DDL, MIGRATION_DDL_NOT_STATED_REFUSAL } from "@/lib/db/migration-ddl";
+import {
+  generateMigrationSQL as generateFromEngine,
+  type MigrationEngine,
+} from "@/lib/schema-diff/migration-generator";
+import { generateMigrationSQL } from "../../helpers/bundled-migration";
+import { plantedEngineId } from "../../helpers/generator-engine";
+import { plantedClientCatalog, publishedClientCatalog } from "../../helpers/planted-client-catalog";
+import { FROZEN_NOW, FULL_DIFF } from "../db/migration-ddl/fixtures";
 import type { StoredObject } from "@/lib/db/detailed-object";
 import type { ColumnDiff, SchemaDiff } from "@/lib/schema-diff/types";
 import type { DatabaseType } from "@/lib/types";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { censusOf } from "../../helpers/engine-census";
+import { shippedEngines } from "../../helpers/shipped-engines";
+import { makeAddedTableDiff, makeModifiedTableDiff } from "../../helpers/schema-diff-fixtures";
+import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 
 // ============================================================================
 // Helpers
@@ -19,6 +33,16 @@ function databendReason(opening: string): string {
   return matches[0];
 }
 
+/** The legacy engines with their committed declarations, which the census tables below read beside their modules. */
+const LEGACY = shippedEngines().filter(({ layout }) => layout === "legacy");
+
+/** Whether a declaration refuses table DDL, which refuses the whole table rather than one statement of it. */
+const refusesTableDdl = (declaration: EngineDeclaration): boolean => declaration.migrationDdl?.tableDdl === "refused";
+
+/** Whether a declaration writes a CREATE TABLE: it writes table DDL, and its CREATE TABLE form is not refused. */
+const writesCreateTable = (declaration: EngineDeclaration): boolean =>
+  declaration.migrationDdl?.tableDdl === "written" && declaration.migrationDdl.createTable.kind === "written";
+
 const DATABEND_COLUMN_MODIFICATION_REASON = databendReason("Databend has ALTER TABLE ... MODIFY COLUMN");
 const DATABEND_INDEX_REFUSAL = databendReason("Databend: Cannot generate index DDL.");
 const DATABEND_PRIMARY_KEY_REASON = databendReason("Databend's CREATE TABLE has no primary-key constraint.");
@@ -28,55 +52,6 @@ const noChangesDiff: SchemaDiff = {
   summary: { added: 0, removed: 0, modified: 0 },
   hasChanges: false,
 };
-
-function makeAddedTableDiff(): SchemaDiff {
-  return {
-    tables: [
-      {
-        action: "added",
-        tableName: "users",
-        columns: [
-          {
-            action: "added",
-            columnName: "id",
-            targetType: "integer",
-            targetNullable: false,
-            targetIsPrimary: true,
-            changes: ['Added column "id"'],
-          },
-          {
-            action: "added",
-            columnName: "name",
-            targetType: "varchar(255)",
-            targetNullable: false,
-            targetIsPrimary: false,
-            changes: ['Added column "name"'],
-          },
-          {
-            action: "added",
-            columnName: "email",
-            targetType: "varchar(255)",
-            targetNullable: true,
-            targetIsPrimary: false,
-            changes: ['Added column "email"'],
-          },
-        ],
-        indexes: [
-          {
-            action: "added",
-            indexName: "idx_users_email",
-            targetColumns: ["email"],
-            targetUnique: true,
-            changes: ["Added index"],
-          },
-        ],
-        foreignKeys: [],
-      },
-    ],
-    summary: { added: 1, removed: 0, modified: 0 },
-    hasChanges: true,
-  };
-}
 
 function makeDroppedTableDiff(): SchemaDiff {
   return {
@@ -90,66 +65,6 @@ function makeDroppedTableDiff(): SchemaDiff {
       },
     ],
     summary: { added: 0, removed: 1, modified: 0 },
-    hasChanges: true,
-  };
-}
-
-function makeModifiedTableDiff(): SchemaDiff {
-  return {
-    tables: [
-      {
-        action: "modified",
-        tableName: "users",
-        columns: [
-          {
-            action: "added",
-            columnName: "phone",
-            targetType: "varchar(20)",
-            targetNullable: true,
-            changes: ['Added column "phone"'],
-          },
-          { action: "removed", columnName: "legacy_col", sourceType: "text", changes: ["Removed column"] },
-          {
-            action: "modified",
-            columnName: "name",
-            sourceType: "varchar(100)",
-            targetType: "varchar(255)",
-            sourceNullable: true,
-            targetNullable: false,
-            sourceDefault: undefined,
-            targetDefault: "'unknown'",
-            changes: ["Type changed", "Nullable changed", "Default changed"],
-          },
-        ],
-        indexes: [
-          {
-            action: "added",
-            indexName: "idx_phone",
-            targetColumns: ["phone"],
-            targetUnique: false,
-            changes: ["Added index"],
-          },
-          { action: "removed", indexName: "idx_legacy", sourceColumns: ["legacy_col"], changes: ["Removed index"] },
-        ],
-        foreignKeys: [
-          {
-            action: "added",
-            columnName: "dept_id",
-            targetReferencedTable: "departments",
-            targetReferencedColumn: "id",
-            changes: ["Added FK"],
-          },
-          {
-            action: "removed",
-            columnName: "old_ref",
-            sourceReferencedTable: "old_table",
-            sourceReferencedColumn: "id",
-            changes: ["Removed FK"],
-          },
-        ],
-      },
-    ],
-    summary: { added: 0, removed: 0, modified: 1 },
     hasChanges: true,
   };
 }
@@ -187,13 +102,6 @@ describe("generateMigrationSQL: CREATE TABLE", () => {
     expect(sql).toContain("`id` integer NOT NULL");
     expect(sql).toContain("BEGIN;");
     expect(sql).toContain("COMMIT;");
-  });
-
-  test("sqlite uses double-quoted identifiers and no BEGIN/COMMIT", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "sqlite");
-    expect(sql).toContain('CREATE TABLE "users"');
-    expect(sql).not.toContain("BEGIN;");
-    expect(sql).not.toContain("COMMIT;");
   });
 
   test("mssql uses bracket identifiers", () => {
@@ -320,12 +228,6 @@ describe("generateMigrationSQL: ALTER TABLE", () => {
     expect(sql).toContain("ALTER TABLE `users` MODIFY COLUMN `name` varchar(255) NOT NULL");
   });
 
-  test("sqlite: column drop produces comment", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "sqlite");
-    expect(sql).toContain('-- SQLite: Cannot drop column "legacy_col" directly');
-    expect(sql).toContain('-- SQLite: Cannot alter column "name" type directly');
-  });
-
   test("mssql: ALTER COLUMN syntax", () => {
     const sql = generateMigrationSQL(makeModifiedTableDiff(), "mssql");
     expect(sql).toContain("ALTER TABLE [users] ALTER COLUMN [name] varchar(255) NOT NULL");
@@ -392,11 +294,6 @@ describe("generateMigrationSQL: foreign keys in ALTER", () => {
     expect(sql).toContain('ALTER TABLE "users" DROP CONSTRAINT "fk_users_old_ref";');
     expect(sql).toContain('DROP INDEX "idx_legacy";');
     expect(sql).not.toContain("IF EXISTS");
-  });
-
-  test("SQLite FK drop produces comment", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "sqlite");
-    expect(sql).toContain("-- SQLite: Cannot drop foreign key directly");
   });
 });
 
@@ -735,174 +632,6 @@ function makeModifiedColumnDiff(col: Partial<ColumnDiff>): SchemaDiff {
   };
 }
 
-function makeClickhouseAddedColumnDiff(col: Partial<ColumnDiff>): SchemaDiff {
-  return {
-    tables: [
-      {
-        action: "modified",
-        tableName: "events",
-        columns: [{ action: "added", columnName: "y", changes: ["Added"], ...col }],
-        indexes: [],
-        foreignKeys: [],
-      },
-    ],
-    summary: { added: 0, removed: 0, modified: 1 },
-    hasChanges: true,
-  };
-}
-
-describe("generateMigrationSQL: ClickHouse ALTER", () => {
-  test("modified column uses MODIFY COLUMN, not PostgreSQL ALTER COLUMN", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "clickhouse");
-    expect(sql).toContain('ALTER TABLE "users" MODIFY COLUMN "name" varchar(255) DEFAULT \'unknown\';');
-    expect(sql).not.toContain("ALTER COLUMN");
-    expect(sql).not.toContain("SET NOT NULL");
-  });
-
-  test("a nullability change rides in the declared type instead of a NULL modifier", () => {
-    const sql = generateMigrationSQL(
-      makeModifiedColumnDiff({
-        sourceType: "String",
-        targetType: "Nullable(String)",
-        sourceNullable: false,
-        targetNullable: true,
-      }),
-      "clickhouse",
-    );
-    expect(sql).toContain('ALTER TABLE "events" MODIFY COLUMN "note" Nullable(String);');
-    expect(sql).not.toContain("DROP NOT NULL");
-    expect(sql).not.toContain("NOT NULL");
-  });
-
-  test("dropping a default emits the explicit REMOVE DEFAULT form", () => {
-    const sql = generateMigrationSQL(
-      makeModifiedColumnDiff({ sourceType: "String", targetType: "String", sourceDefault: "'n/a'" }),
-      "clickhouse",
-    );
-    expect(sql).toContain('ALTER TABLE "events" MODIFY COLUMN "note" String;');
-    expect(sql).toContain('ALTER TABLE "events" MODIFY COLUMN "note" REMOVE DEFAULT;');
-    expect(sql).not.toContain("DROP DEFAULT");
-  });
-
-  test("modified column falls back to String when neither type is known", () => {
-    const sql = generateMigrationSQL(makeModifiedColumnDiff({}), "clickhouse");
-    expect(sql).toContain('MODIFY COLUMN "note" String;');
-    expect(sql).not.toContain("REMOVE DEFAULT");
-  });
-
-  // `clickhouse/introspect.ts:readDefault` reports a computed column's default as
-  // "<KIND> <expression>", so the DEFAULT keyword must not be prefixed onto it. Live-probed against
-  // clickhouse-server 26.7.1.1315: `DEFAULT MATERIALIZED toYear(d)` is a syntax error (code 62).
-  test("a MATERIALIZED default is emitted verbatim, never behind the DEFAULT keyword", () => {
-    const sql = generateMigrationSQL(
-      makeModifiedColumnDiff({ targetType: "Int32", targetDefault: "MATERIALIZED toYear(d)" }),
-      "clickhouse",
-    );
-    expect(sql).toContain('ALTER TABLE "events" MODIFY COLUMN "note" Int32 MATERIALIZED toYear(d);');
-    expect(sql).not.toContain("DEFAULT MATERIALIZED");
-  });
-
-  test("an added column with a MATERIALIZED default is emitted verbatim too", () => {
-    const sql = generateMigrationSQL(
-      makeClickhouseAddedColumnDiff({ targetType: "Int32", targetDefault: "MATERIALIZED toYear(d)" }),
-      "clickhouse",
-    );
-    expect(sql).toContain('ALTER TABLE "events" ADD COLUMN "y" Int32 MATERIALIZED toYear(d);');
-    expect(sql).not.toContain("DEFAULT MATERIALIZED");
-  });
-
-  test("an added column with an ALIAS or EPHEMERAL default names its own clause", () => {
-    const alias = generateMigrationSQL(
-      makeClickhouseAddedColumnDiff({ targetType: "Int32", targetDefault: "ALIAS toYear(d)" }),
-      "clickhouse",
-    );
-    expect(alias).toContain('ADD COLUMN "y" Int32 ALIAS toYear(d);');
-    const ephemeral = generateMigrationSQL(
-      makeClickhouseAddedColumnDiff({ targetType: "String", targetDefault: "EPHEMERAL 'e'" }),
-      "clickhouse",
-    );
-    expect(ephemeral).toContain("ADD COLUMN \"y\" String EPHEMERAL 'e';");
-    expect(alias + ephemeral).not.toContain("DEFAULT ALIAS");
-    expect(alias + ephemeral).not.toContain("DEFAULT EPHEMERAL");
-  });
-
-  test("an added column with a plain default keeps the DEFAULT keyword", () => {
-    const sql = generateMigrationSQL(
-      makeClickhouseAddedColumnDiff({ targetType: "String", targetDefault: "'n/a'" }),
-      "clickhouse",
-    );
-    expect(sql).toContain("ADD COLUMN \"y\" String DEFAULT 'n/a';");
-  });
-
-  test("CREATE TABLE emits a MATERIALIZED column without the DEFAULT keyword", () => {
-    const diff: SchemaDiff = {
-      tables: [
-        {
-          action: "added",
-          tableName: "events",
-          columns: [
-            { action: "added", columnName: "d", targetType: "Date", changes: ["Added"] },
-            {
-              action: "added",
-              columnName: "y",
-              targetType: "Int32",
-              targetDefault: "MATERIALIZED toYear(d)",
-              changes: ["Added"],
-            },
-          ],
-          indexes: [],
-          foreignKeys: [],
-        },
-      ],
-      summary: { added: 1, removed: 0, modified: 0 },
-      hasChanges: true,
-    };
-    const sql = generateMigrationSQL(diff, "clickhouse");
-    expect(sql).toContain('"y" Int32 MATERIALIZED toYear(d)');
-    expect(sql).not.toContain("DEFAULT MATERIALIZED");
-  });
-
-  test("dropping a MATERIALIZED property removes that kind, not DEFAULT", () => {
-    const sql = generateMigrationSQL(
-      makeModifiedColumnDiff({ targetType: "Int32", sourceDefault: "MATERIALIZED toYear(d)" }),
-      "clickhouse",
-    );
-    expect(sql).toContain('ALTER TABLE "events" MODIFY COLUMN "note" REMOVE MATERIALIZED;');
-    expect(sql).not.toContain("REMOVE DEFAULT");
-  });
-
-  test("dropping an ALIAS property removes that kind", () => {
-    const sql = generateMigrationSQL(
-      makeModifiedColumnDiff({ targetType: "Int32", sourceDefault: "ALIAS toYear(d)" }),
-      "clickhouse",
-    );
-    expect(sql).toContain('ALTER TABLE "events" MODIFY COLUMN "note" REMOVE ALIAS;');
-  });
-
-  // Introducing an ephemeral property IS valid (live-probed: accepted as long as the table keeps a
-  // physical column) — it is only its removal that ClickHouse has no syntax for, see the next case.
-  test("an EPHEMERAL target default is emitted as its own clause", () => {
-    const sql = generateMigrationSQL(
-      makeModifiedColumnDiff({ targetType: "String", targetDefault: "EPHEMERAL 'e'" }),
-      "clickhouse",
-    );
-    expect(sql).toContain('ALTER TABLE "events" MODIFY COLUMN "note" String EPHEMERAL \'e\';');
-    expect(sql).not.toContain("DEFAULT EPHEMERAL");
-  });
-
-  // REMOVE accepts DEFAULT, MATERIALIZED or ALIAS only — live-probed, EPHEMERAL is rejected with
-  // code 62 — so the honest answer is a comment rather than a statement that cannot run.
-  test("an EPHEMERAL property cannot be removed, so it is reported instead of emitted", () => {
-    const sql = generateMigrationSQL(
-      makeModifiedColumnDiff({ targetType: "String", sourceDefault: "EPHEMERAL 'e'" }),
-      "clickhouse",
-    );
-    expect(sql).toContain('-- ClickHouse: Cannot remove the EPHEMERAL property of column "note".');
-    expect(sql).not.toContain("REMOVE EPHEMERAL");
-    expect(sql).not.toContain('MODIFY COLUMN "note" REMOVE');
-  });
-});
-
 describe("generateMigrationSQL: Cassandra spells ADD and DROP without the COLUMN keyword", () => {
   // All three measured on 5.0.9. `ALTER TABLE probe.tmp_ok ADD COLUMN extra TEXT` is
   // "line 1:42 mismatched input 'TEXT' expecting EOF" and `... DROP COLUMN extra` is
@@ -940,9 +669,9 @@ describe("generateMigrationSQL: Cassandra spells ADD and DROP without the COLUMN
     // Measured on 5.0.9: `BEGIN;` answers "line 1:5 mismatched input ';' expecting
     // K_BATCH" and `COMMIT;` answers "no viable alternative at input 'COMMIT'". CQL's
     // only grouping is `BEGIN BATCH ... APPLY BATCH`, which is not a transaction and
-    // takes no DDL. The shared wrapper is gated on `!== "sqlite"` alone, so Cassandra
-    // inherited it the moment the type id existed - putting a statement the server
-    // refuses on the first line of a migration whose ALTERs otherwise run.
+    // takes no DDL. The shared wrapper was once gated on the SQLite type id alone, so
+    // Cassandra inherited it the moment the type id existed - putting a statement the
+    // server refuses on the first line of a migration whose ALTERs otherwise run.
     const sql = generateMigrationSQL(makeModifiedTableDiff(), "cassandra");
 
     expect(sql).not.toContain("BEGIN;");
@@ -958,7 +687,7 @@ describe("generateMigrationSQL: Cassandra spells ADD and DROP without the COLUMN
     // what makes this worth a branch: `SchemaDiff.tsx` takes the dialect from the CURRENT
     // connection and the diff from a snapshot that may belong to a DIFFERENT one, so a
     // Cassandra connection compared against a PostgreSQL snapshot carries foreign keys
-    // into this generator. The sqlite branch beside it declines the same way.
+    // into this generator. SQLite's provider package declares the same decline.
     const sql = generateMigrationSQL(makeModifiedTableDiff(), "cassandra");
 
     expect(sql).not.toContain("FOREIGN KEY");
@@ -966,25 +695,6 @@ describe("generateMigrationSQL: Cassandra spells ADD and DROP without the COLUMN
     expect(sql).not.toContain("DROP CONSTRAINT");
     expect(sql).toContain("-- Apache Cassandra: Cannot add a foreign key");
     expect(sql).toContain("-- Apache Cassandra: Cannot drop a foreign key");
-  });
-
-  test("libSQL declines both directions too, because SQLite declares a key only in CREATE TABLE", () => {
-    // Measured over Hrana on sqld 0.24.33: `ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY
-    // (c) REFERENCES u(id)` is "near CONSTRAINT ... syntax error", and so is the DROP.
-    // The generic branch would emit both, so both are declined here - and the column
-    // statements around them are NOT: libSQL accepts ADD COLUMN and DROP COLUMN, which
-    // is what makes this narrower than the sqlite branch beside it.
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "libsql");
-
-    expect(sql).not.toContain("ADD CONSTRAINT");
-    expect(sql).not.toContain("DROP CONSTRAINT");
-    expect(sql).toContain("-- libSQL: Cannot add a foreign key");
-    expect(sql).toContain("-- libSQL: Cannot drop a foreign key");
-    expect(sql).toContain("ADD COLUMN");
-    expect(sql).toContain("DROP COLUMN");
-    // SQLite runs its own transaction and this provider could not continue one it
-    // emitted, so the file carries no wrapper.
-    expect(sql).not.toContain("BEGIN;");
   });
 });
 
@@ -1060,81 +770,32 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
   }
 
   /**
-   * Total by construction, in the same spirit as `MODIFIED_COLUMN_COVERAGE` below. The
-   * implementation's map is a `Partial<Record<DatabaseType, ...>>`, so a third id added there
-   * typechecks either way and introduces no line of its own - both arms are already covered by these
-   * two dialects, and a per-line coverage gate structurally cannot see an arm that adds no line. This
-   * total `Record` is the mechanism that does notice: a new `DatabaseType` fails typecheck here until
-   * it is classified. The two other states are asserted too, so that moving an EXISTING id into the
-   * implementation's map is red as well: `"key-follows-in-an-alter"` means the key is emitted as a
-   * trailing `ADD CONSTRAINT` statement instead, and `"engine-has-no-foreign-key"` is `cassandra`,
-   * whose whole `CREATE TABLE` is declined ahead of any constraint.
+   * Each legacy engine's `foreignKeyGrammar` in its census module (tests/helpers/engine-census/), and every legacy
+   * engine has exactly one, so a new engine is classified before it is censused. The implementation's map is a
+   * `Partial<Record<DatabaseType, ...>>`, so an id added there introduces no line of its own, and a per-line coverage
+   * gate structurally cannot see an arm that adds no line; this census is the mechanism that does notice. The two other
+   * states are asserted too, so that moving an EXISTING id into the implementation's map is red as well:
+   * `"key-follows-in-an-alter"` means the key is emitted as a trailing `ADD CONSTRAINT` statement instead, and
+   * `"engine-has-no-foreign-key"` is an engine with no foreign key, such as `cassandra`, whose whole `CREATE TABLE` is
+   * declined ahead of any constraint.
    *
-   * `distinguishingClause` is the half of each reason that the two ids do NOT share: pinning only the
-   * common "recreate the table and copy the rows" tail would stay green if the two reasons were
-   * swapped between the two ids, which is exactly the confusion the wording exists to prevent.
+   * `distinguishingClause` is the half of each reason that the grammar ids do NOT share: pinning only the
+   * common "recreate the table and copy the rows" tail would stay green if two reasons were
+   * swapped between two ids, which is exactly the confusion the wording exists to prevent. The reason's label is the
+   * engine's declared `displayName`.
    */
-  const GRAMMAR: Record<
-    BundledEngineId,
-    { label: string; distinguishingClause: string } | "key-follows-in-an-alter" | "engine-has-no-foreign-key"
-  > = {
-    sqlite: {
-      label: "SQLite",
-      distinguishingClause: "A foreign key is declarable only as a CREATE TABLE constraint;",
-    },
-    libsql: { label: "libSQL", distinguishingClause: "SQLite declares one only in CREATE TABLE;" },
-    // Not an inheritance from the two SQLite ids but a measurement of its own: DuckDB
-    // v1.5.5 accepts the table constraint and reports it back through
-    // `duckdb_constraints()`, and answers the trailing ALTER with "Not implemented
-    // Error: No support for that ALTER TABLE option yet!".
-    duckdb: { label: "DuckDB", distinguishingClause: "ALTER TABLE cannot add one yet;" },
-    postgres: "key-follows-in-an-alter",
-    mysql: "key-follows-in-an-alter",
-    oracle: "key-follows-in-an-alter",
-    // Measured on Db2 LUW 12.1.0.0 (#786): the trailing `ALTER TABLE … ADD CONSTRAINT … FOREIGN
-    // KEY … REFERENCES …` this arm emits runs.
-    db2: "key-follows-in-an-alter",
-    mssql: "key-follows-in-an-alter",
-    clickhouse: "engine-has-no-foreign-key",
-    couchbase: "engine-has-no-foreign-key",
-    druid: "engine-has-no-foreign-key",
-    trino: "engine-has-no-foreign-key",
-    elasticsearch: "engine-has-no-foreign-key",
-    opensearch: "engine-has-no-foreign-key",
-    cassandra: "engine-has-no-foreign-key",
-    mongodb: "engine-has-no-foreign-key",
-    redis: "engine-has-no-foreign-key",
-    libredb: "engine-has-no-foreign-key",
-    prometheus: "engine-has-no-foreign-key",
-    etcd: "engine-has-no-foreign-key",
-    neo4j: "engine-has-no-foreign-key",
-    milvus: "engine-has-no-foreign-key",
-    qdrant: "engine-has-no-foreign-key",
-    weaviate: "engine-has-no-foreign-key",
-    influxdb: "engine-has-no-foreign-key",
-    influxdb3: "engine-has-no-foreign-key",
-    oxia: "engine-has-no-foreign-key",
-    // Constraints are CHECK only in Databend's grammar, and nothing declares or reports a foreign key (design 2.4).
-    databend: "engine-has-no-foreign-key",
-    bigquery: "engine-has-no-foreign-key",
-    // Snowflake parses FOREIGN KEY in ALTER TABLE and records it, unenforced on a standard table.
-    snowflake: "key-follows-in-an-alter",
-    spark: "engine-has-no-foreign-key",
-    s3: "engine-has-no-foreign-key",
-    kubernetes: "engine-has-no-foreign-key",
-    mqtt: "engine-has-no-foreign-key",
-    firestore: "engine-has-no-foreign-key",
-    rabbitmq: "engine-has-no-foreign-key",
-    opcua: "engine-has-no-foreign-key",
-    mtconnect: "engine-has-no-foreign-key",
-    modbus: "engine-has-no-foreign-key",
-    netconf: "engine-has-no-foreign-key",
-    snmp: "engine-has-no-foreign-key",
-    sparkplug: "engine-has-no-foreign-key",
-  };
+  const GRAMMAR = LEGACY.map(({ id, declaration }) => ({
+    dialect: id as DatabaseType,
+    label: declaration.displayName,
+    entry: censusOf(id).foreignKeyGrammar,
+  }));
 
-  for (const [dialectId, entry] of Object.entries(GRAMMAR)) {
-    const dialect = dialectId as DatabaseType;
+  test("some legacy engines keep the key inside CREATE TABLE and some follow it with an ALTER, so both arms are read", () => {
+    expect(GRAMMAR.some(({ entry }) => typeof entry === "object")).toBe(true);
+    expect(GRAMMAR.some(({ entry }) => entry === "key-follows-in-an-alter")).toBe(true);
+  });
+
+  for (const { dialect, label, entry } of GRAMMAR) {
     if (entry === "engine-has-no-foreign-key") continue;
     if (entry === "key-follows-in-an-alter") {
       // The counter-arm, and the reason a third id cannot be added to the implementation's map
@@ -1151,7 +812,7 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
       });
       continue;
     }
-    const { label, distinguishingClause } = entry;
+    const { distinguishingClause } = entry;
     test(`${dialect}: a created table carries the key as a table constraint, not a following ALTER`, () => {
       const sql = generateMigrationSQL(addedTableWithForeignKey(), dialect);
 
@@ -1185,144 +846,16 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
 });
 
 /**
- * Exhaustive by construction, in the spirit of `PICKER_COVERAGE` in
- * `tests/unit/lib/db/connection-form.test.ts`: a new `DatabaseType` fails typecheck here until it is
- * classified, so it cannot silently re-inherit the generator's PostgreSQL branch — which is the whole
- * of #269. `"has-own-branch"` means the modified-column chain answers that id in its own dialect.
+ * Each legacy engine's `modifiedColumn` in its census module (tests/helpers/engine-census/), and every legacy engine
+ * has exactly one, so a new engine is classified before it is censused and cannot silently re-inherit the generator's
+ * PostgreSQL branch, which is the whole of #269. `"has-own-branch"` means the modified-column chain answers that id in
+ * its own dialect.
  */
-const MODIFIED_COLUMN_COVERAGE: Record<
-  BundledEngineId,
-  { label: string; reason: string } | "has-own-branch" | "postgres-branch-measured"
-> = {
-  postgres: "has-own-branch",
-  mysql: "has-own-branch",
-  sqlite: "has-own-branch",
-  // NOT "has-own-branch": libSQL accepts DROP COLUMN and RENAME COLUMN (measured on
-  // sqld 0.24.33), so it takes the generic branch for those and only the column
-  // MODIFICATION is inexpressible - which is what `libsql/migration-ddl.ts` `NO_COLUMN_MODIFICATION` records.
-  libsql: {
-    label: "libSQL",
-    reason: "SQLite cannot retype a column; recreate the table and copy the rows.",
-  },
-  // The third answer, and DuckDB is the first id to need it: the PostgreSQL branch is
-  // reached AND every statement it emits was measured running on v1.5.5 - `ALTER
-  // COLUMN "a" TYPE BIGINT`, `SET NOT NULL`, `DROP NOT NULL`, `SET DEFAULT 1` and
-  // `DROP DEFAULT` all answered OK. So this is not the silent inheritance #269 closed;
-  // it is a measured decision that the shared arm is correct here, and the test below
-  // pins the DDL rather than a comment.
-  duckdb: "postgres-branch-measured",
-  oracle: "has-own-branch",
-  // Db2 spells a retype `ALTER COLUMN … SET DATA TYPE`, which the PostgreSQL branch does not emit,
-  // and the change can leave the table REORG-pending, so the migration names it rather than
-  // carrying it (#786).
-  db2: { label: "Db2 LUW", reason: "may leave the table REORG-pending; write the change by hand." },
-  mssql: "has-own-branch",
-  clickhouse: "has-own-branch",
-  couchbase: { label: "Couchbase", reason: "schemaless JSON documents" },
-  druid: { label: "Apache Druid", reason: "no ALTER TABLE" },
-  // Measured on Trino 476 and NOT an "unsupported" guess: the PostgreSQL branch's own
-  // text is a SYNTAX error here (`ALTER TABLE ... ALTER COLUMN id TYPE varchar` ->
-  // "line 1:50: mismatched input 'TYPE'. Expecting: '.', 'DROP', 'SET'"), and Trino's
-  // own spelling then hands the question to the catalog, which answered "This
-  // connector does not support setting column types". So there is no one statement a
-  // portable migration could carry.
-  trino: { label: "Trino", reason: "the connector" },
-  // Neither grammar has ALTER at all (measured on Elasticsearch 9.1.4 and OpenSearch
-  // 3.8.0), and a mapping's existing field cannot be retyped even outside SQL, so the
-  // comment sends the user to a reindex rather than to a statement.
-  elasticsearch: { label: "Elasticsearch", reason: "reindexing into an index" },
-  opensearch: { label: "OpenSearch", reason: "reindexing into an index" },
-  // Measured on Cassandra 5.0.9, and the reason is the engine's own sentence:
-  // `ALTER TABLE probe.customers ALTER name TYPE blob` answers "Altering column types
-  // is no longer supported". The PostgreSQL branch's text would not even parse
-  // (`ALTER COLUMN` is not in CQL's grammar), so nothing portable can be emitted.
-  cassandra: { label: "Apache Cassandra", reason: "no longer supports altering a column's type" },
-  mongodb: { label: "MongoDB", reason: "schemaless" },
-  redis: { label: "Redis", reason: "no column definitions" },
-  libredb: { label: "LibreDB", reason: "JSON command grammar" },
-  // Not a table store (#1085): a metric is what scrapes and rules write, not a declared table.
-  prometheus: { label: "Prometheus", reason: "written by scrapes and recording rules" },
-  // Not a table store (#1089): a key-prefix group holds keys whose values are bytes.
-  etcd: { label: "etcd", reason: "not rows with declared columns" },
-  // Not a table store: a label groups nodes whose properties are not declared columns.
-  neo4j: { label: "Neo4j", reason: "not declared columns" },
-  // Not a table store either (vector-family spec 5.3): a collection's schema is declared through Milvus's own collection
-  // API, and the columns the object browser shows are its fields, which no SQL statement alters.
-  milvus: { label: "Milvus", reason: "Milvus's own collection API" },
-  // Not a table store either (vector-family spec 6.3): a collection holds points whose payloads are schemaless, and
-  // the columns the object browser shows are its vectors, its payload indexes and a sample of its payload keys.
-  qdrant: { label: "Qdrant", reason: "payloads are schemaless" },
-  weaviate: { label: "Weaviate", reason: "declared through Weaviate's own schema API" },
-  // Not a table store either: a measurement's tags and fields come from the points written to it.
-  influxdb: { label: "InfluxDB (InfluxQL)", reason: "created by the points written to it" },
-  // A table's tags and fields come from the line protocol written to it, and the 3.x SQL takes no DDL.
-  influxdb3: { label: "InfluxDB 3 (SQL)", reason: "InfluxDB 3's SQL takes no DDL" },
-  // Not a table store either (SB2-4.3): a key holds opaque bytes, and the columns a read shows are a record's fixed
-  // shape, which nothing declares.
-  oxia: { label: "Oxia", reason: "has no schema, so there is no column definition to change" },
-  // Measured (probe L8), and NOT a claim that Databend cannot modify a column: `MODIFY COLUMN` changes type,
-  // nullability and comment with the data kept. The MySQL spelling this generator writes fails `NOT NULL` on an
-  // empty table (1058) and drops a default it does not restate, and the PostgreSQL spelling is a parse error (1005).
-  databend: { label: "Databend", reason: "Databend has ALTER TABLE ... MODIFY COLUMN" },
-  bigquery: {
-    label: "BigQuery",
-    reason: "BigQuery widens a column with ALTER COLUMN ... SET DATA TYPE only along its coercion rules",
-  },
-  // Its own arm: ALTER COLUMN ... SET DATA TYPE, the nullability, and a default only dropped (the snowflake block).
-  snowflake: "has-own-branch",
-  spark: { label: "Apache Spark", reason: "the catalog and the table format" },
-  // Not a table store: an object is bytes under a key, and the columns a listing shows are its fixed shape.
-  s3: { label: "S3-compatible object storage", reason: "with no schema, so there is no column definition to change" },
-  kubernetes: { label: "Kubernetes", reason: "and Studio writes none, so there is no column definition to change" },
-  // Not a store at all (#1635): a broker holds messages on topics, and the columns a read shows are the fixed
-  // shape of a message.
-  mqtt: {
-    label: "MQTT",
-    reason: "A broker keeps no schema and no catalog, so there is no column definition to change.",
-  },
-  // A document store (Firestore spec 3.3): documents carry their own fields, so there is no column definition.
-  firestore: {
-    label: "Firestore",
-    reason: "A document store keeps no schema, so there is no column definition to change.",
-  },
-  // Not a table store (#1656): a stream holds messages, and the columns a read shows are the fixed shape of a message.
-  rabbitmq: {
-    label: "RabbitMQ",
-    reason: "A stream holds messages, not rows with declared columns, so there is no column definition to change.",
-  },
-  // Not a table store either (#1677): a node has ATTRIBUTES defined by its type in the server's own
-  // model, and this provider has no code that can write one.
-  modbus: {
-    label: "Modbus",
-    reason:
-      "A Modbus register has no column definition anywhere: the device holds 16-bit words and single bits with no name, no type and no unit, and what gives them meaning is the register map the user wrote, so there is nothing a client could change here.",
-  },
-  mtconnect: {
-    label: "MTConnect",
-    reason:
-      "An MTConnect data item's shape is declared in the agent's own device model, not in columns a client can change, and every request this provider sends is a GET, so there is no column definition to change.",
-  },
-  netconf: {
-    label: "NETCONF",
-    reason:
-      "A NETCONF node's shape is declared in the device's YANG module, which the device serves and a client reads, and this provider builds four read operations and a close, and nothing else, so there is no column definition here for anything to change.",
-  },
-  opcua: {
-    label: "OPC UA",
-    reason:
-      "An OPC UA node has attributes defined by its type in the server's own model, not columns, and this provider has no code that can write to a server, so there is no column definition to change.",
-  },
-  snmp: {
-    label: "SNMP",
-    reason:
-      "An SNMP object's type is declared in the MIB module the device was built with, not in columns a client can change, and this provider's valve refuses any PDU that is not a Get, GetNext or GetBulk, so there is no column definition to change.",
-  },
-  sparkplug: {
-    label: "Sparkplug B",
-    reason:
-      "A Sparkplug metric's shape is declared in the birth certificate its edge node publishes, not in columns a client can change, and this provider's encoder has no function that writes a PUBLISH, so there is no column definition to change.",
-  },
-};
+const MODIFIED_COLUMN_COVERAGE = LEGACY.map(({ id, declaration }) => ({
+  dialect: id as DatabaseType,
+  declaration,
+  expected: censusOf(id).modifiedColumn,
+}));
 
 /**
  * DuckDB is the one id that reaches the PostgreSQL arm on purpose and is refused on the
@@ -1476,8 +1009,8 @@ describe("generateMigrationSQL: duckdb", () => {
   });
 
   /*
-    The wrapper's half of the same measurement, and the reason `duckdb` reads `"wrapped"` in
-    TRANSACTION_WRAPPER_COVERAGE below while twelve other ids read `"unwrapped"` (#284).
+    The wrapper's half of the same measurement, and the reason `duckdb`'s census module reads `"BEGIN;"` as its
+    `transactionWrapper`, read by TRANSACTION_WRAPPER_COVERAGE below (#284).
 
     Accepting `BEGIN;` and running a transaction are two different things, and only a pair of
     arms tells them apart: the same generated `CREATE TABLE` is run twice, and the engine has
@@ -1620,45 +1153,24 @@ describe("generateMigrationSQL: databend", () => {
 });
 
 describe("generateMigrationSQL: dialects that cannot modify a column", () => {
-  for (const [dialect, expected] of Object.entries(MODIFIED_COLUMN_COVERAGE)) {
+  test("some legacy engines cannot modify a column, some of them write no table DDL at all, and some can", () => {
+    const cannot = MODIFIED_COLUMN_COVERAGE.filter(({ expected }) => typeof expected === "object");
+    expect(cannot.some(({ declaration }) => refusesTableDdl(declaration))).toBe(true);
+    expect(cannot.some(({ declaration }) => !refusesTableDdl(declaration))).toBe(true);
+    expect(cannot.length).toBeLessThan(MODIFIED_COLUMN_COVERAGE.length);
+  });
+
+  for (const { dialect, declaration, expected } of MODIFIED_COLUMN_COVERAGE) {
     if (typeof expected === "string") continue;
+    const label = declaration.displayName;
 
     test(`${dialect}: modified column emits a comment naming the limitation, never PostgreSQL DDL`, () => {
-      const sql = generateMigrationSQL(makeModifiedTableDiff(), dialect as DatabaseType);
-      if (
-        [
-          "couchbase",
-          "druid",
-          "elasticsearch",
-          "opensearch",
-          "mongodb",
-          "redis",
-          "libredb",
-          "prometheus",
-          "etcd",
-          "neo4j",
-          "milvus",
-          "qdrant",
-          "weaviate",
-          "influxdb",
-          "influxdb3",
-          "oxia",
-          "s3",
-          "kubernetes",
-          "mqtt",
-          "firestore",
-          "rabbitmq",
-          "opcua",
-          "mtconnect",
-          "modbus",
-          "netconf",
-          "snmp",
-          "sparkplug",
-        ].includes(dialect)
-      ) {
-        expect(sql).toContain(`-- ${expected.label}: Cannot generate table DDL.`);
+      const sql = generateMigrationSQL(makeModifiedTableDiff(), dialect);
+      // An engine whose declaration refuses table DDL refuses the whole table; the others refuse the column.
+      if (refusesTableDdl(declaration)) {
+        expect(sql).toContain(`-- ${label}: Cannot generate table DDL.`);
       } else {
-        expect(sql).toContain(`-- ${expected.label}: Cannot alter column "name".`);
+        expect(sql).toContain(`-- ${label}: Cannot alter column "name".`);
       }
       expect(sql).toContain(expected.reason);
       // Statements only: Db2's reason names its own `ALTER COLUMN … SET DATA TYPE` in the comment,
@@ -1675,68 +1187,16 @@ describe("generateMigrationSQL: dialects that cannot modify a column", () => {
 });
 
 /**
- * Exhaustive by construction, same spirit as `MODIFIED_COLUMN_COVERAGE` above: a new
- * `DatabaseType` fails typecheck here until it is classified, so it cannot silently
- * inherit the wrapper meant for PostgreSQL and MySQL (#284).
+ * Each legacy engine's `transactionWrapper` in its census module (tests/helpers/engine-census/), and every legacy
+ * engine has exactly one, so a new engine cannot silently inherit the wrapper meant for PostgreSQL and MySQL (#284).
  *
  * Each wrapped dialect names its exact opening statement; false means no wrapper.
  */
-const TRANSACTION_WRAPPER_COVERAGE: Record<BundledEngineId, "BEGIN;" | "BEGIN TRANSACTION;" | false> = {
-  postgres: "BEGIN;",
-  mysql: "BEGIN;",
-  // Measured live via @duckdb/node-api 1.5.5-r.4 (DuckDB v1.5.5, in-process, no server
-  // needed): `BEGIN;` opens a real transaction around DDL, so a `CREATE TABLE` issued
-  // inside one is undone by `ROLLBACK;` and kept by `COMMIT;`. Both arms are EXECUTED in
-  // the "generateMigrationSQL: duckdb" describe block above, which is where that
-  // measurement is pinned; this line only classifies it.
-  duckdb: "BEGIN;",
-  mssql: "BEGIN TRANSACTION;",
-  oracle: false, // DDL commits implicitly; BEGIN starts a PL/SQL block.
-  db2: false, // no standalone `BEGIN;`: BEGIN opens a compound SQL block, the Oracle reason (#786)
-  sqlite: false, // runs its own transaction (module docstring)
-  libsql: false, // SQLite fork, same reasoning, plus its own Hrana-stream note (module docstring)
-  cassandra: false, // CQL has no BEGIN/COMMIT — measured on 5.0.9 (module docstring)
-  // The remaining twenty-four each have a recorded reason for having no `BEGIN;` to emit, in the
-  // engine's migration DDL module (its `refusal`, or a const such as `NO_COLUMN_MODIFICATION`), in
-  // each engine's declaration (`sqlText.readsSqlText: false`) or in the provider doc named on the line: this
-  // table applies those established facts to the wrapper fallback rather than asserting fresh ones,
-  // so none of the twenty-four needs a new live probe. What none of them means is "the wrapper
-  // bracketed nothing": see the added-table fixture below.
-  mongodb: false, // not SQL text at all (`readsSqlText: false`); wrapping non-SQL in SQL statements is wrong regardless of Mongo's own transaction API
-  redis: false, // same: command-line grammar, not SQL (`readsSqlText: false`)
-  libredb: false, // "a JSON command grammar, not SQL DDL" (the libredb module's `refusal`, in its own words)
-  couchbase: false, // has transactions, but spells them `BEGIN TRANSACTION` + a txid every later statement must carry — not something a flat file expresses (docs/providers/couchbase.md §13)
-  druid: false, // "Druid SQL has no ALTER TABLE" and no transaction concept at all (the druid module's `refusal`)
-  clickhouse: false, // ClickHouse's transaction support is experimental and setting-gated, not a safe default; today's code wraps it anyway, which this fixes
-  elasticsearch: false, // `BEGIN` is not in the grammar (the measured statement list in `elasticsearch-migration-ddl.ts`; docs/providers/elasticsearch.md §9)
-  opensearch: false, // same, measured separately on OpenSearch 3.8.0 (docs/providers/opensearch.md §9)
-  trino: false, // connector-dependent at best; no portable BEGIN/COMMIT (`trino/migration-ddl.ts` `NO_COLUMN_MODIFICATION`)
-  prometheus: false, // not SQL text at all (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  etcd: false, // an etcdctl command, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  neo4j: false, // a Cypher statement, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  milvus: false, // a Milvus console request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  qdrant: false, // a Qdrant console request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  weaviate: false, // a Weaviate console request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  influxdb: false, // an InfluxQL statement, not SQL text at all (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  influxdb3: false, // SQL, but the 3.x planner takes no DDL, so there is no table DDL to wrap (the module's `tableDdl: "refused"`)
-  oxia: false, // an `oxia client` read command, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  databend: false, // a DDL statement commits the open transaction, so BEGIN; brackets nothing, the Oracle reason (module docstring)
-  bigquery: false, // the provider declares no transactions
-  snowflake: false, // DDL commits implicitly, and each statement runs in its own session
-  spark: false, // no transaction spans two statements (supportsTransactions: false)
-  s3: false, // one AWS CLI subset command, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  kubernetes: false, // one kubectl statement, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  mqtt: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  firestore: false, // one read-only query chain, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  rabbitmq: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  opcua: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  // No wrapper: every request this provider sends is a GET, so there is no statement to wrap (#1722).
-  mtconnect: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  modbus: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  netconf: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  snmp: false, // a Get is not SQL text and there is no table DDL to wrap
-  sparkplug: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-};
+const TRANSACTION_WRAPPER_COVERAGE = LEGACY.map(({ id, declaration }) => ({
+  dialect: id as DatabaseType,
+  declaration,
+  expected: censusOf(id).transactionWrapper,
+}));
 
 // Both creation and modification paths must use the same wrapper policy.
 const WRAPPER_FIXTURES = [
@@ -1745,45 +1205,20 @@ const WRAPPER_FIXTURES = [
 ] as const;
 
 describe("generateMigrationSQL: transaction wrapper by dialect", () => {
-  for (const [dialect, expected] of Object.entries(TRANSACTION_WRAPPER_COVERAGE)) {
+  test("some legacy engines take a wrapper and some do not, and some of each write a CREATE TABLE", () => {
+    const creating = TRANSACTION_WRAPPER_COVERAGE.filter(({ declaration }) => writesCreateTable(declaration));
+    expect(creating.some(({ expected }) => expected !== false)).toBe(true);
+    expect(creating.some(({ expected }) => expected === false)).toBe(true);
+  });
+
+  for (const { dialect, declaration, expected } of TRANSACTION_WRAPPER_COVERAGE) {
     for (const fixture of WRAPPER_FIXTURES) {
       test(`${dialect}: ${expected ? `wraps DDL in ${expected}/COMMIT;` : "emits no transaction wrapper"} for ${fixture.label}`, () => {
-        const sql = generateMigrationSQL(fixture.makeDiff(), dialect as DatabaseType);
+        const sql = generateMigrationSQL(fixture.makeDiff(), dialect);
         // Non-vacuity guard: on the added-table fixture the wrapper assertion below is
-        // about text that brackets a real statement, not an empty run of comments.
-        if (
-          fixture.emitsCreateTable &&
-          ![
-            "cassandra",
-            "mongodb",
-            "redis",
-            "libredb",
-            "couchbase",
-            "druid",
-            "elasticsearch",
-            "opensearch",
-            "prometheus",
-            "etcd",
-            "neo4j",
-            "milvus",
-            "qdrant",
-            "weaviate",
-            "influxdb",
-            "influxdb3",
-            "oxia",
-            "s3",
-            "kubernetes",
-            "mqtt",
-            "firestore",
-            "rabbitmq",
-            "opcua",
-            "mtconnect",
-            "modbus",
-            "netconf",
-            "snmp",
-            "sparkplug",
-          ].includes(dialect)
-        ) {
+        // about text that brackets a real statement, not an empty run of comments. An engine whose declaration
+        // refuses table DDL, or writes table DDL but refuses CREATE TABLE, writes none.
+        if (fixture.emitsCreateTable && writesCreateTable(declaration)) {
           expect(sql).toMatch(/^CREATE TABLE /m);
         }
         if (expected) {
@@ -1981,21 +1416,6 @@ describe("generateMigrationSQL: a default is emitted as SQL, not as its value", 
       "postgres",
     );
     expect(sql).toContain(`SET DEFAULT 'abc';`);
-  });
-
-  // The ClickHouse arm reads the TEXT for its kind keyword, so it has to read the same text
-  // it emits, or a MATERIALIZED property would be emitted behind a DEFAULT keyword.
-  test("the ClickHouse kind is read from the SQL text it emits", () => {
-    const sql = generateMigrationSQL(
-      makeModifiedColumnDiff({
-        targetType: "Int32",
-        targetDefault: "toYear(d)",
-        targetDefaultSql: "MATERIALIZED toYear(d)",
-      }),
-      "clickhouse",
-    );
-    expect(sql).toContain('MODIFY COLUMN "note" Int32 MATERIALIZED toYear(d);');
-    expect(sql).not.toContain("DEFAULT MATERIALIZED");
   });
 
   test("a dialect whose provider declares no SQL text is unchanged", () => {
@@ -2341,9 +1761,9 @@ describe("generateMigrationSQL: spark", () => {
 
 describe("generateMigrationSQL: the NETCONF reason counts the operations rather than quoting a number", () => {
   /*
-   * THE NUMBER IS A FACT HERE TOO, and the table above pins it as a phrase.
+   * THE NUMBER IS A FACT HERE TOO, and the census above pins it as a phrase.
    *
-   * `MODIFIED_COLUMN_COVERAGE` holds this reason as written text, so it answers "is this sentence
+   * NETCONF's census module holds this reason as written text (`modifiedColumn`), so it answers "is this sentence
    * present" and never "is this sentence true". The sentence said "five read operations" until
    * 1723 measured the module; the gate was green throughout, because the text matched itself.
    *
@@ -2362,5 +1782,207 @@ describe("generateMigrationSQL: the NETCONF reason counts the operations rather 
     // made "and nothing else" untrue of the operation it had miscounted.
     expect(sql).not.toMatch(/five read operations/);
     expect(sql).not.toContain(`${counted} read operations and nothing else`);
+  });
+});
+
+// ============================================================================
+// A provider package's engine, written from its served entry (docs/providers/CONTRACT.md, clause S-19)
+// ============================================================================
+
+/** A planted package engine as the browser's catalog serves it, its minimal manifest changed by `edit`. */
+function plantedMigrationEngine(edit?: (ddl: Record<string, unknown>, engine: Record<string, unknown>) => void) {
+  const id = plantedEngineId();
+  const { client } = plantedClientCatalog([id], [], {
+    [id]: (engine) => {
+      const members = engine as Record<string, unknown>;
+      edit?.(members.migrationDdl as Record<string, unknown>, members);
+    },
+  });
+  const engine = client.engines.find((candidate) => candidate.id === id);
+  if (engine === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return { id, engine };
+}
+
+/** `diff`'s migration for `engine` with the clock frozen as the golden fixture freezes it. */
+function frozenMigration(diff: SchemaDiff, engine: MigrationEngine | undefined): string {
+  setSystemTime(new Date(FROZEN_NOW));
+  try {
+    return generateFromEngine(diff, engine);
+  } finally {
+    setSystemTime();
+  }
+}
+
+/** The no-connection golden text's full fixture, the migration Studio's standard functions write. */
+function noConnectionGolden(): string {
+  const text = readFileSync(path.join(import.meta.dir, "../db/migration-ddl/golden/no-connection.txt"), "utf8");
+  return text.slice("-- fixture: full\n".length, text.indexOf("\n-- fixture: none\n"));
+}
+
+/** A table added with a primary key on `id`, a unique index over the key and a foreign key on `dept_id`. */
+const KEYED_TABLE_DIFF: SchemaDiff = {
+  hasChanges: true,
+  summary: { added: 1, removed: 0, modified: 0 },
+  tables: [
+    {
+      action: "added",
+      tableName: "users",
+      columns: [
+        { action: "added", columnName: "id", targetType: "integer", targetIsPrimary: true, changes: [] },
+        { action: "added", columnName: "dept_id", targetType: "integer", changes: [] },
+      ],
+      indexes: [{ action: "added", indexName: "users_pkey", targetColumns: ["id"], targetUnique: true, changes: [] }],
+      foreignKeys: [
+        {
+          action: "added",
+          columnName: "dept_id",
+          targetReferencedTable: "departments",
+          targetReferencedColumn: "id",
+          changes: [],
+        },
+      ],
+    },
+  ],
+};
+
+describe("generateMigrationSQL: a provider package's engine", () => {
+  test("a package engine naming every standard function writes the standard migration under its own id", () => {
+    const { id, engine } = plantedMigrationEngine();
+    expect(engine.client.migrationDdl?.tableDdl === "written" && engine.client.migrationDdl.columnDef).toBe(
+      "columnDefStandard",
+    );
+    const golden = noConnectionGolden();
+    expect(golden).toContain("-- Dialect: postgres\n");
+    expect(frozenMigration(FULL_DIFF, engine)).toBe(golden.replace("-- Dialect: postgres\n", `-- Dialect: ${id}\n`));
+    // No connection is unchanged: the same text under the default connection type.
+    expect(frozenMigration(FULL_DIFF, undefined)).toBe(golden);
+  });
+
+  test("a package engine's declared key inside CREATE TABLE and declined changes are written where its statements would stand", () => {
+    const inside = plantedMigrationEngine((ddl) => {
+      ddl.createTable = {
+        kind: "written",
+        primaryKey: "createTablePrimaryKeyStandard",
+        foreignKey: "createTableForeignKeyInside",
+      };
+    }).engine;
+    const insideSql = frozenMigration(KEYED_TABLE_DIFF, inside);
+    expect(insideSql).toContain(
+      'CREATE TABLE "users" (\n  "id" integer,\n  "dept_id" integer\n,  PRIMARY KEY ("id")\n,  FOREIGN KEY ("dept_id") REFERENCES "departments"("id")\n);',
+    );
+    expect(insideSql).not.toContain("ADD CONSTRAINT");
+    // The unique index over the key's columns is the key's own, so it is not written again.
+    expect(insideSql).not.toContain("users_pkey");
+
+    const declining = plantedMigrationEngine((ddl) => {
+      Object.assign(ddl, {
+        createTable: {
+          kind: "written",
+          primaryKey: { decline: "-- Acme: Cannot declare a primary key." },
+          foreignKey: { decline: "-- Acme: Cannot declare a foreign key." },
+        },
+        createIndex: { decline: "-- Acme: Cannot create an index." },
+        dropIndex: { decline: "-- Acme: Cannot drop an index." },
+        addForeignKey: { decline: "-- Acme: Cannot add a foreign key on {column}." },
+        dropForeignKey: { decline: "-- Acme: Cannot drop a foreign key." },
+        addColumn: { decline: "-- Acme: Cannot add a column." },
+        dropColumn: { decline: '-- Acme: Cannot drop column "{name}".' },
+        modifyColumn: { decline: '-- Acme: Cannot alter column "{name}".' },
+        dropTable: { decline: "-- Acme: Cannot drop a table." },
+      });
+    }).engine;
+    const keyed = frozenMigration(KEYED_TABLE_DIFF, declining);
+    // A declined key stands after the statement, and the unique index over the key's columns is then written, as the
+    // engine's own index statement writes it: here its declined line.
+    expect(keyed).toContain(
+      'CREATE TABLE "users" (\n  "id" integer,\n  "dept_id" integer\n);\n-- Acme: Cannot declare a primary key.\n-- Acme: Cannot create an index.\n-- Acme: Cannot declare a foreign key.',
+    );
+    const full = frozenMigration(FULL_DIFF, declining);
+    expect(full).toContain("-- Drop removed tables\n-- Acme: Cannot drop a table.\n");
+    expect(full).toContain(
+      [
+        "-- Alter table: orders",
+        "-- Acme: Cannot drop a foreign key.",
+        "-- Acme: Cannot drop an index.",
+        "-- Acme: Cannot drop an index.",
+        "-- Acme: Cannot add a column.",
+        "-- Acme: Cannot add a column.",
+        '-- Acme: Cannot drop column "old".',
+        '-- Acme: Cannot alter column "status".',
+        '-- Acme: Cannot alter column "amount".',
+        '-- Acme: Cannot alter column "calc".',
+        // The column named with a line break is written with a space, so the comment stays one line.
+        '-- Acme: Cannot alter column "line break".',
+        "-- Acme: Cannot create an index.",
+        "-- Acme: Cannot create an index.",
+        '-- Acme: Cannot add a foreign key on "region_id".',
+      ].join("\n"),
+    );
+
+    const refusedCreate = plantedMigrationEngine((ddl) => {
+      ddl.createTable = { kind: "refused", createTableRefusal: { decline: "-- Acme: Cannot create a table." } };
+    }).engine;
+    expect(frozenMigration(KEYED_TABLE_DIFF, refusedCreate)).toContain(
+      "-- Create new tables\n-- Acme: Cannot create a table.\n",
+    );
+  });
+
+  test("a package engine's names are quoted as its entry declares", () => {
+    const backticked = plantedMigrationEngine((_ddl, engine) => {
+      (engine.sqlWriting as Record<string, unknown>).quoteIdentifier = "identifierBacktickDoubled";
+    }).engine;
+    const sql = frozenMigration(FULL_DIFF, backticked);
+    expect(sql).toContain("DROP TABLE IF EXISTS `app`.`legacy`;");
+    expect(sql).toContain("CREATE TABLE `app`.`users` (\n  `id` integer NOT NULL,");
+    expect(sql).toContain("CREATE INDEX `ix_users_note` ON `app`.`users` (`note`);");
+    expect(sql).toContain(
+      "ALTER TABLE `app`.`orders` ADD CONSTRAINT `fk_orders_region_id` FOREIGN KEY (`region_id`) REFERENCES `regions`(`id`);",
+    );
+    expect(sql).not.toContain('"');
+  });
+
+  test("a package engine's declared refusal, and one stating no migration DDL, are written under the header", () => {
+    const refusal = `-- Acme: Cannot generate table DDL. ${randomUUID()}`;
+    const { id, engine } = plantedMigrationEngine((_ddl, members) => {
+      members.migrationDdl = { tableDdl: "refused", refusal, transactionWrapper: null, reasons: [] };
+    });
+    expect(frozenMigration(FULL_DIFF, engine)).toBe(
+      `-- Migration generated at ${FROZEN_NOW}\n-- Dialect: ${id}\n-- Changes: 1 added, 1 removed, 2 modified\n\n${refusal}`,
+    );
+    const none = plantedMigrationEngine((_ddl, members) => {
+      members.migrationDdl = null;
+    });
+    expect(frozenMigration(FULL_DIFF, none.engine)).toBe(
+      `-- Migration generated at ${FROZEN_NOW}\n-- Dialect: ${none.id}\n-- Changes: 1 added, 1 removed, 2 modified\n\n${MIGRATION_DDL_NOT_STATED_REFUSAL}`,
+    );
+    expect(MIGRATION_DDL_NOT_STATED_REFUSAL.startsWith("-- ")).toBe(true);
+    expect(/[\r\n\u2028\u2029]/.test(MIGRATION_DDL_NOT_STATED_REFUSAL)).toBe(false);
+  });
+
+  test("every shipped package engine's migration is written from its served entry as its manifest declares it", () => {
+    const packaged = shippedEngines().filter(({ layout }) => layout === "package");
+    // Vacuity: Studio ships package engines, and some of them refuse table DDL.
+    expect(packaged.length).toBeGreaterThan(0);
+    expect(packaged.some(({ declaration }) => declaration.migrationDdl?.tableDdl === "refused")).toBe(true);
+    const { engines } = publishedClientCatalog();
+    for (const { id, declaration } of packaged) {
+      const engine = engines.find((candidate) => candidate.id === id);
+      if (engine === undefined) throw new Error(`the published catalog serves no ${id}`);
+      expect([id, engine.client.migrationDdl]).toEqual([id, declaration.migrationDdl]);
+      const sql = frozenMigration(FULL_DIFF, engine);
+      expect(sql.startsWith(`-- Migration generated at ${FROZEN_NOW}\n-- Dialect: ${id}\n`)).toBe(true);
+      const ddl = declaration.migrationDdl;
+      if (ddl?.tableDdl === "refused") expect([id, sql.endsWith(`\n\n${ddl.refusal}`)]).toEqual([id, true]);
+      if (ddl === null) expect([id, sql.endsWith(MIGRATION_DDL_NOT_STATED_REFUSAL)]).toEqual([id, true]);
+      expect([id, sql.includes(MIGRATION_DDL_NOT_STATED_REFUSAL)]).toEqual([id, ddl === null]);
+    }
+  });
+
+  test("an engine whose entry states a written migration DDL and no SQL writing is a host defect named by its id", () => {
+    const { id, engine } = plantedMigrationEngine();
+    const unwritten = { ...engine, client: { ...engine.client, sqlWriting: null } };
+    expect(() => generateFromEngine(FULL_DIFF, unwritten)).toThrow(
+      `${id} states a written migration DDL and no SQL writing, so Studio has no identifier quoting to write its migration with.`,
+    );
   });
 });

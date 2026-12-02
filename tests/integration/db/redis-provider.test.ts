@@ -4460,7 +4460,7 @@ describe("RedisProvider", () => {
         expect(build.plan.path).toEqual(["0", LOWER_NAME]);
         expect(build.plan.kind).toBe("function");
         expect(build.plan.partId).toBe("definition");
-        expect(build.plan.connectionFingerprint).toBe(await connectionFingerprint(baseConfig));
+        expect(build.plan.connectionFingerprint).toBe(await connectionFingerprint(baseConfig, []));
         expect(build.plan.planId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
         expect(Date.parse(build.plan.issuedAt)).not.toBeNaN();
         // Two plans for the same edit are two DIFFERENT edits, and the audit's correlation id is

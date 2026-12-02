@@ -44,17 +44,18 @@ import type { ApiErrorCode } from "@/lib/api/error-codes";
 import type { UserPayload } from "@/lib/auth";
 
 /**
- * Shared request handling for the nine object routes under /api/db/objects (#789).
+ * Shared request handling for the ten object routes under /api/db/objects (#789).
  *
- * One handler rather than nine copies: the guard-then-parse ordering below is a security
- * property, and nine copies of it would be nine chances for one of them to drift back to
+ * One handler rather than ten copies: the guard-then-parse ordering below is a security
+ * property, and ten copies of it would be ten chances for one of them to drift back to
  * parsing first. The seventh, the source read, was built on this handler rather than beside it
  * and inherited auth-before-parse, rate limiting, connection resolution and error mapping with no
  * new line of any of them. The eighth and ninth, the edit plan and the edit apply, are Phase 3's
  * and were built the same way. SEVEN became NINE with the count's own basis, which is the route
  * directories under `src/app/api/db/objects/`, and not as a bare digit: `src/lib/api/rate-limit.ts`
  * carries the same census and moved in the same commit. All nine directories exist: this sentence
- * used to say seven of them did, because the count moved before the last two routes landed.
+ * used to say seven of them did, because the count moved before the last two routes landed. The
+ * tenth, the request route, which writes a provider package's request for an object, made it ten.
  *
  * `route` is the same string the caller passes for error-response context, so `POST /${route}`
  * reuses it rather than threading a second, guard-specific string through every call site.
@@ -101,11 +102,24 @@ import type { UserPayload } from "@/lib/auth";
  *   (`editorSourceTarget` in ./editor-provider), which it reads through the host core's source call (`objectSource` in
  *   ./object-source). Its failures are answered as the tree arm's are, the run's as a source read, and its context is
  *   the tree arm's.
- * - `{ request: "editPlan" | "editApply" | "keyScan", readBody? }`, which the edit plan, the edit apply and the key
- *   scan pass: a record that does not offer the request (`EngineOffers.objectEdit`, `EngineOffers.keyScan`) is refused
- *   before any open as `FacetNotOfferedError` naming the request, 400, outcome not-sent; no provider package's record
- *   offers either, since the provider contract has no edit or key scan call yet. Every other record opens the editor's
- *   provider through `getOrCreateProvider`.
+ * - `{ request: "editPlan" | "editApply" | "keyScan", readBody? }`, which the edit plan and the edit apply pass: a
+ *   record that does not offer the request (`EngineOffers.objectEdit`, `EngineOffers.keyScan`) is refused before any
+ *   open as `FacetNotOfferedError` naming the request, 400, outcome not-sent; no provider package's record offers an
+ *   edit, since the provider contract has no edit call yet. Every other record opens the editor's provider through
+ *   `getOrCreateProvider`, and `run` is handed it with a context whose `words` are the record's.
+ * - `{ request: "keyScan", sessionRun, readBody? }`, which the key scan passes: a record that does not offer the key
+ *   scan is refused before any open as above. A record that offers it and answers per-connection facts from a provider
+ *   built without connecting (`EngineOffers.connectionDeclarations`, every legacy record) is walked on the editor's
+ *   provider by `run`, as above: its walk's shape is its provider's, which is the same offer provider-meta reads that
+ *   shape by (src/app/api/db/provider-meta/route.ts), so the route and the Keys panel agree on where a walk comes from.
+ *   Any other record, a provider package's whose manifest offers `objects.keyScan`, is walked by `sessionRun` on the
+ *   source target of the record's editor session (`editorSourceTarget` in ./editor-provider), which it reads through
+ *   the host core's key scan call (`keyScanPage` in ./key-scan); its failures are answered as the source arm's are, the
+ *   run's as a key scan, and its context is the tree arm's.
+ * - `{ resolves: "engine" }`, which the request route passes: nothing is opened, and `run` is handed the resolved
+ *   record, with the tree arm's context, so a route that reads the engine's record alone, such as a package's request
+ *   function called with an object's path (src/lib/provider-host/dialect-requests.ts), reaches no session and no
+ *   provider. Its failures are answered as Studio's own, an `ObjectRouteError` the run raises by its status.
  *
  * Every arm opens after the guard, the body read and the connection's resolution, with the execution context of the
  * guard's session and the resolved connection.
@@ -131,6 +145,16 @@ export async function handleObjectRequest(
   route: string,
   run: (provider: DatabaseProvider, body: Record<string, unknown>, context: ObjectRequestContext) => Promise<unknown>,
   options: {
+    readonly request: "keyScan";
+    readonly sessionRun: SourceRun;
+    readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>>;
+  },
+): Promise<NextResponse>;
+export async function handleObjectRequest(
+  req: NextRequest,
+  route: string,
+  run: (provider: DatabaseProvider, body: Record<string, unknown>, context: ObjectRequestContext) => Promise<unknown>,
+  options: {
     readonly request: ProviderRequest;
     readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>>;
   },
@@ -138,11 +162,19 @@ export async function handleObjectRequest(
 export async function handleObjectRequest(
   req: NextRequest,
   route: string,
-  run: TreeRun | SourceRun | ProviderRun,
+  run: (engine: EngineRecord, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>,
+  options: { readonly resolves: "engine" },
+): Promise<NextResponse>;
+export async function handleObjectRequest(
+  req: NextRequest,
+  route: string,
+  run: TreeRun | SourceRun | ProviderRun | EngineRun,
   options:
     | { readonly reads: "tree" | "source" }
+    | { readonly resolves: "engine" }
     | {
         readonly request: ProviderRequest;
+        readonly sessionRun?: SourceRun;
         readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>>;
       },
 ): Promise<NextResponse> {
@@ -168,6 +200,11 @@ export async function handleObjectRequest(
     const scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
     state.scrub = scrub;
     const resolved = { connection, engine, scrub, session: guard.session, route };
+    if ("resolves" in options) {
+      const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route };
+      const context: TreeRequestContext = { connection, engine, session: guard.session, route, scrub, words };
+      return NextResponse.json(await (run as EngineRun)(engine, body, context));
+    }
     if ("reads" in options) {
       if (options.reads === "tree") {
         const tree = () => metadataTreeTarget(guard.session, connection, engine);
@@ -178,8 +215,13 @@ export async function handleObjectRequest(
       return await readRun("source read", source, run as SourceRun, body, resolved, state);
     }
     assertRequestOffered(engine, options.request);
+    if (options.sessionRun !== undefined && !engine.offers.connectionDeclarations) {
+      const walk = () => editorSourceTarget(guard.session, connection, engine);
+      return await readRun("key scan", walk, options.sessionRun, body, resolved, state);
+    }
     const legacy = legacyConnection(engine, connection);
-    return await providerRun(run as ProviderRun, body, legacy, scrub, guard.session, route);
+    const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route };
+    return await providerRun(run as ProviderRun, body, legacy, words, guard.session);
   } catch (error) {
     if (error instanceof ObjectRouteError) {
       // `{ error }`, the shape this handler's own body-shape refusals above already use, plus
@@ -205,10 +247,16 @@ type ProviderRun = (
   context: ObjectRequestContext,
 ) => Promise<unknown>;
 
+/** The request route's `run`, on the resolved record alone. */
+type EngineRun = (engine: EngineRecord, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>;
+
 /** A tree route's `run`. */
 type TreeRun = (tree: TreeTarget, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>;
 
-/** The source route's `run`, on the session target it reads one object's source document on (./object-source). */
+/**
+ * The source route's `run`, on the session target it reads one object's source document on (./object-source), and the
+ * key scan route's `sessionRun`, on the session target it walks a provider package's key space on (./key-scan).
+ */
 type SourceRun = (
   target: SessionTarget<ObjectsSession>,
   body: Record<string, unknown>,
@@ -242,29 +290,30 @@ function raisedCall(failing: FailingCall, error: unknown): "open" | ObjectRead |
 
 /**
  * The provider arm: the editor's provider of `connection`, opened under the guard's session's editor posture, and
- * `run`'s answer on it.
+ * `run`'s answer on it, with `words`, the record's, whose scrub and route its context carries too.
  */
 async function providerRun(
   run: ProviderRun,
   body: Record<string, unknown>,
   connection: DatabaseConnection,
-  scrub: ProviderTextScrub,
+  words: ProviderWords,
   session: ObjectRequestContext["session"] & { readonly role: string },
-  route: string,
 ): Promise<NextResponse> {
   // Covers the edit routes and keys/scan: the DuckDB editor file-access posture is
   // derived from the verified session role and the resolved connection (non-admin DuckDB file access), so a non-admin
   // browsing or editing objects on a DuckDB connection opens a handle with external access off.
   const provider = await getOrCreateProvider(connection, {}, editorExecutionContext(session, connection));
-  return NextResponse.json(await run(provider, body, { connection, session, route, scrub }));
+  const { scrub, route } = words;
+  return NextResponse.json(await run(provider, body, { connection, session, route, scrub, words }));
 }
 
 /**
  * A read arm: the target `open` opens for the resolved record, the tree target of its metadata session or the source
- * target of its editor session, and `run`'s answer on it, `state.failing` naming the record's call a failure is answered by,
- * through one record of the request's answers of the engine's failures (`packageAnswers`): the open, then `read`, which
- * answers by the record only the values the session's own functions raised, each as the read of the member that raised
- * it (`recordingRaised`), and a host defect as `read`.
+ * target of its editor session, which the source read and a package's key scan read, and `run`'s answer on it,
+ * `state.failing` naming the record's call a failure is answered by, through one record of the request's answers of the
+ * engine's failures (`packageAnswers`): the open, then `read`, which answers by the record only the values the
+ * session's own functions raised, each as the read of the member that raised it (`recordingRaised`), and a host defect
+ * as `read`.
  */
 async function readRun<Target extends SessionTarget<ObjectsSession>>(
   read: ObjectRead,
@@ -311,7 +360,7 @@ function assertSourceOffered(engine: EngineRecord): void {
   throw error;
 }
 
-/** A request a provider route serves that a provider package's record offers none of yet, by its operation. */
+/** A request a provider route serves, which a record offers or not, by its operation. */
 export type ProviderRequest = "editPlan" | "editApply" | "keyScan";
 
 /** The record's offer each provider request reads, and how its refusal names it. */
@@ -383,7 +432,9 @@ export function objectRouteErrorBody(error: ObjectRouteError): {
  * audit event does not have to hold a second copy of its own name.
  *
  * `scrub` is core's scrub of the resolved connection (`connectionTextScrub`), so a route answers
- * a provider's sentences through the same scrub its errors are answered with.
+ * a provider's sentences through the same scrub its errors are answered with, and `words` that scrub with the record's
+ * grant of the engine's own words (`providerSentence` in src/lib/db/operations/provider-text.ts), which the key scan
+ * reads its page's sentences under on either arm.
  *
  * The session is a read-only view of the three `UserPayload` fields a consumer reads: the role and
  * username an audit line writes, and the identity provider subject a query event names its caller
@@ -394,6 +445,7 @@ export interface ObjectRequestContext {
   readonly session: Readonly<Pick<UserPayload, "role" | "username" | "idpSubject">>;
   readonly route: string;
   readonly scrub: ProviderTextScrub;
+  readonly words: ProviderWords;
 }
 
 /**
@@ -406,7 +458,6 @@ export interface ObjectRequestContext {
 export interface TreeRequestContext extends Omit<ObjectRequestContext, "connection"> {
   readonly connection: EngineConnection;
   readonly engine: EngineRecord;
-  readonly words: ProviderWords;
 }
 
 /**

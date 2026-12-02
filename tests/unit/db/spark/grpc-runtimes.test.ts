@@ -107,7 +107,8 @@ beforeAll(async () => {
     child.exited,
   ]);
   if (exitCode !== 0) throw new Error(`The Node child exited ${exitCode}: ${stderr}`);
-  node = JSON.parse(stdout.trim()) as typeof node;
+  // The report is the child's last line: the egress decision core's gRPC binding reads is logged once before it.
+  node = JSON.parse(stdout.trim().split("\n").at(-1) as string) as typeof node;
 }, 150_000);
 
 afterAll(() => {

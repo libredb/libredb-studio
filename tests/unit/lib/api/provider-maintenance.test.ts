@@ -20,6 +20,7 @@ import {
   type MaintenancePreview,
   type MaintenancePreviewRequest,
   type MaintenanceRunRequest,
+  type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { EXECUTE_SLACK_MS, executeDeadline } from "@/lib/api/editor-query";
 import { PACKAGE_DEFECT_PREFIX, packageAnswers } from "@/lib/api/package-errors";
@@ -493,6 +494,7 @@ function packageMaintenanceTarget(timeout = 2_000) {
   const marks: string[] = [];
   const reads: unknown[] = [];
   const env = { get: () => undefined } as unknown as MaintenanceTarget["env"];
+  const socketEgress: SocketEgress = { lookup: () => () => undefined };
   const declared = providerMaintenanceTarget(providerOf(), DECLARED);
   const target: MaintenanceTarget = {
     session: {
@@ -513,6 +515,7 @@ function packageMaintenanceTarget(timeout = 2_000) {
     },
     engineUser: () => undefined,
     env,
+    socketEgress,
     timeout: () => timeout,
     started: () => {
       marks.push("started");
@@ -521,7 +524,7 @@ function packageMaintenanceTarget(timeout = 2_000) {
       marks.push(`ended ${record?.kind}`);
     },
   };
-  return { target, calls, marks, reads, env };
+  return { target, calls, marks, reads, env, socketEgress };
 }
 
 /** The errors logged while `body` runs, `logger.error` restored afterwards. */
@@ -540,7 +543,7 @@ async function errorsOf(body: () => Promise<void>): Promise<unknown[][]> {
 
 describe("the maintenance facade on a session target", () => {
   test("the maintenance facade reads any session the target states, a package's and the bridge's alike, under its environment and timeout, counting each call on the entry, its maintenance read when the call is made", async () => {
-    const { target, calls, marks, reads, env } = packageMaintenanceTarget(2_000);
+    const { target, calls, marks, reads, env, socketEgress } = packageMaintenanceTarget(2_000);
     const start = Date.now();
     const sessions: unknown[] = [];
     await withCore(
@@ -571,6 +574,7 @@ describe("the maintenance facade on a session target", () => {
     expect(calls.map(({ facet }) => facet)).toEqual(["run", "preview"]);
     for (const { ctx } of calls) {
       expect(ctx.env).toBe(env);
+      expect(ctx.socketEgress).toBe(socketEgress);
       expect(ctx.deadline).toBe(start + 2_000 + EXECUTE_SLACK_MS);
     }
     expect(marks).toEqual(["started", "ended answered", "started", "ended answered"]);

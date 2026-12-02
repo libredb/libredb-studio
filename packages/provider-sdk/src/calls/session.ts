@@ -1,6 +1,6 @@
 /**
  * A session's calls and the requests the host sends it (docs/providers/CONTRACT.md, clauses C-9, C-10, C-17, C-57,
- * C-67, C-68, C-71, C-78, C-115 and M-89).
+ * C-67, C-68, C-71, C-78, C-115, C-117 and M-89).
  *
  * The manifest's `calls` declares what a package answers; `open` may answer a refinement that narrows it for one
  * session, which `checkRefinement` reads and `sessionCalls` applies. The refinement may also narrow the session's
@@ -10,26 +10,33 @@
  * execute to the session's read-only policy with `checkReadOnlyRequest`, so a read-only execute goes only to a session
  * opened to be sent read-only statements and such a session takes no other, and every
  * console facet call to it with `checkConsoleFacet`, every object facet call with `checkObjectsFacet`, every
- * maintenance facet call with `checkMaintenanceFacet` and every monitoring facet call with `checkMonitoringFacet`, so a
- * package is never called on a facet the session does not offer. It holds every maintenance run and preview request to
+ * maintenance facet call with `checkMaintenanceFacet`, every monitoring facet call with `checkMonitoringFacet` and every
+ * Test Connection facet call with `checkTestConnectionFacet`, so a package is never called on a facet the session does
+ * not offer. The Test Connection segment is the manifest's alone: no refinement names it, so a session offers its check
+ * exactly where the manifest does. It holds every maintenance run and preview request to
  * the session's maintenance with `checkMaintenanceRunRequest` and `checkMaintenancePreviewRequest`, so a package is
  * never sent an operation or a placement its session's maintenance does not offer, and every monitoring panel request
  * to the panels the session's engine offers with `checkMonitoringPanelRequest`, so a package is never asked for a panel
  * its engine does not offer or for a list under a limit outside its bound, every tree request to the session's object
  * model with `checkTreeRequest`, so a package is never asked for a level or a kind its engine's model does not state,
- * and every source request to it with `checkSourceRequest`, so a package is never asked for the source of a kind its
- * model states without source, or at a path deeper than its model admits for the kind.
+ * every source request to it with `checkSourceRequest`, so a package is never asked for the source of a kind its
+ * model states without source, or at a path deeper than its model admits for the kind, and every key scan request to
+ * the key scan shape its model states with `checkKeyScanRequest`, so a package is never asked for a page from a cursor
+ * outside the shape's spelling, of more keys than its maxCount, or under an empty pattern.
  */
 import type {
   Calls,
   ExecuteRequestField,
+  ExecuteSession,
   FacetOffer,
+  TestConnectionCalls,
+  KeyScanShape,
   MaintenanceOperation,
   MaintenanceSpec,
   MonitoringPanels,
   ObjectModel,
 } from "../manifest/manifest-types.generated";
-import { ANSWER_LIST_MAX } from "./answers";
+import { ANSWER_LIST_MAX, isKeyScanCursor } from "./answers";
 import { isPlainRecord, pointerTo, readOwn, valueOf } from "./records";
 import { type CallRefusal, CallRefusalError } from "./refusals";
 import {
@@ -38,6 +45,7 @@ import {
   type EngineMaintenance,
   EXECUTE_REQUEST_FIELDS,
   type ExecuteRequest,
+  type KeyScanRequest,
   MAINTENANCE_FACETS,
   MAINTENANCE_OPERATIONS,
   type MaintenanceAccepted,
@@ -51,6 +59,7 @@ import {
   type ObjectsFacet,
   type Refinement,
   type SourceRequest,
+  type TestConnectionFacet,
   type TreeRequest,
 } from "./types";
 
@@ -114,7 +123,8 @@ export function checkConsoleFacet(calls: Calls, facet: ConsoleFacet): readonly C
 /**
  * The refusal of a call to the object facet `facet` when `calls`, the session's calls, do not offer it, a refinement's
  * narrowing included: one `facet-not-offered` at the facet's pointer into the calls, named by its call name; none when
- * the session offers it. The request is the host's own typed object and is not read here.
+ * the session offers it. A facet the calls leave out, which only `keyScan` can be, is not offered. The request is the
+ * host's own typed object and is not read here.
  */
 export function checkObjectsFacet(calls: Calls, facet: ObjectsFacet): readonly CallRefusal[] {
   if (calls.objects[facet] === "offered") return [];
@@ -139,6 +149,16 @@ export function checkMaintenanceFacet(calls: Calls, facet: MaintenanceFacet): re
 export function checkMonitoringFacet(calls: Calls, facet: MonitoringFacet): readonly CallRefusal[] {
   if (calls.monitoring[facet] === "offered") return [];
   return [{ rule: "facet-not-offered", pointer: pointerTo("/monitoring", facet), name: `monitoring.${facet}` }];
+}
+
+/**
+ * The refusal of a call to the Test Connection facet `facet` when `calls`, the session's calls, do not offer it: one
+ * `facet-not-offered` at the facet's pointer into the calls, named by its call name; none when the session offers it. A
+ * session whose manifest leaves the segment out offers no Test Connection facet.
+ */
+export function checkTestConnectionFacet(calls: Calls, facet: TestConnectionFacet): readonly CallRefusal[] {
+  if (calls.testConnection?.[facet] === "offered") return [];
+  return [{ rule: "facet-not-offered", pointer: pointerTo("/testConnection", facet), name: `testConnection.${facet}` }];
 }
 
 /**
@@ -239,6 +259,54 @@ export function checkSourceRequest(model: ObjectModel, request: SourceRequest): 
   }
   if (kind === undefined) refusals.push({ rule: "request-kind-not-stated", pointer: "/kind" });
   else if (!kind.hasSource) refusals.push({ rule: "request-source-not-stated", pointer: "/kind" });
+  return refusals;
+}
+
+/**
+ * The value of `request`'s own data property `key`, read by its descriptor, or `thrown` where reading it throws, as a
+ * revoked Proxy's does; an accessor's getter is never called, and it reads as absent.
+ */
+function requestMember(request: unknown, key: string): { readonly value: unknown } | "thrown" {
+  try {
+    return { value: valueOf(readOwn(request, key)) };
+  } catch {
+    return "thrown";
+  }
+}
+
+/**
+ * Every way `request` asks `shape`, the key scan shape of the session's engine's object model, for a page it does not
+ * state, in request order: a cursor that is not text in the shape's spelling (`isKeyScanCursor`), refused
+ * `request-cursor-unreadable` at `/cursor`; a pattern sent as anything but non-empty text, refused
+ * `request-field-empty` at `/pattern`, named `pattern`, since it names no key (an absent pattern walks every key, and a
+ * pattern is never trimmed); and a count that is not a whole number from 1 to the shape's `maxCount`, refused
+ * `request-limit-out-of-range` at `/count`, named `count`. Each member is read by its own descriptor, a getter never
+ * called and a reading that throws refused at the member, so nothing throws. A refusal names a pointer into the
+ * request, never a value of it.
+ */
+export function checkKeyScanRequest(shape: KeyScanShape, request: KeyScanRequest): readonly CallRefusal[] {
+  const refusals: CallRefusal[] = [];
+  const cursor = requestMember(request, "cursor");
+  if (cursor === "thrown" || !isKeyScanCursor(shape, cursor.value)) {
+    refusals.push({ rule: "request-cursor-unreadable", pointer: "/cursor" });
+  }
+  const pattern = requestMember(request, "pattern");
+  if (
+    pattern === "thrown" ||
+    (pattern.value !== undefined && (typeof pattern.value !== "string" || pattern.value === ""))
+  ) {
+    refusals.push({ rule: "request-field-empty", pointer: "/pattern", name: "pattern" });
+  }
+  const count = requestMember(request, "count");
+  if (
+    count === "thrown" ||
+    typeof count.value !== "number" ||
+    !Number.isSafeInteger(count.value) ||
+    count.value < 1 ||
+    count.value > shape.maxCount
+  ) {
+    refusals.push({ rule: "request-limit-out-of-range", pointer: "/count", name: "count" });
+  }
   return refusals;
 }
 
@@ -347,8 +415,11 @@ function dataAt(
   return undefined;
 }
 
-/** The refusals of a refinement's facet offer against the declared one. */
-function readOffer(value: unknown, declared: FacetOffer, pointer: string, refusals: CallRefusal[]): void {
+/**
+ * The refusals of a refinement's facet offer against the declared one; a facet the manifest leaves out, which only one
+ * the schema leaves optional can be, is declared not offered.
+ */
+function readOffer(value: unknown, declared: FacetOffer | undefined, pointer: string, refusals: CallRefusal[]): void {
   if (!OFFERS.includes(value)) refusals.push({ rule: "refinement-unreadable", pointer });
   else if (value === "offered" && declared !== "offered") refusals.push({ rule: "refinement-widens", pointer });
 }
@@ -441,10 +512,14 @@ function readMonitoring(value: unknown, declared: Calls, pointer: string, refusa
   );
 }
 
+/** The segments of the manifest's calls no refinement names: the Test Connection check, which a session cannot withdraw. */
+type UnrefinedSegment = "testConnection";
+
 /**
- * The reader of each segment a refinement's `calls` may have, one per segment of the manifest's calls, in schema order.
- * It satisfies a type over every segment, so a segment the calls gain fails typecheck here until it has a reader of
- * its own, and is never read by another segment's, and a reader for a segment the calls do not have fails it too.
+ * The reader of each segment a refinement's `calls` may have, one per segment of the manifest's calls other than the
+ * ones no refinement names (`UnrefinedSegment`), in schema order. It satisfies a type over those segments, so a segment
+ * the calls gain fails typecheck here until it has a reader of its own or is named unrefined, and is never read by
+ * another segment's, and a reader for a segment the calls do not have fails it too.
  */
 const SEGMENT_READERS = Object.freeze({
   console: readConsole,
@@ -452,14 +527,19 @@ const SEGMENT_READERS = Object.freeze({
   maintenance: readMaintenance,
   monitoring: readMonitoring,
 } satisfies {
-  readonly [S in keyof Calls]: (value: unknown, declared: Calls, pointer: string, refusals: CallRefusal[]) => void;
+  readonly [S in Exclude<keyof Calls, UnrefinedSegment>]: (
+    value: unknown,
+    declared: Calls,
+    pointer: string,
+    refusals: CallRefusal[],
+  ) => void;
 });
 
 /**
  * The keys a refinement's `calls` may have: the segments `SEGMENT_READERS` reads. Any other key is refused by name as
  * `refinement-key-unknown` before any reader runs.
  */
-const CALLS_KEYS = Object.freeze(Object.keys(SEGMENT_READERS) as (keyof Calls)[]);
+const CALLS_KEYS = Object.freeze(Object.keys(SEGMENT_READERS) as Exclude<keyof Calls, UnrefinedSegment>[]);
 
 /** Whether `key` is one of `keys`. */
 function isOneOf<Key extends string>(keys: readonly Key[], key: string): key is Key {
@@ -538,15 +618,26 @@ function readNarrowing(value: unknown, pointer: string, refusals: CallRefusal[])
   }
 }
 
-/** The keys a refinement may have: the narrowing of its calls and the narrowing of its maintenance. */
-const REFINEMENT_KEYS = Object.freeze(["calls", "maintenance"] as const) satisfies readonly (keyof Refinement)[];
+/**
+ * The keys a refinement may have: the narrowing of its calls, the narrowing of its maintenance and the claim of where
+ * its statements run.
+ */
+const REFINEMENT_KEYS = Object.freeze([
+  "calls",
+  "maintenance",
+  "runsStatements",
+] as const) satisfies readonly (keyof Refinement)[];
+
+/** The one value of a refinement's `runsStatements`. */
+const HOST_THREAD = "on-host-thread" satisfies Refinement["runsStatements"];
 
 /**
  * Every way `refine`, what `open` answered beside its handle, is not a refinement of `declared`, the manifest's calls,
  * in the refinement's own key order: a key a refinement cannot have (`refinement-key-unknown`), a value of the wrong
  * type, an accessor or a repeated field (`refinement-unreadable`), and a value that offers or honours more than
  * `declared` (`refinement-widens`). Its `maintenance` is read for its shape alone, since whether each operation is the
- * engine's is `sessionMaintenance`'s to read. `undefined` is no refinement. Every pointer is rooted at the refinement,
+ * engine's is `sessionMaintenance`'s to read, and its `runsStatements` is admitted only as its one value, any other
+ * value refused as `refinement-unreadable` at the member. `undefined` is no refinement. Every pointer is rooted at the refinement,
  * and no refusal carries a value of it; a getter is never called.
  */
 export function checkRefinement(declared: Calls, refine: unknown): readonly CallRefusal[] {
@@ -557,11 +648,24 @@ export function checkRefinement(declared: Calls, refine: unknown): readonly Call
       readNarrowing(value, at, refusals);
       return;
     }
+    if (key === "runsStatements") {
+      if (value !== HOST_THREAD) refusals.push({ rule: "refinement-unreadable", pointer: at });
+      return;
+    }
     readClosed(value, CALLS_KEYS, at, refusals, (segment, segmentValue, segmentAt) =>
       SEGMENT_READERS[segment](segmentValue, declared, segmentAt, refusals),
     );
   });
   return refusals;
+}
+
+/**
+ * Whether `refine`, a refinement `checkRefinement` admitted, states that its session's statements run on the host's own
+ * thread: true exactly where it holds `runsStatements` as an own data property of its one value, read by descriptor as
+ * the check read it, so a getter is never called. No refinement states nothing.
+ */
+export function runsStatementsOnHostThread(refine: Refinement | undefined): boolean {
+  return valueOf(readOwn(refine, "runsStatements")) === HOST_THREAD;
 }
 
 /**
@@ -641,8 +745,41 @@ function indexedHonours(honours: readonly ExecuteRequestField[]): readonly Execu
 }
 
 /**
+ * The session's `objects.keyScan` member: the offer where the manifest or the refinement states one, and no member
+ * where neither does, which reads as not offered, so a manifest that leaves the facet out answers calls of the same
+ * keys it declared.
+ */
+function keyScanOffer(offer: FacetOffer | undefined): { readonly keyScan?: FacetOffer } {
+  return offer === undefined ? {} : { keyScan: offer };
+}
+
+/**
+ * The session's `console.execute.sessions` member: a frozen copy of the statement sessions the manifest states, and no
+ * member where it states none, which reads as the editor's session and, where execute honours readOnly, the read-only
+ * statement session. No refinement names it, so a session's calls never read as serving a session the manifest left
+ * out.
+ */
+function executeSessions(sessions: readonly ExecuteSession[] | undefined): {
+  readonly sessions?: readonly ExecuteSession[];
+} {
+  return sessions === undefined ? {} : { sessions: Object.freeze([...sessions]) };
+}
+
+/**
+ * The session's `testConnection` segment: a frozen copy of the one the manifest states, and no member where it states
+ * none, which reads as no check offered, so a manifest that leaves the segment out answers calls of the same keys it
+ * declared. No refinement names it.
+ */
+function testConnectionSegment(declared: TestConnectionCalls | undefined): {
+  readonly testConnection?: TestConnectionCalls;
+} {
+  return declared === undefined ? {} : { testConnection: Object.freeze({ check: declared.check }) };
+}
+
+/**
  * The session's calls: `declared`, the manifest's calls, narrowed by `refine`, frozen at every depth. `declared` is
- * left as it is. A key the refinement leaves out keeps the declared value.
+ * left as it is. A key the refinement leaves out keeps the declared value, and the statement sessions execute serves
+ * are the declared ones (`executeSessions`), and so is the Test Connection segment (`testConnectionSegment`).
  *
  * @throws {CallRefusalError} With every refusal `checkRefinement` answers, for a refinement it does not admit.
  */
@@ -656,7 +793,10 @@ export function sessionCalls(declared: Calls, refine: Refinement | undefined): C
   const honours = narrowed?.execute?.honours ?? declared.console.execute.honours;
   return Object.freeze({
     console: Object.freeze({
-      execute: Object.freeze({ honours: indexedHonours(honours) }),
+      execute: Object.freeze({
+        honours: indexedHonours(honours),
+        ...executeSessions(declared.console.execute.sessions),
+      }),
       cancel: narrowed?.cancel ?? declared.console.cancel,
       endScope: narrowed?.endScope ?? declared.console.endScope,
       transaction: narrowed?.transaction ?? declared.console.transaction,
@@ -664,6 +804,7 @@ export function sessionCalls(declared: Calls, refine: Refinement | undefined): C
     objects: Object.freeze({
       tree: narrowedObjects?.tree ?? declared.objects.tree,
       source: narrowedObjects?.source ?? declared.objects.source,
+      ...keyScanOffer(narrowedObjects?.keyScan ?? declared.objects.keyScan),
     }),
     maintenance: Object.freeze({
       run: narrowedMaintenance?.run ?? declared.maintenance.run,
@@ -673,5 +814,6 @@ export function sessionCalls(declared: Calls, refine: Refinement | undefined): C
       panel: narrowedMonitoring?.panel ?? declared.monitoring.panel,
       poolStats: narrowedMonitoring?.poolStats ?? declared.monitoring.poolStats,
     }),
+    ...testConnectionSegment(declared.testConnection),
   });
 }

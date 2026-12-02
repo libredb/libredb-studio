@@ -253,7 +253,8 @@ function getDefaultForm() {
     setApiKeyId: mockSetApiKeyId,
     apiKeySecret: "",
     setApiKeySecret: mockSetApiKeySecret,
-    saslMechanism: "",
+    // The value of each field the engine declares for itself, Kafka's mechanism among them.
+    declaredValues: {},
     setSaslMechanism: mockSetSaslMechanism,
     showSSH: false,
     setShowSSH: mockSetShowSSH,
@@ -405,6 +406,8 @@ interface MockFieldCopy {
   readonly showSslPanel?: false;
   readonly fieldShownWhen?: Readonly<Record<string, { readonly field: string; readonly equals: string }>>;
   readonly hostHint?: (host: string) => string | undefined;
+  readonly declaredFields?: Readonly<Record<string, unknown>>;
+  readonly fieldClasses?: Readonly<Record<string, "secret" | "public" | "identity">>;
 }
 
 /**
@@ -474,7 +477,18 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
     fieldLabels: { user: "User", password: "Password or token" },
     fieldHints: { password: "Leave User empty to send this as a bearer token." },
   },
+  // Kafka's mechanism is a field it declares for itself, granted identity.
   kafka: {
+    declaredFields: {
+      saslMechanism: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "SASL mechanism",
+        icon: "key",
+        control: { kind: "select", offerNone: true },
+      },
+    },
+    fieldClasses: { saslMechanism: "identity" },
     fieldLabels: { saslMechanism: "SASL mechanism" },
     fieldHints: { saslMechanism: "PLAIN and SCRAM require TLS" },
     fieldOptions: {
@@ -1729,7 +1743,7 @@ describe("ConnectionModal", () => {
   });
 
   test("the select shows the mechanism the form holds", () => {
-    mockFormOverrides = { type: "kafka", saslMechanism: "SCRAM-SHA-256" };
+    mockFormOverrides = { type: "kafka", declaredValues: { saslMechanism: "SCRAM-SHA-256" } };
     const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
 
     expect((container.querySelector("#saslMechanism") as HTMLSelectElement).value).toBe("SCRAM-SHA-256");
@@ -2178,22 +2192,6 @@ describe("ConnectionModal", () => {
         },
         MOCK_FIELD_COPY.kubernetes.fieldHints ?? {},
       ],
-      // The Host row's two boxes under the words the provider's sentences use, and the AMQP port and Path prefix boxes;
-      // every declared hint, the consent box's among them, because the default form's SSL Mode is disable.
-      [
-        "rabbitmq",
-        "rabbitmq",
-        {},
-        {
-          host: "Host",
-          port: "Management port",
-          user: "Username",
-          password: "Password",
-          amqpPort: "AMQP port",
-          apiPath: "Path prefix",
-        },
-        MOCK_FIELD_COPY.rabbitmq.fieldHints ?? {},
-      ],
       // No User box: every request uses one fixed Spark Connect user id. Host, Port, Token, Catalog and Namespace under
       // their declared labels, with every declared hint.
       [
@@ -2288,11 +2286,6 @@ describe("ConnectionModal", () => {
         ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
       ],
       ["sqlite", "sqlite", {}, labelsFor("database"), ["database"]],
-      // Modbus draws the register map beside Host and Port and no credential at all: the protocol
-      // defines none. The map is the only thing that can name a point on an engine that answers no
-      // discovery request, so a render without this box is a connection that can only read raw
-      // addresses - which is what this case is here to catch.
-      ["modbus", "modbus", {}, labelsFor("host", "port", "registerMap"), ["host", "port", "registerMap"]],
     ];
 
     test.each(DECLARED)(

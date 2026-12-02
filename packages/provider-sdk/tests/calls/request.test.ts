@@ -14,7 +14,8 @@
  * panel request is held to the panels the session's engine offers (clause C-71). A tree request is held to the
  * session's object model: a container path its levels and path shapes admit, and a kind it states (clause M-89). A
  * source request is held to it too: a kind it states with source, and a path of at least one segment no deeper than
- * its levels admit for the kind (clauses C-17 and C-115).
+ * its levels admit for the kind (clauses C-17 and C-115). A key scan request is held to the engine's declared key scan
+ * shape: a cursor in its spelling, a count from 1 to its maxCount and no empty pattern (clauses C-17 and C-117).
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -26,6 +27,7 @@ import {
   callRefusalSentence,
   checkConsoleFacet,
   checkExecuteRequest,
+  checkKeyScanRequest,
   checkMaintenanceFacet,
   checkMaintenancePreviewRequest,
   checkMaintenanceRunRequest,
@@ -34,6 +36,7 @@ import {
   checkObjectsFacet,
   checkReadOnlyRequest,
   checkSourceRequest,
+  checkTestConnectionFacet,
   checkTreeRequest,
   type EngineMaintenance,
   type ExecuteRequest,
@@ -47,6 +50,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type {
   Calls,
+  KeyScanShape,
   MaintenanceOperation,
   MaintenanceSpec,
   MonitoringPanels,
@@ -319,6 +323,30 @@ describe("checkMonitoringFacet", () => {
       expect(checkMonitoringFacet(sessionCalls(EVERYTHING, undefined), facet)).toEqual([]);
     }
     expect(checkMonitoringFacet(poolStatsWithdrawn, "panel")).toEqual([]);
+  });
+});
+
+describe("checkTestConnectionFacet", () => {
+  test("a call of the Test Connection check is refused on a session that does not offer it", () => {
+    const refused: CallRefusal = {
+      rule: "facet-not-offered",
+      pointer: "/testConnection/check",
+      name: "testConnection.check",
+    };
+
+    // A session whose manifest leaves the segment out, or declares the check not-offered, does not offer it.
+    expect(checkTestConnectionFacet(NOTHING, "check")).toEqual([refused]);
+    expect(checkTestConnectionFacet(sessionCalls(EVERYTHING, undefined), "check")).toEqual([refused]);
+    expect(checkTestConnectionFacet({ ...EVERYTHING, testConnection: { check: "not-offered" } }, "check")).toEqual([
+      refused,
+    ]);
+    expect(callRefusalSentence(refused)).toBe(
+      'The session does not offer the facet "testConnection.check" at "/testConnection/check", so the call was not made.',
+    );
+    // A session that offers it is called.
+    const checking: Calls = { ...EVERYTHING, testConnection: { check: "offered" } };
+    expect(checkTestConnectionFacet(checking, "check")).toEqual([]);
+    expect(checkTestConnectionFacet(sessionCalls(checking, undefined), "check")).toEqual([]);
   });
 });
 
@@ -654,6 +682,60 @@ describe("checkSourceRequest", () => {
     expect(refusals).toEqual([PATH_NOT_ADMITTED, KIND_AT_KIND, PATH_EMPTY, SOURCE_KIND_AT_KIND]);
     expect(text).not.toContain(segment);
     expect(text).not.toContain(kind);
+  });
+});
+
+describe("checkKeyScanRequest", () => {
+  /** A walk of pages of up to 10,000 keys under a `/` separator, a decimal cursor, a prefix pattern and no total. */
+  const SHAPE: KeyScanShape = {
+    defaultCount: 1_000,
+    maxCount: 10_000,
+    separator: "/",
+    cursor: "decimal",
+    pattern: "prefix",
+    totalScope: "none",
+  };
+  const CURSOR: CallRefusal = { rule: "request-cursor-unreadable", pointer: "/cursor" };
+  const COUNT: CallRefusal = { rule: "request-limit-out-of-range", pointer: "/count", name: "count" };
+  const PATTERN: CallRefusal = { rule: "request-field-empty", pointer: "/pattern", name: "pattern" };
+
+  test("a key scan request is checked against its declared shape", () => {
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 1 })).toEqual([]);
+    expect(checkKeyScanRequest(SHAPE, { cursor: "12", pattern: "plant/", count: 10_000 })).toEqual([]);
+    // The cursor in the shape's spelling: decimal is one or more ASCII digits.
+    for (const cursor of ["", "a", "-1", "1.5", " 1", "1 ", "١", 1 as unknown as string]) {
+      expect(checkKeyScanRequest(SHAPE, { cursor, count: 10 })).toEqual([CURSOR]);
+    }
+    // The count a whole number from 1 to the shape's maxCount.
+    for (const count of [0, 1.5, 10_001, -1, Number.NaN, Number.POSITIVE_INFINITY, "10" as unknown as number]) {
+      expect(checkKeyScanRequest(SHAPE, { cursor: "0", count })).toEqual([COUNT]);
+    }
+    expect(checkKeyScanRequest({ ...SHAPE, maxCount: 5 }, { cursor: "0", count: 6 })).toEqual([COUNT]);
+    // An empty pattern, or one that is no text, names nothing; an absent one walks every key, and none is trimmed.
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", pattern: "", count: 10 })).toEqual([PATTERN]);
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", pattern: " ", count: 10 })).toEqual([]);
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", pattern: 7 as unknown as string, count: 10 })).toEqual([PATTERN]);
+    // Every refusal of one request, in request order, none carrying a value, and nothing thrown on a revoked Proxy.
+    const cursor = randomUUID();
+    const refusals = checkKeyScanRequest(SHAPE, { cursor, pattern: "", count: 0 });
+    expect(refusals).toEqual([CURSOR, PATTERN, COUNT]);
+    expect(JSON.stringify(refusals) + new CallRefusalError(refusals).message).not.toContain(cursor);
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(checkKeyScanRequest(SHAPE, proxy as never)).toEqual([CURSOR, PATTERN, COUNT]);
+    expect(callRefusalSentence(CURSOR)).toBe(
+      'The request carries at "/cursor" a cursor that is not in the spelling the engine\'s key scan shape states, so the call was not made.',
+    );
+  });
+
+  test("objects.keyScan left out of the calls is not offered, and a session that offers it is called", () => {
+    const keyScan: CallRefusal = { rule: "facet-not-offered", pointer: "/objects/keyScan", name: "objects.keyScan" };
+    const walking: Calls = { ...EVERYTHING, objects: { ...EVERYTHING.objects, keyScan: "offered" } };
+
+    expect(checkObjectsFacet(EVERYTHING, "keyScan")).toEqual([keyScan]);
+    expect(checkObjectsFacet(sessionCalls(EVERYTHING, undefined), "keyScan")).toEqual([keyScan]);
+    expect(checkObjectsFacet(walking, "keyScan")).toEqual([]);
+    expect(checkObjectsFacet(sessionCalls(walking, undefined), "keyScan")).toEqual([]);
   });
 });
 

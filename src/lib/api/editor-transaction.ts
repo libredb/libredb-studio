@@ -10,9 +10,10 @@ import {
   executeViewsFor,
   hostPorts,
 } from "@/lib/api/editor-query";
-import { type ConsoleTarget, markedCall } from "@/lib/api/session-target";
+import { notePackageBound } from "@/lib/api/package-errors";
+import { type ConsoleTarget, markedCall, type StatementForm } from "@/lib/api/session-target";
 import { errorCode, errorKind } from "@/lib/db/error-record";
-import { waitedSeconds } from "@/lib/db/errors";
+import { DatabaseError, markNotSent, StudioOffsetRefusal, waitedSeconds } from "@/lib/db/errors";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import type { QueryPrepareOptions } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
@@ -182,7 +183,12 @@ function transactionOn(
 ): Promise<TransactionRecord> {
   const core = hostCore();
   return markedCall(target, () =>
-    core.transactionCall(target.session, request, callContext(deadline, signal, target.env), hostPorts(route)),
+    core.transactionCall(
+      target.session,
+      request,
+      callContext(deadline, signal, target.env, target.socketEgress),
+      hostPorts(route),
+    ),
   );
 }
 
@@ -314,7 +320,14 @@ export async function endTransaction(
  * Runs one statement inside the transaction on `target`'s session and answers its first result set's page, as
  * `runEditorQuery` answers it: on the statement form the target states, within the host's page budget and its
  * large-page slot, the body the form builds, with the session state the statement answered, the call counted on the
- * target's entry from its start until its body was built, or until the call a stop answered has settled.
+ * target's entry from its start until its body was built, or until the call a stop answered has settled. The statement
+ * sent is the form's: on a provider package's engine whose record states `paging`, the one Studio wrote its page into,
+ * whose failure that points into the bound says so (`notePackageBound`); a non-zero offset on a statement Studio did not
+ * write a page into, which the target refuses as `StudioOffsetRefusal` when it builds the form, is answered not-sent
+ * before anything is sent, and any other refusal of Studio's while it builds the form, such as the limiter's
+ * `QueryError` for a statement that ends in more clauses than it reads, is a failed statement marked not-sent, with the
+ * session state read after it, as the legacy bridge answers the same refusal from inside its execute. A host defect
+ * there stays a rejection.
  */
 export async function runInTransaction(
   target: ConsoleTarget,
@@ -324,9 +337,19 @@ export async function runInTransaction(
 ): Promise<StatementOutcome> {
   const core = hostCore();
   const views = executeViewsFor(target.timeout(), caller.signal);
-  const form = target.statement({ options: run.options, scrub: run.scrub, route: caller.route });
+  let form: StatementForm;
+  try {
+    form = target.statement({ statement: run.statement, options: run.options, scrub: run.scrub, route: caller.route });
+  } catch (error) {
+    // Refused before anything was sent: a non-zero offset on a statement Studio did not write a page into.
+    if (error instanceof StudioOffsetRefusal) return { kind: "not-sent", error };
+    // Studio's refusal to write the statement's bound, nothing sent: a failed statement, as the legacy path answers it.
+    if (!(error instanceof DatabaseError)) throw error;
+    markNotSent(error);
+    return { kind: "failed", error, sessionState: await readTransactionStateOrUnknown(target, caller) };
+  }
   const request: ExecuteRequest = {
-    statement: run.statement,
+    statement: form.statement,
     page: form.page,
     ...(run.params === undefined ? {} : { params: [...run.params] }),
     transaction: true,
@@ -338,12 +361,14 @@ export async function runInTransaction(
       record = await core.executeCall(
         form.session,
         request,
-        callContext(executeDeadlineFor(target.timeout(), now), caller.signal, target.env),
+        callContext(executeDeadlineFor(target.timeout(), now), caller.signal, target.env, target.socketEgress),
         form.pumpLimits,
         hostPorts(caller.route),
       );
     } catch (error) {
-      return { kind: "failed", error, sessionState: await readTransactionStateOrUnknown(target, caller) };
+      // An error that names the bound Studio wrote says so; a statement sent as written gets no note.
+      const noted = notePackageBound(error, run.statement, form.statement);
+      return { kind: "failed", error: noted, sessionState: await readTransactionStateOrUnknown(target, caller) };
     }
     return answeredStatement(record, form.body, views);
   } finally {

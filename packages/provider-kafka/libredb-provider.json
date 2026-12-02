@@ -40,6 +40,24 @@
           "user",
           "password"
         ],
+        "declaredFields": [
+          {
+            "name": "saslMechanism",
+            "class": "identity",
+            "cacheKey": true,
+            "resolvable": false,
+            "fingerprint": false,
+            "agentIdentity": false,
+            "dialog": {
+              "control": {
+                "kind": "select",
+                "offerNone": true
+              },
+              "save": "nonEmpty",
+              "icon": "key"
+            }
+          }
+        ],
         "defaults": {
           "port": 9092
         },
@@ -199,7 +217,8 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": []
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false
       },
       "agent": {
         "statementLanguage": "kafkaread",
@@ -628,7 +647,8 @@
                 " or less, and read on with \"after\" set to the last name or id you read."
               ],
               "shape": "The request's shape falls outside what a bounded metadata read may be, which is a decision about the contract rather than about a valid read request; a differently shaped read may still be admitted."
-            }
+            },
+            "writtenIn": "the JSON read request this editor executes - one object, {\"topic\": \"<topic name>\", \"partition\": <n>, \"from\": \"earliest\" | \"latest\" | {\"offset\": <n>} | {\"timestamp\": \"<ISO-8601 with a zone>\"}, \"limit\": <1 to 500>}, of which only \"topic\" is required: \"from\" defaults to \"latest\", \"limit\" to 50, and \"partition\" is required with an offset; for example {\"topic\": \"orders\", \"from\": \"latest\", \"limit\": 50} or {\"topic\": \"orders\", \"partition\": 0, \"from\": {\"offset\": \"120\"}} - and no other key: \"offset\" and \"timestamp\" go inside \"from\", never at the top level, the inventory's other columns (key, value, headers and their encodings) are fields each message comes back with, not keys of the request, and a read request reads one topic's messages, never a consumer group's lag"
           },
           "mcp": {
             "tool": "run_kafka_read",
@@ -1034,6 +1054,139 @@
           }
         ],
         "inlineEditRefusedColumns": null
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "none",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": null,
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": true,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": "Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly.",
+          "agentCredential": {
+            "form": "pair",
+            "supersededBy": []
+          },
+          "statementLanguage": "kafkaread",
+          "agentReadings": [
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "none"
+          },
+          "readsSqlText": false,
+          "confirmExemptForms": [],
+          "decidesAlone": true,
+          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "languageSha256": "c11482a096a42d26e9291ad9f4bbced1eda457a54e487b7e95098744e725748f",
+          "connectionFieldClasses": [
+            {
+              "field": "saslMechanism",
+              "class": "identity"
+            }
+          ]
+        },
+        "reasons": {
+          "writeReach": "Read-only whatever the flag says: the client sends only the read APIs of `KAFKA_READ_APIS`, and a live run left the topic list, every end offset and every group's committed offsets unchanged after every provider surface.",
+          "statementRead": "Opened on its own: run_kafka_read runs under the boundary agent mode uses, a client that holds the Metadata and ListOffsets reads alone, answered metadata-only with a platform's own topics withheld (packages/provider-kafka/docs/kafka.md, \"Agent mode and MCP\").",
+          "sshTunnel": "A route per node the server advertises is a later contract minor; until then the engine takes no tunnel, and no direct dial is made in its place.",
+          "agentReadings": "`storage` is withheld: the agent handle's storage read refuses it.",
+          "readsSqlText": "A Kafka read request is one JSON object naming a topic, whose strings escape with a backslash (#1088).",
+          "decidesAlone": "A Kafka read request is parsed as one read of one topic or refused before anything is sent, and its topic may carry any SQL keyword (#1088, section 2).",
+          "languageSha256": "Kafka: the provider's structural closed table: one read of a closed table of four metadata reads (the topic listing, the broker listing, one topic's partitions, one topic's earliest and end offsets), sent through an agent client that holds the Metadata request, with topic auto-creation off, and the ListOffsets request at the earliest and latest sentinels alone, so no fetch, produce, topic, config, ACL or group call, offset commit or timestamp lookup can be sent, and no internal topic is ever named. A record's key, value, headers and timestamp, a broker's host and port, configs, log directories and consumer groups are withheld: every answer is projected to names, counts and offsets (agent-metadata-read.ts), a request whose limit passes the row budget is refused before it is sent, and a result past the byte budget is refused, never truncated."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Topic",
+          "entityNamePlural": "Topics",
+          "rowName": "Message",
+          "rowNamePlural": "Messages",
+          "selectAction": "Read Latest 50",
+          "generateAction": "Generate Read Request",
+          "analyzeAction": "Analyze Topic",
+          "vacuumAction": "Compact Topic",
+          "searchPlaceholder": "Search topics...",
+          "analyzeGlobalLabel": "Analyze",
+          "analyzeGlobalTitle": "Not available",
+          "analyzeGlobalDesc": "Kafka has no statistics to update.",
+          "vacuumGlobalLabel": "Compact",
+          "vacuumGlobalTitle": "Not available",
+          "vacuumGlobalDesc": "Log compaction is a topic config the broker applies on its own schedule; Studio does not trigger it."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "circle": {
+                "cx": 8.5,
+                "cy": 4,
+                "r": 2
+              }
+            },
+            {
+              "circle": {
+                "cx": 8.5,
+                "cy": 12,
+                "r": 2.75
+              }
+            },
+            {
+              "circle": {
+                "cx": 8.5,
+                "cy": 20,
+                "r": 2
+              }
+            },
+            {
+              "circle": {
+                "cx": 16.5,
+                "cy": 7.5,
+                "r": 2
+              }
+            },
+            {
+              "circle": {
+                "cx": 16.5,
+                "cy": 16.5,
+                "r": 2
+              }
+            },
+            {
+              "path": {
+                "d": "M8.5 6v3.25"
+              }
+            },
+            {
+              "path": {
+                "d": "M8.5 14.75V18"
+              }
+            },
+            {
+              "path": {
+                "d": "m10.9 10.65 3.86-2.17"
+              }
+            },
+            {
+              "path": {
+                "d": "m10.9 13.35 3.86 2.17"
+              }
+            }
+          ]
+        },
+        "color": "hue-green"
       }
     }
   ],
@@ -1055,6 +1208,31 @@
             "digest": "sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837"
           }
         }
+      ]
+    },
+    {
+      "engine": "kafka",
+      "product": "Redpanda",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "26.2.2"
+        ]
+      },
+      "tested": [
+        {
+          "version": "26.2.2",
+          "image": {
+            "repository": "redpandadata/redpanda",
+            "digest": "sha256:468bd13a9f2bd24794cb7fddc867c767fb1008b9a07b297b89fde48c564d7d96"
+          }
+        }
+      ],
+      "notes": [
+        "Max connections reads 0, no limit published: Redpanda's DescribeConfigs answer for a broker holds no max.connections, and it keeps its connection limits in its cluster configuration, which the Kafka protocol does not read.",
+        "A broker's Source tab lists nine configs where Apache Kafka 4.3.1 lists 340: Redpanda answers DescribeConfigs for a broker with those nine entries only.",
+        "The Storage tab shows no usage percentage: Redpanda's DescribeLogDirs answer carries no total or usable bytes for its data directory, so only the size is shown.",
+        "Every consumer group reads as classic, which on Redpanda is always right: it answers ListGroups up to v4, which carries no group type, and it has no KIP-848 consumer group protocol at all."
       ]
     }
   ]

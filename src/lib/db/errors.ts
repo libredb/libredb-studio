@@ -152,9 +152,10 @@ export class ProviderUnavailableError extends DatabaseConfigError {
 
 /**
  * A legacy provider asked for an engine an admitted provider package serves, by one of the provider factory's legacy
- * entry points, its open of a session among them (`legacyProviderEngine` in ./server-catalog). Every request of this
- * Studio serves such an engine or refuses it by its record's offer (docs/providers/CONTRACT.md, clause C-107), so no
- * request answers it.
+ * entry points, its open of a session among them (`legacyProviderEngine` in ./server-catalog); or a member of the
+ * published library's session-backed provider that the package's declaration does not back, `getLabels` of an engine
+ * that declares no labels (src/lib/provider-host/session-backed-provider.ts). Every request of this Studio serves such
+ * an engine or refuses it by its record's offer (docs/providers/CONTRACT.md, clause C-107), so no request answers it.
  * Answered 501 `PACKAGE_ENGINE_UNSUPPORTED` with its sentence. A `DatabaseError` and not a `DatabaseConfigError`: no
  * setting of the connection is wrong, as `FacetNotOfferedError` reasons.
  */
@@ -329,9 +330,11 @@ export class OffsetUnsupportedError extends QueryError {
 }
 
 /**
- * Studio's refusal of a non-zero offset a legacy provider's `prepareQuery()` did not apply to a read-only statement,
- * raised by the legacy bridge's read-only statement session before the provider's read path is called, so the first
- * rows are never answered as the page the offset names (docs/providers/CONTRACT.md, clause C-85). An
+ * Studio's refusal of a non-zero offset it will not send: one a legacy provider's `prepareQuery()` did not apply to a
+ * read-only statement, raised by the legacy bridge's read-only statement session before the provider's read path is
+ * called; one a provider package's session does not honour, raised by the accessor; and one asked of a statement the
+ * host's page writer did not bound (`unwrittenOffsetRefusal` in ./host-paging), raised before the statement is sent. So
+ * the first rows are never answered as the page the offset names (docs/providers/CONTRACT.md, clause C-85). An
  * `OffsetUnsupportedError`, so a reader of an offset refusal sees it whoever raised it; its own class, so its error
  * record answers kind `studio-offset-refusal`, outcome `not-sent`, and MCP says it in Studio's words where it answers a
  * provider's behind a notice naming the provider. Its message is Studio's sentence and names no statement text. Its
@@ -641,16 +644,7 @@ export type ExecutionProfileDenyCode =
    * `policy.readRootsRequired`, src/lib/db/claim-grants.ts), and the connection declares none, so nothing is read. Raised by the provider when a
    * statement-sending agent profile opens, and by MCP's acquisition, its own code so both answer it in Studio's words.
    */
-  | "READ_ROOTS_REQUIRED"
-  /**
-   * The connection configures an agent credential, and its engine's session opens through its provider package with
-   * the connection's own credential, which takes no agent credential (docs/providers/CONTRACT.md, clause C-109), so
-   * agent mode reads nothing on it rather than read as a login the seed did not name for the agent. Raised by the
-   * agent's grounding walk before the package's open, and by the provider factory before it opens a provider package's
-   * read-only statement session (`getOrCreateReadOnlyStatementSession`), and its own code because no other one's repair
-   * is this one.
-   */
-  | "AGENT_CREDENTIAL_NOT_TAKEN";
+  | "READ_ROOTS_REQUIRED";
 
 /**
  * Raised when a provider cannot be vended under a requested execution profile.

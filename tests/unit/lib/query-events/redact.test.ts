@@ -1,12 +1,30 @@
 import { describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import { redactUriCredentials } from "@/lib/audit";
-import { maskCredentials, redactStatement } from "@/lib/query-events/redact";
+import { grammarSha256 } from "@/lib/db/grammar-digest";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import {
+  maskCredentials,
+  maskRecordCredentials,
+  redactRecordStatement,
+  redactStatement,
+} from "@/lib/query-events/redact";
 import type { DatabaseType } from "@/lib/types";
+import { plantedEngineId } from "../../../helpers/generator-engine";
 import { refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
-import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  craftedCatalog,
+  generatedDigest,
+  packageRow,
+  withCatalog,
+} from "../../../helpers/package-catalog";
 
 /**
  * What a query event keeps of a statement (docs/GOVERNANCE.md#query-events): `redacted` capture stores
@@ -48,6 +66,28 @@ const LITERAL_FORMS = [
   "hash-comment",
 ];
 const SQL_ENGINES: readonly DatabaseType[] = ["postgres", "mysql", "mssql", "oracle"];
+
+/**
+ * The record of a planted SQL package engine whose grammar reads `//` as a line comment, as the server composes it: its
+ * manifest requests `redaction`, and its register row reviews that grammar and grants the same redaction.
+ */
+function slashCommentRecord(redaction: RegisterGrants["redaction"] = { kind: "none" }): EngineRecord {
+  const id = plantedEngineId();
+  const manifest = admittedManifest(id, (engine) => {
+    (engine.sqlText.grammar as Record<string, unknown>).doubleSlashComment = true;
+    (engine.sqlText as Record<string, unknown>).redaction = redaction;
+  });
+  const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
+    version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
+    digest: generatedDigest(),
+  });
+  const sqlText = manifest.engines[0]?.sqlText;
+  if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
+  const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), redaction });
+  const record = composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS)).engines.get(id);
+  if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return record;
+}
 
 /** The cheapest of three runs, in milliseconds, so a scheduler stall on a loaded runner is not read as a regression. */
 function cheapestOfThree(probe: () => void): number {
@@ -134,6 +174,19 @@ describe("redactStatement", () => {
     });
   });
 
+  // A SQL redaction granted with no name quote keeps no quoted run, so a quoted name is masked as a literal is, and the
+  // engine's own `//` comment is masked as a comment.
+  test("a SQL engine without an established name quote masks every quoted run", () => {
+    const record = slashCommentRecord({ kind: "sql", nameQuote: null });
+    const statement = "SELECT ?, count() FROM events WHERE kind = ? ? FORMAT JSON";
+    expect(
+      redactRecordStatement(
+        "SELECT \"user\", count() FROM events WHERE kind = 'click' // by hour\nFORMAT JSON",
+        record,
+      ),
+    ).toEqual({ statement, statement_fingerprint: createHash("sha256").update(statement, "utf8").digest("hex") });
+  });
+
   test("a number ends where the span reader opens a literal, so no text of the literal is kept", () => {
     expect(redactStatement("SELECT 1.q'[it's]' FROM dual", "oracle").statement).toBe("SELECT ?? FROM dual");
   });
@@ -203,8 +256,10 @@ describe("maskCredentials", () => {
     );
     expect(maskCredentials('{"uri": "mongodb://u:p@h/db"}', "mongodb")).toBe('{"uri": "mongodb://[REDACTED]@h/db"}');
     expect(maskCredentials("SET k redis://u:p@h:6379", "redis")).toBe("SET k redis://[REDACTED]@h:6379");
-    // ClickHouse reads the `//` as a line comment, which must not cut the URI in two.
-    expect(maskCredentials("\\connect postgres://u:p@h/db", "clickhouse")).toBe("\\connect postgres://[REDACTED]@h/db");
+    // An engine that reads the `//` as a line comment must not cut the URI in two.
+    expect(maskRecordCredentials("\\connect postgres://u:p@h/db", slashCommentRecord())).toBe(
+      "\\connect postgres://[REDACTED]@h/db",
+    );
   });
 
   test.each<[DatabaseType, string, string]>([

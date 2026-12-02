@@ -110,7 +110,7 @@ try {
   const build = await provider.buildObjectEdit!({ path: PATH, kind: KIND, partId: part.id, text: edited });
   if (!build.built) fail(`the plan was refused: ${JSON.stringify(build.refusal)}`);
 
-  const asTheRouteSeesIt = await connectionFingerprint(connection);
+  const asTheRouteSeesIt = await connectionFingerprint(connection, []);
   console.log(`plan  fingerprint: ${build.plan.connectionFingerprint}`);
   console.log(`route fingerprint: ${asTheRouteSeesIt}`);
   if (build.plan.connectionFingerprint !== asTheRouteSeesIt) {
@@ -120,11 +120,14 @@ try {
   // THE CONTROL, so the equality above is not passing because everything is equal to everything.
   // This is exactly the object the factory handed the provider BEFORE X23 was fixed: the same
   // record with `host` and `port` rewritten and no far end carried alongside them.
-  const asItWasBeforeTheFix = await connectionFingerprint({
-    ...connection,
-    host: provider.config.host,
-    port: provider.config.port,
-  });
+  const asItWasBeforeTheFix = await connectionFingerprint(
+    {
+      ...connection,
+      host: provider.config.host,
+      port: provider.config.port,
+    },
+    [],
+  );
   console.log(`pre-fix fingerprint: ${asItWasBeforeTheFix}`);
   if (asItWasBeforeTheFix === asTheRouteSeesIt) {
     fail("the pre-fix digest matches the route's, so this drive cannot tell a fixed seal from a broken one");

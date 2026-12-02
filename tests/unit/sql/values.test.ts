@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { UnknownProviderError } from "@/lib/db/errors";
+import { quoteIdentifier } from "@/lib/sql/identifier";
 import { positionalPlaceholder, quoteLiteral, temporalLiteral, unquoteLiteral } from "@/lib/sql/values";
 import type { DatabaseType } from "@/lib/types";
 
@@ -18,9 +21,7 @@ describe("quoteLiteral", () => {
   test("doubles an embedded single quote where doubling is the escape", () => {
     expect(quoteLiteral("O'Brien", "postgres")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "mysql")).toBe("'O''Brien'");
-    expect(quoteLiteral("O'Brien", "sqlite")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "oracle")).toBe("'O''Brien'");
-    expect(quoteLiteral("O'Brien", "clickhouse")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "druid")).toBe("'O''Brien'");
     // Measured on Trino 476: `SELECT 'O''Brien' AS a` answers the row `O'Brien`.
     expect(quoteLiteral("O'Brien", "trino")).toBe("'O''Brien'");
@@ -71,7 +72,6 @@ describe("quoteLiteral", () => {
 
   test("doubles a backslash where the dialect reads it as an escape", () => {
     expect(quoteLiteral("a\\b", "mysql")).toBe("'a\\\\b'");
-    expect(quoteLiteral("a\\b", "clickhouse")).toBe("'a\\\\b'");
     expect(quoteLiteral("a\\b", "couchbase")).toBe("'a\\\\b'");
   });
 
@@ -91,7 +91,6 @@ describe("quoteLiteral", () => {
 
   test("leaves a backslash alone where it is data", () => {
     expect(quoteLiteral("a\\b", "postgres")).toBe("'a\\b'");
-    expect(quoteLiteral("a\\b", "sqlite")).toBe("'a\\b'");
     expect(quoteLiteral("a\\b", "oracle")).toBe("'a\\b'");
     expect(quoteLiteral("a\\b", "druid")).toBe("'a\\b'");
     // Measured on Trino 476: `SELECT 'a\b' AS a` answers the two characters `a\b`, so
@@ -116,10 +115,6 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("a\\b", "prometheus")).toBe("'a\\b'");
     // Nor for an etcdctl command (#1089).
     expect(quoteLiteral("a\\b", "etcd")).toBe("'a\\b'");
-    // Nor for a Milvus request (vector-family spec 5.4): its body is JSON, and no SQL statement is built for it.
-    expect(quoteLiteral("a\\b", "milvus")).toBe("'a\\b'");
-    // Nor for a Qdrant request (vector-family spec 6.4): its body is JSON, and no SQL statement is built for it.
-    expect(quoteLiteral("a\\b", "qdrant")).toBe("'a\\b'");
     // Nor for an `oxia client` command (SB2-4.3): the command table's own quoting writes every word.
     expect(quoteLiteral("a\\b", "oxia")).toBe("'a\\b'");
   });
@@ -165,7 +160,6 @@ describe("positionalPlaceholder", () => {
     expect(positionalPlaceholder("postgres", 2)).toBe("$2");
     expect(positionalPlaceholder("mysql", 1)).toBe("?");
     expect(positionalPlaceholder("mysql", 2)).toBe("?");
-    expect(positionalPlaceholder("sqlite", 1)).toBe("?");
     expect(positionalPlaceholder("oracle", 1)).toBe(":1");
     expect(positionalPlaceholder("oracle", 2)).toBe(":2");
     // mssql binds `request.input("p1", ...)`, so the statement must say `@p1`.
@@ -200,11 +194,9 @@ describe("positionalPlaceholder", () => {
   });
 
   test("returns null where this repo knows there is no positional bind form", () => {
-    // ClickHouse's provider refuses positional parameters outright, and the other
-    // three declare `queryLanguage: "json"`, so no SQL statement binds anything for
-    // them. Null is the signal to quote the value instead — never to emit an
+    // These three declare `queryLanguage: "json"`, so no SQL statement binds anything
+    // for them. Null is the signal to quote the value instead, never to emit an
     // unbound placeholder.
-    expect(positionalPlaceholder("clickhouse", 1)).toBeNull();
     expect(positionalPlaceholder("mongodb", 1)).toBeNull();
     expect(positionalPlaceholder("redis", 1)).toBeNull();
     expect(positionalPlaceholder("libredb", 1)).toBeNull();
@@ -212,10 +204,6 @@ describe("positionalPlaceholder", () => {
     expect(positionalPlaceholder("prometheus", 1)).toBeNull();
     // Nor an etcdctl command: the provider refuses bound params outright (#1089 5.4).
     expect(positionalPlaceholder("etcd", 1)).toBeNull();
-    // Nor a Milvus request: its values are typed into the JSON body, and the provider binds nothing.
-    expect(positionalPlaceholder("milvus", 1)).toBeNull();
-    // Nor a Qdrant request: its values are typed into the JSON body, and the provider binds nothing.
-    expect(positionalPlaceholder("qdrant", 1)).toBeNull();
     // Nor a Cypher statement: Cypher binds named `$name` parameters only, and the provider sends none in
     // this version, so the read policy refuses a parameter in the text before it is sent.
     expect(positionalPlaceholder("neo4j", 1)).toBeNull();
@@ -303,16 +291,7 @@ describe("unquoteLiteral", () => {
   // third, half-right copy of the escape rules from being written somewhere else.
   test("round-trips every value quoteLiteral can produce, on every dialect", () => {
     const values = ["", "abc", "it's", "a''b", "a\\b", "a\\", "'", "\\", "a\nb", "a\tb", "a\u0000b", "O'Brien\\"];
-    const dialects: DatabaseType[] = [
-      "postgres",
-      "mysql",
-      "mssql",
-      "couchbase",
-      "duckdb",
-      "clickhouse",
-      "trino",
-      "databend",
-    ];
+    const dialects: DatabaseType[] = ["postgres", "mysql", "mssql", "couchbase", "duckdb", "trino", "databend"];
     for (const dialect of dialects) {
       for (const value of values) {
         expect(unquoteLiteral(quoteLiteral(value, dialect), dialect)).toBe(value);
@@ -346,5 +325,33 @@ describe("temporalLiteral", () => {
     expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "mysql")).toBe("'2026-01-27 14:30:00'");
     expect(temporalLiteral("2026-01-27", "date", "mssql")).toBe("N'2026-01-27'");
     expect(temporalLiteral("2026-01-27", "date", undefined)).toBe("'2026-01-27'");
+  });
+});
+
+describe("a packaged id", () => {
+  test("a packaged id is refused by name by every by-type writer, never read from the bundled table", () => {
+    // An engine id no bundled engine holds, as a package's engine's id is: no by-type writer may answer another engine's
+    // spelling for it.
+    const id = `acme${randomUUID().replaceAll("-", "").slice(0, 16)}` as DatabaseType;
+    const writers: [string, () => unknown][] = [
+      ["quoteLiteral", () => quoteLiteral("x", id)],
+      ["temporalLiteral", () => temporalLiteral("2024-01-01", "date", id)],
+      ["unquoteLiteral", () => unquoteLiteral("'x'", id)],
+      ["positionalPlaceholder", () => positionalPlaceholder(id, 1)],
+      ["quoteIdentifier", () => quoteIdentifier("x", id)],
+    ];
+    for (const [name, write] of writers) {
+      let raised: unknown;
+      try {
+        write();
+      } catch (error) {
+        raised = error;
+      }
+      expect([name, raised instanceof UnknownProviderError]).toEqual([name, true]);
+      expect([name, (raised as Error).message]).toEqual([
+        name,
+        `No provider for the connection type "${id}" is installed in this LibreDB Studio.`,
+      ]);
+    }
   });
 });

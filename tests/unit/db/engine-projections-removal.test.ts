@@ -42,6 +42,23 @@ import {
   renderSqlWriting,
   renderStatementLanguageData,
 } from "../../../scripts/generate-engine-catalog";
+import {
+  agentLanguageFiles,
+  LEGACY_CLIENT_OVERLAYS_MODULE,
+  LEGACY_ENGINE_FACETS_MODULE,
+  LEGACY_MIGRATION_DDL_MODULE,
+  LEGACY_PROVIDERS_MODULE,
+  LEGACY_SERVER_OVERLAYS_MODULE,
+  projectLegacyAgentOverlays,
+  projectLegacyModules,
+  projectLegacyProviders,
+  providerFiles,
+  renderLegacyClientOverlays,
+  renderLegacyEngineFacets,
+  renderLegacyMigrationDdl,
+  renderLegacyProviders,
+  renderLegacyServerOverlays,
+} from "../../../scripts/legacy-module-index";
 import { defaultConnection, savedConnectionNotice, shownConnection } from "@/lib/connection-availability";
 import { readGrantRegister } from "@libredb/grant-register";
 import {
@@ -72,7 +89,7 @@ import {
   type SqlTextEntry,
   type SqlWritingEntry,
 } from "@/lib/db/engine-catalog/projection";
-import { composeMigrationDdl, MIGRATION_DDL_FUNCTIONS, migrationDdlFor } from "@/lib/db/migration-ddl";
+import { composeMigrationDdl, MIGRATION_DDL, MIGRATION_DDL_FUNCTIONS } from "@/lib/db/migration-ddl";
 import {
   composeSqlEngineGenerators,
   GeneratorRefusedError,
@@ -187,7 +204,7 @@ describe("each projection of the admitted declarations, built with and without a
     expect([entry.hostHint, entry.hostIdentity, entry.import]).toEqual([null, null, null]);
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
     // Its form composes with Studio's function table, which holds nothing for it, since it names no function.
-    expect(composeConnectionForm(FIXTURE.id as BundledEngineId, entry, CONNECTION_FORM_FUNCTIONS).label).toBe(
+    expect(composeConnectionForm(FIXTURE.id as BundledEngineId, entry, CONNECTION_FORM_FUNCTIONS, []).label).toBe(
       "Acme Foo",
     );
 
@@ -419,9 +436,8 @@ describe("each projection of the admitted declarations, built with and without a
     expect(Object.hasOwn(removed, FIXTURE.id)).toBe(false);
     expect(Object.keys(removed)).toEqual([...SHIPPED_DATABASE_TYPES]);
     expect(renderMigrationDdl(removed)).toBe(readFileSync(path.join(ROOT, ENGINE_MIGRATION_DDL_MODULE), "utf8"));
-    // Nothing is kept on purpose: the migration DDL composed from the committed module refuses the fixture's id by
-    // name.
-    expect(() => migrationDdlFor(FIXTURE.id)).toThrow(unknownTypeSentence(FIXTURE.id));
+    // Nothing is kept on purpose: the migration DDL composed from the committed module holds no row of the fixture's id.
+    expect(Object.hasOwn(MIGRATION_DDL, FIXTURE.id)).toBe(false);
   });
 
   test("the migration DDL is the same whatever order the declarations are admitted in", () => {
@@ -433,6 +449,149 @@ describe("each projection of the admitted declarations, built with and without a
       expect(ddls).toEqual(built);
       expect(Object.keys(ddls)).toEqual(Object.keys(built));
       expect(JSON.stringify(ddls)).toBe(JSON.stringify(built));
+    }
+  });
+
+  test("the legacy module index built with the fixture engine holds its modules, and with it removed is exactly a fresh build from the remaining set and the committed modules", () => {
+    const files = providerFiles(ROOT);
+    // The fixture's modules, planted in the file listing only: the index reads paths, never a file's text.
+    const planted = [
+      "src/lib/db/providers/sql/acmefoo/engine-facets.ts",
+      "src/lib/db/providers/sql/acmefoo/migration-ddl.ts",
+    ];
+    // The fixture as an engine naming a migration DDL function of its own, so it adds a row there too.
+    if (POSTGRES.migrationDdl.tableDdl !== "written") throw new Error("postgres's migration DDL writes no table DDL");
+    const fixture: BundledDeclaration = {
+      ...FIXTURE,
+      migrationDdl: { ...POSTGRES.migrationDdl, dropTable: "dropTable" },
+    };
+    const shipped = projectLegacyModules(ADMITTED, files);
+    const withFixture = projectLegacyModules([...ADMITTED, fixture], [...files, ...planted]);
+
+    expect(withFixture.engineFacets.find(({ id }) => id === "acmefoo")).toEqual({
+      id: "acmefoo",
+      path: planted[0],
+      specifier: "@/lib/db/providers/sql/acmefoo/engine-facets",
+      exportName: "ACMEFOO_ENGINE_FACETS",
+    });
+    expect(withFixture.engineFacets).toHaveLength(ADMITTED.length + 1);
+    expect(withFixture.migrationDdl.dropTable.find(({ id }) => id === "acmefoo")?.exportName).toBe(
+      "ACMEFOO_DROP_TABLE",
+    );
+    expect(renderLegacyEngineFacets(withFixture)).toContain("acmefoo: ACMEFOO_ENGINE_FACETS,");
+    expect(renderLegacyMigrationDdl(withFixture)).toContain("acmefoo: ACMEFOO_DROP_TABLE,");
+
+    const removed = projectLegacyModules(
+      [...ADMITTED, fixture].filter((d) => d.id !== FIXTURE.id),
+      [...files, ...planted].filter((file) => !planted.includes(file)),
+    );
+    expect(removed).toEqual(shipped);
+    expect(renderLegacyEngineFacets(removed)).toBe(readFileSync(path.join(ROOT, LEGACY_ENGINE_FACETS_MODULE), "utf8"));
+    expect(renderLegacyMigrationDdl(removed)).toBe(readFileSync(path.join(ROOT, LEGACY_MIGRATION_DDL_MODULE), "utf8"));
+  });
+
+  test("the legacy module index is the same whatever order the declarations and the provider files are given in", () => {
+    const files = providerFiles(ROOT);
+    const built = projectLegacyModules(ADMITTED, files);
+
+    for (const [declarations, listing] of [
+      [[...ADMITTED].reverse(), [...files].reverse()],
+      [shuffled(ADMITTED), shuffled(files)],
+    ] as const) {
+      const index = projectLegacyModules(declarations, listing);
+      expect(index).toEqual(built);
+      expect(JSON.stringify(index)).toBe(JSON.stringify(built));
+      expect(renderLegacyEngineFacets(index)).toBe(renderLegacyEngineFacets(built));
+      expect(renderLegacyMigrationDdl(index)).toBe(renderLegacyMigrationDdl(built));
+    }
+  });
+
+  test("the legacy provider index built with the fixture engine holds its entry module, and with it removed is exactly a fresh build from the remaining set and the committed module", () => {
+    const files = providerFiles(ROOT);
+    // The fixture's entry module, planted in the file listing only: the index reads paths, never a file's text.
+    const entry = "src/lib/db/providers/sql/acmefoo.ts";
+    const shipped = projectLegacyProviders(ADMITTED, files);
+    const withFixture = projectLegacyProviders([...ADMITTED, FIXTURE], [...files, entry]);
+
+    expect(withFixture.find(({ id }) => id === "acmefoo")).toEqual({
+      id: "acmefoo",
+      path: entry,
+      specifier: "@/lib/db/providers/sql/acmefoo",
+      exportName: "ACMEFOO_LEGACY_PROVIDER",
+    });
+    expect(withFixture).toHaveLength(ADMITTED.length + 1);
+    expect(renderLegacyProviders(withFixture)).toContain(
+      '  acmefoo: () => import("@/lib/db/providers/sql/acmefoo").then((loaded) => loaded.ACMEFOO_LEGACY_PROVIDER),',
+    );
+
+    const removed = projectLegacyProviders(
+      [...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id),
+      [...files, entry].filter((file) => file !== entry),
+    );
+    expect(removed).toEqual(shipped);
+    expect(renderLegacyProviders(removed)).toBe(readFileSync(path.join(ROOT, LEGACY_PROVIDERS_MODULE), "utf8"));
+  });
+
+  test("the legacy provider index is the same whatever order the declarations and the provider files are given in", () => {
+    const files = providerFiles(ROOT);
+    const built = projectLegacyProviders(ADMITTED, files);
+
+    for (const [declarations, listing] of [
+      [[...ADMITTED].reverse(), [...files].reverse()],
+      [shuffled(ADMITTED), shuffled(files)],
+    ] as const) {
+      const rows = projectLegacyProviders(declarations, listing);
+      expect(rows).toEqual(built);
+      expect(renderLegacyProviders(rows)).toBe(renderLegacyProviders(built));
+    }
+  });
+
+  test("the legacy agent overlay index built with the fixture engine holds its leg and client row, and with it removed is exactly a fresh build from the remaining set and the committed modules", () => {
+    const files = agentLanguageFiles(ROOT);
+    // The fixture's agent leg, planted in the file listing only: the index reads paths, never a file's text. Its
+    // overlay is postgres's, copied by the fixture declaration.
+    const leg = "src/lib/agent/languages/sql/engines/acmefoo.ts";
+    const shipped = projectLegacyAgentOverlays(ADMITTED, files);
+    const withFixture = projectLegacyAgentOverlays([...ADMITTED, FIXTURE], [...files, leg]);
+
+    expect(withFixture.server.find(({ id }) => id === "acmefoo")).toEqual({
+      id: "acmefoo",
+      path: leg,
+      specifier: "@/lib/agent/languages/sql/engines/acmefoo",
+      exportName: "ACMEFOO_SERVER_OVERLAY",
+    });
+    const postgres = shipped.client.find(({ id }) => id === "postgres");
+    if (postgres === undefined) throw new Error("the agent overlay index holds no postgres row");
+    expect(withFixture.client.find(({ id }) => id === "acmefoo")).toEqual({ ...postgres, id: "acmefoo" });
+    expect(withFixture.server).toHaveLength(shipped.server.length + 1);
+    expect(renderLegacyServerOverlays(withFixture)).toContain("acmefoo: Object.freeze({ ...ACMEFOO_SERVER_OVERLAY }),");
+
+    const removed = projectLegacyAgentOverlays(
+      [...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id),
+      [...files, leg].filter((file) => file !== leg),
+    );
+    expect(removed).toEqual(shipped);
+    expect(renderLegacyServerOverlays(removed)).toBe(
+      readFileSync(path.join(ROOT, LEGACY_SERVER_OVERLAYS_MODULE), "utf8"),
+    );
+    expect(renderLegacyClientOverlays(removed)).toBe(
+      readFileSync(path.join(ROOT, LEGACY_CLIENT_OVERLAYS_MODULE), "utf8"),
+    );
+  });
+
+  test("the legacy agent overlay index is the same whatever order the declarations and the agent files are given in", () => {
+    const files = agentLanguageFiles(ROOT);
+    const built = projectLegacyAgentOverlays(ADMITTED, files);
+
+    for (const [declarations, listing] of [
+      [[...ADMITTED].reverse(), [...files].reverse()],
+      [shuffled(ADMITTED), shuffled(files)],
+    ] as const) {
+      const index = projectLegacyAgentOverlays(declarations, listing);
+      expect(index).toEqual(built);
+      expect(JSON.stringify(index)).toBe(JSON.stringify(built));
+      expect(renderLegacyServerOverlays(index)).toBe(renderLegacyServerOverlays(built));
+      expect(renderLegacyClientOverlays(index)).toBe(renderLegacyClientOverlays(built));
     }
   });
 
@@ -557,8 +716,10 @@ describe("each projection of the admitted declarations, built with and without a
             requested,
             declaredSqlTextRequest(declared.get(id) as BundledDeclaration),
             declaredLanguageDataRequest(declared.get(id) as BundledDeclaration),
+            { declaredFields: [] },
             Object.hasOwn(legacyRows, id) ? legacyRows[id] : null,
             seedOnly,
+            { stated: false, shipped: true },
           ),
         ]),
       );
@@ -595,6 +756,7 @@ describe("each projection of the admitted declarations, built with and without a
       serverLevelAtCatalogChoice: false,
       sshTunnel: UNGRANTED_SSH_TUNNEL_SENTENCE,
       agentCredential: null,
+      connectionFieldClasses: [],
       statementLanguage: null,
       agentReadings: [],
       ownWords: "code-only",

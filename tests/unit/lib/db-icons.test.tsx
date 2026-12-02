@@ -5,14 +5,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   PostgreSQLIcon,
   MySQLIcon,
-  SQLiteIcon,
   MongoDBIcon,
   RedisIcon,
   OracleIcon,
   MSSQLIcon,
   LibreDBIcon,
   CouchbaseIcon,
-  ClickHouseIcon,
   DruidIcon,
   ElasticsearchIcon,
   OpenSearchIcon,
@@ -23,7 +21,6 @@ import {
   Db2Icon,
   Neo4jIcon,
   QdrantIcon,
-  MilvusIcon,
   InfluxDBIcon,
   OxiaIcon,
   DatabendIcon,
@@ -36,14 +33,12 @@ describe("db-icons", () => {
   const icons = [
     { name: "PostgreSQLIcon", Component: PostgreSQLIcon },
     { name: "MySQLIcon", Component: MySQLIcon },
-    { name: "SQLiteIcon", Component: SQLiteIcon },
     { name: "MongoDBIcon", Component: MongoDBIcon },
     { name: "RedisIcon", Component: RedisIcon },
     { name: "OracleIcon", Component: OracleIcon },
     { name: "MSSQLIcon", Component: MSSQLIcon },
     { name: "LibreDBIcon", Component: LibreDBIcon },
     { name: "CouchbaseIcon", Component: CouchbaseIcon },
-    { name: "ClickHouseIcon", Component: ClickHouseIcon },
     { name: "DruidIcon", Component: DruidIcon },
     // This list is hand-written and NOT enforced by any type, so a new provider's
     // icon is only covered because its name was added here (#424 Phase 1).
@@ -56,7 +51,6 @@ describe("db-icons", () => {
     { name: "Db2Icon", Component: Db2Icon },
     { name: "Neo4jIcon", Component: Neo4jIcon },
     { name: "QdrantIcon", Component: QdrantIcon },
-    { name: "MilvusIcon", Component: MilvusIcon },
     { name: "InfluxDBIcon", Component: InfluxDBIcon },
     { name: "OxiaIcon", Component: OxiaIcon },
     // Databend's published icon rather than a drawn mark: fixed fills, no stroke (see its own test below).

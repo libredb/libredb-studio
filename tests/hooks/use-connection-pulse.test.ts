@@ -1,7 +1,8 @@
 import "../setup-dom";
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { renderHook, waitFor } from "@testing-library/react";
+import { waitFor } from "@testing-library/react";
+import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../helpers/package-engine-capabilities";
 
@@ -37,7 +38,7 @@ const healthPosts = (fetchMock: ReturnType<typeof mockGlobalFetch>) =>
   fetchMock.mock.calls.filter((call) => String(call[0]).includes("/api/db/health"));
 
 /**
- * The repository's `setInterval` swap (tests/isolated/factory.test.ts): every pulse timer is
+ * The repository's `setInterval` swap (tests/isolated/factory-legacy-provider.test.ts): every pulse timer is
  * captured with its handler, and handed a real far-future timer so `clearInterval` behaves as it
  * would. Only timers at the pulse interval are the pulse's, and any other one runs for real:
  * Testing Library's `waitFor` polls with an interval of its own.

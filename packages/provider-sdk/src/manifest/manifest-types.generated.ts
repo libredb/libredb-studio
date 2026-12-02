@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "985e4171ecbe5b789954c6a9b029663ba0fa7cd75a8aaf8302951db13c8e729d";
+export const MANIFEST_SCHEMA_SHA256 = "9d53104e0156460ed709e0f52ba86531944d77de2377e83c0acd4835d8a5e3bb";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -36,6 +36,15 @@ export interface Runtime {
   readonly native?: readonly NativePackage[];
   /** The environment variables the package reads, each with the reason it reads it. */
   readonly env?: readonly EnvDeclaration[];
+  readonly stateDirectory?: StateDirectory;
+}
+
+/** The one directory every engine of the package keeps its own state in across restarts. The host resolves its root at each open, as the variable's value where it is set and absolute, refused when relative, else the name under Studio's data directory, and hands the root on the open context; it creates nothing. The host honours it only for a package Studio's own distribution ships: any other package that states it is refused at every open. */
+export interface StateDirectory {
+  /** One path segment of lower-case letters, digits and single hyphens, opening and closing with a letter or digit. */
+  readonly name: string;
+  /** The environment variable an operator sets to an absolute directory to place the root elsewhere; the manifest declares it in runtime.env. */
+  readonly environment: string;
 }
 
 /** A native package pinned to one version, the platforms it serves and the Node-API version it is built for. */
@@ -76,12 +85,13 @@ export interface EnvDeclaration {
   readonly purpose: string;
 }
 
-/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more. */
+/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan, whose absence reads as not-offered, console.execute.sessions, whose absence reads as its description says, and testConnection, whose absence reads as a check not offered. */
 export interface Calls {
   readonly console: ConsoleCalls;
   readonly objects: ObjectsCalls;
   readonly maintenance: MaintenanceCalls;
   readonly monitoring: MonitoringCalls;
+  readonly testConnection?: TestConnectionCalls;
 }
 
 /** The console's calls: execute, which every package answers, and each optional console facet, keyed by the path to its function under the implementation's console. */
@@ -92,10 +102,11 @@ export interface ConsoleCalls {
   readonly transaction: FacetOffer;
 }
 
-/** The object facets: each optional call that reads what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. */
+/** The object facets: each optional call that reads what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states; added after M-8's amendment, so a package that leaves it out offers no key scan. */
 export interface ObjectsCalls {
   readonly tree: FacetOffer;
   readonly source: FacetOffer;
+  readonly keyScan?: FacetOffer;
 }
 
 /** The maintenance facets: each optional call that runs or previews a maintenance operation an engine lists, keyed by the path to its function under the implementation's maintenance. run: run one operation on the object or session it targets, or over the whole database. preview: read what one per-row operation would do to the object its path addresses, before it runs. */
@@ -110,11 +121,21 @@ export interface MonitoringCalls {
   readonly poolStats: FacetOffer;
 }
 
-/** What the package's console execute does with the optional fields of its request. */
+/** The Test Connection facets, keyed by the path to each function under the implementation's testConnection. check: answer the cautions a user's Test Connection shows beside a successful open, read on the session the test opened, once, after its open and before its health read; added after M-8's amendment, so a package that leaves the segment out offers no check. */
+export interface TestConnectionCalls {
+  readonly check: FacetOffer;
+}
+
+/** What the package's console execute does with the optional fields of its request, and which statement sessions it serves. sessions was added after M-8's amendment (docs/providers/CONTRACT.md): absent, execute serves the editor's session, and the read-only statement session where honours lists readOnly. */
 export interface ExecuteCall {
   /** The optional request fields execute honours; the host sends no other. */
   readonly honours: readonly ExecuteRequestField[];
+  /** The statement sessions execute serves; it lists readOnly exactly where honours does. */
+  readonly sessions?: readonly ExecuteSession[];
 }
+
+/** A statement session execute serves. editor: the editor's statements on the connection's session. readOnly: the read-only statement session agent mode and MCP send read-only executes through (C-78). */
+export type ExecuteSession = "editor" | "readOnly";
 
 /** An optional field of the console execute request. params: bound parameter values. offset: a page that starts past the first row. readOnly: a read-only execute, its row and byte budget and its mode, sent only to a session opened under the read-only policy to be sent statements. */
 export type ExecuteRequestField = "params" | "offset" | "readOnly";
@@ -122,7 +143,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind. */
+/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, the cautions, cautions, and the sample, sample, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -140,15 +161,185 @@ export interface EngineDeclaration {
   readonly mcp: McpClaims;
   readonly safeguards: Safeguards;
   readonly objects?: ObjectModel;
+  readonly grants?: EngineGrant;
+  readonly presentation?: Presentation;
+  /** The cautions Test Connection may show beside a successful open of the engine (docs/providers/CONTRACT.md, clause M-93), each a sentence in the package's own words that its open names by id: one to 16, absent where the engine has none. */
+  readonly cautions?: readonly Caution[];
+  readonly sample?: EngineSample;
 }
+
+/** The built-in sample database the engine's package ships, which Studio copies into its data directory at boot and lists as a connection; Studio reads it only from a package its own distribution bundles. name, the connection's listed name: up to 64 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). fileName, the copy's file name in the data directory: one path segment of letters, digits, dots, underscores and hyphens, opening and closing with a letter or a digit. asset, the package-relative POSIX path of the sample's file inside the package's artifact, with no dot segment. sha256, the file's SHA-256 digest in lower-case hex. bytes, the file's size, from 1 byte to 16 MiB. The seed id, the variable that switches the sample and the variable that overrides its path follow from the engine id, the roles from Studio's grant, and the listing order from the distribution, so the member states none of them. */
+export interface EngineSample {
+  readonly name: string;
+  readonly fileName: string;
+  readonly asset: string;
+  readonly sha256: string;
+  readonly bytes: number;
+}
+
+/** One caution an engine declares (docs/providers/CONTRACT.md, clause M-93): id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence. */
+export interface Caution {
+  readonly id: string;
+  readonly sentence: CautionSentence;
+  readonly sentenceOne?: CautionSentence;
+  readonly values?: readonly CautionValue[];
+}
+
+/** A caution's words as Studio shows them: up to 600 UTF-16 code units, a brace only in a slot {name}, a value's name, and no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type CautionSentence = string;
+
+/** A value a caution's open answers: name, the slot it fills; kind, count, an integer from 0 to 2147483647 (2^31 - 1) that Studio writes in decimal digits with no grouping. */
+export interface CautionValue {
+  readonly name: string;
+  readonly kind: "count";
+}
+
+/** The engine's grant (docs/providers/CONTRACT.md, M-84), in the grant register's row form: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value. */
+export interface EngineGrant {
+  readonly grants: GrantClaims;
+  readonly reasons?: GrantReasons;
+}
+
+/** What the row grants: one member per claim, each in its claim's vocabulary, and every member required, so no grant is left out by omission. */
+export interface GrantClaims {
+  /** The write reach granted: open, guarded while the connection is read-only, or none. */
+  readonly writeReach: "open" | "guarded" | "none";
+  /** Whether the engine's editor handle opens under the caller's file access posture, read by its provider. */
+  readonly readsFileAccessPosture: boolean;
+  /** The sentence a connection is refused with when the caller's file access is denied, or null where the provider confines file access itself. */
+  readonly deniedFileAccessRefusal: string | null;
+  /** Whether the engine keeps one handle per database file in the process. */
+  readonly singleWriterFile: boolean;
+  /** Whether agent mode and MCP read the engine only beneath the read roots a seed declares. */
+  readonly readRootsRequired: boolean;
+  /** The form of the agent credential the engine signs an agent in with, or null for a user and a password. */
+  readonly agentCredentialForm: "token" | "service-account-key" | "dedicated-user" | "none" | null;
+  /** The column pattern masking passes over and why, or null where masking exempts no column. */
+  readonly maskingExemptColumns: GrantMaskingExemptColumns;
+  /** Whether a seed connection of the engine may be exposed to MCP clients. */
+  readonly exposable: boolean;
+  /** Whether an MCP client may run a statement on the engine. */
+  readonly statementRead: boolean;
+  /** Whether reading the engine's schema for an MCP client changes state the engine keeps, though it writes no data. */
+  readonly metadataReadChangesState: boolean;
+  /** Whether MCP reads the engine only under an agent credential of the seed's own, never under the connection's login. */
+  readonly agentCredentialRequired: boolean;
+  /** Whether a connection of the engine opens a file on Studio's own host rather than reach a server. */
+  readonly opensLocalFile: boolean;
+  /** The connection fields that name a file on Studio's own host which the provider reads. */
+  readonly hostPathFields: readonly ("clientCertificatePath" | "clientPrivateKeyPath")[];
+  /** Whether a connection that names no database reaches the whole server. */
+  readonly serverLevelWithoutDatabase: boolean;
+  /** The sentence a connection with an SSH tunnel is refused with, or null where the engine takes one. */
+  readonly sshTunnel: string | null;
+  /** The agent credential a seed of the engine may carry, or null where it carries none. */
+  readonly agentCredential: GrantAgentCredential;
+  /** The statement language agent mode sends the engine, by its name, a lower-case letter then up to 31 lower-case letters or digits, or null where it sends none. */
+  readonly statementLanguage: string | null;
+  /** The curated operational readings agent mode may be offered on the engine, each once, in the order a gate offers them. */
+  readonly agentReadings: readonly GrantAgentReading[];
+  /** Whether the statement fence may admit the engine's composed catalog statement by identity, past its read-keyword allowlist, where the engine's agent overlay requests it as a command: granted only where the request is true as well. */
+  readonly catalogReadCommandShaped: boolean;
+  /** Why the engine's connections serve their object tree from one session, the editor's, or null where a tree read may run on a session of its own. */
+  readonly servesOneSession: string | null;
+  /** Whether agent mode executes statements on the engine. */
+  readonly agentExecution: boolean;
+  /** Whether the client receives the engine's own words through core's scrub, or only Studio's sentence naming their code. */
+  readonly ownWords: "scrubbed" | "code-only";
+  /** How the query event log's redacted capture keeps a statement of the engine, granted only for the grammar grammarSha256 names: none keeps nothing of its text, sql keeps it with its literals replaced and the closed names in its name quote, and command has Studio's command reader of the engine answer the text kept, which only a legacy row may grant. */
+  readonly redaction: GrantRedaction;
+  /** Whether the confirmation gate reads the engine's statement text as SQL, granted false only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names. */
+  readonly readsSqlText: boolean;
+  /** The keyword sequences, each led by a shared dangerous keyword, that do not ask the confirmation gate on the engine, granted only for the grammar grammarSha256 names. */
+  readonly confirmExemptForms: readonly GrantKeywordSequence[];
+  /** Whether the engine's statement vocabulary is the confirmation gate's whole answer, granted only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names. */
+  readonly decidesAlone: boolean;
+  /** The SHA-256, in lower-case hex, of the canonical text of the grammar LibreDB reviewed the engine's SQL text claims with: the grammar as JSON with no white space, every object's members in ascending code-unit order and every list in its own order. Null where the row reviews no grammar, so every SQL text claim is read at its restrictive value, but readsSqlText and decidesAlone for an engine that states no SQL text, which the row grants under languageSha256 alone. */
+  readonly grammarSha256: string | null;
+  /** The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or, for an engine that also states a console as data (editor.language.consoleData), of the object whose members are statementLanguageData and consoleData, so the route classes a console-route reader reads are reviewed with the language; null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states. */
+  readonly languageSha256: string | null;
+  /** The storage class granted to each connection field the engine declares for itself that is looser than secret, each field at most once: public, a readable value outside the identity binding, or identity, a readable value bound into every sealed value of its record. A declared field this list does not name, or names with another class than its declaration, is stored as secret. */
+  readonly connectionFieldClasses: readonly GrantConnectionFieldClass[];
+}
+
+/** One declared connection field and the class granted to it: field, the field's name in the form of the SDK manifest's declaredFieldName; class, public or identity. */
+export interface GrantConnectionFieldClass {
+  readonly field: string;
+  readonly class: "public" | "identity";
+}
+
+/** Why the row grants what it does, by grant member: LibreDB's review notes, each a sentence or more. */
+export interface GrantReasons {
+  readonly writeReach?: GrantText;
+  readonly readsFileAccessPosture?: GrantText;
+  readonly deniedFileAccessRefusal?: GrantText;
+  readonly singleWriterFile?: GrantText;
+  readonly readRootsRequired?: GrantText;
+  readonly agentCredentialForm?: GrantText;
+  readonly maskingExemptColumns?: GrantText;
+  readonly exposable?: GrantText;
+  readonly statementRead?: GrantText;
+  readonly metadataReadChangesState?: GrantText;
+  readonly agentCredentialRequired?: GrantText;
+  readonly opensLocalFile?: GrantText;
+  readonly hostPathFields?: GrantText;
+  readonly serverLevelWithoutDatabase?: GrantText;
+  readonly sshTunnel?: GrantText;
+  readonly agentCredential?: GrantText;
+  readonly statementLanguage?: GrantText;
+  readonly agentReadings?: GrantText;
+  readonly catalogReadCommandShaped?: GrantText;
+  readonly servesOneSession?: GrantText;
+  readonly agentExecution?: GrantText;
+  readonly ownWords?: GrantText;
+  readonly redaction?: GrantText;
+  readonly readsSqlText?: GrantText;
+  readonly confirmExemptForms?: GrantText;
+  readonly decidesAlone?: GrantText;
+  readonly grammarSha256?: GrantText;
+  readonly languageSha256?: GrantText;
+  readonly connectionFieldClasses?: GrantText;
+}
+
+export type GrantMaskingExemptColumns = {
+  readonly column: GrantText;
+  readonly reason: GrantText;
+} | null;
+
+export type GrantAgentCredential = {
+  /** pair is a user and a password, dedicated-pair the same with a user other than the connection's own, and secret a password alone. */
+  readonly form: "pair" | "dedicated-pair" | "secret";
+  /** The connection fields the provider signs in with in preference to a user and a password. */
+  readonly supersededBy: readonly GrantText[];
+} | null;
+
+export type GrantAgentReading = "sessions" | "slow-queries" | "table-stats" | "index-stats" | "storage" | "health";
+
+export type GrantKeywordSequence = readonly GrantKeyword[];
+
+export type GrantRedaction =
+  | { kind: "none" }
+  | { kind: "sql"; nameQuote: '"' }
+  | { kind: "sql"; nameQuote: "`" }
+  | { kind: "sql"; nameQuote: "[" }
+  | { kind: "sql"; nameQuote: null }
+  | { kind: "command"; reader: "redactionReader" };
+
+/** A non-empty string. */
+export type GrantText = string;
+
+/** One SQL keyword as the confirmation gate compares it, in the form of the SDK manifest's sqlKeyword: an upper-case letter, then up to 63 upper-case letters, digits or underscores. */
+export type GrantKeyword = string;
 
 /** external: a database the user already runs, which Studio is pointed at. embedded: a store Studio carries and creates itself. */
 export type EngineLocation = "external" | "embedded";
 
 /** What a connection to the engine is made of. */
 export interface Connection {
-  /** The fields the connection dialog draws and a save writes, in the order the VS Code extension prompts in. */
-  readonly fields: readonly FieldName[];
+  /** The fields the connection dialog draws and a save writes, in the order the VS Code extension prompts in: each a field of the contract's closed vocabulary, or a field the engine declares for itself in declaredFields. */
+  readonly fields: readonly (FieldName | DeclaredFieldName)[];
+  /** The connection fields the engine alone uses, which the contract's closed vocabulary does not name, each with every fact core reads about it; empty where the engine declares none. Each entry's name is one of fields, and every name of fields outside the closed vocabulary has exactly one entry. */
+  readonly declaredFields: readonly DeclaredConnectionField[];
   readonly defaults: ConnectionDefaults;
   readonly seedOnly: SeedOnly;
   /** The fields the engine refuses by name, each with the sentence core refuses a connection that sets it with, in the order core checks them: core refuses such a connection before any provider is built, so no provider receives one. None of them is one of the engine's fields, and each is listed once. */
@@ -180,12 +371,12 @@ export interface Connection {
   readonly connectBudgetMs: ConnectBudget;
 }
 
-/** The name of a function the package exports, which the manifest names and never carries, local to its engine, or in sqlWriting the name of one of Studio's shared SQL writing functions: a lower-case letter, then up to 63 letters or digits. */
+/** The name of a function the package exports, which the manifest names and never carries, local to its engine, or in sqlWriting and migrationDdl the name of one of Studio's shared SQL writing or migration DDL functions: a lower-case letter, then up to 63 letters or digits. */
 export type FunctionName = string;
 
 /** The checks on one field: a blank field is refused with required; a field that is not blank must match format, then hold a length within charRange, then pass check. A rule states at least one of them. */
 export interface FieldRule {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   /** The sentence a blank field is refused with; null where a blank field passes. */
   readonly required: string | null;
   readonly format: FieldFormat;
@@ -232,7 +423,7 @@ export interface RefusedField {
 /** How the connection dialog presents the engine's fields. Each list holds at most one entry per field, each naming a field the engine takes; a field with no entry keeps the dialog's own word. */
 export interface ConnectionDialog {
   /** The order the dialog draws the fields in, the fields left out drawn after them; null where the dialog keeps its own order. */
-  readonly order: readonly FieldName[] | null;
+  readonly order: readonly DialogFieldName[] | null;
   readonly labels: readonly FieldLabel[];
   readonly hints: readonly FieldHint[];
   readonly placeholders: readonly FieldPlaceholder[];
@@ -248,19 +439,19 @@ export interface ConnectionDialog {
 
 /** The label the dialog draws for a field in place of its own. */
 export interface FieldLabel {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly text: string;
 }
 
 /** The sentence the dialog draws under a field. */
 export interface FieldHint {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly text: string;
 }
 
 /** The example the dialog draws in an empty field in place of its own; the empty string means no example. */
 export interface FieldPlaceholder {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly text: string;
 }
 
@@ -277,11 +468,11 @@ export type PlaceableFieldName = "authSource" | "localDataCenter" | "serviceName
 export type FieldPlacement = "open" | "advanced";
 
 /** The fields the dialog draws as a select, whose choices each engine that takes one declares. */
-export type SelectFieldName = "saslMechanism" | "authMethod";
+export type SelectFieldName = "authMethod";
 
 /** The choices of one select field, in the order the dialog lists them. */
 export interface FieldOptions {
-  readonly field: SelectFieldName;
+  readonly field: DialogSelectFieldName;
   readonly choices: readonly FieldChoice[];
 }
 
@@ -293,19 +484,19 @@ export interface FieldChoice {
 
 /** A field the dialog draws only while its condition holds. */
 export interface FieldShownWhen {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly when: FieldCondition;
 }
 
 /** One field equals one value, the field's absent value standing for a value the connection leaves absent. */
 export interface FieldCondition {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly equals: string;
 }
 
 /** The value a connection that leaves the field absent is read as, by the dialog, by core and by the provider. */
 export interface FieldAbsentValue {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly value: string;
 }
 
@@ -349,9 +540,9 @@ export interface ConnectionDefaults {
   readonly host?: string;
 }
 
-/** The fields only this engine's provider reads, and how a seed of another type that carries one is refused; null where a seed of another type may carry every field this engine reads. */
+/** The fields only this engine's provider reads, each a field of the contract's closed vocabulary or one the engine declares for itself, and how a seed of another type that carries one is refused; null where a seed of another type may carry every field this engine reads. */
 export type SeedOnly = {
-  readonly fields: readonly FieldName[];
+  readonly fields: readonly DialogFieldName[];
   /** each: one refusal per present field. set: one refusal for the whole set. */
   readonly scope: "each" | "set";
   /** The refusal sentence, in which {field} stands for the field refused. */
@@ -364,21 +555,37 @@ export type SeedOnly = {
 export interface ConnectionStringOffer {
   readonly accepted: boolean;
   readonly dialogOffersUri: boolean;
-  /** The one URI scheme shown for the engine, lower-case as the parser reads a pasted scheme, of a form the engine's paste reader reads; null where the engine has none. It names no alias the reader also accepts. */
+  /** The one URI scheme shown for the engine, lower-case as the parser reads a pasted scheme, of a form the engine's paste reads, and one its URL form lists where the paste states one; null where the engine has none. It names no alias the paste also accepts. */
   readonly scheme: string | null;
-  /** The function that reads the TLS a URL's query carries into a mode the connection form can hold, or keeps the parameter as written where no mode expresses it, never a weaker mode than the engine's driver applies; only the engine's paste reader calls it. Null where the engine's URL carries no TLS in its query. */
+  /** The function that reads the TLS a URL's query carries into a mode the connection form can hold, or keeps the parameter as written where no mode expresses it, never a weaker mode than the engine's driver applies; only the engine's named paste reader calls it, so it stands beside no URL form. Null where the engine's URL carries no TLS in its query. */
   readonly urlTls: FunctionName | null;
   readonly paste: ConnectionStringPaste;
   /** The function Studio runs when it loads a seed file, on the fields the file writes for a connection of the engine, before any socket: it leaves a field written as a reference unjudged and answers each refusal as a field and a sentence that never quotes the value. Null where the engine is not checked at load. */
   readonly seedCheck: FunctionName | null;
 }
 
-/** How an engine reads a pasted connection string; null where the Paste URL box never names the engine. reader: the one function name for the reader's three operations, claims (whether it reads the paste trimmed with its scheme lower-cased), names (whether the paste trimmed and lower-cased whole is a spelling the engine connects with) and parse (the form's fields, or a refusal, for a text claims accepted, and only for such a text). catchAll: whether it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader. formats: the forms the Paste URL box names for the engine, each one that parse connects with. */
+/** How an engine reads a pasted connection string; null where the Paste URL box never names the engine. It states exactly one reading: a named reader, or, with reader null, a URL form. reader: the one function name for the reader's three operations, claims (whether it reads the paste trimmed with its scheme lower-cased), names (whether the paste trimmed and lower-cased whole is a spelling the engine connects with) and parse (the form's fields, or a refusal, for a text claims accepted, and only for such a text); null where the paste states a URL form. catchAll: whether it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader. formats: the forms the Paste URL box names for the engine, each one that the paste connects with; for a URL form, exactly its schemes, each written <scheme>://, in the form's order. urlForm: the URL form Studio's own URL reader reads; absent where the paste names a reader. */
 export type ConnectionStringPaste = {
-  readonly reader: FunctionName;
+  readonly reader: FunctionName | null;
   readonly catchAll: boolean;
   readonly formats: readonly string[];
+  readonly urlForm?: ConnectionStringUrlForm;
 } | null;
+
+/** How Studio's own URL reader fills the connection form from a pasted URL of one of the listed schemes, in the browser and in the VS Code extension's backend, with no package code. It always fills host (the URL's host, localhost where empty), port (the URL's, else the scheme's default port) and password (the first occurrence of the query parameter where the query names it, an empty value included, else the URL's password, percent-decoded), and sets the scheme's TLS mode. schemes: the schemes it reads, each once. user: whether it fills user from the URL's user, percent-decoded. database: whether it fills database from the URL's path after its first slash, percent-decoded. queryParameter: the name of the query parameter that carries the password, matched in its letter case; null where only the URL's password carries it. */
+export interface ConnectionStringUrlForm {
+  readonly schemes: readonly ConnectionStringUrlScheme[];
+  readonly user: boolean;
+  readonly database: boolean;
+  readonly queryParameter: string | null;
+}
+
+/** One scheme a URL form reads. scheme: lower-case, as the parser reads a pasted scheme. defaultPort: the port where the URL states none, or states the default port of a special scheme such as https or wss, which the URL parser drops, so https://h:443 answers this port. tls: the TLS mode a paste of the scheme sets, one the engine lists; null where the paste leaves the form's mode as it is. */
+export interface ConnectionStringUrlScheme {
+  readonly scheme: string;
+  readonly defaultPort: number;
+  readonly tls: TlsMode | null;
+}
 
 /** A TLS mode a connection asks for. Each means what Studio's published SSLMode type says, the same on every engine that lists it, so no engine's modes are mapped onto another's. An engine lists its modes in this order. */
 export type TlsMode = "disable" | "require" | "verify-system" | "verify-ca" | "verify-full";
@@ -421,7 +628,6 @@ export type FieldName =
   | "allowInsecureAuth"
   | "user"
   | "password"
-  | "saslMechanism"
   | "authMethod"
   | "privateKey"
   | "privateKeyPassphrase"
@@ -451,6 +657,80 @@ export type FieldName =
   | "clientPrivateKeyPath"
   | "agentReadRoots";
 
+/** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is none of fieldName, seedOnlyFieldName and connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
+export type DeclaredFieldName = string;
+
+/** One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: whether a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field. */
+export interface DeclaredConnectionField {
+  readonly name: DeclaredFieldName;
+  readonly class: "secret" | "public" | "identity";
+  readonly cacheKey: boolean;
+  readonly resolvable: boolean;
+  readonly fingerprint: boolean;
+  readonly agentIdentity: boolean;
+  readonly dialog: DeclaredFieldDialog;
+}
+
+/** How the connection dialog draws and saves a field an engine declares for itself, always in the open. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label, or null for none. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing. */
+export interface DeclaredFieldDialog {
+  readonly control: DeclaredSelectControl | DeclaredTextControl | DeclaredTextareaControl;
+  readonly save: "always" | "nonEmpty" | "typed" | "trimmed";
+  readonly icon: "key" | "shield" | "server" | "globe" | "database" | null;
+}
+
+/** A select of the choices the engine declares for the field in connection.dialog.options; offerNone: whether an empty None choice that stores nothing comes first. A select that offers no None starts at the field's absent value where the engine declares one, else at its first choice. */
+export interface DeclaredSelectControl {
+  readonly kind: "select";
+  readonly offerNone: boolean;
+}
+
+/** A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: a touch keyboard offers digits. */
+export interface DeclaredTextControl {
+  readonly kind: "text";
+  readonly typing: "free" | "unfilled" | "unchecked" | "verbatim";
+  readonly monospace: boolean;
+  readonly numeric: boolean;
+}
+
+/** A multi-line box whose text is taken verbatim, for a document such as a map; rows: its height in lines. It is never masked, so a field declared secret is not drawn by one. */
+export interface DeclaredTextareaControl {
+  readonly kind: "textarea";
+  readonly rows: number;
+}
+
+/** A field a connection dialog entry or a field rule names: a field of the contract's closed vocabulary, or a field the engine declares for itself in declaredFields. */
+export type DialogFieldName = FieldName | DeclaredFieldName;
+
+/** A field whose choices a connection dialog entry lists: a select field of the contract's closed vocabulary, or a field the engine declares for itself and draws as a select. */
+export type DialogSelectFieldName = SelectFieldName | DeclaredFieldName;
+
+/** The members of a stored or listed connection that are no connection field: names core reads itself, the server markers core sets on a listed connection in code included, and the member the VS Code extension's stored entry lists its secret fields in, which no engine declares as a field of its own. */
+export type ConnectionRecordMember =
+  | "id"
+  | "name"
+  | "type"
+  | "createdAt"
+  | "color"
+  | "environment"
+  | "group"
+  | "ssl"
+  | "sshTunnel"
+  | "queryTimeout"
+  | "skipObjectScan"
+  | "readOnly"
+  | "managed"
+  | "seedId"
+  | "agentUser"
+  | "agentPassword"
+  | "mcp"
+  | "roles"
+  | "literal"
+  | "kubernetesSecret"
+  | "sharedWithNonAdminRoles"
+  | "access"
+  | "grantLevel"
+  | "secretFields";
+
 /** The field names only a seed file or an embedder's own code sets, which no connection dialog draws. */
 export type SeedOnlyFieldName =
   | "securityPolicyUri"
@@ -473,7 +753,6 @@ export type IdentityFieldName =
   | "port"
   | "allowInsecureAuth"
   | "user"
-  | "saslMechanism"
   | "hostKeyFingerprint"
   | "database"
   | "dataServers"
@@ -596,7 +875,7 @@ export type CatalogRead = {
   /** The function that folds a selector's schema to the name a policy target declares, named by its slot, declaredSchema; null where the name is declared as written. */
   readonly declaredSchema: FunctionName | null;
   readonly retry: CatalogRetry;
-  /** Whether the engine's catalog answers only to a command rather than to a SELECT, so the statement fence admits each composed catalog statement by identity, on the catalog read alone, still refusing a comment or a word with a side effect. A claim: a request, never a fact Studio believes as declared, granted only as far as the engine's row of Studio's grant register allows, and read at its restrictive value where no row exists. Restrictive value: false, under which the composed command meets the fence's ordinary refusal, as the same text written by the model does. */
+  /** Whether the engine's catalog answers only to a command rather than to a SELECT, so the statement fence admits each composed catalog statement by identity, on the catalog read alone, still refusing a comment or a word with a side effect. A claim: a request, never a fact Studio believes as declared, granted only as far as the engine's grant (M-84) allows, and read at its restrictive value where no grant exists. Restrictive value: false, under which the composed command meets the fence's ordinary refusal, as the same text written by the model does. */
   readonly commandShaped: boolean;
   /** The function that turns the rows of one kind as the engine answered them into the catalog rows that kind reads as, named by its slot, mapRows; null where the composed statement answers the catalog rows itself. */
   readonly mapRows: FunctionName | null;
@@ -693,7 +972,7 @@ export type StatementLanguageData = {
   readonly agent: StatementLanguageAgent;
 } | null;
 
-/** What the confirmation gate reads of a statement in the language, as data only. operations: the operations that ask a confirmation. reader: the kind of core's reader that names the operations a statement runs. decidesAlone: true where the reader's answer is the gate's whole answer. safetyAnalysis: true where Studio may send the language's statements to the AI safety analysis. maxTextBytes: the most UTF-8 bytes a statement may hold, or null where the language bounds none. */
+/** What the confirmation gate reads of a statement in the language, as data only. operations: the operations that ask a confirmation, under the console-route reader the route classes that ask. reader: the kind of core's reader that names the operations a statement runs. decidesAlone: true where the reader's answer is the gate's whole answer. safetyAnalysis: true where Studio may send the language's statements to the AI safety analysis. maxTextBytes: the most UTF-8 bytes a statement may hold, or null where the language bounds none. */
 export interface StatementConfirmation {
   readonly operations: readonly OperationName[];
   readonly reader: OperationReaderKind;
@@ -702,18 +981,27 @@ export interface StatementConfirmation {
   readonly maxTextBytes: number | null;
 }
 
-/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
+/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
 export type StatementLanguageAgent = {
   readonly request: AgentRequestForm;
   readonly text: AgentLanguageText;
   readonly mcp: AgentMcpTool;
 } | null;
 
-/** The MCP statement tool a language is served as, as data only, or null where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form. */
+/** The MCP statement tool a language is served as, as data only, or null where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. leastTimeout: the least timeout a call takes, with the reason a smaller one is refused, absent read as null, where the shared least holds. answersWarnings: true where the tool's answers carry the provider's warnings, absent read as false, where an answer carries none. withholdsDatabase: true where a connection's database setting is a stored value list_connections leaves out, absent read as false, where list_connections keeps it. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form. */
 export type AgentMcpTool = {
   readonly tool: string;
   readonly holdsNoTables: boolean;
   readonly text: AgentMcpText;
+  readonly leastTimeout?: AgentMcpLeastTimeout;
+  readonly answersWarnings?: boolean;
+  readonly withholdsDatabase?: boolean;
+} | null;
+
+/** The least timeout an MCP statement tool's call takes, or null where the shared least holds: ms, the least in milliseconds, above the shared least of 500 and at most the 10,000 a call that names no timeout runs under, so that call is never below it; why, the reason a smaller timeout is refused, filled with no value. */
+export type AgentMcpLeastTimeout = {
+  readonly ms: number;
+  readonly why: AgentText;
 } | null;
 
 /** The words of a language's MCP statement tool, each a text: title, the tool's title, filled with no value; description, the tool's description up to the notice Studio closes it with, filled with engines, the served engines' names, and limits, the result limits every statement tool shares as one clause with no closing full stop; fewerFields, how a result cut by its size fits more rows, as the opening of a clause, filled with no value; readPast, how to read past the rows a cut result returned, as the end of a sentence that starts To, filled with shown, the number of rows it returned; rowOverCap, the answer when even the first row does not fit the result limit, filled with no value. What a refused request never reached is text.copy.reached. */
@@ -725,13 +1013,14 @@ export interface AgentMcpText {
   readonly rowOverCap: AgentText;
 }
 
-/** The words agent mode says a language in, each a text: copy, the words its rules name the language's parts by; investigation, the investigation workflow's words; posture, what the safety strip says of a run; grounding, what a run is told of what it holds; advice, what a refused read is told. A text holds a value Studio fills only where its description names it. */
+/** The words agent mode says a language in, each a text: copy, the words its rules name the language's parts by; investigation, the investigation workflow's words; posture, what the safety strip says of a run; grounding, what a run is told of what it holds; advice, what a refused read is told. A text holds a value Studio fills only where its description names it. writtenIn is not a text: the words the language's statements are written in, absent where agent mode and a statement plan name none. */
 export interface AgentLanguageText {
   readonly copy: AgentTextCopy;
   readonly investigation: AgentTextInvestigation;
   readonly posture: AgentTextPosture;
   readonly grounding: AgentTextGrounding;
   readonly advice: AgentTextAdvice;
+  readonly writtenIn?: AgentTextWrittenIn;
 }
 
 /** The words the run's rules name the language's parts by, each filled with no value: subject, what a run investigates; noun, what one request is called; writes, what the boundary refuses; reached, what a refused request never reaches; defect, what a policy refusal is not a defect in. */
@@ -743,21 +1032,30 @@ export interface AgentTextCopy {
   readonly defect: AgentText;
 }
 
-/** The investigation workflow's words, each filled with no value: classifierDescription, the question the workflow answers, as the classifier reads it; objective, the run's objective; toolDescription, the description of the run_read_query tool; toolRule, the workflow's rules for its tools. */
+/** The investigation workflow's words, each filled with no value: classifierDescription, the question the workflow answers, as the classifier reads it; objective, the run's objective; toolDescription, the description of the run_read_query tool; toolRule, the workflow's rules for its tools. planDeliverable is not a text: prose where the language's plan is prose, inherits where it is the shared plan, absent read as inherits. */
 export interface AgentTextInvestigation {
   readonly classifierDescription: AgentText;
   readonly objective: AgentText;
   readonly toolDescription: AgentText;
   readonly toolRule: AgentText;
+  readonly planDeliverable?: "inherits" | "prose";
 }
 
-/** What the safety strip says of an agent-mode run, each filled with rows, the most rows a read answers, and seconds, the most seconds a read runs: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text; handover, what the editor hand-over consents to. */
+/** What the safety strip says of an agent-mode run, each filled with rows, the most rows a read answers, and seconds, the most seconds a read runs: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text; handover, what the editor hand-over consents to. plan: the plan posture's words, absent read as null, where the shared plan posture holds. */
 export interface AgentTextPosture {
   readonly qualifier: AgentText;
   readonly title: AgentText;
   readonly body: AgentText;
   readonly handover: AgentText;
+  readonly plan?: AgentTextPlanPosture;
 }
+
+/** What the safety strip says of a plan-mode run, or null where the shared plan posture holds, each filled with no value: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text. */
+export type AgentTextPlanPosture = {
+  readonly qualifier: AgentText;
+  readonly title: AgentText;
+  readonly body: AgentText;
+} | null;
 
 /** What a run is told of what it holds: omissionAdvice, how to read what the inventory left out, filled with no value; ungrounded, what a run with no inventory is told after the reason, filled with noun, what the inventory calls one of its objects. */
 export interface AgentTextGrounding {
@@ -780,14 +1078,20 @@ export type AgentTextPart = AgentTextString | AgentTextFill;
 /** The words of a text or of a part, as written: up to 8192 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
 export type AgentTextString = string;
 
+/** The words the language's statements are written in, which agent mode says as "Write every statement in <writtenIn>." and a statement plan as "Write it in <writtenIn>.", only for a run whose engine's register row grants the language: one line of up to 2048 UTF-16 code units with no control or direction character (as agentTextString), a string and never a list of parts or a fill. */
+export type AgentTextWrittenIn = string;
+
 /** A value Studio fills into a text: fill, the value's name, one the text's description names. */
 export interface AgentTextFill {
   readonly fill: string;
 }
 
-/** A request written as one JSON object, admitted in one fixed order, the first failing step answering its refusal: longer than maxCharacters UTF-16 code units; blank; no JSON object; a repeated key; a key outside keys; with a selector, no read whose value is the selector key's own value; each common check in order; each key the read refuses, present; each check of the read in order. No refusal quotes the request, and a default is never applied to the answer. */
-export interface AgentRequestForm {
-  /** The request's kind: json-object, the one kind this contract reads. */
+/** The form a model-written request in the language is admitted by: a JSON object form, or a text form whose whole reading is the package's reader. The form answers first, and a request it admits is then read by the reader where the form names one. */
+export type AgentRequestForm = AgentRequestObjectForm | AgentRequestTextForm;
+
+/** A request written as one JSON object, admitted in one fixed order, the first failing step answering its refusal: longer than maxCharacters UTF-16 code units; blank; no JSON object; a repeated key; a key outside keys; with a selector, no read whose value is the selector key's own value; each common check in order; each key the read refuses, present; each check of the read in order; and then, where the form names a reader, the reader's answer. No refusal quotes the request, and a default is never applied to the answer. */
+export interface AgentRequestObjectForm {
+  /** The request's kind: json-object, a request written as one JSON object. */
   readonly kind: "json-object";
   /** The most UTF-16 code units a request may hold, as String.length counts them. */
   readonly maxCharacters: number;
@@ -799,6 +1103,33 @@ export interface AgentRequestForm {
   readonly common: readonly AgentRequestKeyCheck[];
   /** The reads the selector names, each with the keys it refuses and checks; empty where the form has no selector. */
   readonly reads: readonly AgentRequestRead[];
+  /** The package's reader of a request the form admits, at the function table, stated with readerRefusals or not at all. With a reader, a key may be left to it with no rule of the form. */
+  readonly reader?: FunctionName;
+  readonly readerRefusals?: AgentRequestReaderRefusals;
+}
+
+/** A request written as text, admitted in one fixed order, the first failing step answering its refusal: longer than maxCharacters UTF-16 code units; blank; and then the reader's answer. No refusal quotes the request. */
+export interface AgentRequestTextForm {
+  /** The request's kind: text, a request the package's reader reads whole. */
+  readonly kind: "text";
+  /** The most UTF-16 code units a request may hold, as String.length counts them. */
+  readonly maxCharacters: number;
+  readonly refusals: AgentRequestTextRefusals;
+  /** The package's reader of a request the form admits, at the function table. */
+  readonly reader: FunctionName;
+  readonly readerRefusals: AgentRequestReaderRefusals;
+}
+
+/** The refusals of the steps every text request meets: tooLong, a request longer than the bound; empty, a blank request. */
+export interface AgentRequestTextRefusals {
+  readonly tooLong: AgentRequestRefusal;
+  readonly empty: AgentRequestRefusal;
+}
+
+/** The refusals a request's reader is answered by, each a declared code and sentence, so every word the model reads is the language's data: failed, the refusal Studio answers where the reader throws, answers outside its form or answers a code it does not list; answered, the closed list of the refusals the reader answers by code. */
+export interface AgentRequestReaderRefusals {
+  readonly failed: AgentRequestRefusal;
+  readonly answered: readonly AgentRequestRefusal[];
 }
 
 /** The refusals of the steps every request meets: tooLong, a request longer than the bound; empty, a blank request; notAnObject, a request that is no JSON object; repeatedKey, a key written twice; unknownKey, a key outside the closed set. */
@@ -865,7 +1196,7 @@ export interface AgentRequestInteger {
   readonly refusal: AgentRequestRefusal;
 }
 
-/** A value that is a well-formed string of minLength to maxLength code points, each within one of the character ranges, else the refusal, so a lone surrogate is refused whatever the ranges; then each refused group in order answers its refusal for a name it lists or a name opening with a prefix it lists. Ranges and a length, never a pattern, so reading a name takes time linear in its length. */
+/** A value that is a well-formed string of minLength to maxLength code points, each within one of the character ranges, else the refusal, so a lone surrogate is refused whatever the ranges; then each refused group in order answers its refusal for a name it lists, a name opening with a prefix it lists, or a name containing a text it lists, anywhere. Ranges and a length, never a pattern, so reading a name takes time linear in its length. */
 export interface AgentRequestName {
   readonly kind: "name";
   readonly characters: readonly AgentRequestCharacterRange[];
@@ -881,20 +1212,21 @@ export interface AgentRequestCharacterRange {
   readonly to: string;
 }
 
-/** Names a name rule refuses although its characters and length admit them: names, the exact names; prefixes, the openings; refusal, the answer to either. */
+/** Names a name rule refuses although its characters and length admit them: names, the exact names; prefixes, the openings; contains, texts of one to eight code points a name holds anywhere, read after names and prefixes, absent read as none; refusal, the answer to any of them. */
 export interface AgentRequestRefusedNames {
   readonly names: readonly string[];
   readonly prefixes: readonly string[];
+  readonly contains?: readonly string[];
   readonly refusal: AgentRequestRefusal;
 }
 
 /** An operation a statement runs: words separated by single spaces, each a letter, then letters, digits, underscores, dots, colons or hyphens. */
 export type OperationName = string;
 
-/** One of core's engine-neutral readers of the operations a statement runs. names-no-operation: the language is a request language whose statements name no operation, so the reader names none. */
-export type OperationReaderKind = "names-no-operation";
+/** One of core's engine-neutral readers of the operations a statement runs. names-no-operation: the language is a request language whose statements name no operation, so the reader names none. console-route: the language is the console the same engine states as data (editor.language.consoleData), and the reader names the class of the one route a statement matches, read with the console's own grammar; it names nothing, so the gate asks, for a statement the grammar refuses, whose path parameter, decoded, is not one plain segment, or whose canonical form, each path parameter percent-encoded from its decoded value as a package sends it, matches another route. Under console-route, operations lists exactly the route classes other than read that ask, every such class a route of the table states among them, and maxTextBytes is the dialect's maxTextBytes. */
+export type OperationReaderKind = "names-no-operation" | "console-route";
 
-/** The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans, its query dialect and the language its tabs are written and rendered in. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl and the SQL generator forms sqlGenerators. */
+/** The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans, its query dialect, the language its tabs are written and rendered in, and, where it states one, the pattern of the statements after which its object tree is re-read. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl and the SQL generator forms sqlGenerators. */
 export interface Editor {
   /** The one word that keeps an open transaction on the engine, which the notice Studio shows when a statement left a transaction open and it was rolled back names: a letter, then up to 31 letters, digits or underscores. */
   readonly commitKeyword: string;
@@ -904,6 +1236,7 @@ export interface Editor {
   readonly explainFormat: ExplainFormat;
   readonly dialect: QueryDialectRow;
   readonly language: EditorLanguageFacts;
+  readonly schemaRefresh?: SchemaRefreshPattern;
 }
 
 /** The chip and the sentence the agent's consent card shows for an engine whose long read ends differently from the others, or null where the engine has none. chip: the label in the card's bounds row. sentence: the paragraph under the card's box. */
@@ -924,7 +1257,7 @@ export type ExplainFormat = string | null;
 /** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name. */
 export type QueryDialect = string;
 
-/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: whether Profile is offered. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered, never where generators states request templates. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data. */
+/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: whether Profile is offered. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered, never where generators states request templates. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, stated only where generators is null and offersCountQuery is false. */
 export type QueryDialectRow = {
   readonly name: QueryDialect;
   readonly offersColumnProfiling: boolean;
@@ -933,7 +1266,14 @@ export type QueryDialectRow = {
   readonly offersSqlExport: boolean;
   readonly historyMask: HistoryMask;
   readonly generators: DialectRequests;
+  readonly requestFunctions?: DialectRequestFunctions;
 } | null;
+
+/** The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path and its columns, each column's name and type as the tree holds them (an empty list where the caller holds none), and answering the request's text, at most 2097152 UTF-8 bytes holding no control character but a line feed (U+0000 to U+0009, U+000B to U+001F, U+007F to U+009F), no format character (Unicode category Cf) and no line or paragraph separator (U+2028, U+2029), or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
+export interface DialectRequestFunctions {
+  readonly table: FunctionName;
+  readonly select: FunctionName;
+}
 
 /** The requests a dialect whose tabs hold a JSON request writes, each as a template, or null where they are not stated as data. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
 export type DialectRequests = {
@@ -941,10 +1281,17 @@ export type DialectRequests = {
   readonly select: RequestTemplate;
 } | null;
 
-/** One JSON request object Studio writes for an object: its first member, named objectMember, holds the object's name, the last segment of its path, and the members follow in their order, each with its constant value; at most 16 members, and no name twice. */
+/** One JSON request object Studio writes for an object, its members in this order: the member named objectMember, holding the object's name, the last segment of its path, where objectMember is not null; then one string member per entry of segments, holding that segment of the path, where the segment is present and not empty, and left out otherwise; then the members, each with its constant value. A template names an object member, segments or both; segments, where present, lists 1 to 8 entries, members lists at most 16, and no name appears twice. */
 export interface RequestTemplate {
-  readonly objectMember: RequestMemberName;
+  readonly objectMember: RequestMemberName | null;
+  readonly segments?: readonly RequestTemplateSegment[];
   readonly members: readonly RequestTemplateMember[];
+}
+
+/** One member of a request template filled from the clicked object's path: its name, and the index of the path segment it holds, from 0, the path's first segment, to 7. */
+export interface RequestTemplateSegment {
+  readonly name: RequestMemberName;
+  readonly segment: number;
 }
 
 /** One member of a request template: its name and its constant value, a string of at most 256 characters, a safe integer, a boolean or null. */
@@ -956,18 +1303,72 @@ export interface RequestTemplateMember {
 /** A member name of a request template: a lower-case letter, then up to 63 letters, digits or underscores, so it is never an array index or __proto__ and a JavaScript object built from the template keeps its order and holds it as its own member. */
 export type RequestMemberName = string;
 
-/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages. accent: that language's accent. console: whether the language is a console dialect, registered under its Monaco id, which is also its dialect id, so no second id is stated. */
+/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages or the console this engine states as data. accent: that language's accent. console: whether the language is a console dialect, registered under its Monaco id, which is also its dialect id, so no second id is stated. consoleData: the console dialect and its route table, stated as data, only where console is true; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. */
 export interface EditorLanguageFacts {
   readonly queryLanguage: QueryLanguage;
   readonly monacoId: MonacoLanguageId;
   readonly accent: EditorAccent;
   readonly console: boolean;
+  readonly consoleData?: ConsoleData;
 }
+
+/** A console dialect and its route table, stated as data: the request grammar Studio's shared console draws, completes and parses a tab's text by. The dialect's id is the engine's Monaco id, so none is stated here. */
+export interface ConsoleData {
+  readonly dialect: ConsoleDialect;
+  readonly routes: readonly ConsoleRoute[];
+}
+
+/** A console's grammar facts and bounds. methods: the methods a request line may name, each once. pathPrefix: the prefix a route is written after, a slash, then segments each closed by a slash, none of them a single or a double dot. shortForm: whether a route may be written without the prefix. commentMarkers: the markers a line before the request line may start with, each once. bodyComments: whether // opens a comment to the end of the line after the request line, outside strings. maxTextBytes: the bound on the whole text in UTF-8 bytes. maxDepth: the deepest nesting of objects and arrays the body may hold, the body object counting as one. maxNodes: the objects, the arrays that are neither all numbers nor all strings, and every value outside such arrays. maxNumericLeaves: the numbers inside arrays whose elements are all numbers. maxScalarLeaves: the strings inside arrays whose elements are all strings. */
+export interface ConsoleDialect {
+  readonly methods: readonly ConsoleMethod[];
+  readonly pathPrefix: string;
+  readonly shortForm: boolean;
+  readonly commentMarkers: readonly ("#" | "//")[];
+  readonly bodyComments: boolean;
+  readonly maxTextBytes: number;
+  readonly maxDepth: number;
+  readonly maxNodes: number;
+  readonly maxNumericLeaves: number;
+  readonly maxScalarLeaves: number;
+}
+
+/** An HTTP method a console's request line names, one of the methods the shared console's parser reads. */
+export type ConsoleMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
+
+/** One route of a console's table. method: one of the dialect's methods. template: the route after the dialect's prefix, empty for the prefix itself, or segments joined by single slashes, each a literal segment, never . or .., or a path parameter written as {name}, at most 128 characters; no method and template appear twice in one table. op: the engine's own word for what the route does, which Studio answers with a parsed request and reads for nothing else. class: what the route does, read, write, destructive or admin; Studio's editor reads it, and the confirmation gate reads it only where the engine's statement language names the console-route reader, its route classes counting only under the register row's languageSha256, which covers the console. params: the route's path parameters, exactly the names its template writes, each once. query: the query keys the route takes, each once. body: whether the route takes a JSON body, none, optional (an absent body is read as {}) or required. */
+export interface ConsoleRoute {
+  readonly method: ConsoleMethod;
+  readonly template: string;
+  readonly op: string;
+  readonly class: "read" | "write" | "destructive" | "admin";
+  readonly params: readonly ConsoleRouteParam[];
+  readonly query: readonly ConsoleQueryKey[];
+  readonly body: "none" | "optional" | "required";
+}
+
+/** One path parameter of a console route: its name, as its template writes it, and what it holds, name (a non-empty segment) or point-id (unsigned 64-bit digits or a UUID). */
+export interface ConsoleRouteParam {
+  readonly name: ConsoleKeyName;
+  readonly kind: "name" | "point-id";
+}
+
+/** One query key of a console route: its name, the values it takes, and the words it takes. kind: positive-int, a positive safe integer; positive-int-or-words, one of those or one of the words; word-list, a comma-separated list of the words; text, any non-empty value up to the dialect's maxTextBytes. words: stated exactly for positive-int-or-words and word-list, each once. */
+export interface ConsoleQueryKey {
+  readonly name: ConsoleKeyName;
+  readonly kind: "positive-int" | "positive-int-or-words" | "word-list" | "text";
+  readonly words?: readonly ConsoleWord[];
+}
+
+/** A console route's path parameter or query key name: a lower-case letter, then up to 31 letters, digits or underscores, so it is never an array index or __proto__ and the table Studio builds from it holds it as its own member. */
+export type ConsoleKeyName = string;
+
+/** A word a console query key takes: a lower-case letter, then up to 31 lower-case letters, digits or underscores, so a comma never falls inside one. */
+export type ConsoleWord = string;
 
 /** A query language Studio's editor reads: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a query language it holds a tab type for. */
 export type QueryLanguage = string;
 
-/** A Monaco language Studio's query editor renders a tab in: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a language it holds its own registration, completion and formatting code for, until Studio's browser catalog reads them. graph-cypher and not cypher, which Monaco's own bundle registers. */
+/** A Monaco language Studio's query editor renders a tab in: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a language it holds its own registration, completion and formatting code for, or a console the engine states as data in consoleData. graph-cypher and not cypher, which Monaco's own bundle registers. */
 export type MonacoLanguageId = string;
 
 /** The border class an agent answer's statement block takes in the language, up to 32 characters: border-hue-, one hue of Studio's palette in lower-case letters that is none of the three status hues (amber, rose, emerald), optionally -alt, then /40. */
@@ -981,7 +1382,7 @@ export type HistoryMask = {
 /** A long command-line option: two hyphens, a lower-case letter, then up to 62 lower-case letters, digits or hyphens. */
 export type CredentialFlag = string;
 
-/** The engine's SQL text facts: whether its statement text is SQL, the grammar Studio's SQL readers read a statement's structure with, how a statement is redacted before the query event log keeps it, the words the update target reader needs beyond the grammar, and how completion quotes and reads qualified names. Null where the engine has no SQL text, which Studio reads as a grammar no register row reviews: the confirmation gate asks about every statement, unless the register row grants under the engine's statement language data that its text is not SQL and that its language's reading is the whole answer, and the query event log keeps none of its text. */
+/** The engine's SQL text facts: whether its statement text is SQL, the grammar Studio's SQL readers read a statement's structure with, how a statement is redacted before the query event log keeps it, the words the update target reader needs beyond the grammar, how completion quotes and reads qualified names, and, where the engine states it, that Studio writes its pages, and, where the engine states them, the statements Studio's read-only SQL statement tool runs on it. Null where the engine has no SQL text, which Studio reads as a grammar no register row reviews: the confirmation gate asks about every statement, unless the register row grants under the engine's statement language data that its text is not SQL and that its language's reading is the whole answer, and the query event log keeps none of its text. */
 export type SqlText = {
   /** Whether the engine's statement text is SQL. False is a claim that loosens the confirmation gate, which the gate and the query event log count only where Studio grants it, from the engine's register row for the grammar the row reviewed, and every other reader reads it as declared. */
   readonly readsSqlText: boolean;
@@ -989,6 +1390,8 @@ export type SqlText = {
   readonly redaction: StatementRedaction;
   readonly updateTarget: UpdateTargetWords;
   readonly completion: CompletionReaders;
+  readonly paging?: HostPaging;
+  readonly readQueryForms?: ReadQueryForms;
 } | null;
 
 /** The engine's SQL grammar facts, one member per fact of the SDK's SqlGrammar, whose doc comments give each fact's rationale. A fact the SqlGrammar type may leave out is written at the reading its absence has, so a form the engine does not have is false or an empty list. */
@@ -1064,11 +1467,32 @@ export type ProcedureBodies = "none" | "trigger-body" | "pl-sql";
 /** What one request to the engine carries. statement: one statement. batch: everything between two separator lines, sent whole. */
 export type ScriptUnit = "statement" | "batch";
 
-/** A pattern matching one clause that must follow the row bound, at the very end of a statement: its source and flags as JavaScript's RegExp reads them, which must compile. The source opens with \s+, so a host that anchors it behind a character that is not whitespace starts a match only where a whitespace run starts, and closes with \s*$, so it matches only at the end. */
+/** A pattern matching one clause that must follow the row bound, at the very end of a statement: its source and flags as JavaScript's RegExp reads them, which must compile. The source opens with \s+, so a host that anchors it behind a character that is not whitespace starts a match only where a whitespace run starts, and closes with \s*$, so it matches only at the end. It holds no inline modifier group and no named group, which not every runtime that compiles it reads. */
 export interface ClausePattern {
   readonly source: string;
   /** i, so the clause's words match in any case, or iu. */
   readonly flags: "i" | "iu";
+}
+
+/** That Studio writes the engine's bounded pages: the clause it writes a page with and the statement ends it leaves unpaged. Studio honours it only where a register row reviews the grammar the engine declares and Studio reads its text as SQL; an engine that states none, or states it under a grammar no register row reviews, is still sent bounded pages and applies or refuses each as a session sent a bounded page does. Absent where the engine states none. */
+export interface HostPaging {
+  /** The clause Studio writes a bounded page with: limit-offset, a trailing LIMIT n OFFSET m, or LIMIT n alone at offset 0, written before the statement's trailing limit clauses. */
+  readonly clause: "limit-offset";
+  /** The statement ends Studio leaves unpaged, each a pattern tested once against a SELECT's code up to its end, its terminator and trailing comments outside; a SELECT one matches is sent as written. Empty where the engine has none. */
+  readonly unpagedEndings: readonly StatementEndPattern[];
+}
+
+/** A pattern matching a statement's end: its source and flags as JavaScript's RegExp reads them, which must compile. The source closes with an unescaped $, so it matches only at the end. It holds no inline modifier group and no named group, which not every runtime that compiles it reads. */
+export interface StatementEndPattern {
+  readonly source: string;
+  /** i, so the ending's words match in any case, or iu. */
+  readonly flags: "i" | "iu";
+}
+
+/** What run_read_query, Studio's read-only SQL statement tool on MCP, tells a caller about the engine's SQL: statements, the statements the engine runs among those the tool's fence admits (a SELECT or WITH, VALUES, TABLE, and EXPLAIN without ANALYZE). An engine states it only beside sqlText.paging, whose clause gives the tool its paging words, and Studio serves the tool on the engine only where it writes the engine's pages. Absent where the engine states none, which the tool does not serve. */
+export interface ReadQueryForms {
+  /** The statements, as the words that close Studio's sentence "On this engine run_read_query runs one read-only statement: ", with no closing full stop: one line of 1 to 256 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). It reaches an MCP client as written. */
+  readonly statements: string;
 }
 
 /** One SQL keyword as the readers compare it, upper-cased: an upper-case letter, then up to 63 upper-case letters, digits or underscores. */
@@ -1170,7 +1594,7 @@ export interface CompletionReaders {
   readonly readQuotedQualifier: FunctionName | null;
 }
 
-/** The engine's SQL writing facts: how a generated statement spells a literal, a name, a bind and a temporal literal for the engine, what its inline edit and its result export read, and how a document insert is written where its console text is a request, or null where the engine has no SQL writing. One member per member of Studio's SQL writing row, each function named by a name of Studio's shared SQL writing functions for its slot, the SDK's SHARED_SQL_WRITING_FUNCTIONS, which is all a package's engine may name. escapeLiteral: the pure function that writes a text as the engine's whole quoted literal. unescapeLiteral: the pure function that reads a whole literal back to its text. quoteIdentifier: the pure function that quotes a name so its closing quote cannot end it. binaryLiteral, under export, writes bytes as a literal the engine accepts. */
+/** The engine's SQL writing facts: how a generated statement spells a literal, a name, a bind and a temporal literal for the engine, what its inline edit and its result export read, and how a document insert is written where its console text is a request, or null where the engine has no SQL writing. One member per member of Studio's SQL writing row, each function named by a name of Studio's shared SQL writing functions for its slot, the SDK's SHARED_SQL_WRITING_FUNCTIONS, which is all a package's engine may name. escapeLiteral: the pure function that writes a text as the engine's whole quoted literal. unescapeLiteral: the pure function that reads a whole literal back to its text. quoteIdentifier: the pure function that quotes a name so its closing quote cannot end it. binaryLiteral, under export, writes bytes as a literal the engine accepts. forms, which an engine may leave out, states the Create Table form, the inline row edit and the test data Studio writes under this writing. */
 export type SqlWriting = {
   readonly escapeLiteral: FunctionName;
   readonly unescapeLiteral: FunctionName;
@@ -1183,6 +1607,7 @@ export type SqlWriting = {
   readonly export: ExportFacts;
   /** The pure function that writes the request inserting documents at an address, for an engine whose console text is a request rather than a statement; null where the test data generator writes an INSERT. */
   readonly insertDocuments: FunctionName | null;
+  readonly forms?: WritingForms;
 } | null;
 
 /** What the inline edit reads for the engine: the type names that make a key column date-time, exact decimal and float64, each read against the first word of the column's declared type, lower-cased and with its wrappers off. */
@@ -1203,7 +1628,7 @@ export type KeyTypeName = string;
 /** The type names that make a key column float64, or all where every key column of the engine is float64. */
 export type Float64TypeNames = KeyTypeNames | "all";
 
-/** What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null. */
+/** What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null. compositeLiterals, which an engine may leave out, states how an INSERT writes the engine's array, map and row cells, and stands only beside a null typedLiteral. */
 export interface ExportFacts {
   readonly ddlTypes: DdlTypeSpellings;
   /** The bare declared type names the engine stands behind, written through as they are; empty where every bare name is re-spelled from its family. */
@@ -1218,12 +1643,93 @@ export interface ExportFacts {
   readonly rewriteDeclared: FunctionName | null;
   /** The pure function that answers a column's type from its declared type and its first value, or none to leave it; null where no type is read from a value. */
   readonly declareFromSample: FunctionName | null;
-  /** The pure function that writes a cell from its column's declared type, or none to leave it to the generic writer; null where the generic writer writes every cell. */
+  /** The pure function that writes a cell from its column's declared type, or none to leave it to the generic writer; null where the generic writer writes every cell, or where compositeLiterals writes the composite cells. */
   readonly typedLiteral: FunctionName | null;
   /** The pure function that prepares one literal writer per column from the declared types; null where no column has a writer of its own. */
   readonly columnWriters: FunctionName | null;
   readonly createTableKey: CreateTableKey;
+  readonly compositeLiterals?: CompositeLiterals;
 }
+
+/** How the SQL INSERT export writes a cell of an array, a map or a row column as the engine reads it back: each container by the declared type it is recognised by and the text around its elements, or null where the engine has no such container, and numberType, the element types whose number, or numeric text, is written bare. A container's declared type is read through the type vocabulary's numericWrapper; an element is written by its declared type: NULL for null, a container as its own form, a non-finite in a floatType element as nonFinite's literal, a number in a numberType element bare, and anything else as the generic writer writes it. Elements are joined with a comma and a space; a cell that does not have its container's shape skips its row with a comment naming the column. At least one container is stated, no two containers share a name without regard to case, and a map spelled as two arrays stands only beside an array container. */
+export interface CompositeLiterals {
+  /** The array container: declared by a call name, Name(T), or by a suffix, T[] or T[n]; its cell is a list. */
+  readonly array: CompositeArrayCall | CompositeArraySuffix | null;
+  /** The map container, declared Name(K, V), and how its entries are spelled. */
+  readonly map: CompositeMapInterleaved | CompositeMapPairs | CompositeMapArrays | null;
+  /** The row container, declared Name(T1, ...) or Name(a T1, ...), its fields by position or by name. */
+  readonly row: CompositeRowPositional | CompositeRowNamed | null;
+  readonly numberType: TypePattern;
+}
+
+/** An array declared by its call name, Name(T): written open, its elements, then close. */
+export interface CompositeArrayCall {
+  readonly declared: "call";
+  readonly name: CompositeTypeName;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** An array declared by a suffix, its element type followed by [] or by [ and digits and ]: written open, its elements, then close. */
+export interface CompositeArraySuffix {
+  readonly declared: "suffix";
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** A map written open, each key and its value as two arguments, k1, v1, k2, v2, then close. */
+export interface CompositeMapInterleaved {
+  readonly spelled: "interleaved";
+  readonly name: CompositeTypeName;
+  readonly cell: CompositeMapCell;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** A map written open, each key, separator and its value, the pairs joined by a comma and a space, then close. */
+export interface CompositeMapPairs {
+  readonly spelled: "pairs";
+  readonly name: CompositeTypeName;
+  readonly cell: CompositeMapCell;
+  readonly separator: CompositeText;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** A map written open, its keys as an array, a comma and a space, its values as an array, then close, each array in the array container's form; an empty map is open then close. */
+export interface CompositeMapArrays {
+  readonly spelled: "arrays";
+  readonly name: CompositeTypeName;
+  readonly cell: CompositeMapCell;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** How a map cell arrives: record, an object keyed by each key's text; entries, a list of objects each holding key and value. */
+export type CompositeMapCell = "record" | "entries";
+
+/** A row written open, its values by position, then close: from a list of the declared length, or from an object keyed by every declared field name, read in the declared order. */
+export interface CompositeRowPositional {
+  readonly spelled: "positional";
+  readonly name: CompositeTypeName;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** A row written open, each field name as the engine's literal, separator and its value, in the declared order, then close: from an object keyed by every declared field name. */
+export interface CompositeRowNamed {
+  readonly spelled: "named";
+  readonly name: CompositeTypeName;
+  readonly separator: CompositeText;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** The call name a container's declared type is recognised by, compared without regard to ASCII case: a letter, then up to 31 letters, digits or underscores. */
+export type CompositeTypeName = string;
+
+/** Text written around a container's elements, 1 to 16 printable ASCII characters or spaces, with no quote, backtick, backslash, semicolon, # or $, no two hyphens in a row, and no slash beside an asterisk, so it can never open or end a literal, end a statement, or open or close a comment. */
+export type CompositeText = string;
 
 /** How the engine spells each inferred kind of column in a CREATE TABLE. */
 export interface DdlTypeSpellings {
@@ -1233,6 +1739,37 @@ export interface DdlTypeSpellings {
   readonly boolean: SqlTypeSpelling;
   readonly timestamp: SqlTypeSpelling;
   readonly binary: SqlTypeSpelling;
+}
+
+/** The forms Studio writes for the engine under its SQL writing, each one's names, literals and binds written as the writing states: createTable, the grammar Studio's Create Table form writes, or null where it offers none; inlineRowEdit, whether the results grid offers its inline row edit; testData, whether the test data generator is offered. An engine that leaves the member out is offered none of the three, and one whose SQL writing is null has no place to state it. */
+export interface WritingForms {
+  readonly createTable: CreateTableForm;
+  readonly inlineRowEdit: FacetOffer;
+  readonly testData: FacetOffer;
+}
+
+/** The grammar Studio's Create Table form writes for the engine, or null where it offers none. autoIncrement: the auto-increment primary key's clause, or null where the engine cannot express one. columnConstraints: whether PRIMARY KEY and UNIQUE are column constraints the engine takes. keyType: the type of a key column that is not auto-increment, one of types. types: the types a column may be given, in the order the form lists them, the first an added column's default. */
+export type CreateTableForm = {
+  readonly autoIncrement: AutoIncrementKey;
+  readonly columnConstraints: boolean;
+  readonly keyType: SqlTypeSpelling;
+  readonly types: readonly SqlTypeSpelling[];
+} | null;
+
+/** An auto-increment primary key, or null where the engine cannot express one. clause: everything a key column's definition writes after its name, PRIMARY KEY included. sequence: whether the clause takes its values from a sequence the form creates first in the table's own container. */
+export type AutoIncrementKey = {
+  readonly clause: AutoIncrementClause;
+  readonly sequence: boolean;
+} | null;
+
+/** The clause an auto-increment key column's definition writes after its name, up to 96 characters, spelled as an SQL type is (sqlTypeSpelling): words separated by one space, the first opening with a letter, with at most one parenthesized argument list, so it fills one column's definition and never adds a column or ends its line or its statement. */
+export type AutoIncrementClause = string;
+
+/** A pattern Studio tests each statement that ran on the engine against, in any case, and re-reads the engine's object tree where it matches: its source as JavaScript's RegExp reads it, which must compile, and its one flag, i. It holds no inline modifier group and no named group, which not every runtime that compiles it reads. An engine that leaves the member out has its tree re-read after no statement. */
+export interface SchemaRefreshPattern {
+  readonly source: string;
+  /** i, so a statement's words match in any case. */
+  readonly flags: "i";
 }
 
 /** One SQL type as a CREATE TABLE writes it, verbatim, up to 64 characters: words separated by one space, the first opening with a letter, each of letters, digits or underscores, then at most one parenthesized argument list with its commas inside it, each argument such words, then words, so it fills one column's type, never adds a column and never ends its line or its statement. A type nested two deep is not admitted yet. */
@@ -1297,7 +1834,7 @@ export type CreateTableKey = {
 /** Whole SQL comment lines, each -- and a space, then text with no line break, then a line feed, up to 1024 characters in all, so the text written above a statement never becomes one. */
 export type CommentLines = string;
 
-/** What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each function named by the slot it fills. */
+/** What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, which is all a package's engine may name, or stating a declined change, or at columnDef and modifyColumn stating the data Studio writes the statement from. A written form stands only beside an sqlWriting, whose quoteIdentifier quotes every name the migration writes. */
 export type MigrationDdl = MigrationDdlRefused | MigrationDdlWritten | null;
 
 /** Migration DDL of an engine that writes no table DDL: the one comment line the migration holds in place of any statement, no transaction wrapper, and the reasons the line gives. */
@@ -1309,20 +1846,21 @@ export interface MigrationDdlRefused {
   readonly reasons: DdlReasons;
 }
 
-/** Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and the pure function that writes each statement from names the migration has already quoted. columnDef: one column's definition. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several. dropTable: a table dropped. reasons: every refusal sentence the writers print. */
+/** Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and for each statement the function that writes it from names the migration has already quoted, or a declined change, whose line Studio writes in the statement's place. columnDef: one column's definition, a function or the own-clause default kinds Studio writes it from. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several, or as one restated statement Studio writes from its stated words. dropTable: a table dropped. reasons: every refusal sentence the writers print. */
 export interface MigrationDdlWritten {
   readonly tableDdl: "written";
   readonly transactionWrapper: TransactionWrapper;
   readonly createTable: CreateTable;
-  readonly columnDef: FunctionName;
-  readonly createIndex: FunctionName;
-  readonly dropIndex: FunctionName;
-  readonly addForeignKey: FunctionName;
-  readonly dropForeignKey: FunctionName;
-  readonly addColumn: FunctionName;
-  readonly dropColumn: FunctionName;
-  readonly modifyColumn: FunctionName;
-  readonly dropTable: FunctionName;
+  /** One column's definition: the function that writes it, or the default kinds that name their own clause, which Studio writes it from. */
+  readonly columnDef: FunctionName | ColumnDefinitionForm;
+  readonly createIndex: MigrationSlot;
+  readonly dropIndex: MigrationSlot;
+  readonly addForeignKey: MigrationSlot;
+  readonly dropForeignKey: MigrationSlot;
+  readonly addColumn: MigrationSlot;
+  readonly dropColumn: MigrationSlot;
+  readonly modifyColumn: ModifyColumnSlot;
+  readonly dropTable: MigrationSlot;
   readonly reasons: DdlReasons;
 }
 
@@ -1335,24 +1873,72 @@ export type TransactionWrapper = {
 /** One statement of a transaction wrapper, up to 64 characters: words of letters separated by one space, ending in its one semicolon, so it is one statement on its line and never a second. */
 export type WrapperStatement = string;
 
-/** How the migration writes a CREATE TABLE for the engine: written, with the pure functions that write the primary key and a foreign key from quoted names, each inside the column list or as a statement after it, or refused, with the pure function that writes the line in its place for the quoted table. */
+/** How the migration writes a CREATE TABLE for the engine: written, with the functions that write the primary key and a foreign key from quoted names, each inside the column list or as a statement after it, or the declined change written after the statement in their place, or refused, with the declined change written in place of the statement. */
 export type CreateTable = CreateTableRefused | CreateTableWritten;
 
-/** A CREATE TABLE the engine refuses: createTableRefusal names the pure function that writes the line in its place for the quoted table. */
+/** A CREATE TABLE the engine refuses: createTableRefusal is the declined change whose line stands in its place, or in a bundled engine's declaration the name of the function that writes that line for the quoted table. */
 export interface CreateTableRefused {
   readonly kind: "refused";
-  readonly createTableRefusal: FunctionName;
+  readonly createTableRefusal: MigrationSlot;
 }
 
-/** A CREATE TABLE the engine writes: primaryKey names the pure function that writes the primary key from the quoted key columns, and foreignKey the one that writes a foreign key of the quoted table. */
+/** A CREATE TABLE the engine writes: primaryKey names the function that writes the primary key from the quoted key columns, and foreignKey the one that writes a foreign key of the quoted table, or either states the declined change written after the statement in its place. */
 export interface CreateTableWritten {
   readonly kind: "written";
-  readonly primaryKey: FunctionName;
-  readonly foreignKey: FunctionName;
+  readonly primaryKey: MigrationSlot;
+  readonly foreignKey: MigrationSlot;
 }
 
-/** The whole migration after its header for an engine that writes no table DDL: one SQL comment line, -- and a space, then text with no line break, up to 1024 characters, so it is never a statement. */
+/** The whole migration after its header for an engine that writes no table DDL: one SQL comment line, -- and a space, then text with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C), up to 1024 characters, so it is never a statement. */
 export type MigrationRefusal = string;
+
+/** One slot of a migration DDL: the name of one of Studio's shared migration DDL functions for the slot, or in a bundled engine's declaration of a function Studio holds for that engine, or a declined change. */
+export type MigrationSlot = FunctionName | MigrationDecline;
+
+/** The modifyColumn slot: the name of one of Studio's shared migration DDL functions for it, or in a bundled engine's declaration of a function Studio holds for that engine, a declined change, or a column restatement Studio writes the change from. */
+export type ModifyColumnSlot = FunctionName | MigrationDecline | ColumnRestatement;
+
+/** A column definition Studio writes as <column> <type>, then NOT NULL for a column that takes no null, then its default: a default whose text starts with one of ownClauseDefaultKinds and a space names its own clause and is written as it is, and any other default is written after DEFAULT. The type falls back to the source type, then TEXT. */
+export interface ColumnDefinitionForm {
+  /** The default kinds that name their own clause, each once, DEFAULT never among them. */
+  readonly ownClauseDefaultKinds: readonly OwnClauseDefaultKind[];
+}
+
+/** A default kind that names its own clause: an upper-case letter, then up to 31 upper-case letters or underscores, and never DEFAULT. */
+export type OwnClauseDefaultKind = string;
+
+/** A column default kind: DEFAULT, or a kind that names its own clause; an upper-case letter, then up to 31 upper-case letters or underscores. */
+export type ColumnDefaultKind = string;
+
+/** A column change written as one restated statement, from the facts restate states. */
+export interface ColumnRestatement {
+  readonly restate: ColumnRestatementFacts;
+}
+
+/** A column change Studio writes as ALTER TABLE <table> <words> <column> <type>, then its nullability, then its default as the columnDef slot's own-clause default kinds write it, or after DEFAULT where columnDef names a function, then a semicolon; the type falls back to the source type, then TEXT. nullability: inType writes nothing, since the type states it; nullOrNotNull writes NOT NULL for a column that takes no null and NULL otherwise. removeDroppedDefault: null where restating the column drops its default, or the statement that removes a default the column had and no longer has. */
+export interface ColumnRestatementFacts {
+  readonly words: DdlWords;
+  readonly nullability: "inType" | "nullOrNotNull";
+  readonly removeDroppedDefault: DroppedDefaultRemoval | null;
+}
+
+/** The statement that removes a dropped default, written after the restated change: ALTER TABLE <table> <words> <column> <removal words> <kind>; where the kind of the dropped default, an own-clause kind its text starts with and a space or else DEFAULT, is one of kinds, each a DEFAULT or one of the columnDef slot's own-clause default kinds, and otherwise otherKind's line, its fills replaced by the values the SDK's MIGRATION_REMOVAL_FILLS names. */
+export interface DroppedDefaultRemoval {
+  readonly words: DdlWords;
+  readonly kinds: readonly ColumnDefaultKind[];
+  readonly otherKind: MigrationDecline;
+}
+
+/** One to four upper-case words separated by one space, written between two names of a statement, so they never end it. */
+export type DdlWords = string;
+
+/** A change the engine declines: decline, the one comment line Studio writes in the statement's place, after the statement for a CREATE TABLE key, each fill replaced by the value the SDK's MIGRATION_DECLINE_FILLS names for its slot with every line break made a space. */
+export interface MigrationDecline {
+  readonly decline: MigrationDeclineLine;
+}
+
+/** A declined change's line: one SQL comment line, -- and a space, then text up to 1024 characters in all, a brace only in a fill {name}, a lower-case letter then up to 31 lower-case letters or digits, and no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type MigrationDeclineLine = string;
 
 /** Every refusal sentence the engine's migration DDL can print, each once, in the row's order; an empty list where it prints none. */
 export type DdlReasons = readonly DdlReason[];
@@ -1375,7 +1961,7 @@ export type SqlGenerators = {
 /** The count Generate Count Query writes for the engine, COUNT(*) where the engine's is the shared one: one aggregate call over every row, a letter, then letters, digits or underscores, then (*), up to 64 characters, so it fills one expression of the statement Studio writes and never adds a clause or a statement. */
 export type CountExpression = string;
 
-/** What the engine asks of the gates Studio decides before or around a provider. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's row of Studio's grant register allows, a row keyed by the package's name, version and digest, and reads a claim where no row exists at its restrictive value, named at the end of each member's description. */
+/** What the engine asks of the gates Studio decides before or around a provider. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows (docs/providers/CONTRACT.md, M-84), and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. */
 export interface PolicyClaims {
   readonly writeReach: WriteReachClaim;
   /** Whether the engine's provider opens its handle under a file-access posture, opening with external file access off where the caller's is denied, so a denied handle and a full-reach one never share a cached provider or a borrowed handle. Restrictive value: true. */
@@ -1404,7 +1990,7 @@ export type MaskingExemption = {
 /** What Studio's code can write on the engine. none: no code of the provider can send a write on any write path. guarded: every write path it has is refused by a named gate while read-only mode holds. open: at least one path sends a write no Studio gate refuses. Studio keeps a connection's read-only mode only where the reach is not open, so no manifest states read-only enforcement. Restrictive value: open, under which read-only mode is refused, ordered open, guarded, none from the most restrictive. */
 export type WriteReachClaim = "none" | "guarded" | "open";
 
-/** What the engine asks of the gates Studio's MCP server decides. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's row of Studio's grant register allows, a row keyed by the package's name, version and digest, and reads a claim where no row exists at its restrictive value, named at the end of each member's description. The engines agent and MCP statements run on are Studio's own record, which no manifest states. */
+/** What the engine asks of the gates Studio's MCP server decides. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant allows (docs/providers/CONTRACT.md, M-84), and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. The engines agent and MCP statements run on are Studio's own record, which no manifest states. */
 export interface McpClaims {
   /** Whether a connection of the engine may be exposed to MCP clients at all. Restrictive value: false. */
   readonly exposable: boolean;
@@ -1480,7 +2066,7 @@ export type InlineEditRefusal = {
   readonly reason: string;
 } | null;
 
-/** The engine's object model, which an engine whose package offers objects.tree or objects.source, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, and how a container is addressed, named and walked. Every member is required, written as null, false or an empty list where the engine has none. */
+/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except the members added after M-8's amendment (docs/providers/CONTRACT.md): keyScan, whose absence reads as null, and declaresForeignKeys, whose absence claims neither. */
 export interface ObjectModel {
   /** The engine's container levels, outermost first, exactly one of four lists: none where every object is addressed by its bare name, a lone schema, a lone catalog, or a catalog then the schema inside it. */
   readonly containerLevels: readonly ContainerLevel[];
@@ -1502,6 +2088,26 @@ export interface ObjectModel {
   readonly schemaDiffScope: "agent-walk" | "session-container" | null;
   /** The object kinds whose names the engine masks in what its read-only statement path answers machine readers, each once; every one a kind the model states. */
   readonly maskedNameKinds: readonly ObjectKindId[];
+  /** The shape of the walk objects.keyScan pages through the engine's key space, stated exactly where the package offers objects.keyScan; null, or absent, where it does not. */
+  readonly keyScan?: KeyScanShape | null;
+  /** Whether the engine declares foreign keys: false where it has none to declare, so a read that finds none says the engine declares none, and true where it declares them; left out where the engine claims neither. */
+  readonly declaresForeignKeys?: boolean;
+}
+
+/** The shape of an engine's key scan walk: the page sizes a request may ask for, the separator its key names nest by, and how its cursor, its pattern and its total are spelled. Each spelling is the one value an engine needs so far, widened by the engine that needs another (a glob pattern, an opaque cursor, a walk total), and the shape names no levels and no container database for the same reason. */
+export interface KeyScanShape {
+  /** The keys a page asks for where the reader names no count, at most maxCount. */
+  readonly defaultCount: number;
+  /** The most keys a page may ask for. */
+  readonly maxCount: number;
+  /** The text a key name nests by, which the key browser groups keys on. */
+  readonly separator: string;
+  /** decimal: a cursor is one or more ASCII digits, and the first page's is 0. */
+  readonly cursor: "decimal";
+  /** prefix: a pattern is a literal text every key a page answers begins with. */
+  readonly pattern: "prefix";
+  /** none: the walk counts no total, so a page answers a total of 0. */
+  readonly totalScope: "none";
 }
 
 /** One container level, in the engine's own words. id: its structural role, catalog for the outer of two levels or a lone catalog, and schema for the inner of two levels or a lone schema, as containerLevels admits them. */
@@ -1558,9 +2164,9 @@ export interface KindRowAction {
   readonly activates: boolean;
 }
 
-/** Which containers the agent's grounding walk reads, where it reads fewer than all. session-default: the one container the deepest level marks as the session's default, and each container alsoWalk names by its full path. whenNoDefault, where the deepest level marks no default: parent-default-children reads the children of the one container the level above marks as its default, but each child skip names; null where no container is read beyond alsoWalk. */
+/** Which containers the agent's grounding walk reads, where it reads fewer than all. session-default: the one container the deepest level marks as the session's default, and each container alsoWalk names by its full path. whenNoDefault, where the deepest level marks no default: parent-default-children reads the children of the one container the level above marks as its default, but each child skip names; null where no container is read beyond alsoWalk. none: the walk reads no container, since every open whose policy is read-only answers no container and no object; the run is ungrounded. */
 export interface AgentWalkScope {
-  readonly mode: "session-default";
+  readonly mode: "session-default" | "none";
   readonly alsoWalk: readonly ContainerPath[];
   readonly whenNoDefault: AgentWalkWhenNoDefault | null;
 }
@@ -1579,7 +2185,11 @@ export interface CompatibilityEntry {
   readonly product: string;
   readonly versions: VersionRange | VersionList | ServiceVersions;
   readonly tested: readonly TestedVersion[];
+  readonly notes?: readonly CompatibilityNote[];
 }
+
+/** One sentence about the product, which Studio shows as declared beside it: up to 300 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type CompatibilityNote = string;
 
 export type ProductVersion = string;
 
@@ -1616,3 +2226,192 @@ export interface ImageReference {
 
 /** The tag of a tagged value, the form a value JSON cannot carry takes when it crosses a JSON boundary: an object whose own keys are exactly $ (the tag) and v (its payload). The value and payload each tag carries are stated by the value codec, @libredb/provider-sdk/values. */
 export type ValueTag = "i64" | "bytes" | "ts" | "nf" | "obj";
+
+/** How Studio draws the engine (docs/providers/CONTRACT.md, clause M-92), each part optional: labels, the words its panels name the engine's objects and actions by; icon, its mark as shapes Studio draws itself; color, its identity colour. An absent part reads as Studio's default labels, neutral icon or neutral colour. */
+export interface Presentation {
+  readonly labels?: PresentationLabels;
+  readonly icon?: PresentationIcon;
+  readonly color?: IdentityColor;
+}
+
+/** The words Studio's panels name the engine's objects and actions by, in place of its default ones: the names of an object and a row, singular and plural; the actions on an object; the search field's placeholder; the maintenance cards' labels, titles and descriptions; and, each optional, the operation the vacuum action runs, the reindex card's words, and the sentences the slow query, session and table statistics panels show. Words people read, never a sentence a prompt says. */
+export interface PresentationLabels {
+  readonly entityName: LabelName;
+  readonly entityNamePlural: LabelName;
+  readonly rowName: LabelName;
+  readonly rowNamePlural: LabelName;
+  readonly selectAction: LabelAction;
+  readonly generateAction: LabelAction;
+  readonly analyzeAction: LabelAction;
+  readonly vacuumAction: LabelAction;
+  readonly vacuumActionOperation?: LabelMaintenanceType;
+  readonly searchPlaceholder: LabelPlaceholder;
+  readonly analyzeGlobalLabel: LabelAction;
+  readonly analyzeGlobalTitle: LabelTitle;
+  readonly analyzeGlobalDesc: LabelDescription;
+  readonly vacuumGlobalLabel: LabelAction;
+  readonly vacuumGlobalTitle: LabelTitle;
+  readonly vacuumGlobalDesc: LabelDescription;
+  readonly reindexGlobalLabel?: LabelAction;
+  readonly reindexGlobalTitle?: LabelTitle;
+  readonly reindexGlobalDesc?: LabelDescription;
+  readonly slowQueriesEmptyState?: LabelDescription;
+  readonly sessionsEmptyState?: LabelDescription;
+  readonly tableStatsCaption?: LabelDescription;
+}
+
+/** A name of an object or a row, such as Topic or Messages: up to 32 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type LabelName = string;
+
+/** An action's or a maintenance card's label: up to 48 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type LabelAction = string;
+
+/** The search field's placeholder: up to 80 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type LabelPlaceholder = string;
+
+/** A maintenance card's title: up to 96 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type LabelTitle = string;
+
+/** A sentence a card or a panel shows: up to 512 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type LabelDescription = string;
+
+/** The maintenance operation the vacuum action runs, where it is not vacuum. */
+export type LabelMaintenanceType = "vacuum" | "analyze" | "reindex" | "kill" | "optimize" | "check";
+
+/** The engine's mark: up to 24 shapes Studio draws in order, inside its own 24-unit frame and with its own stroke, which a filled shape may state it is drawn without (docs/providers/CONTRACT.md, clause C-119). A shape is data, never markup: no other element, attribute or text is read. */
+export interface PresentationIcon {
+  readonly shapes: readonly IconShape[];
+}
+
+/** One shape of a mark: an object whose one key names the shape. */
+export type IconShape = IconCircleShape | IconEllipseShape | IconRectShape | IconPathShape | IconPolylineShape;
+
+/** A circle. */
+export interface IconCircleShape {
+  readonly circle: IconCircle;
+}
+
+/** An ellipse. */
+export interface IconEllipseShape {
+  readonly ellipse: IconEllipse;
+}
+
+/** A rectangle. */
+export interface IconRectShape {
+  readonly rect: IconRect;
+}
+
+/** A path. */
+export interface IconPathShape {
+  readonly path: IconPath;
+}
+
+/** A polyline. */
+export interface IconPolylineShape {
+  readonly polyline: IconPolyline;
+}
+
+/** A circle: its centre and radius. */
+export interface IconCircle {
+  readonly cx: IconCoordinate;
+  readonly cy: IconCoordinate;
+  readonly r: IconCoordinate;
+  readonly fill?: IconFill;
+  readonly stroke?: IconStroke;
+}
+
+/** An ellipse: its centre and its two radii. */
+export interface IconEllipse {
+  readonly cx: IconCoordinate;
+  readonly cy: IconCoordinate;
+  readonly rx: IconCoordinate;
+  readonly ry: IconCoordinate;
+  readonly fill?: IconFill;
+  readonly stroke?: IconStroke;
+}
+
+/** A rectangle: its corner, its size and, optionally, its corners' radius. */
+export interface IconRect {
+  readonly x: IconCoordinate;
+  readonly y: IconCoordinate;
+  readonly width: IconCoordinate;
+  readonly height: IconCoordinate;
+  readonly rx?: IconCoordinate;
+  readonly fill?: IconFill;
+  readonly stroke?: IconStroke;
+}
+
+/** A path: its data. */
+export interface IconPath {
+  readonly d: IconPathData;
+  readonly fill?: IconFill;
+  readonly stroke?: IconStroke;
+}
+
+/** A polyline: its points. */
+export interface IconPolyline {
+  readonly points: IconPoints;
+  readonly fill?: IconFill;
+  readonly stroke?: IconStroke;
+}
+
+/** A coordinate or a length on the mark's 24-unit grid, from 0 to 24. */
+export type IconCoordinate = number;
+
+/** A path's data in the SVG path grammar: up to 512 characters, beginning with a moveto, of the grammar's command letters (M, L, H, V, C, S, Q, T, A and Z, each in either case), digits, signs, dots, commas and spaces. */
+export type IconPathData = string;
+
+/** A polyline's points: up to 256 characters of digits, signs, dots, commas and spaces. */
+export type IconPoints = string;
+
+/** A filled shape's stroke: none, so Studio draws it without its own stroke. Only a shape whose fill is the mark's colour states it, since an unfilled shape without a stroke draws nothing. */
+export type IconStroke = "none";
+
+/** A shape's fill: none, its default, or the mark's colour. */
+export type IconFill = "none" | "currentColor";
+
+/** One of the identity colours of Studio's theme (src/styles/theme.css), each a hue's base or its -alt step. */
+export type IdentityColor =
+  | "hue-amber"
+  | "hue-amber-alt"
+  | "hue-blue"
+  | "hue-blue-alt"
+  | "hue-cyan"
+  | "hue-cyan-alt"
+  | "hue-emerald"
+  | "hue-emerald-alt"
+  | "hue-fuchsia"
+  | "hue-fuchsia-alt"
+  | "hue-green"
+  | "hue-green-alt"
+  | "hue-indigo"
+  | "hue-indigo-alt"
+  | "hue-lime"
+  | "hue-lime-alt"
+  | "hue-mauve"
+  | "hue-mist"
+  | "hue-neutral"
+  | "hue-olive"
+  | "hue-orange"
+  | "hue-orange-alt"
+  | "hue-pink"
+  | "hue-pink-alt"
+  | "hue-purple"
+  | "hue-purple-alt"
+  | "hue-red"
+  | "hue-red-alt"
+  | "hue-rose"
+  | "hue-rose-alt"
+  | "hue-sky"
+  | "hue-sky-alt"
+  | "hue-slate"
+  | "hue-slate-alt"
+  | "hue-stone"
+  | "hue-taupe"
+  | "hue-teal"
+  | "hue-teal-alt"
+  | "hue-violet"
+  | "hue-violet-alt"
+  | "hue-yellow"
+  | "hue-yellow-alt"
+  | "hue-zinc";

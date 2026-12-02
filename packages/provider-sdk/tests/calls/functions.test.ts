@@ -1,0 +1,706 @@
+/**
+ * The function table's slots and the check of a function's answer (docs/providers/CONTRACT.md, clause M-32):
+ * `readFunctionSlots` reads the names an engine states at the table's slots by their descriptors, and
+ * `checkFunctionAnswer` holds what a function Studio calls answered to its slot's form and bound, answering Studio's own
+ * copy of a container. Each case builds its answers in memory; no function of an answer is called.
+ */
+import { describe, expect, test } from "bun:test";
+import {
+  ANSWER_LIST_MAX,
+  type AnsweredFunctionSlot,
+  CAPTURE_NAME_MAX_CHARACTERS,
+  CAPTURE_TEXT_MAX_CHARACTERS,
+  checkFunctionAnswer,
+  COMPOSED_STATEMENT_MAX_BYTES,
+  type ColumnSchema,
+  DIALECT_REQUEST_MAX_BYTES,
+  type DialectRequestFunction,
+  dialectRequestArguments,
+  ESTIMATE_NAME_MAX_CHARACTERS,
+  FUNCTION_ANSWER_FORMS,
+  FUNCTION_TABLE_SLOTS,
+  REQUEST_IDENTITY_MAX_CHARACTERS,
+  readFunctionSlots,
+  SEED_REFUSAL_SENTENCE_MAX_CHARACTERS,
+  SEED_REFUSALS_MAX,
+  SHAPE_TEST_MAX_BYTES,
+} from "@libredb/provider-sdk/calls";
+
+const COLUMNS = "/agent/overlay/dialect/catalogRead/compose/columns";
+const SCHEMA = "/agent/overlay/dialect/catalogRead/declaredSchema";
+const EMAIL = "/agent/overlay/dialect/profileComposition/shapeTests/email";
+const BUILD = "/agent/overlay/dialect/statistics/build";
+const CAPTURE = "/agent/overlay/dialect/catalogCapture/build";
+const READER = "/statementLanguageData/agent/request/reader";
+const TREE_CLICK = "/editor/dialect/requestFunctions/table";
+const GENERATE_QUERY = "/editor/dialect/requestFunctions/select";
+const SEED_CHECK = "/connection/connectionString/seedCheck";
+
+/** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
+function captureRows(): Map<string, readonly Record<string, unknown>[]> {
+  return new Map<string, readonly Record<string, unknown>[]>([
+    ["columns", [{ t: "a" }, { t: "b" }]],
+    ["indexes", [{ t: "a" }]],
+  ]);
+}
+
+/** A table of the capture's form, named `name`. */
+function capturedTable(name: string): Record<string, unknown> {
+  return { name, columns: [], indexes: [], foreignKeys: [] };
+}
+
+/** What `checkFunctionAnswer` answered for `answer` at `slot`, as `read` or the refusal. */
+function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly unknown[] = []): string {
+  const check = checkFunctionAnswer(slot, answer, handed);
+  return check.kind === "read" ? "read" : check.refusal;
+}
+
+describe("readFunctionSlots", () => {
+  test("reads the names an engine states at the table's seventeen slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(17);
+    expect(FUNCTION_TABLE_SLOTS.slice(-4)).toEqual([READER, TREE_CLICK, GENERATE_QUERY, SEED_CHECK]);
+    const engine = {
+      agent: {
+        overlay: {
+          dialect: {
+            catalogRead: {
+              compose: { columns: "catalog", relations: "catalog", indexes: "indexes", statistics: "stats" },
+              declaredSchema: null,
+              retry: null,
+              mapRows: "mapRows",
+            },
+            profileComposition: null,
+            statistics: { build: "build" },
+            catalogCapture: null,
+          },
+          grounding: "grounding",
+        },
+      },
+      statementLanguageData: { agent: { request: { reader: "readRequest" } } },
+      editor: { dialect: { name: "acme", requestFunctions: { table: "treeClick", select: "generateQuery" } } },
+      connection: { connectionString: { accepted: false, urlTls: "readUrlTls", seedCheck: "checkSeed" } },
+    };
+
+    expect(readFunctionSlots(engine)).toEqual({
+      names: [
+        { slot: COLUMNS, name: "catalog" },
+        { slot: "/agent/overlay/dialect/catalogRead/compose/relations", name: "catalog" },
+        { slot: "/agent/overlay/dialect/catalogRead/compose/indexes", name: "indexes" },
+        { slot: "/agent/overlay/dialect/catalogRead/compose/statistics", name: "stats" },
+        { slot: "/agent/overlay/dialect/catalogRead/mapRows", name: "mapRows" },
+        { slot: BUILD, name: "build" },
+        { slot: "/agent/overlay/grounding", name: "grounding" },
+        { slot: READER, name: "readRequest" },
+        { slot: TREE_CLICK, name: "treeClick" },
+        { slot: GENERATE_QUERY, name: "generateQuery" },
+        { slot: SEED_CHECK, name: "checkSeed" },
+      ],
+      unread: [],
+    });
+    expect(readFunctionSlots({ agent: { statementLanguage: null, overlay: null } })).toEqual({ names: [], unread: [] });
+    // Data, its agent part or its form's reader that is null or absent states no reader.
+    for (const statementLanguageData of [
+      null,
+      { agent: null },
+      { agent: { request: {} } },
+      { agent: { request: { reader: null } } },
+    ]) {
+      expect(readFunctionSlots({ agent: { overlay: null }, statementLanguageData })).toEqual({ names: [], unread: [] });
+    }
+    // A dialect of null, or one stating no request functions, states no name at the editor's slots.
+    for (const editor of [{ dialect: null }, { dialect: { name: "acme", generators: null } }]) {
+      expect(readFunctionSlots({ agent: { overlay: null }, editor })).toEqual({ names: [], unread: [] });
+    }
+    // A connection string offer of null, or one whose seed check is null, states no seed check.
+    for (const connection of [{ connectionString: null }, { connectionString: { seedCheck: null } }]) {
+      expect(readFunctionSlots({ agent: { overlay: null }, connection })).toEqual({ names: [], unread: [] });
+    }
+  });
+
+  test("an accessor is reported once and its getter never called, and a value of another type is reported unread", () => {
+    let calls = 0;
+    const dialect = { catalogRead: "catalogRead", statistics: { build: 5 } };
+    Object.defineProperty(dialect, "profileComposition", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return null;
+      },
+    });
+
+    expect(readFunctionSlots({ agent: { overlay: { dialect, grounding: null } } })).toEqual({
+      names: [],
+      unread: [
+        { kind: "unreadable", pointer: "/agent/overlay/dialect/catalogRead" },
+        { kind: "accessor", pointer: "/agent/overlay/dialect/profileComposition" },
+        { kind: "unreadable", pointer: BUILD },
+      ],
+    });
+    expect(calls).toBe(0);
+  });
+});
+
+describe("checkFunctionAnswer", () => {
+  test("a request reading answers admitted with an identity or a refusal code, and nothing else", () => {
+    expect(FUNCTION_ANSWER_FORMS[READER]).toBe("request-reading");
+    const admitted = { admitted: true, identity: "get:sysName" };
+    const read = checkFunctionAnswer(READER, admitted, ["get sysName"]);
+    expect(read).toEqual({ kind: "read", answer: { admitted: true, identity: "get:sysName" } });
+    if (read.kind !== "read") throw new Error("the admitted reading was refused");
+    expect(read.answer).not.toBe(admitted);
+    expect(Object.isFrozen(read.answer)).toBe(true);
+    const refused = checkFunctionAnswer(
+      READER,
+      Object.assign(Object.create(null), { admitted: false, refusal: "not-a-get" }),
+      [],
+    );
+    expect(refused).toEqual({ kind: "read", answer: { admitted: false, refusal: "not-a-get" } });
+    if (refused.kind === "read") expect(Object.isFrozen(refused.answer)).toBe(true);
+
+    let calls = 0;
+    const getter = { admitted: true };
+    Object.defineProperty(getter, "identity", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return "get:sysName";
+      },
+    });
+    class Reading {
+      readonly admitted = true;
+      readonly identity = "get:sysName";
+    }
+    const cases: [string, unknown, string][] = [
+      ["a promise", Promise.resolve(admitted), "thenable"],
+      ["an extra own key", { ...admitted, note: "x" }, "wrong-form"],
+      ["admitted not a boolean", { admitted: "true", identity: "x" }, "wrong-form"],
+      ["an identity beside a refusal", { admitted: false, refusal: "not-a-get", identity: "x" }, "wrong-form"],
+      ["a refusal beside an identity", { admitted: true, identity: "x", refusal: "not-a-get" }, "wrong-form"],
+      ["an admitted reading with no identity", { admitted: true }, "wrong-form"],
+      ["a refused reading with no refusal", { admitted: false }, "wrong-form"],
+      ["a getter", getter, "wrong-form"],
+      ["a class instance", new Reading(), "wrong-form"],
+      ["a text", "get:sysName", "wrong-form"],
+      ["null", null, "wrong-form"],
+      ["an identity that is no text", { admitted: true, identity: 5 }, "wrong-form"],
+      ["a refusal not of the code form", { admitted: false, refusal: "Not A Get" }, "wrong-form"],
+      ["a refusal past 32 characters", { admitted: false, refusal: "r".repeat(33) }, "wrong-form"],
+      ["a refusal that is no text", { admitted: false, refusal: 1 }, "wrong-form"],
+    ];
+    for (const [name, answer, refusal] of cases) {
+      expect({ name, verdict: verdict(READER, answer, []) }).toEqual({ name, verdict: refusal });
+    }
+    expect(calls).toBe(0);
+  });
+
+  test("a request reading's identity is a text of 1 to 65,536 code units", () => {
+    expect(REQUEST_IDENTITY_MAX_CHARACTERS).toBe(65_536);
+    const reading = (identity: string) => verdict(READER, { admitted: true, identity });
+    expect(reading("x".repeat(REQUEST_IDENTITY_MAX_CHARACTERS))).toBe("read");
+    expect(reading("x".repeat(REQUEST_IDENTITY_MAX_CHARACTERS + 1))).toBe("over-bound");
+    expect(reading("")).toBe("empty");
+    // Counted in UTF-16 code units, so a character outside the basic plane counts two.
+    expect(reading("\u{1F600}".repeat(REQUEST_IDENTITY_MAX_CHARACTERS / 2))).toBe("read");
+    expect(reading(`\u{1F600}${"x".repeat(REQUEST_IDENTITY_MAX_CHARACTERS - 1)}`)).toBe("over-bound");
+  });
+
+  test("a text slot's answer is held to its form and bound, a promise refused whatever the slot", () => {
+    const rows: [AnsweredFunctionSlot, number, boolean][] = [
+      [COLUMNS, COMPOSED_STATEMENT_MAX_BYTES, false],
+      [EMAIL, SHAPE_TEST_MAX_BYTES, false],
+      [SCHEMA, 128, true],
+    ];
+    for (const [slot, bound, characters] of rows) {
+      const promise = Promise.resolve("SELECT 1");
+      expect({
+        slot,
+        within: verdict(slot, "x".repeat(bound)),
+        past: verdict(slot, "x".repeat(bound + 1)),
+        empty: verdict(slot, ""),
+        number: verdict(slot, 42),
+        object: verdict(slot, { toString: () => "SELECT 1" }),
+        promise: verdict(slot, promise),
+      }).toEqual({
+        slot,
+        within: "read",
+        past: "over-bound",
+        empty: "empty",
+        number: "wrong-form",
+        object: "wrong-form",
+        promise: "thenable",
+      });
+      // A byte bound counts UTF-8 bytes, a character bound characters: two bytes each, half the bound in characters.
+      expect({ slot, wide: verdict(slot, "é".repeat(bound / 2 + 1)) }).toEqual({
+        slot,
+        wide: characters ? "read" : "over-bound",
+      });
+    }
+    const read = checkFunctionAnswer(COLUMNS, "SELECT 1", []);
+    expect(read).toEqual({ kind: "read", answer: "SELECT 1" });
+  });
+
+  test("a request answer is a text of 1 to 2,097,152 bytes with no control character but a line feed, or null", () => {
+    expect(DIALECT_REQUEST_MAX_BYTES).toBe(2_097_152);
+    for (const slot of [TREE_CLICK, GENERATE_QUERY] as const) {
+      expect(FUNCTION_ANSWER_FORMS[slot]).toBe("request");
+      const within = {
+        one: verdict(slot, "x"),
+        bound: verdict(slot, "x".repeat(2_097_152)),
+        lineFeed: verdict(slot, '{\n  "read": ["coil"]\n}'),
+        decline: verdict(slot, null),
+      };
+      expect(within).toEqual({ one: "read", bound: "read", lineFeed: "read", decline: "read" });
+      expect(checkFunctionAnswer(slot, null, [["coil"]])).toEqual({ kind: "read", answer: null });
+      expect(checkFunctionAnswer(slot, "walk coil", [["coil"]])).toEqual({ kind: "read", answer: "walk coil" });
+      // The bound counts UTF-8 bytes: two bytes each, so a text under the bound in units is over it in bytes.
+      const wide = "\u00e9".repeat(DIALECT_REQUEST_MAX_BYTES / 2 + 1);
+      expect(wide.length).toBeLessThan(DIALECT_REQUEST_MAX_BYTES);
+      expect({
+        past: verdict(slot, "x".repeat(2_097_153)),
+        wide: verdict(slot, wide),
+        empty: verdict(slot, ""),
+        number: verdict(slot, 42),
+        record: verdict(slot, { text: "walk coil" }),
+        promise: verdict(slot, Promise.resolve("walk coil")),
+      }).toEqual({
+        past: "over-bound",
+        wide: "over-bound",
+        empty: "empty",
+        number: "wrong-form",
+        record: "wrong-form",
+        promise: "thenable",
+      });
+      for (const code of [0x00, 0x09, 0x0d, 0x1f, 0x7f, 0x85, 0x9f]) {
+        expect({ code, verdict: verdict(slot, `walk ${String.fromCharCode(code)}coil`) }).toEqual({
+          code,
+          verdict: "control-character",
+        });
+      }
+    }
+  });
+
+  test("a request answer holding a format character (category Cf) or a line or paragraph separator is refused", () => {
+    for (const slot of [TREE_CLICK, GENERATE_QUERY] as const) {
+      const cases: [string, string][] = [
+        ["soft hyphen", "\u00ad"],
+        ["zero width space", "\u200b"],
+        ["right-to-left override", "\u202e"],
+        ["left-to-right isolate", "\u2066"],
+        ["byte order mark", "\ufeff"],
+        ["line separator", "\u2028"],
+        ["paragraph separator", "\u2029"],
+      ];
+      for (const [name, character] of cases) {
+        expect({ slot, name, verdict: verdict(slot, `walk ${character}coil`) }).toEqual({
+          slot,
+          name,
+          verdict: "format-character",
+        });
+      }
+      // A line feed is a request's own line break, so it is still read; so is a letter outside ASCII.
+      expect(verdict(slot, "walk\ncoil")).toBe("read");
+      expect(verdict(slot, "walk caf\u00e9")).toBe("read");
+    }
+  });
+
+  test("a seed check's answer is a bounded list of a field and a one-line sentence", () => {
+    expect(FUNCTION_ANSWER_FORMS[SEED_CHECK]).toBe("seed-refusals");
+    expect([SEED_REFUSALS_MAX, SEED_REFUSAL_SENTENCE_MAX_CHARACTERS]).toEqual([64, 2_000]);
+    const refusal = (field: string, sentence: string) => ({ field, sentence });
+    const seed = (answer: unknown) => verdict(SEED_CHECK, answer, [{ fields: {}, unjudged: [], nonBlankSecrets: [] }]);
+
+    // The empty list admits the entry; a list is read as Studio's own frozen copy of frozen records.
+    expect(checkFunctionAnswer(SEED_CHECK, [], [])).toEqual({ kind: "read", answer: [] });
+    const one = [refusal("agentReadRoots", "List at most 32 read roots.")];
+    const read = checkFunctionAnswer(SEED_CHECK, one, []);
+    expect(read).toEqual({ kind: "read", answer: one });
+    if (read.kind !== "read") throw new Error("the seed check's answer was refused");
+    expect(read.answer).not.toBe(one);
+    expect(read.answer[0]).not.toBe(one[0]);
+    expect([Object.isFrozen(read.answer), Object.isFrozen(read.answer[0])]).toEqual([true, true]);
+    const most = Array.from({ length: SEED_REFUSALS_MAX }, (_, index) => refusal(`field${index}`, "Refused."));
+    expect(seed(most)).toBe("read");
+    expect(seed([...most, refusal("host", "Refused.")])).toBe("over-bound");
+    expect(seed(Promise.resolve([]))).toBe("thenable");
+
+    // A list of another kind, an item of another form, a getter or a field name of another form is of another form.
+    class Refusals extends Array<unknown> {}
+    const holed: unknown[] = [refusal("host", "Refused.")];
+    holed.length = 2;
+    const accessorIndex: unknown[] = [];
+    let getterCalls = 0;
+    Object.defineProperty(accessorIndex, "0", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return refusal("host", "Refused.");
+      },
+    });
+    const accessorSentence = { field: "host" };
+    Object.defineProperty(accessorSentence, "sentence", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return "Refused.";
+      },
+    });
+    const wrongForms: [string, unknown][] = [
+      ["null", null],
+      ["a record", { field: "host", sentence: "Refused." }],
+      ["a set", new Set([refusal("host", "Refused.")])],
+      ["an array subclass", Refusals.from([refusal("host", "Refused.")])],
+      ["a hole", holed],
+      ["an accessor index", accessorIndex],
+      ["a text item", ["host"]],
+      ["an item with a third key", [{ ...refusal("host", "Refused."), code: "x" }]],
+      ["an item without a sentence", [{ field: "host" }]],
+      ["a getter sentence", [accessorSentence]],
+      ["a sentence that is no text", [refusal("host", 42 as unknown as string)]],
+      ["a field with an upper-case start", [refusal("Host", "Refused.")]],
+      ["a field with a hyphen", [refusal("read-roots", "Refused.")]],
+      ["an empty field", [refusal("", "Refused.")]],
+      ["a field past 64 characters", [refusal(`f${"x".repeat(64)}`, "Refused.")]],
+    ];
+    for (const [name, answer] of wrongForms) {
+      expect({ name, verdict: seed(answer) }).toEqual({ name, verdict: "wrong-form" });
+    }
+    expect(getterCalls).toBe(0);
+    expect(seed([refusal(`f${"x".repeat(63)}`, "Refused.")])).toBe("read");
+
+    // A sentence is 1 to 2,000 UTF-16 code units on one line, with no control and no format character.
+    const sentence = (text: string) => seed([refusal("host", text)]);
+    expect(sentence("x".repeat(SEED_REFUSAL_SENTENCE_MAX_CHARACTERS))).toBe("read");
+    expect(sentence("x".repeat(SEED_REFUSAL_SENTENCE_MAX_CHARACTERS + 1))).toBe("over-bound");
+    expect(sentence("")).toBe("empty");
+    expect(sentence("Enter the caf\u00e9's host.")).toBe("read");
+    for (const [name, character] of [
+      ["line feed", "\n"],
+      ["tab", "\t"],
+      ["null", "\u0000"],
+      ["carriage return", "\r"],
+      ["delete", "\u007f"],
+      ["next line", "\u0085"],
+    ]) {
+      expect({ name, verdict: sentence(`Refused${character}here.`) }).toEqual({ name, verdict: "control-character" });
+    }
+    for (const [name, character] of [
+      ["right-to-left override", "\u202e"],
+      ["zero width space", "\u200b"],
+      ["line separator", "\u2028"],
+      ["paragraph separator", "\u2029"],
+    ]) {
+      expect({ name, verdict: sentence(`Refused${character}here.`) }).toEqual({ name, verdict: "format-character" });
+    }
+  });
+
+  test("a statistics builder's answer is copied into Studio's own map of frozen plain objects, held to the rows it was handed", () => {
+    const rows = [{ t: "a" }, { t: "b" }, { t: "c" }];
+    const answer = new Map([
+      ["main.a", { estimatedRows: 10, columns: [{ column: "id", distinct: -1, nullFraction: 0 }], extra: "dropped" }],
+      ["main.b", { estimatedRows: null, columns: [] }],
+    ]);
+    const check = checkFunctionAnswer(BUILD, answer, [rows]);
+
+    expect(check.kind).toBe("read");
+    if (check.kind !== "read") return;
+    expect(check.answer).not.toBe(answer);
+    expect([...check.answer]).toEqual([
+      ["main.a", { estimatedRows: 10, columns: [{ column: "id", distinct: -1, nullFraction: 0 }] }],
+      ["main.b", { estimatedRows: null, columns: [] }],
+    ]);
+    const first = check.answer.get("main.a");
+    expect([Object.isFrozen(first), Object.isFrozen(first?.columns), Object.isFrozen(first?.columns[0])]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    // The package's own objects are left as they were.
+    expect(Object.isFrozen(answer.get("main.a"))).toBe(false);
+  });
+
+  test("a statistics builder's answer that is no Map, is past its bound or holds a member of another form is refused", () => {
+    const rows = [{}, {}];
+    const estimate = { estimatedRows: 1, columns: [] };
+    class Estimates extends Map<string, unknown> {}
+    let calls = 0;
+    const accessor = Object.defineProperty({ columns: [] }, "estimatedRows", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return 1;
+      },
+    });
+    const cases: [string, unknown, string][] = [
+      ["a plain object", { "main.a": estimate }, "wrong-form"],
+      ["a subclass of Map", new Estimates([["main.a", estimate]]), "wrong-form"],
+      [
+        "more tables than rows",
+        new Map([
+          ["a", estimate],
+          ["b", estimate],
+          ["c", estimate],
+        ]),
+        "over-bound",
+      ],
+      [
+        "more column estimates than rows",
+        new Map([
+          ["a", { estimatedRows: 1, columns: [0, 1, 2].map(() => ({ column: "c", distinct: 1, nullFraction: 0 })) }],
+        ]),
+        "over-bound",
+      ],
+      ["a non-finite row estimate", new Map([["a", { estimatedRows: Number.NaN, columns: [] }]]), "wrong-form"],
+      [
+        "an infinite distinct count",
+        new Map([
+          ["a", { estimatedRows: 1, columns: [{ column: "c", distinct: Number.POSITIVE_INFINITY, nullFraction: 0 }] }],
+        ]),
+        "wrong-form",
+      ],
+      [
+        "a table name past its bound",
+        new Map([["t".repeat(ESTIMATE_NAME_MAX_CHARACTERS + 1), estimate]]),
+        "wrong-form",
+      ],
+      ["a key that is no text", new Map([[1, estimate]]), "wrong-form"],
+      ["a value that is no record", new Map([["a", [1, []]]]), "wrong-form"],
+      ["columns that are no list", new Map([["a", { estimatedRows: 1, columns: {} }]]), "wrong-form"],
+      ["a row estimate behind a getter", new Map([["a", accessor]]), "wrong-form"],
+      ["a promise", Promise.resolve(new Map()), "thenable"],
+    ];
+    for (const [name, answer, refusal] of cases) {
+      expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
+    }
+    expect(calls).toBe(0);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(13);
+  });
+
+  test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {
+    const column = {
+      name: "id",
+      type: "integer",
+      baseType: "integer",
+      declaredType: "INTEGER",
+      nullable: false,
+      isPrimary: true,
+      defaultValue: "1",
+      defaultExpression: undefined,
+      provenance: "sampled",
+      projectable: true,
+      extra: "dropped",
+    };
+    const orders = {
+      name: "main.orders",
+      kind: "table",
+      columns: [
+        column,
+        { name: "note", type: "t".repeat(CAPTURE_TEXT_MAX_CHARACTERS), nullable: true, isPrimary: false },
+      ],
+      indexes: [{ name: "orders_pk", columns: ["id", "lower(note)"], unique: true, extra: 1 }],
+      foreignKeys: [{ columnName: "id", referencedTable: "main.items", referencedColumn: "order_id" }],
+      extra: "dropped",
+    };
+    const answer = new Map<string, unknown>([
+      ["main.orders", orders],
+      ["main.items", { ...capturedTable("main.items"), kind: undefined }],
+    ]);
+    const check = checkFunctionAnswer(CAPTURE, answer, [captureRows(), () => undefined]);
+
+    expect(check.kind).toBe("read");
+    if (check.kind !== "read") return;
+    expect(check.answer).not.toBe(answer);
+    expect([...check.answer]).toEqual([
+      [
+        "main.orders",
+        {
+          name: "main.orders",
+          kind: "table",
+          columns: [
+            {
+              name: "id",
+              type: "integer",
+              baseType: "integer",
+              declaredType: "INTEGER",
+              nullable: false,
+              isPrimary: true,
+              defaultValue: "1",
+              provenance: "sampled",
+              projectable: true,
+            },
+            { name: "note", type: "t".repeat(CAPTURE_TEXT_MAX_CHARACTERS), nullable: true, isPrimary: false },
+          ],
+          indexes: [{ name: "orders_pk", columns: ["id", "lower(note)"], unique: true }],
+          foreignKeys: [{ columnName: "id", referencedTable: "main.items", referencedColumn: "order_id" }],
+        },
+      ],
+      ["main.items", { name: "main.items", columns: [], indexes: [], foreignKeys: [] }],
+    ]);
+    const read = check.answer.get("main.orders");
+    // A member present as undefined is read as absent, so the copy carries no such member.
+    expect(Object.hasOwn(check.answer.get("main.items") ?? {}, "kind")).toBe(false);
+    expect(Object.hasOwn(read?.columns[0] ?? {}, "defaultExpression")).toBe(false);
+    expect(
+      [
+        read,
+        read?.columns,
+        read?.columns[0],
+        read?.indexes,
+        read?.indexes[0],
+        read?.indexes[0]?.columns,
+        read?.foreignKeys,
+        read?.foreignKeys[0],
+      ].map((value) => Object.isFrozen(value)),
+    ).toEqual([true, true, true, true, true, true, true, true]);
+    // The package's own objects are left as they were.
+    expect(Object.isFrozen(orders)).toBe(false);
+    // A statistics read's estimates are keyed by the names a capture's tables carry, so the two name bounds are one.
+    expect(CAPTURE_NAME_MAX_CHARACTERS).toBe(ESTIMATE_NAME_MAX_CHARACTERS);
+  });
+
+  test("a capture builder's answer that is no Map, is past a bound, holds a getter or holds a member of another form is refused, and its getter is never called", () => {
+    let calls = 0;
+    const getter = <T>(value: T) => ({
+      enumerable: true,
+      get() {
+        calls += 1;
+        return value;
+      },
+    });
+    const column = { name: "id", type: "integer", nullable: false, isPrimary: false };
+    const withColumns = (columns: unknown): Map<string, unknown> =>
+      new Map([["a", { ...capturedTable("a"), columns }]]);
+    const withIndexes = (indexes: unknown): Map<string, unknown> =>
+      new Map([["a", { ...capturedTable("a"), indexes }]]);
+    class Tables extends Map<string, unknown> {}
+    const ownSize = new Map([["a", capturedTable("a")]]);
+    Object.defineProperty(ownSize, "size", { value: 0 });
+    const holed: unknown[] = [];
+    holed.length = 1;
+    const overColumns: unknown[] = [];
+    overColumns.length = ANSWER_LIST_MAX.columns + 1;
+    const cases: [string, unknown, string][] = [
+      ["a promise", Promise.resolve(new Map()), "thenable"],
+      ["a plain object", { a: capturedTable("a") }, "wrong-form"],
+      ["a subclass of Map", new Tables([["a", capturedTable("a")]]), "wrong-form"],
+      ["a Map with an own size", ownSize, "wrong-form"],
+      [
+        "more tables than rows handed",
+        new Map(["a", "b", "c", "d"].map((name) => [name, capturedTable(name)])),
+        "over-bound",
+      ],
+      ["a key that is no text", new Map([[1, capturedTable("1")]]), "wrong-form"],
+      [
+        "a key past the name bound",
+        new Map([
+          ["t".repeat(CAPTURE_NAME_MAX_CHARACTERS + 1), capturedTable("t".repeat(CAPTURE_NAME_MAX_CHARACTERS + 1))],
+        ]),
+        "over-bound",
+      ],
+      ["a table that is no plain record", new Map([["a", ["a", [], [], []]]]), "wrong-form"],
+      ["a name that differs from its key", new Map([["a", capturedTable("b")]]), "wrong-form"],
+      ["a kind that is no text", new Map([["a", { ...capturedTable("a"), kind: 1 }]]), "wrong-form"],
+      [
+        "a getter at name",
+        new Map([["a", Object.defineProperty({ columns: [], indexes: [], foreignKeys: [] }, "name", getter("a"))]]),
+        "wrong-form",
+      ],
+      [
+        "a getter at columns",
+        new Map([["a", Object.defineProperty({ name: "a", indexes: [], foreignKeys: [] }, "columns", getter([]))]]),
+        "wrong-form",
+      ],
+      [
+        "a getter inside a column",
+        withColumns([Object.defineProperty({ ...column }, "type", getter("integer"))]),
+        "wrong-form",
+      ],
+      ["a column missing nullable", withColumns([{ name: "id", type: "integer", isPrimary: false }]), "wrong-form"],
+      [
+        "a column type past the text bound",
+        withColumns([{ ...column, type: "t".repeat(CAPTURE_TEXT_MAX_CHARACTERS + 1) }]),
+        "over-bound",
+      ],
+      [
+        "a column name past the name bound",
+        withColumns([{ ...column, name: "c".repeat(CAPTURE_NAME_MAX_CHARACTERS + 1) }]),
+        "over-bound",
+      ],
+      ["a provenance of another word", withColumns([{ ...column, provenance: "guessed" }]), "wrong-form"],
+      ["columns that are no list", withColumns({}), "wrong-form"],
+      ["a list with a hole", withColumns(holed), "wrong-form"],
+      ["a list past its bound", withColumns(overColumns), "over-bound"],
+      ["an index column that is no text", withIndexes([{ name: "i", columns: [1], unique: false }]), "wrong-form"],
+      ["an index whose unique is no boolean", withIndexes([{ name: "i", columns: [], unique: "yes" }]), "wrong-form"],
+      [
+        "a foreign key missing its referenced column",
+        new Map([["a", { ...capturedTable("a"), foreignKeys: [{ columnName: "id", referencedTable: "b" }] }]]),
+        "wrong-form",
+      ],
+    ];
+    for (const [name, answer, refusal] of cases) {
+      expect({ name, verdict: verdict(CAPTURE, answer, [captureRows(), () => undefined]) }).toEqual({
+        name,
+        verdict: refusal,
+      });
+    }
+    expect(calls).toBe(0);
+  });
+});
+
+describe("dialectRequestArguments", () => {
+  test("a dialect request function receives the object's columns, deep-frozen", () => {
+    const path = ["db", "items"];
+    const rows: ColumnSchema[] = [
+      {
+        name: "embedding",
+        type: "Vector(3, cosine, hnsw)",
+        baseType: "vector",
+        declaredType: "vector",
+        nullable: true,
+        isPrimary: false,
+        defaultValue: "none",
+        defaultExpression: "none()",
+        provenance: "sampled",
+        projectable: false,
+      },
+      { name: "title", type: "text", nullable: false, isPrimary: true },
+    ];
+    const handed = dialectRequestArguments(path, rows);
+    expect(handed).toEqual([
+      path,
+      [
+        { name: "embedding", type: "Vector(3, cosine, hnsw)" },
+        { name: "title", type: "text" },
+      ],
+    ]);
+    const [handedPath, columns] = handed;
+    expect(handedPath).not.toBe(path);
+    expect(columns).not.toBe(rows);
+    expect(columns.map((column) => Object.keys(column))).toEqual([
+      ["name", "type"],
+      ["name", "type"],
+    ]);
+    expect(columns.every((column, index) => column !== rows[index])).toBe(true);
+    expect([handed, handedPath, columns, ...columns].every((value) => Object.isFrozen(value))).toBe(true);
+
+    // A planted function reads what it was handed; a write into any level throws in strict mode.
+    const seen: { path?: readonly string[]; columns?: readonly unknown[] } = {};
+    const select: DialectRequestFunction = (objectPath, objectColumns) => {
+      seen.path = objectPath;
+      seen.columns = objectColumns;
+      return [objectPath.at(-1), ...objectColumns.map(({ name, type }) => `${name} ${type}`)].join("\n");
+    };
+    expect(select(...handed)).toBe("items\nembedding Vector(3, cosine, hnsw)\ntitle text");
+    expect(() => (seen.path as string[]).push("x")).toThrow(TypeError);
+    expect(() => (seen.columns as unknown[]).push({})).toThrow(TypeError);
+    expect(() => {
+      (columns[0] as { name: string }).name = "other";
+    }).toThrow(TypeError);
+
+    // The caller's rows are untouched, and an empty list is handed as a frozen empty list.
+    expect(Object.keys(rows[0])).toHaveLength(10);
+    const none = dialectRequestArguments(path, []);
+    expect(none).toEqual([path, []]);
+    expect(Object.isFrozen(none[1])).toBe(true);
+  });
+});

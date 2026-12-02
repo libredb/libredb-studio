@@ -6,7 +6,15 @@ import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, within, fireEvent, act, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { DataImportModal, IMPORT_NO_TARGET } from "@/components/DataImportModal";
+import {
+  DataImportModal,
+  generateImportSQL,
+  IMPORT_NO_SQL_WRITING,
+  IMPORT_NO_TARGET,
+  offersNewTableImport,
+} from "@/components/DataImportModal";
+import { withWritingForms } from "../helpers/package-catalog";
+import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { pathKey } from "@/lib/db/object-path";
 import { INFLUXQL_OBJECT_KINDS } from "@/lib/db/providers/timeseries/influxdb/influxql-objects";
@@ -237,6 +245,62 @@ describe("DataImportModal", () => {
         fireEvent.click(body.getByText("Execute Import"));
       });
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("a package SQL engine's import", () => {
+    test("a package SQL engine's import writes its cells as the engine's declared literals", () => {
+      const { engine, catalog } = plantedSqlEngine({ edit: withPlantedSqlWriting });
+      const onImport = mock((_sql: string) => {});
+      const { baseElement } = render(
+        <DataImportModal isOpen onClose={noop} onImport={onImport} tables={[]} databaseType={engine.id} />,
+        { catalog },
+      );
+      act(() => simulateFileUpload(baseElement, "id,name\n1,it's", "data.csv"));
+      const body = within(baseElement);
+      fireEvent.click(body.getByText("Configure Import"));
+      fireEvent.click(body.getByText("New Table"));
+      fireEvent.click(body.getByText("Review SQL"));
+      fireEvent.click(body.getByText("Execute Import"));
+      expect(onImport.mock.calls[0]?.[0]).toContain("(1, N'it''s')");
+    });
+
+    test("a package engine that declares a Create Table form is offered an import into a new table", () => {
+      expect(offersNewTableImport(plantedSqlEngine({ edit: withWritingForms() }).capabilities)).toBe(true);
+      // One that states none, or a form of null, writes only into a table it has.
+      expect(offersNewTableImport(plantedSqlEngine().capabilities)).toBe(false);
+      const formless = withWritingForms({ createTable: null, inlineRowEdit: "offered", testData: "offered" });
+      expect(offersNewTableImport(plantedSqlEngine({ edit: formless }).capabilities)).toBe(false);
+    });
+
+    test("an engine whose entry states no SQL writing is refused the import by name, before any statement is written", () => {
+      const { engine, catalog } = plantedSqlEngine({
+        edit: (declared) => {
+          (declared as Record<string, unknown>).sqlWriting = null;
+          (declared as Record<string, unknown>).migrationDdl = null;
+        },
+      });
+      expect(engine.client.sqlWriting).toBeNull();
+      const onImport = mock((_sql: string) => {});
+      const { baseElement } = render(
+        <DataImportModal isOpen onClose={noop} onImport={onImport} tables={[]} databaseType={engine.id} />,
+        { catalog },
+      );
+      const body = within(baseElement);
+      expect(body.getByTestId("import-refused").textContent).toBe(IMPORT_NO_SQL_WRITING);
+      expect(IMPORT_NO_SQL_WRITING).toBe(
+        "Studio writes no import statement for this engine: its provider states no SQL writing.",
+      );
+      expect(() =>
+        generateImportSQL(
+          { headers: ["id"], rows: [["1"]], totalRows: 1 },
+          { kind: "new", name: "t" },
+          {},
+          engine,
+          undefined,
+        ),
+      ).toThrow(IMPORT_NO_SQL_WRITING);
+      expect(onImport).not.toHaveBeenCalled();
     });
   });
 

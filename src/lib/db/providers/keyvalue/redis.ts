@@ -31,7 +31,7 @@ import {
   requireEditableKind,
 } from "../../object-kinds";
 import { EDIT_CHARACTER_LIMIT, userPositionOf } from "../../object-edit";
-import { connectionFingerprint } from "../../connection-fingerprint";
+import { connectionFingerprint, NO_DECLARED_FIELDS } from "../../connection-fingerprint";
 import { readRedisCommandText } from "@/lib/languages/rediscli/command-text";
 import { readRedisAgentStatement } from "./redis-agent-statement";
 import {
@@ -41,7 +41,7 @@ import {
   redisAgentResult,
 } from "./redis-metadata-read";
 import { proveRedisReadOnly, type RedisRoundTrip, redisAgentUser } from "./redis-read-only-proof";
-import { comparePaths } from "../../object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   type DatabaseConnection,
   type QueryResult,
@@ -85,6 +85,7 @@ import {
   type ProviderExecutionContext,
   type ReadOnlyStatementBudget,
   type ReadOnlyStatementMode,
+  type LegacyProviderBuild,
 } from "../../types";
 import {
   AuthenticationError,
@@ -96,6 +97,8 @@ import {
   RefusedBeforeSendError,
 } from "../../errors";
 import { assertReadOnlyBudget } from "@/lib/db/read-only-budget";
+import { nodeTlsIdentityOptions, tlsIdentityOf } from "@/lib/db/http/node-transport";
+import type { WithTunnelFarEnd } from "@/lib/types";
 import { uniqueFieldNames } from "../../utils/result-fields";
 
 /**
@@ -1506,6 +1509,11 @@ export class RedisProvider extends BaseDatabaseProvider {
    * refused ("Connection is closed."), and with `require` it reports connected in 1ms. The two
    * arms together are what make it a measurement rather than a shape — before `tls` reached the
    * driver, `require` failed exactly like `disable`.
+   *
+   * Through an SSH tunnel, the options also carry the server name and the check of the server's
+   * certificate for the tunnel's far end (`tlsIdentityOf`): ioredis dials the local forward core
+   * wrote into `host`, which node:tls would otherwise check the certificate against. Directly,
+   * neither: node:tls checks the host ioredis dials.
    */
   private buildTLSOptions(): RedisOptions["tls"] {
     const ssl = this.config.ssl;
@@ -1519,7 +1527,8 @@ export class RedisProvider extends BaseDatabaseProvider {
     if (ssl.caCert) tls.ca = ssl.caCert;
     if (ssl.clientCert) tls.cert = ssl.clientCert;
     if (ssl.clientKey) tls.key = ssl.clientKey;
-    return tls;
+    const identity = tlsIdentityOf(this.config as typeof this.config & WithTunnelFarEnd, this.config.host ?? "");
+    return identity.throughTunnel ? { ...tls, ...nodeTlsIdentityOptions(identity.name) } : tls;
   }
 
   /**
@@ -2715,7 +2724,7 @@ export class RedisProvider extends BaseDatabaseProvider {
         planVersion: 1,
         planId: randomUUID(),
         issuedAt: new Date().toISOString(),
-        connectionFingerprint: await connectionFingerprint(this.config),
+        connectionFingerprint: await connectionFingerprint(this.config, NO_DECLARED_FIELDS),
         type: this.type,
         path: [...request.path],
         kind: request.kind,
@@ -3141,3 +3150,11 @@ export class RedisProvider extends BaseDatabaseProvider {
     return ((hits / total) * 100).toFixed(1);
   }
 }
+
+/**
+ * The `redis` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `RedisProvider`,
+ * unconnected.
+ */
+export const REDIS_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new RedisProvider(connection, options, context);

@@ -12,10 +12,10 @@
  * so the types can never be wider than the schema:
  * - at the root only: `$schema`, `$id`, `$defs`, and `title`, which names the root type;
  * - anywhere: `description` (a doc comment), `$ref` to `#/$defs/<name>` (the named type), `const` (a literal), `enum`
- *   (a union of literals), `oneOf` (a union, standing alone beside at most a description), `type` (one name, or one
- *   name and "null"), `properties`, `required`, `additionalProperties` (a boolean), `items`, and the bounds `minItems`,
- *   `maxItems`, `uniqueItems`, `minimum`, `maximum`, `minLength`, `maxLength` and `pattern`, which constrain values
- *   without changing their type.
+ *   (a union of literals), `oneOf` and `anyOf` (each a union, standing alone beside at most a description), `type`
+ *   (one name, or one name and "null"), `properties`, `required`, `additionalProperties` (a boolean), `items`, and the
+ *   bounds `minItems`, `maxItems`, `uniqueItems`, `minimum`, `maximum`, `minLength`, `maxLength` and `pattern`, which
+ *   constrain values without changing their type.
  *
  * Every object schema with `properties` is the root or a `$defs` entry, so every interface has a name the schema gives
  * it: a `$defs` key in PascalCase. An object without `properties` must be open (`additionalProperties: true`) and
@@ -57,6 +57,7 @@ const KEYWORDS = new Set([
   "const",
   "enum",
   "oneOf",
+  "anyOf",
   "type",
   "properties",
   "required",
@@ -92,9 +93,15 @@ function typeName(key: string): string {
 
 /**
  * A JSON value as a TypeScript literal. A string is quoted as the repository's formatter writes it: in double quotes,
- * or in single quotes where it holds more double quotes than single ones, so fewer of them are escaped.
+ * or in single quotes where it holds more double quotes than single ones, so fewer of them are escaped. An object is
+ * an object literal type as the formatter writes it, `{ key: value; other: value }`, each key bare where it is an
+ * identifier.
  */
 function literal(value: unknown): string {
+  if (isSchema(value)) {
+    const members = Object.entries(value).map(([key, member]) => `${memberKey(key)}: ${literal(member)}`);
+    return members.length === 0 ? "{}" : `{ ${members.join("; ")} }`;
+  }
   const json = JSON.stringify(value);
   if (typeof value !== "string") return json;
   const doubles = value.split('"').length - 1;
@@ -155,10 +162,12 @@ class Renderer {
         }
       }
       if (keyword === "items") this.checkKeywords(value as Schema, `${pointer}/items`, false);
-      if (keyword === "oneOf") {
-        (value as Schema[]).forEach((branch, index) => this.checkKeywords(branch, `${pointer}/oneOf/${index}`, false));
-        const others = Object.keys(schema).filter((other) => other !== "oneOf" && other !== "description");
-        if (others.length > 0) throw new Error(`${pointer}: oneOf stands alone, beside at most a description`);
+      if (keyword === "oneOf" || keyword === "anyOf") {
+        (value as Schema[]).forEach((branch, index) =>
+          this.checkKeywords(branch, `${pointer}/${keyword}/${index}`, false),
+        );
+        const others = Object.keys(schema).filter((other) => other !== keyword && other !== "description");
+        if (others.length > 0) throw new Error(`${pointer}: ${keyword} stands alone, beside at most a description`);
       }
     }
   }
@@ -174,13 +183,16 @@ class Renderer {
     }
     if ("const" in schema) return literal(schema.const);
     if (Array.isArray(schema.enum)) return schema.enum.map(literal).join(" | ");
-    if (Array.isArray(schema.oneOf)) {
-      return schema.oneOf
-        .map((branch, index) => this.expression(branch as Schema, `${pointer}/oneOf/${index}`))
-        .join(" | ");
+    for (const keyword of ["oneOf", "anyOf"] as const) {
+      const branches = schema[keyword];
+      if (Array.isArray(branches)) {
+        return branches
+          .map((branch, index) => this.expression(branch as Schema, `${pointer}/${keyword}/${index}`))
+          .join(" | ");
+      }
     }
     const types = typeList(schema, pointer);
-    if (types === undefined) throw new Error(`${pointer}: a schema with no $ref, const, enum, oneOf or type`);
+    if (types === undefined) throw new Error(`${pointer}: a schema with no $ref, const, enum, oneOf, anyOf or type`);
     const [type, nullable] = types as [string, string | undefined];
     const base = this.typeExpression(schema, type, pointer);
     return nullable === undefined ? base : `${base} | null`;

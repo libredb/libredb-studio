@@ -10,6 +10,7 @@
       "database",
       "schema"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 15002
     },
@@ -487,15 +488,15 @@
       "primaryKey": "createTablePrimaryKey",
       "foreignKey": "createTableForeignKey"
     },
-    "columnDef": "columnDef",
+    "columnDef": "columnDefStandard",
     "createIndex": "createIndex",
     "dropIndex": "dropIndex",
     "addForeignKey": "addForeignKey",
     "dropForeignKey": "dropForeignKey",
-    "addColumn": "addColumn",
-    "dropColumn": "dropColumn",
+    "addColumn": "addColumnStandard",
+    "dropColumn": "dropColumnStandard",
     "modifyColumn": "modifyColumn",
-    "dropTable": "dropTable",
+    "dropTable": "dropTableStandard",
     "reasons": [
       "Whether a column's type, nullability or default can change depends on the catalog and the table format; write the change by hand.",
       "Apache Spark: Cannot generate index DDL. Spark SQL's index statements work only in a catalog whose tables support indexes; write the index change by hand.",

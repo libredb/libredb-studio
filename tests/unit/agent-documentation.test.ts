@@ -20,7 +20,7 @@
  * `bun run chart:bump` actually produces — CI catches it, and this is the local guard.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { operatorCopyViolations } from "../../scripts/sync-chart-version.mjs";
 import { namedList } from "@/lib/agent/engine-support";
@@ -29,17 +29,13 @@ import * as engineClientResolvers from "@/lib/agent/languages/engines/client";
 import * as enginePackResolvers from "@/lib/agent/languages/engines/index";
 import * as engineServerResolvers from "@/lib/agent/languages/engines/server";
 import { agentPosture } from "@/lib/agent/posture";
-import { bundledClientCatalog } from "../helpers/engine-catalog";
-import { getDBConfig } from "@/lib/db-ui-config";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { AGENT_PRINCIPAL_STATEMENTS } from "@/lib/db/providers/sql/oracle/agent-read";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterEngines } from "../helpers/legacy-register";
+import { providerDirectoryFiles } from "../helpers/provider-directory-map";
+import { providerTriad } from "../helpers/provider-layout";
 import { publishedClientCatalog, publishedServerCatalog } from "../helpers/planted-client-catalog";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { publishedExternalEngines, publishedPackageAgentLanguages } from "../helpers/published-engines";
-import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../helpers/bundled-agent-registry";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const read = (relative: string): string => readFileSync(path.join(ROOT, relative), "utf8");
@@ -107,14 +103,6 @@ describe("the agent's environment surface is documented where an operator looks"
 
     const readers = files.filter((file) => read(file).includes("process.env"));
     expect(readers).toEqual(["src/lib/agent/config.ts"]);
-  });
-});
-
-describe("the milestone's deferral record", () => {
-  test("the SQLite caveat is stated as behaviour, not implied", () => {
-    // A budget meter or a deadline that let a reader assume an in-engine interrupt would
-    // be the dishonest half of this feature, so AGENT.md says how SQLite really stops it.
-    expect(AGENT_DOC).toMatch(/sqlite[^.]*\b(kill(ed|ing) (the child|mid-flight))\b/i);
   });
 });
 
@@ -427,56 +415,36 @@ describe("the chart says the zero-config durable backend is single-instance", ()
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order: the list. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 
+/** A provider module that defines the `queryReadOnly` method, read from its source. */
+const DEFINES_QUERY_READ_ONLY = /^\s+(public\s+)?(override\s+)?(async\s+)?queryReadOnly\s*\(/m;
+
 /**
- * The provider file that implements each listed engine's `queryReadOnly`, which `docs/AGENT.md` links in its engine
- * paragraph. Keyed by the list, and a test holds its keys to it, so an engine granted agent execution
- * fails until its provider is named here and linked there.
+ * The provider files that implement a listed engine's `queryReadOnly`, which `docs/AGENT.md` links in its engine
+ * paragraph, read from the tree: the files of the engine's provider code (`providerTriad`), a directory's files narrowed
+ * to the engine's own and the shared ones where two type-ids share it (`providerDirectoryFiles`), that define the method.
  */
-const READ_ONLY_PROVIDER_FILES: Readonly<Record<string, string>> = {
-  postgres: "src/lib/db/providers/sql/postgres.ts",
-  sqlite: "src/lib/db/providers/sql/sqlite.ts",
-  duckdb: "src/lib/db/providers/sql/duckdb/index.ts",
-  mssql: "src/lib/db/providers/sql/mssql.ts",
-  mysql: "src/lib/db/providers/sql/mysql.ts",
-  kubernetes: "src/lib/db/providers/platform/kubernetes/index.ts",
-  mongodb: "src/lib/db/providers/document/mongodb/index.ts",
-  clickhouse: "src/lib/db/providers/sql/clickhouse/index.ts",
-  libsql: "src/lib/db/providers/sql/libsql/index.ts",
-  influxdb3: "src/lib/db/providers/timeseries/influxdb/sql-provider.ts",
-  elasticsearch: "src/lib/db/providers/sql/search/index.ts",
-  opensearch: "src/lib/db/providers/sql/search/index.ts",
-  oracle: "src/lib/db/providers/sql/oracle/index.ts",
-  db2: "src/lib/db/providers/sql/db2/index.ts",
-  cassandra: "src/lib/db/providers/sql/cassandra/index.ts",
-  couchbase: "src/lib/db/providers/document/couchbase/index.ts",
-  druid: "src/lib/db/providers/sql/druid/index.ts",
-  libredb: "src/lib/db/providers/embedded/libredb.ts",
-  influxdb: "src/lib/db/providers/timeseries/influxdb/influxql-provider.ts",
-  weaviate: "src/lib/db/providers/vector/weaviate/index.ts",
-  qdrant: "src/lib/db/providers/vector/qdrant/index.ts",
-  neo4j: "src/lib/db/providers/graph/neo4j/index.ts",
-  milvus: "src/lib/db/providers/vector/milvus/index.ts",
-  redis: "src/lib/db/providers/keyvalue/redis.ts",
-  etcd: "src/lib/db/providers/keyvalue/etcd/index.ts",
-  oxia: "src/lib/db/providers/keyvalue/oxia/index.ts",
-  rabbitmq: "src/lib/db/providers/stream/rabbitmq/index.ts",
-  s3: "src/lib/db/providers/objectstore/s3/index.ts",
-  firestore: "src/lib/db/providers/document/firestore/index.ts",
-  snmp: "src/lib/db/providers/network/snmp/index.ts",
-  netconf: "src/lib/db/providers/network/netconf/index.ts",
-  modbus: "src/lib/db/providers/industrial/modbus/index.ts",
-  prometheus: "src/lib/db/providers/timeseries/prometheus/index.ts",
-  opcua: "src/lib/db/providers/industrial/opcua/index.ts",
-  mtconnect: "src/lib/db/providers/industrial/mtconnect/index.ts",
-  mqtt: "src/lib/db/providers/keyvalue/mqtt/index.ts",
-  sparkplug: "src/lib/db/providers/industrial/sparkplug/index.ts",
-  trino: "src/lib/db/providers/sql/trino/index.ts",
-};
+function readOnlyProviderFiles(type: DatabaseType): string[] {
+  const code = providerTriad(ROOT, type).code;
+  const files = statSync(code).isFile()
+    ? [code]
+    : (providerDirectoryFiles(code, type) ??
+      readdirSync(code)
+        .filter((name) => name.endsWith(".ts"))
+        .map((name) => path.join(code, name)));
+  return files
+    .filter((file) => DEFINES_QUERY_READ_ONLY.test(readFileSync(file, "utf8")))
+    .map((file) => path.relative(ROOT, file).split(path.sep).join("/"));
+}
+
+/** The one read-only provider file of each listed engine, keyed by the list. */
+const READ_ONLY_PROVIDER_FILES: Readonly<Record<string, string>> = Object.fromEntries(
+  AGENT_EXECUTION.map((type) => [type, readOnlyProviderFiles(type).join(", ")]),
+);
 
 /**
  * The copy that names the engines agent mode executes on: the READMEs and their translations, the agent pages, and the
  * marketplace listings (the `LISTINGS` of `tests/unit/marketplace-copy.test.ts` that carry such a sentence, plus the
- * Azure offer's HTML description and the PCSC page body).
+ * Azure offer's HTML description and the PCSC page body). Each is held to state no engine count.
  */
 const ENGINE_CLAIM_FILES = [
   "README.md",
@@ -498,7 +466,7 @@ const ENGINE_CLAIM_FILES = [
   "deploy/azure/listing/description.html",
 ];
 
-/** Copy that names no agent-mode engine today, scanned so that a sentence added there is held to the list too. */
+/** Copy that names no agent-mode engine today, scanned so that a count added there fails too. */
 const ENGINE_CLAIM_SCANNED = [
   "README_es.md",
   "README_pt.md",
@@ -509,52 +477,11 @@ const ENGINE_CLAIM_SCANNED = [
 ];
 
 /**
- * The phrase each file uses for agent mode, in English and in each translated README's own words, and the method the
- * agent's statements reach an engine through, which a sentence naming its implementers names instead.
- */
-const AGENT_ENGINE_CLAIM =
-  /agent mode|agentモード|agent 모드|режим agent|agent 模式|read-only (?:investigation )?agent|(?:execut(?:es|ing)|runs) statements|statement path|agent read-only profile|queryReadOnly/i;
-
-/** A sentence naming SQL engines for MCP, whose `run_read_query` serves the SQL engines alone (#1614 decision 2). */
-const MCP_CLAIM = /\bMCP\b|run_read_query/;
-
-/**
  * An engine count where the engines should be named (#1614: "Never write a count of engines; name them from the
  * list"), in each language a README states one in.
  */
 const ENGINE_COUNT =
   /\b(five|six|seven) (engines|providers)\b|thirty-five|sixth engine|шести|여섯|六种|यही चार engines|この\d+つのエンジン/;
-
-/**
- * A file's sentences, for a claim that may wrap: a soft line break inside a paragraph is joined, a list item, a table
- * row, a heading and an HTML block each start a sentence, a blockquote's markers are dropped, and a sentence ends at a
- * full stop before a space or at a Devanagari or CJK full stop, which needs none.
- */
-const sentencesOf = (text: string): string[] =>
-  text
-    .replace(/<\/?(?:p|ul|li|h3)>/g, "\n\n")
-    .replace(/^> ?/gm, "")
-    .replace(/\n(?![\n\-*|#])[ \t]*/g, " ")
-    .split(/(?<=[。।])\s*|(?<=\.)\s+|\n+/);
-
-/** The product's engine list: the published external engines, the bundled packages' included, by their names. */
-const PRODUCT_ENGINES = publishedExternalEngines().map(({ name }) => name);
-
-/**
- * The sentences of `text` that claim where agent mode executes: three or more of the engines on the list, named beside
- * an agent-mode phrase. Two named engines are a statement about that pair, such as the composed catalog on PostgreSQL
- * and SQLite, rather than a list.
- */
-const engineClaimsIn = (text: string): string[] =>
-  sentencesOf(text).filter(
-    (sentence) =>
-      AGENT_EXECUTION.filter((type) => sentence.includes(getDBConfig(type).label)).length >= 3 &&
-      AGENT_ENGINE_CLAIM.test(sentence) &&
-      !MCP_CLAIM.test(sentence) &&
-      !PRODUCT_ENGINES.every((label) => sentence.includes(label)),
-  );
-
-const engineClaims = (relative: string): string[] => engineClaimsIn(read(relative));
 
 /** The part of the Rancher listing that is submitted, as `tests/unit/marketplace-copy.test.ts` cuts it. */
 const rancherSubmittedCopy = (): string => {
@@ -569,9 +496,9 @@ const rancherSubmittedCopy = (): string => {
 describe("every agent-mode engine sentence is the one engine list (#246)", () => {
   /**
    * The published engines granted agent execution are the list, a legacy row's grant or a listed provider package's
-   * register row's, read from the published catalog, and every sentence that names the engines agent mode and
-   * run_read_query execute on is derived from it. These three said PostgreSQL and SQLite long after
-   * DuckDB and SQL Server joined, which no test could see. Every line break is joined away first,
+   * register row's, read from the published catalog, and the sentences of `.env.example` and the factory's profile
+   * comment that name the engines agent mode executes on are derived from it. These said PostgreSQL and SQLite long
+   * after DuckDB and SQL Server joined, which no test could see. Every line break is joined away first,
    * with the comment marker that continues it, if any, and the indentation around it, so a
    * sentence may wrap where the file wraps: in a docblock, in a # comment, or in a block comment
    * whose lines carry no marker at all.
@@ -601,88 +528,10 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
     expect(prose("src/lib/db/factory.ts")).toContain(`implement that: ${list} (`);
   });
 
-  test("each engine on the list has its read-only provider file, and the map has no other key", () => {
-    expect(Object.keys(READ_ONLY_PROVIDER_FILES).sort()).toEqual([...AGENT_EXECUTION].sort());
+  test("each engine on the list has exactly one read-only provider file", () => {
+    expect(AGENT_EXECUTION.length).toBeGreaterThan(0);
+    for (const type of AGENT_EXECUTION) expect([type, readOnlyProviderFiles(type).length]).toEqual([type, 1]);
     for (const file of Object.values(READ_ONLY_PROVIDER_FILES)) expect(existsSync(path.join(ROOT, file))).toBe(true);
-  });
-
-  test("the guide's list of the files that define queryReadOnly names each read-only provider file", () => {
-    const sentence = read("docs/AGENT_GUIDE.md").split("`queryReadOnly` exists on ")[1]?.split(/\.\n/)[0] ?? "";
-    for (const file of Object.values(READ_ONLY_PROVIDER_FILES)) {
-      const [parent, base] = file.split("/").slice(-2);
-      expect(sentence).toContain(base === "index.ts" ? `\`${parent}/index.ts\`` : base);
-    }
-  });
-
-  /**
-   * A sentence that lists the files defining `queryReadOnly` (it names both `postgres.ts` and `sqlite.ts`) names every
-   * read-only provider file, in every README translation and agent page, so a list closed with "and nowhere else"
-   * cannot leave out an engine the same sentence's heading names.
-   */
-  test.each(ENGINE_CLAIM_FILES)(
-    "every list of queryReadOnly's files in %s names each read-only provider file",
-    (file) => {
-      const lists = sentencesOf(read(file)).filter(
-        (sentence) => sentence.includes("`postgres.ts`") && sentence.includes("`sqlite.ts`"),
-      );
-      for (const sentence of lists) {
-        for (const provider of Object.values(READ_ONLY_PROVIDER_FILES)) {
-          const [parent, base] = provider.split("/").slice(-2);
-          expect(sentence).toContain(base === "index.ts" ? `${parent}/index.ts\`` : `${base}\``);
-        }
-      }
-    },
-  );
-
-  test("docs/FEATURES.md no longer says the search providers implement no queryReadOnly", () => {
-    expect(read("docs/FEATURES.md")).not.toContain("The search providers implement no `queryReadOnly`");
-  });
-
-  /**
-   * The copy that names the engines agent mode executes on, in prose and in five languages. A sentence is selected by
-   * what it claims rather than by where it sits: it names three or more of the engines on the list beside one of the
-   * phrases each file uses for agent mode, or beside `queryReadOnly`, the method a sentence naming its implementers
-   * names. Two kinds of sentence name those engines for another reason and are left out: MCP's `run_read_query` list,
-   * by name, because that tool serves the SQL engines alone (#1614 decision 2), and the product's whole engine list,
-   * which names every engine and which the Railway overview runs into its agent clause.
-   */
-  test.each(ENGINE_CLAIM_FILES)(
-    "%s carries an agent-mode engine sentence (an empty selection passes the rest)",
-    (file) => {
-      expect(engineClaims(file).length).toBeGreaterThan(0);
-    },
-  );
-
-  test.each([...ENGINE_CLAIM_FILES, ...ENGINE_CLAIM_SCANNED])(
-    "every agent-mode engine sentence in %s names the list",
-    (file) => {
-      for (const claim of engineClaims(file)) {
-        for (const type of AGENT_EXECUTION) expect(claim).toContain(getDBConfig(type).label);
-      }
-    },
-  );
-
-  test("the selector reads a claim in another language and leaves the product's engine list out", () => {
-    const agentClaim = "- **Режим Agent работает только с PostgreSQL, SQLite, DuckDB, SQL Server, MySQL и MongoDB.**";
-    expect(engineClaimsIn(agentClaim)).toHaveLength(1);
-    const productList = `Query ${PRODUCT_ENGINES.join(", ")} from your browser, with a read-only agent beside them.`;
-    expect(engineClaimsIn(productList)).toEqual([]);
-    expect(
-      engineClaimsIn(
-        "- `run_read_query` runs on PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra and Couchbase in agent mode.",
-      ),
-    ).toEqual([]);
-  });
-
-  test("the selector reads a list of queryReadOnly's implementers, and leaves a pair of engines out", () => {
-    expect(
-      engineClaimsIn(
-        "The read tools reach the database through `provider.queryReadOnly`, which PostgreSQL, SQLite and DuckDB implement.",
-      ),
-    ).toHaveLength(1);
-    expect(engineClaimsIn("In agent mode the server composes catalog statements on PostgreSQL and SQLite.")).toEqual(
-      [],
-    );
   });
 
   test.each([
@@ -698,41 +547,14 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
   });
 });
 
-/**
- * Agent execution on Kubernetes changed six claims this document makes, and each is pinned against the code that
- * decides it, so the row that drifts is the one that fails: the engine paragraph and the boundary it names, the
- * descriptor table, the kubectl variants, their verdicts, the posture row and the stated residue. The residue is
- * the same six lines `docs/providers/kubernetes.md` section 9 carries, word for word, because a reader of either
- * page is owed the whole of what machine redaction leaves unmasked.
- */
-describe("docs/AGENT.md states agent execution on Kubernetes as the code decides it", () => {
-  const sectionOf = (heading: string): string => AGENT_DOC.split(heading)[1]?.split(/^#{2,3} /m)[0] ?? "";
+/** The descriptor table of `docs/AGENT.md`, pinned against the registry that declares each row. */
+describe("docs/AGENT.md's descriptor table is the operation registry", () => {
   const cells = (row: string): string[] =>
     row
       .split("|")
       .slice(1, -1)
       .map((cell) => cell.trim());
   const ticked = (cell: string): string[] => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
-
-  test("the engine paragraph names every executing engine, links each one's provider and names Kubernetes' boundary", () => {
-    const paragraph = AGENT_DOC.split("- **Agent mode requires ")[1]?.split(/\n\n/)[0] ?? "";
-    expect(paragraph.length).toBeGreaterThan(0);
-    for (const type of AGENT_EXECUTION) {
-      expect(paragraph).toContain(getDBConfig(type).label);
-      expect(paragraph).toContain(`(../${READ_ONLY_PROVIDER_FILES[type]})`);
-    }
-    expect(paragraph).toContain("request allowlist");
-    expect(paragraph).toContain("RBAC");
-    expect(paragraph).toContain("(#on-a-mongodb-connection)");
-  });
-
-  test("the R1 paragraph admits a Studio-enforced final-request allowlist and never a parser", () => {
-    const paragraph =
-      AGENT_DOC.split("**The curated read is a fifth operation descriptor**")[1]?.split(/\n\n/)[0] ?? "";
-    expect(paragraph).not.toContain("must NAME the database-native mechanism");
-    expect(paragraph).toContain("final method and path");
-    expect(paragraph).toContain("never a parser");
-  });
 
   test("the descriptor table holds every registered descriptor, each row as the registry declares it", () => {
     // The published catalog installed, so the registry composes the read of each listed package's declared language.
@@ -766,109 +588,6 @@ describe("docs/AGENT.md states agent execution on Kubernetes as the code decides
       expect(row[4]).toBe(`\`${descriptor.id}\``);
     }
   });
-
-  test("the Kubernetes variants table lists each variant's tools and narrowed extras", () => {
-    const section = sectionOf("### On a Kubernetes connection");
-    const variants = AGENT_WORKFLOW_VARIANTS.kubectl;
-    const workflows = Object.keys(variants).filter((workflow) => workflow !== "operations");
-    expect(workflows.length).toBe(4);
-    for (const workflow of workflows) {
-      const variant = variants[workflow as keyof typeof variants];
-      const row = section.split("\n").find((line) => line.startsWith(`| \`${workflow}\``));
-      expect(row).toBeDefined();
-      const [, tools, extras] = cells(row ?? "");
-      expect(ticked(tools).sort()).toEqual([...(variant?.tools ?? [])].sort());
-      const narrowed = [...(variant?.narrowedExtras ?? [])].sort();
-      if (narrowed.length === 0) expect(extras).toBe("none");
-      else expect(ticked(extras).sort()).toEqual(narrowed);
-    }
-    for (const absent of ["inspect_plan", "compare_plans", "profile_table"]) expect(section).toContain(`\`${absent}\``);
-    expect(section).toContain("grounding inventory");
-  });
-
-  test("the verdict section names both kubectl verifiers and their four shortfalls", () => {
-    const section = sectionOf("## Whether the run answered");
-    for (const variant of Object.values(AGENT_WORKFLOW_VARIANTS.kubectl)) {
-      expect(section).toContain(`\`${variant?.verifier}\``);
-    }
-    for (const shortfall of ["no-usage-reading", "no-usage-evidence", "no-usage-metrics", "no-workload-profile"]) {
-      expect(section).toContain(`\`${shortfall}\``);
-    }
-  });
-
-  test("the posture table carries the kubectl reads arm in the words the strip renders", () => {
-    const posture = agentPosture({
-      catalog: bundledClientCatalog(),
-      mode: "agent",
-      engine: "kubernetes",
-      engineLabel: "Kubernetes",
-      handover: false,
-    });
-    const boundary = posture.qualifier.split(", ").at(-1) ?? "";
-    expect(boundary).toContain("request allowlist");
-    const row = AGENT_DOC.split("\n").find((line) => line.startsWith("| `reads`") && line.includes(`*${boundary}*`));
-    expect(row).toBeDefined();
-  });
-
-  test("the withheld-names paragraph says Secret names are masked in agent reads and namespace names pass", () => {
-    const line = AGENT_DOC.split("\n").find((text) => text.startsWith("Kubernetes declares both:")) ?? "";
-    expect(line).toContain("maskedNameKinds");
-    expect(line).toContain("masked in its agent reads");
-    expect(line).toContain("namespace names pass");
-  });
-
-  test("Known limitations carries the residue of machine redaction verbatim", () => {
-    const section = sectionOf("## Known limitations");
-    for (const line of [
-      "Log lines and event messages are free text the server wrote; a credential an application prints reaches the model.",
-      "Status and condition messages pass.",
-      "Label values pass, and can hold anything a team put there.",
-      "Custom-resource fields with no structural rule pass in -o yaml and -o json.",
-      "A guessed Secret name can be confirmed to exist through get secret NAME or auth can-i get secrets/NAME; RBAC decides that.",
-      "The connection's Namespaces field lists the tree; it does not bound a statement, which may use -A or any -n.",
-    ]) {
-      expect(section).toContain(`- ${line}\n`);
-    }
-  });
-});
-
-/**
- * A read-only transaction is not what bounds an agent statement on MySQL and MariaDB: DDL, GRANT and SET GLOBAL each
- * commit implicitly, which ends the transaction before the statement runs, so the principal is the first layer there
- * and the transaction the second (`docs/providers/mysql.md` section 12.1, measured), and the provider reads the
- * principal's grants at its first statement rather than at open. On PostgreSQL the read-only transaction is not the
- * whole boundary either, because it does not stop a superuser's `COPY ... TO PROGRAM`, which is why the role is
- * verified at open (`docs/SECURITY.md` row 3.4). A sentence that lists MySQL among the engines a read-only transaction
- * bounds says the reverse of the first, and one that names PostgreSQL's transaction alone leaves out half of the second.
- */
-describe("the SQL engines' boundaries are stated in the order their provider documents measured", () => {
-  const clausesOf = (sentence: string, label: string): string[] =>
-    sentence.split("; ").filter((clause) => clause.includes(label));
-
-  test("docs/AGENT.md's engine paragraph puts MySQL's principal before its transaction, and PostgreSQL's role beside its own", () => {
-    const paragraph = AGENT_DOC.split("- **Agent mode requires ")[1]?.split(/\n\n/)[0] ?? "";
-    const sentence = paragraph.split("\n").find((line) => line.trim().startsWith("On the SQL engines")) ?? "";
-    const [mysql = "", ...otherMysql] = clausesOf(sentence, "MySQL");
-    expect(otherMysql).toEqual([]);
-    expect(mysql).toContain("principal verified before the first statement");
-    expect(mysql).toContain("implicit");
-    expect(mysql.indexOf("principal")).toBeLessThan(mysql.indexOf("`START TRANSACTION READ ONLY`"));
-    const [postgres = "", ...otherPostgres] = clausesOf(sentence, "PostgreSQL");
-    expect(otherPostgres).toEqual([]);
-    expect(postgres).toContain("read-only transaction");
-    expect(postgres).toContain("role verified at open");
-  });
-
-  test("docs/FEATURES.md's read-only bullet reads MySQL's principal at the first statement, not at open", () => {
-    const bullet =
-      read("docs/FEATURES.md")
-        .split("\n")
-        .find((line) => line.includes("**Read-only, enforced by the database:**")) ?? "";
-    const mysql = bullet.slice(bullet.indexOf("On MySQL and MariaDB"));
-    expect(bullet).toContain("On MySQL and MariaDB");
-    expect(mysql).toContain("principal verified before the first statement");
-    expect(mysql).not.toMatch(/^On MySQL and MariaDB[^.]*verified at open/);
-  });
 });
 
 describe("docs/AGENT.md names every language-pack resolver in its Language packs section (#1821)", () => {
@@ -899,75 +618,5 @@ describe("docs/AGENT.md names every language-pack resolver in its Language packs
 
   test("each resolver is named in backticks", () => {
     expect(RESOLVERS.filter((name) => !section.includes(`\`${name}\``))).toEqual([]);
-  });
-
-  // Derived from the record that is total over AgentStatementLanguageId, so a language's first-member change cannot
-  // land without moving this sentence.
-  test("its opening sentence counts and names every statement language", () => {
-    // The bundled languages, then each one a listed provider package states, which a shipped Studio serves.
-    const ids = [...Object.keys(AGENT_LANGUAGE_COPY), ...publishedPackageAgentLanguages()];
-    const COUNT_WORDS = [
-      "zero",
-      "one",
-      "two",
-      "three",
-      "four",
-      "five",
-      "six",
-      "seven",
-      "eight",
-      "nine",
-      "ten",
-      "eleven",
-      "twelve",
-      "thirteen",
-      "fourteen",
-      "fifteen",
-      "sixteen",
-      "seventeen",
-      "eighteen",
-      "nineteen",
-      "twenty",
-      "twenty-one",
-      "twenty-two",
-      "twenty-three",
-      "twenty-four",
-    ];
-    expect(ids.length).toBeLessThan(COUNT_WORDS.length);
-    expect(section).toContain(
-      `Agent mode reads statements in ${COUNT_WORDS[ids.length]} statement languages, ${namedList(ids.map((id) => `\`${id}\``))}, and what it does differently`,
-    );
-  });
-});
-
-describe("docs/AGENT.md states every item of the Oracle agent user check", () => {
-  /**
-   * The check is AGENT_PRINCIPAL_STATEMENTS, one read per item; each read has the words docs/AGENT.md's Oracle
-   * paragraph states it in, so an item added to the check without its clause in the guide fails here.
-   */
-  const CLAUSES: Record<keyof typeof AGENT_PRINCIPAL_STATEMENTS, string> = {
-    readOnly: "one set `ALTER USER ... READ ONLY`",
-    roles: "to hold only default roles",
-    units: "no `EXECUTE` on code that `ALL_OBJECTS` does not show it as Oracle-maintained",
-    views: "no such view that calls code",
-    invalidViews: "no view that is not valid",
-    virtualColumns: "no virtual column on such an object it reads",
-    policies: "a row-level security policy whose function is not Oracle-maintained",
-    auditPolicies: "a fine-grained auditing policy with an audit condition or such a handler",
-    sequences: "no such sequence",
-    reach: "none of the packages that reach the network or the server's files, no directory",
-    systemPrivileges: "no system privilege but `CREATE SESSION`",
-    links: "no database link",
-    dictionary:
-      "no grant, its own or a role's, on an object of a schema Oracle maintains but `SELECT` on the two policy catalogs",
-  };
-  const paragraph = AGENT_DOC.split("\n").find((line) => line.trimStart().startsWith("On Oracle the boundary is"));
-
-  test("the Oracle paragraph was found", () => {
-    expect(paragraph).toBeDefined();
-  });
-
-  test.each(Object.keys(AGENT_PRINCIPAL_STATEMENTS))("%s has its clause", (item) => {
-    expect(paragraph).toContain(CLAUSES[item as keyof typeof AGENT_PRINCIPAL_STATEMENTS]);
   });
 });

@@ -4,7 +4,6 @@ import { MSSQL_DRIVER_ERRORS } from "@/lib/db/providers/sql/mssql-driver-errors"
 import { MYSQL_DRIVER_ERRORS } from "@/lib/db/providers/sql/mysql-driver-errors";
 import { ORACLE_DRIVER_ERRORS } from "@/lib/db/providers/sql/oracle-driver-errors";
 import { POSTGRES_DRIVER_ERRORS } from "@/lib/db/providers/sql/postgres-driver-errors";
-import { SQLITE_DRIVER_ERRORS } from "@/lib/db/providers/sql/sqlite-driver-errors";
 import type { DriverErrorClassifier } from "@libredb/provider-sdk/errors";
 
 /**
@@ -17,6 +16,5 @@ export const DRIVER_ERROR_CLASSIFIERS: readonly DriverErrorClassifier[] = Object
   ORACLE_DRIVER_ERRORS,
   DB2_DRIVER_ERRORS,
   MONGODB_DRIVER_ERRORS,
-  SQLITE_DRIVER_ERRORS,
   POSTGRES_DRIVER_ERRORS,
 ]);

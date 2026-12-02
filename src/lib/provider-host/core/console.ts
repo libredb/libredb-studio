@@ -71,8 +71,9 @@
  * Core answers plain records and passes a provider's errors by reference; it constructs no class a caller in another
  * bundle would test with `instanceof`, so the caller's accessor builds its own classes from the records. It imports only
  * the SDK's public subpaths other than `testing`, Node built-ins and its own files, and keeps no module state
- * (tests/unit/lib/provider-host/core-boundary.test.ts). The tree and source calls (src/lib/provider-host/core/objects.ts)
- * read the same machinery, `refusedBefore`, `stoppedBy`, `lateFailure`, `settledOf` and `startCall`, exported from here.
+ * (tests/unit/lib/provider-host/core-boundary.test.ts). The tree, source and key scan calls
+ * (src/lib/provider-host/core/objects.ts) read the same machinery, `refusedBefore`, `stoppedBy`, `lateFailure`,
+ * `settledOf` and `startCall`, exported from here.
  */
 import {
   awaitWithin,
@@ -131,6 +132,12 @@ export interface ConsoleSession {
    * package whose declaration states some, and by no bridged session.
    */
   readonly metadataOnly?: readonly MetadataOnlyOperation[];
+  /**
+   * That the session's statements run on the host's own thread, so the host answers no other request while one runs;
+   * stated only by a provider package's session whose open stated it (the refinement's `runsStatements`), and by no
+   * bridged session.
+   */
+  readonly runsStatementsOnHostThread?: true;
   execute(request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer>;
   cancel?(request: CancelRequest, ctx: CallContext): Promise<CancelAnswer>;
   endScope?(request: EndScopeRequest, ctx: CallContext): Promise<EndScopeAnswer>;
@@ -521,7 +528,7 @@ async function runExecute(
 
 /**
  * Sends the cancel of the run `request` names, when the session offers `console.cancel` and the request names a run,
- * under a cleanup context of its own; its failure, or its cut at the cleanup deadline, reaches `ports.cancelFailed`.
+ * under a cleanup context of its own with the environment, socket egress service and Studio version of `ctx`; its failure, or its cut at the cleanup deadline, reaches `ports.cancelFailed`.
  */
 function cancelStoppedRun(
   session: ConsoleSession,
@@ -530,7 +537,7 @@ function cancelStoppedRun(
   ports: HostCallPorts,
 ): void {
   if (request.runId === undefined || checkConsoleFacet(session.calls, "cancel").length > 0) return;
-  const cleanup = freezeContext(cleanupContext(ctx.env));
+  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion));
   const cancelRequest = freezeData({ runId: request.runId });
   awaitWithin(
     startCall(() => sessionCancel(session, cancelRequest, cleanup)),

@@ -15,6 +15,7 @@ import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { type NamingEngine, unheldNamePointers } from "@/lib/provider-host/held-names";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const DECLARATIONS = path.join(import.meta.dir, "../../../../src/lib/db/engine-declarations");
 
@@ -58,7 +59,7 @@ describe("STUDIO_HELD_NAMES", () => {
       return unheldNamePointers(declaration, STUDIO_HELD_NAMES).map((pointer) => `${file}${pointer}`);
     });
 
-    expect(files.length).toBeGreaterThan(40);
+    expect(files.length).toBe(legacyEngineIds().length);
     expect(unheld).toEqual([]);
   });
 });

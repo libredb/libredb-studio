@@ -1,14 +1,17 @@
-import { afterEach, beforeEach, describe, it, expect } from "bun:test";
+import { afterEach, beforeEach, describe, it, expect, spyOn } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import type { ProviderFunction, SeedCheckEntry } from "@libredb/provider-sdk/calls";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
+import { CREDENTIAL_WARNINGS, type CredentialWarning } from "@/lib/db/credential-warnings";
 import { ETCD_MCP_ROOT_REFUSAL } from "@/lib/db/providers/keyvalue/etcd/connection-string";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
+import { admittedFile } from "@/lib/db/provider-files";
 import {
   beginServerCatalogBoot,
   endServerCatalogBootUnfinished,
@@ -19,7 +22,10 @@ import {
   servedEngineRecord,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { logger } from "@/lib/logger";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { filterByRoles, withoutListedSecrets } from "@/lib/seed/connection-filter";
+import type { ManagedConnection } from "@/lib/seed/types";
 import {
   refuseInvalidAgentCredential,
   refuseMcpWhereNotOffered,
@@ -41,14 +47,28 @@ import {
 import {
   admittedFor,
   admittedManifest,
+  opensLocalFile,
   packageRow,
+  plantedAgentCredential,
   type EditableEngine,
   withEngineRecord,
   withFieldRules,
+  withDeclaredFields,
   withLoosestClaims,
   withSaslMechanismField,
   SASL_MECHANISMS,
+  SASL_MECHANISM_GRANTS,
 } from "../../helpers/package-catalog";
+import { counting } from "../../helpers/planted-request-readers";
+import {
+  admitting,
+  namingSeedCheck,
+  PLANTED_SEED_CHECK,
+  refusing,
+  throwing,
+  writingInto,
+} from "../../helpers/planted-seed-checks";
+import { takeReservedScratch } from "../../helpers/reserved-file-paths";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
@@ -57,6 +77,13 @@ const writeReach = legacyRegisterTable("writeReach");
 const agentCredential = legacyAgentCredentialTable();
 
 const STAND_IN_MARKER = ["not", "a", "real", "marker"].join("-");
+
+/** Every published default pair the shared record declares with a password, with the engine that declares it. */
+const PUBLISHED_DEFAULT_PAIRS = Object.entries(CREDENTIAL_WARNINGS).flatMap(([type, entries]) =>
+  (entries ?? []).flatMap((entry) =>
+    entry.kind === "pair" && entry.password !== "" ? [{ type, user: entry.user, password: entry.password }] : [],
+  ),
+);
 
 /**
  * The fields a type's own load checks need beyond a generic entry (SF-038): a Snowflake entry is refused without a
@@ -201,7 +228,6 @@ describe("SeedConnectionSchema", () => {
     const allTypes = [
       "postgres",
       "mysql",
-      "sqlite",
       "mongodb",
       "redis",
       "oracle",
@@ -209,7 +235,6 @@ describe("SeedConnectionSchema", () => {
       "mssql",
       "libredb",
       "couchbase",
-      "clickhouse",
       "druid",
       "trino",
       "cassandra",
@@ -683,21 +708,151 @@ describe("SeedConnectionSchema: Db2's consent to a cleartext password (#786)", (
 });
 
 /**
- * Core's SASL mechanism field, held on a planted package engine whose manifest declares it (neutral ids of
- * tests/helpers/package-catalog.ts): the field and its three mechanisms are core's until the field moves out of core.
+ * A field a legacy engine declares for itself: Studio's catalog with PostgreSQL's record planted to declare
+ * `brokerLane`, as a bundled declaration's `connection.declaredFields` projects onto its legacy record.
+ */
+describe("SeedConfigSchema: a field a legacy engine declares for itself", () => {
+  beforeEach(() => {
+    installServerCatalog(
+      withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+        ...engine,
+        client: Object.freeze({
+          ...engine.client,
+          connection: Object.freeze({
+            ...engine.client.connection,
+            declaredFields: Object.freeze([
+              Object.freeze({
+                name: "brokerLane",
+                dialog: Object.freeze({
+                  control: Object.freeze({ kind: "text", typing: "free", monospace: false, numeric: false }),
+                  save: "typed",
+                  icon: null,
+                }),
+              }),
+            ]),
+          }),
+        }),
+      })),
+    );
+  });
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  const entry = (type: string, fields: Record<string, unknown>) => ({
+    id: "lanes",
+    name: "Lanes",
+    type,
+    host: "db.internal",
+    port: 5432,
+    roles: ["*"],
+    ...fields,
+  });
+  const parsed = (connection: Record<string, unknown>) =>
+    SeedConfigSchema.safeParse({ version: "1", connections: [connection] });
+
+  it("a legacy engine's seed keeps a field its engine declares and strips one it does not", () => {
+    const lane = `lane-${randomUUID()}`;
+    const kept = parsed(entry("postgres", { brokerLane: lane, otherLane: lane }));
+    expect(kept.success).toBe(true);
+    const [connection] = kept.data?.connections ?? [];
+    expect((connection as Record<string, unknown>).brokerLane).toBe(lane);
+    expect(Object.hasOwn(connection, "otherLane")).toBe(false);
+    // The listed connection carries it, and nothing it was not given.
+    const [listed] = filterByRoles(kept.data?.connections ?? [], ["admin"]);
+    expect((listed as unknown as Record<string, unknown>).brokerLane).toBe(lane);
+    expect(Object.hasOwn(listed, "otherLane")).toBe(false);
+    // A value that is not text is refused at the field.
+    const number = parsed(entry("postgres", { brokerLane: 7 }));
+    expect(number.success).toBe(false);
+    expect(number.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.brokerLane"]);
+    // Another legacy engine, which declares no such field, strips it as any key its schema does not name.
+    const other = parsed(entry("mysql", { brokerLane: lane }));
+    expect(other.success).toBe(true);
+    expect(Object.hasOwn(other.data?.connections[0] ?? {}, "brokerLane")).toBe(false);
+    const [otherListed] = filterByRoles(other.data?.connections ?? [], ["admin"]);
+    expect(Object.hasOwn(otherListed, "brokerLane")).toBe(false);
+  });
+});
+
+/** A field a planted package engine declares for itself, which no seed schema of core names. */
+describe("SeedConfigSchema: a field a package engine declares for itself", () => {
+  beforeEach(() => {
+    const declaring = withDeclaredFields([
+      { name: "plannedRoute", class: "identity", cacheKey: false },
+      { name: "tenantToken", class: "secret", cacheKey: true },
+    ]);
+    const pkg = admittedFor("acme-seedfields", admittedManifest("acmeseedfields", declaring));
+    const granted = { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] } as const;
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmeseedfields", granted)]);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+  });
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  const parsed = (connection: Record<string, unknown>) =>
+    SeedConfigSchema.safeParse({ version: "1", connections: [connection] });
+  const entry = (fields: Record<string, unknown>) => ({
+    id: "routes",
+    name: "Routes",
+    type: "acmeseedfields",
+    host: "store.internal",
+    port: 7000,
+    roles: ["*"],
+    ...fields,
+  });
+
+  it("a package engine's seed keeps a declared field as text and refuses another value naming the field", () => {
+    const route = `route-${randomUUID()}`;
+    const token = randomUUID();
+    const kept = parsed(entry({ plannedRoute: route, tenantToken: token }));
+
+    expect(kept.success).toBe(true);
+    expect(kept.data?.connections[0]).toMatchObject({ plannedRoute: route, tenantToken: token });
+    // The listed connection carries it to the open.
+    const [listed] = filterByRoles(kept.data?.connections ?? [], ["admin"]);
+    expect(listed).toMatchObject({ plannedRoute: route, tenantToken: token });
+    // Listed to a reader that must not hold its credentials, it loses the field its engine declares secret and keeps
+    // the one Studio grants as identity.
+    const withheld = withoutListedSecrets(listed as ManagedConnection);
+    expect(withheld).toMatchObject({ plannedRoute: route });
+    expect(Object.hasOwn(withheld, "tenantToken")).toBe(false);
+    // A value that is not text is refused at the field.
+    const number = parsed(entry({ plannedRoute: 7 }));
+    expect(number.success).toBe(false);
+    expect(number.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.plannedRoute"]);
+    // A name the engine does not declare is refused by name, as before.
+    const other = parsed(entry({ otherRoute: route }));
+    expect(other.success).toBe(false);
+    expect(other.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
+      [
+        "connections.0.otherRoute",
+        'Seed connection "routes": otherRoute is refused: the acmeseedfields engine\'s provider package declares no such connection field, so its provider would never read it. Remove otherRoute from this connection.',
+      ],
+    ]);
+  });
+});
+
+/** The SASL mechanism a parsed seed connection holds, a field its engine declares and no core type names. */
+const mechanismOf = (connection: object | undefined): unknown =>
+  (connection as Readonly<Record<string, unknown>> | undefined)?.saslMechanism;
+
+/**
+ * A SASL mechanism field a planted package engine declares for itself with three choices, as Kafka's manifest does, its
+ * row granting it identity (neutral ids of tests/helpers/package-catalog.ts).
  */
 describe("SeedConfigSchema: the SASL mechanism field of an engine that declares it", () => {
   beforeEach(() => {
+    const pkg = admittedFor(
+      "acme-seedsasl",
+      admittedManifest("acmeseedsasl", (engine) => withSaslMechanismField(engine)),
+    );
     installServerCatalog(
       composeServerCatalog(
-        [
-          admittedFor(
-            "acme-seedsasl",
-            admittedManifest("acmeseedsasl", (engine) => withSaslMechanismField(engine)),
-          ),
-        ],
+        [pkg],
         [],
-        STUDIO_GRANT_REGISTER,
+        STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmeseedsasl", SASL_MECHANISM_GRANTS)]),
       ),
     );
   });
@@ -728,18 +883,19 @@ describe("SeedConfigSchema: the SASL mechanism field of an engine that declares 
   it.each([...SASL_MECHANISMS])("carries the %s mechanism through validation", (mechanism) => {
     const result = parsed({ ...entry(), saslMechanism: mechanism });
     expect(result.success).toBe(true);
-    expect(result.data?.connections[0]?.saslMechanism).toBe(mechanism);
+    expect(mechanismOf(result.data?.connections[0])).toBe(mechanism);
   });
 
   it("leaves the mechanism absent when the seed names none", () => {
     const result = parsed({ ...entry(), user: undefined, password: undefined });
 
     expect(result.success).toBe(true);
-    expect(result.data?.connections[0]?.saslMechanism).toBeUndefined();
+    expect(mechanismOf(result.data?.connections[0])).toBeUndefined();
   });
 
   it.each([
     ["a mechanism the provider does not implement", "OAUTHBEARER"],
+    ["a mechanism the engine does not declare", "GSSAPI"],
     ["a mechanism spelled in the wrong case", "scram-sha-512"],
     ["an empty mechanism", ""],
   ])("rejects %s, naming the field", (_label, mechanism) => {
@@ -747,6 +903,9 @@ describe("SeedConfigSchema: the SASL mechanism field of an engine that declares 
 
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.saslMechanism"]);
+    const message = result.error?.issues[0]?.message ?? "";
+    expect(message).toBe(undeclaredChoiceSentence("events", "saslMechanism", "acmeseedsasl"));
+    if (mechanism !== "") expect(message).not.toContain(mechanism);
   });
 
   it("rejects an environment reference, because the field takes a literal mechanism name", () => {
@@ -756,6 +915,101 @@ describe("SeedConfigSchema: the SASL mechanism field of an engine that declares 
 
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.saslMechanism"]);
+  });
+});
+
+/** The load's refusal of a select field's value its engine does not declare among the field's choices. */
+const undeclaredChoiceSentence = (id: string, field: string, engine: string): string =>
+  `Seed connection "${id}": ${field} is refused: it is not one of the choices the ${engine} engine's provider package declares for this field. Write one of the choices its connection dialog offers, or remove ${field} from this connection.`;
+
+/**
+ * A select field's seed value and the choices its engine declares (`connection.dialog.options`): a planted package
+ * engine declares choices generated at run time, so a value is checked against its engine's declaration and never
+ * against a list core holds.
+ */
+describe("SeedConfigSchema: a select field's value and its engine's declared choices", () => {
+  const first = `ALPHA-${randomUUID()}`;
+  const second = `BETA-${randomUUID()}`;
+  const choices = [first, second].map((value) => ({ value, label: value }));
+
+  beforeEach(() => {
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor(
+            "acme-seedchoice",
+            admittedManifest("acmeseedchoice", (engine) => {
+              withSaslMechanismField(engine);
+              (engine.connection.dialog as Record<string, unknown>).options = [{ field: "saslMechanism", choices }];
+            }),
+          ),
+          admittedFor(
+            "acme-seedmethod",
+            admittedManifest("acmeseedmethod", (engine) => {
+              withSaslMechanismField(engine);
+              engine.connection.fields = ["host", "port", "authMethod", "user", "password"];
+              engine.connection.declaredFields = [];
+              engine.connection.dialog = {
+                ...(engine.connection.dialog as Record<string, unknown>),
+                labels: [],
+                hints: [],
+                options: [{ field: "authMethod", choices }],
+              };
+            }),
+          ),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+  });
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  const file = (connection: Record<string, unknown>) => ({ version: "1", connections: [connection] });
+  const entry = (type: string, values: Record<string, unknown>) => ({
+    id: "events",
+    name: "Events",
+    type,
+    host: "broker.internal",
+    port: 9092,
+    roles: ["*"],
+    ...values,
+  });
+
+  it("a select field's value is checked against the engine's declared choices", () => {
+    const declared = SeedConfigSchema.safeParse(file(entry("acmeseedchoice", { saslMechanism: first })));
+    expect(declared.success).toBe(true);
+    expect(mechanismOf(declared.data?.connections[0])).toBe(first);
+
+    const undeclared = SeedConfigSchema.safeParse(file(entry("acmeseedchoice", { saslMechanism: "SCRAM-SHA-512" })));
+    expect(undeclared.success).toBe(false);
+    expect(undeclared.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.saslMechanism"]);
+    const message = undeclared.error?.issues[0]?.message ?? "";
+    expect(message).toBe(undeclaredChoiceSentence("events", "saslMechanism", "acmeseedchoice"));
+    expect(message).not.toContain("SCRAM-SHA-512");
+  });
+
+  it("a reference in a select field the resolver resolves loads unjudged, and is judged whole in literal mode", () => {
+    const reference = `\${AUTH_METHOD_${randomUUID().replaceAll("-", "_").toUpperCase()}}`;
+    const written = entry("acmeseedmethod", { authMethod: reference });
+
+    expect(SeedConfigSchema.safeParse(file(written)).success).toBe(true);
+    const literal = LiteralSeedConfigSchema.safeParse(file(written));
+    expect(literal.success).toBe(false);
+    expect(literal.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.authMethod"]);
+    expect(literal.error?.issues[0]?.message).toBe(undeclaredChoiceSentence("events", "authMethod", "acmeseedmethod"));
+
+    const nonChoice = entry("acmeseedmethod", { authMethod: `GAMMA-${randomUUID()}` });
+    for (const schema of [SeedConfigSchema, LiteralSeedConfigSchema]) {
+      const result = schema.safeParse(file(nonChoice));
+      expect(result.success).toBe(false);
+      expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.authMethod"]);
+    }
+    for (const schema of [SeedConfigSchema, LiteralSeedConfigSchema]) {
+      expect(schema.safeParse(file(entry("acmeseedmethod", { authMethod: second }))).success).toBe(true);
+    }
   });
 });
 
@@ -1006,45 +1260,6 @@ describe("SeedConnectionSchema: the NETCONF host key pin", () => {
 });
 
 /**
- * The Modbus register map. Zod strips an undeclared key in silence, and a seeded connection without its map has no
- * named point to read, in the console or in agent mode.
- */
-describe("SeedConnectionSchema: the Modbus register map", () => {
-  const map = JSON.stringify({
-    points: [{ name: "tank_level", unit: 1, table: "holding", address: 0, type: "uint16" }],
-  });
-
-  it("carries registerMap through validation", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "plc",
-      name: "PLC",
-      type: "modbus",
-      host: "plc.ornek.net",
-      port: 502,
-      roles: ["*"],
-      registerMap: map,
-    });
-
-    expect(result.success).toBe(true);
-    expect(result.data?.registerMap).toBe(map);
-  });
-
-  it("refuses registerMap on another engine, where no provider reads it", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "pg",
-      name: "Postgres",
-      type: "postgres",
-      host: "db.ornek.net",
-      roles: ["*"],
-      registerMap: map,
-    });
-
-    expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["registerMap"]);
-  });
-});
-
-/**
  * The read-only mode (#1089). Declared for the reason skipObjectScan is (zod strips an undeclared
  * key, and a seed file's mode would validate and vanish, leaving a connection that writes), accepted
  * only on an engine whose write reach is not open, never a reference, never a default, and only on a
@@ -1091,9 +1306,9 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
 
   it("accepts readOnly: true on every engine whose write reach is not open, none and guarded alike", () => {
     const keeping = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] !== "open");
-    // Vacuity, by name: one engine of each value, so an empty or one-sided population fails.
+    // Vacuity: one engine of each reach, so an empty or one-sided population fails.
     expect(keeping).toContain("etcd");
-    expect(keeping).toContain("qdrant");
+    expect(keeping.some((type) => writeReach[type] === "none")).toBe(true);
     // A secret reference, so the credential refusal below, which judges only what the file shows, stays out of it.
     const secret = ["${SEED", "SECRET}"].join("_");
     const refused = keeping.filter(
@@ -1115,8 +1330,22 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
       schema(reach)
         .safeParse({ ...validConn, type, password: ["${SEED", "SECRET}"].join("_"), readOnly: true })
         .error?.issues.map((issue) => [issue.path.join("."), issue.message]);
-    expect(issuesOf({ ...writeReach, qdrant: "open" }, "qdrant")).toEqual([["readOnly", unenforced("qdrant")]]);
     expect(issuesOf({ ...writeReach, etcd: "open" }, "etcd")).toEqual([["readOnly", unenforced("etcd")]]);
+    // The installed record says none and the handed reader says open: the reader is what the rule reads.
+    const none = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+      ...engine,
+      grants: Object.freeze({ ...engine.grants, writeReach: "none" }),
+    }));
+    installServerCatalog(none);
+    try {
+      expect(issuesOf({ ...writeReach, postgres: "open" }, "postgres")).toEqual([["readOnly", unenforced("postgres")]]);
+      expect(
+        SeedConnectionSchema.safeParse({ ...validConn, password: ["${SEED", "SECRET}"].join("_"), readOnly: true })
+          .success,
+      ).toBe(true);
+    } finally {
+      forgetServerCatalog();
+    }
     expect(
       schema({ ...writeReach, postgres: "none" }).safeParse({ ...validConn, readOnly: true }).error?.issues.length,
     ).toBe(1);
@@ -1125,14 +1354,14 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
   /**
    * A read-only seed is a promise about the host as much as about Studio's code, so an engine with no write path
    * does not discharge the credential refusal: a keyless read-only seed stays refused wherever the type declares
-   * that no secret leaves the server open, the vector engines included.
+   * that no secret leaves the server open, whatever its family.
    */
   it("keeps the no-secret refusal on every engine whose write reach is none and that declares one", () => {
     const declaring = SHIPPED_DATABASE_TYPES.filter(
       (type) => writeReach[type] === "none" && CREDENTIAL_WARNINGS[type]?.some((entry) => entry.kind === "no-secret"),
     );
-    expect(declaring).toContain("qdrant");
-    expect(declaring).toContain("weaviate");
+    // Vacuity: an empty population would refuse nothing and pass.
+    expect(declaring.length).toBeGreaterThan(0);
     for (const type of declaring) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type, readOnly: true });
       expect({ type, paths: result.error?.issues.map((issue) => issue.path.join(".")) }).toEqual({
@@ -1144,7 +1373,8 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
 
   it("keeps the managed: false refusal on every engine whose write reach is not open", () => {
     const keeping = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] !== "open");
-    expect(keeping).toContain("qdrant");
+    // Vacuity: an empty population would refuse nothing and pass.
+    expect(keeping.length).toBeGreaterThan(0);
     for (const type of keeping) {
       const result = SeedConfigSchema.safeParse({
         version: "1",
@@ -1404,28 +1634,6 @@ describe("SeedConnectionSchema: an oxia seed (SB2-10, SB3-5.6)", () => {
   });
 });
 
-describe("SeedConnectionSchema: a milvus seed (vector-family spec 5.2)", () => {
-  const milvus = { id: "vectors", name: "Vectors", type: "milvus", host: "milvus.internal", roles: ["*"] };
-
-  it("accepts the milvus type", () => {
-    expect(SeedConnectionSchema.safeParse(milvus).success).toBe(true);
-  });
-
-  it("loads a managed read-only milvus seed with a credential of its own", () => {
-    const result = SeedConfigSchema.safeParse({
-      version: "1",
-      connections: [
-        { ...milvus, user: "reader", password: "${MILVUS_READER_PASSWORD}", readOnly: true, managed: true },
-      ],
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it("loads a milvus seed with mcp: true, since MCP is offered for Milvus (vector-family E17)", () => {
-    expect(SeedConfigSchema.safeParse({ version: "1", connections: [{ ...milvus, mcp: true }] }).success).toBe(true);
-  });
-});
-
 describe("SeedConnectionSchema: a qdrant seed", () => {
   const qdrant = { id: "vectors", name: "Vectors", type: "qdrant", host: "qdrant.internal", roles: ["*"] };
 
@@ -1521,7 +1729,6 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
   it("covers both populations, so neither loop below can pass empty", () => {
     expect(accepting).toContain("postgres");
     expect(accepting).toContain("mongodb");
-    expect(accepting).toContain("sqlite");
     expect(refusing).toContain("redis");
     expect(refusing).toContain("mssql");
     expect(accepting.length + refusing.length).toBe(SHIPPED_DATABASE_TYPES.length);
@@ -1538,20 +1745,6 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
     expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
       ["connectionString", refusal(type)],
     ]);
-  });
-
-  // design 3.9: sqlite's flag says false, but its provider opens the string as the database file path, so a
-  // seed that works on main keeps working.
-  it("still loads a sqlite seed whose connectionString names its database file", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "app-file",
-      name: "App file",
-      type: "sqlite",
-      connectionString: "file:/data/app.db",
-      roles: ["admin"],
-    });
-    expect(result.success).toBe(true);
-    expect(result.data?.connectionString).toBe("file:/data/app.db");
   });
 
   // design 3.9: mssql's flag says true, but its provider builds from the fields only, so before this refusal a
@@ -1690,6 +1883,32 @@ describe("SeedConnectionSchema: Snowflake's static checks (SF-038)", () => {
 });
 
 /**
+ * Studio's own catalog with the postgres record crafted to take the agent's credential as a token alone (the token
+ * form, its secret superseded by nothing) and to state `warnings` as its credential warnings: the holder of the rules a
+ * seed reads from an engine of that form, on the file's own PostgreSQL stand-in.
+ */
+const tokenFormPostgres = (warnings: readonly CredentialWarning[] = []): ServerCatalog =>
+  withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+    ...engine,
+    grants: Object.freeze({
+      ...engine.grants,
+      agentCredentialForm: "token",
+      agentCredential: Object.freeze({ form: "secret", supersededBy: Object.freeze([]) }),
+    }),
+    connection: Object.freeze({ ...engine.connection, credentialWarnings: Object.freeze(warnings) }),
+  }));
+
+/** Runs `read` with `catalog` installed, and forgets it whatever `read` does. */
+const installedWhile = <T>(catalog: ServerCatalog, read: () => T): T => {
+  installServerCatalog(catalog);
+  try {
+    return read();
+  } finally {
+    forgetServerCatalog();
+  }
+};
+
+/**
  * A seed's agent credential, `agentUser` and `agentPassword`: the principal its agent execution profiles and its MCP
  * calls sign in as. Which fields an engine's seed may carry is Studio's grant of its agent credential claim, and every
  * refusal names the connection and the field, never the value. A reference is unknown at load, so only what the file
@@ -1713,7 +1932,6 @@ describe("SeedConnectionSchema: an agent credential", () => {
 
   it.each([
     ["postgres", { user: "owner", agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" }],
-    ["qdrant", { agentPassword: "${QDRANT_AGENT_KEY}" }],
     ["kubernetes", { agentPassword: "${KUBERNETES_AGENT_TOKEN}" }],
     ["bigquery", { agentPassword: "${BIGQUERY_AGENT_KEY}" }],
   ])("keeps the agent credential on a %s seed through validation", (type, fields) => {
@@ -1729,7 +1947,7 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(result.data?.agentPassword).toBeUndefined();
   });
 
-  it.each(["oxia", "firestore", "snmp", "snowflake", "spark", "sqlite", "libredb"])(
+  it.each(["oxia", "firestore", "snowflake", "spark", "libredb"])(
     "refuses either field on a %s seed, which takes no agent credential",
     (type) => {
       expect(issues(type, { agentUser: "agent", agentPassword: "${AGENT_SECRET}" })).toEqual(
@@ -1744,22 +1962,26 @@ describe("SeedConnectionSchema: an agent credential", () => {
   it.each(["agentUser", "agentPassword"])(
     "refuses an empty %s on a seed that takes no agent credential, since the field is present",
     (field) => {
-      expect(issues("sqlite", { [field]: "" })).toEqual([
+      const type = "snowflake";
+      expect(issues(type, { [field]: "" })).toEqual([
         [
           field,
-          `Seed connection "store": ${field} is refused: a sqlite seed takes no agent credential, so the agent and MCP could not run under one. Remove ${field} from this connection.`,
+          `Seed connection "store": ${field} is refused: a ${type} seed takes no agent credential, so the agent and MCP could not run under one. Remove ${field} from this connection.`,
         ],
       ]);
     },
   );
 
   it("refuses agentUser on an engine that takes the agent's secret alone", () => {
-    expect(issues("qdrant", { agentUser: "agent", agentPassword: "${QDRANT_AGENT_KEY}" })).toEqual([
-      [
-        "agentUser",
-        'Seed connection "store": agentUser is refused: the qdrant provider takes the agent\'s credential as agentPassword alone. Remove agentUser from this connection.',
-      ],
-    ]);
+    installedWhile(tokenFormPostgres(), () => {
+      expect(issues("postgres", { agentUser: "agent", agentPassword: "${AGENT_KEY}" })).toEqual([
+        [
+          "agentUser",
+          'Seed connection "store": agentUser is refused: the postgres provider takes the agent\'s credential as agentPassword alone. Remove agentUser from this connection.',
+        ],
+      ]);
+      expect(issues("postgres", { agentPassword: "${AGENT_KEY}" })).toEqual([]);
+    });
   });
 
   it("refuses half a pair at the field that is set, an empty field counting as absent", () => {
@@ -1776,12 +1998,6 @@ describe("SeedConnectionSchema: an agent credential", () => {
   });
 
   it("refuses an agent credential beside connectionString, naming the fields the engine takes from its own row", () => {
-    expect(issues("libsql", { connectionString: "${LIBSQL_URL}", agentPassword: "${LIBSQL_AGENT_TOKEN}" })).toEqual([
-      [
-        "connectionString",
-        'Seed connection "store" sets an agent credential beside connectionString, which the provider ignores for the agent: move the value into the separate fields a libsql seed takes (host, port, user, password), or remove the agent credential.',
-      ],
-    ]);
     expect(
       issues("mongodb", { connectionString: "${MONGO_URL}", agentUser: "agent", agentPassword: "${AGENT_PASSWORD}" }),
     ).toEqual([
@@ -1805,12 +2021,15 @@ describe("SeedConnectionSchema: an agent credential", () => {
         ]);
       }
     }
-    // The seed's own pair is the read-only refusal's to judge, never this one's.
-    expect(
-      issues("rabbitmq", { user: "guest", password: "guest", agentUser: "reader", agentPassword: "${P}" }),
-    ).toEqual([]);
-    // A reference in either field is unknown at load.
-    expect(issues("rabbitmq", { agentUser: "guest", agentPassword: "${RABBITMQ_AGENT_PASSWORD}" })).toEqual([]);
+    // The seed's own pair is the read-only refusal's to judge, never this one's; and a reference in either field is
+    // unknown at load. Vacuity: some engine declares a published default pair.
+    const pairs = PUBLISHED_DEFAULT_PAIRS;
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const { type, user, password } of pairs) {
+      expect(issues(type, { user, password, agentUser: "reader", agentPassword: "${P}" }), type).toEqual([]);
+      expect(issues(type, { agentUser: user, agentPassword: "${AGENT_PASSWORD}" }), type).toEqual([]);
+      expect(issues(type, { agentUser: "${AGENT_USER}", agentPassword: password }), type).toEqual([]);
+    }
   });
 
   it("refuses Databend's empty root password as half a pair, before the published-default check", () => {
@@ -1822,9 +2041,15 @@ describe("SeedConnectionSchema: an agent credential", () => {
     ]);
   });
 
-  it("does not refuse a Qdrant agent key that is a token without expiry, a caution and not a published default", () => {
+  it("does not refuse an agent key that is a token without expiry on an engine that declares a JWT warning, a caution and not a published default", () => {
     const token = `e30.${Buffer.from(JSON.stringify({ access: "r" })).toString("base64url")}.sig`;
-    expect(issues("qdrant", { agentPassword: token })).toEqual([]);
+    const jwt: CredentialWarning = {
+      kind: "jwt",
+      noExp: true,
+      access: ["m", "absent"],
+      message: "Acme: this token declares no expiry.",
+    };
+    expect(installedWhile(tokenFormPostgres([jwt]), () => issues("postgres", { agentPassword: token }))).toEqual([]);
   });
 
   it("refuses an agent credential beside a field the provider signs in with in preference, and not without it", () => {
@@ -1841,22 +2066,14 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(issues("elasticsearch", pair)).toEqual([]);
   });
 
-  it("refuses an agent secret beside a literal user on an engine that would sign in with both", () => {
-    const refusal =
-      "Seed connection \"store\" sets an agent credential beside user: the libsql provider keeps the connection's user beside the agent's secret and signs in with both, which has no read-only form, so every agent profile would be refused. Remove user from this connection, or remove the agent credential.";
-    expect(issues("libsql", { user: "owner", agentPassword: "${LIBSQL_AGENT_TOKEN}" })).toEqual([
-      ["agentPassword", refusal],
-    ]);
-    expect(issues("libsql", { user: "${LIBSQL_USER}", agentPassword: "${LIBSQL_AGENT_TOKEN}" })).toEqual([]);
-    expect(issues("libsql", { agentPassword: "${LIBSQL_AGENT_TOKEN}" })).toEqual([]);
-  });
-
   it("never quotes a value in any refusal", () => {
     const found = JSON.stringify([
       issues("oxia", { agentPassword: STAND_IN_MARKER }),
       issues("postgres", { agentPassword: STAND_IN_MARKER }),
-      issues("rabbitmq", { agentUser: "guest", agentPassword: "guest" }),
-      issues("libsql", { user: "not-a-real-marker", agentPassword: STAND_IN_MARKER }),
+      issues(PUBLISHED_DEFAULT_PAIRS[0].type, {
+        agentUser: PUBLISHED_DEFAULT_PAIRS[0].user,
+        agentPassword: PUBLISHED_DEFAULT_PAIRS[0].password,
+      }),
     ]);
     expect(found).toContain("Seed connection");
     expect(found).not.toContain("not-a-real-marker");
@@ -1971,11 +2188,14 @@ describe("SeedDefaultsSchema and SeedConfigSchema: an agent credential", () => {
     expect(issuesOf({ connections: [{ ...conn, managed: false }] })).toEqual([
       ["connections.0.agentUser", unmanaged("managed: false")],
     ]);
-    const qdrant = { ...conn, type: "qdrant", agentUser: undefined };
-    expect(issuesOf({ defaults: { managed: false }, connections: [qdrant] })).toEqual([
-      ["connections.0.agentPassword", unmanaged("managed: false from defaults.managed")],
-    ]);
-    expect(issuesOf({ defaults: { managed: false }, connections: [{ ...qdrant, managed: true }] })).toEqual([]);
+    // The agent password alone, on the token form of a crafted postgres record.
+    const token = { ...conn, agentUser: undefined };
+    installedWhile(tokenFormPostgres(), () => {
+      expect(issuesOf({ defaults: { managed: false }, connections: [token] })).toEqual([
+        ["connections.0.agentPassword", unmanaged("managed: false from defaults.managed")],
+      ]);
+      expect(issuesOf({ defaults: { managed: false }, connections: [{ ...token, managed: true }] })).toEqual([]);
+    });
   });
 });
 
@@ -2188,13 +2408,12 @@ describe("SeedConnectionSchema: the grants it reads", () => {
   const agentPassword = `\${AGENT_${randomUUID().replaceAll("-", "_").toUpperCase()}}`;
   const pg = { id: "store", name: "Store", type: "postgres", host: "db.internal", roles: ["*"] };
   const mysql = { ...pg, type: "mysql" };
-  const qdrant = { ...pg, type: "qdrant", password: "${QDRANT_SECRET}" };
   const pair = { agentUser: "agent", agentPassword };
 
   it("the seed schema reads each refusal's grant from the engine record its type names, not Studio's table", () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
     expect(SeedConnectionSchema.safeParse({ ...pg, mcp: true }).success).toBe(true);
-    expect(SeedConnectionSchema.safeParse({ ...qdrant, readOnly: true }).success).toBe(true);
+    expect(SeedConnectionSchema.safeParse({ ...pg, password: "${PG_SECRET}", readOnly: true }).success).toBe(false);
     expect(SeedConnectionSchema.safeParse({ ...pg, ...pair }).success).toBe(true);
     expect(SeedConnectionSchema.safeParse({ ...mysql, password: "${MYSQL_SECRET}", ...pair }).success).toBe(true);
 
@@ -2204,12 +2423,13 @@ describe("SeedConnectionSchema: the grants it reads", () => {
         "mcp is not offered for postgres: the product does not expose this engine to MCP clients. Remove mcp from this connection.",
       ],
     ]);
-    expect(issuesUnder(craftedCatalog({ qdrant: { writeReach: "open" } }), { ...qdrant, readOnly: true })).toEqual([
-      [
-        "readOnly",
-        "readOnly is not offered for qdrant: its provider does not enforce a read-only mode, so the connection would be listed as read-only and still write. Remove readOnly from this connection, or connect with a database role that cannot write.",
-      ],
-    ]);
+    expect(
+      issuesUnder(craftedCatalog({ postgres: { writeReach: "none" } }), {
+        ...pg,
+        password: "${PG_SECRET}",
+        readOnly: true,
+      }),
+    ).toEqual([]);
     expect(issuesUnder(craftedCatalog({ postgres: { agentCredential: null } }), { ...pg, ...pair })).toEqual(
       ["agentUser", "agentPassword"].map((field) => [
         field,
@@ -2402,7 +2622,7 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     expect(literal([entry])).toEqual([]);
   });
 
-  it("a field rule's check and a seed check of a package refuse at load, since Studio binds no package function", () => {
+  it("a field rule's check of a package refuses at load, since Studio binds no function for a field rule", () => {
     install("acmeseedcheck", withFieldRules);
     const entry = {
       id: "acme",
@@ -2422,17 +2642,250 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
       ]);
       expect(JSON.stringify(refused)).not.toContain(password);
     }
+  });
 
-    forgetServerCatalog();
-    install("acmeseedfn", (engine) => {
-      (engine.connection.connectionString as Record<string, unknown>).seedCheck = "acmeseedcheck";
+  /**
+   * Installs a catalog serving the planted engine `acmeseedcheck` (tests/helpers/planted-seed-checks.ts), whose seed
+   * check is `check`, beside `others`: its manifest declares the minimal manifest's fields, the seed-only name
+   * `agentReadRoots` and an agent credential pair, and its register row grants that pair and `grants`, or no row
+   * exists where `grants` is null.
+   */
+  const installSeedCheck = (
+    check: ProviderFunction,
+    grants: Partial<RegisterGrants> | null = { ownWords: "scrubbed" },
+    others: readonly ReturnType<typeof admittedFor>[] = [],
+  ): void => {
+    const pair = plantedAgentCredential("pair");
+    const manifest = admittedManifest("acmeseedcheck", (engine) => {
+      namingSeedCheck(engine);
+      pair.edit(engine);
+      engine.connection.seedOnly = {
+        fields: ["agentReadRoots"],
+        scope: "each",
+        refusal: "{field} is read only by the Acme engine.",
+        projectionRefusal: null,
+      };
     });
-    expect(issues([{ ...entry, type: "acmeseedfn" }])).toEqual([
+    const pkg = admittedFor("acme-seedcheck", manifest, {
+      functions: { acmeseedcheck: { [PLANTED_SEED_CHECK]: check } },
+    });
+    const register =
+      grants === null
+        ? STUDIO_GRANT_REGISTER
+        : parseGrantRegister([packageRow(pkg, "acmeseedcheck", { ...pair.row, ...grants })], LEGACY_ENGINE_IDS);
+    installServerCatalog(composeServerCatalog([pkg, ...others], [], register));
+  };
+  const seedEntry = { id: "acme", name: "Acme", type: "acmeseedcheck", host: "acme.internal", roles: ["admin"] };
+  const literalIssues = (connections: readonly Record<string, unknown>[]) =>
+    (LiteralSeedConfigSchema.safeParse({ version: "1", connections }).error?.issues ?? []).map((issue) => [
+      issue.path.join("."),
+      issue.message,
+    ]);
+  const failedSentence =
+    "Seed connection \"acme\" is refused: the acmeseedcheck engine's provider package's seed check failed, so this LibreDB Studio cannot check the connection before it opens and does not load it.";
+
+  it("a package's seed check runs at load and its refusals name a declared field", () => {
+    // A check that admits: the entry loads with the other entries of the file.
+    installSeedCheck(admitting as ProviderFunction);
+    const second = { ...seedEntry, id: "acme2", name: "Acme 2" };
+    const loaded = parsed([seedEntry, second]);
+    expect(loaded.success).toBe(true);
+    expect(loaded.data?.connections).toEqual([seedEntry, second]);
+
+    // Each refusal is one issue at its field, in the check's order, a field the entry does not write among them.
+    forgetServerCatalog();
+    installSeedCheck(
+      refusing(
+        { field: "host", sentence: "Enter the host as a name the Acme engine resolves." },
+        { field: "database", sentence: "Name the database." },
+      ) as ProviderFunction,
+    );
+    const refused = [
       [
-        "connections.0.type",
-        'Seed connection "acme" is refused: the acmeseedfn engine\'s provider package names a seed check, and this LibreDB Studio runs no function of a provider package, so it cannot check the connection before it opens and does not load it.',
+        "connections.0.host",
+        'Seed connection "acme": host is refused: Enter the host as a name the Acme engine resolves.',
+      ],
+      ["connections.0.database", 'Seed connection "acme": database is refused: Name the database.'],
+    ];
+    expect(issues([seedEntry])).toEqual(refused);
+    expect(literalIssues([seedEntry])).toEqual(refused);
+
+    // A sentence ending in "Nothing was sent." loses the ending, as every load refusal does.
+    forgetServerCatalog();
+    installSeedCheck(refusing({ field: "host", sentence: "Enter the host. Nothing was sent." }) as ProviderFunction);
+    expect(issues([seedEntry])).toEqual([
+      ["connections.0.host", 'Seed connection "acme": host is refused: Enter the host.'],
+    ]);
+
+    // The check is handed a deep-frozen copy of the members it may read, a reference by name alone, and each secret
+    // only by whether it is set; in literal mode a reference is a value as written.
+    forgetServerCatalog();
+    const counted = counting(admitting as ProviderFunction);
+    installSeedCheck(counted.reader as ProviderFunction);
+    const password = randomUUID();
+    const agentPassword = randomUUID();
+    const written = {
+      ...seedEntry,
+      user: "${ACME_USER}",
+      password,
+      mcp: true,
+      agentUser: "agent",
+      agentPassword,
+      agentReadRoots: ["acme-root"],
+    };
+    const resolved = parsed([written]);
+    expect(resolved.success).toBe(true);
+    expect(counted.calls).toHaveLength(1);
+    const handed = counted.calls[0]?.args[0] as SeedCheckEntry & { readonly fields: Record<string, unknown> };
+    expect(counted.calls[0]?.self).toBeUndefined();
+    expect(handed).toEqual({
+      fields: { host: "acme.internal", agentReadRoots: ["acme-root"], mcp: true, agentUser: "agent" },
+      unjudged: ["user"],
+      nonBlankSecrets: ["password", "agentPassword"],
+    });
+    expect([handed, handed.fields, handed.fields.agentReadRoots, handed.unjudged].map(Object.isFrozen)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    const kept = resolved.data?.connections[0] as Record<string, unknown>;
+    expect(handed.fields.agentReadRoots).not.toBe(kept.agentReadRoots);
+    expect(JSON.stringify(counted.calls)).not.toContain(password);
+    expect(JSON.stringify(counted.calls)).not.toContain(agentPassword);
+
+    counted.calls.length = 0;
+    const reference = { ...written, password: "${ACME_PASSWORD}", agentPassword: " " };
+    expect(literalIssues([reference])).toEqual([]);
+    expect(counted.calls[0]?.args[0]).toEqual({
+      fields: {
+        host: "acme.internal",
+        user: "${ACME_USER}",
+        agentReadRoots: ["acme-root"],
+        mcp: true,
+        agentUser: "agent",
+      },
+      unjudged: [],
+      nonBlankSecrets: ["password"],
+    });
+    counted.calls.length = 0;
+    expect(issues([reference])).toEqual([]);
+    expect(counted.calls[0]?.args[0]).toEqual({
+      fields: { host: "acme.internal", agentReadRoots: ["acme-root"], mcp: true, agentUser: "agent" },
+      unjudged: ["user", "password"],
+      nonBlankSecrets: ["password"],
+    });
+
+    // A check that writes into what it was handed throws there, and the entry is refused as failed.
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const part of ["record", "fields", "list"] as const) {
+        forgetServerCatalog();
+        installSeedCheck(writingInto(part, "agentReadRoots") as ProviderFunction);
+        expect({ part, issues: issues([written]) }).toEqual({ part, issues: [["connections.0.type", failedSentence]] });
+      }
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("a seed check runs only for an entry of its engine", () => {
+    const counted = counting(admitting as ProviderFunction);
+    const plain = admittedFor("acme-seedplain", admittedManifest("acmeseedplain"));
+    installSeedCheck(counted.reader as ProviderFunction, { ownWords: "scrubbed" }, [plain]);
+    const result = parsed([
+      { id: "pg", name: "PG", type: "postgres", host: "db", roles: ["*"] },
+      { ...seedEntry, id: "plain", type: "acmeseedplain" },
+      seedEntry,
+    ]);
+    expect(result.success).toBe(true);
+    expect(counted.calls).toHaveLength(1);
+    expect((counted.calls[0]?.args[0] as { readonly fields: unknown } | undefined)?.fields).toEqual({
+      host: "acme.internal",
+    });
+  });
+
+  it("a seed check that throws or answers outside its form refuses the entry, naming the engine and never the value", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    const refusal = (field: string, sentence = `${marker} is refused.`) => ({ field, sentence });
+    try {
+      const cases: [string, ProviderFunction, string][] = [
+        ["an Error", throwing(new Error(marker)) as ProviderFunction, "threw"],
+        ["a text thrown", throwing(marker) as ProviderFunction, "threw"],
+        ["a promise", (() => Promise.reject(new Error(marker))) as ProviderFunction, "thenable"],
+        [
+          "a field the engine does not declare",
+          refusing(refusal("acmeUndeclared")) as ProviderFunction,
+          "undeclared-field",
+        ],
+        ["65 refusals", (() => Array.from({ length: 65 }, () => refusal("host"))) as ProviderFunction, "over-bound"],
+        [
+          "a sentence past the bound",
+          refusing(refusal("host", `${marker}${"x".repeat(2_000)}`)) as ProviderFunction,
+          "over-bound",
+        ],
+        [
+          "a sentence on two lines",
+          refusing(refusal("host", `${marker}\nhere.`)) as ProviderFunction,
+          "control-character",
+        ],
+      ];
+      for (const [name, check, kind] of cases) {
+        forgetServerCatalog();
+        logged.mockClear();
+        installSeedCheck(check);
+        const refused = issues([{ ...seedEntry, password: marker }]);
+        expect({ name, refused }).toEqual({ name, refused: [["connections.0.type", failedSentence]] });
+        expect({ name, named: logged.mock.calls.map((call) => call[1]) }).toEqual({
+          name,
+          named: [{ engine: "acmeseedcheck", slot: "/connection/connectionString/seedCheck", kind }],
+        });
+        expect(JSON.stringify([refused, logged.mock.calls])).not.toContain(marker);
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("a seed check's sentence reaches the load's refusal only under the grant of its package's own words, and never with a credential of the entry", () => {
+    // With no register row the package's own words are not granted: Studio's sentence names the field alone.
+    installSeedCheck(refusing({ field: "host", sentence: "Enter the host." }) as ProviderFunction, null);
+    expect(servedEngineRecord("acmeseedcheck").grants.ownWords).toBe("code-only");
+    const codeOnly = issues([seedEntry]);
+    expect(codeOnly).toEqual([
+      [
+        "connections.0.host",
+        "Seed connection \"acme\": host is refused by the acmeseedcheck engine's provider package's seed check.",
       ],
     ]);
+    expect(JSON.stringify(codeOnly)).not.toContain("Enter the host");
+
+    // Under the grant, a sentence holding a credential of the entry is withheld whole, in either file mode.
+    for (const field of ["password", "agentPassword"] as const) {
+      const secret = randomUUID();
+      forgetServerCatalog();
+      installSeedCheck(refusing({ field, sentence: `The value ${secret} is refused.` }) as ProviderFunction);
+      const pair = { password: randomUUID(), agentUser: "agent", agentPassword: randomUUID() };
+      const entry = { ...seedEntry, user: "reader", ...pair, [field]: secret };
+      for (const read of [issues, literalIssues]) {
+        const withheld = read([entry]);
+        expect({ field, withheld }).toEqual({
+          field,
+          withheld: [
+            [`connections.0.${field}`, `Seed connection "acme": ${field} is refused: ${PROVIDER_TEXT_WITHHELD}`],
+          ],
+        });
+        expect(JSON.stringify(withheld)).not.toContain(secret);
+      }
+    }
   });
 
   it("a read-only seed of a package's engine is refused for a credential its declaration warns about", () => {
@@ -2502,6 +2955,123 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
         "readOnly: true needs a managed connection, and this one has managed: false: an unmanaged seed is copied into the browser of every user its roles admit, with its password and TLS client key, and Duplicate turns that copy into a connection of the user's own whose readOnly can be cleared. Set managed: true on this connection, or remove readOnly.",
       ],
     ]);
+  });
+
+  it("a package engine that accepts a connection string loads a seed that sets it, and the admission reads the file from it", () => {
+    // The file is under the scratch's real directory, absolute on every platform, so the admission resolves it as it is.
+    const scratch = takeReservedScratch("libredb-seed-package-string-");
+    try {
+      install("acmeseedstring", opensLocalFile, { opensLocalFile: true });
+      expect(servedEngineRecord("acmeseedstring").connection.connectionStringAccepted).toBe(true);
+      const file = path.join(scratch.directory, "shop.db");
+      const entry = {
+        id: "shop",
+        name: "Shop",
+        type: "acmeseedstring",
+        connectionString: `file:${file}`,
+        roles: ["admin"],
+      };
+      const result = parsed([entry]);
+      expect(issues([entry])).toEqual([]);
+      expect(result.data?.connections).toEqual([entry]);
+      expect(LiteralSeedConfigSchema.safeParse({ version: "1", connections: [entry] }).data?.connections).toEqual([
+        entry,
+      ]);
+
+      // The listed connection carries the string, and the admission reads the file from it.
+      const [listed] = filterByRoles(result.data?.connections ?? [], ["admin"]);
+      expect(listed?.connectionString).toBe(`file:${file}`);
+      expect(
+        admittedFile(servedEngineRecord("acmeseedstring"), listed as never, {
+          provider: undefined,
+          filesystemDetail: "code",
+        }),
+      ).toBe(file);
+    } finally {
+      scratch.restore();
+    }
+  });
+
+  it("a package engine that accepts a connection string refuses it beside an agent credential as a bundled engine's entry is refused", () => {
+    const pair = plantedAgentCredential("pair");
+    install(
+      "acmeseedstringpair",
+      (engine) => {
+        opensLocalFile(engine);
+        engine.connection.fields = ["database", "user", "password"];
+        pair.edit(engine);
+      },
+      { opensLocalFile: true, ...pair.row },
+    );
+    const agentPassword = randomUUID();
+    const refused = issues([
+      {
+        id: "shop",
+        name: "Shop",
+        type: "acmeseedstringpair",
+        connectionString: "file:/srv/acme/shop.db",
+        agentUser: "agent",
+        agentPassword,
+        roles: ["admin"],
+      },
+    ]);
+    expect(refused).toEqual([
+      [
+        "connections.0.connectionString",
+        'Seed connection "shop" sets an agent credential beside connectionString, which the provider ignores for the agent: move the value into the separate fields a acmeseedstringpair seed takes (database, user, password), or remove the agent credential.',
+      ],
+    ]);
+    expect(JSON.stringify(refused)).not.toContain(agentPassword);
+  });
+
+  it("a package engine that accepts a connection string but opens no local file and lists no such field refuses the member by name", () => {
+    // The file admission is the only core reader of an unlisted connectionString, and it runs only where the row grants
+    // opensLocalFile; the package itself is handed its declared fields only, so the string would never be read.
+    install(
+      "acmeseedstringremote",
+      (engine) => {
+        (engine.connection.connectionString as Record<string, unknown>).accepted = true;
+      },
+      { opensLocalFile: false },
+    );
+    const record = servedEngineRecord("acmeseedstringremote");
+    expect(record.connection.connectionStringAccepted).toBe(true);
+    expect(record.connection.fields).not.toContain("connectionString");
+    expect(record.grants.opensLocalFile).toBe(false);
+    const value = `acme://${randomUUID()}.internal:9999/orders`;
+    const refused = issues([
+      { id: "prod", name: "Prod", type: "acmeseedstringremote", connectionString: value, roles: ["admin"] },
+    ]);
+    expect(refused).toEqual([
+      [
+        "connections.0.connectionString",
+        'Seed connection "prod": connectionString is refused: the acmeseedstringremote engine\'s provider package declares no such connection field, so its provider would never read it. Remove connectionString from this connection.',
+      ],
+    ]);
+    expect(JSON.stringify(refused)).not.toContain(value);
+  });
+
+  it("a package engine that accepts none refuses the member by name", () => {
+    install(
+      "acmeseednostring",
+      (engine) => {
+        opensLocalFile(engine);
+        (engine.connection.connectionString as Record<string, unknown>).accepted = false;
+      },
+      { opensLocalFile: true },
+    );
+    expect(servedEngineRecord("acmeseednostring").connection.connectionStringAccepted).toBe(false);
+    const value = `file:/srv/acme/${randomUUID()}.db`;
+    const refused = issues([
+      { id: "shop", name: "Shop", type: "acmeseednostring", connectionString: value, roles: ["admin"] },
+    ]);
+    expect(refused).toEqual([
+      [
+        "connections.0.connectionString",
+        'Seed connection "shop": connectionString is refused: the acmeseednostring engine\'s provider package declares no such connection field, so its provider would never read it. Remove connectionString from this connection.',
+      ],
+    ]);
+    expect(JSON.stringify(refused)).not.toContain(value);
   });
 
   it("a seed file naming a non-bundled type, read while boot has begun or after it ended unfinished, throws by name", () => {

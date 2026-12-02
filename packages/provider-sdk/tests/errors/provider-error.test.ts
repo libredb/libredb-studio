@@ -12,6 +12,7 @@ import {
   PROVIDER_ERROR_KEY,
   PROVIDER_ERROR_KINDS,
   PROVIDER_NOT_SENT_KINDS,
+  PROVIDER_PROFILE_DENY_CODES,
   providerError,
 } from "@libredb/provider-sdk/errors";
 import * as root from "@libredb/provider-sdk";
@@ -96,5 +97,57 @@ describe("providerError", () => {
     refusal(() => providerError("query", { message: "m", sqlState: 42_000 } as never), "sqlState");
     refusal(() => providerError("query", { message: "m", [value]: true } as never), "details", value);
     refusal(() => providerError("query", { message: "m", [Symbol(value)]: true } as never), "details", value);
+  });
+
+  test("providerError carries a stated deny code on an execution-profile error as its record's reasonCode, and refuses a code outside PROVIDER_PROFILE_DENY_CODES or on another kind by member name", () => {
+    // The provider-facing subset of Studio's deny codes, in the order Studio's type states them, frozen and reachable
+    // from the package root.
+    expect([...PROVIDER_PROFILE_DENY_CODES]).toEqual([
+      "PROFILE_UNSUPPORTED_TARGET",
+      "PROFILE_PRIVILEGES_TOO_BROAD",
+      "PROFILE_PRIVILEGES_TOO_NARROW",
+      "PROFILE_SERVER_UNENFORCED",
+    ]);
+    expect(Object.isFrozen(PROVIDER_PROFILE_DENY_CODES)).toBe(true);
+    expect(root.PROVIDER_PROFILE_DENY_CODES).toBe(PROVIDER_PROFILE_DENY_CODES);
+
+    // Each code rides in the frozen record as `reasonCode`, under the same non-enumerable, non-writable key.
+    for (const reasonCode of PROVIDER_PROFILE_DENY_CODES) {
+      const message = randomUUID();
+      const error = providerError("execution-profile", { message, reasonCode });
+      expect(error.message).toBe(message);
+      const descriptor = Object.getOwnPropertyDescriptor(error, PROVIDER_ERROR_KEY);
+      expect({ enumerable: descriptor?.enumerable, writable: descriptor?.writable }).toEqual({
+        enumerable: false,
+        writable: false,
+      });
+      expect(descriptor?.configurable).toBe(false);
+      expect(descriptor?.value).toEqual({ kind: "execution-profile", reasonCode });
+      expect(Object.isFrozen(descriptor?.value)).toBe(true);
+    }
+    // No code stated: the record is the kind alone, as before.
+    const unstated = providerError("execution-profile", { message: randomUUID() });
+    expect(Object.getOwnPropertyDescriptor(unstated, PROVIDER_ERROR_KEY)?.value).toEqual({ kind: "execution-profile" });
+
+    // A code outside the set: a generated string, the codes only Studio's own code writes, and a value that is no
+    // string, each refused as the member and never echoed.
+    const unknownCode = randomUUID();
+    for (const reasonCode of [unknownCode, "PROFILE_UNSUPPORTED_BY_PROVIDER", "PROFILE_ENGINE_NOT_REVIEWED", 7]) {
+      refusal(
+        () => providerError("execution-profile", { message: "m", reasonCode } as never),
+        "reasonCode",
+        unknownCode,
+        "PROFILE_UNSUPPORTED_BY_PROVIDER",
+        "PROFILE_ENGINE_NOT_REVIEWED",
+      );
+    }
+    // A code of the set on any other kind.
+    for (const kind of PROVIDER_ERROR_KINDS.filter((each) => each !== "execution-profile")) {
+      refusal(
+        () => providerError(kind, { message: "m", reasonCode: "PROFILE_PRIVILEGES_TOO_BROAD" }),
+        "reasonCode",
+        "PROFILE_PRIVILEGES_TOO_BROAD",
+      );
+    }
   });
 });

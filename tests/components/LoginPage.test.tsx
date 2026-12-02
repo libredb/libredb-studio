@@ -11,12 +11,11 @@ import {
 } from "../helpers/mock-navigation";
 import { mockToastSuccess, mockToastError } from "../helpers/mock-sonner";
 import { mock } from "bun:test";
-import { listShowcaseDatabases } from "@/lib/db-showcase";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { LIVE_CHANNELS, LIVE_PLATFORMS } from "@/lib/distribution/channels.generated";
 import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "@/lib/distribution/deploy-groups";
 import { ENGINE_URI_SCHEMES, parseConnectionString } from "@/lib/connection-string-parser";
-import { SIGNATURE_URIS } from "@/components/login/connection-signature";
+import { signatureUris } from "@/components/login/connection-signature";
 import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 
 // sonner and next/navigation are mocked via preload
@@ -348,23 +347,23 @@ describe("LoginPage showcase (issue #425)", () => {
     return render(<LoginForm authProvider="local" passkey={null} catalog={loginCatalogFacts()} />);
   }
 
-  test("renders every configured engine label on both surfaces", () => {
-    // Driven by DB_UI_CONFIG through listShowcaseDatabases, never by a literal list: the
-    // defect this issue closes was two hand-written five-item arrays that stopped tracking
-    // DatabaseType. Each label must appear twice - once in the desktop hero, once in the
+  test("renders every served engine label on both surfaces", () => {
+    // Driven by the served records through the showcase the server composes, never by a literal
+    // list: the defect this issue closes was two hand-written five-item arrays that stopped
+    // tracking DatabaseType. Each label must appear twice - once in the desktop hero, once in the
     // mobile block - so neither surface can quietly drop an engine.
     const { getAllByText } = renderShowcase();
-    for (const db of listShowcaseDatabases()) {
+    for (const db of loginCatalogFacts().showcase) {
       expect(getAllByText(db.label).length).toBeGreaterThanOrEqual(2);
     }
   });
 
-  test("names no engine outside DB_UI_CONFIG", () => {
+  test("names no engine the server does not serve", () => {
     // Reads the label node rather than the whole item: the embedded provider's pill also
     // carries an "embedded" marker, so comparing the item's full text would either fail
     // here or force the marker out of the pill it belongs in.
     const { getByTestId } = renderShowcase();
-    const known = new Set(listShowcaseDatabases().map((db) => db.label));
+    const known = new Set(loginCatalogFacts().showcase.map((db) => db.label));
     for (const item of getByTestId("database-showcase-desktop").querySelectorAll("li")) {
       const label = item.querySelector("[data-engine-label]")?.textContent?.trim() ?? "";
       expect(known.has(label)).toBe(true);
@@ -375,9 +374,9 @@ describe("LoginPage showcase (issue #425)", () => {
     // The hero's engine count is one short of its pill list, and this marker is what
     // reconciles the two for a reader. Hiding the pill was the alternative and it is worse:
     // libredb is a provider the connection picker offers, so a login page that never names
-    // it contradicts the app - the reasoning db-showcase.ts already records for issue #425.
+    // it contradicts the app - the reasoning issue #425 records.
     const { getByTestId } = renderShowcase();
-    const embedded = listShowcaseDatabases().filter((db) => db.embedded);
+    const embedded = loginCatalogFacts().showcase.filter((db) => db.embedded);
     expect(embedded.length).toBe(1);
     for (const testId of ["database-showcase-desktop", "database-showcase-mobile"]) {
       const marked = [...getByTestId(testId).querySelectorAll("li")].filter((item) =>
@@ -457,9 +456,10 @@ describe("LoginPage showcase (issue #425)", () => {
     const { getByTestId } = renderShowcase();
     const scheme = (getByTestId("connection-signature").textContent ?? "").split("://")[0];
     expect(Object.values(ENGINE_URI_SCHEMES)).toContain(scheme);
-    expect(SIGNATURE_URIS.length).toBe(Object.keys(ENGINE_URI_SCHEMES).length);
-    for (const uri of SIGNATURE_URIS) {
-      expect(parseConnectionString(`${uri.scheme}${uri.rest}`)?.type).toBe(uri.type);
+    const uris = signatureUris(loginCatalogFacts().showcase);
+    expect(uris.length).toBe(Object.keys(ENGINE_URI_SCHEMES).length);
+    for (const uri of uris) {
+      expect<string | undefined>(parseConnectionString(`${uri.scheme}${uri.rest}`)?.type).toBe(uri.type);
     }
   });
 
@@ -536,7 +536,7 @@ describe("LoginPage showcase (issue #425)", () => {
 
       const agentSentence = sentences.find((sentence) => /agent mode/i.test(sentence));
       expect(agentSentence).toBeDefined();
-      for (const db of listShowcaseDatabases()) {
+      for (const db of loginCatalogFacts().showcase) {
         if (allowed.has(db.label)) continue;
         expect(agentSentence).not.toContain(db.label);
       }
@@ -552,7 +552,7 @@ describe("LoginPage showcase (issue #425)", () => {
     expect(summary.some((text) => text.includes(`${LIVE_CHANNELS.length} install channels`))).toBe(true);
 
     const engines = getByTestId("database-showcase-mobile");
-    expect(engines.querySelectorAll("li").length).toBe(listShowcaseDatabases().length);
+    expect(engines.querySelectorAll("li").length).toBe(loginCatalogFacts().showcase.length);
   });
 
   test("keeps the showcase decorative - no channel or engine is a link", () => {

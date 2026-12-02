@@ -33,7 +33,7 @@ import { createMockProvider } from "./mock-provider";
  * import time and every importer gets the same stack. That is the property this file exists for.
  * The plan-minting half is not scaffolding a test file can keep private either:
  * `tests/api/db/objects/edit-apply.test.ts` and `tests/security/object-edit-audit.test.ts` both
- * need a token that VERIFIES, which means computing `connectionFingerprint(CONNECTION)` for real
+ * need a token that VERIFIES, which means computing `connectionFingerprint(CONNECTION, [])` for real
  * and minting through `mintPlanToken`, and two independently written minters would be two chances
  * to seal a plan the route then refuses for a reason the test did not mean to drive. The shipped
  * precedent is `tests/helpers/mock-provider.ts`, which THIRTEEN suites under `tests/api/` import,
@@ -130,7 +130,7 @@ export const CONSEQUENCE: ObjectEditConsequence = {
   fact: { source: "FUNCTION LIST LIBRARYNAME order_lib", observed: "order_total, order_tax" },
 };
 
-const FINGERPRINT = await connectionFingerprint(CONNECTION);
+const FINGERPRINT = await connectionFingerprint(CONNECTION, []);
 
 /** A valid plan against `CONNECTION`, carrying NO consequence, so a request needs no acknowledgement. */
 export const PLAN: ObjectEditPlan = {
@@ -300,7 +300,8 @@ export async function mintValidPlan(
   clock?: () => number,
 ): Promise<{ plan: ObjectEditPlan; planToken: string }> {
   const { database, ...planFields } = overrides;
-  const fingerprint = database === undefined ? FINGERPRINT : await connectionFingerprint({ ...CONNECTION, database });
+  const fingerprint =
+    database === undefined ? FINGERPRINT : await connectionFingerprint({ ...CONNECTION, database }, []);
   const plan: ObjectEditPlan = { ...PLAN, connectionFingerprint: fingerprint, ...planFields };
   return { plan, planToken: await mintPlanToken(plan, clock) };
 }

@@ -4,17 +4,18 @@
  *
  * The agent owns this view, rather than taking a legacy provider's `ProviderCapabilities` and `ProviderLabels`,
  * because a provider package's engine has no legacy provider: what it states is its admitted declaration, read here
- * from the record's package (`servedPackage`), not the capabilities provider-meta composes for the browser from the
- * engine's record (`recordCapabilities` in src/lib/db/client-capabilities.ts), whose name guards it shares. Every member
+ * from the record's package (`servedPackage`), and the explain and foreign key answers the capabilities provider-meta
+ * composes for the browser from the engine's record (`recordCapabilities` in src/lib/db/client-capabilities.ts), whose
+ * name guards it shares, so the view and provider-meta give one answer for each. Every member
  * of the view is one `ProviderCapabilities` or `ProviderLabels` states, under the same type, so a legacy provider's own
  * objects are views as they are and are handed on unchanged: a legacy run reads exactly what its provider declared.
  *
  * Server tier: it reads the provider factory and the record's package, so no client module imports it.
  */
-import type { EngineDeclaration, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { EngineDeclaration, ObjectModel, PresentationLabels } from "@libredb/provider-sdk/manifest";
 import type { ProviderExecutionContext } from "@/lib/db/types";
 import { readProviderDeclarations } from "@/lib/db";
-import { heldExplainFormat, heldQueryLanguage } from "@/lib/db/client-capabilities";
+import { heldQueryLanguage, recordCapabilities } from "@/lib/db/client-capabilities";
 import type { ObjectModelView } from "@/lib/db/object-kinds";
 import { type EngineConnection, type EngineRecord, legacyConnection, servedPackage } from "@/lib/db/server-catalog";
 import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
@@ -28,7 +29,7 @@ import { quoteTypeId } from "@/lib/db/type-id";
 export interface AgentEngineCapabilities extends ObjectModelView {
   readonly queryLanguage: ProviderCapabilities["queryLanguage"];
   readonly explainFormat?: ProviderCapabilities["explainFormat"];
-  /** Read by the policy's capability stage for the estimating explain (`requiredCapabilities` of its descriptor). */
+  /** Read by the policy's capability stage for the executing plan (`requiredCapabilities` of its descriptor). */
   readonly supportsExplain?: ProviderCapabilities["supportsExplain"];
   readonly queryDialect?: ProviderCapabilities["queryDialect"];
   readonly tablesAreDerivedGroupings?: boolean;
@@ -59,14 +60,20 @@ const OBJECT_NOUN: AgentEngineLabels = Object.freeze({ entityName: "Object", ent
  * - a record that offers a legacy provider: its provider's own capabilities and labels, the very objects
  *   `readProviderDeclarations` answers, read under `execution` without connecting;
  * - any other record: its package's admitted declaration of the engine. The object model's members where it states
- *   one (none where it states none, so the grounding walk finds no kind to read); the query language and the explain
- *   format of its editor facts; the noun of its first relation kind as the inventory's words, and "Object" where its
- *   model states no relation kind. It states no query dialect in Studio's registry form, no foreign key declaration
- *   and no statement language or statistics caption, so those are absent, the reading a reader has for an unknown.
+ *   one (none where it states none, so the grounding walk finds no kind to read); the query language of its editor
+ *   facts; `supportsExplain`, `explainFormat` and `declaresForeignKeys` as `recordCapabilities` composes them from the
+ *   record, its declared session and that model, so the format is stated exactly where the record offers an explain
+ *   and the foreign key claim exactly where the model states one (clause M-97); as the inventory's words, the entity
+ *   name its presentation's labels state (docs/providers/CONTRACT.md, clause C-119), else the noun of its first
+ *   relation kind, and "Object" where its model states no relation kind. It states no query dialect in Studio's
+ *   registry form and no statement language or statistics caption, so those are absent, the reading a reader has for
+ *   an unknown;
+ *   the words its statements are written in reach a prompt through the run's server pack instead, as its granted
+ *   declared language's `writtenIn` (`planningEngine` in `investigation.ts`).
  *
  * @throws {Error} A host defect: when the record's package declares no engine of the record's id, when its query
- * language is one Studio holds no tab type for, or when its explain format is one Studio holds no strategy for, each of
- * which admission refuses.
+ * language is one Studio holds no tab type for, when its explain format is one Studio holds no strategy for, or when
+ * its model states more container levels than the tree draws, each of which admission refuses.
  */
 export async function agentEngineDeclarations(
   engine: EngineRecord,
@@ -86,14 +93,20 @@ export async function agentEngineDeclarations(
     );
   }
   const model = declaration.objects;
-  const explainFormat = heldExplainFormat(engine, declaration.editor.explainFormat);
+  const { supportsExplain, explainFormat, declaresForeignKeys } = recordCapabilities(
+    engine,
+    model ?? null,
+    servedPackage(engine).session,
+  );
   return {
     capabilities: {
       ...(model === undefined ? {} : modelMembers(model)),
       queryLanguage: heldQueryLanguage(engine, declaration.editor.language.queryLanguage),
+      supportsExplain,
       ...(explainFormat === undefined ? {} : { explainFormat }),
+      ...(declaresForeignKeys === undefined ? {} : { declaresForeignKeys }),
     },
-    labels: relationNoun(model),
+    labels: inventoryNoun(declaration.presentation?.labels, model),
   };
 }
 
@@ -122,8 +135,12 @@ function modelMembers(model: ObjectModel): Omit<AgentEngineCapabilities, "queryL
   };
 }
 
-/** The words of the first relation kind `model` states, or "Object" where it states none. */
-function relationNoun(model: ObjectModel | undefined): AgentEngineLabels {
+/**
+ * The inventory's words of a package engine: the entity name `labels` states, where its presentation states labels,
+ * else the words of the first relation kind `model` states, or "Object" where it states none.
+ */
+function inventoryNoun(labels: PresentationLabels | undefined, model: ObjectModel | undefined): AgentEngineLabels {
+  if (labels !== undefined) return { entityName: labels.entityName, entityNamePlural: labels.entityNamePlural };
   const relation = model?.objectKinds.find((kind) => kind.role === "relation");
   return relation === undefined ? OBJECT_NOUN : { entityName: relation.label, entityNamePlural: relation.labelPlural };
 }

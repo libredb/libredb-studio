@@ -19,7 +19,7 @@ import type { DatabaseType } from "@/lib/types";
 import { activationRowActionForKind, findKind, kindHasSource, relationKindIds } from "@/lib/db/object-kinds";
 import { objectPathLabel } from "@/lib/db/object-path";
 import { useToast } from "@/hooks/use-toast";
-import { useTabManager } from "@/hooks/use-tab-manager";
+import { SERVER_REQUEST_UNAVAILABLE_SENTENCE, type ServerRequestWriter, useTabManager } from "@/hooks/use-tab-manager";
 import { useTabSummaries } from "@/hooks/use-tab-summaries";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { useConnectionAdapter } from "@/workspace/hooks/use-connection-adapter";
@@ -27,6 +27,7 @@ import { LIBRARY_CATALOG } from "@/workspace/library-catalog";
 import { EngineCatalogValue, useEngineCatalog } from "@/hooks/use-client-catalog";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { generatorRefusalFor } from "@/lib/query-generators";
+import { requestWrittenOnServer } from "@/lib/db/query-generators";
 import { useQueryAdapter } from "@/workspace/hooks/use-query-adapter";
 import { type StudioWorkspaceProps, DEFAULT_WORKSPACE_FEATURES } from "@/workspace/types";
 import { cn } from "@/lib/utils";
@@ -164,13 +165,20 @@ const NOOP_MASKING_CONFIG: MaskingConfig = {
   },
 };
 
+/**
+ * Why a request the host answered opened no tab: an object apply was in flight when the answer arrived, and opening a
+ * tab would close its dialog before the apply reports (D82). The shell draws its apply refusal line for it.
+ */
+const REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE =
+  "The request was answered while an object apply was in flight, so no tab was opened.";
+
 /** Why the import dialog ran nothing: no connection is open. Shown in the dialog, which stays open with its mapping. */
 export const IMPORT_WITHOUT_CONNECTION_SENTENCE =
   "Nothing was imported: no connection is open. Open the connection the data is meant for and import it again.";
 
 /**
  * The embedded workspace a host renders: `StudioWorkspaceView` inside the engine catalog the library serves
- * (`LIBRARY_CATALOG`, the bundled catalog its build carries), so every reader under it decides a connection's engine
+ * (`LIBRARY_CATALOG`, the bundled catalog and the packages its build carries), so every reader under it decides a connection's engine
  * with the same store the standalone Studio reads from GET /api/engines.
  */
 export function StudioWorkspace(props: StudioWorkspaceProps) {
@@ -207,11 +215,82 @@ function StudioWorkspaceView({
     onObjectsFetch,
   });
 
+  /**
+   * Whether the Source pane has an apply in flight: sent, and no answer back yet (D82).
+   *
+   * The pane publishes it and this shell only mirrors it, because the shell cannot see it: the
+   * plan, the round trip and the dialog all live inside the pane. `src/components/Studio.tsx`
+   * mirrors the same callback into the same shape, and the two are deliberately one spelling.
+   *
+   * Declared HERE, above the tab manager and the handlers that read it, rather than beside the
+   * mirror below: every tab-opening gesture is refused on it, the request writer handed to the tab
+   * manager included, and a `const` cannot be read before it is bound.
+   */
+  const [applyInFlight, setApplyInFlight] = useState(false);
+  /**
+   * The same window as of the latest change, read when a request the host answered arrives: the
+   * writer was built in an earlier render, so its own `applyInFlight` is the one of that render.
+   */
+  const applyInFlightNow = useRef(false);
+  /** Whether a tab-opening gesture was refused in the window that is still open (D82). */
+  const [refusedWhileApplying, setRefusedWhileApplying] = useState(false);
+
+  /**
+   * Why the last request of a provider package engine's object opened nothing, on the connection it
+   * was asked on: the host's sentence for a refused request, the seam's own for an answer it could
+   * not read, or `SERVER_REQUEST_UNAVAILABLE_SENTENCE` for a host that writes none. Drawn by this
+   * shell, since no toast is (the NO TOAST paragraph at `handleApplied`). Cleared by its Dismiss, by
+   * the next request, and by a connection change, below.
+   */
+  const [requestRefusal, setRequestRefusal] = useState<{ connectionId: string; sentence: string } | null>(null);
+  const openConnectionId = conn.activeConnection?.id;
+  /*
+   * A line about any connection but the open one is dropped, adjusted during render as React documents for state that
+   * follows a prop: so a connection change clears it, and a refusal that settles after the host's list switched the
+   * open connection is never drawn.
+   */
+  if (requestRefusal !== null && requestRefusal.connectionId !== openConnectionId) setRequestRefusal(null);
+
+  /**
+   * What the tab manager asks for the text of a tree click or of Generate Query on an engine whose
+   * provider package writes its requests (`requestWrittenOnServer`): the host's `writeObjectRequest`,
+   * through the adapter's `requestWriter`, for the open connection. `undefined` where no connection
+   * is open or the host declares none; the shell then refuses those gestures itself, below.
+   *
+   * A refusal is drawn as `requestRefusal`, keyed to the connection that asked, so it is drawn only
+   * while that connection is the open one, and rethrown, so the tab manager opens nothing. An answer that arrives while an object apply is
+   * in flight raises the apply refusal and rejects, so no tab is opened or activated under the
+   * dialog: the click was taken before the apply began, and only its answer is late (D82).
+   */
+  const { requestWriter } = conn;
+  const requestingConnection = conn.activeConnection;
+  const writeServerRequest = useMemo<ServerRequestWriter | undefined>(() => {
+    if (requestingConnection === null || requestWriter === undefined) return undefined;
+    return async (form, path, columns) => {
+      setRequestRefusal(null);
+      let text: string;
+      try {
+        text = await requestWriter(requestingConnection, { form, path, columns });
+      } catch (error) {
+        // The seam rejects with an `Error` only; anything else is raised as it came.
+        if (!(error instanceof Error)) throw error;
+        setRequestRefusal({ connectionId: requestingConnection.id, sentence: error.message });
+        throw error;
+      }
+      if (applyInFlightNow.current) {
+        setRefusedWhileApplying(true);
+        throw new Error(REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE);
+      }
+      return text;
+    };
+  }, [requestingConnection, requestWriter]);
+
   // 2. Tab Manager (pure UI state, reused as-is)
   const tabMgr = useTabManager({
     activeConnection: conn.activeConnection,
     metadata: conn.metadata,
     schema: conn.schema,
+    writeServerRequest,
   });
 
   // 3. Query Adapter (platform-delegated execution)
@@ -267,6 +346,12 @@ function StudioWorkspaceView({
     [engineCatalog, conn.activeConnection],
   );
   const tabType = tabTypeOf(activeEngine);
+  /**
+   * Whether the open engine's requests are written by its provider package and the host declares no
+   * request writer: B76's rule then offers no Generate Query and answers a tree click with the reason,
+   * rather than asking a method that is not there.
+   */
+  const requestUnavailable = requestWrittenOnServer(activeEngine ?? undefined) && requestWriter === undefined;
   useEffect(() => {
     if (!conn.activeConnection) return;
     tabMgr.setTabs((previous) =>
@@ -468,20 +553,6 @@ function StudioWorkspaceView({
   );
 
   /**
-   * Whether the Source pane has an apply in flight: sent, and no answer back yet (D82).
-   *
-   * The pane publishes it and this shell only mirrors it, because the shell cannot see it: the
-   * plan, the round trip and the dialog all live inside the pane. `src/components/Studio.tsx`
-   * mirrors the same callback into the same shape, and the two are deliberately one spelling.
-   *
-   * Declared HERE, above the two handlers that read it, rather than beside the mirror below: both
-   * tab-opening gestures are refused on it and a `const` cannot be read before it is bound.
-   */
-  const [applyInFlight, setApplyInFlight] = useState(false);
-  /** Whether a tab-opening gesture was refused in the window that is still open (D82). */
-  const [refusedWhileApplying, setRefusedWhileApplying] = useState(false);
-
-  /**
    * The one rule every tab-opening gesture in this shell is refused by, in one place (D82).
    *
    * Five handlers below ask it and there is no sixth spelling of the answer, which is the point:
@@ -496,6 +567,17 @@ function StudioWorkspaceView({
     setRefusedWhileApplying(true);
     return true;
   }, [applyInFlight]);
+
+  /**
+   * The refusal of a tree click and of Generate Query on an engine whose requests the host cannot
+   * write (`requestUnavailable`): drawn in the request line, and `true` means the caller returns
+   * without doing anything, as `refuseWhileApplying` does.
+   */
+  const refuseUnwritableRequest = useCallback((): boolean => {
+    if (!requestUnavailable || openConnectionId === undefined) return false;
+    setRequestRefusal({ connectionId: openConnectionId, sentence: SERVER_REQUEST_UNAVAILABLE_SENTENCE });
+    return true;
+  }, [openConnectionId, requestUnavailable]);
 
   // === Table click handler ===
   /**
@@ -518,10 +600,11 @@ function StudioWorkspaceView({
    */
   const onTableClick = useCallback(
     (path: readonly string[]) => {
+      if (refuseUnwritableRequest()) return;
       if (refuseWhileApplying()) return;
       tabMgr.handleTableClick(path, queryExec.executeQuery);
     },
-    [refuseWhileApplying, tabMgr, queryExec.executeQuery],
+    [refuseUnwritableRequest, refuseWhileApplying, tabMgr, queryExec.executeQuery],
   );
 
   /**
@@ -737,6 +820,7 @@ function StudioWorkspaceView({
    * waiting is not left reading advice about a dialog that is gone.
    */
   const onApplyInFlightChange = useCallback((inFlight: boolean) => {
+    applyInFlightNow.current = inFlight;
     setApplyInFlight(inFlight);
     if (!inFlight) setRefusedWhileApplying(false);
   }, []);
@@ -773,6 +857,12 @@ function StudioWorkspaceView({
    * `onObjectClick` shares. Each is driven under the overlay in
    * `tests/components/studio/embedded-source.test.tsx`, by a DOM click on a row the Radix modal
    * has aria-hidden and covered, which is the one path that still reaches them.
+   *
+   * ONE OPEN IS DEFERRED PAST ITS GESTURE: on an engine whose provider package writes its requests,
+   * `handleTableClick` and `handleGenerateSelect` open their tab only when the host's request writer
+   * answers, which can be after an apply began. That answer is refused by the same rule, in
+   * `writeServerRequest` above, which raises this refusal and opens nothing;
+   * `tests/components/studio/embedded-object-request.test.tsx` drives it.
    *
    * THE TAB STRIP'S OWN TWO ARE DELIBERATELY NOT REFUSED, and this is a decision with a cost
    * rather than a door nobody looked at. `onSetActiveTabId` and `onCloseTab` on `StudioTabBar`
@@ -855,7 +945,9 @@ function StudioWorkspaceView({
   const objectActions: TreeRowActionHandlers = {
     // Why Studio writes no generated statement for the active engine's objects, or null: the row menu draws Generate
     // Query and Generate Count Query disabled with it.
-    statementsRefused: generatorRefusalFor(activeEngine, conn.metadata?.capabilities),
+    statementsRefused: requestUnavailable
+      ? SERVER_REQUEST_UNAVAILABLE_SENTENCE
+      : generatorRefusalFor(activeEngine, conn.metadata?.capabilities),
     /*
      * REFUSED while an apply is in flight, like every other gesture that moves the active tab
      * (D82). `handleGenerateSelect` mints a `Query: <object>` tab and activates it, and this row
@@ -864,6 +956,7 @@ function StudioWorkspaceView({
      * set a path this shell renders a modal from, and the Source pane stays mounted behind it.
      */
     onGenerateSelect: (object) => {
+      if (refuseUnwritableRequest()) return;
       if (refuseWhileApplying()) return;
       tabMgr.handleGenerateSelect(object.path);
     },
@@ -985,6 +1078,28 @@ function StudioWorkspaceView({
                   size="sm"
                   className="h-5 px-1.5 ml-auto text-xs text-warning hover:text-fg-bright"
                   onClick={conn.dismissConnectionRefusal}
+                >
+                  Dismiss
+                </Button>
+              </output>
+            )}
+
+            {/*
+              Why the last request of a provider package engine's object opened nothing (`requestRefusal`
+              above), drawn here and not toasted for the same reason as the line above it, and in its style.
+            */}
+            {requestRefusal !== null && (
+              <output
+                data-testid="workspace-request-refusal"
+                className="flex items-start gap-2 border-b border-hairline bg-warning-tint/10 px-3 py-1.5 text-warning"
+              >
+                <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                <span className="min-w-0 text-xs break-words">{requestRefusal.sentence}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-5 px-1.5 ml-auto text-xs text-warning hover:text-fg-bright"
+                  onClick={() => setRequestRefusal(null)}
                 >
                   Dismiss
                 </Button>

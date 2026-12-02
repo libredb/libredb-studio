@@ -8,8 +8,9 @@
  * every statement tool from this registry and names no language; neither this module nor any facet imports from
  * `src/lib/mcp/`, since the MCP module depends on the language packs and never the reverse.
  *
- * The record holds every module language (`AgentModuleLanguageId`), as the server packs in `server.ts` do, so a module
- * language that joins agent mode does not compile until it declares its facet: a tool, or null while it has none. Then
+ * The record holds every module language (`AgentModuleLanguageId`), as the server packs in `server.ts` do: SQL's facet,
+ * and every other module language's from the generated MCP facets index, whose rows `bun run engines:generate` writes
+ * from the declarations and each language's own `mcp.ts`, or null where it has none. Then
  * it holds each language the installed server catalog grants a served engine as data (`servedLanguageData` in
  * src/lib/db/operations/served-language-data.ts, branded by `composeDeclaredLanguages` in `declared-registry.ts`): its facet
  * composed from its data's MCP part by `declared-mcp.ts`, or null where that part is null. The record is composed after
@@ -23,24 +24,9 @@ import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import type { AgentModuleLanguageId, AgentStatementLanguageId } from "../agent-manifest";
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { composeDeclaredLanguages } from "./declared-registry";
-import { CYPHER_MCP_FACET } from "./cypher/mcp";
 import { declaredMcpFacets } from "./declared-mcp";
-import { ETCDCTL_MCP_FACET } from "./etcdctl/mcp";
-import { KUBECTL_MCP_FACET } from "./kubectl/mcp";
-import { LIBREDBKV_MCP_FACET } from "./libredbkv/mcp";
-import { MILVUSRPC_MCP_FACET } from "./milvusrpc/mcp";
-import { MONGO_MCP_FACET } from "./mongo/mcp";
-import { MQTTREAD_MCP_FACET } from "./mqttread/mcp";
-import { MTCONNECTREAD_MCP_FACET } from "./mtconnectread/mcp";
-import { OPCUAREAD_MCP_FACET } from "./opcuaread/mcp";
-import { QDRANTAPI_MCP_FACET } from "./qdrantapi/mcp";
-import { RABBITREAD_MCP_FACET } from "./rabbitread/mcp";
-import { REDISCLI_MCP_FACET } from "./rediscli/mcp";
-import { S3API_MCP_FACET } from "./s3api/mcp";
-import { SNMPGET_MCP_FACET } from "./snmpget/mcp";
-import { SPARKPLUGREAD_MCP_FACET } from "./sparkplugread/mcp";
+import { LEGACY_LANGUAGE_MCP_FACETS } from "./engines/legacy-language-mcp-facets.generated";
 import { SQL_MCP_FACET } from "./sql/mcp";
-import { WEAVIATEAPI_MCP_FACET } from "./weaviateapi/mcp";
 
 /** What the MCP module hands a facet's description: the served engines' names and the shared result limits. */
 export interface AgentLanguageMcpServed {
@@ -87,9 +73,11 @@ interface AgentLanguageMcpFacetBase {
    */
   readonly leastTimeout?: { readonly ms: number; readonly why: string };
   /**
-   * True where every warning the provider gives on this language's answers is Studio's own sentence, naming no stored
-   * value, and one an answer must carry (a read's window and why it cannot be complete), so the warnings reach the
-   * client as the answer's `notes`. Absent, a warning stays off the answer, and the description says what it would.
+   * True where the warnings the provider gives on this language's answers are ones an answer must carry (a read's window
+   * and why it cannot be complete), so they reach the client as the answer's `notes`: on a module language's engines
+   * each is Studio's own sentence, naming no stored value; on a provider package's engine each is the package's words
+   * through core's scrub only where its register row grants them (C-112), and otherwise Studio's one sentence naming
+   * their count. Absent, a warning stays off the answer, and the description says what it would.
    */
   readonly answersWarnings?: true;
   /**
@@ -111,37 +99,14 @@ export type AgentLanguageMcpFacet = AgentLanguageMcpFacetBase &
     | { readonly paging: "none"; readonly fence: "language-admission"; readonly words: AgentLanguageMcpWords }
   );
 
-/** Each module language's MCP facet, or null where the language has no MCP tool. */
+/**
+ * Each module language's MCP facet, or null where the language has no MCP tool: SQL's, and every other module
+ * language's from the generated MCP facets index, null for a language with no `mcp.ts`, so MCP read stays closed on its
+ * engines until a change of its own declares a facet and opens it.
+ */
 const MODULE_MCP_FACETS = Object.freeze({
   sql: SQL_MCP_FACET,
-  kubectl: KUBECTL_MCP_FACET,
-  mongo: MONGO_MCP_FACET,
-  libredbkv: LIBREDBKV_MCP_FACET,
-  // No MCP statement tool yet: MCP read stays closed on InfluxDB until a change of its own declares one and opens it.
-  influxql: null,
-  weaviateapi: WEAVIATEAPI_MCP_FACET,
-  qdrantapi: QDRANTAPI_MCP_FACET,
-  cypher: CYPHER_MCP_FACET,
-  milvusrpc: MILVUSRPC_MCP_FACET,
-  rediscli: REDISCLI_MCP_FACET,
-  etcdctl: ETCDCTL_MCP_FACET,
-  // No MCP statement tool yet: MCP read stays closed on Oxia until a change of its own declares one and opens it.
-  oxiacli: null,
-  rabbitread: RABBITREAD_MCP_FACET,
-  s3api: S3API_MCP_FACET,
-  // No MCP statement tool yet: MCP read stays closed on Firestore until a change of its own declares one and opens it.
-  fsquery: null,
-  snmpget: SNMPGET_MCP_FACET,
-  // No MCP statement tool yet: MCP read stays closed on NETCONF until a change of its own declares one and opens it.
-  netconfrpc: null,
-  // No MCP statement tool yet: MCP read stays closed on Modbus until a change of its own declares one and opens it.
-  modbusread: null,
-  // No MCP statement tool yet: MCP read stays closed on Prometheus until a change of its own declares one and opens it.
-  promql: null,
-  opcuaread: OPCUAREAD_MCP_FACET,
-  mtconnectread: MTCONNECTREAD_MCP_FACET,
-  mqttread: MQTTREAD_MCP_FACET,
-  sparkplugread: SPARKPLUGREAD_MCP_FACET,
+  ...LEGACY_LANGUAGE_MCP_FACETS,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageMcpFacet | null>);
 
 /**

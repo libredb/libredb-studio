@@ -70,12 +70,12 @@
  * cosmetic: PostgreSQL aggregates its columns into one projection per table and
  * keeps its relation and index projections flat, while SQLite has no structured
  * catalog on this path at all (the guard refuses every `pragma_*` function) and
- * its columns, keys and relations are read out of the DDL text the engine stored —
- * see `languages/sql/engines/sqlite-ddl.ts`.
+ * its columns, keys and relations are read out of the DDL text the engine stored, by
+ * its provider package's DDL reader (`packages/provider-sqlite/src/ddl.ts`).
  */
 
 import { createHash } from "node:crypto";
-import type { AgentCatalogCapture, ComposedKindResolver, TableIndex } from "./catalog-rows";
+import type { AgentCatalogCapture, CapturedTable, ComposedKindResolver } from "./catalog-rows";
 import type { AgentCatalogKind } from "./composed-sql-primitives";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
@@ -327,7 +327,7 @@ function composedKinds(
 // ============================================================================
 
 /** Ordered so two identical inventories serialise identically. */
-function finalize(tables: TableIndex): AgentInventoryObject[] {
+function finalize(tables: ReadonlyMap<string, CapturedTable>): AgentInventoryObject[] {
   return [...tables.values()]
     .sort((left, right) => (left.name === right.name ? 0 : left.name < right.name ? -1 : 1))
     .map((table) => ({
@@ -416,15 +416,21 @@ export function fingerprintInventory(inventory: AgentInventory): string {
  * EXPORTED so the loop can be closed by a test rather than by a comment. The hazard is
  * silent: reword the provider's sentence and this returns `undefined` for ever, the
  * ledger quietly loses the pair, and B54 re-opens with nothing going red. So
- * `tests/integration/db/sqlite-provider.test.ts` drives a REAL over-budget read through
- * `bun:sqlite`, catches the error the provider itself threw, and feeds its kind and its
- * message through here, and pins PostgreSQL's copy of the same sentence against its source.
+ * `tests/unit/db/operations/budget-sentences.test.ts` holds every provider to the one
+ * shared sentence and reads it the way this does, and MongoDB's provider tests drive a REAL
+ * over-budget read, catch the error the provider itself threw, and feed its kind and its
+ * message through here.
  */
 export function rowBudgetIn(kind: ErrorKind | undefined, detail: string): AgentContextRowBudget | undefined {
   if (kind !== "row-budget-refusal" && kind !== "studio-row-budget-refusal") return undefined;
   const matched = /row budget: (\d+) rows > (\d+) allowed/.exec(detail);
   if (matched === null) return undefined;
   return { projected: Number(matched[1]), allowed: Number(matched[2]) };
+}
+
+/** The detail of a capture on an engine whose read-only sessions withhold its inventory from agent mode. */
+function withheldInventorySentence(type: string): string {
+  return `This server reads no inventory for a ${type} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
 }
 
 /**
@@ -579,6 +585,12 @@ export async function captureContextSnapshot(context: AgentToolContext): Promise
  * capture: every `return` in here and in `captureFromProvider` is inside the span.
  */
 async function readInventory(context: AgentToolContext): Promise<AgentContextCapture> {
+  // The engine states that every open whose policy is read-only answers no container and no object (its object
+  // model's agent walk scope, docs/providers/CONTRACT.md clause C-121), so neither path is read: nothing is acquired,
+  // sent, charged or audited, and the run is told so in Studio's words, which its language's ungrounded text follows.
+  if (context.capabilities.agentWalkScope?.mode === "none") {
+    return unavailable("CATALOG_READ_REFUSED", withheldInventorySentence(context.connection.type));
+  }
   const plan = engineServerDialect(context.connection.type).catalogCapture;
   const nowMs = context.clock?.() ?? Date.now();
   // No composed catalog for this dialect, which used to end the capture here with
@@ -898,8 +910,6 @@ const PROFILE_REFUSAL_ADVICE: Readonly<Record<ExecutionProfileDenyCode, string>>
     "This engine is read only under an agent credential of the connection's own, and its seed entry sets none, so nothing was sent to the database. Set agentUser and agentPassword on the seed entry to a read credential.",
   READ_ROOTS_REQUIRED:
     "This connection declares no read roots, so agent mode cannot read it. An operator adds agentReadRoots to its seed entry; plan mode still drafts requests for the editor.",
-  AGENT_CREDENTIAL_NOT_TAKEN:
-    "The connection configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, so the agent credential cannot be applied and nothing was read.",
 });
 
 /**
@@ -1007,8 +1017,16 @@ const heldSnapshots = new Map<string, AgentContextSnapshot>();
  *
  * Hashed rather than concatenated because `connectionString` can carry a password, and a
  * process-lifetime map should not hold one as a key.
+ *
+ * A field the connection's engine declares for itself is in here where its declaration says another value of it is
+ * another catalog: `declaredFields` is the engine record's `connection.agentIdentityFields` (src/lib/db/server-catalog.ts),
+ * which holds no field Studio stores as secret. Each that holds a truthy value is a tagged `<name>=<value>` part, in
+ * declaration order, after the tunnel and before the role, the sign-in method and the location: the place core framed
+ * RabbitMQ's AMQP port in, so an identity a run stored keeps its bytes when the field moves into its engine's
+ * declaration, a follow-up does not read its connection as re-pointed.
  */
-export function connectionIdentity(connection: EngineConnection): string {
+export function connectionIdentity(connection: EngineConnection, declaredFields: readonly string[]): string {
+  const record = connection as unknown as Readonly<Record<string, unknown>>;
   // `apiKeyId` below is the identifier of WHICH pre-configured key is used (this
   // function's analogue of `user`, see #708 comment below), not the credential;
   // `apiKeySecret` is the actual secret and is excluded from this hash. This builds
@@ -1071,6 +1089,8 @@ export function connectionIdentity(connection: EngineConnection): string {
         // An AMQP port names the listener a read reaches, which can be another server; over-keying is the safe direction.
         // Appended only when set and tagged, so every connection without it keeps the identity it had.
         ...(connection.amqpPort ? [`amqpPort=${connection.amqpPort}`] : []),
+        // Each field the engine declares for the agent identity, only when set and tagged, in the place above.
+        ...declaredFields.flatMap((field) => (record[field] ? [`${field}=${record[field]}`] : [])),
         // Snowflake's role and sign-in method, tagged and only when set, so no connection that has neither moves: a
         // role sees another catalog, and a method signs in as another principal. Its key and passphrase are excluded
         // on the password rule.
@@ -1272,7 +1292,7 @@ function renderColumn(table: AgentInventoryObject, column: ColumnSchema, sampled
  *    every machine surface, so the walk counted it and listed none of it. The note says how many were
  *    counted, as a floor where a count was sampled, refused or not given in some container, or that none
  *    was, and that none is below, and it is not gated on what was rendered, for the reason above.
- *  - **Containers a scoped walk did not read.** `ProviderCapabilities.agentWalkScope` reads the
+ *  - **Containers a scoped walk did not read.** A session-default `ProviderCapabilities.agentWalkScope` reads the
  *    session-default container and the ones the provider names, and the note says how many others exist and
  *    names the ones read, since a read that lists no object names none of them through its entries. A parent
  *    the scope reads nothing below whose listing failed is named with the provider's sentence, since its

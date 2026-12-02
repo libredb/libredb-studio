@@ -9,7 +9,11 @@ import { type EngineFacets, MONITORING_PANELS, type MonitoringPanel } from "@/li
 import { CURATED_OPERATION_KINDS, type CuratedOperationKind } from "@/lib/db/operations/descriptors";
 import type { MonitoringData } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
+import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
@@ -20,7 +24,6 @@ const FLAT: Readonly<Record<string, string>> = {
   mysql: "sql/mysql-engine-facets",
   mssql: "sql/mssql-engine-facets",
   oracle: "sql/oracle-engine-facets",
-  sqlite: "sql/sqlite-engine-facets",
   redis: "keyvalue/redis-engine-facets",
   libredb: "embedded/libredb-engine-facets",
   elasticsearch: "sql/search/elasticsearch-engine-facets",
@@ -272,11 +275,45 @@ describe("engine facets registry census", () => {
     });
   });
 
+  test("every row holds its monitoring, its maintenance and its editor binding, and a state directory only where its engine declares one", () => {
+    const declaring: string[] = [];
+    const names = new Set<string>();
+    const variables = new Set<string>();
+    for (const id of ALL) {
+      // A row holds its monitoring panels, its maintenance operations, its editor binding and, where its engine keeps
+      // state across connections, its state directory: Studio's review of the agent readings is the engine's legacy
+      // row in the grant register.
+      const declared = ENGINE_FACETS[id].stateDirectory;
+      const keys = ["monitoring", "maintenance", "editor", ...(declared === undefined ? [] : ["stateDirectory"])];
+      expect(Object.keys(ENGINE_FACETS[id]), id).toEqual(keys);
+      // The engine's legacy record holds a frozen copy of the declaration, or null where the row declares none.
+      const record = LEGACY_ENGINES.get(id);
+      expect([id, record?.stateDirectory]).toEqual([id, declared ?? null]);
+      if (declared === undefined) continue;
+      declaring.push(id);
+      expect([id, Object.isFrozen(record?.stateDirectory)]).toEqual([id, true]);
+      expect(Object.keys(declared).sort(), id).toEqual(["environment", "name"]);
+      // One segment under the data directory, and a variable of Studio's own namespace.
+      expect([id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(declared.name)]).toEqual([id, true]);
+      expect([id, /^LIBREDB_[A-Z0-9_]+$/.test(declared.environment)]).toEqual([id, true]);
+      names.add(declared.name);
+      variables.add(declared.environment);
+    }
+    // No two engines share a directory or a variable.
+    expect(names.size).toBe(declaring.length);
+    expect(variables.size).toBe(declaring.length);
+
+    // A package engine's record declares none where its manifest states none.
+    const pkg = composeServerCatalog(
+      [admittedFor("acme-facets-state", admittedManifest("acmefacetsstate"))],
+      [],
+      STUDIO_GRANT_REGISTER,
+    ).engines.get("acmefacetsstate");
+    expect(pkg?.stateDirectory).toBeNull();
+  });
+
   test("every row states each of the seven monitoring panels as offered or not offered", () => {
     for (const id of ALL) {
-      // A row holds its monitoring panels, its maintenance operations and its editor binding only: Studio's review of
-      // the agent readings is the engine's legacy row in the grant register.
-      expect(Object.keys(ENGINE_FACETS[id]), id).toEqual(["monitoring", "maintenance", "editor"]);
       const monitoring = ENGINE_FACETS[id].monitoring;
       expect(Object.keys(monitoring).sort(), id).toEqual([...MONITORING_PANELS].sort());
       for (const panel of MONITORING_PANELS) {

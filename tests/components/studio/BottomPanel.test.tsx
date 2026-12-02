@@ -196,7 +196,9 @@ import React from "react";
 import { BottomPanel } from "@/components/studio/BottomPanel";
 import type { BottomPanelMode } from "@/components/studio/BottomPanel";
 import type { SavedChartConfig } from "@/lib/types";
-import { heldSqlText } from "@/lib/sql/held-grammar";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
+import { sqlWritingOf } from "@/lib/db/sql-writing";
 
 // =============================================================================
 // BottomPanel Tests
@@ -680,10 +682,12 @@ describe("BottomPanel", () => {
       // `resultQuery` and not `query`: the editor buffer is rewritten on every keystroke,
       // and the condition being stated is about the rows on screen (#881's rule).
       const props = pagedProps({ supportsResultPagination: true });
-      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+      const catalog = bundledClientCatalog();
+      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />, { catalog });
 
       expect(capturedResultsGridProps.resultQuery).toBe("SELECT * FROM orders");
-      expect(capturedResultsGridProps.resultGrammar).toBe(heldSqlText("postgres")!.grammar);
+      // The grammar of the row the rendered catalog's entry composes.
+      expect(capturedResultsGridProps.resultGrammar).toBe(sqlTextOf(servedEngine(catalog, "postgres"))!.grammar);
     });
 
     /**
@@ -858,6 +862,20 @@ describe("BottomPanel", () => {
     expect(offerFor({ capabilities: { queryLanguage: "sql" } })).toBe(true);
     expect(offerFor({ capabilities: { queryLanguage: "json" } })).toBe(false);
     expect(offerFor(null)).toBeUndefined();
+  });
+
+  test("the pivot is handed the active engine's SQL writing from its catalog entry", () => {
+    const catalog = bundledClientCatalog();
+    const activeConnection = { id: "pivot-c", name: "pivot", type: "mysql", createdAt: new Date(0) };
+    const props = createDefaultProps({ mode: "pivot", activeConnection });
+    render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />, { catalog });
+    expect(capturedPivotTableProps.sqlWriting).toBe(sqlWritingOf(servedEngine(catalog, "mysql")));
+    expect(capturedPivotTableProps.sqlWriting).not.toBeNull();
+    cleanup();
+    // No connection: no writing is handed, so the pivot writes Studio's no-connection writing.
+    const none = createDefaultProps({ mode: "pivot", activeConnection: null });
+    render(<BottomPanel {...(none as React.ComponentProps<typeof BottomPanel>)} />, { catalog });
+    expect(capturedPivotTableProps.sqlWriting).toBeUndefined();
   });
 
   test('Docs tab renders DatabaseDocs when mode="docs"', () => {

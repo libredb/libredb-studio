@@ -12,8 +12,7 @@
  * then forgotten in `finally`, so no case leaves a catalog behind for the next.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import { ExecutionProfileError } from "@/lib/db/errors";
 import { serverCatalogInstalled } from "@/lib/db/server-catalog";
@@ -89,13 +88,16 @@ function denyCode(read: () => unknown): string {
   return error instanceof ExecutionProfileError ? error.reasonCode : `not refused: ${String(error)}`;
 }
 
-/** The loosest claims, with MQTT's agent segment, so the engine requests the statement language whose arm withholds the database. */
-function withMqttAgent(engine: EditableEngine): void {
+/**
+ * The loosest claims, with an agent segment requesting etcdctl, a module language whose arm does not withhold the
+ * database, so a withheld database is the grant's doing and never the requested language's.
+ */
+function withModuleLanguageAgent(engine: EditableEngine): void {
   withLoosestClaims(engine);
-  const mqtt = JSON.parse(
-    readFileSync(path.resolve(import.meta.dir, "../../../src/lib/db/engine-declarations/mqtt.json"), "utf8"),
-  ) as { agent: unknown };
-  (engine as Record<string, unknown>).agent = mqtt.agent;
+  (engine as Record<string, unknown>).agent = {
+    statementLanguage: "etcdctl",
+    overlay: { dialect: null, grounding: null },
+  };
 }
 
 let savedGovernance: string | undefined;
@@ -114,24 +116,22 @@ afterEach(() => {
 describe("the MCP readers of a grant", () => {
   test("each MCP reader answers the engine record's installed grant, not Studio's table", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(mcpConnectionUnavailable(USER, userCopy("sqlite"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
+    expect(mcpConnectionUnavailable(USER, userCopy("mssql"))).toBeNull();
     expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBeNull();
     expect(thrownBy(() => assertReadRootsWhereRequired(listed("postgres")))).toBeNull();
     expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
     expect(mcpStatementEngines("sql").map((engine) => engine.id)).toEqual(expect.arrayContaining(["duckdb", "mysql"]));
     expect(mcpStatementToolFor("mysql")).toBe("run_read_query");
-    expect(mcpWithholdsDatabase("mqtt")).toBe(true);
     expect(mcpWithholdsDatabase("mysql")).toBe(false);
 
     const catalog = craftedCatalog({
-      sqlite: { deniedFileAccessRefusal: null },
       postgres: { agentCredentialRequired: true, readRootsRequired: true, metadataReadChangesState: true },
       duckdb: { statementRead: false },
+      mssql: { deniedFileAccessRefusal: `A refusal ${randomUUID()}.` },
       mysql: { statementLanguage: null },
-      mqtt: { statementLanguage: null },
     });
     await withCatalog(catalog, () => {
-      expect(mcpConnectionUnavailable(USER, userCopy("sqlite"))).toBeNull();
+      expect(mcpConnectionUnavailable(USER, userCopy("mssql"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
       expect(denyCode(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBe("AGENT_CREDENTIAL_REQUIRED");
       expect(denyCode(() => assertReadRootsWhereRequired(listed("postgres")))).toBe("READ_ROOTS_REQUIRED");
       expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toEqual(STATE_CHANGING);
@@ -140,7 +140,6 @@ describe("the MCP readers of a grant", () => {
       expect(served).not.toContain("mysql");
       expect(mcpStatementToolFor("mysql")).toBeNull();
       // An engine granted no statement language has its database withheld, whatever its language's facet said.
-      expect(mcpWithholdsDatabase("mqtt")).toBe(true);
       expect(mcpWithholdsDatabase("mysql")).toBe(true);
       // Vacuity: an engine the crafted catalog leaves as it is reads its own grant.
       expect(served).toContain("postgres");
@@ -150,8 +149,8 @@ describe("the MCP readers of a grant", () => {
   });
 
   test("an admitted package's engine is read at its register row's grant by the annotations, the statement arms, both open checks and availability, and at each claim's restrictive value where no row exists", async () => {
-    const rowed = admittedFor("acme-rowed", admittedManifest("acmerowed", withMqttAgent));
-    const bare = admittedFor("acme-bare", admittedManifest("acmebare", withMqttAgent));
+    const rowed = admittedFor("acme-rowed", admittedManifest("acmerowed", withModuleLanguageAgent));
+    const bare = admittedFor("acme-bare", admittedManifest("acmebare", withModuleLanguageAgent));
     const granted: Partial<RegisterGrants> = {
       agentExecution: true,
       exposable: true,
@@ -166,7 +165,7 @@ describe("the MCP readers of a grant", () => {
     // A package engine states no data for a module language, so a row granting it one is refused by name (M-87).
     expect(() =>
       parseGrantRegister(
-        [packageRow(rowed, "acmerowed", { ...granted, statementLanguage: "mqttread" })],
+        [packageRow(rowed, "acmerowed", { ...granted, statementLanguage: "etcdctl" })],
         LEGACY_ENGINE_IDS,
       ),
     ).toThrow("package-language-unreviewed at /0/grants/languageSha256");

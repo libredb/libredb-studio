@@ -16,6 +16,7 @@ import {
 } from "@/lib/db/object-edit";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { providerConnection } from "@/lib/db/provider-connection";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { requireEditableKind } from "@/lib/db/object-kinds";
 import {
   scrubObjectEditPlan,
@@ -161,8 +162,13 @@ export async function POST(req: NextRequest) {
       //    route's different-server refusal would be comparing two numbers that came from the same
       //    unverified source. `context.connection` and never a second `resolveServedConnection`: a second
       //    resolution can answer a different connection. Framed on `providerConnection` of it, the
-      //    copy the provider was built from, so both sides digest the same fields (FND-2 slice 6).
-      if (plan.connectionFingerprint !== (await connectionFingerprint(providerConnection(context.connection)))) {
+      //    copy the provider was built from, so both sides digest the same fields (FND-2 slice 6), with the fields its
+      //    engine declares for the fingerprint.
+      const fingerprint = await connectionFingerprint(
+        providerConnection(context.connection),
+        servedEngineRecord(context.connection.type).connection.fingerprintFields,
+      );
+      if (plan.connectionFingerprint !== fingerprint) {
         throw new ObjectRouteError(
           "the build answered a plan sealed against a different server than this request resolved",
           400,

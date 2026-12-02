@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { canonicalJson } from "@/lib/governance/jcs";
-import { identityFields, identityFieldsAsGiven, type SecretFieldRecord } from "./secret-fields";
+import {
+  type DeclaredFieldClasses,
+  identityFields,
+  identityFieldsAsGiven,
+  type SecretFieldRecord,
+} from "./secret-fields";
 
 /**
  * Where a version 2 envelope may open (docs/STORAGE.md, "Where a sealed value opens").
@@ -14,7 +19,8 @@ import { identityFields, identityFieldsAsGiven, type SecretFieldRecord } from ".
  * - `r`: the record: the connection's `id` as the store holds it (`null` when absent), the account's email for a factor;
  * - `f`: the field path (`password`, `ssl.clientKey`, `sshTunnel.passphrase`, ..., `totpSecret`, `totpPending`);
  * - `d`: the unpadded base64url SHA-256 of the UTF-8 canonical JSON of the record's identity projection
- *   (`identityFields` in ./secret-fields.ts); for an account, of `{}`.
+ *   (`identityFields` in ./secret-fields.ts, under the classes Studio grants the fields its engine declares for itself);
+ *   for an account, of `{}`. A record that holds no such field has the projection it had before engines declared any.
  *
  * A value sealed under one binding fails authentication under any other, so it opens only in the place it was sealed
  * for. The text is never empty (it always names the format), which matters: GCM treats an empty additional data exactly
@@ -84,28 +90,33 @@ const TOO_DEEP = `The connection's id or identity fields nest deeper than ${MAX_
 
 /**
  * Why `connection` has no binding (its id or identity fields nest deeper than `MAX_BINDING_DEPTH` levels), or null.
- * Measured on the record as given (`identityFieldsAsGiven`), never through JSON, so the check serializes nothing it
- * refuses, whatever the depth.
+ * Measured on the record as given (`identityFieldsAsGiven` under `classes`), never through JSON, so the check
+ * serializes nothing it refuses, whatever the depth.
  */
-export function connectionBindingProblem<T extends SecretFieldRecord>(connection: T): string | null {
+export function connectionBindingProblem<T extends SecretFieldRecord>(
+  connection: T,
+  classes: DeclaredFieldClasses | null,
+): string | null {
   const id = (connection as { id?: unknown }).id;
-  return nestsTooDeep(id) || nestsTooDeep(identityFieldsAsGiven(connection)) ? TOO_DEEP : null;
+  return nestsTooDeep(id) || nestsTooDeep(identityFieldsAsGiven(connection, classes)) ? TOO_DEEP : null;
 }
 
 /**
  * The bindings of one stored connection: `owner` is the user_storage row's `user_id`, and the record and the identity
  * digest are taken from `connection` as the store holds it, so a value bound for the record as written opens for the
- * record as read back. The digest is computed once per connection, not once per field. Throws the
- * `connectionBindingProblem` of a connection that has none.
+ * record as read back. `classes` are the record engine's granted classes, or null (./secret-fields.ts). The digest is
+ * computed once per connection, not once per field. Throws the `connectionBindingProblem` of a connection that has
+ * none.
  */
 export function connectionBinding<T extends SecretFieldRecord>(
   owner: string,
   connection: T,
+  classes: DeclaredFieldClasses | null,
 ): { field(path: string): EnvelopeBinding } {
-  const problem = connectionBindingProblem(connection);
+  const problem = connectionBindingProblem(connection, classes);
   if (problem !== null) throw new Error(problem);
   const record = storedId(connection);
-  const digest = sha256(canonicalJson(identityFields(connection)));
+  const digest = sha256(canonicalJson(identityFields(connection, classes)));
   return { field: (path) => bind("connections", owner, record, path, digest) };
 }
 

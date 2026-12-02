@@ -28,7 +28,7 @@ export type VectorMetricJson =
   | "other";
 export type VectorIndexKindJson = "hnsw" | "flat" | "ivf" | "graph_other" | "opaque";
 
-/** `VectorFieldInfo` of src/lib/db/vector/types.ts (spec 3.3), as JSON. */
+/** `VectorFieldInfo` of the SDK's vector entry, `@libredb/provider-sdk/vector` (spec 3.3), as JSON. */
 export interface ExpectedVectorField {
   readonly name: string;
   readonly kind: VectorKindJson;

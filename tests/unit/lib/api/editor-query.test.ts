@@ -6,6 +6,7 @@ import {
   envReader,
   PAGE_MAX_BYTES,
   type ResultSource,
+  type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { randomUUID } from "node:crypto";
 import type { Calls } from "@libredb/provider-sdk/manifest";
@@ -41,6 +42,7 @@ import { appendedBoundNote, applyQueryLimit } from "@/lib/db/utils/query-limiter
 import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
 import { standInRecord } from "../../../helpers/stand-in-record";
+import { withStudioVersion } from "../../../helpers/studio-version";
 import { serverOnlyReach, valueImportClosure } from "../../../helpers/value-import-closure";
 import { HOST_DEFECT_PREFIX, HostDefectError } from "@/lib/provider-host/access";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
@@ -478,6 +480,32 @@ describe("runEditorQuery", () => {
     expect(ctx.deadline).toBeLessThanOrEqual(after + CLEANUP_DEADLINE_MS);
     expect(ctx.signal).not.toBe(caller.signal);
     expect(ctx.signal.aborted).toBe(false);
+  });
+
+  test("the scope's end carries Studio's version where the build reports one, and none where it reports none", async () => {
+    const real = hostCore();
+    const seen: CallContext[] = [];
+    const spying: HostCore = {
+      ...real,
+      endScopeCall: (session, request, ctx, ports) => {
+        seen.push(ctx);
+        return real.endScopeCall(session, request, ctx, ports);
+      },
+    };
+    const version = randomUUID();
+    const run = () =>
+      withCore(spying, () =>
+        runEditorQuery(
+          providerConsoleTarget(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: mock(async () => "none") })),
+          runOf(),
+        ),
+      );
+
+    await withStudioVersion(version, run);
+    await withStudioVersion(undefined, run);
+
+    expect(seen.map((ctx) => ctx.studioVersion)).toEqual([version, undefined]);
+    expect(Object.hasOwn(seen[1] as object, "studioVersion")).toBe(false);
   });
 
   test("an end its cleanup deadline stops answers StudioTimeoutRefusal naming the end, outcome unknown", async () => {
@@ -990,11 +1018,13 @@ describe("runEditorQuery on the host core", () => {
         transactionCall: real.transactionCall,
         treeCall: real.treeCall,
         sourceCall: real.sourceCall,
+        keyScanCall: real.keyScanCall,
         maintenanceRunCall: real.maintenanceRunCall,
         maintenancePreviewCall: real.maintenancePreviewCall,
         panelCall: real.panelCall,
         poolStatsCall: real.poolStatsCall,
         healthCall: real.healthCall,
+        testConnectionCheckCall: real.testConnectionCheckCall,
       },
       "test",
     );
@@ -1046,11 +1076,13 @@ describe("runEditorQuery on the host core", () => {
         transactionCall: real.transactionCall,
         treeCall: real.treeCall,
         sourceCall: real.sourceCall,
+        keyScanCall: real.keyScanCall,
         maintenanceRunCall: real.maintenanceRunCall,
         maintenancePreviewCall: real.maintenancePreviewCall,
         panelCall: real.panelCall,
         poolStatsCall: real.poolStatsCall,
         healthCall: real.healthCall,
+        testConnectionCheckCall: real.testConnectionCheckCall,
       },
       "test",
     );
@@ -1395,6 +1427,34 @@ describe("the call's context", () => {
     caller.abort(reason);
     expect(called.signal.aborted).toBe(true);
     expect(called.signal.reason).toBe(reason);
+
+    // A package session's socket egress service is carried by reference where it is given, and no key where it is not.
+    const socketEgress: SocketEgress = { lookup: () => () => undefined };
+    const env = envReader([], () => undefined);
+    expect(contextOn(deadline, held.signal, env, socketEgress).socketEgress).toBe(socketEgress);
+    expect(callContext(deadline, caller.signal, env, socketEgress).socketEgress).toBe(socketEgress);
+  });
+
+  test("contextOn and callContext carry Studio's version where the build reports one, read when the context is built, and no key where it reports none", async () => {
+    const deadline = Date.now() + 60_000;
+    const signal = new AbortController().signal;
+    const version = randomUUID();
+
+    const reported = await withStudioVersion(version, () => [
+      contextOn(deadline, signal),
+      callContext(deadline, signal),
+    ]);
+    const unreported = await withStudioVersion(undefined, () => [
+      contextOn(deadline, signal),
+      callContext(deadline, signal),
+    ]);
+
+    expect(reported.map((ctx) => ctx.studioVersion)).toEqual([version, version]);
+    expect(reported.map((ctx) => Object.keys(ctx).sort())).toEqual([
+      ["deadline", "env", "signal", "studioVersion"],
+      ["deadline", "env", "signal", "studioVersion"],
+    ]);
+    expect(unreported.map((ctx) => Object.hasOwn(ctx, "studioVersion"))).toEqual([false, false]);
   });
 });
 
@@ -1437,6 +1497,7 @@ describe("cancelEditorRun", () => {
   test("the cancel runs on any session its target states, a package's and the bridge's alike, and one that does not offer console.cancel is answered not offered without a call", async () => {
     const queryId = randomUUID();
     const env = envReader([], () => undefined);
+    const socketEgress: SocketEgress = { lookup: () => () => undefined };
 
     // A package's session: the cancel is sent with the run id under the target's environment and the cleanup deadline,
     // between the target's marks, and answers the session's outcome.
@@ -1454,6 +1515,7 @@ describe("cancelEditorRun", () => {
         },
       },
       env,
+      socketEgress,
       timeout: () => 1,
       started: () => {
         marks.push("started");
@@ -1473,6 +1535,15 @@ describe("cancelEditorRun", () => {
       explainSupport: () => {
         throw new Error("the cancel read a plan");
       },
+      capabilities: () => {
+        throw new Error("the cancel read the capabilities");
+      },
+      composedRead: () => {
+        throw new Error("the cancel read a composed read form");
+      },
+      sampleRead: () => {
+        throw new Error("the cancel read a sample read form");
+      },
     };
     const before = Date.now();
     expect(await cancelEditorRun(packaged, queryId, new AbortController().signal, "test")).toEqual({
@@ -1481,6 +1552,7 @@ describe("cancelEditorRun", () => {
     });
     expect(seen.map(({ request }) => request)).toEqual([{ runId: queryId }]);
     expect(seen[0]?.ctx.env).toBe(env);
+    expect(seen[0]?.ctx.socketEgress).toBe(socketEgress);
     expect(seen[0]?.ctx.deadline).toBeGreaterThanOrEqual(before + CLEANUP_DEADLINE_MS);
     expect(marks).toEqual(["started", "called", "ended answered"]);
 

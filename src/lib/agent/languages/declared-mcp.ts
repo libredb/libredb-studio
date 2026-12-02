@@ -4,19 +4,22 @@
  * under `languages/<id>/` for MCP to serve it. `mcp.ts` holds it beside the module languages' facets, and the MCP
  * module builds its statement arm from it as from any other facet.
  *
- * Studio fixes everything a declared JSON request language's MCP facet holds besides its tool's name, its
- * `holdsNoTables` flag and its words, the restrictive choice each time: the statement arrives as a non-empty string
- * under `statement`; the tool takes no `database` key and no offset, refuses an input key it does not name, and is
- * fenced by the language's own admission, its declared request form; it states no least timeout, so the shared least
- * holds; its answers carry none of the provider's warnings; and list_connections keeps a connection's database setting
- * in its row. These are the members rabbitread's module states, the module JSON request language it was modelled on. A
- * language that needs more stays a module until its engine's wave.
+ * The tool states its name, its `holdsNoTables` flag and its words, and may state three members more, each composed
+ * here and nowhere else: a least timeout with the reason a smaller one is refused (`leastTimeout`), whether its answers
+ * carry the provider's warnings (`answersWarnings`), and whether list_connections leaves a connection's database
+ * setting out of its row (`withholdsDatabase`). A member left absent, or stated at the value an absent one reads as
+ * (null, false, false), composes no member at all, so the shared least holds, an answer carries no warning, and
+ * list_connections keeps the setting, as on a module language's facet that states none. Studio fixes the rest, the
+ * restrictive choice each time: the statement arrives as a non-empty string under `statement`; the tool takes no
+ * `database` key and no offset, refuses an input key it does not name, and is fenced by the language's own admission,
+ * its declared request form.
  *
  * Each text is written as declared, as `declared-client.ts` writes the agent text: the values each text takes are the
  * SDK's `AGENT_MCP_TEXT_FILLS`, which the types below read, so a text the SDK fills and this module does not hand a
  * value for does not compile: engines, the served engines' names, and limits, the shared result limits, in the
- * description; shown, the number of rows a cut result returned, in the way past it. What a refused request never
- * reached is the language's `copy.reached`, the very text its client facet says it in.
+ * description; shown, the number of rows a cut result returned, in the way past it. A least timeout's reason is filled
+ * with no value. What a refused request never reached is the language's `copy.reached`, the very text its client facet
+ * says it in.
  *
  * Client-safe as `declared-client.ts` is: it imports zod, the SDK's types only, `declared-client.ts` and types.
  */
@@ -38,7 +41,7 @@ type AgentMcpTextFillValues<Name extends keyof AgentMcpTextFills> = {
   readonly [Fill in AgentMcpTextFills[Name] extends readonly (infer Each extends string)[] ? Each : never]: string;
 };
 
-/** The statement a declared tool takes: one non-empty string, as rabbitread's tool takes its own. */
+/** The statement a declared tool takes: one non-empty string, as a module language's statement tool takes its own. */
 const DECLARED_STATEMENT_INPUT = z.string().min(1, "statement cannot be empty");
 
 /** MCP text `name` of `text`, filled with `values`, the values the SDK lists for that text. */
@@ -60,7 +63,7 @@ export function composeDeclaredMcpFacet(
 ): AgentLanguageMcpComposedFacet | null {
   const { mcp } = agent;
   if (mcp === null) return null;
-  const { text } = mcp;
+  const { text, leastTimeout } = mcp;
   return Object.freeze({
     tool: mcp.tool as AgentDeclaredMcpTool,
     title: mcpText(text, "title", {}),
@@ -78,6 +81,11 @@ export function composeDeclaredMcpFacet(
       rowOverCap: mcpText(text, "rowOverCap", {}),
       reached: filledText(agent.text, "copy", "reached", {}),
     }),
+    ...(leastTimeout === undefined || leastTimeout === null
+      ? {}
+      : { leastTimeout: Object.freeze({ ms: leastTimeout.ms, why: fillAgentText(leastTimeout.why, {}) }) }),
+    ...(mcp.answersWarnings === true ? { answersWarnings: true } : {}),
+    ...(mcp.withholdsDatabase === true ? { withholdsDatabase: true } : {}),
   } satisfies AgentLanguageMcpComposedFacet);
 }
 

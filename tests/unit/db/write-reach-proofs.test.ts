@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { WriteProof } from "@/lib/db/types";
 import { WRITE_PATHS } from "@/lib/db/write-reach";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 /**
  * Every gate and proof a provider's `writeReach` names is a real export, so renaming or deleting the symbol breaks
@@ -47,8 +50,17 @@ const NAMED = await namedProofs();
 
 describe("every write-reach gate and proof names a real export", () => {
   test("the census found a proof or a gate on every non-open engine", () => {
-    // Eighteen editor proofs, etcd's three gates, and Milvus's route-table proof and maintenance gate.
-    expect(NAMED).toHaveLength(23);
+    // The providers name exactly the gates and proofs the legacy declarations' write paths state, read from their JSON.
+    const declared = shippedEngines()
+      .filter(({ layout }) => layout === "legacy")
+      .flatMap(({ declaration }) =>
+        WRITE_PATHS.filter((path) => {
+          const evidence = declaration.safeguards.writePaths[path];
+          return evidence.reach === "gated" || (evidence.reach === "absent" && evidence.proof !== null);
+        }),
+      );
+    expect(declared.length).toBeGreaterThan(0);
+    expect(NAMED).toHaveLength(declared.length);
   });
 
   test.each(NAMED.map((entry) => [`${entry.type} ${entry.path}`, entry] as const))(
@@ -69,6 +81,51 @@ describe("every write-reach gate and proof names a real export", () => {
       const provider = /^src\/lib\/db\/providers\/[^/]+\/([^/]+)\//.exec(proof.module)?.[1];
       // influxdb and influxdb3 share one directory, which is the influxdb provider's.
       if (provider !== undefined) expect(type.startsWith(provider)).toBe(true);
+    },
+  );
+});
+
+/**
+ * Every write path proof a repository provider package's manifest states, by package and engine: the module is a path
+ * relative to the package's own root, where the package's code lives, so no core test of the legacy layout reads it.
+ */
+function packageProofs(): Array<{ readonly label: string; readonly directory: string; readonly proof: WriteProof }> {
+  const named: Array<{ label: string; directory: string; proof: WriteProof }> = [];
+  for (const directory of providerPackageDirectories(ROOT) as string[]) {
+    const manifest = JSON.parse(
+      readFileSync(join(ROOT, directory, "libredb-provider.json"), "utf8"),
+    ) as ProviderManifest;
+    for (const engine of manifest.engines) {
+      for (const [path, reach] of Object.entries(engine.safeguards.writePaths)) {
+        if (!("proof" in reach) || reach.proof === null) continue;
+        named.push({ label: `${directory} ${engine.id} ${path}`, directory, proof: reach.proof });
+      }
+    }
+  }
+  return named;
+}
+
+const PACKAGE_PROOFS = packageProofs();
+
+describe("a package engine's write path proof names a module of its package", () => {
+  test("the census found a proof in every package that states one", () => {
+    expect(PACKAGE_PROOFS.length).toBeGreaterThan(0);
+  });
+
+  test.each(PACKAGE_PROOFS.map((entry) => [entry.label, entry] as const))(
+    "%s: resolves under the package's root to an exported function or frozen table",
+    async (_label, { directory, proof }) => {
+      const packageRoot = join(ROOT, directory);
+      const located = resolve(packageRoot, proof.module);
+      expect({ module: proof.module, underPackage: !relative(packageRoot, located).startsWith("..") }).toEqual({
+        module: proof.module,
+        underPackage: true,
+      });
+      expect({ module: proof.module, exists: existsSync(located) }).toEqual({ module: proof.module, exists: true });
+      const loaded = (await import(located)) as Record<string, unknown>;
+      const exported = loaded[proof.symbol];
+      const kept = typeof exported === "function" || (typeof exported === "object" && Object.isFrozen(exported));
+      expect({ symbol: proof.symbol, kept }).toEqual({ symbol: proof.symbol, kept: true });
     },
   );
 });

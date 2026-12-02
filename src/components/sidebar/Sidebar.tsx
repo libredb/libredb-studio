@@ -291,7 +291,13 @@ export const Sidebar = React.memo(function Sidebar({
     keyScan !== undefined && metadata != null && enumerableKinds(metadata.capabilities).length === 0;
   // Derived every render; the three arms and why they are these three are on `sidebarViewFor`.
   const view: SidebarView = sidebarViewFor({ chosen: chosenView, connectionId, enumeratesNothing });
-  const showingKeys = keyScan !== undefined && view === "keys";
+  /** Whether the connection's session offers the object tree; where it does not, the sidebar reads none of its objects. */
+  const treeOffered = metadata != null && offersObjectTree(metadata.capabilities);
+  /**
+   * A session that offers a key scan and no object tree has the Keys panel as its whole sidebar: no Objects tab is
+   * drawn, since that tab would name a tree the session does not offer, and the reader's choice has nothing to choose.
+   */
+  const showingKeys = keyScan !== undefined && (view === "keys" || !treeOffered);
   /*
    * A SHOWN PANEL IS A LIVE PANEL, recorded here rather than in each handler that can reach it: the
    * id is what keeps the walk mounted after the reader looks at the object tree, and the one place
@@ -392,8 +398,6 @@ export const Sidebar = React.memo(function Sidebar({
    * every open Source tab stale, and pressing this says nothing about any definition.
    */
   const treeRef = React.useRef<ObjectTreeHandle>(null);
-  /** Whether the connection's session offers the object tree; where it does not, the sidebar reads none of its objects. */
-  const treeOffered = metadata != null && offersObjectTree(metadata.capabilities);
   const actions = React.useMemo<TreeRowActionHandlers>(
     // The panel's own item is offered only where the panel exists: the row menu's gate asks the
     // DECLARATION whether a row may be walked, and this asks whether this shell can show the walk.
@@ -507,16 +511,17 @@ export const Sidebar = React.memo(function Sidebar({
         sidebar's own comment above refuses to nest it in a ScrollArea. The key panel keeps its
         wrapper while it is hidden, so a walk it already took survives a look at the tree.
 
-        A connection whose session offers no object tree (`offersObjectTree`) draws Studio's sentence that the engine
-        lists no objects in its place, and the tree is never mounted, so none of its objects is read.
+        A connection whose session offers no object tree (`offersObjectTree`) draws its Keys panel alone where it
+        offers a key scan, and Studio's sentence that the engine lists no objects where it offers neither; the tree is
+        never mounted for it, so none of its objects is read.
       */}
       {activeConnection && (
         <div className="flex-1 min-h-0 px-2 pb-4 flex flex-col">
-          {metadata && !treeOffered ? (
+          {metadata && !treeOffered && keyScan === undefined ? (
             <ObjectTreeNotOffered />
           ) : metadata ? (
             <>
-              {keyScan !== undefined && (
+              {keyScan !== undefined && treeOffered && (
                 <div className="flex items-center gap-1 pb-2" role="tablist" aria-label="Sidebar view">
                   {(["objects", "keys"] as const satisfies readonly SidebarView[]).map((option) => (
                     <button
@@ -558,8 +563,8 @@ export const Sidebar = React.memo(function Sidebar({
                   />
                 </div>
               )}
-              {/* Anything other than "this engine declares a walk and the reader chose it" is the object
-                  tree: the panel is an addition to the sidebar and never a replacement for it. */}
+              {/* Anything other than "this engine declares a walk and the reader chose it, or offers no tree" is
+                  the object tree: where the tree is offered, the panel is an addition to it and never a replacement. */}
               {!showingKeys && (
                 <div className="flex-1 min-h-0">
                   <ObjectTree

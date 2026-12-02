@@ -11,10 +11,11 @@
  * `listContainers`, connected on one session through the seam its own tests use: Snowflake over the scripted node
  * transport, which answers its connect, SHOW DATABASES and SHOW SCHEMAS, and Apache Spark over the recorded transport,
  * which answers from the captures of a session in spark_catalog.studio. A provider class that stops passing the mark
- * through to either level the walk reads fails here by name. Kubernetes and RabbitMQ declare one container level, so no
- * parent is ever listed and `scopeReadsUnder` is never asked; their depth is held instead. The census builds every
- * shipped provider unconnected, as the capability censuses do, and fails on a provider that declares a scope and is
- * not held here, so a new scoped provider arrives with its proof. The check itself is proven both ways: each
+ * through to either level the walk reads fails here by name. A provider whose census states one container level
+ * (`groundingWalkScope` in tests/helpers/engine-census/index.ts) lists no parent, so `scopeReadsUnder` is never asked;
+ * its depth is held instead. The census builds every shipped provider unconnected, as the capability censuses do, and
+ * fails on a provider that declares a scope its census does not state, or whose stated parent is not proven here, so a
+ * new scoped provider arrives with its proof. The check itself is proven both ways: each
  * provider's listing passes it, and that listing with the mark dropped at either level fails it by name, as does a
  * planted listing that stops marking the parent.
  */
@@ -30,6 +31,8 @@ import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import type { SparkCaptureName } from "../../../live/spark-evidence-plan";
 import { censusConnection } from "../../../helpers/census-connection";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { resultAnswer } from "../../../helpers/snowflake-answers";
 import { fakeClock, scriptedTransports, testDeps } from "../../../helpers/snowflake-node-transport";
 import { roleAnswer, SUBMIT } from "../../../helpers/snowflake-statements";
@@ -77,10 +80,8 @@ const SPARK_STUDIO_SESSION: readonly SparkCaptureName[] = [
   "show-namespaces",
 ];
 
-/** Every shipped provider that declares `agentWalkScope`: one container level, or the proof of its parent's mark. */
-const HELD: Readonly<Partial<Record<DatabaseType, "one level" | ParentProof>>> = {
-  kubernetes: "one level",
-  rabbitmq: "one level",
+/** Every shipped provider whose census states a level above the deepest, with the proof of its parent's mark. */
+const HELD: Readonly<Partial<Record<DatabaseType, ParentProof>>> = {
   // A connection whose Database is `sales` and whose Schema is `public`, which Snowflake folds to upper case.
   snowflake: {
     sessionDefault: ["SALES", "PUBLIC"],
@@ -151,10 +152,9 @@ const HELD: Readonly<Partial<Record<DatabaseType, "one level" | ParentProof>>> =
   },
 };
 
-const ONE_LEVEL = Object.entries(HELD).flatMap(([type, held]) => (held === "one level" ? [type] : []));
-const PROVEN = Object.entries(HELD).flatMap(([type, held]) =>
-  held === undefined || held === "one level" ? [] : [[type, held] as const],
-);
+/** The engines whose census states one container level. */
+const ONE_LEVEL = legacyEngineIds().filter((id) => censusOf(id).groundingWalkScope === "one level");
+const PROVEN = Object.entries(HELD).flatMap(([type, held]) => (held === undefined ? [] : [[type, held] as const]));
 
 /** A container as a provider class that stopped passing the mark through would answer it: every field but the mark. */
 const unmarked = (container: Container): Container =>
@@ -221,7 +221,14 @@ describe("the shipped providers that declare a grounding walk scope", () => {
       (_type, index) => declared[index].agentWalkScope !== undefined,
     );
 
-    expect(scoped.sort()).toStrictEqual(Object.keys(HELD).sort());
+    const stated = legacyEngineIds().filter((id) => censusOf(id).groundingWalkScope !== null);
+    expect(stated.length).toBeGreaterThan(0);
+    expect(scoped.sort()).toStrictEqual(stated.sort());
+    expect(Object.keys(HELD).sort()).toStrictEqual(
+      legacyEngineIds()
+        .filter((id) => censusOf(id).groundingWalkScope === "parent")
+        .sort(),
+    );
   });
 
   test.each(ONE_LEVEL)("%s declares one container level, so the walk lists no parent", async (type) => {

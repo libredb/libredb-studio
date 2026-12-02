@@ -37,13 +37,13 @@ import { mcpStatementEngines } from "./served-engines";
  * The MCP statement tools, one arm per statement language, built from the languages' MCP facets.
  *
  * The record holds every statement language because the facet registry (`agentLanguageMcpFacets` in
- * `src/lib/agent/languages/mcp.ts`) does, so a module language that joins agent mode does not compile until it decides
- * its MCP arm: a tool, or null while none exists; a language declared as data has the arm of the facet composed from
- * its data, or the null arm where its data states no MCP statement tool. This module names no language: the tool, its
- * words and its input field come from the language's own facet, and an arm's engines come from the one served-engine
- * resolver (`served-engines.ts`), and its argument and the noun its refusals name come from the client facet the server
- * reads for the language (`serverLanguageClientPack`), so registration, the handler's gate, the description and
- * `list_connections`' `read_tool` all read one list.
+ * `src/lib/agent/languages/mcp.ts`) does, so a module language has its MCP arm: a tool from its own `mcp.ts`, or null
+ * where it has none, as the generated MCP facets index lists it; a language declared as data has the arm of the facet
+ * composed from its data, or the null arm where its data states no MCP statement tool. This module names no language:
+ * the tool, its words and its input field come from the language's own facet, and an arm's engines come from the one
+ * served-engine resolver (`served-engines.ts`), and its argument and the noun its refusals name come from the client
+ * facet the server reads for the language (`serverLanguageClientPack`), so registration, the handler's gate, the
+ * description and `list_connections`' `read_tool` all read one list.
  *
  * The arms are read through one accessor, `mcpStatementSurface`, after boot: it composes them, with the statement tools'
  * names and input schemas, from the served records (`servedEngines`), once per installed catalog, keyed by its Map, so a
@@ -96,8 +96,11 @@ export interface McpStatementArm {
    */
   readonly holdsNoTables: boolean;
   /**
-   * True where the provider's warnings on this arm's answers are Studio's own sentences an answer must carry, so they
-   * reach the client as `notes`; the language's facet declares it, and every other arm's answers carry no warning.
+   * True where the provider's warnings on this arm's answers are ones an answer must carry, so they reach the client as
+   * `notes`: Studio's own sentences on a module language's engines, and on a package engine its own words through
+   * core's scrub where its row grants them, else Studio's sentence naming their count. The language's facet declares
+   * it, a module's in its code and a language declared as data in its data, and every other arm's answers carry no
+   * warning.
    */
   readonly answersWarnings: boolean;
   /**

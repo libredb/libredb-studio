@@ -1,169 +1,120 @@
 /**
- * The in-repo register row census: every grant register package row whose package name is a provider package of this
- * repository (`providerPackageDirectories` in scripts/workspace-packages.mjs: `packages/provider-*` but the SDK) is
- * held equal to that package as the pack step builds it, so a change to a package's bytes fails here until its rows
- * are reviewed again and regenerated from the key command (`bun run providers:key -- --dir <artifact directory>`).
+ * The first-party grant census (docs/providers/CONTRACT.md, clauses M-54, M-84 and M-87): a package of Studio's bundled
+ * providers directory states each engine's grant in its own manifest, as the engine's `grants` member, and boot reads
+ * it as the engine's register row. This census holds every such grant of the repository to the manifest it sits in,
+ * so a change to an engine's grammar or statement language data cannot merge with its grant silently read restrictive:
+ * the same change states the new digest in the manifest, the line its reviewer reads.
  *
- * For each such package, in the order of its first row, the census packs it twice with the pack step's own
- * `packProviders` (scripts/providers-pack.ts), into two output directories and two temporary roots, and holds the two
- * digests equal before it compares anything: a pack that is not reproducible cannot key a row. It then reads the first
- * pack with the key command's own `packageKeys` (scripts/providers-key.ts), and holds each of the package's rows to it:
- * the row's `version` to the package's package.json version, its `digest` to the pack's, and its `grammarSha256` and
- * `languageSha256` to what the key command answers for the row's engine. A row's version other than its package.json's
- * fails, so a version bump replaces the package's rows rather than adding beside them. A row of a package outside the
- * repository is not in the census, nor a row naming the SDK. Each problem names the package, the row's version and
- * engine, and the member, with both values as JSON. The key command's digest of the pack is held to the pack's too, by
- * package; no planted case reaches a difference, since both read one artifact's bytes through `artifactEntry` and the
- * census has no seam between its pack and its key, so the planted tests assert that equality on every pack they key.
+ * For every provider package of the repository (`providerPackageDirectories` in scripts/workspace-packages.mjs:
+ * `packages/provider-*` but the SDK, which holds every package `distribution/bundled-providers.json` lists, since the
+ * list refuses any other entry), the census validates the manifest with the SDK's manifest validator, then, for each
+ * engine that states `grants`:
+ * - reads it as the grant register reads a row (`manifestGrantRows`, src/lib/provider-host/manifest-grants.ts, and
+ *   `registerRefusals`), keyed by the package.json name and version and a digest generated at run time, since nothing
+ *   is keyed by a package digest any more, each refusal named by its rule and its manifest pointer;
+ * - holds its `grammarSha256` to the digest of the engine's own `sqlText.grammar` (null where `sqlText` is null) and
+ *   its `languageSha256` to the digest of its own `statementLanguageData` (null where that is null), each mismatch
+ *   naming both values as JSON.
+ * Every engine of every listed package states `grants`, so a bundled engine never ships at its restrictive values by
+ * omission. It packs nothing and reads no package digest: the pack's reproducibility is held by
+ * tests/unit/scripts/providers-pack.test.ts.
  *
- * The register is the one Studio grants from, `STUDIO_GRANT_REGISTER`, read through its reader's `packageRows`; the
- * census never parses register.json itself. On today's tree the register holds legacy rows only and the repository no
- * provider package, so the first test holds no row; a planted root proves the census fails and passes. A planted
- * package lives in a planted root under the system's temporary directory, never under the repository's packages/: the
- * isolation ratchet counts any `packages/provider-<id>/` directory there as an engine. Its build is a fixed script run
- * by Node.js on PATH, with built-ins only, so the planted root needs no node_modules.
- *
- * Platforms: paths are real paths (`fs.realpathSync.native`), since macOS reaches the temporary directory through
- * `/var`, a link to `/private/var`; a child's output is split on `\r?\n`, since a Windows child ends its lines with
- * CRLF; no file mode is asserted, since the digest lists none (C-93). Engine ids are fixture ids of the form
- * `acme<case>`, and every digest a control row names is generated at run time.
+ * Each problem names the package and, where it is the engine's, the engine. A planted root proves the census fails and
+ * passes: a planted package lives in a planted root under the system's temporary directory, never under the
+ * repository's packages/, since the isolation ratchet counts any `packages/provider-<id>/` directory there as an
+ * engine, and the census reads only its files, so no planted root needs a build or node_modules. Engine ids are
+ * fixture ids of the form `acme<case>`; no file mode or line ending is read, so every platform reaches each step alike.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
-import { type GrantRegister, parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { registerRefusals } from "@libredb/grant-register";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { grammarSha256 } from "@/lib/db/grammar-digest";
+import { engineLanguageSha256, languageDataSha256 } from "@/lib/db/language-digest";
+import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
-import { generatedDigest, packageRow, rawManifest, withStatementLanguageData } from "../../helpers/package-catalog";
+import {
+  generatedDigest,
+  packageRow,
+  rawManifest,
+  VALIDATOR,
+  withStatementLanguageData,
+} from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
-import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
-import { bundledProviderPackages } from "../../../scripts/bundled-providers";
-import { packageKeys } from "../../../scripts/providers-key";
-import { type PackedPackage, packProviders } from "../../../scripts/providers-pack";
-import { providerPackageDirectories, workspacePackageManifests } from "../../../scripts/workspace-packages.mjs";
+import { BUNDLED_LIST, bundledProviderPackages } from "../../../scripts/bundled-providers";
+import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
-const CENSUS_TIMEOUT_MS = 60_000;
 
-const scratch = scratchDirectory("libredb-register-row-census-");
 const roots: string[] = [];
-let counter = 0;
 
 afterAll(() => {
-  removeScratch(scratch);
   for (const root of roots) removePlantedRoot(root);
 });
 
 /** What the census held and every problem it found. */
 interface Census {
-  /** `<name> <row version> <engine>` of each row it held, in the register's order. */
+  /** `<name> <version> <engine>` of each engine grant it held, in package and manifest order. */
   readonly held: string[];
   readonly problems: string[];
 }
 
-/** The absolute directory of each provider package of the repository at `root`, by its package.json `name`. */
-function inRepoPackages(root: string): Map<string, string> {
-  const providers = new Set<string>(providerPackageDirectories(root));
-  const directories = new Map<string, string>();
-  for (const { directory, manifest } of workspacePackageManifests(root)) {
-    if (providers.has(directory)) directories.set(manifest.name, path.join(root, ...directory.split("/")));
-  }
-  return directories;
+/** The manifest pointer of a register refusal's pointer `pointer` into the rows `rowEngines` index. */
+function manifestPointer(pointer: string, rowEngines: readonly number[]): string {
+  const [, row, ...rest] = pointer.split("/");
+  const engine = rowEngines[Number(row)];
+  const [member, ...below] = rest;
+  const inner = member === undefined ? "" : `/${member}${below.map((part) => `/${part}`).join("")}`;
+  return `/engines/${engine}/grants${inner}`;
 }
 
-/** The label a row's problems start with: its package name, its version and its engine. */
-function rowLabel(
-  row: RegisterRow & { readonly package: { readonly name: string; readonly version: string } },
-): string {
-  return `${row.package.name} ${row.package.version} ${row.engine}`;
-}
-
-/** Packs the package at `directory` into a fresh output under `work`; the placed package, or the problem naming why not. */
-function packInto(root: string, name: string, directory: string, work: string, run: string): PackedPackage | string {
-  const out = path.join(work, `out-${run}`);
-  const temporaryRoot = path.join(work, `temporary-${run}`);
-  fs.mkdirSync(out);
-  fs.mkdirSync(temporaryRoot);
-  const result = packProviders({
-    repositoryRoot: root,
-    out,
-    packageDirectories: [directory],
-    temporaryRoot,
-    environment: process.env,
-  });
-  if (result.refusals.length > 0) return [`${name}: the pack step refused it:`, ...result.refusals].join("\n");
-  const [pack] = result.packed;
-  if (pack === undefined || result.packed.length !== 1) {
-    throw new Error(`the pack step placed ${result.packed.length} packages for one directory without a refusal`);
-  }
-  return pack;
-}
-
-/**
- * The census of `register` against the provider packages of the repository at `root`, a real path, writing only under
- * `scratch`; see the module's docblock.
- */
-function registerPackageRowCensus(root: string, register: GrantRegister, scratch: string): Census {
-  const directories = inRepoPackages(root);
+/** The census of the provider packages of the repository at `root`, a real path; see the module's docblock. */
+function firstPartyGrantCensus(root: string): Census {
+  const listed = bundledProviderPackages(root);
+  if (!listed.ok) throw new Error(listed.refusal);
   const held: string[] = [];
-  const rows = register.packageRows();
-  const byPackage = new Map<string, { directory: string; rows: (typeof rows)[number][] }>();
-  for (const row of rows) {
-    const directory = directories.get(row.package.name);
-    if (directory === undefined) continue;
-    held.push(rowLabel(row));
-    const entry = byPackage.get(row.package.name) ?? { directory, rows: [] };
-    entry.rows.push(row);
-    byPackage.set(row.package.name, entry);
-  }
-
   const problems: string[] = [];
-  for (const [name, { directory, rows: packageRows }] of byPackage) {
-    const work = fs.mkdtempSync(path.join(scratch, "census-"));
-    const first = packInto(root, name, directory, work, "1");
-    if (typeof first === "string") {
-      problems.push(first);
+  for (const directory of providerPackageDirectories(root) as string[]) {
+    const absolute = path.join(root, ...directory.split("/"));
+    const { name, version } = JSON.parse(fs.readFileSync(path.join(absolute, "package.json"), "utf8")) as {
+      readonly name: string;
+      readonly version: string;
+    };
+    const verdict = VALIDATOR.validate(JSON.parse(fs.readFileSync(path.join(absolute, MANIFEST_FILE_NAME), "utf8")));
+    if (!verdict.admitted) {
+      const [first] = verdict.refusals;
+      problems.push(`${name}: the SDK's manifest validator refuses its manifest: ${JSON.stringify(first)}`);
       continue;
     }
-    const second = packInto(root, name, directory, work, "2");
-    if (typeof second === "string") {
-      problems.push(second);
-      continue;
+    const manifest: ProviderManifest = verdict.manifest;
+    const rows = manifestGrantRows({ name, version, digest: generatedDigest() }, manifest);
+    const rowEngines = manifest.engines.flatMap((engine, index) => (engine.grants === undefined ? [] : [index]));
+    for (const refusal of registerRefusals(rows, [])) {
+      const engine = manifest.engines[rowEngines[Number(refusal.pointer.split("/")[1])] as number]?.id;
+      problems.push(`${name} ${engine}: ${refusal.rule} at ${manifestPointer(refusal.pointer, rowEngines)}`);
     }
-    if (second.digest !== first.digest) {
-      problems.push(`${name}: two packs of one tree in two directories gave ${first.digest} and ${second.digest}`);
-      continue;
-    }
-    const keys = packageKeys(first.directory);
-    if (typeof keys === "string") {
-      problems.push(`${name}: the key command refused its pack: ${keys}`);
-      continue;
-    }
-    if (keys.package.digest !== first.digest) {
-      problems.push(
-        `${name}: the key command's digest is ${JSON.stringify(keys.package.digest)}, the pack's is ${JSON.stringify(first.digest)}`,
-      );
-      continue;
-    }
-    for (const row of packageRows) {
-      const label = rowLabel(row);
-      const compare = (member: string, rowValue: string | null, packValue: string | null): void => {
-        if (rowValue !== packValue) {
+    for (const engine of manifest.engines) {
+      if (engine.grants === undefined) {
+        if (listed.packages.includes(directory))
+          problems.push(`${name} ${engine.id}: a bundled engine states no grants`);
+        continue;
+      }
+      held.push(`${name} ${version} ${engine.id}`);
+      const compare = (member: string, stated: string | null, own: string | null): void => {
+        if (stated !== own) {
           problems.push(
-            `${label}: ${member} is ${JSON.stringify(rowValue)}, the pack's is ${JSON.stringify(packValue)}`,
+            `${name} ${engine.id}: ${member} is ${JSON.stringify(stated)}, its manifest's own is ${JSON.stringify(own)}`,
           );
         }
       };
-      compare("version", row.package.version, first.version);
-      compare("digest", row.package.digest, first.digest);
-      const engine = keys.engines.find((declared) => declared.engine === row.engine);
-      if (engine === undefined) {
-        problems.push(`${label}: its pack declares no engine ${row.engine}`);
-        continue;
-      }
-      compare("grammarSha256", row.grants.grammarSha256, engine.grammarSha256);
-      compare("languageSha256", row.grants.languageSha256, engine.languageSha256);
+      const { grants } = engine.grants;
+      compare(
+        "grammarSha256",
+        grants.grammarSha256,
+        engine.sqlText === null ? null : grammarSha256(engine.sqlText.grammar),
+      );
+      compare("languageSha256", grants.languageSha256, engineLanguageSha256(engine));
     }
   }
   return { held, problems };
@@ -176,336 +127,159 @@ function root(files: Readonly<Record<string, string>>): string {
   return planted;
 }
 
-/** A new empty directory under the scratch root. */
-function fresh(label: string): string {
-  counter += 1;
-  const directory = path.join(scratch, `${label}-${counter}`);
-  fs.mkdirSync(directory, { recursive: true });
-  return directory;
-}
-
 const PLANTED_NAME = "@libredb/provider-acmecensus";
 const PLANTED_DIRECTORY = "packages/provider-acmecensus";
 const PLANTED_ENGINE = "acmecensus";
 
-/** A package.json named `name` at `version`, whose build is `node build.mjs`. */
-function packageJson(name: string, version = "1.0.0"): string {
-  return `${JSON.stringify({ name, version, private: true, type: "module", scripts: { build: "node build.mjs" } }, null, 2)}\n`;
+/** A package.json named `name` at 1.0.0. */
+function packageJson(name: string): string {
+  return `${JSON.stringify({ name, version: "1.0.0", private: true, type: "module" }, null, 2)}\n`;
 }
 
-/** A `build.mjs` that copies `src/index.mjs` to `<outdir>/dist/index.mjs`. */
-const COPYING_BUILD = [
-  'import { copyFileSync, mkdirSync } from "node:fs";',
-  'import path from "node:path";',
-  'const outdir = process.argv[process.argv.indexOf("--outdir") + 1];',
-  'mkdirSync(path.join(outdir, "dist"), { recursive: true });',
-  'copyFileSync(path.join("src", "index.mjs"), path.join(outdir, "dist", "index.mjs"));',
-  "",
-].join("\n");
+/** The list text naming `packages`. */
+function list(packages: readonly string[]): string {
+  return `${JSON.stringify({ packages }, null, 2)}\n`;
+}
 
-/** A `build.mjs` that writes an entry exporting a new UUID on every build: a pack that is not reproducible. */
-const RANDOM_BUILD = [
-  'import { randomUUID } from "node:crypto";',
-  'import { mkdirSync, writeFileSync } from "node:fs";',
-  'import path from "node:path";',
-  'const outdir = process.argv[process.argv.indexOf("--outdir") + 1];',
-  'mkdirSync(path.join(outdir, "dist"), { recursive: true });',
-  'writeFileSync(path.join(outdir, "dist", "index.mjs"), `export default "${randomUUID()}";\\n`);',
-  "",
-].join("\n");
+/** The members of an engine a case edits, as a planted manifest holds them. */
+interface PlantedEngine {
+  id: string;
+  sqlText: { grammar: Record<string, unknown> };
+  statementLanguageData: { confirmation: Record<string, unknown> } & Record<string, unknown>;
+  grants?: { grants: Record<string, unknown> };
+}
 
-/** The planted package's manifest: the SDK's minimal manifest for its engine, with statement language data. */
-function plantedManifest(): ReturnType<typeof rawManifest> {
-  const manifest = rawManifest(PLANTED_ENGINE);
+/**
+ * The manifest of the engine `id`: the SDK's minimal manifest with statement language data and, unless `granted` is
+ * false, a grant of agent execution stating the digests of its own grammar and language data.
+ */
+function plantedManifest(id: string, granted = true): ReturnType<typeof rawManifest> {
+  const manifest = rawManifest(id);
+  const engine = manifest.engines[0] as unknown as PlantedEngine;
   withStatementLanguageData(manifest.engines[0] as Parameters<typeof withStatementLanguageData>[0]);
+  if (granted) {
+    engine.grants = {
+      grants: packageRow({ name: "", version: "", digest: "" }, id, {
+        agentExecution: true,
+        grammarSha256: grammarSha256(engine.sqlText.grammar),
+        languageSha256: languageDataSha256(engine.statementLanguageData as never),
+      }).grants as unknown as Record<string, unknown>,
+    };
+  }
   return manifest;
 }
 
-/** The files of the planted package and of the SDK's control directory, by path relative to the planted root. */
-function plantedFiles(): Record<string, string> {
+/** The files of a provider package `directory` named `name` holding `manifest`, by path relative to the root. */
+function packageFiles(directory: string, name: string, manifest: unknown): Record<string, string> {
   return {
-    [`${PLANTED_DIRECTORY}/package.json`]: packageJson(PLANTED_NAME),
-    [`${PLANTED_DIRECTORY}/${MANIFEST_FILE_NAME}`]: `${JSON.stringify(plantedManifest(), null, 2)}\n`,
-    [`${PLANTED_DIRECTORY}/build.mjs`]: COPYING_BUILD,
-    [`${PLANTED_DIRECTORY}/src/index.mjs`]: "export default 1;\n",
-    "packages/provider-sdk/package.json": packageJson("@libredb/provider-sdk"),
+    [`${directory}/package.json`]: packageJson(name),
+    [`${directory}/${MANIFEST_FILE_NAME}`]: `${JSON.stringify(manifest, null, 2)}\n`,
   };
 }
 
-/** Rows the census passes over: one naming the SDK, one naming a package outside the repository. */
-function controlRows(): RegisterRow[] {
-  return [
-    packageRow({ name: "@libredb/provider-sdk", version: "1.0.0", digest: generatedDigest() }, PLANTED_ENGINE),
-    packageRow({ name: "@acme/provider-elsewhere", version: "1.0.0", digest: generatedDigest() }, PLANTED_ENGINE),
-  ];
-}
-
-/** The keys the key command prints for the package at `directory` of `root`, packed once, as a row author reads them. */
-function printedKeys(
-  root: string,
-  directory: string,
-): {
-  package: { name: string; version: string; digest: string };
-  engines: { engine: string; grammarSha256: string | null; languageSha256: string | null }[];
-} {
-  const out = fresh("key-out");
-  const temporaryRoot = fresh("key-temporary");
-  const result = packProviders({
-    repositoryRoot: root,
-    out,
-    packageDirectories: [directory],
-    temporaryRoot,
-    environment: process.env,
-  });
-  expect(result.refusals).toEqual([]);
-  const [pack] = result.packed;
-  if (pack === undefined) throw new Error("the pack step placed nothing without a refusal");
-  const run = Bun.spawnSync([process.execPath, "run", "--silent", "providers:key", "--", "--dir", pack.directory], {
-    cwd: REPOSITORY_ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-    timeout: 60_000,
-  });
-  expect([run.exitCode, run.stderr.toString()]).toEqual([0, ""]);
-  const keys = JSON.parse(run.stdout.toString());
-  // The census's key digest problem, held here since no planted case reaches it: the key's digest is the pack's.
-  expect(keys.package.digest).toBe(pack.digest);
-  return keys;
-}
-
-/** The rows of the package at `directory` of `root`, regenerated from the key command's printed keys. */
-function keyRows(root: string, directory: string): RegisterRow[] {
-  const keys = printedKeys(root, directory);
-  return keys.engines.map((engine) =>
-    packageRow(keys.package, engine.engine, {
-      grammarSha256: engine.grammarSha256,
-      languageSha256: engine.languageSha256,
-    }),
-  );
-}
-
-/** The census of `rows` and the control rows against the planted root `root`. */
-function census(root: string, rows: readonly RegisterRow[]): Census {
-  return registerPackageRowCensus(root, parseGrantRegister([...rows, ...controlRows()], []), fresh("census"));
-}
-
-/** Rewrites the planted file `relative` of `root` by `edit`. */
-function edit(root: string, relative: string, change: (text: string) => string): void {
-  const file = path.join(root, ...relative.split("/"));
-  fs.writeFileSync(file, change(fs.readFileSync(file, "utf8")));
-}
-
-/** The members of the planted engine a case edits, as the planted manifest holds them. */
-interface PlantedEngine {
-  readonly sqlText: { readonly grammar: Record<string, unknown> };
-  readonly statementLanguageData: { readonly confirmation: Record<string, unknown> };
-}
-
-/** The planted manifest of `root` with `change` applied to its one engine. */
+/** The planted package's manifest in `root` with `change` applied to its one engine. */
 function editEngine(root: string, change: (engine: PlantedEngine) => void): void {
-  edit(root, `${PLANTED_DIRECTORY}/${MANIFEST_FILE_NAME}`, (text) => {
-    const manifest = JSON.parse(text);
-    change(manifest.engines[0]);
-    return `${JSON.stringify(manifest, null, 2)}\n`;
-  });
+  const file = path.join(root, ...PLANTED_DIRECTORY.split("/"), MANIFEST_FILE_NAME);
+  const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+  change(manifest.engines[0]);
+  fs.writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-describe("the in-repo register row census", () => {
-  test(
-    "every register package row of an in-repo package equals the keys of its pack",
-    () => {
-      const answered = registerPackageRowCensus(REPOSITORY_ROOT, STUDIO_GRANT_REGISTER, scratch);
-      expect(answered.problems).toEqual([]);
-      // The census holds exactly the register's package rows that name a provider package of this repository.
-      const inRepo = inRepoPackages(REPOSITORY_ROOT);
-      expect(answered.held).toEqual(
-        STUDIO_GRANT_REGISTER.packageRows()
-          .filter((row) => inRepo.has(row.package.name))
-          .map(rowLabel),
-      );
-    },
-    CENSUS_TIMEOUT_MS,
-  );
+describe("the first-party grant census", () => {
+  test("each first-party engine's grant states the digests of its own grammar and language data", () => {
+    const answered = firstPartyGrantCensus(REPOSITORY_ROOT);
+    expect(answered.problems).toEqual([]);
+    // Every engine of every listed package states its grant, and the census held it.
+    const listed = bundledProviderPackages(REPOSITORY_ROOT);
+    if (!listed.ok) throw new Error(listed.refusal);
+    const expected = listed.packages.flatMap((directory) => {
+      const absolute = path.join(REPOSITORY_ROOT, ...directory.split("/"));
+      const { name, version } = JSON.parse(fs.readFileSync(path.join(absolute, "package.json"), "utf8"));
+      const manifest = JSON.parse(fs.readFileSync(path.join(absolute, MANIFEST_FILE_NAME), "utf8")) as {
+        readonly engines: readonly { readonly id: string }[];
+      };
+      return manifest.engines.map((engine) => `${name} ${version} ${engine.id}`);
+    });
+    expect(expected.length).toBeGreaterThan(0);
+    expect(expected.filter((label) => !answered.held.includes(label))).toEqual([]);
+  });
 
-  test(
-    "every bundled provider package has a register row for each engine it declares, at its version, carrying the digests the key command prints for its pack",
-    () => {
-      const listed = bundledProviderPackages(REPOSITORY_ROOT);
-      if (!listed.ok) throw new Error(listed.refusal);
-      const expected = listed.packages.flatMap((directory) => {
-        const absolute = path.join(REPOSITORY_ROOT, ...directory.split("/"));
-        const { name, version } = JSON.parse(fs.readFileSync(path.join(absolute, "package.json"), "utf8")) as {
-          readonly name: string;
-          readonly version: string;
-        };
-        const manifest = JSON.parse(fs.readFileSync(path.join(absolute, MANIFEST_FILE_NAME), "utf8")) as {
-          readonly engines: readonly { readonly id: string }[];
-        };
-        return manifest.engines.map((engine) => `${name} ${version} ${engine.id}`);
-      });
-      const answered = registerPackageRowCensus(REPOSITORY_ROOT, STUDIO_GRANT_REGISTER, fresh("bundled"));
-      // Each listed package's rows are among those the census held equal to the key command's answer for its pack.
-      expect(answered.problems).toEqual([]);
-      expect(expected.filter((label) => !answered.held.includes(label))).toEqual([]);
-    },
-    CENSUS_TIMEOUT_MS,
-  );
+  test("a first-party grant that differs from its own manifest or breaks the register's rules fails the census by package, engine and member", () => {
+    const planted = root({
+      ...packageFiles(PLANTED_DIRECTORY, PLANTED_NAME, plantedManifest(PLANTED_ENGINE)),
+      ...packageFiles(
+        "packages/provider-acmequiet",
+        "@libredb/provider-acmequiet",
+        plantedManifest("acmequiet", false),
+      ),
+      [BUNDLED_LIST]: list([PLANTED_DIRECTORY]),
+    });
+    // A grant stating its own digests passes; a package with no grant that the list does not name passes too.
+    expect(firstPartyGrantCensus(planted)).toEqual({ held: [`${PLANTED_NAME} 1.0.0 ${PLANTED_ENGINE}`], problems: [] });
 
-  test(
-    "a changed byte of a planted in-repo package fails the census by package and member",
-    () => {
-      const planted = root(plantedFiles());
-      const directory = path.join(planted, ...PLANTED_DIRECTORY.split("/"));
-      const label = `${PLANTED_NAME} 1.0.0 ${PLANTED_ENGINE}`;
-      const member = (version: string, name: string, row: unknown, pack: unknown): string =>
-        `${PLANTED_NAME} ${version} ${PLANTED_ENGINE}: ${name} is ${JSON.stringify(row)}, the pack's is ${JSON.stringify(pack)}`;
+    const stated = (member: "grammarSha256" | "languageSha256") => {
+      const file = path.join(planted, ...PLANTED_DIRECTORY.split("/"), MANIFEST_FILE_NAME);
+      return JSON.parse(fs.readFileSync(file, "utf8")).engines[0].grants.grants[member] as string;
+    };
+    const restore = () =>
+      editEngine(planted, (engine) => Object.assign(engine, plantedManifest(PLANTED_ENGINE).engines[0]));
 
-      // Fresh rows, regenerated from the key command: held, no problem; the two control rows are passed over.
-      let rows = keyRows(planted, directory);
-      expect(rows).toHaveLength(1);
-      expect(census(planted, rows)).toEqual({ held: [label], problems: [] });
+    // One byte of the grammar.
+    editEngine(planted, (engine) => {
+      engine.sqlText.grammar.dollarTags = false;
+    });
+    const grammar = JSON.parse(
+      fs.readFileSync(path.join(planted, ...PLANTED_DIRECTORY.split("/"), MANIFEST_FILE_NAME), "utf8"),
+    ).engines[0].sqlText.grammar;
+    expect(firstPartyGrantCensus(planted).problems).toEqual([
+      `${PLANTED_NAME} ${PLANTED_ENGINE}: grammarSha256 is ${JSON.stringify(stated("grammarSha256"))}, its manifest's own is ${JSON.stringify(grammarSha256(grammar))}`,
+    ]);
+    restore();
 
-      // One byte of the entry's source.
-      const before = printedKeys(planted, directory);
-      edit(planted, `${PLANTED_DIRECTORY}/src/index.mjs`, (text) => text.replace("1", "2"));
-      let after = printedKeys(planted, directory);
-      expect(after.package.digest).not.toBe(before.package.digest);
-      expect(census(planted, rows).problems).toEqual([
-        member("1.0.0", "digest", before.package.digest, after.package.digest),
-      ]);
-      rows = keyRows(planted, directory);
-      expect(census(planted, rows).problems).toEqual([]);
+    // One byte of the statement language data.
+    editEngine(planted, (engine) => {
+      engine.statementLanguageData.confirmation.maxTextBytes = 4097;
+    });
+    const data = JSON.parse(
+      fs.readFileSync(path.join(planted, ...PLANTED_DIRECTORY.split("/"), MANIFEST_FILE_NAME), "utf8"),
+    ).engines[0].statementLanguageData;
+    expect(firstPartyGrantCensus(planted).problems).toEqual([
+      `${PLANTED_NAME} ${PLANTED_ENGINE}: languageSha256 is ${JSON.stringify(stated("languageSha256"))}, its manifest's own is ${JSON.stringify(languageDataSha256(data))}`,
+    ]);
+    restore();
 
-      // One byte of the grammar.
-      let previous = after;
-      editEngine(planted, (engine) => {
-        engine.sqlText.grammar.dollarTags = false;
-      });
-      after = printedKeys(planted, directory);
-      expect(census(planted, rows).problems).toEqual([
-        member("1.0.0", "digest", previous.package.digest, after.package.digest),
-        member("1.0.0", "grammarSha256", rows[0]?.grants.grammarSha256, after.engines[0]?.grammarSha256),
-      ]);
-      rows = keyRows(planted, directory);
-      expect(census(planted, rows).problems).toEqual([]);
+    // A grant the register's code rules refuse: a command redaction.
+    editEngine(planted, (engine) => {
+      (engine.grants as { grants: Record<string, unknown> }).grants.redaction = {
+        kind: "command",
+        reader: "redactionReader",
+      };
+    });
+    expect(firstPartyGrantCensus(planted).problems).toEqual([
+      `${PLANTED_NAME} ${PLANTED_ENGINE}: package-command-redaction at /engines/0/grants/grants/redaction`,
+    ]);
+    restore();
 
-      // One byte of the statement language data.
-      previous = after;
-      editEngine(planted, (engine) => {
-        engine.statementLanguageData.confirmation.maxTextBytes = 4097;
-      });
-      after = printedKeys(planted, directory);
-      expect(census(planted, rows).problems).toEqual([
-        member("1.0.0", "digest", previous.package.digest, after.package.digest),
-        member("1.0.0", "languageSha256", rows[0]?.grants.languageSha256, after.engines[0]?.languageSha256),
-      ]);
-      rows = keyRows(planted, directory);
-      expect(census(planted, rows).problems).toEqual([]);
+    // A listed package's engine that states no grant.
+    editEngine(planted, (engine) => {
+      delete engine.grants;
+    });
+    expect(firstPartyGrantCensus(planted).problems).toEqual([
+      `${PLANTED_NAME} ${PLANTED_ENGINE}: a bundled engine states no grants`,
+    ]);
+    restore();
+    expect(firstPartyGrantCensus(planted).problems).toEqual([]);
 
-      // The package's version, its rows not updated: named under the row's version.
-      previous = after;
-      edit(planted, `${PLANTED_DIRECTORY}/package.json`, () => packageJson(PLANTED_NAME, "1.0.1"));
-      after = printedKeys(planted, directory);
-      expect(census(planted, rows).problems).toEqual([
-        member("1.0.0", "version", "1.0.0", "1.0.1"),
-        member("1.0.0", "digest", previous.package.digest, after.package.digest),
-      ]);
-      rows = keyRows(planted, directory);
-      expect(census(planted, rows)).toEqual({ held: [`${PLANTED_NAME} 1.0.1 ${PLANTED_ENGINE}`], problems: [] });
-
-      // A row of an engine the manifest does not declare, under the package's right key.
-      const [row] = rows;
-      if (row === undefined || !("package" in row)) throw new Error("the regenerated row is not a package row");
-      expect(census(planted, [...rows, packageRow(row.package, "acmecensusb")]).problems).toEqual([
-        `${PLANTED_NAME} 1.0.1 acmecensusb: its pack declares no engine acmecensusb`,
-      ]);
-
-      // A package the pack step refuses fails by package, its rows not compared: a build that exits 3 after printing a
-      // marker generated at run time.
-      const marker = randomUUID();
-      const failingName = "@libredb/provider-acmefailing";
-      const failingDirectory = "packages/provider-acmefailing";
-      const failing = root({
-        [`${failingDirectory}/package.json`]: packageJson(failingName),
-        [`${failingDirectory}/${MANIFEST_FILE_NAME}`]: `${JSON.stringify(plantedManifest(), null, 2)}\n`,
-        [`${failingDirectory}/build.mjs`]: `console.log(${JSON.stringify(marker)});\nprocess.exit(3);\n`,
-      });
-      const failingPath = path.join(failing, ...failingDirectory.split("/"));
-      const failingRow = packageRow({ name: failingName, version: "1.0.0", digest: generatedDigest() }, PLANTED_ENGINE);
-      // What the build printed follows the pack step's sentence as it printed it, with `bun run`'s own closing line, and
-      // a Windows child ends its lines with CRLF, so only the marker is looked for there.
-      const refused = census(failing, [failingRow]).problems;
-      expect(refused).toHaveLength(1);
-      const lines = (refused[0] ?? "").split(/\r?\n/);
-      expect(lines.slice(0, 2)).toEqual([
-        `${failingName}: the pack step refused it:`,
-        `providers:pack: ${failingPath}: its build exited 3, and printed:`,
-      ]);
-      expect(lines).toContain(marker);
-      expect(lines.at(-1)).toBe(`providers:pack: ${failingPath}: wrote nothing for this package`);
-
-      // A package the key command refuses fails by package too: a manifest the pack step accepts, since it runs no
-      // validator, and the SDK's validator refuses. The sentence is the key command's own, answered on a pack of it.
-      const bareName = "@libredb/provider-acmebare";
-      const bareDirectory = "packages/provider-acmebare";
-      const bare = root({
-        [`${bareDirectory}/package.json`]: packageJson(bareName),
-        [`${bareDirectory}/${MANIFEST_FILE_NAME}`]: `${JSON.stringify({ engines: [{ id: "acmebare" }], runtime: { entry: "dist/index.mjs" } }, null, 2)}\n`,
-        [`${bareDirectory}/build.mjs`]: COPYING_BUILD,
-        [`${bareDirectory}/src/index.mjs`]: "export default 1;\n",
-      });
-      const barePath = path.join(bare, ...bareDirectory.split("/"));
-      const barePack = packProviders({
-        repositoryRoot: bare,
-        out: fresh("bare-out"),
-        packageDirectories: [barePath],
-        temporaryRoot: fresh("bare-temporary"),
-        environment: process.env,
-      });
-      expect(barePack.refusals).toEqual([]);
-      const [bareArtifact] = barePack.packed;
-      if (bareArtifact === undefined) throw new Error("the pack step placed nothing without a refusal");
-      const sentence = packageKeys(bareArtifact.directory);
-      if (typeof sentence !== "string") throw new Error("the key command keyed a manifest the validator refuses");
-      const bareRow = packageRow({ name: bareName, version: "1.0.0", digest: generatedDigest() }, "acmebare");
-      expect(census(bare, [bareRow]).problems).toEqual([`${bareName}: the key command refused its pack: ${sentence}`]);
-    },
-    CENSUS_TIMEOUT_MS,
-  );
-
-  test(
-    "two packs of one tree in two directories give one digest",
-    () => {
-      const planted = root(plantedFiles());
-      const directory = path.join(planted, ...PLANTED_DIRECTORY.split("/"));
-      const digests = ["one", "two"].map((label) => {
-        const result = packProviders({
-          repositoryRoot: planted,
-          out: fresh(`${label}-out`),
-          packageDirectories: [directory],
-          temporaryRoot: fresh(`${label}-temporary`),
-          environment: process.env,
-        });
-        expect(result.refusals).toEqual([]);
-        return result.packed[0]?.digest;
-      });
-      expect(digests[0]).toMatch(/^sha256:[0-9a-f]{64}$/);
-      expect(digests[1]).toBe(digests[0] as string);
-      expect(census(planted, keyRows(planted, directory)).problems).toEqual([]);
-
-      // A build whose output differs on every run: one problem naming both digests, and no member compared, though
-      // its row's digest matches neither.
-      edit(planted, `${PLANTED_DIRECTORY}/build.mjs`, () => RANDOM_BUILD);
-      const row = packageRow({ name: PLANTED_NAME, version: "1.0.0", digest: generatedDigest() }, PLANTED_ENGINE);
-      const { problems } = census(planted, [row]);
-      expect(problems).toHaveLength(1);
-      const match =
-        /^(\S+): two packs of one tree in two directories gave (sha256:[0-9a-f]{64}) and (sha256:[0-9a-f]{64})$/.exec(
-          problems[0] ?? "",
-        );
-      expect(match?.[1]).toBe(PLANTED_NAME);
-      expect(match?.[2]).not.toBe(match?.[3]);
-    },
-    CENSUS_TIMEOUT_MS,
-  );
+    // A manifest the SDK's validator refuses fails by package.
+    const bare = root({
+      ...packageFiles("packages/provider-acmebare", "@libredb/provider-acmebare", {
+        engines: [{ id: "acmebare" }],
+        runtime: { entry: "dist/index.mjs" },
+      }),
+      [BUNDLED_LIST]: list([]),
+    });
+    const refused = firstPartyGrantCensus(bare).problems;
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toStartWith("@libredb/provider-acmebare: the SDK's manifest validator refuses its manifest: ");
+  });
 });

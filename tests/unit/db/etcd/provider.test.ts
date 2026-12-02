@@ -1903,7 +1903,7 @@ describe("every surface answers what its module answers, with the same calls (sp
     const after = Date.now();
     if (!first.built || !second.built) throw new Error("the build refused the edit");
     expect(first.plan.type).toBe(CONNECTION.type);
-    expect(first.plan.connectionFingerprint).toBe(await connectionFingerprint(CONNECTION));
+    expect(first.plan.connectionFingerprint).toBe(await connectionFingerprint(CONNECTION, []));
     expect(first.plan.planId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     // Two plans for one edit are two edits: the apply's audit files each under its own id.
     expect(second.plan.planId).not.toBe(first.plan.planId);

@@ -12,15 +12,16 @@
  * typed as text, a connection handed to code declared outside the repository or to a parameter that is not a
  * connection, a `for-in` over one, or a cast of one to a type that holds no connection field.
  *
- * WHICH ENGINE A MODULE SERVES. A module is attributed to every type-id whose entry module, the one the legacy
- * adapter's open imports for it, reaches it by value import, except that the two provider directories serving two
+ * WHICH ENGINE A MODULE SERVES. A module is attributed to every type-id whose entry module, the one the generated
+ * legacy provider index loads the type-id's build from (tests/helpers/legacy-provider-builds.ts reads it), reaches it by
+ * value import, dynamic imports included, except that the two provider directories serving two
  * type-ids are split by `PROVIDER_DIRECTORY_MAP` (tests/helpers/provider-directory-map.ts). A module reached from
  * several type-ids is held to the union of their received fields: it cannot tell which engine it serves without a type
  * branch, and a field it reads for one engine answers undefined for another, as for a record that never set it.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import ts from "typescript";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import { CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -31,12 +32,14 @@ import { UnknownProviderError } from "@/lib/db/errors";
 import { PROVIDER_CORE_FIELDS, providerFields } from "@/lib/db/provider-connection";
 import type { DatabaseType } from "@/lib/types";
 import { typeIdsOfProviderFile } from "../../../helpers/provider-directory-map";
+import { legacyProviderRows } from "../../../helpers/legacy-provider-builds";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
-const OPEN_MODULE = "src/lib/provider-host/legacy-adapter/open.ts";
 const TYPES_MODULE = "src/lib/types.ts";
 
 /**
@@ -62,63 +65,33 @@ const PROVIDER_LAYER = [
 ];
 
 /**
- * The declared fields no module of the engine's provider layer reads, pinned by name (backlog D494): SQLite, DuckDB
- * and LibreDB list TLS modes in their declarations, so their declaration takes TLS settings their providers never read.
- * Emptying their lists is a dialog change of its own.
+ * The declared fields no module of the engine's provider layer reads, pinned by name in each legacy engine's census
+ * (`declaredUnreadFields`, whose comment names the backlog entry that keeps them), an engine that reads every one
+ * omitted.
  */
-const DECLARED_AND_UNREAD: Readonly<Partial<Record<DatabaseType, readonly string[]>>> = Object.freeze({
-  duckdb: ["ssl"],
-  libredb: ["ssl"],
-  sqlite: ["ssl"],
-});
+const DECLARED_AND_UNREAD: Readonly<Record<string, readonly string[]>> = Object.freeze(
+  Object.fromEntries(
+    legacyEngineIds().flatMap((id) => {
+      const unread = censusOf(id).declaredUnreadFields;
+      return unread.length === 0 ? [] : [[id, unread]];
+    }),
+  ),
+);
 
 /** Every test that builds or reads the program takes this timeout: the program takes seconds on a slow runner. */
 const PROGRAM_TIMEOUT_MS = 60_000;
 
 // ============================================================================
-// The legacy open's entry modules and the population
+// The legacy provider index's entry modules and the population
 // ============================================================================
 
-/** The repository module an `import()` specifier of the legacy adapter's open names, an `@/` path under src/. */
-function legacyOpenModule(specifier: string): string {
-  const base = posix.join("src", specifier.slice("@/".length));
-  const found = [`${base}.ts`, posix.join(base, "index.ts")].find((candidate) => existsSync(join(ROOT, candidate)));
-  if (found === undefined) throw new Error(`the legacy open imports ${specifier}, which no module answers`);
-  return found;
-}
-
 /**
- * Each type-id's provider modules, read from the `case` clauses of the switch in the legacy adapter's
- * `openLegacyEngine`: every module the clause imports, its entry module first (OPC UA's clause also imports the module
- * that opens its library session at connect).
+ * Each type-id's provider entry module, as the generated legacy provider index names it: the module the legacy
+ * adapter's open loads the type-id's build from. OPC UA's entry module imports the module that opens its library
+ * session dynamically, at connect, so its closure reaches that module too.
  */
 function legacyOpenEntries(): Map<DatabaseType, string[]> {
-  const file = ts.createSourceFile(
-    OPEN_MODULE,
-    readFileSync(join(ROOT, OPEN_MODULE), "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
-  );
-  const entries = new Map<DatabaseType, string[]>();
-  const visit = (node: ts.Node, label: string | undefined): void => {
-    if (ts.isCaseClause(node) && ts.isStringLiteral(node.expression)) {
-      const caseLabel = node.expression.text;
-      for (const statement of node.statements) visit(statement, caseLabel);
-      return;
-    }
-    if (
-      label !== undefined &&
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      ts.isStringLiteral(node.arguments[0])
-    ) {
-      const type = label as DatabaseType;
-      entries.set(type, [...(entries.get(type) ?? []), legacyOpenModule(node.arguments[0].text)]);
-    }
-    ts.forEachChild(node, (child) => visit(child, label));
-  };
-  visit(file, undefined);
-  return entries;
+  return new Map(legacyProviderRows().map(({ id, path }) => [id as DatabaseType, [path]]));
 }
 
 function inProviderLayer(modulePath: string): boolean {

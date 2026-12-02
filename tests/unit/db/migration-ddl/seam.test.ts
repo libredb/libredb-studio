@@ -14,6 +14,8 @@ import { readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import ts from "typescript";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { engineModulePath } from "../../../helpers/engine-module-path";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { engineModules, REGISTRY, ROOT } from "./modules";
 
 const CONTRACT = "src/lib/db/migration-ddl";
@@ -119,22 +121,13 @@ function generatorFindings(file: string, text: string): string[] {
 
 describe("migration DDL seam", () => {
   test("the registry imports the function modules of exactly the engines that hold a migration DDL function of their own", () => {
-    expect(MODULES.map((engine) => engine.path)).toEqual([
-      "src/lib/db/providers/sql/bigquery/migration-ddl.ts",
-      "src/lib/db/providers/sql/cassandra/migration-ddl.ts",
-      "src/lib/db/providers/sql/clickhouse/migration-ddl.ts",
-      "src/lib/db/providers/sql/databend/migration-ddl.ts",
-      "src/lib/db/providers/sql/db2/migration-ddl.ts",
-      "src/lib/db/providers/sql/duckdb/migration-ddl.ts",
-      "src/lib/db/providers/sql/libsql/migration-ddl.ts",
-      "src/lib/db/providers/sql/mssql-migration-ddl.ts",
-      "src/lib/db/providers/sql/mysql-migration-ddl.ts",
-      "src/lib/db/providers/sql/oracle-migration-ddl.ts",
-      "src/lib/db/providers/sql/snowflake/migration-ddl.ts",
-      "src/lib/db/providers/sql/spark/migration-ddl.ts",
-      "src/lib/db/providers/sql/sqlite-migration-ddl.ts",
-      "src/lib/db/providers/sql/trino/migration-ddl.ts",
-    ]);
+    // The modules the tree holds beside each legacy engine's provider, read by the placements the registry uses.
+    const held = legacyEngineIds()
+      .map((id) => engineModulePath(ROOT, id, "migration-ddl"))
+      .filter((file): file is string => file !== null)
+      .sort((a, b) => a.localeCompare(b));
+    expect(held.length).toBeGreaterThan(0);
+    expect(MODULES.map((engine) => engine.path)).toEqual(held);
     expect(MODULES.every((engine) => TYPE_IDS.has(engine.id))).toBe(true);
   });
 

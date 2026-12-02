@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
 import { hasUnterminatedSpan } from "@/lib/sql/spans";
 import { isMultiStatement, splitStatements } from "@/lib/sql/statement-splitter";
 import type { DatabaseType } from "@/lib/types";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 // How every row that reads SQL text splits, counts and bounds one fixed corpus of scripts. The rows fall into a few
 // classes, each written out below with its own expected table, so a change to one row's grammar shows up as that row
-// leaving its class and every other row staying where it is. The class of a row is written here, never derived from
-// the grammar, which would make the test agree with whatever the grammar says.
+// leaving its class and every other row staying where it is. The class of a row is written down, in its engine's
+// census module, never derived from the grammar, which would make the test agree with whatever the grammar says.
 const CORPUS: readonly string[] = [
   "BEGIN;\nSELECT 1;\nCOMMIT;",
   "BEGIN TRANSACTION;\nSELECT 1;\nCOMMIT;",
@@ -50,30 +51,19 @@ interface Reading {
 //   backslash closes it.
 // - plain-backslash: as every-code-semicolon, and a backslash is an ordinary character inside both `'...'` and `"..."`,
 //   so the quote after it closes the literal or the name.
-const ROW_CLASS: Readonly<Record<string, string>> = {
-  "(no dialect)": "every-code-semicolon",
-  postgres: "every-code-semicolon",
-  bigquery: "every-code-semicolon",
-  snowflake: "pair-dollar-plain-quote",
-  spark: "raw-strings",
-  mysql: "every-code-semicolon",
-  sqlite: "trigger-body-whole",
-  libsql: "trigger-body-whole",
-  duckdb: "every-code-semicolon",
-  oracle: "pl-sql-units",
-  db2: "every-code-semicolon",
-  mssql: "go-batches",
-  clickhouse: "every-code-semicolon",
-  druid: "pair-dollar-plain-quote",
-  trino: "every-code-semicolon",
-  cassandra: "every-code-semicolon",
-  elasticsearch: "plain-backslash",
-  opensearch: "every-code-semicolon",
-  couchbase: "every-code-semicolon",
-  influxdb3: "every-code-semicolon",
-  databend: "every-code-semicolon",
-  libredb: "every-code-semicolon",
-};
+// Each legacy engine's census module states its row's class (`scriptReadingClass`, tests/helpers/engine-census/), and
+// null for an engine whose statements are not SQL text; the row with no dialect is this file's own.
+const NO_DIALECT = "(no dialect)";
+const LEGACY_TYPES = legacyEngineIds();
+const ROW_CLASS: Readonly<Record<string, string>> = Object.freeze(
+  Object.fromEntries([
+    [NO_DIALECT, "every-code-semicolon"],
+    ...LEGACY_TYPES.flatMap((type) => {
+      const name = censusOf(type).scriptReadingClass;
+      return name === null ? [] : [[type, name] as const];
+    }),
+  ]),
+);
 
 const EXPECTED: Readonly<Record<string, readonly Reading[]>> = {
   "every-code-semicolon": [
@@ -1435,8 +1425,7 @@ const EXPECTED: Readonly<Record<string, readonly Reading[]>> = {
   ],
 };
 
-const NO_DIALECT = "(no dialect)";
-const SQL_TYPES = [...EXTERNAL_DATABASE_TYPES, "libredb" as DatabaseType].filter((type) => readsSqlText(type));
+const SQL_TYPES = LEGACY_TYPES.filter((type) => readsSqlText(type));
 
 function read(text: string, type: DatabaseType | undefined): Reading {
   const grammar = resolveSqlGrammar(type);
@@ -1453,9 +1442,14 @@ function read(text: string, type: DatabaseType | undefined): Reading {
 }
 
 describe("script golden readings", () => {
-  test("every row that reads SQL text has a class, and every class a table for every text", () => {
+  test("every legacy row that reads SQL text has a class, and every class a table for every text", () => {
     expect(Object.keys(ROW_CLASS).sort()).toEqual([NO_DIALECT, ...SQL_TYPES].sort());
     for (const name of new Set(Object.values(ROW_CLASS))) expect(EXPECTED[name]).toHaveLength(CORPUS.length);
+  });
+
+  test("some legacy engines read SQL text and some do not, so the classes are read on both sides", () => {
+    expect(SQL_TYPES.length).toBeGreaterThan(0);
+    expect(SQL_TYPES.length).toBeLessThan(LEGACY_TYPES.length);
   });
 
   describe.each(Object.entries(ROW_CLASS))("%s (%s)", (row, name) => {

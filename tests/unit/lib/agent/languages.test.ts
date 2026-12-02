@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import {
   AGENT_REQUIREMENT_ENGINES,
   type AgentModuleLanguageId,
   type AgentStatementLanguageId,
 } from "@/lib/agent/agent-manifest";
+import { namingPattern } from "../../../../scripts/isolation-ratchet";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { mergeDisjoint } from "@/lib/agent/disjoint-merge";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
@@ -16,8 +19,11 @@ import {
   agentLanguageOfGrant,
   grantedAgentStatementLanguage,
   isPackEvidenceEvent,
+  languageClientPack as moduleClientPack,
+  MODULE_CLIENT_PACKS,
 } from "@/lib/agent/languages/client";
 import { AGENT_EVIDENCE_TOOLS, languageToolArms, agentLanguagePack } from "@/lib/agent/languages/index";
+import { agentLanguageMcpFacets, MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import {
   LANGUAGE_BASE_DEFINITIONS,
   LANGUAGE_SHORTFALL_NOTICES,
@@ -33,6 +39,7 @@ import { LANGUAGE_READING_REFUSAL_TEXT } from "@/lib/agent/languages/refusals";
 import { LANGUAGE_GOAL_RULES } from "@/lib/agent/languages/verifiers";
 import { READING_REFUSAL_TEXT, UNAVAILABLE_TEXT } from "@/lib/agent/tool-contracts";
 import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolUnavailableCode, agentToolDefinition } from "@/lib/agent/tools";
 import { OPERATIONS_VARIANT, READ_CLASS_TOOLS } from "@/lib/agent/workflow-tool-sets";
 import type { AgentArtifactReference, AgentReadingDenyCode, AgentRunEvent } from "@/lib/agent/types";
@@ -129,32 +136,45 @@ describe("the refusal tables", () => {
   });
 });
 
-/* Total over the module language ids, so the compiler fails here when a module language is added without a row. */
+/*
+  Total over the module language ids, so the compiler fails here when a module language is added without a row; in the
+  order every registry lists them, SQL's first and the rest in ascending id order.
+*/
 const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   sql: true,
-  kubectl: true,
-  mongo: true,
-  libredbkv: true,
-  influxql: true,
-  weaviateapi: true,
-  qdrantapi: true,
   cypher: true,
-  milvusrpc: true,
-  rediscli: true,
   etcdctl: true,
-  oxiacli: true,
-  rabbitread: true,
-  s3api: true,
   fsquery: true,
-  snmpget: true,
-  netconfrpc: true,
+  influxql: true,
+  kubectl: true,
+  libredbkv: true,
+  milvusrpc: true,
   modbusread: true,
-  promql: true,
-  opcuaread: true,
+  mongo: true,
   mtconnectread: true,
-  mqttread: true,
-  sparkplugread: true,
+  netconfrpc: true,
+  opcuaread: true,
+  oxiacli: true,
+  promql: true,
+  qdrantapi: true,
+  rabbitread: true,
+  rediscli: true,
+  s3api: true,
+  snmpget: true,
+  weaviateapi: true,
 };
+
+describe("the module language ids", () => {
+  test("are the statement language modules the tree holds, one directory each under src/lib/agent/languages/", () => {
+    const modules = readdirSync(path.resolve(import.meta.dir, "../../../../src/lib/agent/languages"), {
+      withFileTypes: true,
+    })
+      .filter((entry) => entry.isDirectory() && entry.name !== "engines")
+      .map(({ name }) => name);
+    expect(modules.length).toBeGreaterThan(0);
+    expect(Object.keys(MODULE_LANGUAGE_IDS).sort()).toEqual(modules.sort());
+  });
+});
 
 /** Every language id: the module languages, then each language a shipped declaration states as data. */
 const LANGUAGE_IDS: Readonly<Record<string, true>> = {
@@ -284,31 +304,7 @@ describe("the language packs", () => {
   );
 
   test("the arms projection holds every language, in the order the packs are declared", () => {
-    expect(Object.keys(languageToolArms())).toEqual([
-      "sql",
-      "kubectl",
-      "mongo",
-      "libredbkv",
-      "influxql",
-      "weaviateapi",
-      "qdrantapi",
-      "cypher",
-      "milvusrpc",
-      "rediscli",
-      "etcdctl",
-      "oxiacli",
-      "rabbitread",
-      "s3api",
-      "fsquery",
-      "snmpget",
-      "netconfrpc",
-      "modbusread",
-      "promql",
-      "opcuaread",
-      "mtconnectread",
-      "mqttread",
-      "sparkplugread",
-    ]);
+    expect(Object.keys(languageToolArms())).toEqual(Object.keys(MODULE_LANGUAGE_IDS));
     expect(Object.isFrozen(languageToolArms())).toBe(true);
   });
 
@@ -446,31 +442,7 @@ describe("the prompt tables the packs hold", () => {
   });
 
   test("the workflow rules projection holds each pack's own frozen record, in the order the packs are declared", () => {
-    expect(Object.keys(workflowToolRules())).toEqual([
-      "sql",
-      "kubectl",
-      "mongo",
-      "libredbkv",
-      "influxql",
-      "weaviateapi",
-      "qdrantapi",
-      "cypher",
-      "milvusrpc",
-      "rediscli",
-      "etcdctl",
-      "oxiacli",
-      "rabbitread",
-      "s3api",
-      "fsquery",
-      "snmpget",
-      "netconfrpc",
-      "modbusread",
-      "promql",
-      "opcuaread",
-      "mtconnectread",
-      "mqttread",
-      "sparkplugread",
-    ]);
+    expect(Object.keys(workflowToolRules())).toEqual(Object.keys(MODULE_LANGUAGE_IDS));
     expect(Object.isFrozen(workflowToolRules())).toBe(true);
     for (const id of ids) {
       expect(workflowToolRules()[id]).toBe(languageServerPack(id).workflowToolRules);
@@ -564,31 +536,7 @@ describe("the client packs", () => {
   test("each projection is frozen and keyed by every language, in the order the packs are declared", () => {
     for (const projection of [AGENT_LANGUAGE_COPY, AGENT_PLAN_ESTIMATE_OPERATION, AGENT_WORKFLOW_VARIANTS]) {
       expect(Object.isFrozen(projection)).toBe(true);
-      expect(Object.keys(projection)).toEqual([
-        "sql",
-        "kubectl",
-        "mongo",
-        "libredbkv",
-        "influxql",
-        "weaviateapi",
-        "qdrantapi",
-        "cypher",
-        "milvusrpc",
-        "rediscli",
-        "etcdctl",
-        "oxiacli",
-        "rabbitread",
-        "s3api",
-        "fsquery",
-        "snmpget",
-        "netconfrpc",
-        "modbusread",
-        "promql",
-        "opcuaread",
-        "mtconnectread",
-        "mqttread",
-        "sparkplugread",
-      ]);
+      expect(Object.keys(projection)).toEqual(Object.keys(MODULE_LANGUAGE_IDS));
     }
   });
 
@@ -617,8 +565,6 @@ describe("the client packs", () => {
       promql: null,
       opcuaread: null,
       mtconnectread: null,
-      mqttread: null,
-      sparkplugread: null,
     });
   });
 
@@ -642,9 +588,13 @@ describe("the client packs", () => {
       const data = BUNDLED_STATEMENT_LANGUAGE_DATA[type];
       return data?.agent ? [{ type, name: data.name }] : [];
     });
-    // A census pin: no bundled declaration states agent data since Kafka, the one engine that did, moved into its
-    // provider package; the loop holds the rule for the next one.
-    expect(declaring).toEqual([]);
+    // The engines whose declaration or manifest states agent data for its language, over every shipped engine: the
+    // legacy ones are exactly the union's legacy part, and the loop holds the rule for each of them.
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent);
+    expect(stating.length).toBeGreaterThan(0);
+    expect<readonly string[]>(declaring.map(({ type }) => type)).toEqual(
+      stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
     for (const { type, name } of declaring) {
       expect({ type, granted: grantedAgentStatementLanguage(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS) }).toEqual({
         type,
@@ -731,3 +681,95 @@ describe("the names a pack owns are declared in the pack and merged for the core
     ]);
   });
 });
+
+describe("the module languages' registries, against their own modules", () => {
+  const LANGUAGES_DIRECTORY = path.resolve(import.meta.dir, "../../../../src/lib/agent/languages");
+  // Every module language but the reference one, by listing: each directory but the registries' own and `sql`.
+  const moduleLanguages = readdirSync(LANGUAGES_DIRECTORY, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name !== "engines" && entry.name !== "sql")
+    .map(({ name }) => name)
+    .sort();
+
+  test("every module language's facets are the objects its own modules export, and the merged tables keep their keys, order and values", async () => {
+    expect(moduleLanguages.length).toBeGreaterThan(0);
+    const facets = agentLanguageMcpFacets();
+    const tools: string[] = [];
+    for (const language of moduleLanguages) {
+      const id = language as AgentModuleLanguageId;
+      const upper = language.toUpperCase();
+      const own = (file: string) => path.join(LANGUAGES_DIRECTORY, language, file);
+      const client = (await import(own("client.ts"))) as Record<string, unknown>;
+      const server = (await import(own("server.ts"))) as Record<string, unknown>;
+      expect({ language, client: moduleClientPack(id) === client[`${upper}_CLIENT_PACK`] }).toEqual({
+        language,
+        client: true,
+      });
+      expect({ language, server: languageServerPack(id) === server[`${upper}_SERVER_PACK`] }).toEqual({
+        language,
+        server: true,
+      });
+      const mcp = existsSync(own("mcp.ts"))
+        ? ((await import(own("mcp.ts"))) as Record<string, unknown>)[`${upper}_MCP_FACET`]
+        : null;
+      expect({ language, mcp: facets[id] === mcp }).toEqual({ language, mcp: true });
+      expect(mcp === null || mcp !== undefined).toBe(true);
+      if (mcp !== null) tools.push((mcp as { readonly tool: string }).tool);
+    }
+    // The module MCP tools are the reference language's and the ones each language's own `mcp.ts` declares.
+    expect([...MODULE_MCP_TOOLS].sort()).toEqual([facets.sql?.tool as string, ...tools].sort());
+
+    // The merged tables, captured from the hand-written registries: the same keys in the same order.
+    expect({
+      events: Object.keys(AGENT_EVIDENCE_EVENTS),
+      shortfalls: Object.keys(AGENT_PACK_SHORTFALL_SENTENCES),
+      headlines: Object.keys(AGENT_PACK_READING_REFUSAL_HEADLINES),
+      requirements: Object.keys(AGENT_PACK_REQUIREMENTS),
+      definitions: Object.keys(LANGUAGE_BASE_DEFINITIONS),
+      notices: Object.keys(LANGUAGE_SHORTFALL_NOTICES),
+      evidenceTools: Object.keys(AGENT_EVIDENCE_TOOLS),
+      arms: Object.values(languageToolArms())
+        .map((arms) => Object.keys(arms).join(","))
+        .filter((tools) => tools !== ""),
+    }).toEqual(MERGED_TABLES_ON_THE_HAND_WRITTEN_REGISTRIES);
+  });
+
+  test("the language registries read only generated rows for module languages", () => {
+    const root = path.resolve(import.meta.dir, "../../../..");
+    // The registries a module language's move used to edit, which now read its rows from the generated modules.
+    const registries = [
+      "src/lib/agent/languages/client.ts",
+      "src/lib/agent/languages/index.ts",
+      "src/lib/agent/languages/mcp.ts",
+      "src/lib/agent/languages/pack.ts",
+      "src/lib/agent/languages/server.ts",
+      "src/lib/agent/agent-manifest.ts",
+      "src/components/agent/ConsentCard.tsx",
+    ];
+    const ids = Object.keys(MODULE_CLIENT_PACKS).filter((id) => id !== "sql");
+    expect(ids.length).toBeGreaterThan(0);
+    // The isolation ratchet's naming rule: an id as a whole quoted literal or as an object key.
+    const named = (file: string, text: string) =>
+      text
+        .split("\n")
+        .filter((line) => namingPattern(ids).test(line))
+        .map((line) => `${file}: ${line.trim()}`);
+
+    expect(registries.flatMap((file) => named(file, readFileSync(path.join(root, file), "utf8")))).toEqual([]);
+    // A row planted by hand is found, so the empty answer is no blind spot.
+    const [id] = ids as [string];
+    const planted = `  ${id}: ${id.toUpperCase()}_CLIENT_PACK,`;
+    expect(named(registries[0] as string, planted)).toEqual([`${registries[0]}: ${planted.trim()}`]);
+  });
+});
+
+/** The merged tables as the hand-written registries composed them, before their rows were generated. */
+const MERGED_TABLES_ON_THE_HAND_WRITTEN_REGISTRIES = {
+  events: ["usage-read", "usage-unavailable", "workloads-profiled"],
+  shortfalls: ["no-usage-reading", "no-usage-evidence", "no-usage-metrics", "no-workload-profile"],
+  headlines: ["METRICS_UNAVAILABLE"],
+  requirements: ["cluster-usage-reading", "cluster-workload-reading"],
+  definitions: ["inspect_usage", "profile_workloads"],
+  notices: ["no-usage-reading", "no-usage-evidence", "no-workload-profile", "no-plan-cited"],
+  evidenceTools: ["inspect_usage", "profile_workloads"],
+  arms: ["inspect_schema,inspect_plan,profile_table", "inspect_schema,inspect_plan,profile_table"],
+};

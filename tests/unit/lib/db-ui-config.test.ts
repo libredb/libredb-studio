@@ -17,8 +17,6 @@ import {
   isFileBased,
   KUBERNETES_FIELD_HINTS,
   KUBERNETES_FIELD_RULES,
-  RABBITMQ_FIELD_HINTS,
-  RABBITMQ_FIELD_RULES,
   offersSshTunnel,
   offersSslPanel,
   READ_ONLY_FIXED_HINT,
@@ -39,9 +37,6 @@ import { servedEngine } from "@/lib/catalog/client-catalog";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { UnknownProviderError } from "@/lib/db/errors";
-import { SHOWCASE_DATABASE_ORDER, SHOWCASE_RANK, listShowcaseDatabases } from "@/lib/db-showcase";
-import { readAmqpPort, readPathPrefix } from "@/lib/db/providers/stream/rabbitmq/connection-options";
-import { AMQP_PORT_SHAPE } from "@/lib/db/providers/stream/rabbitmq/errors";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import {
   buildDatabendConnectionOptions,
@@ -85,9 +80,12 @@ import {
   SYNTHETIC_PAIR,
 } from "../../helpers/synthetic-credential-warnings";
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
+import { legacyProviderRows } from "../../helpers/legacy-provider-builds";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
-import { SASL_MECHANISMS, withSaslMechanismField } from "../../helpers/package-catalog";
+import { SASL_MECHANISM_GRANTS, SASL_MECHANISMS, withSaslMechanismField } from "../../helpers/package-catalog";
 import { plantedClientCatalog, withClientConnection, withGrants } from "../../helpers/planted-client-catalog";
 import { expectNoBundledRows } from "../../helpers/bundled-rows";
 import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
@@ -104,50 +102,18 @@ function recordOf(type: DatabaseType): EngineRecord {
   return LEGACY_ENGINES.get(type) as EngineRecord;
 }
 
-const ALL_TYPES: BundledEngineId[] = [
-  "postgres",
-  "mysql",
-  "sqlite",
-  "mongodb",
-  "redis",
-  "oracle",
-  "db2",
-  "mssql",
-  "libredb",
-  "couchbase",
-  "clickhouse",
-  "druid",
-  "elasticsearch",
-  "opensearch",
-  "trino",
-  "cassandra",
-  "libsql",
-  "duckdb",
-  "prometheus",
-  "etcd",
-  "neo4j",
-  "milvus",
-  "qdrant",
-  "weaviate",
-  "influxdb",
-  "influxdb3",
-  "oxia",
-  "databend",
-  "bigquery",
-  "snowflake",
-  "spark",
-  "s3",
-  "kubernetes",
-  "mqtt",
-  "firestore",
-  "rabbitmq",
-  "opcua",
-  "mtconnect",
-  "modbus",
-  "netconf",
-  "snmp",
-  "sparkplug",
-];
+const ALL_TYPES: readonly BundledEngineId[] = legacyEngineIds();
+
+/** The legacy declarations, read from their JSON, for the lists below that each name the engines stating a member. */
+const LEGACY_DECLARATIONS = shippedEngines().filter(({ layout }) => layout === "legacy");
+
+/** The legacy engines whose declaration's connection member satisfies `holds`, in id order, with a vacuity guard. */
+function legacyStating(holds: (connection: EngineDeclaration["connection"]) => boolean): string[] {
+  const stating = LEGACY_DECLARATIONS.filter(({ declaration }) => holds(declaration.connection)).map(({ id }) => id);
+  expect(stating.length).toBeGreaterThan(0);
+  expect(stating.length).toBeLessThan(LEGACY_DECLARATIONS.length);
+  return stating.sort();
+}
 
 describe("db-ui-config", () => {
   describe("getDBConfig", () => {
@@ -170,21 +136,16 @@ describe("db-ui-config", () => {
       expect(getDBConfig("mysql").defaultPort).toBe("3306");
       expect(getDBConfig("redis").defaultPort).toBe("6379");
       expect(getDBConfig("mssql").label).toBe("SQL Server");
-      expect(getDBConfig("sqlite").defaultPort).toBe("");
     });
 
-    test("exposes the connection string toggle only for the URI-addressed providers", () => {
-      // MongoDB (mongodb+srv), Couchbase (couchbase://, couchbases://) and ClickHouse
-      // (its HTTP endpoint is itself a URL) are the providers a user routinely has a
-      // full URI for; everything else is field-based. Druid is field-based on purpose:
-      // it has no URI convention for its HTTP SQL API (its JDBC driver uses
-      // `jdbc:avatica:remote:url=...`), so there is no string a user could paste.
-      // libSQL joins them: `libsql://<database>-<org>.turso.io?authToken=<jwt>` is the
-      // URL Turso's own CLI prints, so there is a real string to paste here - unlike
-      // Trino, whose canonical form is a JDBC URL.
-      const withToggle = new Set<DatabaseType>(["mongodb", "couchbase", "clickhouse", "libsql"]);
+    test("exposes the connection string toggle exactly where the engine's census states it", () => {
+      // Each engine's census module states whether a user routinely has a full URI to paste, with its reason
+      // (`connectionStringToggle`, tests/helpers/engine-census/).
+      const withToggle = ALL_TYPES.filter((type) => censusOf(type).connectionStringToggle);
+      expect(withToggle.length).toBeGreaterThan(0);
+      expect(withToggle.length).toBeLessThan(ALL_TYPES.length);
       for (const type of ALL_TYPES) {
-        expect(getDBConfig(type).showConnectionStringToggle).toBe(withToggle.has(type));
+        expect([type, getDBConfig(type).showConnectionStringToggle]).toEqual([type, withToggle.includes(type)]);
       }
     });
 
@@ -201,40 +162,10 @@ describe("db-ui-config", () => {
       ]);
     });
 
-    test("clickhouse exposes its label, HTTP port and connection fields", () => {
-      expect(getDBConfig("clickhouse").label).toBe("ClickHouse");
-      expect(getDBConfig("clickhouse").defaultPort).toBe("8123");
-      expect(getDBConfig("clickhouse").connectionFields).toEqual([
-        "host",
-        "port",
-        "user",
-        "password",
-        "database",
-        "connectionString",
-      ]);
-    });
-
     test("druid exposes its label, Router port and connection fields", () => {
       expect(getDBConfig("druid").label).toBe("Apache Druid");
       expect(getDBConfig("druid").defaultPort).toBe("8888");
       expect(getDBConfig("druid").connectionFields).toEqual(["host", "port", "user", "password"]);
-    });
-
-    test("modbus offers Host, Port and the register map, and no credential at all", () => {
-      // The real config, not the modal's mirror of it. The modal's own case proves the box is drawn
-      // for an engine that declares the field; this proves the engine declares it. Removing it from
-      // `connectionFields` turns THIS red, which the mirrored case could not do.
-      expect(getDBConfig("modbus").connectionFields).toEqual(["host", "port", "registerMap"]);
-      // Modbus TCP defines no authentication, so a credential box would be a control with nothing
-      // behind it.
-      for (const credential of ["user", "password", "authMethod", "privateKey"]) {
-        expect(getDBConfig("modbus").connectionFields).not.toContain(credential);
-      }
-      // The map is named and explained, because an empty box on an engine with no discovery looks
-      // like a broken connection rather than an unnamed device.
-      expect(getDBConfig("modbus").fieldLabels?.registerMap).toBe("Register map");
-      expect(getDBConfig("modbus").fieldHints?.registerMap).toContain("zero-based PDU address");
-      expect(getDBConfig("modbus").fieldPlaceholders?.registerMap).toContain('"table": "holding_register"');
     });
 
     test("druid offers no database field, because Druid has exactly one catalog", () => {
@@ -351,11 +282,15 @@ describe("db-ui-config", () => {
     });
 
     test("an engine that declares the SASL mechanism field draws it as a select of the three mechanisms under its declared label and hint", () => {
-      // Core's field, held on a planted package engine whose manifest declares it.
+      // A field a planted package engine declares for itself, as Kafka's manifest does, its row granting it identity.
       const copy = { label: `SASL ${crypto.randomUUID()}`, hint: `Hint ${crypto.randomUUID()}` };
-      const catalog = plantedClientCatalog(["acmeuisasl"], [], {
-        acmeuisasl: (engine) => withSaslMechanismField(engine, copy),
-      }).client;
+      const catalog = plantedClientCatalog(
+        ["acmeuisasl"],
+        [],
+        { acmeuisasl: (engine) => withSaslMechanismField(engine, copy) },
+        {},
+        { acmeuisasl: SASL_MECHANISM_GRANTS },
+      ).client;
       const config = engineConnectionForm(catalog, "acmeuisasl");
       expect(config.connectionFields).toEqual(["host", "port", "saslMechanism", "user", "password"]);
       expect(config.fieldOptions?.saslMechanism?.map((option) => option.value)).toEqual([...SASL_MECHANISMS]);
@@ -363,8 +298,8 @@ describe("db-ui-config", () => {
       expect(config.fieldOptions?.saslMechanism?.map((option) => option.label)).toEqual([...SASL_MECHANISMS]);
       expect(connectionFieldLabel(config, "saslMechanism", "the dialog's own word")).toBe(copy.label);
       expect(connectionFieldHint(config, "saslMechanism")).toBe(copy.hint);
-      // The control: every other field keeps the dialog's own word and draws no hint.
-      for (const field of EVERY_FIELD.filter((candidate) => candidate !== "saslMechanism")) {
+      // The control: every core field keeps the dialog's own word and draws no hint.
+      for (const field of EVERY_FIELD) {
         expect(connectionFieldLabel(config, field, "the dialog's own word")).toBe("the dialog's own word");
         expect(connectionFieldHint(config, field)).toBeUndefined();
       }
@@ -389,63 +324,35 @@ describe("db-ui-config", () => {
     test("offersSshTunnel answers the core row for every engine, so the dialog offers a tunnel exactly where core takes one", () => {
       // One fact, two readers (FND-2 slice 5): core refuses a connection whose tunnel is on for an engine whose
       // legacy register row of the tunnel claim names a reason, and the dialog offers the panel, and writes
-      // `sshTunnel`, exactly where that row is null. The refused set is written out by hand, so a change to either reader fails here by name.
+      // `sshTunnel`, exactly where that row is null. The refused set is each engine's census (`sshTunnelRefusal`,
+      // tests/helpers/engine-census/), so a change to either reader fails here by name.
       for (const type of ALL_TYPES) {
         expect({ type, offered: offersSshTunnel(CATALOG, type) }).toEqual({ type, offered: sshTunnel[type] === null });
       }
       const refusing = ALL_TYPES.filter((type) => !offersSshTunnel(CATALOG, type));
-      expect(refusing.sort()).toEqual([
-        "bigquery",
-        "cassandra",
-        "couchbase",
-        "duckdb",
-        "firestore",
-        "libredb",
-        "rabbitmq",
-        "snmp",
-        "snowflake",
-        "sqlite",
-      ]);
-      // A file engine answers false now: there is no address to forward to, and a tunnel left on in the dialog's state
-      // is no longer written onto it.
-      expect(offersSshTunnel(CATALOG, "sqlite")).toBe(false);
+      const stated = ALL_TYPES.filter((type) => censusOf(type).sshTunnelRefusal !== null);
+      expect(stated.length).toBeGreaterThan(0);
+      expect(refusing.sort()).toEqual([...stated].sort());
       expect(offersSshTunnel(CATALOG, "cassandra")).toBe(false);
       expect(offersSshTunnel(CATALOG, "couchbase")).toBe(false);
     });
 
-    test("only bigquery's, snowflake's, firestore's, opcua's, netconf's and snmp's connections withhold the SSL panel, and only because their entries declare it", () => {
-      // BigQuery always speaks HTTPS to googleapis.com with the system trust store, and Snowflake to the account host with
-      // the certificate checked against that name, so an SSL mode is read by nothing.
-      // OPC UA's transport security is its own: a security mode of None, Sign or SignAndEncrypt and a pinned server
-      // certificate, with the client's key pair in the installation's PKI directory. The shared panel's vocabulary
-      // names nothing a server offers, and a reader who chose `require` there was refused with a word this engine
-      // does not know (#1677).
-      // NETCONF is the same shape with one difference worth stating: RFC 6242 carries it over SSH, so the host key pin in
-      // `hostKeyFingerprint` is what secures the dial, and MEASURED, no file under `providers/network/netconf/` read
-      // `sslMode`, `sslCa`, `sslCert`, `sslKey` or `rejectUnauthorized`. The panel was not answered with the wrong word
-      // there; it was read by nothing at all, so a reader who chose `verify-full` was shown no objection and given no
-      // verification (#1722).
-      // SNMP has no session to secure at all: the transport is bare UDP (`createSocket("udp4")`), and MEASURED,
-      // the nineteen files of that provider read `sslMode`, `sslCa`, `sslCert`, `sslKey` and `rejectUnauthorized`
-      // zero times. Its own consent hint says there is no transport security under a v2c datagram, which a panel
-      // offering `verify-full` beside it would contradict; v3's answer is USM, inside the message (#1721).
+    test("exactly the engines whose census says so withhold the SSL panel, and only because their entries declare it", () => {
+      // Each engine that withholds the panel says why above `sslPanelWithheld` in its census module
+      // (tests/helpers/engine-census/), where an SSL mode would be read by nothing or answered with a word
+      // the engine does not know.
       for (const type of ALL_TYPES) {
         expect({ type, offered: offersSslPanel(type) }).toEqual({
           type,
           offered: getDBConfig(type).showSslPanel !== false,
         });
       }
-      expect(ALL_TYPES.filter((type) => !offersSslPanel(type)).sort()).toEqual([
-        "bigquery",
-        "firestore",
-        "netconf",
-        "opcua",
-        "snmp",
-        "snowflake",
-      ]);
+      const withheld = ALL_TYPES.filter((type) => censusOf(type).sslPanelWithheld);
+      expect(withheld.length).toBeGreaterThan(0);
+      expect(ALL_TYPES.filter((type) => !offersSslPanel(type)).sort()).toEqual([...withheld].sort());
     });
 
-    test("a field an engine draws as a select is a field it takes, and the SASL select is drawn exactly where the field is taken", () => {
+    test("a field an engine draws as a select is a field it takes", () => {
       // The dialog renders a select from `fieldOptions` where the engine takes the field, and
       // buildConnection writes the field on the same condition, so a declaration that named
       // options for a field the engine does not take, or took the field with no options to
@@ -455,26 +362,28 @@ describe("db-ui-config", () => {
         for (const field of Object.keys(config.fieldOptions ?? {}) as ConnectionField[]) {
           expect({ type, field, taken: takesConnectionField(type, field) }).toEqual({ type, field, taken: true });
         }
-        expect({ type, declared: config.fieldOptions?.saslMechanism !== undefined }).toEqual({
-          type,
-          declared: takesConnectionField(type, "saslMechanism"),
-        });
       }
-      // No bundled engine takes the field since Kafka, the one that did, moved into its provider package; an engine that
-      // declares it is drawn above.
-      expect(ALL_TYPES.filter((type) => takesConnectionField(type, "saslMechanism"))).toEqual([]);
     });
 
-    test("every provider carries a distinct colour class", () => {
-      const colors = ALL_TYPES.map((type) => getDBConfig(type).color);
-      expect(new Set(colors).size).toBe(colors.length);
+    test("every engine, a legacy row or an in-repo package's presentation, carries a distinct colour", () => {
+      // A package engine's colour is the identity token its presentation declares, drawn as `text-<token>`
+      // (IDENTITY_COLOR_CLASSES in src/lib/engine-presentation.ts).
+      const declared = shippedEngines().flatMap(({ layout, declaration }) => {
+        const color = declaration.presentation?.color;
+        return layout === "package" && color !== undefined ? [`text-${color}`] : [];
+      });
+      expect(declared.length).toBeGreaterThan(0);
+      const colors = [...ALL_TYPES.map((type) => getDBConfig(type).color), ...declared];
+      expect(colors.filter((color, index) => colors.indexOf(color) !== index)).toEqual([]);
     });
   });
 
   describe("isFileBased", () => {
-    test("sqlite and libredb are file-based", () => {
-      expect(isFileBased(getDBConfig("sqlite"))).toBe(true);
-      expect(isFileBased(getDBConfig("libredb"))).toBe(true);
+    test("every engine whose census says it opens a local file is file-based", () => {
+      const files = ALL_TYPES.filter((type) => censusOf(type).opensLocalFile);
+      expect(files.length).toBeGreaterThan(0);
+      for (const type of files)
+        expect({ type, fileBased: isFileBased(getDBConfig(type)) }).toEqual({ type, fileBased: true });
     });
 
     test("network databases are not file-based", () => {
@@ -485,7 +394,6 @@ describe("db-ui-config", () => {
       expect(isFileBased(getDBConfig("oracle"))).toBe(false);
       expect(isFileBased(getDBConfig("mssql"))).toBe(false);
       expect(isFileBased(getDBConfig("couchbase"))).toBe(false);
-      expect(isFileBased(getDBConfig("clickhouse"))).toBe(false);
       expect(isFileBased(getDBConfig("druid"))).toBe(false);
       expect(isFileBased(getDBConfig("prometheus"))).toBe(false);
       expect(isFileBased(getDBConfig("influxdb"))).toBe(false);
@@ -526,14 +434,13 @@ describe("db-ui-config", () => {
       catches every real read today. If you add one of those shapes, widen this first.
   */
   describe("the write list names every addressing field its provider reads", () => {
-    const OPEN = readFileSync(path.join(ROOT, "src/lib/provider-host/legacy-adapter/open.ts"), "utf8");
+    const ROWS = legacyProviderRows();
 
-    /** `case "redis": ... await import("@/lib/db/providers/keyvalue/redis")` */
+    /** The entry module the legacy provider index names for `type`, under the provider directory: `keyvalue/redis`. */
     const moduleForType = (type: DatabaseType): string => {
-      const pattern = new RegExp(`case "${type}":[\\s\\S]{0,400}?await import\\("@/lib/db/providers/([^"]+)"\\)`);
-      const match = pattern.exec(OPEN);
-      if (match === null) throw new Error(`open.ts declares no module for ${type}`);
-      return match[1].replace(/\/index$/, "");
+      const row = ROWS.find(({ id }) => id === type);
+      if (row === undefined) throw new Error(`the legacy provider index names no module for ${type}`);
+      return row.specifier.slice("@/lib/db/providers/".length).replace(/\/index$/, "");
     };
 
     const providerSource = (type: DatabaseType): string => {
@@ -592,12 +499,6 @@ describe("db-ui-config", () => {
     */
     describe("takesConnectionField", () => {
       test("answers for the engines whose field set is not the networked default", () => {
-        // libSQL: a user for sqld's HTTP Basic auth beside the token box; and the database IS the host.
-        expect(takesConnectionField("libsql", "user")).toBe(true);
-        expect(takesConnectionField("libsql", "database")).toBe(false);
-        expect(takesConnectionField("libsql", "host")).toBe(true);
-        expect(takesConnectionField("libsql", "password")).toBe(true);
-
         // The three HTTP-Basic engines take a credential but name their datasource or
         // index in the statement.
         for (const type of ["druid", "elasticsearch", "opensearch"] as const) {
@@ -622,7 +523,6 @@ describe("db-ui-config", () => {
           "connectionString",
           "apiKeyId",
           "apiKeySecret",
-          "saslMechanism",
           "warehouse",
           "region",
         ] as const;
@@ -640,30 +540,6 @@ describe("db-ui-config", () => {
       // case it existed to catch.
       expect(getDBConfig("redis").connectionFields).toContain("user");
     });
-
-    test("libsql names the user, because its transport sends one as HTTP Basic", () => {
-      // Pinned by name for the same reason: the transport reads `config.user` for a server started with
-      // SQLD_HTTP_AUTH, and a list without it would leave that server reachable from the form only through
-      // sqld's lenient header parsing, which is the Redis ACL user again.
-      expect(getDBConfig("libsql").connectionFields).toContain("user");
-    });
-  });
-
-  test("libsql declares when its Username box is filled, and labels and explains its token box", () => {
-    const libsql = getDBConfig("libsql");
-    expect(libsql).toMatchObject({
-      label: "libSQL",
-      defaultPort: "8080",
-      showConnectionStringToggle: true,
-      connectionFields: ["host", "port", "user", "password", "connectionString"],
-    });
-    expect(libsql.fieldHints).toEqual({
-      user: "Only for a self-hosted libSQL server started with SQLD_HTTP_AUTH, which checks a user name and password as HTTP Basic: the Auth Token box then takes the password. Leave it empty for Turso Cloud and for a server that checks tokens.",
-      password:
-        "Turso Cloud mints this per database (`turso db tokens create`). A self-hosted libSQL server started without authentication takes none - leave it empty.",
-    });
-    // The words the dialog chose by type id before the entry declared them (engine contract, row 8).
-    expect(libsql.fieldLabels).toEqual({ password: "Auth Token" });
   });
 
   test("db2 declares its label, DRDA port and fields, the consent box's hint and no password hint (#786)", () => {
@@ -747,7 +623,6 @@ const FIELD_CHECKLIST: Record<ConnectionField, true> = {
   authSource: true,
   apiKeyId: true,
   apiKeySecret: true,
-  saslMechanism: true,
   allowInsecureAuth: true,
   dataServers: true,
   warehouse: true,
@@ -820,26 +695,6 @@ describe("declared connection-field copy (#1085)", () => {
     });
     expect(hostUriSchemes(getDBConfig("qdrant"))).toEqual(["http", "https"]);
     expect(qdrant.credentialWarnings).toBe(CREDENTIAL_WARNINGS.qdrant);
-  });
-
-  test("weaviate declares its port, no Database box, no User field, API key or token, the hints and the Host box addresses (#1566 spec 6.1)", () => {
-    const weaviate = getDBConfig("weaviate");
-    expect(weaviate).toMatchObject({
-      label: "Weaviate",
-      color: "text-hue-zinc",
-      defaultPort: "8080",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "password"],
-    });
-    expect(offersSshTunnel(CATALOG, "weaviate")).toBe(true);
-    expect(takesConnectionField("weaviate", "user")).toBe(false);
-    expect(takesConnectionField("weaviate", "database")).toBe(false);
-    expect(weaviate.fieldLabels).toEqual({ password: "API key or token" });
-    expect(Object.keys(weaviate.fieldHints ?? {})).toEqual(["host", "password"]);
-    expect(weaviate.fieldHints?.host).toContain("never Weaviate's gRPC port 50051");
-    expect(weaviate.fieldHints?.password).toContain("an SSL mode other than disable");
-    expect(hostUriSchemes(getDBConfig("weaviate"))).toEqual(["http", "https"]);
-    expect(weaviate.credentialWarnings).toBe(CREDENTIAL_WARNINGS.weaviate);
   });
 
   test("oxia declares its label, port, fields, labels, the five hints and the read-only hint (SB3-1.5)", () => {
@@ -956,29 +811,6 @@ describe("declared connection-field copy (#1085)", () => {
     expect(s3.credentialWarnings).toBe(CREDENTIAL_WARNINGS.s3);
   });
 
-  test("milvus declares its port, the Database box, Password or token, the field hints and the Host box addresses (vector-family spec 5.2)", () => {
-    const milvus = getDBConfig("milvus");
-    expect(milvus).toMatchObject({
-      label: "Milvus",
-      color: "text-hue-indigo-alt",
-      defaultPort: "19530",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "user", "password", "database"],
-    });
-    // The SSL panel and the SSH tunnel are both offered (vector-family spec 5.2).
-    expect(offersSshTunnel(CATALOG, "milvus")).toBe(true);
-    expect(milvus.fieldLabels).toEqual({ password: "Password or token" });
-    expect(milvus.fieldHints).toEqual({
-      host: "A name or address, or a pasted http:// or https:// address such as a Zilliz Cloud endpoint, which is split into Host and Port. Port 9091 is Milvus's management port, which Studio never dials.",
-      database: "Optional; empty means default. A dbName in a request body overrides it.",
-      user: "Optional. At most 32 characters, starting with a letter. Leave it empty to put a token in Password or token.",
-      password:
-        "Milvus receives the password or token on every call, so a password needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection.",
-    });
-    expect(hostUriSchemes(getDBConfig("milvus"))).toEqual(["http", "https"]);
-    expect(milvus.credentialWarnings).toBe(CREDENTIAL_WARNINGS.milvus);
-  });
-
   /** The sentences both InfluxDB types share (InfluxDB spec A.3). */
   const INFLUX_HOST_HINT =
     "A name or address, or a pasted http:// or https:// address, which is split into Host and Port. InfluxDB Cloud endpoints are https on port 443.";
@@ -1039,54 +871,22 @@ describe("declared connection-field copy (#1085)", () => {
     // The consent box draws the type's own sentence, with no fallback, so a type that takes the field and declares no
     // hint would draw an empty paragraph under the box (InfluxDB spec R4).
     const taking = ALL_TYPES.filter((type) => takesConnectionField(type, "allowInsecureAuth"));
-    expect(taking).toEqual(["db2", "influxdb", "influxdb3", "oxia", "databend", "s3", "mqtt", "rabbitmq", "snmp"]);
+    expect<readonly string[]>([...taking].sort()).toEqual(
+      legacyStating(({ fields }) => fields.includes("allowInsecureAuth")),
+    );
     for (const type of taking) {
       const hint = connectionFieldHint(getDBConfig(type), "allowInsecureAuth");
       expect({ type, hint: typeof hint, empty: hint?.length === 0 }).toEqual({ type, hint: "string", empty: false });
     }
   });
 
-  test("only libsql, mongodb, oracle, db2, mssql, couchbase, trino, cassandra, prometheus, etcd, neo4j, milvus, qdrant, weaviate, the two InfluxDB types, oxia, databend, bigquery, snowflake, spark, s3, kubernetes, mqtt, firestore, rabbitmq, opcua, mtconnect and modbus declare field copy, so every other engine draws every label and hint it drew before", () => {
+  test("only the engines whose declaration states dialog labels or hints declare field copy, so every other engine draws every label and hint it drew before", () => {
     const declared = Object.entries(DB_UI_CONFIG)
       .filter(([, config]) => config.fieldLabels !== undefined || config.fieldHints !== undefined)
       .map(([type]) => type);
-    expect(declared).toEqual([
-      "libsql",
-      // The labels and hints the dialog chose by type id until these entries declared them (engine contract, row 8).
-      "mongodb",
-      "oracle",
-      "db2",
-      "mssql",
-      "couchbase",
-      "trino",
-      "cassandra",
-      "prometheus",
-      "etcd",
-      "neo4j",
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "influxdb",
-      "influxdb3",
-      "oxia",
-      "databend",
-      "bigquery",
-      "snowflake",
-      "spark",
-      "s3",
-      "kubernetes",
-      "mqtt",
-      "firestore",
-      "rabbitmq",
-      // OPC UA relabels Host as the endpoint URL and adds its own two boxes, each with a hint (#1677).
-      "opcua",
-      "mtconnect",
-      // Modbus names and explains its register map: the engine answers no discovery request, so the
-      // document is the only thing that can name a point and the box has to say so (#1723).
-      "modbus",
-      "snmp",
-      "sparkplug",
-    ]);
+    expect([...declared].sort()).toEqual(
+      legacyStating(({ dialog }) => dialog.labels.length > 0 || dialog.hints.length > 0),
+    );
     // The control that the walk saw the whole table rather than nothing.
     expect(Object.keys(DB_UI_CONFIG).sort()).toEqual([...ALL_TYPES].sort());
     for (const type of ALL_TYPES.filter((candidate) => !declared.includes(candidate))) {
@@ -1134,107 +934,6 @@ describe("declared field rules (Databend design 6.3)", () => {
     // Each sentence names its field first and holds no value, so a refusal never repeats what was typed.
     expect(DATABEND_FIELD_RULES.user?.required).toStartWith("User ");
     expect(DATABEND_FIELD_RULES.warehouse?.format?.sentence).toStartWith("Warehouse ");
-  });
-
-  test("RabbitMQ's form rules accept exactly what the provider's rules accept, which the dialog cannot import", () => {
-    const config = getDBConfig("rabbitmq");
-    expect(config.fieldRules).toBe(RABBITMQ_FIELD_RULES);
-    expect(config.fieldHints).toBe(RABBITMQ_FIELD_HINTS);
-    expect(RABBITMQ_FIELD_RULES.amqpPort?.format?.sentence).toBe(AMQP_PORT_SHAPE);
-    expect(RABBITMQ_FIELD_RULES.apiPath?.format?.sentence).toStartWith("Path prefix ");
-    const accepts = (read: (value: string) => unknown, value: string): boolean => {
-      try {
-        read(value);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    const ports = ["1", "5672", "5671", "9999", "10000", "59999", "64999", "65499", "65529", "65535"];
-    const notPorts = ["0", "00", "05672", "65536", "65540", "70000", "123456", "-1", "+1", "1e3", " 1", "56 72", "x"];
-    for (const value of [...ports, ...notPorts]) {
-      expect({ value, dialog: RABBITMQ_FIELD_RULES.amqpPort?.format?.pattern.test(value) }).toEqual({
-        value,
-        dialog: accepts(readAmqpPort, value),
-      });
-    }
-    const prefixes = [
-      "/",
-      "/rabbitmq",
-      "/rabbitmq/",
-      "/a/b-c",
-      "/apis",
-      "/v1/api-x",
-      "/.a",
-      "/a..",
-      "/~u:@!$&'()*+,;=",
-      "/A_b.c",
-    ];
-    const notPrefixes = [
-      "rabbitmq",
-      "//",
-      "/a//b",
-      "/rabbitmq//",
-      "/.",
-      "/..",
-      "/a/./b",
-      "/api",
-      "/x/api",
-      "/api/",
-      "/a%2F",
-      "/a?b",
-      "/a#b",
-      "/a b",
-      "/é",
-    ];
-    for (const value of [...prefixes, ...notPrefixes]) {
-      expect({ value, dialog: RABBITMQ_FIELD_RULES.apiPath?.format?.pattern.test(value) }).toEqual({
-        value,
-        dialog: accepts(readPathPrefix, value),
-      });
-    }
-  });
-
-  test("RabbitMQ labels its port as the management port, offers no tunnel, and states its read-only mode", () => {
-    const config = getDBConfig("rabbitmq");
-    expect(config).toMatchObject({
-      label: "RabbitMQ",
-      defaultPort: "15672",
-      color: "text-hue-lime-alt",
-      showConnectionStringToggle: false,
-      hostAcceptsUri: ["http", "https"],
-    });
-    expect(config.connectionFields).toEqual([
-      "host",
-      "port",
-      "user",
-      "password",
-      "amqpPort",
-      "apiPath",
-      "allowInsecureAuth",
-    ]);
-    expect(connectionFieldLabel(config, "allowInsecureAuth", "x")).toBe("Send the password without TLS");
-    expect(connectionFieldHint(config, "allowInsecureAuth")).toStartWith(
-      "Sends the username and password in clear text to the management API and the AMQP port",
-    );
-    expect(connectionFieldLabel(config, "port", "Port")).toBe("Management port");
-    // The field the provider's sentences call Host, not the dialog's "Host & Instance".
-    expect(connectionFieldLabel(config, "host", "Host & Instance")).toBe("Host");
-    // The shared Host row draws a port label only where one is declared, so no other engine's dialog gains one.
-    // Apache Spark declares a plain Port beside its relabelled Host, Token, Catalog and Namespace.
-    expect(
-      (Object.keys(DB_UI_CONFIG) as BundledEngineId[]).filter(
-        (type) => DB_UI_CONFIG[type].fieldLabels?.port !== undefined,
-      ),
-    ).toEqual(["spark", "rabbitmq"]);
-    expect(connectionFieldLabel(config, "amqpPort", "x")).toBe("AMQP port");
-    expect(connectionFieldLabel(config, "apiPath", "x")).toBe("Path prefix");
-    expect(connectionFieldPlaceholder(config, "amqpPort", "5672")).toBe("Empty: browse only");
-    expect(connectionFieldHint(config, "amqpPort")).toBe(
-      "5672, or 5671 with TLS. Only for stream reads; leave empty to browse only. Test Connection checks the management API only; the AMQP port is checked on the first read.",
-    );
-    expect(connectionFieldHint(config, "port")).toBe("15671 with TLS; 443 when a TLS proxy serves the management API");
-    expect(connectionFieldHint(config, "host")).toContain("A path such as /rabbitmq goes in Path prefix.");
   });
 
   test("Kubernetes' form rules are the provider's patterns and sentences, which the dialog cannot import", () => {
@@ -1334,11 +1033,13 @@ describe("declared field rules (Databend design 6.3)", () => {
     );
   });
 
-  test("only databend, snowflake, spark, s3, kubernetes and rabbitmq declare field rules, so no other engine's Test Connection or Save is checked", () => {
+  test("only the engines whose census states field rules declare them, so no other engine's Test Connection or Save is checked", () => {
     const declaring = Object.entries(DB_UI_CONFIG)
       .filter(([, config]) => config.fieldRules !== undefined)
       .map(([type]) => type);
-    expect(declaring).toEqual(["databend", "snowflake", "spark", "s3", "kubernetes", "rabbitmq"]);
+    expect(declaring).toEqual(
+      Object.keys(DB_UI_CONFIG).filter((type) => censusOf(type).fieldRuleBaseOverrides !== null),
+    );
     for (const type of ALL_TYPES.filter((candidate) => !declaring.includes(candidate))) {
       expect(
         connectionFieldRefusal(
@@ -1521,156 +1222,11 @@ describe("a declared character range", () => {
   });
 });
 
-describe("db-showcase", () => {
-  describe("SHOWCASE_RANK", () => {
-    test("assigns every database type a distinct rank covering 0..N-1", () => {
-      // A stable sort silently preserves insertion order when two keys compare equal,
-      // so a duplicated rank would swap two engines without ever failing a type check.
-      // Asserting the ranks are a bijection onto 0..N-1 is what rules that out.
-      const ranks = ALL_TYPES.map((type) => SHOWCASE_RANK[type]);
-      expect([...ranks].sort((a, b) => a - b)).toEqual(ALL_TYPES.map((_, index) => index));
-    });
-  });
-
-  describe("SHOWCASE_DATABASE_ORDER", () => {
-    test("renders every configured engine exactly once", () => {
-      expect([...SHOWCASE_DATABASE_ORDER].sort()).toEqual([...ALL_TYPES].sort());
-    });
-
-    test("includes the embedded libredb provider", () => {
-      // Decided in issue #425 step 2: libredb is a shipped, user-selectable provider
-      // with its own doc and icon, so hiding it on the page that says "Supported
-      // Databases" would contradict the connection picker one click later.
-      expect(SHOWCASE_DATABASE_ORDER).toContain("libredb");
-    });
-
-    test("orders the engines by recognisability, best known first", () => {
-      expect([...SHOWCASE_DATABASE_ORDER]).toEqual([
-        "postgres",
-        "mysql",
-        "sqlite",
-        // Immediately after SQLite: the two file-based engines read together, and
-        // DuckDB is the best-known name of the analytical group.
-        "duckdb",
-        "mongodb",
-        "redis",
-        "oracle",
-        "mssql",
-        // Right after SQL Server (#786): a mainstream relational engine, read beside Oracle and
-        // SQL Server rather than among the search and analytical engines.
-        "db2",
-        "elasticsearch",
-        "opensearch",
-        "cassandra",
-        // Behind Cassandra and ahead of the analytical stores: the best-known graph database, and the
-        // only one on this page.
-        "neo4j",
-        "couchbase",
-        "clickhouse",
-        "druid",
-        "trino",
-        // Behind Trino and ahead of libSQL (#1085): a name every cloud-native evaluator knows,
-        // met as the metrics store beside their databases rather than as one of them.
-        "prometheus",
-        // Directly after Prometheus (InfluxDB spec R28): the two time-series stores read together, one InfluxDB
-        // connection type per query language.
-        "influxdb",
-        "influxdb3",
-        // Behind the time-series stores and ahead of libSQL (#1089), for the reason the two before it sit where they do: the store
-        // a Kubernetes control plane keeps its state in, met beside the databases rather than as one of them.
-        "etcd",
-        // Behind etcd and ahead of libSQL (vector-family spec 10.3): the vector databases a team runs beside its
-        // databases, met beside them rather than as one of them, as the three before them are; Milvus first,
-        // the one of the two an evaluator is more likely to have met.
-        "milvus",
-        "qdrant",
-        // Behind Qdrant and ahead of libSQL (SB3-1.2 R19): the store an Apache Pulsar cluster keeps its metadata
-        // in, met beside the databases rather than as one of them.
-        "oxia",
-        // Behind Oxia and ahead of libSQL (design 7.2): the cloud data warehouse a team runs beside its databases,
-        // the newest name on this page, so only libSQL and the embedded store move (the Milvus, Qdrant, Oxia precedent).
-        "databend",
-        // Behind Databend and ahead of libSQL: the object store a team keeps its files in beside its
-        // databases, the newest name on this page, so only libSQL and the embedded store move (the Milvus, Qdrant, Oxia
-        // and Databend precedent).
-        "s3",
-        // Behind S3 and ahead of libSQL: the platform a cloud-native team runs its databases on, met beside the
-        // databases rather than as one of them, and the newest name on this page.
-        "kubernetes",
-        // Behind Kubernetes and ahead of libSQL (#1635): the broker a team runs beside its databases, met beside
-        // them rather than as one of them, and the newest name on this page, so only libSQL and the embedded store
-        // move (the Milvus, Qdrant, Oxia, Databend, S3 and Kubernetes precedent).
-        "mqtt",
-        // Behind MQTT and ahead of libSQL: the cloud data warehouse a team runs beside its databases, so only libSQL
-        // and the embedded store move, as they did for Databend.
-        "bigquery",
-        // Behind BigQuery and ahead of libSQL: the document database a Google Cloud team runs beside its databases,
-        // so only libSQL and the embedded store move, as they did for BigQuery.
-        "firestore",
-        // Behind Firestore and ahead of libSQL (#1656): the message broker a team runs beside its databases, so only
-        // libSQL and the embedded store move, as they did for Firestore.
-        "rabbitmq",
-        // Behind RabbitMQ and ahead of libSQL: the third cloud data warehouse, so only libSQL and the embedded store
-        // move, as they did for RabbitMQ.
-        "snowflake",
-        // Behind Snowflake and ahead of libSQL: the open-source engine a data team runs its lakehouse SQL on, so only
-        // libSQL, the embedded store and OPC UA move.
-        "spark",
-        // Behind Spark and ahead of libSQL (#1566): the third vector database on the page, and the newest name.
-        "weaviate",
-        "libsql",
-        "libredb",
-        // Last (rank 37), behind the embedded store: an industrial address space is the least recognisable
-        // name on a page of databases, so no existing engine moves for it (#1677).
-        "opcua",
-        "mtconnect",
-        // Last, behind the address space and the agent: a device's registers are named only by a map
-        // the user writes, which is the narrowest name of the three (#1723).
-        "modbus",
-        // network engineers rather than by the readers a page of databases is written for (#1724).
-        "netconf",
-        "snmp",
-        // Last, behind the register map: the name on the box is a specification's rather than a
-        // product's, so a reader scanning the login page is least likely to arrive already knowing
-        // it, and no existing engine moves for it (#1720).
-        "sparkplug",
-      ]);
-    });
-  });
-
-  describe("listShowcaseDatabases", () => {
-    test("carries the label, icon and colour straight from DB_UI_CONFIG", () => {
-      const entries = listShowcaseDatabases();
-      expect(entries.map((entry) => entry.type)).toEqual([...SHOWCASE_DATABASE_ORDER]);
-      for (const entry of entries) {
-        const config = getDBConfig(entry.type);
-        expect(entry.label).toBe(config.label);
-        expect(entry.icon).toBe(config.icon);
-        expect(entry.color).toBe(config.color);
-      }
-    });
-
-    test("returns a fresh array each call, so a caller cannot mutate the shared order", () => {
-      expect(listShowcaseDatabases()).not.toBe(listShowcaseDatabases());
-      expect(listShowcaseDatabases()).toEqual(listShowcaseDatabases());
-    });
-  });
-});
-
 describe("Host box addresses and credential warnings", () => {
-  test("only milvus, qdrant, weaviate, the two InfluxDB types, databend, s3, kubernetes, rabbitmq and mtconnect declare hostAcceptsUri, so every other Host box takes a host alone", () => {
-    expect(ALL_TYPES.filter((type) => hostUriSchemes(getDBConfig(type)).length > 0)).toEqual([
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "influxdb",
-      "influxdb3",
-      "databend",
-      "s3",
-      "kubernetes",
-      "rabbitmq",
-      "mtconnect",
-    ]);
+  test("only the engines whose declaration names Host URI schemes declare hostAcceptsUri, so every other Host box takes a host alone", () => {
+    expect<readonly string[]>(ALL_TYPES.filter((type) => hostUriSchemes(getDBConfig(type)).length > 0).sort()).toEqual(
+      legacyStating(({ hostUriSchemes: schemes }) => schemes.length > 0),
+    );
   });
 
   test("hostUriSchemes reads a form's declaration, and only that form's", () => {
@@ -1953,11 +1509,13 @@ describe("the Snowflake entry", () => {
     for (const [type, config] of Object.entries(DB_UI_CONFIG)) {
       for (const field of config.connectionFields) {
         const required = config.fieldRules?.[field]?.required;
-        if (required === undefined || FIELD_CLASS[field] !== "secret") continue;
+        // Every bundled engine's field is one of core's: no bundled declaration declares a field of its own.
+        if (required === undefined || FIELD_CLASS[field as ConnectionField] !== "secret") continue;
         declared.push(`${type}.${field}`);
         expect(required.toLowerCase()).toContain(connectionFieldLabel(config, field, field).toLowerCase());
       }
       for (const condition of Object.values(config.fieldShownWhen ?? {})) {
+        if (condition === undefined) continue;
         const options = config.fieldOptions?.[condition.field];
         if (options === undefined) continue;
         expect(options.map((option) => option.value)).toContain(config.fieldDefaults?.[condition.field] as string);
@@ -2013,12 +1571,12 @@ describe("the Snowflake entry", () => {
     expect(connectionFieldPlaceholder(snowflake, "host", "localhost")).toBe("myorg-myaccount");
   });
 
-  test("only snowflake and opcua take a host without a port, so every other host row keeps its Port box", () => {
-    // Two engines, for two reasons of their own: a Snowflake account host has no port to type, and
-    // OPC UA's Endpoint URL carries its port inside the address, so a second box would ask twice.
-    expect(
-      ALL_TYPES.filter((type) => takesConnectionField(type, "host") && !takesConnectionField(type, "port")),
-    ).toEqual(["snowflake", "opcua"]);
+  test("only the engines whose declaration takes a host and no port take a host without a port, so every other host row keeps its Port box", () => {
+    // A Snowflake account host has no port to type, and OPC UA's Endpoint URL carries its port inside the address, so
+    // a second box would ask twice: each declaration states it in its fields.
+    expect<readonly string[]>(
+      ALL_TYPES.filter((type) => takesConnectionField(type, "host") && !takesConnectionField(type, "port")).sort(),
+    ).toEqual(legacyStating(({ fields }) => fields.includes("host") && !fields.includes("port")));
   });
 
   test("only snowflake declares a derived host hint, so every other Host box keeps its static hint", () => {

@@ -1,28 +1,30 @@
 /**
  * The client catalog of a set of engine records: what the browser reads of each served engine and of each engine only
- * refused packages name (`ClientCatalog` in ./client-catalog). Pure, with type imports only, so it loads nothing: the
+ * refused packages name (`ClientCatalog` in ./client-catalog). Pure, and it loads only the pure reader of a package
+ * engine's granted dialect (src/lib/db/granted-dialect.ts), whose imports are types: the
  * server composes `GET /api/engines` with it from the served records (./served-client-catalog), and the published
- * library composes the catalog it serves with it from the records its bundle carries when the bundle loads
- * (src/workspace/library-catalog.ts). Each caller hands it the browser's confirmation gate's held-grammar test
- * (`gateHoldsGrammar` in src/lib/sql/dangerous-query.ts), which would load the grammar table here, and the composer of
- * an engine's agent rail words over the caller's registry of client facets (`agentRailOf` in src/lib/agent/posture.ts),
- * which would load the language facets here.
+ * library composes the catalog it serves with it from the legacy records its bundle carries when the bundle loads
+ * (src/workspace/library-catalog.ts) and from its packages' records at build time (scripts/library-providers.ts). Each
+ * caller hands it the composer of an engine's agent rail words over the caller's registry of client facets
+ * (`agentRailOf` in src/lib/agent/posture.ts), which would load the language facets here.
  */
 import type {
   ClientAgentRail,
   ClientCatalog,
   ClientEngine,
   ClientEngineGrants,
+  ClientSqlText,
   UnavailableEngine,
 } from "@/lib/catalog/client-catalog";
+import { grantedDialect } from "@/lib/db/granted-dialect";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 
 /**
- * The grants of `record` the browser reads, member by member. The granted exempt forms are served only where the
- * browser's confirmation gate reads them, an engine for which `gateHoldsGrammar` holds; every other engine is served
- * none, since no browser module reads them for it.
+ * The grants of `record` the browser reads, member by member, as the record grants them. The exempt forms are granted
+ * only for a grammar a register row reviewed, so an engine whose grammar no row reviewed is granted, and served, none
+ * (`grantSqlText` in src/lib/db/claim-grants.ts).
  */
-function clientGrantsOf(record: EngineRecord, gateHoldsGrammar: (id: string) => boolean): ClientEngineGrants {
+function clientGrantsOf(record: EngineRecord): ClientEngineGrants {
   const { grants } = record;
   return Object.freeze({
     writeReach: grants.writeReach,
@@ -34,22 +36,43 @@ function clientGrantsOf(record: EngineRecord, gateHoldsGrammar: (id: string) => 
     decidesAlone: grants.decidesAlone,
     readsSqlText: grants.readsSqlText,
     reviewedGrammar: grants.reviewedGrammar,
-    confirmExemptForms: gateHoldsGrammar(record.id) ? grants.confirmExemptForms : Object.freeze([]),
+    confirmExemptForms: grants.confirmExemptForms,
+    connectionFieldClasses: grants.connectionFieldClasses,
   });
 }
 
 /**
+ * Whether the browser is served `record`'s SQL text: the record states SQL text and its grant says a register row
+ * reviewed the grammar it declares (docs/providers/CONTRACT.md, clause C-116). The one reading of it: the client
+ * catalog serves the text exactly here (`clientSqlTextOf`), and a record's capabilities withhold Format from an SQL
+ * engine exactly where it does not hold (`recordCapabilities` in src/lib/db/client-capabilities.ts), since the browser
+ * names the formatter's language from that text.
+ */
+export function servesSqlText(record: Pick<EngineRecord, "grants" | "sqlText">): boolean {
+  return record.grants.reviewedGrammar && record.sqlText !== null;
+}
+
+/**
+ * The SQL text of `record` the browser reads: its declared SQL text, by reference, and the explain reading the gate
+ * reads its grammar's explain claim with, where the browser is served it (`servesSqlText`); null where no row reviewed
+ * it or the record states none, so the browser never reads a statement under a grammar no row reviewed.
+ */
+function clientSqlTextOf(record: EngineRecord): ClientSqlText | null {
+  if (!servesSqlText(record) || record.sqlText === null) return null;
+  return Object.freeze({ declared: record.sqlText, explainReading: record.explainReading });
+}
+
+/**
  * The client catalog of `engines` and `unavailable`, in their order: each record's id, its client facts by reference
- * and its grants the browser reads, and its agent rail words, then each unavailable id with its codes.
- * `gateHoldsGrammar` is the browser's confirmation gate's test of whether Studio's grammar table holds a grammar for an
- * id (`gateHoldsGrammar` in src/lib/sql/dangerous-query.ts), which every caller passes, so the served exempt forms
- * follow the gate's reading. `agentRailOf` answers a record's agent rail words, each caller's `agentRailOf` of
- * src/lib/agent/posture.ts over its registry of client facets. Pure.
+ * and its grants the browser reads, its SQL text where a register row reviewed its grammar, its agent rail words, its
+ * declared relatives and presentation by reference, and whether the dialect its register row grants declares a catalog
+ * capture (`grantedDialect`), then each unavailable id with its codes.
+ * `agentRailOf` answers a record's agent rail words, each caller's `agentRailOf` of src/lib/agent/posture.ts over its
+ * registry of client facets. Pure.
  */
 export function clientCatalogOf(
   engines: ReadonlyMap<string, EngineRecord>,
   unavailable: ReadonlyMap<string, readonly string[]>,
-  gateHoldsGrammar: (id: string) => boolean,
   agentRailOf: (record: EngineRecord) => ClientAgentRail | null,
 ): ClientCatalog {
   return Object.freeze({
@@ -59,8 +82,12 @@ export function clientCatalogOf(
           Object.freeze({
             id: record.id as string,
             client: record.client,
-            grants: clientGrantsOf(record, gateHoldsGrammar),
+            grants: clientGrantsOf(record),
+            sqlText: clientSqlTextOf(record),
             agentRail: agentRailOf(record),
+            relatives: record.relatives,
+            presentation: record.presentation,
+            declaredCatalogCapture: (grantedDialect(record)?.catalogCapture ?? null) !== null,
           }),
       ),
     ),

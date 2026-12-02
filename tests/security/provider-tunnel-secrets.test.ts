@@ -30,7 +30,7 @@ import {
   type WithTunnelFarEnd,
   type WithTunnelRoute,
 } from "@/lib/types";
-import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
+import { censusConnection } from "../helpers/census-connection";
 import { markersReachableFrom } from "../helpers/reachable-markers";
 import { legacyRegisterTable } from "../helpers/legacy-register";
 
@@ -102,7 +102,9 @@ async function expectBuiltWithoutTunnelSecrets(record: MarkedConnection, enabled
   expect(configOf(provider)[LITERAL_SEED_FILE]).toBe(true);
   // The seal the edit plan frames, with the route from core's marker, is the one the edit routes frame on
   // `providerConnection` of the record (FND-2 slice 6).
-  expect(await connectionFingerprint(provider.config)).toBe(await connectionFingerprint(providerConnection(record)));
+  expect(await connectionFingerprint(provider.config, [])).toBe(
+    await connectionFingerprint(providerConnection(record), []),
+  );
   // The caller's record keeps its credentials: core dials the tunnel with them.
   expect(record.sshTunnel?.password).toBe(TUNNEL_MARKER_ONE);
   expect(record.sshTunnel?.privateKey).toBe(TUNNEL_MARKER_TWO);
@@ -158,14 +160,14 @@ describe("no provider receives the SSH tunnel: it gets the route under core's ma
         return true;
       }
     }
-    const record = { ...CENSUS_CONNECTION.etcd, sshTunnel: new Tunnel() } as unknown as DatabaseConnection;
+    const record = { ...censusConnection("etcd"), sshTunnel: new Tunnel() } as unknown as DatabaseConnection;
     await expect(createDatabaseProvider(record)).rejects.toThrow(
       "The connection's sshTunnel must be a plain object of data fields; no provider was built.",
     );
   });
 
   test("a connection whose readOnly a copy would drop is refused rather than built writable", async () => {
-    const record: DatabaseConnection = { ...CENSUS_CONNECTION.etcd, sshTunnel: tunnelWithMarkers(false) };
+    const record: DatabaseConnection = { ...censusConnection("etcd"), sshTunnel: tunnelWithMarkers(false) };
     Object.defineProperty(record, "readOnly", { value: true, enumerable: false });
     await expect(createDatabaseProvider(record)).rejects.toThrow(
       "A connection with an sshTunnel must be a plain object of data fields; no provider was built.",

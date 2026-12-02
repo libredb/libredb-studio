@@ -1,9 +1,6 @@
-import type { CountKind } from "./types";
-
 /**
- * The `columnTypes` text of a count column (vector-family spec 3.3). A count is labelled exact only when the engine
- * computed it exactly; a floor or an estimate is never reported as exact.
+ * The vector family's count column text (vector-family spec 3.3): the SDK's vector entry (`@libredb/provider-sdk/vector`),
+ * re-exported here so the legacy vector providers, their statement languages and Studio's readers keep one import path
+ * and compute the answer a provider package built on the same SDK version computes.
  */
-export function countLabel(kind: CountKind): "Int64, exact count" | "Int64, estimate" {
-  return kind === "exact" ? "Int64, exact count" : "Int64, estimate";
-}
+export { countLabel } from "@libredb/provider-sdk/vector";

@@ -21,13 +21,16 @@
  * 4. writes the lock with the lock command's own `main(["--dir", out])` (scripts/providers-lock.ts), so the shipped lock
  *    is written exactly as an operator's is; the lock command prints its own refusal, and a non-zero exit is one more
  *    sentence naming it.
- * The bundled lock carries no grant yet.
+ * The bundled lock carries no grant: a bundled package's grants are each engine's `grants` member in its own manifest,
+ * reviewed with the manifest's change (docs/providers/CONTRACT.md, clause M-84), and boot refuses a bundled lock whose
+ * entry holds one (`readBundledProvidersLock`, src/lib/provider-host/providers-lock.ts).
  *
  * The command answers 0 when nothing was refused and 1 when anything was, every refusal printed on standard error; 2
  * for any command line but `--out <absolute directory>`. It runs under Bun, since the pack step runs each package's
  * build with Bun. Callers: scripts/build-standalone-payload.sh, into the payload's `providers/`,
- * scripts/next-with-seed-assets.mjs, into a directory of its own per checkout run, and the bundled-providers stage of
- * each image's Dockerfile, which the runner stage copies to `/app/providers`.
+ * scripts/next-with-seed-assets.mjs, into a directory of its own per checkout run, the bundled-providers stage of
+ * each image's Dockerfile, which the runner stage copies to `/app/providers`, and the published library's stage step
+ * (`stageLibraryProviders` in scripts/library-providers.ts), which copies it into the library's staging directory.
  *
  * Run: bun scripts/bundled-providers.ts --out <absolute directory>
  */

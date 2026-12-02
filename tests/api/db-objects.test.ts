@@ -4,9 +4,6 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { createMockRequest, parseResponseJSON } from "../helpers/mock-next";
 import { createMockProvider } from "../helpers/mock-provider";
-import { rabbitmqConnection } from "../helpers/rabbitmq-connection";
-import { answerBroker, createManagementStub, manualDeadlines, segment } from "../helpers/rabbitmq-management-stub";
-import { RabbitMQProvider } from "@/lib/db/providers/stream/rabbitmq/index";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import {
   INVENTORY_LIMIT,
@@ -66,7 +63,6 @@ import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/i
 import { providerSourceTarget, type SessionTarget, type TreeTarget } from "@/lib/api/session-target";
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
-import { ALLOWS_PRIVATE_HOSTS } from "../helpers/egress-decisions";
 
 // NOTE: the mocks below are inline rather than in a shared helper, and the request is built by
 // `createMockRequest` with the session supplied by a mocked `@/lib/auth`. That is the ONE pattern
@@ -196,6 +192,9 @@ const inventoryRoute = await import("@/app/api/db/objects/inventory/route");
 const sourceRoute = await import("@/app/api/db/objects/source/route");
 const editPlanRoute = await import("@/app/api/db/objects/edit-plan/route");
 const editApplyRoute = await import("@/app/api/db/objects/edit-apply/route");
+const requestRoute = await import("@/app/api/db/objects/request/route");
+// Loaded after the mocks above, since the helper's module reaches the factory this file mocks.
+const { LEGACY_STAND_IN } = await import("../helpers/fake-legacy-provider");
 
 /**
  * The NINE handlers KEYED BY THE DIRECTORY each one lives in, so the census can be checked
@@ -221,6 +220,7 @@ const objectRoutes: Record<string, { POST: (req: never) => Promise<Response> }> 
   source: sourceRoute,
   "edit-plan": editPlanRoute,
   "edit-apply": editApplyRoute,
+  request: requestRoute,
 };
 
 const OBJECT_ROUTE_DIR = path.resolve(import.meta.dir, "../..", "src/app/api/db/objects");
@@ -748,7 +748,7 @@ describe("POST /api/db/objects/counts", () => {
 
   test("an engine with no container level accepts only the empty container", async () => {
     const countObjects = mock(async () => ({}));
-    activeProvider = objectProvider({ type: "sqlite", containerLevels: [], countObjects });
+    activeProvider = objectProvider({ type: "mssql", containerLevels: [], countObjects });
 
     const named = await countsRoute.POST(
       createMockRequest("/api/db/objects/counts", {
@@ -758,7 +758,7 @@ describe("POST /api/db/objects/counts", () => {
     );
     expect(named.status).toBe(400);
     expect(await parseResponseJSON<Record<string, string>>(named)).toEqual({
-      error: 'sqlite accepts "container" as empty, received ["main"]',
+      error: 'mssql accepts "container" as empty, received ["main"]',
       outcome: "not-sent",
     });
     expect(countObjects).toHaveBeenCalledTimes(0);
@@ -2142,8 +2142,7 @@ describe("a kind the Keys panel enumerates, on the inventory and search routes",
     hasSource: true,
     sourceLanguage: "json",
   };
-  const REFUSAL =
-    'redis enumerates the kind "key" in the Keys panel alone, so no inventory or search lists it; browse it in the Keys panel';
+  const REFUSAL = `${LEGACY_STAND_IN.type} enumerates the kind "key" in the Keys panel alone, so no inventory or search lists it; browse it in the Keys panel`;
 
   /**
    * No container level, a prefix kind and a key kind, and a `listObjects` that THROWS for the key kind,
@@ -2152,11 +2151,11 @@ describe("a kind the Keys panel enumerates, on the inventory and search routes",
    */
   function keyValueProvider() {
     const listObjects = mock(async (_container: readonly string[], kind: string) => {
-      if (kind === "key") throw new QueryError('the kind "key" is listed by the Keys panel', "redis");
+      if (kind === "key") throw new QueryError('the kind "key" is listed by the Keys panel', LEGACY_STAND_IN.type);
       return [object(["/app/*"], "prefix")];
     });
     activeProvider = objectProvider({
-      type: "redis",
+      type: LEGACY_STAND_IN.type,
       containerLevels: [],
       objectKinds: [PREFIX_KIND, KEY_KIND],
       listObjects,
@@ -2234,7 +2233,7 @@ describe("a kind the Keys panel enumerates, on the inventory and search routes",
 
     expect(response.status).toBe(400);
     expect(await parseResponseJSON<Record<string, unknown>>(response)).toEqual({
-      error: 'redis declares no object kind "value"',
+      error: `${LEGACY_STAND_IN.type} declares no object kind "value"`,
       outcome: "not-sent",
     });
     expect(listObjects).toHaveBeenCalledTimes(0);
@@ -2244,73 +2243,6 @@ describe("a kind the Keys panel enumerates, on the inventory and search routes",
 // ============================================================================
 // source
 // ============================================================================
-
-// ============================================================================
-// RabbitMQ over a recorded management API: the routes' own GET order (#1656, R-S14)
-// ============================================================================
-
-// The one case of this file that builds a real provider: the provider-management test drives the shared walk the
-// two routes run, and this pins the order the route handlers themselves issue, so a change inside either route that
-// reorders or adds a listing fails here. It adds no mock.module() of its own: the mocked getOrCreateProvider hands
-// the routes a real provider built on the recording management API.
-describe("the inventory and search routes over RabbitMQ's management API", () => {
-  const STREAMS = (vhost: string) =>
-    `GET /api/queues/${segment(vhost)}?columns=name,type,state&disable_stats=true&page=1&page_size=500&sort=type&sort_reverse=true`;
-  const QUEUES = (vhost: string) =>
-    `GET /api/queues/${segment(vhost)}?columns=name,type,state,messages,messages_ready,messages_unacknowledged&disable_stats=true&enable_queue_totals=true&page=1&page_size=500&sort=name`;
-  const EXCHANGES = (vhost: string) =>
-    `GET /api/exchanges/${segment(vhost)}?columns=name,type,durable,auto_delete,internal&page=1&page_size=500&sort=name`;
-
-  async function rabbitmq() {
-    const stub = createManagementStub();
-    answerBroker(stub, {
-      vhosts: {
-        "/": { streams: ["st-orders"], queues: [["orders", "classic"]], exchanges: ["ex-topic"] },
-        billing: { streams: ["st-audit"], queues: [["ledger", "quorum"]] },
-      },
-    });
-    const provider = new RabbitMQProvider(
-      rabbitmqConnection(),
-      { queryTimeout: 60_000 },
-      { egress: ALLOWS_PRIVATE_HOSTS },
-      { managementTransport: stub.factory, deadlineSignal: manualDeadlines().factory },
-    );
-    await provider.connect();
-    const mark = stub.requests.length;
-    return { provider, since: () => stub.keys().slice(mark) };
-  }
-
-  test("the connection select's inventory: the virtual hosts, then one Streams page per virtual host", async () => {
-    const { provider, since } = await rabbitmq();
-    activeProvider = provider;
-    const response = await inventoryRoute.POST(
-      createMockRequest("/api/db/objects/inventory", {
-        method: "POST",
-        body: { connection, kinds: ["stream"], includeColumns: true },
-      }) as never,
-    );
-    expect(response.status).toBe(200);
-    expect(since()).toEqual(["GET /api/vhosts", STREAMS("/"), STREAMS("billing")]);
-  });
-
-  test("the tree search: the virtual hosts, then the three pages per virtual host", async () => {
-    const { provider, since } = await rabbitmq();
-    activeProvider = provider;
-    const response = await searchRoute.POST(
-      createMockRequest("/api/db/objects/search", { method: "POST", body: { connection, term: "orders" } }) as never,
-    );
-    expect(response.status).toBe(200);
-    expect(since()).toEqual([
-      "GET /api/vhosts",
-      STREAMS("/"),
-      QUEUES("/"),
-      EXCHANGES("/"),
-      STREAMS("billing"),
-      QUEUES("billing"),
-      EXCHANGES("billing"),
-    ]);
-  });
-});
 
 describe("POST /api/db/objects/source", () => {
   const FUNCTION_KIND: ObjectKindSpec = {
@@ -3252,7 +3184,7 @@ describe("the context the handler hands run", () => {
     expect(seen?.route).toBe(probeRoute);
     expect(seen?.scrub).toEqual(providerTextScrub(resolved as never, "any"));
     expect(seen?.scrub.forms).toContain(password);
-    expect(Object.keys(seen ?? {}).sort()).toEqual(["connection", "route", "scrub", "session"]);
+    expect(Object.keys(seen ?? {}).sort()).toEqual(["connection", "route", "scrub", "session", "words"]);
   });
 
   test("an INLINE connection reaches the context as the resolution answered it", async () => {
@@ -3870,6 +3802,8 @@ describe("the tree routes on the metadata session", () => {
     ["source", sourceRoute, { path: ["app", "orders"], kind: "table" }, "editor"],
     ["edit-plan", editPlanRoute, { path: ["app", "orders"], kind: "table" }, "editor"],
     ["edit-apply", editApplyRoute, { path: ["app", "orders"], kind: "table" }, "editor"],
+    // The request route reads the engine's record alone and opens neither session.
+    ["request", requestRoute, { form: "table", path: ["app", "orders"] }, "none"],
   ];
 
   const post = (name: string, route: { POST: (req: never) => Promise<Response> }, body: Record<string, unknown>) =>
@@ -3877,7 +3811,7 @@ describe("the tree routes on the metadata session", () => {
       createMockRequest(`/api/db/objects/${name}`, { method: "POST", body: { connection, ...body } }) as never,
     );
 
-  test("each tree route reads on the connection's metadata session, and the source and edit routes on the editor's", async () => {
+  test("each tree route reads on the connection's metadata session, the source and edit routes on the editor's, and the request route on neither", async () => {
     // Every route on the file's census, so a tenth route is placed here too.
     expect(ROUTES.map(([name]) => name).sort()).toEqual(Object.keys(objectRoutes).sort());
     const context = editorExecutionContext(ADMIN, connection as never);
@@ -3886,6 +3820,11 @@ describe("the tree routes on the metadata session", () => {
       mockGetOrCreateMetadataProvider.mockClear();
       // oxlint-disable-next-line no-await-in-loop -- one request at a time, so each resolution count is its own route's.
       const response = await post(name, route, body);
+      if (session === "none") {
+        const opened = mockGetOrCreateProvider.mock.calls.length + mockGetOrCreateMetadataProvider.mock.calls.length;
+        expect([name, opened]).toEqual([name, 0]);
+        continue;
+      }
       const resolved = session === "metadata" ? mockGetOrCreateMetadataProvider : mockGetOrCreateProvider;
       const other = session === "metadata" ? mockGetOrCreateProvider : mockGetOrCreateMetadataProvider;
       expect([name, resolved.mock.calls as unknown[][]]).toEqual([name, [[connection, {}, context]]]);

@@ -3,6 +3,7 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readStatementEnd } from "@/lib/sql/statement-end";
 import type { DatabaseType } from "@/lib/types";
+import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
 
 /**
  * `[statement, trailing]` - the split this reader exists to produce.
@@ -184,7 +185,6 @@ describe("readStatementEnd", () => {
       ["a T-SQL temp table", "SELECT * FROM #tmp", "mssql"],
       ["an Oracle identifier carrying a hash", "SELECT * FROM EMP WHERE ID# = 1", "oracle"],
       ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "postgres"],
-      ["a SQLite bind variable", "SELECT * FROM t WHERE id = #id", "sqlite"],
     ])("a code grammar keeps %s as the statement's own text and allows the cut", (_label, sql, type) => {
       expect(readStatementEnd(sql, resolveSqlGrammar(type))).toEqual({ end: sql.length, rewritable: true });
     });
@@ -211,29 +211,30 @@ describe("readStatementEnd", () => {
     // Only a row where the run is the LAST token decides that: with code after the
     // run the end reaches the input's length under either reading, so the first
     // three rows below say nothing about it. Reported by review on this task.
-    test.each<[string, string, DatabaseType]>([
-      ["an array literal", "SELECT [1,2] AS a", "clickhouse"],
-      ["a map subscript whose key carries a close bracket", "SELECT m['a]b'] AS v", "clickhouse"],
-      ["a bracket-quoted name", "SELECT [a--b] FROM t", "mssql"],
-      ["an array literal that ENDS the statement", "SELECT [1,2]", "clickhouse"],
-      ["a nested array that ends the statement", "SELECT [[1,2],[3,4]]", "clickhouse"],
-      ["a subscript that ends the statement", "SELECT m['a]b']", "clickhouse"],
-      ["a bracket-quoted name that ends the statement", "SELECT [a--b]", "mssql"],
-    ])("keeps %s inside the statement and allows the cut", (_label, sql, type) => {
-      expect(readStatementEnd(sql, resolveSqlGrammar(type))).toEqual({ end: sql.length, rewritable: true });
+    // The subscript rows read a planted grammar that states the subscript reading.
+    const SUBSCRIPT = plantedSqlGrammar((facts) => {
+      facts.bracket = "subscript";
+    });
+
+    test.each<[string, string, SqlGrammar]>([
+      ["an array literal", "SELECT [1,2] AS a", SUBSCRIPT],
+      ["a map subscript whose key carries a close bracket", "SELECT m['a]b'] AS v", SUBSCRIPT],
+      ["a bracket-quoted name", "SELECT [a--b] FROM t", resolveSqlGrammar("mssql")],
+      ["an array literal that ENDS the statement", "SELECT [1,2]", SUBSCRIPT],
+      ["a nested array that ends the statement", "SELECT [[1,2],[3,4]]", SUBSCRIPT],
+      ["a subscript that ends the statement", "SELECT m['a]b']", SUBSCRIPT],
+      ["a bracket-quoted name that ends the statement", "SELECT [a--b]", resolveSqlGrammar("mssql")],
+    ])("keeps %s inside the statement and allows the cut", (_label, sql, grammar) => {
+      expect(readStatementEnd(sql, grammar)).toEqual({ end: sql.length, rewritable: true });
     });
 
     test("splits the trailing trivia off after a bracketed run, not before it", () => {
-      const clickhouse = resolveSqlGrammar("clickhouse");
-
-      expect(split("SELECT [1,2] AS a -- daily", clickhouse)).toEqual(["SELECT [1,2] AS a", " -- daily"]);
-      expect(split("SELECT [[1,2],[3,4]] AS a;", clickhouse)).toEqual(["SELECT [[1,2],[3,4]] AS a", ";"]);
+      expect(split("SELECT [1,2] AS a -- daily", SUBSCRIPT)).toEqual(["SELECT [1,2] AS a", " -- daily"]);
+      expect(split("SELECT [[1,2],[3,4]] AS a;", SUBSCRIPT)).toEqual(["SELECT [[1,2],[3,4]] AS a", ";"]);
     });
 
     test("refuses the cut where a subscript never closes", () => {
-      const clickhouse = resolveSqlGrammar("clickhouse");
-
-      expect(readStatementEnd("SELECT [1,2 AS a", clickhouse).rewritable).toBe(false);
+      expect(readStatementEnd("SELECT [1,2 AS a", SUBSCRIPT).rewritable).toBe(false);
     });
 
     // A dialect without the tagged dollar form (`dollarTags: false`) reads the `$` that would open one as code, so a

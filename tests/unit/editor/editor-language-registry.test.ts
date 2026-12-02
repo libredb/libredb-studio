@@ -8,8 +8,11 @@ import { join } from "node:path";
 import type * as Monaco from "monaco-editor";
 import { formatConsole } from "@/lib/db/console/format";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import type { ConsoleData } from "@libredb/provider-sdk/manifest";
+import { ConsoleRefusal, parseConsole } from "@/lib/db/console/parser";
 import {
   composeEditorLanguages,
+  declaredConsoleLanguages,
   EDITOR_LANGUAGES,
   type EditorLanguage,
   formatterForLanguage,
@@ -23,13 +26,22 @@ import type {
 } from "@/lib/db/editor-language/types";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import { MTC_CONSOLE_DIALECT, MTC_CONSOLE_ROUTES } from "@/lib/db/providers/industrial/mtconnect/routes";
-import { MILVUS_CONSOLE, MILVUS_ROUTES } from "@/lib/db/providers/vector/milvus/routes";
 import { QDRANT_CONSOLE, QDRANT_ROUTES as QDRANT_ROUTES_REAL } from "@/lib/db/providers/vector/qdrant/routes";
-import { WEAVIATE_CONSOLE, WEAVIATE_ROUTES } from "@/lib/languages/weaviateapi/routes";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { EditorLanguage as TabEditorLanguage } from "@/lib/editor/tab-language";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { QDRANT_ROUTES, QDRANT_STAND_IN } from "../../helpers/console-stand-ins";
+import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
+import {
+  consoleDataOf,
+  MILVUS_STAND_IN,
+  QDRANT_ROUTES,
+  QDRANT_STAND_IN,
+  type RouteTableJson,
+  standInRoutes,
+} from "../../helpers/console-stand-ins";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
+import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 /** True only where the two types are the same type, checked by the compiler in `bun run typecheck`. */
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -54,9 +66,26 @@ function recordingMonaco() {
   return { monaco: { languages } as unknown as typeof Monaco, registered, completions };
 }
 
+/**
+ * The editor language each legacy engine's census states (`editorLanguage`), the rows besides core's own `sql` and
+ * `json`; the exact per-engine lists below are read from it.
+ */
+const STATED_LANGUAGES = legacyEngineIds().flatMap((id) => {
+  const language = censusOf(id).editorLanguage;
+  return language === null ? [] : [language];
+});
+
+/** The ids of `STATED_LANGUAGES` that `holds`, in ascending order. */
+function statedIds(holds: (language: (typeof STATED_LANGUAGES)[number]) => boolean = () => true): string[] {
+  return STATED_LANGUAGES.filter(holds)
+    .map((language) => language.id)
+    .sort();
+}
+
 const EMPTY_CONTEXT: EditorCompletionContext = {
   schemaCache: { tableItems: [], columnMap: new Map(), allColumns: new Map() },
   schemaObjects: [],
+  sqlText: null,
 };
 
 describe("EDITOR_LANGUAGES", () => {
@@ -66,25 +95,9 @@ describe("EDITOR_LANGUAGES", () => {
     expect([fromRegistry, fromTabLanguage]).toEqual([true, true]);
   });
 
-  test("holds the sixteen languages a tab renders in, each keyed by its own Monaco id", () => {
-    expect(Object.keys(EDITOR_LANGUAGES)).toEqual([
-      "sql",
-      "json",
-      "libredb",
-      "redis",
-      "promql",
-      "etcd",
-      "oxia",
-      "s3",
-      "kubectl",
-      "firestore",
-      "graph-cypher",
-      "influxql",
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "mtconnect",
-    ]);
+  test("holds sql, json and the language each engine's census states, each keyed by its own Monaco id", () => {
+    expect(STATED_LANGUAGES.length).toBeGreaterThan(0);
+    expect(Object.keys(EDITOR_LANGUAGES).sort()).toEqual(["sql", "json", ...statedIds()].sort());
     for (const [key, language] of Object.entries(EDITOR_LANGUAGES)) expect(language.monacoId).toBe(key);
   });
 
@@ -104,24 +117,11 @@ describe("EDITOR_LANGUAGES", () => {
     }
   });
 
-  test("each language keeps the accent it had before the registry", () => {
+  test("each language keeps the accent its census states", () => {
     expect(Object.fromEntries(Object.entries(EDITOR_LANGUAGES).map(([key, row]) => [key, row.accent]))).toEqual({
       sql: "border-hue-blue/40",
       json: "border-hue-cyan/40",
-      redis: "border-hue-fuchsia/40",
-      libredb: "border-hue-violet/40",
-      promql: "border-hue-indigo/40",
-      etcd: "border-hue-sky/40",
-      "graph-cypher": "border-hue-purple/40",
-      milvus: "border-hue-teal/40",
-      qdrant: "border-hue-pink/40",
-      weaviate: "border-hue-lime-alt/40",
-      influxql: "border-hue-green/40",
-      oxia: "border-hue-purple-alt/40",
-      s3: "border-hue-indigo-alt/40",
-      kubectl: "border-hue-teal-alt/40",
-      firestore: "border-hue-pink-alt/40",
-      mtconnect: "border-hue-slate-alt/40",
+      ...Object.fromEntries(STATED_LANGUAGES.map((language) => [language.id, language.accent])),
     });
   });
 });
@@ -129,9 +129,8 @@ describe("EDITOR_LANGUAGES", () => {
 describe("composeEditorLanguages", () => {
   const register = (): void => {};
   const format = (text: string): string => text.trim();
-  const milvusConsole = EDITOR_LANGUAGES.milvus.console;
-  if (milvusConsole === undefined) throw new Error("the milvus editor language is no console dialect");
-  const consoleOf = (id: string) => ({ ...milvusConsole, spec: { ...milvusConsole.spec, id } });
+  // A planted console dialect registering under `id`: composing reads only the console's Monaco id, not its routes.
+  const consoleOf = (id: string) => ({ spec: { ...MILVUS_STAND_IN, id }, routes: [] });
   /** Studio's code for three planted languages, in an order that is not their ids' ascending order. */
   const code: Readonly<Record<"gamma" | "alpha" | "beta", EditorLanguageCode>> = {
     gamma: { monacoId: "gamma", console: consoleOf("gamma"), format },
@@ -195,17 +194,279 @@ describe("composeEditorLanguages", () => {
   });
 });
 
+describe("a console stated as data", () => {
+  const accent = "border-hue-teal/40";
+  /** A console's data as a declaration states it: lists of named params and query keys, the dialect with no id. */
+  const data: ConsoleData = {
+    dialect: {
+      methods: ["GET", "POST"],
+      pathPrefix: "/v1/",
+      shortForm: true,
+      commentMarkers: ["#", "//"],
+      bodyComments: true,
+      maxTextBytes: 65_536,
+      maxDepth: 8,
+      maxNodes: 512,
+      maxNumericLeaves: 1024,
+      maxScalarLeaves: 256,
+    },
+    routes: [
+      {
+        method: "GET",
+        template: "items/{item}",
+        op: "item",
+        class: "read",
+        params: [{ name: "item", kind: "name" }],
+        query: [
+          { name: "limit", kind: "positive-int" },
+          { name: "order", kind: "word-list", words: ["asc", "desc"] },
+        ],
+        body: "none",
+      },
+      {
+        method: "POST",
+        template: "items/{item}/points/{id}",
+        op: "points/upsert",
+        class: "write",
+        params: [
+          { name: "item", kind: "name" },
+          { name: "id", kind: "point-id" },
+        ],
+        query: [],
+        body: "required",
+      },
+    ],
+  };
+
+  test("a console dialect stated as data registers under its Monaco id with its routes", () => {
+    const register = (): void => {};
+    const facts = {
+      alpha: { accent: "border-hue-blue/40", console: false },
+      gamma: { accent, console: true, consoleData: data },
+    };
+    const composed = composeEditorLanguages(facts, { alpha: { monacoId: "alpha", register } });
+
+    expect(Object.keys(composed)).toEqual(["alpha", "gamma"]);
+    expect(composed.gamma).toEqual({
+      monacoId: "gamma",
+      console: {
+        spec: { id: "gamma", ...data.dialect },
+        routes: [
+          {
+            method: "GET",
+            template: "items/{item}",
+            op: "item",
+            class: "read",
+            params: { item: "name" },
+            query: { limit: { kind: "positive-int" }, order: { kind: "word-list", words: ["asc", "desc"] } },
+            body: "none",
+          },
+          {
+            method: "POST",
+            template: "items/{item}/points/{id}",
+            op: "points/upsert",
+            class: "write",
+            params: { item: "name", id: "point-id" },
+            query: {},
+            body: "required",
+          },
+        ],
+      },
+      accent,
+      format: expect.any(Function),
+    });
+    // The spec's members in ConsoleDialectSpec's order, the id first, and every object and list frozen.
+    expect(Object.keys(composed.gamma.console?.spec ?? {})).toEqual([
+      "id",
+      "methods",
+      "pathPrefix",
+      "shortForm",
+      "commentMarkers",
+      "bodyComments",
+      "maxTextBytes",
+      "maxDepth",
+      "maxNodes",
+      "maxNumericLeaves",
+      "maxScalarLeaves",
+    ]);
+    const frozenThroughout = (value: unknown): boolean =>
+      value === null ||
+      typeof value !== "object" ||
+      (Object.isFrozen(value) && Object.values(value).every((inner) => frozenThroughout(inner)));
+    expect(frozenThroughout(composed.gamma)).toBe(true);
+
+    const { monaco, registered, completions } = recordingMonaco();
+    registerEditorLanguages(monaco, composed);
+    expect(registered.map((language) => language.id)).toEqual(["gamma"]);
+    expect(completions).toEqual(["gamma"]);
+
+    // MTConnect's row is composed from its declaration's data, equal to the table its guard derives.
+    expect(JSON.stringify(EDITOR_LANGUAGES.mtconnect.console)).toBe(
+      JSON.stringify({ spec: MTC_CONSOLE_DIALECT, routes: MTC_CONSOLE_ROUTES }),
+    );
+  });
+
+  test("composeEditorLanguages refuses by name a console stated both as data and in Studio's code", () => {
+    const facts = { gamma: { accent, console: true, consoleData: data } };
+    const consoleCode = EDITOR_LANGUAGES.milvus.console;
+    if (consoleCode === undefined) throw new Error("the milvus editor language is no console dialect");
+
+    expect(() =>
+      composeEditorLanguages(facts, {
+        gamma: { monacoId: "gamma", console: { ...consoleCode, spec: { ...consoleCode.spec, id: "gamma" } } },
+      }),
+    ).toThrow('The editor language "gamma" is stated as console data, and Studio\'s code holds a row for it too.');
+  });
+
+  test("a package engine's console stated as data registers from its catalog entry, and draws, completes and refuses as the legacy row with the same data", () => {
+    const legacy = EDITOR_LANGUAGES.mtconnect;
+    const stated = BUNDLED_EDITOR_LANGUAGES.mtconnect.consoleData;
+    if (legacy.console === undefined || stated === undefined) throw new Error("MTConnect states no console data");
+    const monacoId = "acme-console";
+    const { catalog } = plantedEditorEngine({ console: { monacoId, accent: legacy.accent, consoleData: stated } });
+
+    const declared = declaredConsoleLanguages(catalog);
+    expect(Object.keys(declared)).toEqual([monacoId]);
+    expect(declared[monacoId]).toEqual({
+      monacoId,
+      console: { spec: { ...legacy.console.spec, id: monacoId }, routes: legacy.console.routes },
+      accent: legacy.accent,
+    });
+    // The bundled catalog states no console its registry does not already hold.
+    expect(
+      declaredConsoleLanguages({
+        ...catalog,
+        engines: catalog.engines.filter((engine) => engine.id !== "acmeeditorjson"),
+      }),
+    ).toEqual({});
+
+    const providers = providingMonaco();
+    registerEditorLanguages(providers.monaco);
+    registerEditorLanguages(providers.monaco, declared);
+    expect(providers.registered.at(-1)).toBe(monacoId);
+    expect(providers.registered.filter((id) => id === monacoId)).toHaveLength(1);
+
+    const texts = [
+      "GET /probe",
+      "GET /Mazak/probe?deviceType=Machine",
+      `GET /current?path=${encodeURIComponent('//DataItem[@category="CONDITION"]')}&at=12`,
+      "GET /Mazak/current",
+      "GET /sample?count=-3&from=18446744073709551615",
+      "GET /Mazak/sample?to=9",
+      "GET /assets?type=CuttingTool&removed=true",
+      "GET /Mazak/assets?count=2",
+      "GET /asset/OKUMA.1",
+      "# a comment\nGET /probe",
+      "GET /sample?count=",
+      "GET /probe?count=5",
+      "GET /sample?interval=100",
+      'GET /current\n{"a":1}',
+      "POST /probe",
+      "GET /nowhere",
+      "GET /{device}/probe",
+      `GET /current?path=${"x".repeat(4096)}`,
+    ];
+    const answer = (id: string, text: string) => {
+      const row = id === monacoId ? declared[monacoId] : legacy;
+      if (row.console === undefined) throw new Error(`${id} is no console`);
+      let parsed: unknown;
+      try {
+        const request = parseConsole(row.console.spec, row.console.routes, text);
+        parsed = { op: request.route.op, params: request.params, query: request.query };
+      } catch (error) {
+        if (!(error instanceof ConsoleRefusal)) throw error;
+        parsed = { reason: error.reason, message: error.message };
+      }
+      return { tokens: providers.tokens(id, text), parsed };
+    };
+    for (const text of texts) expect(answer(monacoId, text), text).toEqual(answer("mtconnect", text));
+    for (const line of ["GET ", "POST ", "GET /cu"]) {
+      expect(providers.completions(monacoId, line), line).toEqual(providers.completions("mtconnect", line));
+    }
+    expect(providers.completions(monacoId, "GET ").length).toBeGreaterThan(0);
+  });
+
+  test("two served engines stating one console id with different data are refused by name", () => {
+    const stated = BUNDLED_EDITOR_LANGUAGES.mtconnect.consoleData;
+    if (stated === undefined) throw new Error("MTConnect states no console data");
+    const monacoId = "acme-console";
+    const { catalog } = plantedEditorEngine({
+      console: { monacoId, accent: "border-hue-teal/40", consoleData: stated },
+    });
+    const twice = craftedCatalog(catalog, (copy) => {
+      const second = structuredClone(engineIn(copy, "acmeeditorjson"));
+      second.id = "acmeeditorjson2";
+      const language = second.client.editor.language;
+      if (language.consoleData === undefined) throw new Error("the planted engine states no console data");
+      language.consoleData.routes[0].op = "changed";
+      copy.engines.push(second);
+    });
+
+    expect(() => declaredConsoleLanguages(twice)).toThrow(
+      'The console "acme-console" is stated with different data by acmeeditorjson and acmeeditorjson2.',
+    );
+  });
+});
+
+/**
+ * A Monaco that keeps each language's tokens and completion providers, and answers the tokens a text draws and the
+ * labels a completion offers at the end of a one-line text, by language id.
+ */
+function providingMonaco() {
+  const registered: string[] = [];
+  const tokenProviders = new Map<string, Monaco.languages.TokensProvider>();
+  const completionProviders = new Map<string, Monaco.languages.CompletionItemProvider>();
+  const languages = {
+    getLanguages: () => registered.map((id) => ({ id })),
+    register: (language: { id: string }) => registered.push(language.id),
+    setTokensProvider: (id: string, provider: Monaco.languages.TokensProvider) => tokenProviders.set(id, provider),
+    setMonarchTokensProvider: () => ({ dispose: () => {} }),
+    setLanguageConfiguration: () => ({ dispose: () => {} }),
+    registerCompletionItemProvider: (id: string, provider: Monaco.languages.CompletionItemProvider) => {
+      completionProviders.set(id, provider);
+      return { dispose: () => {} };
+    },
+    CompletionItemKind: new Proxy({}, { get: () => 1 }),
+    CompletionItemInsertTextRule: new Proxy({}, { get: () => 4 }),
+  };
+  const tokens = (id: string, text: string): string[] => {
+    const provider = tokenProviders.get(id);
+    if (provider === undefined) throw new Error(`no tokens provider for ${id}`);
+    let state = provider.getInitialState();
+    return text.split("\n").map((line) => {
+      const result = provider.tokenize(line, state);
+      state = result.endState;
+      return result.tokens.map((token) => `${token.startIndex}:${token.scopes}`).join(" ");
+    });
+  };
+  const completions = (id: string, line: string): { label: unknown; insertText: unknown }[] => {
+    const provider = completionProviders.get(id);
+    if (provider === undefined) throw new Error(`no completion provider for ${id}`);
+    const model = { getLineContent: () => line } as unknown as Monaco.editor.ITextModel;
+    const position = { lineNumber: 1, column: line.length + 1 } as Monaco.Position;
+    const answer = provider.provideCompletionItems(
+      model,
+      position,
+      {} as Monaco.languages.CompletionContext,
+      {} as Monaco.CancellationToken,
+    ) as Monaco.languages.CompletionList;
+    return answer.suggestions.map(({ label, insertText }) => ({ label, insertText }));
+  };
+  return { monaco: { languages } as unknown as typeof Monaco, registered, tokens, completions };
+}
+
 /** The keys of `record` in ascending code-unit order. */
 function sortedKeys(record: object): string[] {
   return Object.keys(record).sort((a, b) => (a < b ? -1 : 1));
 }
 
 describe("the formatters", () => {
-  test("only SQL, JSON and the Milvus, Qdrant and Weaviate consoles have a formatter", () => {
+  test("only SQL, JSON and the languages whose census states a formatter have one", () => {
     const formatted = Object.entries(EDITOR_LANGUAGES)
       .filter(([, language]) => language.format !== undefined)
       .map(([key]) => key);
-    expect(formatted).toEqual(["sql", "json", "milvus", "qdrant", "weaviate"]);
+    expect(statedIds((language) => language.formats).length).toBeGreaterThan(0);
+    expect(formatted.sort()).toEqual(["sql", "json", ...statedIds((language) => language.formats)].sort());
   });
 
   test("SQL formats with the options QueryEditor always passed sql-formatter", () => {
@@ -258,12 +519,60 @@ describe("the formatters", () => {
   });
 
   test("a console request formats through formatConsole bound to its own dialect", () => {
-    const weaviate = 'POST /v1/search/Article/bm25\n{"query":"vector","limit":5}';
-    expect(formatterForLanguage("weaviate")?.(weaviate)).toBe(formatConsole(WEAVIATE_CONSOLE, weaviate));
-    const milvus = 'POST /v2/vectordb/entities/query\n{"collectionName":"docs_int64","limit":10}';
-    expect(formatterForLanguage("milvus")?.(milvus)).toBe(formatConsole(MILVUS_CONSOLE, milvus));
     const qdrant = 'POST /collections/docs/points/scroll\n{"limit":1,"with_payload":true}';
     expect(formatterForLanguage("qdrant")?.(qdrant)).toBe(formatConsole(QDRANT_CONSOLE, qdrant));
+  });
+
+  test("a console stated as data formats with the console formatter where a route takes a body, and has no formatter where none does", () => {
+    const qdrantV1 = JSON.parse(
+      readFileSync(join(import.meta.dir, "..", "..", "fixtures", "vector", "routes", "qdrant-v1.json"), "utf8"),
+    ) as RouteTableJson;
+    const spec = { ...QDRANT_STAND_IN, maxTextBytes: 1_048_576 };
+    const bodied = consoleDataOf(
+      spec,
+      standInRoutes(qdrantV1, () => "read"),
+    );
+    const bodiless = { ...bodied, routes: bodied.routes.filter((route) => route.body === "none") };
+    expect(bodied.routes.some((route) => route.body !== "none")).toBe(true);
+    expect(bodiless.routes.length).toBeGreaterThan(0);
+
+    const composed = composeEditorLanguages(
+      {
+        bodied: { accent: "border-hue-teal/40", console: true, consoleData: bodied },
+        bodiless: { accent: "border-hue-blue/40", console: true, consoleData: bodiless },
+      },
+      {},
+    );
+    const text =
+      'POST /collections/docs/points/scroll\n{"limit":1,"filter":{"must":[{"key":"a","match":{"value":2}}]}}';
+    expect(composed.bodied.format?.(text)).toBe(formatConsole({ ...spec, id: "bodied" }, text));
+    expect(composed.bodied.format?.(text)).not.toBe(text);
+    expect(composed.bodiless.format).toBeUndefined();
+
+    const monacoId = "acme-request";
+    const { catalog } = plantedEditorEngine({
+      console: { monacoId, accent: "border-hue-teal/40", consoleData: bodied },
+    });
+    const declared = declaredConsoleLanguages(catalog);
+    expect(formatterForLanguage(monacoId as EditorLanguage, declared)?.(text)).toBe(
+      formatConsole({ ...spec, id: monacoId }, text),
+    );
+    expect(formatterForLanguage(monacoId as EditorLanguage)).toBeUndefined();
+    // A text the grammar refuses is refused by name, so the editor leaves it as written.
+    expect(() =>
+      formatterForLanguage(monacoId as EditorLanguage, declared)?.('POST /collections/docs/points/scroll\n{"a": 1,}'),
+    ).toThrow(ConsoleRefusal);
+    // A row Studio holds answers before the catalog's rows.
+    expect(formatterForLanguage("qdrant", { qdrant: declared[monacoId] })).toBe(EDITOR_LANGUAGES.qdrant.format);
+
+    const stated = BUNDLED_EDITOR_LANGUAGES.mtconnect.consoleData;
+    if (stated === undefined) throw new Error("MTConnect states no console data");
+    const bodilessEngine = plantedEditorEngine({
+      console: { monacoId, accent: "border-hue-teal/40", consoleData: stated },
+    });
+    expect(
+      formatterForLanguage(monacoId as EditorLanguage, declaredConsoleLanguages(bodilessEngine.catalog)),
+    ).toBeUndefined();
   });
 
   test("answers none for a language without one, and for an id that is no key", () => {
@@ -276,21 +585,18 @@ describe("the formatters", () => {
 });
 
 describe("the console field", () => {
-  test("the four console rows carry their console languages, and no other row carries one", () => {
+  test("the rows whose census states a console carry their console languages, and no other row carries one", () => {
     const carrying = Object.entries(EDITOR_LANGUAGES)
       .filter(([, language]) => language.console !== undefined)
       .map(([key]) => key);
-    expect(carrying).toEqual(["milvus", "qdrant", "weaviate", "mtconnect"]);
-    // MTConnect's routes are DERIVED from the table its guard runs, so the identity checked here is
-    // that the row carries that derived table and not a second hand-written one (#1722).
-    expect(EDITOR_LANGUAGES.mtconnect.console?.spec).toBe(MTC_CONSOLE_DIALECT);
-    expect(EDITOR_LANGUAGES.mtconnect.console?.routes).toBe(MTC_CONSOLE_ROUTES);
-    expect(EDITOR_LANGUAGES.milvus.console?.spec).toBe(MILVUS_CONSOLE);
-    expect(EDITOR_LANGUAGES.milvus.console?.routes).toBe(MILVUS_ROUTES);
+    expect(statedIds((language) => language.console).length).toBeGreaterThan(0);
+    expect(carrying.sort()).toEqual(statedIds((language) => language.console));
+    // MTConnect's row is composed from the console its declaration states as data, which a test holds equal to the
+    // table derived from the one its guard runs (#1722), so the row equals that table rather than being it.
+    expect(EDITOR_LANGUAGES.mtconnect.console?.spec).toEqual(MTC_CONSOLE_DIALECT);
+    expect(EDITOR_LANGUAGES.mtconnect.console?.routes).toEqual(MTC_CONSOLE_ROUTES);
     expect(EDITOR_LANGUAGES.qdrant.console?.spec).toBe(QDRANT_CONSOLE);
     expect(EDITOR_LANGUAGES.qdrant.console?.routes).toBe(QDRANT_ROUTES_REAL);
-    expect(EDITOR_LANGUAGES.weaviate.console?.spec).toBe(WEAVIATE_CONSOLE);
-    expect(EDITOR_LANGUAGES.weaviate.console?.routes).toBe(WEAVIATE_ROUTES);
   });
 });
 
@@ -319,26 +625,16 @@ describe("registerEditorLanguages", () => {
     expect(registered.map((language) => language.id)).toEqual(["first-console", "custom"]);
   });
 
-  test("registers the shipped languages Monaco does not ship, in the registry's order, once each", () => {
+  test("registers the shipped languages Monaco does not ship, in the registry's order, once each, every console language after every other", () => {
     const { monaco, registered } = recordingMonaco();
     registerEditorLanguages(monaco);
     registerEditorLanguages(monaco);
-    expect(registered.map((language) => language.id)).toEqual([
-      "libredb",
-      "redis",
-      "promql",
-      "etcd",
-      "oxia",
-      "s3",
-      "kubectl",
-      "firestore",
-      "graph-cypher",
-      "influxql",
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "mtconnect",
-    ]);
+    const ids = registered.map((language) => language.id);
+    expect(ids).toEqual(Object.keys(EDITOR_LANGUAGES).filter((key) => key !== "sql" && key !== "json"));
+    expect([...ids].sort()).toEqual(statedIds());
+    const consoles = new Set(statedIds((language) => language.console));
+    expect(consoles.size).toBeGreaterThan(0);
+    expect(ids.findIndex((id) => consoles.has(id))).toBe(ids.length - consoles.size);
   });
 });
 
@@ -368,7 +664,11 @@ describe("registerEditorCompletions", () => {
   test("registers each completing language's source for that language alone", () => {
     for (const language of ["sql", "graph-cypher", "influxql", "s3", "firestore"] as const) {
       const { monaco, completions } = recordingMonaco();
-      const disposable = registerEditorCompletions(monaco, language, { ...EMPTY_CONTEXT, databaseType: "neo4j" });
+      const disposable = registerEditorCompletions(monaco, language, {
+        ...EMPTY_CONTEXT,
+        databaseType: "neo4j",
+        sqlText: NO_CONNECTION_SQL_GRAMMAR,
+      });
       expect(disposable, language).toBeDefined();
       expect(completions).toEqual([language]);
     }
@@ -388,9 +688,20 @@ describe("registerEditorCompletions", () => {
     expect(kafka.completions).toEqual([]);
   });
 
+  test("the SQL language registers no completion source for a context that hands it no SQL text row", () => {
+    const none = recordingMonaco();
+    expect(registerEditorCompletions(none.monaco, "sql", EMPTY_CONTEXT)).toBeUndefined();
+    expect(none.completions).toEqual([]);
+    const row = recordingMonaco();
+    expect(
+      registerEditorCompletions(row.monaco, "sql", { ...EMPTY_CONTEXT, sqlText: NO_CONNECTION_SQL_GRAMMAR }),
+    ).toBeDefined();
+    expect(row.completions).toEqual(["sql"]);
+  });
+
   test("registers nothing for a language without a source, nor for an id that is no key", () => {
     const { monaco, completions } = recordingMonaco();
-    for (const language of ["libredb", "redis", "promql", "etcd", "oxia", "kubectl", "milvus", "mtconnect"] as const) {
+    for (const language of ["libredb", "redis", "promql", "etcd", "oxia", "kubectl", "mtconnect"] as const) {
       expect(registerEditorCompletions(monaco, language, EMPTY_CONTEXT)).toBeUndefined();
     }
     expect(registerEditorCompletions(monaco, "toString" as EditorLanguage, EMPTY_CONTEXT)).toBeUndefined();

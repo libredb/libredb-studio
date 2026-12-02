@@ -39,20 +39,21 @@
  * (`readStatisticsForGrounding`): the same audited, budgeted, policy-gated path as
  * every catalog read, under the profile the run grounds under: the read-only profile
  * where the inventory is a composed catalog read, and the operations profile where it
- * is the provider's own, so a plan run on such an engine never asks for the read-only
- * profile at all. There is no second path to an engine here.
+ * is the provider's own, or a provider package engine's read-only metadata session, so a
+ * plan run on such an engine never asks for the read-only profile at all. There is no
+ * second path to an engine here.
  */
 
+import type { AgentColumnEstimate, AgentTableEstimate } from "@libredb/provider-sdk/agent";
 import { composeStatisticsAvailabilityProbe } from "./composed-sql";
 import { AgentComposedSqlError } from "./composed-sql-primitives";
-import { type AgentToolContext, legacyRunType, readStatisticsForGrounding } from "./tools";
+import { type AgentToolContext, readStatisticsForGrounding } from "./tools";
 import { addressableObjects } from "./inventory-objects";
 import { engineServerDialect } from "./languages/engines/server";
 import { fenceUntrustedContent } from "./untrusted-content";
 import type { AgentInventory } from "./types";
 import { engineAuthor } from "@/lib/db/operations/provider-text";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
-import type { DatabaseType } from "@/lib/types";
 
 /** Why a run has no statistics. All four are states the run continues from. */
 export type AgentStatisticsUnavailableCode =
@@ -71,53 +72,24 @@ export type AgentStatisticsUnavailableCode =
   /** The read completed but its rows are no longer in the run's artifact store. */
   | "STATISTICS_RESULT_UNAVAILABLE";
 
-/** One column's distribution, exactly as the engine reported it. Nothing is derived here. */
-export interface AgentColumnEstimate {
-  readonly column: string;
-  /**
-   * The engine's `n_distinct`. POSITIVE is a count of distinct values; NEGATIVE is a
-   * ratio of the row count, which is PostgreSQL's way of describing a column whose
-   * distinctness scales with the table. `null` is no estimate at all — including
-   * PostgreSQL's literal 0, which means "unknown" and not "no distinct values".
-   */
-  readonly distinct: number | null;
-  /** Fraction of rows that are NULL, 0..1, or `null` where the engine holds none. */
-  readonly nullFraction: number | null;
-}
-
-export interface AgentTableEstimate {
-  /** The engine's row estimate, or `null` where it has never counted this table. */
-  readonly estimatedRows: number | null;
-  /**
-   * Empty where this run has no per-column distribution to report. That is all of SQLite,
-   * which records none at all, and all of SQL Server, which records them behind a DBCC
-   * command this boundary refuses — see `buildMssqlEstimates` in
-   * `languages/sql/engines/mssql.ts` for that distinction.
-   */
-  readonly columns: readonly AgentColumnEstimate[];
-}
+export type { AgentColumnEstimate, AgentTableEstimate } from "@libredb/provider-sdk/agent";
 
 export type AgentSchemaStatistics =
   | {
       readonly kind: "read";
-      readonly dialect: DatabaseType;
+      /** The run's engine id, whose dialect read the statistics. */
+      readonly dialect: string;
       /** Keyed by the same qualified name the inventory uses, so the two join. */
       readonly byTable: ReadonlyMap<string, AgentTableEstimate>;
     }
   | { readonly kind: "unavailable"; readonly reasonCode: AgentStatisticsUnavailableCode };
 
 /**
- * How one engine's statistics are read back (#1821): its server dialect's `statistics` member, supplied by the
- * engine overlay that composes the read, or `"unsupported"` there.
+ * How one engine's statistics are read back (#1821): its server dialect's `statistics` member, supplied by the engine
+ * overlay that composes the read, or `"unsupported"` there. The SDK's type (`@libredb/provider-sdk/agent`), so a
+ * provider package's statistics builder is typed by the same declaration.
  */
-export interface AgentStatisticsReading {
-  /** The availability probe `composeStatisticsAvailabilityProbe` returns, or `null` where none is needed. */
-  readonly probe: string | null;
-  /** The estimates, keyed by the same qualified name the inventory uses, from the statistics read's rows. */
-  readonly build: (rows: readonly Record<string, unknown>[]) => Map<string, AgentTableEstimate>;
-  /** The engine's absolute limit, said once ahead of the fence rather than implied by a gap per column. */
-  readonly limitNote?: string;
-}
+export type { AgentStatisticsReading } from "@libredb/provider-sdk/agent";
 
 // ============================================================================
 // Reading
@@ -175,9 +147,7 @@ export async function readSchemaStatistics(context: AgentToolContext): Promise<A
   const artifact = context.artifacts.get(outcome.artifact.correlationId, nowMs);
   if (artifact === undefined) return unavailable("STATISTICS_RESULT_UNAVAILABLE");
 
-  // Read: the statistics read is a legacy provider's statement path (`readStatisticsForGrounding`), so the run's
-  // engine is a legacy engine here.
-  return { kind: "read", dialect: legacyRunType(context), byTable: statistics.build(artifact.value.rows) };
+  return { kind: "read", dialect, byTable: statistics.build(artifact.value.rows) };
 }
 
 // ============================================================================

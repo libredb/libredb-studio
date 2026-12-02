@@ -55,11 +55,6 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
       "core-owned: a cache of each engine's server facet, derived on first read from its agent language overlay, which holds the facts",
   },
   {
-    module: "src/lib/db-showcase.ts",
-    name: "SHOWCASE_RANK",
-    destination: "core-owned: the order the README shows engines in is Studio's presentation, not a fact of an engine",
-  },
-  {
     module: "src/lib/db-ui-config.ts",
     name: "DB_UI_CONFIG",
     destination: "planned segment: presentation, the icon as an SVG asset and the colour",
@@ -170,6 +165,11 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
   },
   {
     module: CONNECTION_MODULE,
+    name: "BUNDLED_DECLARED_FIELDS",
+    destination: projected("connection.declaredFields"),
+  },
+  {
+    module: CONNECTION_MODULE,
     name: "BUNDLED_REFUSED_FIELDS",
     destination: projected("connection.refused"),
   },
@@ -182,6 +182,18 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
     module: "src/lib/db/engine-catalog/editor.generated.ts",
     name: "BUNDLED_EXECUTION_UI",
     destination: projected("editor.commitKeyword and editor.consentDeadline"),
+  },
+  {
+    module: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
+    name: "LEGACY_ENGINE_FACETS",
+    destination:
+      "core-owned: the legacy module index, each legacy engine's facets row imported from the module beside its provider and read by ENGINE_FACETS; it leaves with the last legacy engine's move",
+  },
+  {
+    module: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
+    name: "LEGACY_PROVIDERS",
+    destination:
+      "core-owned: the legacy provider index, each legacy engine's provider build loaded on demand from its entry module and read by openLegacyEngine; it leaves with the last legacy engine's move",
   },
   {
     module: "src/lib/db/engine-catalog/migration-ddl.generated.ts",

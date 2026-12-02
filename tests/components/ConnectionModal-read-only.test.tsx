@@ -59,9 +59,9 @@ test("the package exports the app's dialog inside the library's catalog, so both
 describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {
   // One engine per test: each engine switch re-renders the whole form, about 25 ms here and 200 ms on one busy core,
   // so a loop over a reach's population spent seconds of one test's 5000 ms default on re-renders.
-  test("the engines Studio has no write path on include the three that used to fall back to the toggle's sentence", () => {
-    // Vacuity, by name: the three engines that used to fall back to the toggle's sentence are in the population.
-    expect(byReach("none")).toEqual(expect.arrayContaining(["qdrant", "weaviate", "netconf"]));
+  test("the engines Studio has no write path on are a population, so the rows below run", () => {
+    // Vacuity: the rows below draw each engine of the population, so an empty one would hold nothing.
+    expect(byReach("none").length).toBeGreaterThan(0);
   });
 
   test.each(byReach("none"))(
@@ -78,8 +78,9 @@ describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {
     },
   );
 
-  test("the guarded engines include etcd and milvus", () => {
-    expect(byReach("guarded")).toEqual(expect.arrayContaining(["etcd", "milvus"]));
+  test("the guarded engines are a population, so the rows below run", () => {
+    // Vacuity: the rows below draw each engine of the population, so an empty one would hold nothing.
+    expect(byReach("guarded").length).toBeGreaterThan(0);
   });
 
   test.each(byReach("guarded"))("%s, a guarded engine, draws the toggle with the toggle's sentence", (type) => {
@@ -117,8 +118,12 @@ describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {
       host: "seed.internal",
       createdAt: new Date(0),
     });
+    // An engine of the reach-none population, read by property: the packaged surface draws the dialog inside the
+    // library's own catalog, so a crafted catalog handed to the render would not reach it.
+    const noWritePath = byReach("none")[0];
+    if (noWritePath === undefined) throw new Error("no shipped engine has write reach none");
     const { unmount } = render(
-      <Modal isOpen onClose={() => {}} onConnect={() => {}} editConnection={seed("qdrant")} />,
+      <Modal isOpen onClose={() => {}} onConnect={() => {}} editConnection={seed(noWritePath)} />,
     );
     expect(document.getElementById("readOnly-label")?.textContent).toBe("Read-only");
     expect(hint()).toBe(FIXED_HINT);

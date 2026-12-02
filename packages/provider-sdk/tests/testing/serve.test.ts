@@ -28,6 +28,7 @@ import {
   checkMaintenanceRunAnswer,
   checkPanelAnswer,
   checkPoolStatsAnswer,
+  checkTestConnectionAnswer,
   checkProviderModule,
   checkSourceAnswer,
   checkTreeAnswer,
@@ -38,6 +39,8 @@ import {
   type ExecuteAnswer,
   type ExecuteRequest,
   type HealthInfo,
+  type KeyScanAnswer,
+  type KeyScanRequest,
   type LateOutcome,
   type MaintenancePreview,
   type MaintenancePreviewRequest,
@@ -49,6 +52,7 @@ import {
   type OpenAnswer,
   type OpenContext,
   PAGE_MAX_BYTES,
+  type ReadAllowance,
   ProviderDefinitionError,
   type ProviderImpl,
   type ProviderModule,
@@ -57,6 +61,7 @@ import {
   type RowBatch,
   rowsSource,
   SOURCE_CHARACTER_LIMIT,
+  type SocketEgress,
   type SourceRequest,
   type TransactionAnswer,
   type TransactionRequest,
@@ -141,7 +146,20 @@ function objectModel(): Json {
   };
 }
 
-/** A provider module over the minimal manifest: honours both fields, offers every facet unless told otherwise. */
+/** A key scan shape: pages of up to 10,000 keys under a `/` separator, a decimal cursor and a prefix pattern. */
+const KEY_SCAN_SHAPE = Object.freeze({
+  defaultCount: 1_000,
+  maxCount: 10_000,
+  separator: "/",
+  cursor: "decimal",
+  pattern: "prefix",
+  totalScope: "none",
+});
+
+/**
+ * A provider module over the minimal manifest: honours both fields, offers every facet unless told otherwise, and the
+ * key scan only where told.
+ */
 function fixture(
   options: {
     readonly cancel?: boolean;
@@ -149,6 +167,8 @@ function fixture(
     readonly transaction?: boolean;
     readonly tree?: boolean;
     readonly source?: boolean;
+    /** Whether the package offers objects.keyScan, its engine stating `KEY_SCAN_SHAPE`; false by default. */
+    readonly keyScan?: boolean;
     readonly run?: boolean;
     readonly preview?: boolean;
     readonly panel?: boolean;
@@ -160,6 +180,8 @@ function fixture(
     readonly listsMaintenance?: boolean;
     /** Whether the engine states its object model: one level and the kinds `table` and `view`; true by default. */
     readonly statesModel?: boolean;
+    /** Whether the package offers its Test Connection check; false by default, the segment left out. */
+    readonly check?: boolean;
   } = {},
 ): Fixture {
   const manifest = JSON.parse(readFileSync(path.join(import.meta.dir, "../fixtures/minimal-manifest.json"), "utf8"));
@@ -176,6 +198,11 @@ function fixture(
   manifest.engines[0].facets.monitoring.overview = options.offersPanels === true ? "offered" : "not-offered";
   manifest.engines[0].facets.monitoring.tables = options.offersPanels === true ? "offered" : "not-offered";
   if (options.statesModel !== false) manifest.engines[0].objects = objectModel();
+  if (options.keyScan === true) {
+    manifest.calls.objects.keyScan = "offered";
+    if (options.statesModel !== false) manifest.engines[0].objects.keyScan = KEY_SCAN_SHAPE;
+  }
+  if (options.check === true) manifest.calls.testConnection = { check: "offered" };
   if (options.listsMaintenance === true) {
     const placed: [string, boolean, boolean, boolean][] = [
       ["vacuum", true, true, false],
@@ -222,6 +249,7 @@ function fixture(
     endScope: () => ({ openTransaction: "none" }),
     transaction: () => ({ sessionState: "in-transaction" }),
     tree: () => ({ containers: [] }),
+    keyScan: () => ({ keys: [], cursor: "0", types: {}, total: 0 }),
     source: () => ({
       path: [marker()],
       kind: "routine",
@@ -231,6 +259,7 @@ function fixture(
     preview: () => ({ summary: marker(), facts: [] }),
     panel: () => ({ storage: [] }),
     poolStats: () => ({ total: 1, idle: 1, active: 0, waiting: 0 }),
+    check: () => ({ cautions: [{ text: marker() }] }),
   };
   const impl: Json = {
     open: async (ctx: OpenContext) => {
@@ -283,7 +312,13 @@ function fixture(
       return answers.source();
     };
   }
-  if (options.tree !== false || options.source !== false) impl.objects = objects;
+  if (options.keyScan === true) {
+    objects.keyScan = async (h: unknown, request: unknown, ctx: CallContext) => {
+      seen.push({ call: "objects.keyScan", handle: h, request, ctx });
+      return answers.keyScan();
+    };
+  }
+  if (options.tree !== false || options.source !== false || options.keyScan === true) impl.objects = objects;
   const maintenance: Json = {};
   if (options.run !== false) {
     maintenance.run = async (h: unknown, request: unknown, ctx: CallContext) => {
@@ -312,6 +347,14 @@ function fixture(
     };
   }
   impl.monitoring = monitoring;
+  if (options.check === true) {
+    impl.testConnection = {
+      check: async (h: unknown, ...rest: unknown[]) => {
+        seen.push({ call: "testConnection.check", handle: h, ctx: rest[0] as CallContext, request: rest.slice(1) });
+        return answers.check();
+      },
+    };
+  }
   return { module: defineProvider(manifest, impl as ProviderImpl<unknown>), seen, handle, answers };
 }
 
@@ -371,7 +414,9 @@ function deepFrozen(value: unknown): boolean {
 
 /** `ctx` without its host services, as a frame carries it. */
 function dataOf(ctx: CallContext): Json {
-  return Object.fromEntries(Object.entries(ctx).filter(([key]) => key !== "signal" && key !== "env"));
+  return Object.fromEntries(
+    Object.entries(ctx).filter(([key]) => key !== "signal" && key !== "env" && key !== "socketEgress"),
+  );
 }
 
 /** A pull's limit as a host passes it by hand, with `encodedRowBytes` as its measure. */
@@ -467,6 +512,122 @@ describe("serve", () => {
     controller.abort();
     expect(atOpen.ctx?.signal.aborted).toBe(true);
     expect(atExecute.ctx?.signal.aborted).toBe(true);
+  });
+
+  test("the egress service crosses serve by reference, as env does", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const held = marker();
+    const socketEgress: SocketEgress = Object.assign({ lookup: () => () => {} }, { [held]: marker() });
+    const withService = <C extends CallContext>(ctx: C): C => ({ ...ctx, socketEgress });
+
+    const opened = await impl.open(withService(openContext()));
+    await impl.console.execute(opened.handle, request(), withService(callContext()));
+    await impl.health(opened.handle, withService(callContext()));
+    await impl.close(opened.handle, withService(callContext()));
+    const reached = Object.fromEntries(fx.seen.map((item) => [item.call, item.ctx?.socketEgress]));
+
+    expect(reached).toEqual({
+      open: socketEgress,
+      "console.execute": socketEgress,
+      health: socketEgress,
+      close: socketEgress,
+    });
+    for (const item of fx.seen) expect(item.ctx?.socketEgress).toBe(socketEgress);
+    expect(Object.isFrozen(socketEgress)).toBe(false);
+    expect(frames.length).toBeGreaterThan(0);
+    for (const frame of frames) {
+      expect(frame.text).not.toContain("socketEgress");
+      expect(frame.text).not.toContain(held);
+    }
+
+    // A host context without the service reaches the provider without the key.
+    const bare = fixture();
+    await served(bare).impl.open(openContext());
+    expect(Object.hasOwn(bare.seen[0]?.ctx as object, "socketEgress")).toBe(false);
+
+    // A refused open answer's cleanup close is handed the open's service.
+    const refusing = fixture({ endScope: false });
+    refusing.answers.open = () => ({
+      handle: refusing.handle,
+      refine: { calls: { console: { endScope: "offered" } } },
+    });
+    expect(await failure(() => served(refusing).impl.open(withService(openContext())))).toBeInstanceOf(
+      CallRefusalError,
+    );
+    const close = refusing.seen.find((item) => item.call === "close");
+    expect(close?.ctx?.socketEgress).toBe(socketEgress);
+  });
+
+  test("the memory transport hands the provider the host's read allowance by reference, never in a frame, and a context without one carries none", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const held = marker();
+    const readAllowance: ReadAllowance = Object.assign({ spent: () => 0, charge: () => {} }, { [held]: marker() });
+
+    const opened = await impl.open(openContext());
+    await impl.console.execute(opened.handle, request(), { ...callContext(), readAllowance });
+    await impl.console.execute(opened.handle, request(), callContext());
+    const executes = fx.seen.filter((item) => item.call === "console.execute");
+
+    expect(executes[0]?.ctx?.readAllowance).toBe(readAllowance);
+    expect(Object.isFrozen(readAllowance)).toBe(false);
+    expect(Object.hasOwn(executes[1]?.ctx as object, "readAllowance")).toBe(false);
+    expect(frames.length).toBeGreaterThan(0);
+    for (const frame of frames) {
+      expect(frame.text).not.toContain("readAllowance");
+      expect(frame.text).not.toContain(held);
+    }
+  });
+
+  test("Studio's version crosses serve as data in the context's frame, and a refused open's cleanup close carries the open's", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const studioVersion = marker();
+    const withVersion = <C extends CallContext>(ctx: C): C => ({ ...ctx, studioVersion });
+
+    const opened = await impl.open(withVersion(openContext()));
+    await impl.console.execute(opened.handle, request(), withVersion(callContext()));
+    await impl.health(opened.handle, withVersion(callContext()));
+    await impl.close(opened.handle, withVersion(callContext()));
+
+    expect(fx.seen.map((item) => [item.call, item.ctx?.studioVersion])).toEqual([
+      ["open", studioVersion],
+      ["console.execute", studioVersion],
+      ["health", studioVersion],
+      ["close", studioVersion],
+    ]);
+    const contextFrames = frames.filter((frame) => frame.direction === "to-provider");
+    expect(contextFrames.length).toBe(4);
+    for (const frame of contextFrames) expect(frame.text).toContain(studioVersion);
+
+    // A host context without a version reaches the provider without the key.
+    const bare = fixture();
+    const bareOpened = await served(bare).impl.open(openContext());
+    expect(bareOpened.handle).toBeDefined();
+    expect(Object.hasOwn(bare.seen[0]?.ctx as object, "studioVersion")).toBe(false);
+
+    // A version that is no text is refused at its frame, before the provider is called.
+    const wrong = fixture();
+    const refused = await failure(() =>
+      served(wrong).impl.open({ ...openContext(), studioVersion: 7 } as unknown as OpenContext),
+    );
+    expect((refused as FrameRefusalError).refusals).toEqual([
+      { rule: "frame-value-unreadable", call: "open", part: "context", pointer: "/studioVersion" },
+    ]);
+    expect(wrong.seen).toEqual([]);
+
+    // A refused open answer's cleanup close is handed the open's version.
+    const refusing = fixture({ endScope: false });
+    refusing.answers.open = () => ({
+      handle: refusing.handle,
+      refine: { calls: { console: { endScope: "offered" } } },
+    });
+    expect(await failure(() => served(refusing).impl.open(withVersion(openContext())))).toBeInstanceOf(
+      CallRefusalError,
+    );
+    const close = refusing.seen.find((item) => item.call === "close");
+    expect(close?.ctx?.studioVersion).toBe(studioVersion);
   });
 
   test("the host's own context and request are left as the host built them, and the host receives decoded copies of each answer", async () => {
@@ -1350,6 +1511,74 @@ describe("serve", () => {
     );
   });
 
+  test("a served key scan crosses its request and answer as frames, held to the session's offer and its engine's shape", async () => {
+    const fx = fixture({ keyScan: true });
+    const { impl, frames } = served(fx);
+    const opened = await impl.open(openContext());
+    const before = frames.length;
+    const request: KeyScanRequest = { cursor: "0", pattern: `${marker()}/`, count: 2 };
+    const answer: KeyScanAnswer = {
+      keys: [`${request.pattern}a`],
+      cursor: "0",
+      types: { [`${request.pattern}a`]: "retained" },
+      total: 0,
+      readOutcome: { scope: "unknown", endReason: marker(), provenLoss: [marker()] },
+    };
+    fx.answers.keyScan = () => answer;
+    const got = await impl.objects?.keyScan?.(opened.handle, request, callContext());
+    expect(got).toEqual(answer);
+    const [seen] = fx.seen.slice(1);
+    expect(seen?.call).toBe("objects.keyScan");
+    expect(seen?.request).toEqual(request);
+    expect(deepFrozen(seen?.request)).toBe(true);
+    expect(frames.slice(before).map((frame) => `${frame.direction} ${frame.call}`)).toEqual([
+      "to-provider objects.keyScan",
+      "to-host objects.keyScan",
+    ]);
+
+    // A request its engine's shape does not admit is refused before any frame.
+    const outside = await failure(async () =>
+      impl.objects?.keyScan?.(opened.handle, { cursor: "x", count: 10_001 }, callContext()),
+    );
+    expect((outside as CallRefusalError).refusals).toEqual([
+      { rule: "request-cursor-unreadable", pointer: "/cursor" },
+      { rule: "request-limit-out-of-range", pointer: "/count", name: "count" },
+    ]);
+    // A page the answer check refuses is refused on the host's side with its refusals.
+    fx.answers.keyScan = () => ({ ...answer, total: 3 });
+    const refused = await failure(async () => impl.objects?.keyScan?.(opened.handle, request, callContext()));
+    expect((refused as CallRefusalError).refusals).toEqual([{ rule: "key-scan-answer-unreadable", pointer: "/total" }]);
+
+    // A package that leaves the facet out serves no key scan, and a withdrawn one is refused by name before any frame.
+    expect(served(fixture()).impl.objects?.keyScan).toBeUndefined();
+    const withdrawn = fixture({ keyScan: true });
+    withdrawn.answers.open = () => ({
+      handle: withdrawn.handle,
+      refine: { calls: { objects: { keyScan: "not-offered" } } },
+    });
+    const narrowed = served(withdrawn);
+    const narrowedSession = await narrowed.impl.open(openContext());
+    const narrowedBefore = narrowed.frames.length;
+    const notOffered = await failure(async () =>
+      narrowed.impl.objects?.keyScan?.(narrowedSession.handle, request, callContext()),
+    );
+    expect((notOffered as CallRefusalError).refusals).toEqual([
+      { rule: "facet-not-offered", pointer: "/objects/keyScan", name: "objects.keyScan" },
+    ]);
+    expect(narrowed.frames.length).toBe(narrowedBefore);
+
+    // A session offering the facet whose engine states no shape is the host's defect, before any frame.
+    const noModel = served(fixture({ keyScan: true, statesModel: false }));
+    const noModelSession = await noModel.impl.open(openContext());
+    const defect = await failure(async () =>
+      noModel.impl.objects?.keyScan?.(noModelSession.handle, request, callContext()),
+    );
+    expect(defect).not.toBeInstanceOf(CallRefusalError);
+    expect((defect as Error).message).toBe(
+      "The session offers objects.keyScan and its engine states no key scan shape, a defect of the host's session.",
+    );
+  });
+
   test("a served maintenance call crosses its request and answer as frames, and the provider receives decoded frozen copies", async () => {
     const fx = fixture({ listsMaintenance: true });
     const { impl, frames } = served(fx);
@@ -1749,6 +1978,61 @@ describe("serve", () => {
     ]);
   });
 
+  test("the transport serves the Test Connection check through the SDK's check", async () => {
+    const fx = fixture({ check: true });
+    const { impl, frames } = served(fx);
+    const opened = await impl.open(openContext());
+    const before = frames.length;
+    const answer = { cautions: [{ text: marker() }, { id: "named-object", text: marker() }] };
+    fx.answers.check = () => answer;
+    const ctx = callContext();
+
+    const got = await impl.testConnection?.check?.(opened.handle, ctx);
+    const seen = fx.seen.at(-1) as Seen;
+
+    // The answer is the SDK's checked copy, frozen, of the decoded frame.
+    expect(got).toEqual(answer);
+    expect(got).not.toBe(answer);
+    expect(Object.isFrozen(got)).toBe(true);
+    expect(frames.slice(before).map((frame) => `${frame.direction} ${frame.call}`)).toEqual([
+      "to-provider testConnection.check",
+      "to-host testConnection.check",
+    ]);
+    // A call with no request part: its frame carries its context only.
+    expect(JSON.parse((frames[before] as ServedFrame).text)).toEqual({
+      call: "testConnection.check",
+      session: opened.handle.session,
+      context: dataOf(ctx),
+    });
+    expect(seen.call).toBe("testConnection.check");
+    expect(seen.handle).toBe(fx.handle);
+    expect(seen.request).toEqual([]);
+    expect(Object.isFrozen(seen.ctx)).toBe(true);
+    expect(seen.ctx?.signal).toBe(ctx.signal);
+
+    // An answer outside the form is refused as the SDK's check refuses it.
+    const over = { cautions: [{ text: "x".repeat(4_097) }] };
+    fx.answers.check = () => over;
+    const malformed = await failure(async () => impl.testConnection?.check?.(opened.handle, callContext()));
+    expect(malformed).toBeInstanceOf(CallRefusalError);
+    const sdk = checkTestConnectionAnswer(over);
+    expect((malformed as CallRefusalError).refusals).toEqual(sdk.kind === "refused" ? sdk.refusals : []);
+    expect((malformed as CallRefusalError).refusals).toEqual([
+      { rule: "test-connection-answer-unreadable", pointer: "/cautions/0/text" },
+    ]);
+    // A handle not open is refused before any frame.
+    await impl.close(opened.handle, callContext());
+    const afterClose = frames.length;
+    const closed = await failure(async () => impl.testConnection?.check?.(opened.handle, callContext()));
+    expect(closed).toBeInstanceOf(FrameRefusalError);
+    expect((closed as FrameRefusalError).refusals).toEqual([
+      { rule: "session-not-open", call: "testConnection.check", part: "handle", pointer: "" },
+    ]);
+    expect(frames.length).toBe(afterClose);
+    // A module that offers no check is served with no check.
+    expect(serve(fixture().module).testConnection).toBeUndefined();
+  });
+
   test("a served open whose maintenance narrowing names an operation its engine does not list is refused, and the session it opened is closed", async () => {
     const fx = fixture();
     const { impl, frames } = served(fx);
@@ -1821,6 +2105,48 @@ describe("serve", () => {
       'The open context names the engine "otherdb", which the served module\'s manifest does not declare, so the provider was not called.',
     );
     expect(fx.seen.map((item) => item.call)).toEqual(["open"]);
+  });
+
+  test("serve carries an open answer's cautions, and refuses the ones the host would refuse, closing the session", async () => {
+    const fx = fixture();
+    const manifest = structuredClone(fx.module.manifest) as Json;
+    manifest.engines[0].cautions = [
+      {
+        id: "quiet-plant",
+        sentence: "Nothing for {seconds} seconds.",
+        sentenceOne: "Nothing for {seconds} second.",
+        values: [{ name: "seconds", kind: "count" }],
+      },
+      { id: "empty-map", sentence: "No register map is declared." },
+    ];
+    const impl = serve(defineProvider(manifest, fx.module.impl));
+    const cautions = [{ id: "empty-map" }, { id: "quiet-plant", values: { seconds: 3 } }];
+    fx.answers.open = () => ({ handle: fx.handle, cautions });
+
+    const opened = await impl.open(openContext());
+
+    expect(opened.cautions).toEqual(cautions);
+    expect(fx.seen.map((item) => item.call)).toEqual(["open"]);
+
+    const undeclared = marker();
+    fx.answers.open = () => ({ handle: fx.handle, cautions: [{ id: undeclared }] });
+    const refused = await failure(() => impl.open(openContext()));
+    expect(refused).toBeInstanceOf(CallRefusalError);
+    expect((refused as CallRefusalError).refusals).toEqual([
+      { rule: "open-answer-unreadable", pointer: "/cautions/0/id" },
+    ]);
+    expect((refused as Error).message).not.toContain(undeclared);
+    expect(fx.seen.map((item) => item.call)).toEqual(["open", "open", "close"]);
+
+    // The fixture's engine declares no caution, so any caution its open names is refused.
+    const plain = fixture();
+    const plainServed = served(plain);
+    plain.answers.open = () => ({ handle: plain.handle, cautions: [{ id: "empty-map" }] });
+    const undeclaredList = await failure(() => plainServed.impl.open(openContext()));
+    expect((undeclaredList as CallRefusalError).refusals).toEqual([
+      { rule: "open-answer-unreadable", pointer: "/cautions" },
+    ]);
+    expect(plain.seen.map((item) => item.call)).toEqual(["open", "close"]);
   });
 
   test("a refinement open answers narrows the served session's calls", async () => {

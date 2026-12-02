@@ -1,5 +1,14 @@
 import { describe, test, expect } from "bun:test";
 import { postgresJsonStrategy } from "@/lib/explain/postgres-json";
+import {
+  grammarDeclaring,
+  SELECT_BEHIND_A_FLAT_COMMENT,
+  WRITE_BEHIND_A_NESTED_COMMENT,
+  withBlockComment,
+} from "../../../helpers/strategy-grammar";
+
+/** The statement grammar of the engines that declare the format, the grammar the route and the browser hand the strategy. */
+const HANDED_GRAMMAR = grammarDeclaring("postgres-json");
 
 describe("postgresJsonStrategy", () => {
   test("format id", () => {
@@ -7,13 +16,13 @@ describe("postgresJsonStrategy", () => {
   });
 
   test("buildSql wraps SELECT with ANALYZE JSON explain", () => {
-    expect(postgresJsonStrategy.buildSql("SELECT * FROM users", "analyze")).toBe(
+    expect(postgresJsonStrategy.buildSql("SELECT * FROM users", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT * FROM users",
     );
   });
 
   test("buildSql is case-insensitive and whitespace-tolerant", () => {
-    expect(postgresJsonStrategy.buildSql("  select 1", "analyze")).toBe(
+    expect(postgresJsonStrategy.buildSql("  select 1", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)   select 1",
     );
   });
@@ -27,20 +36,22 @@ describe("postgresJsonStrategy", () => {
    * request before the user's own call failed with "already distributed" (#1311).
    */
   test("buildSql estimate mode plans without ANALYZE, so nothing executes", () => {
-    expect(postgresJsonStrategy.buildSql("SELECT nextval('s')", "estimate")).toBe(
+    expect(postgresJsonStrategy.buildSql("SELECT nextval('s')", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN (FORMAT JSON) SELECT nextval('s')",
     );
   });
 
   test("buildSql returns null for non-SELECT", () => {
-    expect(postgresJsonStrategy.buildSql("UPDATE users SET a = 1", "analyze")).toBeNull();
-    expect(postgresJsonStrategy.buildSql("EXPLAIN SELECT 1", "analyze")).toBeNull();
+    expect(postgresJsonStrategy.buildSql("UPDATE users SET a = 1", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(postgresJsonStrategy.buildSql("EXPLAIN SELECT 1", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 
   test("buildSql explains a read-only CTE and a commented SELECT", () => {
     const cte = "WITH t AS (SELECT 1 AS x) SELECT * FROM t";
-    expect(postgresJsonStrategy.buildSql(cte, "analyze")).toBe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${cte}`);
-    expect(postgresJsonStrategy.buildSql("-- note\nSELECT 1", "analyze")).toBe(
+    expect(postgresJsonStrategy.buildSql(cte, "analyze", HANDED_GRAMMAR)).toBe(
+      `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${cte}`,
+    );
+    expect(postgresJsonStrategy.buildSql("-- note\nSELECT 1", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) -- note\nSELECT 1",
     );
   });
@@ -59,8 +70,8 @@ describe("postgresJsonStrategy", () => {
     ["an UPDATE CTE", "WITH t AS (UPDATE probe SET id = 1 RETURNING id) SELECT * FROM t"],
     ["a DELETE CTE", "WITH t AS (DELETE FROM probe RETURNING id) SELECT * FROM t"],
   ])("buildSql refuses %s, because ANALYZE would execute it", (_label, sql) => {
-    expect(postgresJsonStrategy.buildSql(sql, "analyze")).toBeNull();
-    expect(postgresJsonStrategy.buildSql(sql, "estimate")).toBeNull();
+    expect(postgresJsonStrategy.buildSql(sql, "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(postgresJsonStrategy.buildSql(sql, "estimate", HANDED_GRAMMAR)).toBeNull();
   });
 
   /**
@@ -82,20 +93,22 @@ describe("postgresJsonStrategy", () => {
     ["an UPDATE", "/* a /* b */ SELECT 1 */ UPDATE users SET x = 1"],
     ["a TRUNCATE", "/* a /* b */ SELECT 1 */ TRUNCATE users"],
   ])("buildSql refuses %s that a nested comment made look like a SELECT", (_label, sql) => {
-    expect(postgresJsonStrategy.buildSql(sql, "analyze")).toBeNull();
-    expect(postgresJsonStrategy.buildSql(sql, "estimate")).toBeNull();
+    expect(postgresJsonStrategy.buildSql(sql, "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(postgresJsonStrategy.buildSql(sql, "estimate", HANDED_GRAMMAR)).toBeNull();
   });
 
   test("buildSql still explains a read behind a nested comment", () => {
     const sql = "/* a /* b */ x */ SELECT 1";
 
-    expect(postgresJsonStrategy.buildSql(sql, "analyze")).toBe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`);
+    expect(postgresJsonStrategy.buildSql(sql, "analyze", HANDED_GRAMMAR)).toBe(
+      `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`,
+    );
   });
 
   test("buildSql refuses a statement whose nested comment never closes", () => {
     // Undeterminable text: the comment never returns to depth zero, so there is no
     // leading keyword to classify and nothing to wrap.
-    expect(postgresJsonStrategy.buildSql("/* a /* b */ SELECT 1", "analyze")).toBeNull();
+    expect(postgresJsonStrategy.buildSql("/* a /* b */ SELECT 1", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 
   // The over-reach, pinned at the STRATEGY boundary rather than only on the helper.
@@ -104,25 +117,29 @@ describe("postgresJsonStrategy", () => {
   // err in - the other one performs a write the user only asked to see - and it is the
   // documented behaviour, so it belongs in a test rather than in prose alone.
   test("buildSql refuses a read-only CTE that merely mentions a writing keyword", () => {
-    expect(postgresJsonStrategy.buildSql("WITH t AS (SELECT 'insert' AS x) SELECT * FROM t", "analyze")).toBeNull();
+    expect(
+      postgresJsonStrategy.buildSql("WITH t AS (SELECT 'insert' AS x) SELECT * FROM t", "analyze", HANDED_GRAMMAR),
+    ).toBeNull();
   });
 
   // And the limit of that over-reach: the word boundary is what keeps it from swallowing
   // every CTE that touches an `updated_at` column, which would be most of them.
   test("buildSql still explains a CTE over a column whose name merely contains a keyword", () => {
     const cte = "WITH t AS (SELECT updated_at FROM u) SELECT * FROM t";
-    expect(postgresJsonStrategy.buildSql(cte, "estimate")).toBe(`EXPLAIN (FORMAT JSON) ${cte}`);
-    expect(postgresJsonStrategy.buildSql(cte, "analyze")).toBe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${cte}`);
+    expect(postgresJsonStrategy.buildSql(cte, "estimate", HANDED_GRAMMAR)).toBe(`EXPLAIN (FORMAT JSON) ${cte}`);
+    expect(postgresJsonStrategy.buildSql(cte, "analyze", HANDED_GRAMMAR)).toBe(
+      `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${cte}`,
+    );
   });
 
   // The screen is scoped to the WITH form on purpose. A statement leading with SELECT
   // cannot carry a data-modifying CTE (PostgreSQL allows one only at the top level), so
   // screening those too would only strip the button off queries that mention a keyword.
   test("buildSql still explains a SELECT that merely mentions a writing keyword", () => {
-    expect(postgresJsonStrategy.buildSql("SELECT 'insert' AS word", "analyze")).toBe(
+    expect(postgresJsonStrategy.buildSql("SELECT 'insert' AS word", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT 'insert' AS word",
     );
-    expect(postgresJsonStrategy.buildSql("SELECT updated_at FROM t", "analyze")).toBe(
+    expect(postgresJsonStrategy.buildSql("SELECT updated_at FROM t", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT updated_at FROM t",
     );
   });
@@ -137,4 +154,18 @@ describe("postgresJsonStrategy", () => {
     expect(postgresJsonStrategy.extractPlan({ rows })).toEqual(rows);
     expect(postgresJsonStrategy.extractPlan({})).toBeUndefined();
   });
+});
+
+describe("postgresJsonStrategy grammar", () => {
+  test.each(["estimate", "analyze"] as const)(
+    "reads the statement under the grammar it is handed, not under one its module resolves (%s)",
+    (mode) => {
+      const nesting = withBlockComment(HANDED_GRAMMAR, "nesting");
+      const flat = withBlockComment(HANDED_GRAMMAR, "flat");
+      expect(postgresJsonStrategy.buildSql(WRITE_BEHIND_A_NESTED_COMMENT, mode, nesting)).toBeNull();
+      expect(postgresJsonStrategy.buildSql(SELECT_BEHIND_A_FLAT_COMMENT, mode, flat)).toBe(
+        `${mode === "estimate" ? "EXPLAIN (FORMAT JSON) " : "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "}${SELECT_BEHIND_A_FLAT_COMMENT}`,
+      );
+    },
+  );
 });

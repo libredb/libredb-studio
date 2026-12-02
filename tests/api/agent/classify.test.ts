@@ -32,6 +32,13 @@ import {
 import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
 import { openWorkflows } from "../../helpers/bundled-agent-registry";
+import { shippedEngines } from "../../helpers/shipped-engines";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+
+/** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
+const WITHOUT_READINGS = shippedEngines()
+  .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
+  .map(({ id }) => id as BundledEngineId);
 
 /** The display names of the served engines whose records grant agent execution, in the catalog's order. */
 function servedExecutingNames(): string[] {
@@ -110,6 +117,10 @@ describe("POST /api/agent/classify", () => {
 
     expect(res.status).toBe(401);
     expect(mockClassify).not.toHaveBeenCalled();
+  });
+
+  test("some shipped engine's grant states no agent reading, so the cases over the legacy ones read a populated set", () => {
+    expect(shippedEngines().filter(({ grants }) => grants.agentReadings.length === 0).length).toBeGreaterThan(0);
   });
 
   /*
@@ -274,24 +285,6 @@ describe("POST /api/agent/classify", () => {
     });
   });
 
-  test("a Weaviate connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:vectors", name: "Vectors", type: "weaviate" });
-
-    const res = await POST(
-      classifyRequest({
-        objective: "how many objects each collection holds",
-        connectionId: "seed:vectors",
-        mode: "agent",
-      }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("how many objects each collection holds", {
-      statementLanguage: "weaviateapi",
-      workflows: openWorkflows("agent", legacyAgentEngine("weaviate")),
-    });
-  });
-
   test("a Qdrant connection is classified in its own family's terms", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:points", name: "Points", type: "qdrant" });
 
@@ -322,34 +315,6 @@ describe("POST /api/agent/classify", () => {
     });
   });
 
-  test("a Milvus connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:vectors", name: "Vectors", type: "milvus" });
-
-    const res = await POST(
-      classifyRequest({ objective: "which collections are loaded", connectionId: "seed:vectors", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("which collections are loaded", {
-      statementLanguage: "milvusrpc",
-      workflows: openWorkflows("agent", legacyAgentEngine("milvus")),
-    });
-  });
-
-  test("a Redis connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:cache", name: "Cache", type: "redis" });
-
-    const res = await POST(
-      classifyRequest({ objective: "how many keys are there", connectionId: "seed:cache", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("how many keys are there", {
-      statementLanguage: "rediscli",
-      workflows: openWorkflows("agent", legacyAgentEngine("redis")),
-    });
-  });
-
   test("a connection with no statement language is classified in SQL's terms", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "spark" });
 
@@ -366,45 +331,40 @@ describe("POST /api/agent/classify", () => {
 
   /*
     F2: the classifier is offered only the workflows a run on the connection opens in the run's mode, so an
-    Automatic run is never classified into a workflow Start then refuses. In agent mode these four engines offer no
-    operations reading, so the operations workflow does not open there; plan mode opens every workflow.
+    Automatic run is never classified into a workflow Start then refuses. In agent mode the legacy engines whose register
+    row grants no agent reading offer no operations reading, so the operations workflow does not open there; plan mode
+    opens every workflow.
   */
-  test.each(["mqtt", "sparkplug", "opcua", "mtconnect"] as const)(
-    "an agent-mode run on %s is offered no operations workflow",
-    async (type) => {
-      mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
+  test.each([...WITHOUT_READINGS])("an agent-mode run on %s is offered no operations workflow", async (type) => {
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
 
-      const res = await POST(
-        classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "agent" }),
-      );
+    const res = await POST(
+      classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "agent" }),
+    );
 
-      expect(res.status).toBe(200);
-      expect(mockClassify).toHaveBeenCalledTimes(1);
-      const [, options] = mockClassify.mock.calls[0];
-      expect(options?.workflows).toEqual(["investigation"]);
-    },
-  );
+    expect(res.status).toBe(200);
+    expect(mockClassify).toHaveBeenCalledTimes(1);
+    const [, options] = mockClassify.mock.calls[0];
+    expect(options?.workflows).toEqual(["investigation"]);
+  });
 
-  test.each(["mqtt", "sparkplug", "opcua", "mtconnect"] as const)(
-    "a plan-mode run on %s is offered every workflow",
-    async (type) => {
-      mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
+  test.each([...WITHOUT_READINGS])("a plan-mode run on %s is offered every workflow", async (type) => {
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
 
-      const res = await POST(
-        classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "planning" }),
-      );
+    const res = await POST(
+      classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "planning" }),
+    );
 
-      expect(res.status).toBe(200);
-      const [, options] = mockClassify.mock.calls[0];
-      expect(options?.workflows).toEqual([
-        "investigation",
-        "query-optimization",
-        "database-assessment",
-        "operations",
-        "data-analysis",
-      ]);
-    },
-  );
+    expect(res.status).toBe(200);
+    const [, options] = mockClassify.mock.calls[0];
+    expect(options?.workflows).toEqual([
+      "investigation",
+      "query-optimization",
+      "database-assessment",
+      "operations",
+      "data-analysis",
+    ]);
+  });
 
   test("an agent-mode run on an engine with no statement language is offered only the operations workflow", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "spark" });

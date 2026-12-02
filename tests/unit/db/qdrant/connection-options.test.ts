@@ -20,10 +20,8 @@ import {
   SYNTHETIC_NO_SECRET,
 } from "../../../helpers/synthetic-credential-warnings";
 import { ALLOWS_PRIVATE_HOSTS, BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
-import path from "node:path";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import { type QdrantClientFactory, QdrantProvider } from "@/lib/db/providers/vector/qdrant/index";
-import { readFileSync } from "node:fs";
 
 // A named placeholder, never a realistic value: a credential in a test fixture is a stand-in.
 const TEST_PASSWORD = "password";
@@ -327,9 +325,6 @@ describe("QE22: the seed stage of 3.12, after resolution, before any socket", ()
   });
 });
 
-const ROOT = path.resolve(import.meta.dir, "../../../..");
-const read = (relative: string): string => readFileSync(path.join(ROOT, relative), "utf8");
-const SEEDS = read("docs/SEED_CONNECTIONS.md");
 const QDRANT: DatabaseConnection = {
   id: "qdrant-doc",
   name: "Qdrant",
@@ -357,7 +352,7 @@ async function plaintextRefusal(): Promise<string> {
   throw new Error("expected the plaintext refusal");
 }
 
-describe("the dialog's key label, the plaintext refusal and the seed file's Qdrant rule", () => {
+describe("the dialog's key label and the plaintext refusal", () => {
   test("the dialog labels the password field as an API key or JWT", () => {
     expect(DB_UI_CONFIG.qdrant.fieldLabels?.password).toBe("API key or JWT");
   });
@@ -365,13 +360,5 @@ describe("the dialog's key label, the plaintext refusal and the seed file's Qdra
   test("a key over plaintext to a remote host is refused before a client is built, naming its three ways out", async () => {
     const sentence = await plaintextRefusal();
     for (const exit of ["SSL / TLS", "SSH tunnel", "clear the"]) expect(sentence).toContain(exit);
-  });
-
-  test("SEED_CONNECTIONS.md takes the qdrant type and gives its no-key refusal", () => {
-    expect(SEEDS).toContain("`neo4j`, `milvus`, `qdrant`");
-    expect(SEEDS).toContain(
-      "Qdrant declares the second: a read-only Qdrant seed with no key is refused, because a Qdrant server without a key accepts any key or none ([providers/qdrant.md](providers/qdrant.md), section 4.2).",
-    );
-    expect(SEEDS).toContain("load refuses what the file shows; resolution refuses the rest");
   });
 });

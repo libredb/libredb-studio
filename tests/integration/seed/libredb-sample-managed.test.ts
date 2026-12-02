@@ -11,26 +11,41 @@ import {
   startSampleSeeding,
   unavailableSentence,
 } from "@/lib/seed/samples";
+import {
+  PLANTED_FIRST_ORDER,
+  PLANTED_SAMPLE_FILE,
+  PLANTED_SAMPLE_NAME,
+  PLANTED_SAMPLE_PATH,
+  PLANTED_SAMPLE_SEED_ID,
+  PLANTED_SAMPLE_SWITCH,
+  plantDeclaredSample,
+  type PlantedDeclaredSample,
+} from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
 
 const SAMPLE_SEED_ID = "libredb-embedded-sample";
-const SQLITE_SAMPLE_SEED_ID = "sqlite-embedded-sample";
 
 const ENV_KEYS = [
   "LIBREDB_EMBEDDED_SAMPLE",
   "LIBREDB_EMBEDDED_SAMPLE_PATH",
-  "SQLITE_EMBEDDED_SAMPLE",
-  "SQLITE_EMBEDDED_SAMPLE_PATH",
+  PLANTED_SAMPLE_SWITCH,
+  PLANTED_SAMPLE_PATH,
   "KUBERNETES_ACCESS_REVIEW",
   "LIBREDB_ENABLED_PROVIDERS",
   "SEED_ASSETS_DIR",
-] as const;
+];
 
 let file: string;
 const tmpDirs: string[] = [];
+/**
+ * A second sample beside the LibreDB row, for the cases about two samples: a bundled package's declared sample, listed
+ * first (tests/helpers/planted-declared-sample.ts), its asset in an artifact directory of its own.
+ */
+let planted: PlantedDeclaredSample;
 
 beforeEach(() => {
   resetSampleSeedStates();
+  planted = plantDeclaredSample(tempDir());
 });
 
 afterEach(() => {
@@ -55,7 +70,7 @@ function useTempSamplePath(): void {
 describe("getManagedConnections — embedded sample", () => {
   beforeEach(() => {
     // These cases are about the LibreDB sample alone.
-    process.env.SQLITE_EMBEDDED_SAMPLE = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
   });
 
   test("includes the sample when enabled and the file exists", async () => {
@@ -119,10 +134,10 @@ describe("getManagedConnections — embedded sample", () => {
     expect(conns.find((c) => c.seedId === SAMPLE_SEED_ID)).toBeDefined();
   });
 
-  test("with LIBREDB_ENABLED_PROVIDERS=sqlite no LibreDB sample is seeded, listed, pending or unavailable", async () => {
+  test("with LIBREDB_ENABLED_PROVIDERS=postgres no LibreDB sample is seeded, listed, pending or unavailable", async () => {
     useTempSamplePath();
-    process.env.SQLITE_EMBEDDED_SAMPLE = "false";
-    process.env.LIBREDB_ENABLED_PROVIDERS = "sqlite";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres";
     // The committed assets are named, so only the sample's being off can keep its file from being copied.
     process.env.SEED_ASSETS_DIR = path.resolve(import.meta.dir, "../../../seed-assets");
     await startSampleSeeding();
@@ -143,10 +158,10 @@ describe("getManagedConnections — embedded sample", () => {
 
 describe("the samples a listing offers are the ones boot admitted", () => {
   test("a process that never started seeding offers no sample, even when both files exist", async () => {
-    const sqliteFile = path.join(tempDir(), "sample-employees.db");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = sqliteFile;
+    const plantedFile = path.join(tempDir(), PLANTED_SAMPLE_FILE);
+    process.env[PLANTED_SAMPLE_PATH] = plantedFile;
     useTempSamplePath();
-    fs.writeFileSync(sqliteFile, "");
+    fs.writeFileSync(plantedFile, "");
     fs.writeFileSync(file, "");
     setSampleSeedState(SAMPLE_SEED_ID, { phase: "seeding" });
 
@@ -156,24 +171,24 @@ describe("the samples a listing offers are the ones boot admitted", () => {
   });
 
   test("a change to the environment after seeding changes neither what is listed nor where, nor what is pending", async () => {
-    const sqliteFile = path.join(tempDir(), "sample-employees.db");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = sqliteFile;
+    const plantedFile = path.join(tempDir(), PLANTED_SAMPLE_FILE);
+    process.env[PLANTED_SAMPLE_PATH] = plantedFile;
     useTempSamplePath();
-    fs.writeFileSync(sqliteFile, "");
+    fs.writeFileSync(plantedFile, "");
     fs.writeFileSync(file, "");
-    await startSampleSeeding();
+    await startSampleSeeding(planted.packages, PLANTED_FIRST_ORDER);
 
     const elsewhere = path.join(tempDir(), "elsewhere.libredb");
     fs.writeFileSync(elsewhere, "");
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = elsewhere;
-    process.env.SQLITE_EMBEDDED_SAMPLE = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
     process.env.LIBREDB_ENABLED_PROVIDERS = "postgres";
 
     const listed = (await getManagedConnections(["admin"]))
       .filter((c) => c.seedId.endsWith("-embedded-sample"))
       .map((c) => [c.seedId, c.database]);
     expect(listed).toEqual([
-      [SQLITE_SAMPLE_SEED_ID, sqliteFile],
+      [PLANTED_SAMPLE_SEED_ID, plantedFile],
       [SAMPLE_SEED_ID, file],
     ]);
     setSampleSeedState(SAMPLE_SEED_ID, { phase: "seeding" });
@@ -181,7 +196,7 @@ describe("the samples a listing offers are the ones boot admitted", () => {
   });
 
   test("a sample boot found unavailable stays unavailable after the environment changes", async () => {
-    process.env.SQLITE_EMBEDDED_SAMPLE = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
     useTempSamplePath();
     process.env.SEED_ASSETS_DIR = tempDir(); // empty: the asset is missing
     await startSampleSeeding();
@@ -202,7 +217,7 @@ describe("the samples a listing offers are the ones boot admitted", () => {
 
 describe("a sample whose file is lost after boot", () => {
   beforeEach(() => {
-    process.env.SQLITE_EMBEDDED_SAMPLE = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
   });
 
   /** The unavailable warnings about this sample, as [reason, target]. */
@@ -297,34 +312,35 @@ describe("a sample whose file is lost after boot", () => {
 
 describe("both samples while they copy, and after a copy fails", () => {
   test("both samples are pending while they copy", async () => {
-    const sqliteFile = path.join(tempDir(), "sample-employees.db");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = sqliteFile;
+    const plantedFile = path.join(tempDir(), PLANTED_SAMPLE_FILE);
+    process.env[PLANTED_SAMPLE_PATH] = plantedFile;
     useTempSamplePath();
-    fs.writeFileSync(sqliteFile, "");
+    fs.writeFileSync(plantedFile, "");
     fs.writeFileSync(file, "");
-    await seedSamples();
-    setSampleSeedState(SQLITE_SAMPLE_SEED_ID, { phase: "seeding" });
+    await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
+    setSampleSeedState(PLANTED_SAMPLE_SEED_ID, { phase: "seeding" });
     setSampleSeedState(SAMPLE_SEED_ID, { phase: "seeding" });
-    expect(getPendingSeeds()).toEqual([SQLITE_SAMPLE_SEED_ID, SAMPLE_SEED_ID]);
-    setSampleSeedState(SQLITE_SAMPLE_SEED_ID, { phase: "done" });
+    expect(getPendingSeeds()).toEqual([PLANTED_SAMPLE_SEED_ID, SAMPLE_SEED_ID]);
+    setSampleSeedState(PLANTED_SAMPLE_SEED_ID, { phase: "done" });
     expect(getPendingSeeds()).toEqual([SAMPLE_SEED_ID]);
   });
 
   test("a failed sample is listed unavailable for the roles it is offered to", async () => {
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(tempDir(), "sample-employees.db");
+    process.env[PLANTED_SAMPLE_PATH] = path.join(tempDir(), PLANTED_SAMPLE_FILE);
     useTempSamplePath();
-    process.env.SEED_ASSETS_DIR = tempDir(); // empty: both assets are missing
-    await startSampleSeeding();
+    process.env.SEED_ASSETS_DIR = tempDir(); // empty: the row's asset is missing
+    fs.rmSync(path.join(planted.declared.artifact, "sample", "data.db")); // and the declared one's
+    await startSampleSeeding(planted.packages, PLANTED_FIRST_ORDER);
 
-    const failed = (seedId: string, name: string) => ({
+    const failed = (seedId: string, name: string, source?: "package") => ({
       seedId,
       name,
       reason: "asset-missing" as const,
-      sentence: unavailableSentence("asset-missing"),
+      sentence: unavailableSentence("asset-missing", undefined, source),
     });
     expect(getPendingSeeds()).toEqual([]);
     expect(getUnavailableSamples(["admin"])).toEqual([
-      failed(SQLITE_SAMPLE_SEED_ID, "Sample (Employees)"),
+      failed(PLANTED_SAMPLE_SEED_ID, PLANTED_SAMPLE_NAME, "package"),
       failed(SAMPLE_SEED_ID, "Sample (LibreDB)"),
     ]);
     expect(getUnavailableSamples(["user"])).toEqual([failed(SAMPLE_SEED_ID, "Sample (LibreDB)")]);
@@ -333,7 +349,7 @@ describe("both samples while they copy, and after a copy fails", () => {
   });
 
   test("a sample whose file exists is listed, not unavailable, whatever its state says", async () => {
-    process.env.SQLITE_EMBEDDED_SAMPLE = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
     useTempSamplePath();
     fs.writeFileSync(file, "");
     await seedSamples();
@@ -364,10 +380,10 @@ describe("both samples while they copy, and after a copy fails", () => {
   test("a target refused at admission is never listed although its file exists, and is listed unavailable", async () => {
     const shared = path.join(tempDir(), "one.db");
     fs.writeFileSync(shared, "");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = shared;
+    process.env[PLANTED_SAMPLE_PATH] = shared;
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = shared;
-    await startSampleSeeding();
-    expect((await getManagedConnections(["admin"])).map((c) => c.seedId)).toEqual([SQLITE_SAMPLE_SEED_ID]);
+    await startSampleSeeding(planted.packages, PLANTED_FIRST_ORDER);
+    expect((await getManagedConnections(["admin"])).map((c) => c.seedId)).toEqual([PLANTED_SAMPLE_SEED_ID]);
     expect(getUnavailableSamples(["user"])).toEqual([
       {
         seedId: SAMPLE_SEED_ID,

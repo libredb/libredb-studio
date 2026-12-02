@@ -48,7 +48,12 @@ COPY package.json bun.lock bunfig.toml ./
 COPY patches ./patches
 COPY packages/grant-register/package.json ./packages/grant-register/
 COPY packages/provider-sdk/package.json ./packages/provider-sdk/
+COPY packages/provider-clickhouse/package.json ./packages/provider-clickhouse/
 COPY packages/provider-kafka/package.json ./packages/provider-kafka/
+COPY packages/provider-libsql/package.json ./packages/provider-libsql/
+COPY packages/provider-mqtt/package.json ./packages/provider-mqtt/
+COPY packages/provider-sparkplug/package.json ./packages/provider-sparkplug/
+COPY packages/provider-sqlite/package.json ./packages/provider-sqlite/
 RUN bun install --frozen-lockfile
 
 # Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers

@@ -1,18 +1,19 @@
 import { describe, test, expect } from "bun:test";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import * as fs from "fs";
 import * as path from "path";
 import ts from "typescript";
 import { createDatabaseProvider } from "@/lib/db/factory";
-import type { ProviderCapabilities } from "@/lib/db/types";
 import { censusConnection } from "../../helpers/census-connection";
+import { censusOf } from "../../helpers/engine-census";
 import { platformTimeoutMs } from "../../helpers/platform-timeout";
 import { typeIdsOfProviderFile } from "../../helpers/provider-directory-map";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /**
  * `containerPathShapes` as every shipped type-id declares it (#1147).
  *
- * The expectation is transcribed from the issue's table and never derived from the build.
+ * The expectation is transcribed from the issue's table and never derived from the build: each legacy engine's
+ * `containerPathShapes` in its census module (tests/helpers/engine-census/).
  * The eighteen providers that call `assertContainerPathShape` declare a value explicitly; the
  * six that call no kernel check and declare no container level (elasticsearch, opensearch,
  * prometheus, etcd, qdrant, influxdb3) leave it absent, which the kernel reads as `exact`: the same `[]`-only set
@@ -22,87 +23,20 @@ import { typeIdsOfProviderFile } from "../../helpers/provider-directory-map";
  *
  * It reads the field DIRECTLY on purpose. A census of the declaration must tell absent from
  * `exact`, and `acceptedContainerShapes()` collapses the two, which is its job and not this
- * file's. A Record, so a new bundled engine (`BundledEngineId`) is a compile error here rather than an
- * engine this census silently skips.
+ * file's. Every legacy engine has exactly one census module (tests/unit/engine-census-modules.test.ts), so a new
+ * bundled engine without one fails by name rather than being an engine this census silently skips.
  *
  * Nothing here connects: `createDatabaseProvider` builds each provider from
  * `CENSUS_CONNECTION`'s unconnected configurations, which is what `POST /api/db/provider-meta`
  * does before it serialises `getCapabilities()`.
  */
-const EXPECTED_CONTAINER_PATH_SHAPES: Readonly<
-  Record<BundledEngineId, NonNullable<ProviderCapabilities["containerPathShapes"]> | "absent">
-> = Object.freeze({
-  postgres: "exact",
-  mysql: "exact",
-  sqlite: "exact",
-  libsql: "exact",
-  oracle: "exact",
-  db2: "exact",
-  clickhouse: "exact",
-  druid: "exact",
-  cassandra: "exact",
-  mongodb: "exact",
-  redis: "exact",
-  milvus: "exact",
-  // Its one level is the database (InfluxDB spec I11), checked in influxql-provider.ts.
-  influxdb: "exact",
-  // Two levels, the catalog and the database, each path exactly as deep (design 2.4).
-  databend: "exact",
-  bigquery: "exact",
-  // Two levels, the database and the schema, each path exactly as deep.
-  snowflake: "exact",
-  spark: "exact",
-  // No container level at all: buckets are object rows, so no path shape is declared.
-  s3: "absent",
-  kubernetes: "exact",
-  mqtt: "absent",
-  // No container level at all: collections are object rows and deeper paths are Keys panel levels.
-  firestore: "absent",
-  rabbitmq: "exact",
-  // One connection is one server endpoint: there is no container level to shape (#1677).
-  opcua: "absent",
-  // One level, the agent's devices, and a path is the device name exactly as the probe document
-  // spells it: nothing is prefixed and nothing is derived (#1722).
-  mtconnect: "exact",
-  // A container is one unit id, written as the number the map holds: nothing is prefixed and nothing
-  // is derived (#1723).
-  modbus: "prefixes",
-  // datastore and a module), which is the same shape the other absent engines are in.
-  netconf: "absent",
-  snmp: "absent",
-  // ABSENT, and measuring the landed rule rather than the behaviour is what corrected this: the old
-  // row said `exact` and described the BEHAVIOUR truthfully (two levels, group then edge node, each
-  // spelled as the topic spells it, 4.1), but the landed rule is stricter - a type-id declares a value
-  // IF AND ONLY IF its provider calls `assertContainerPathShape`, and this provider calls it nowhere
-  // (`grep -rn assertContainerPathShape providers/industrial/sparkplug` is empty). The kernel reads an
-  // absent field as `exact` anyway, so nothing a user sees changes; what was wrong was claiming a
-  // DECLARATION that does not exist. This provider checks its own levels itself (`parseTopic` refuses a
-  // device level where the namespace has none), which is the shape the other absent engines are in.
-  sparkplug: "absent",
-  libredb: "exact",
-  duckdb: "prefixes",
-  mssql: "prefixes",
-  trino: "prefixes",
-  couchbase: "prefixes",
-  elasticsearch: "absent",
-  opensearch: "absent",
-  prometheus: "absent",
-  etcd: "absent",
-  neo4j: "absent",
-  qdrant: "absent",
-  weaviate: "absent",
-  // No container level (R16): its tables are top-level objects of the session database, the Qdrant shape.
-  influxdb3: "absent",
-  oxia: "absent",
-});
-
-const TYPES = Object.keys(EXPECTED_CONTAINER_PATH_SHAPES) as BundledEngineId[];
+const TYPES = [...legacyEngineIds()];
 
 describe("containerPathShapes (#1147)", () => {
   test.each(TYPES)("%s declares the container path shapes the issue's table names", async (type) => {
     const capabilities = (await createDatabaseProvider(censusConnection(type))).getCapabilities();
     const declared = Object.hasOwn(capabilities, "containerPathShapes") ? capabilities.containerPathShapes : "absent";
-    expect(declared).toBe(EXPECTED_CONTAINER_PATH_SHAPES[type]);
+    expect(declared).toBe(censusOf(type).containerPathShapes);
   });
 });
 
@@ -185,8 +119,8 @@ describe("the declaration follows the check (#1147)", () => {
     );
     expect(unknownTypeIds(callerFiles)).toEqual([]);
     const callers = callerFiles.map(providerTypeId).sort();
-    const declaring = TYPES.filter((type) => EXPECTED_CONTAINER_PATH_SHAPES[type] !== "absent").sort();
-    expect(callers).toHaveLength(26);
+    const declaring = TYPES.filter((type) => censusOf(type).containerPathShapes !== "absent").sort();
+    expect(callers.length).toBeGreaterThan(0);
     expect(callers).toEqual(declaring);
   });
 });

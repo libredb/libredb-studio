@@ -3,15 +3,35 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONNECTION_FIELDS, type ConnectionField } from "@/lib/db/connection-fields";
 import { CONNECTION_FIELDS as SECRET_CLASS } from "@/lib/storage/secret-fields";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import { engineForm } from "../../../src/backend/engine-catalog";
 import {
   FIELD_PROMPTS,
   FORM_DEFAULTS,
+  fieldInput,
   fieldLabel,
   isMaskedField,
   pathLabel,
 } from "../../../src/host/connections/field-prompts";
+import type { EngineField } from "../../../src/protocol";
+import {
+  DECLARED_FIELD_GRANTS,
+  declaresFields,
+  PACKAGE_ENGINE,
+  plantedPackageCatalog,
+} from "../../fakes/package-catalog";
 
 const FIELDS = Object.keys(FIELD_PROMPTS) as ConnectionField[];
+
+/** `name` as engines/list lists a field of Studio's own with no label, hint or placeholder of its engine's. */
+const core = (name: ConnectionField): EngineField => ({
+  name,
+  label: null,
+  hint: null,
+  placeholder: null,
+  placement: "open",
+  declared: null,
+});
 const ROOT = join(__dirname, "..", "..", "..", "..");
 
 describe("FIELD_PROMPTS", () => {
@@ -36,7 +56,6 @@ describe("FIELD_PROMPTS", () => {
       authSource: "Authentication database",
       apiKeyId: "API key ID",
       apiKeySecret: "API key secret",
-      saslMechanism: "SASL mechanism",
       allowInsecureAuth: "Allow credentials without TLS",
       dataServers: "Data servers",
       warehouse: "Warehouse",
@@ -79,7 +98,7 @@ describe("FIELD_PROMPTS", () => {
 
 describe("isMaskedField", () => {
   it("masks a field exactly when the classification calls it secret", () => {
-    for (const field of FIELDS) assert.equal(isMaskedField(field), SECRET_CLASS[field] === "secret", field);
+    for (const field of FIELDS) assert.equal(isMaskedField(core(field)), SECRET_CLASS[field] === "secret", field);
   });
 
   it("masks the credentials and nothing else, whatever the input kind", () => {
@@ -91,26 +110,53 @@ describe("isMaskedField", () => {
       "privateKey",
       "privateKeyPassphrase",
     ];
-    for (const field of masked) assert.equal(isMaskedField(field), true, field);
+    for (const field of masked) assert.equal(isMaskedField(core(field)), true, field);
     for (const field of ["host", "user", "authSource", "registerMap"] as const) {
-      assert.equal(isMaskedField(field), false, field);
+      assert.equal(isMaskedField(core(field)), false, field);
     }
+  });
+
+  it("a declared field is asked by its control and masked by its granted class", () => {
+    const form = engineForm(
+      plantedPackageCatalog(declaresFields, DECLARED_FIELD_GRANTS).engines.get(PACKAGE_ENGINE) as EngineRecord,
+    );
+    const asked = Object.fromEntries(
+      form.fields.map((field) => [field.name, [fieldLabel(field), fieldInput(field), isMaskedField(field)]]),
+    );
+    assert.deepEqual(asked, {
+      host: ["Server", "text", false],
+      port: ["Port", "port", false],
+      user: ["User", "text", false],
+      password: ["Password", "text", true],
+      database: ["Database", "text", false],
+      // A select is asked as a pick of its choices; masked only where the granted class is secret, whatever the
+      // declared class.
+      tenantRegion: ["Region", "select", false],
+      tenantPhrase: ["Tenant phrase", "text", true],
+      routeMap: ["Route map", "none", false],
+      viewNote: ["View note", "text", false],
+      planNote: ["Plan note", "text", true],
+    });
+  });
+
+  it("refuses a field that is neither one of Studio's own nor declared, naming it", () => {
+    const stray: EngineField = { ...core("host"), name: "tenantStray" };
+    assert.throws(() => fieldInput(stray), new Error("tenantStray is not a connection field this extension asks for."));
+    assert.throws(
+      () => isMaskedField(stray),
+      new Error("tenantStray is not a connection field this extension asks for."),
+    );
+    assert.throws(() => fieldLabel(stray), new Error("tenantStray is not a connection field this extension asks for."));
   });
 });
 
 describe("fieldLabel", () => {
   it("takes FIELD_PROMPTS' word where the engine gives no label", () => {
-    assert.equal(
-      fieldLabel({ name: "authSource", label: null, hint: null, placeholder: null, placement: "open" }),
-      "Authentication database",
-    );
+    assert.equal(fieldLabel(core("authSource")), "Authentication database");
   });
 
   it("takes the engine's label where it gives one", () => {
-    assert.equal(
-      fieldLabel({ name: "password", label: "Auth Token", hint: null, placeholder: null, placement: "open" }),
-      "Auth Token",
-    );
+    assert.equal(fieldLabel({ ...core("password"), label: "Auth Token" }), "Auth Token");
   });
 });
 

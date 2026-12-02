@@ -33,8 +33,8 @@ export const MCP_CONNECTIONS_UNREADABLE_TEXT =
  *
  * Acquisition goes through the provider factory alone, by what the connection's engine record offers:
  * `acquireExecutionProfileProvider` (`acquire`) for a record that offers execution profiles, a legacy engine's, and for
- * a provider package's record, whose sessions open through its package with no agent credential and no read roots
- * (clause C-109), its read-only metadata session for its schema (`metadataTarget`, `readOnlyMetadataSession` in
+ * a provider package's record, whose read-only sessions open through its package as the seed's agent credential where
+ * the connection states one and with no read roots (clause C-109), its read-only metadata session for its schema (`metadataTarget`, `readOnlyMetadataSession` in
  * src/lib/api/editor-provider.ts) and its read-only statement session for its own language's statements
  * (`statementTarget`, `readOnlyStatementSession` there). The factory joins concurrent first opens of one connection and
  * profile or session into one open, on its own key, and a failed one is retried by the next caller
@@ -90,7 +90,7 @@ export function mcpCaller(authInfo: AuthInfo): McpCaller {
 async function resolvedSecrets(connection: ManagedConnection): Promise<ManagedConnection> {
   if (connection.literal) return connection;
   try {
-    return await resolveVaultCredentials(connection);
+    return await resolveVaultCredentials(connection, servedEngineRecord(connection.type).connection.resolvableFields);
   } catch (error) {
     if (!(error instanceof VaultError)) throw error;
     logger.error("Could not read a seed connection's Vault reference for MCP", redactError(error), {
@@ -112,28 +112,23 @@ async function resolvedSecrets(connection: ManagedConnection): Promise<ManagedCo
  * `agentCredentialRequired` grant (`grantsOf`, injectable for the tests), never a type-id branch; the sentence names no
  * engine. A type the server's engine catalog serves no record of is refused through it (`servedEngineRecord`) before
  * any grant is read; `acquire` and `metadataTarget` call this check first, so such a connection is refused before any
- * secret is read or any provider built. A provider package's session opens through its package, which receives no
- * agent credential (clause C-109), so where the grant requires one on a record that offers no execution profile the
- * connection is refused whatever it carries: setting a field cannot help, and the sentence says so.
+ * secret is read or any provider built. A provider package's record is held to it as a legacy record is: its
+ * read-only sessions open as the seed's agent credential (clause C-109), held to the engine's form by the factory
+ * (`agentSessionConnection` in src/lib/db/factory.ts).
  *
  * @throws {ProviderUnavailableError} For an engine only refused provider packages name.
  * @throws {UnknownProviderError} For a type that names no engine (FND-1).
  * @throws {StudioProfileRefusal} `AGENT_CREDENTIAL_REQUIRED`, for a connection with no agent credential where its
- * engine record requires one, and for every connection of a record that requires one and offers no execution profile.
+ * engine record requires one.
  */
 export function assertAgentCredentialWhereRequired(
   connection: ManagedConnection,
   grantsOf: (type: DatabaseType) => Pick<EngineGrants, "agentCredentialRequired"> = (type) =>
     servedEngineRecord(type).grants,
 ): void {
-  const engine = servedEngineRecord(connection.type);
+  // Refuses a type the catalog serves no record of, before any grant is read, whatever `grantsOf` reads.
+  servedEngineRecord(connection.type);
   if (!grantsOf(connection.type).agentCredentialRequired) return;
-  if (!engine.offers.executionProfiles) {
-    throw new StudioProfileRefusal(
-      `Connection "${connection.id}" is read by MCP only under a read credential of its own, and its engine's session opens through its provider package, which receives none, so MCP cannot read it: an operator reads it in the editor instead.`,
-      "AGENT_CREDENTIAL_REQUIRED",
-    );
-  }
   if (connection.agentUser !== undefined || connection.agentPassword !== undefined) return;
   throw new StudioProfileRefusal(
     `Connection "${connection.id}" is read by MCP only under a read credential of its own (agentUser and agentPassword), and it has none: an operator sets agentUser and agentPassword on this seed.`,
@@ -178,8 +173,9 @@ export function assertReadRootsWhereRequired(
 /**
  * The scrub of the providers MCP opens for `connection`, of `engine` (src/lib/db/operations/provider-text.ts): the
  * profiled providers' for a record that offers execution profiles, whose open hands the agent password in place of the
- * connection's own where one is configured, and every provider's for a provider package's record, whose open receives
- * the connection's own login (clause C-109).
+ * connection's own where one is configured, and every secret of the connection for a provider package's record, the
+ * connection's own password beside the agent's: its read-only sessions receive the agent credential where the seed
+ * states one and the connection's own otherwise (clause C-109), and `"any"` is a superset of what either receives.
  */
 export function mcpTextScrub(connection: ManagedConnection, engine: EngineRecord): ProviderTextScrub {
   return connectionTextScrub(
@@ -257,8 +253,9 @@ export class McpConnectionContext {
    * with the caller's `wait` as `acquire` opens a legacy engine's provider (`readOnlyMetadataSession` in
    * src/lib/api/editor-provider.ts, clause C-66): under the caller's editor posture, through the package's own `open`
    * under the read-only policy that sends no statement, shared with agent mode's grounding walk and curated readings
-   * of the same connection, owner and posture, never with the editor's tree reads except on a connection that serves
-   * one session, and refused by name by the opener for a connection that configures an agent credential.
+   * of the same connection, owner and posture, never with the editor's tree reads, opened as the seed's agent
+   * credential where the connection states one and refused by name by the opener for one the engine's grant does not
+   * take.
    *
    * @throws {Error} A host defect: for a record that offers execution profiles, whose schema MCP reads under the
    *   agent-operations profile (`acquire`).

@@ -20,7 +20,7 @@ import { type EtcdCommand, type EtcdParseLimits, parseEtcdCommand } from "@/lib/
 import { ETCD_READ_BOUNDS } from "@/lib/db/providers/keyvalue/etcd/execute";
 import { assessCommand } from "@/lib/db/providers/keyvalue/etcd/guard";
 import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredLevels } from "@/lib/db/object-kinds";
@@ -29,8 +29,6 @@ import { type GraphKindId, graphObjectSegment } from "@/lib/db/graph/objects";
 import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
 import { parseConsole } from "@/lib/db/console/parser";
 import { toJsonText } from "@/lib/db/console/tagged-json";
-import { milvusSelectQuery, milvusTableQuery } from "@/lib/db/providers/vector/milvus/generators";
-import { MILVUS_CONSOLE, MILVUS_ROUTES } from "@/lib/db/providers/vector/milvus/routes";
 import { qdrantSelectQuery, qdrantTableQuery } from "@/lib/db/providers/vector/qdrant/generators";
 import { parseOxiaCommand } from "@/lib/languages/oxiacli/commands";
 import { oxiaSelectQuery, oxiaTableQuery } from "@/lib/db/providers/keyvalue/oxia/generators";
@@ -43,7 +41,7 @@ import { evaluateInfluxql } from "@/lib/languages/influxql/policy";
 import { influxqlSelectQuery, influxqlTableQuery } from "@/lib/db/providers/timeseries/influxdb/influxql-generators";
 import { InfluxqlQuoteError } from "@/lib/db/providers/timeseries/influxdb/influxql-quote";
 import { offersSchemaDiagram } from "@/lib/db/types";
-import { bundledGeneratorCatalog, generatorEngine } from "../../helpers/generator-engine";
+import { bundledGeneratorCatalog, generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 // ============================================================================
@@ -580,66 +578,6 @@ describe("Couchbase (SQL++) generation", () => {
     expect(quoteObjectPath(["inventory", "hotel"], generatorEngine("couchbase"), couchbaseCaps)).toBe(
       "`inventory`.`hotel`",
     );
-  });
-});
-
-// ============================================================================
-// ClickHouse (issue #264) — no dialect branch of its own, and that is the claim
-// under test: every string below was run against ClickHouse 26.7.1 and accepted.
-// ============================================================================
-
-describe("ClickHouse (8123) generation", () => {
-  const clickhouseCaps = makeCaps({ defaultPort: 8123 });
-
-  test("generateTableQuery emits the bare statement", () => {
-    expect(generateTableQuery(["events"], generatorEngine("clickhouse"), clickhouseCaps)).toBe("SELECT * FROM events;");
-  });
-
-  test("generateTableQuery qualifies and quotes a database-scoped table per segment", () => {
-    // Cross-database tables are addressed as `database.table`, so the dot must stay
-    // a separator; ClickHouse is case-sensitive, so a mixed-case name needs quoting.
-    expect(generateTableQuery(["demo", "Events"], generatorEngine("clickhouse"), clickhouseCaps)).toBe(
-      'SELECT * FROM demo."Events";',
-    );
-  });
-
-  test("generateSelectQuery emits a double-quoted column list and LIMIT 100", () => {
-    const cols: ColumnSchema[] = [
-      { name: "id", type: "Int32", nullable: false, isPrimary: true },
-      { name: "Name", type: "Nullable(String)", nullable: true, isPrimary: false },
-    ];
-    expect(generateSelectQuery(["demo", "regtest"], cols, generatorEngine("clickhouse"), clickhouseCaps)).toBe(
-      'SELECT\n  id,\n  "Name"\nFROM demo.regtest\nWHERE 1=1\nLIMIT 100;',
-    );
-  });
-
-  test("no generated bound at all, so there is none to misplace (#264 re-aimed)", () => {
-    // The old shape of this guard pinned the generated `LIMIT 50` as the LAST clause,
-    // because `... FORMAT TSV LIMIT 1` is a syntax error while `... LIMIT 1 FORMAT TSV`
-    // is not. #816 removed the generated bound, so there is nothing here to misplace.
-    //
-    // THE HAZARD MOVED, it did not go away: the limiter still appends a bound to
-    // whatever the user typed. Its answer for a statement ending in `FORMAT` or
-    // `SETTINGS` - return it untouched with `wasLimited: false`, which is why the
-    // route then offers no Load More - is pinned in
-    // tests/integration/db/clickhouse-provider.test.ts, not here.
-    const out = generateTableQuery(["events"], generatorEngine("clickhouse"), clickhouseCaps);
-    expect(out).toBe("SELECT * FROM events;");
-    expect(out).not.toContain("LIMIT");
-  });
-
-  test("quoteIdentifier keeps plain lowercase bare and double-quotes anything else", () => {
-    // ClickHouse never folds case, so quoting is only about parseability, and its
-    // quote character is the double quote the default branch already emits.
-    expect(quoteIdentifier("events", generatorEngine("clickhouse"), clickhouseCaps)).toBe("events");
-    expect(quoteIdentifier("Events", generatorEngine("clickhouse"), clickhouseCaps)).toBe('"Events"');
-    expect(quoteIdentifier("weird name", generatorEngine("clickhouse"), clickhouseCaps)).toBe('"weird name"');
-    expect(quoteIdentifier('we"ird', generatorEngine("clickhouse"), clickhouseCaps)).toBe('"we""ird"');
-  });
-
-  test("quoteObjectPath keeps the database separator intact", () => {
-    expect(quoteObjectPath(["demo", "regtest"], generatorEngine("clickhouse"), clickhouseCaps)).toBe("demo.regtest");
-    expect(quoteObjectPath(["demo", "Events"], generatorEngine("clickhouse"), clickhouseCaps)).toBe('demo."Events"');
   });
 });
 
@@ -1238,11 +1176,6 @@ describe("quoteIdentifier", () => {
     ).toBe('"ContractExtractionPromptTemplate"');
   });
 
-  test("SQLite (defaultPort null): double-quotes mixed-case names", () => {
-    expect(quoteIdentifier("users", generatorEngine("sqlite"), makeCaps({ defaultPort: null }))).toBe("users");
-    expect(quoteIdentifier("Customer", generatorEngine("sqlite"), makeCaps({ defaultPort: null }))).toBe('"Customer"');
-  });
-
   test("Oracle: leaves plain UPPERCASE unquoted, quotes anything else", () => {
     expect(quoteIdentifier("USERS", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe("USERS");
     // lowercase/mixed must be quoted because Oracle folds unquoted to UPPER
@@ -1778,7 +1711,11 @@ describe("generateSelectQuery — Redis dialect", () => {
 
 describe("the generated statement addresses an object by its path", () => {
   const mssqlCaps = makeCaps({ defaultPort: 1433 });
-  const clickhouseCaps = makeCaps({ defaultPort: 8123 });
+  // A planted SQL package engine that states no SQL generator forms, so Studio's shared forms write its statements, as
+  // they wrote the ones the live cases below were measured with; and the fixture capabilities those cases were written
+  // against.
+  const shared = plantedSqlEngines().shared.engine;
+  const sharedCaps = makeCaps({ defaultPort: 8123 });
   // What `OracleProvider.getCapabilities()` declares, including the terminator: the
   // generator reads the DECLARATION, so a fixture without it would pin nothing.
   const oracleCaps = makeCaps({ defaultPort: 1521, statementTerminator: "none" });
@@ -1794,15 +1731,6 @@ describe("the generated statement addresses an object by its path", () => {
     );
   });
 
-  test("ClickHouse qualifies a table in a non-default database", () => {
-    // Reproduced on ClickHouse 25.8 with the connection defaulted to `demo`: clicking
-    // `reporting.regions` generated `SELECT * FROM regions LIMIT 50;` and the server
-    // answered `Code: 60 ... Maybe you meant reporting.regions?`.
-    expect(generateTableQuery(["reporting", "regions"], generatorEngine("clickhouse"), clickhouseCaps)).toBe(
-      "SELECT * FROM reporting.regions;",
-    );
-  });
-
   test("Oracle qualifies a table in another owner", () => {
     expect(generateTableQuery(["REPORTING", "REPORT_DAILY"], generatorEngine("oracle"), oracleCaps)).toBe(
       "SELECT * FROM REPORTING.REPORT_DAILY",
@@ -1813,14 +1741,12 @@ describe("the generated statement addresses an object by its path", () => {
     // Deliberate, and the reason the fix is here rather than at the call site: no
     // capability declares which container a connection defaulted to, and the qualified
     // form is valid wherever the bare one is.
-    expect(generateTableQuery(["demo", "orders"], generatorEngine("clickhouse"), clickhouseCaps)).toBe(
-      "SELECT * FROM demo.orders;",
-    );
+    expect(generateTableQuery(["demo", "orders"], shared, sharedCaps)).toBe("SELECT * FROM demo.orders;");
   });
 
   test("Generate Query qualifies the same way Select Top N does", () => {
     const cols: ColumnSchema[] = [{ name: "id", type: "Int64", nullable: false, isPrimary: true }];
-    expect(generateSelectQuery(["reporting", "regions"], cols, generatorEngine("clickhouse"), clickhouseCaps)).toBe(
+    expect(generateSelectQuery(["reporting", "regions"], cols, shared, sharedCaps)).toBe(
       "SELECT\n  id\nFROM reporting.regions\nWHERE 1=1\nLIMIT 100;",
     );
   });
@@ -1828,17 +1754,15 @@ describe("the generated statement addresses an object by its path", () => {
   // --- B. a name that contains a dot ---------------------------------------
 
   test("a dot inside a NAME is not read as a qualifier", () => {
-    // The live case: ClickHouse holds `.inner_id.fake` in `demo`. Splitting the name
-    // generated `SELECT * FROM "".inner_id.fake LIMIT 50;`, a syntax error at position 15.
-    expect(generateTableQuery(["demo", ".inner_id.fake"], generatorEngine("clickhouse"), clickhouseCaps)).toBe(
+    // The live case, measured on ClickHouse, which holds `.inner_id.fake` in `demo`. Splitting
+    // the name generated `SELECT * FROM "".inner_id.fake LIMIT 50;`, a syntax error at position 15.
+    expect(generateTableQuery(["demo", ".inner_id.fake"], shared, sharedCaps)).toBe(
       'SELECT * FROM demo.".inner_id.fake";',
     );
   });
 
   test("a one-segment path whose name holds dots stays ONE identifier", () => {
-    expect(generateTableQuery([".inner_id.fake"], generatorEngine("clickhouse"), clickhouseCaps)).toBe(
-      'SELECT * FROM ".inner_id.fake";',
-    );
+    expect(generateTableQuery([".inner_id.fake"], shared, sharedCaps)).toBe('SELECT * FROM ".inner_id.fake";');
   });
 
   test("no string-splitting spelling of a name survives anywhere in the module", () => {
@@ -1902,12 +1826,8 @@ describe("the generated statement addresses an object by its path", () => {
   // --- an address with no segments is refused rather than spelled ----------
 
   test("an empty address is refused by both generators", () => {
-    expect(() => generateTableQuery([], generatorEngine("clickhouse"), clickhouseCaps)).toThrow(
-      "the object address has no segments",
-    );
-    expect(() => generateSelectQuery([], [], generatorEngine("clickhouse"), clickhouseCaps)).toThrow(
-      "the object address has no segments",
-    );
+    expect(() => generateTableQuery([], shared, sharedCaps)).toThrow("the object address has no segments");
+    expect(() => generateSelectQuery([], [], shared, sharedCaps)).toThrow("the object address has no segments");
   });
 });
 
@@ -2123,7 +2043,7 @@ describe("PromQL tree click (#1085)", () => {
 // ============================================================================
 
 /** The real provider's declaration: its constructor validates and opens nothing (#1089 3.1). */
-const etcdCaps = new EtcdProvider(CENSUS_CONNECTION.etcd).getCapabilities();
+const etcdCaps = new EtcdProvider(censusConnection("etcd")).getCapabilities();
 
 /** The bounds the provider parses a command under (keyvalue/etcd/index.ts `parseLimits`), at a 30 s query timeout. */
 const ETCD_PARSE_LIMITS: EtcdParseLimits = {
@@ -2599,7 +2519,7 @@ describe("the module's exports, for a PromQL connection (#1085)", () => {
 // ============================================================================
 
 /** The real provider's declaration: its constructor validates and opens nothing. */
-const neo4jCaps = new Neo4jProvider(CENSUS_CONNECTION.neo4j).getCapabilities();
+const neo4jCaps = new Neo4jProvider(censusConnection("neo4j")).getCapabilities();
 const graphPath = (kind: GraphKindId, name: string): string[] => ["neo4j", graphObjectSegment(kind, name)];
 
 describe("Cypher tree click and Generate Query (Neo4j spec 6.5)", () => {
@@ -2662,46 +2582,6 @@ describe("Cypher tree click and Generate Query (Neo4j spec 6.5)", () => {
   });
 });
 
-// Milvus (vector-family spec 5.7): both generators read the DIALECT_GENERATORS record, which writes the provider's own
-// browser-safe text, and every output is a request the real console parser accepts.
-describe("generateTableQuery and generateSelectQuery: Milvus", () => {
-  const milvusCaps = makeCaps({ queryLanguage: "json", queryDialect: "milvus", supportsExplain: false });
-  const path = ["default", "docs_int64"];
-  const columns: ColumnSchema[] = [
-    { name: "id", type: "Int64", nullable: false, isPrimary: true },
-    { name: "seq", type: "Int64", nullable: false, isPrimary: false },
-    { name: "vec", type: "FloatVector(8)", nullable: false, isPrimary: false },
-    { name: "title", type: "VarChar(256)", nullable: false, isPrimary: false },
-  ];
-
-  test("the tree click on a Milvus collection writes the entities/query request, never a MongoDB find", () => {
-    const text = generateTableQuery(path, generatorEngine("milvus"), milvusCaps, columns);
-    expect(text).toBe(milvusTableQuery(path));
-    const request = parseConsole(MILVUS_CONSOLE, MILVUS_ROUTES, text);
-    expect(request.route.template).toBe("entities/query");
-    expect(JSON.parse(toJsonText(request.body))).toEqual({
-      dbName: "default",
-      collectionName: "docs_int64",
-      filter: "",
-      limit: 100,
-    });
-  });
-
-  test("Generate Command on a Milvus collection writes a runnable search over its first dense vector field", () => {
-    const text = generateSelectQuery(path, columns, generatorEngine("milvus"), milvusCaps);
-    expect(text).toBe(milvusSelectQuery(path, columns));
-    const request = parseConsole(MILVUS_CONSOLE, MILVUS_ROUTES, text);
-    expect(request.route.template).toBe("entities/search");
-    const body = JSON.parse(toJsonText(request.body)) as Record<string, unknown>;
-    expect([body.dbName, body.collectionName, body.annsField, (body.data as number[][])[0].length]).toEqual([
-      "default",
-      "docs_int64",
-      "vec",
-      8,
-    ]);
-  });
-});
-
 // Qdrant (vector-family spec 6.7): both generators read the DIALECT_GENERATORS record, which writes the provider's own
 // browser-safe text, and every output is a request the real console parser accepts.
 describe("generateTableQuery and generateSelectQuery: Qdrant", () => {
@@ -2747,7 +2627,7 @@ describe("the influxql arms", () => {
   let influxCaps: ProviderCapabilities;
 
   beforeAll(async () => {
-    influxCaps = (await createDatabaseProvider(CENSUS_CONNECTION.influxdb)).getCapabilities();
+    influxCaps = (await createDatabaseProvider(censusConnection("influxdb"))).getCapabilities();
   });
 
   test("the InfluxDB (InfluxQL) provider declares the influxql language these arms read", () => {

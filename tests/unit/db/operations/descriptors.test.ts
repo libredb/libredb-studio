@@ -1,7 +1,9 @@
 import { describe, test, expect } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
+import path from "node:path";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
+import { composeDeclaredAdmission, declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
 import { acmereadText } from "../../../helpers/declared-agent-language";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import {
@@ -21,6 +23,20 @@ import {
   sqlQueryReadDescriptor,
   sqlTableProfileDescriptor,
 } from "@/lib/db/operations/descriptors";
+
+/** Studio's statement language modules, one directory each beside the engine overlays' directory. */
+const LANGUAGES = path.resolve(import.meta.dir, "../../../../src/lib/agent/languages");
+
+/** The one admission of `data`'s request form, which names no package reader. */
+function admissionOf(data: NonNullable<StatementLanguageData>) {
+  const form = data.agent?.request;
+  if (form === undefined) throw new Error("the planted data states no agent part");
+  return composeDeclaredAdmission(form, null);
+}
+
+/** The read descriptor of `data`, admitted by its own form. */
+const readDescriptorOf = (data: NonNullable<StatementLanguageData>) =>
+  declaredLanguageReadDescriptor(data, admissionOf(data));
 
 /**
  * Statement language data named `acmeread` whose agent part admits `{"read": "topics"}` alone, by a generated sentence,
@@ -88,43 +104,28 @@ const canonicalDescriptors = [
 describe("canonical operation registry", () => {
   test("registers exactly the canonical descriptors: no write, DDL, or admin operation exists", () => {
     // Every id below is a read, each for the reason its docblock states; the exact-array equality is the one place a
-    // descriptor, a write, DDL or admin one included, can be added without somebody noticing.
+    // descriptor, a write, DDL or admin one included, can be added without somebody noticing. The statement reads are
+    // one per statement language module Studio holds, a directory under src/lib/agent/languages/, read from the tree.
     const registry = createCanonicalOperationRegistry();
-    expect(registry.registeredIds()).toEqual([
-      "cluster.usage.read",
-      "cluster.workloads.read",
-      "cypher.query.read",
-      "db.operations.read",
-      "db.schema.read",
-      "etcdctl.query.read",
-      "fsquery.query.read",
-      "influxql.query.read",
-      "kubectl.query.read",
-      "libredbkv.query.read",
-      "milvusrpc.query.read",
-      "modbusread.query.read",
-      "mongo.plan.estimate",
-      "mongo.query.read",
-      "mongo.schema.read",
-      "mongo.table.profile",
-      "mqttread.query.read",
-      "mtconnectread.query.read",
-      "netconfrpc.query.read",
-      "opcuaread.query.read",
-      "oxiacli.query.read",
-      "promql.query.read",
-      "qdrantapi.query.read",
-      "rabbitread.query.read",
-      "rediscli.query.read",
-      "s3api.query.read",
-      "snmpget.query.read",
-      "sparkplugread.query.read",
-      "sql.explain.analyze",
-      "sql.explain.estimate",
-      "sql.query.read",
-      "sql.table.profile",
-      "weaviateapi.query.read",
-    ]);
+    const languageReads = readdirSync(LANGUAGES, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== "engines")
+      .map(({ name }) => `${name}.query.read`);
+    expect(languageReads.length).toBeGreaterThan(0);
+    expect([...registry.registeredIds()].sort()).toEqual(
+      [
+        "cluster.usage.read",
+        "cluster.workloads.read",
+        "db.operations.read",
+        "db.schema.read",
+        "mongo.plan.estimate",
+        "mongo.schema.read",
+        "mongo.table.profile",
+        "sql.explain.analyze",
+        "sql.explain.estimate",
+        "sql.table.profile",
+        ...languageReads,
+      ].sort(),
+    );
   });
 
   test("the provider schema read is R0 metadata, and takes no input at all", () => {
@@ -252,7 +253,6 @@ describe("the statement-read operations", () => {
       "milvusrpc.query.read",
       "modbusread.query.read",
       "mongo.query.read",
-      "mqttread.query.read",
       "mtconnectread.query.read",
       "netconfrpc.query.read",
       "opcuaread.query.read",
@@ -263,7 +263,6 @@ describe("the statement-read operations", () => {
       "rediscli.query.read",
       "s3api.query.read",
       "snmpget.query.read",
-      "sparkplugread.query.read",
       "sql.query.read",
       "weaviateapi.query.read",
     ]);
@@ -543,7 +542,7 @@ describe("the R1 boundary contract", () => {
       expect(boundary.trim().length).toBeGreaterThan(0);
       expect(boundary).not.toMatch(/\bparser (is|bounds)\b/i);
     }
-    const declared = declaredLanguageReadDescriptor(acmereadData());
+    const declared = readDescriptorOf(acmereadData());
     if (declared.riskClass !== 1) throw new Error(`expected ${declared.id} at R1, got R${declared.riskClass}`);
     expect(declared.verification.boundary.trim().length).toBeGreaterThan(0);
     expect(declared.verification.boundary).not.toMatch(/\bparser (is|bounds)\b/i);
@@ -553,7 +552,7 @@ describe("the R1 boundary contract", () => {
 describe("a data-declared language's read operation", () => {
   test("a data-declared language's read operation keeps the id <language>.query.read", () => {
     const data = acmereadData();
-    const descriptor = declaredLanguageReadDescriptor(data);
+    const descriptor = readDescriptorOf(data);
 
     expect(descriptor).toMatchObject({
       id: "acmeread.query.read",
@@ -582,7 +581,8 @@ describe("a data-declared language's read operation", () => {
     expect(inputSchema.safeParse({ statement: '{"read": "topics"}' }).success).toBe(true);
     const refused = inputSchema.safeParse({ statement: '{"read": "brokers"}' });
     expect(refused.success).toBe(false);
-    const notARead = data.agent?.request.selector?.refusal.sentence;
+    const form = data.agent?.request;
+    const notARead = form?.kind === "json-object" ? form.selector?.refusal.sentence : undefined;
     if (notARead === undefined) throw new Error("expected acmeread's selector refusal");
     expect(refused.error?.issues.map(({ path, message }) => ({ path, message }))).toEqual([
       { path: ["statement"], message: notARead },
@@ -602,8 +602,8 @@ describe("a data-declared language's read operation", () => {
   });
 
   test("language data that sends agent mode no statement has no read operation, and the builder says which", () => {
-    expect(() => declaredLanguageReadDescriptor({ ...acmereadData(), agent: null })).toThrow(
-      "The statement language acmeread states no agent part, so agent mode sends it no statement to read.",
-    );
+    expect(() =>
+      declaredLanguageReadDescriptor({ ...acmereadData(), agent: null }, admissionOf(acmereadData())),
+    ).toThrow("The statement language acmeread states no agent part, so agent mode sends it no statement to read.");
   });
 });

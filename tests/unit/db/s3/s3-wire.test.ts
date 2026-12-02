@@ -492,7 +492,12 @@ describe("the copied target grammar, held to the byte transport's", () => {
       'const TARGET_TOO_LONG = "Invalid request target: the path and query exceed 16384 bytes";',
     );
     expect(source).toContain("const MAX_TARGET_LENGTH = 16384;");
-    expect(source).toContain(
+    // The signer's rules are the SDK's, which core's byte transport stands on.
+    const signerRules = readFileSync(
+      path.join(import.meta.dir, "../../../../packages/provider-sdk/src/net/headers.ts"),
+      "utf8",
+    );
+    expect(signerRules).toContain(
       'const UNLISTED_SIGNATURE_HEADER =\n  "Invalid signature headers: the signer returned a header this transport does not list";',
     );
   });

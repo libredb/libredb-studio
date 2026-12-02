@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { AgentComposedSqlError } from "@libredb/provider-sdk/agent";
 import { asSchema } from "ai";
 import { z } from "zod";
 import {
@@ -109,6 +110,7 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
+import { plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 // The curated readings run through the host core's monitoring calls, so the file installs one for its cases.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -3568,7 +3570,7 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
   /**
    * The engine messages below are run through `mapDatabaseError` rather than having
    * a class picked for them, because that is the function every profiled provider
-   * routes its driver errors through (`sqlite.ts`, `postgres.ts`). Hand-constructing
+   * routes its driver errors through (`postgres.ts`, as SQLite's legacy provider did). Hand-constructing
    * a `QueryError` — which every other test in this describe does — is precisely the
    * mock-fidelity gap that hid a real defect: `mapDatabaseError`'s fall-through is
    * the BASE `DatabaseError`, so the most canonical failing identifier there is
@@ -3962,14 +3964,6 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
     expect(outcome.artifact.operationId).toBe("sql.query.read");
   });
 
-  test("the composed catalog read is dialect-correct for SQLite", async () => {
-    const h = harness({ connection: { ...connection, type: "sqlite" } });
-
-    await inspectSchemaTool(h.context, {});
-
-    expect(h.queryReadOnly.mock.calls[0][0]).toContain("sqlite_master");
-  });
-
   test("a schema selector is carried into the policy target, so a scope allowlist bounds it", async () => {
     const h = harness({ scope: createTargetScope("conn-1", { schemas: ["public"] }) });
 
@@ -3982,26 +3976,39 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
   });
 
   /**
-   * The composer accepts SQLite's `main` in any case; `withinAllowlist` compares
-   * case-sensitively. Declaring the model's raw spelling would therefore compose a
-   * perfectly good statement and then deny it against the only allowlist anyone
-   * would write for SQLite.
+   * A dialect that declares a schema's canonical spelling (`declaredSchema`) may accept a
+   * selector in any case, while `withinAllowlist` compares case-sensitively. Declaring the
+   * model's raw spelling would therefore compose a perfectly good statement and then deny it
+   * against the allowlist written in the canonical one. The dialect here is a planted
+   * package's, whose fold is lower case (tests/helpers/planted-sql-overlay.ts).
    */
-  test("SQLite's schema selector is declared under its canonical spelling", async () => {
-    const h = harness({
-      connection: { ...connection, type: "sqlite" },
-      scope: createTargetScope("conn-1", { schemas: ["main"] }),
+  test("a schema selector is declared under the dialect's canonical spelling", async () => {
+    const planted = plantedSqlOverlay();
+    await withCatalog(planted.catalog, async () => {
+      const outcomeUnder = async (schemas: string[]) => {
+        const run = plantedOverlayRun(planted, { mode: "agent", statementLanguage: "sql" });
+        return inspectSchemaTool(
+          { ...run.context, scope: createTargetScope("conn-1", { schemas }) },
+          { schema: "MAIN" },
+        );
+      };
+
+      expect((await outcomeUnder(["main"])).kind).toBe("completed");
+      // The declared target is the folded spelling, so an allowlist naming the raw one does not admit it.
+      const refused = await outcomeUnder(["MAIN"]);
+      if (refused.kind !== "refused") throw new Error(`expected refused, got ${refused.kind}`);
+      expect(refused.refusal).toEqual({ class: "policy-denied", reasonCode: "TARGET_OUT_OF_SCOPE" });
+      expect(planted.calls.filter(({ name }) => name === "declaredSchema").map(({ args }) => args)).toContainEqual([
+        "MAIN",
+      ]);
     });
-
-    const outcome = await inspectSchemaTool(h.context, { schema: "MAIN" });
-
-    expect(outcome.kind).toBe("completed");
   });
 
   test("an unusable selector is reported as bad tool input, not as a database failure", async () => {
-    const h = harness({ connection: { ...connection, type: "sqlite" } });
+    const h = harness();
 
-    const outcome = await inspectSchemaTool(h.context, { schema: "sales" });
+    // A backslash is refused by the composer rather than quoted (composed-sql.test.ts).
+    const outcome = await inspectSchemaTool(h.context, { schema: "sales\\" });
 
     if (outcome.kind !== "unavailable") throw new Error(`expected unavailable, got ${outcome.kind}`);
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
@@ -4219,7 +4226,7 @@ describe("readCatalog — the extension-ownership fallback retry", () => {
     expect(h.queryReadOnly).toHaveBeenCalledTimes(1);
   });
 
-  test.each(["mysql", "mssql", "duckdb", "sqlite"] as const)(
+  test.each(["mysql", "mssql", "duckdb"] as const)(
     "on %s the same error is not retried, because only PostgreSQL composes the ownership tests",
     async (type) => {
       const h = harness({ connection: { ...connection, type } }, async () => {
@@ -4303,17 +4310,6 @@ describe("inspectPlanTool — the estimating variant only", () => {
 
     if (outcome.kind !== "completed") throw new Error("expected completed");
     expect(outcome.artifact.operationId).toBe("sql.explain.estimate");
-  });
-
-  test("SQLite gets EXPLAIN QUERY PLAN", async () => {
-    const h = harness({
-      connection: { ...connection, type: "sqlite" },
-      capabilities: { ...capabilities, explainFormat: "sqlite-queryplan" },
-    });
-
-    await inspectPlanTool(h.context, { sql: "SELECT id FROM orders" });
-
-    expect(h.queryReadOnly.mock.calls[0][0]).toBe("EXPLAIN QUERY PLAN SELECT id FROM orders");
   });
 
   /**
@@ -8160,7 +8156,7 @@ describe("a name Studio's own sentence takes from the inventory", () => {
     } as unknown as AgentInventory;
     holdSnapshotForConnection(
       { ...inventory, connectionId: connection.id, fingerprint: fingerprintInventory(inventory), capturedAtMs: 1 },
-      connectionIdentity(connection),
+      connectionIdentity(connection, []),
     );
   }
 
@@ -8450,21 +8446,21 @@ describe("Studio's own refusal of a sent statement's answer", () => {
 });
 
 describe("a statement path on a provider package's engine", () => {
-  test("a statement path reached on a package engine's run is Studio's defect, before any acquisition", async () => {
-    // A provider package's engine composes no statement and acquires no profiled provider, so the drive never sends a
-    // run of one down these paths; one that arrives is a host defect, named before anything is acquired.
+  test("a statement path on a package engine whose record composes no SQL dialect refuses in Studio's words, before any acquisition", async () => {
+    // A provider package's engine composes its statements from the dialect its record grants (clause M-67); one with
+    // none composes nothing, so each composed path refuses as on a bundled engine with no composition, and acquires
+    // nothing.
     const catalog = composeServerCatalog(
       [admittedFor("acme-agent-defect", admittedManifest("acmeagentdefect"))],
       [],
       STUDIO_GRANT_REGISTER,
     );
     await withCatalog(catalog, async () => {
-      const defect =
-        'The engine "acmeagentdefect" offers no legacy provider, and this caller reads its connection as a legacy provider\'s: a host defect.';
       const h = harness({ connection: { ...connection, type: "acmeagentdefect" } });
-      await expect(inspectPlanTool(h.context, { sql: "SELECT 1" })).rejects.toThrow(defect);
-      await expect(inspectSchemaTool(h.context, { kind: "columns" })).rejects.toThrow(defect);
-      await expect(readStatisticsForGrounding(h.context, "estimates")).rejects.toThrow(defect);
+      const unsupported = { kind: "unavailable", reasonCode: "INVALID_TOOL_INPUT", detail: "UNSUPPORTED_DIALECT" };
+      expect(await inspectPlanTool(h.context, { sql: "SELECT 1" })).toMatchObject(unsupported);
+      expect(await inspectSchemaTool(h.context, { kind: "columns" })).toMatchObject(unsupported);
+      await expect(readStatisticsForGrounding(h.context, "estimates")).rejects.toBeInstanceOf(AgentComposedSqlError);
       expect(h.acquireProvider).not.toHaveBeenCalled();
     });
   });

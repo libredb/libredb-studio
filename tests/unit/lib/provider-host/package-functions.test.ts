@@ -1,0 +1,787 @@
+/**
+ * Studio's one entry into a provider package's function table (src/lib/provider-host/package-functions.ts,
+ * docs/providers/CONTRACT.md, clause M-32): `callPackageFunction` calls the function the admitted manifest names at a
+ * slot Studio binds, synchronously, with frozen copies of its arguments, and holds the answer to the slot's form with
+ * the SDK's `checkFunctionAnswer`. A refused answer or a throw is Studio's `PackageFunctionError` naming the engine and
+ * the slot, logged once by engine, slot and kind, the thrown text in neither; a throw carrying a composed SQL reason code is Studio's
+ * `AgentComposedSqlError` of that code, in Studio's words.
+ *
+ * `callCaptureBuilder` calls a catalog capture's builder through the same entry, with a copy of the rows by kind and a
+ * resolver that answers only during the call, and refuses a table whose kind that resolver did not answer.
+ *
+ * `readPackageRequest` reads one request of a granted language through the same entry: the reader is handed the text
+ * alone, an admitted answer is passed through, a refusal by a declared code answers that refusal, and every failure
+ * answers the language's generic refusal, logged once by engine, slot and kind.
+ *
+ * `checkPackageSeed` runs a seed check through the same entry: its refusals of a field the engine's seed entry may write
+ * are passed through, and every failure, a refusal of any other field among them, answers failed, logged once by
+ * engine, slot and kind.
+ *
+ * Engines are planted (`acme<case>` ids), built from the SDK's minimal manifest with an SQL overlay naming eight of the
+ * nine overlay functions, and the capture builder where a case states one, or with a text language read by its
+ * package's reader (tests/helpers/declared-agent-language.ts, `acmetextData`) and granted under its digest, served
+ * through Studio's server catalog composer; every marker is generated at run time.
+ */
+import { describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { CatalogRows, ComposedKindResolver } from "@libredb/provider-sdk/agent";
+import type { ProviderFunction } from "@libredb/provider-sdk/calls";
+import { AgentComposedSqlError } from "@/lib/agent/composed-sql-primitives";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { logger } from "@/lib/logger";
+import {
+  callCaptureBuilder,
+  callPackageFunction,
+  checkPackageSeed,
+  PackageFunctionError,
+  readPackageRequest,
+} from "@/lib/provider-host/package-functions";
+import { mcpPackageLanguageCatalog, offByOneByte } from "../../../helpers/agent-package-catalog";
+import { acmetextData } from "../../../helpers/declared-agent-language";
+import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
+import { counting, readAcmeText } from "../../../helpers/planted-request-readers";
+import { namingSeedCheck, PLANTED_SEED_CHECK, refusing, throwing } from "../../../helpers/planted-seed-checks";
+
+const COLUMNS = "/agent/overlay/dialect/catalogRead/compose/columns";
+const RELATIONS = "/agent/overlay/dialect/catalogRead/compose/relations";
+const SCHEMA = "/agent/overlay/dialect/catalogRead/declaredSchema";
+const EMAIL = "/agent/overlay/dialect/profileComposition/shapeTests/email";
+const BUILD = "/agent/overlay/dialect/statistics/build";
+const CAPTURE = "/agent/overlay/dialect/catalogCapture/build";
+
+/**
+ * The engine's agent overlay: an SQL dialect naming eight of the nine overlay functions, two composers under one name,
+ * and the capture builder `captureBuild` where `capture` is true.
+ */
+function withSqlOverlay(engine: EditableEngine, capture = false): void {
+  (engine as Record<string, unknown>).agent = {
+    statementLanguage: "sql",
+    overlay: {
+      dialect: {
+        catalogRead: {
+          compose: {
+            columns: "catalogColumns",
+            relations: "catalogColumns",
+            indexes: "catalogIndexes",
+            statistics: "catalogStatistics",
+          },
+          declaredSchema: "declaredSchema",
+          retry: null,
+          commandShaped: false,
+          mapRows: null,
+        },
+        planEstimate: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
+        profileComposition: {
+          shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
+          incomparableType: { source: "\\bjson\\b", flags: "i" },
+          uncountableType: null,
+        },
+        statistics: { probe: null, build: "statisticsBuild", limitNote: null },
+        catalogCapture: capture ? { kinds: ["columns", "indexes"], build: "captureBuild", kindWords: [] } : null,
+      },
+      grounding: null,
+    },
+  };
+}
+
+let counter = 0;
+
+/**
+ * A planted SQL package engine whose functions are `functions` over defaults that answer a fixed text; it states the
+ * capture builder where `functions` holds one.
+ */
+function engineWith(functions: Record<string, ProviderFunction> = {}): EngineRecord {
+  counter += 1;
+  const id = `acmefn${counter}`;
+  const table: Record<string, ProviderFunction> = {
+    catalogColumns: () => "SELECT name FROM catalog",
+    catalogIndexes: () => "SELECT name FROM indexes",
+    catalogStatistics: () => "SELECT name FROM statistics",
+    declaredSchema: (schema: string) => schema.toLowerCase(),
+    emailShapeTest: (quoted: string) => `${quoted} LIKE '%@%'`,
+    digitRunShapeTest: (quoted: string) => `${quoted} GLOB '*[0-9]*'`,
+    statisticsBuild: () => new Map(),
+    ...functions,
+  };
+  const manifest = admittedManifest(id, (engine) => withSqlOverlay(engine, "captureBuild" in functions));
+  const catalog = composeServerCatalog(
+    [admittedFor(`acme-${id}`, manifest, { functions: { [id]: table } })],
+    [],
+    STUDIO_GRANT_REGISTER,
+  );
+  return catalog.engines.get(id) as EngineRecord;
+}
+
+const quote = (value: string): string => `'${value}'`;
+
+/** The rows a capture read, two of `columns` and one of `indexes`, each a fresh record. */
+function capturedRows(): Map<"columns" | "indexes", Record<string, unknown>[]> {
+  return new Map([
+    [
+      "columns",
+      [
+        { table_name: "orders", column_name: "id", word: "table" },
+        { table_name: "orders", column_name: "total", word: "table" },
+      ],
+    ],
+    ["indexes", [{ table_name: "orders", index_name: "orders_pk" }]],
+  ]);
+}
+
+/** A resolver answering `table` for the word `table` and nothing for any other word. */
+const tableResolver: ComposedKindResolver = (word) => (word === "table" ? "table" : undefined);
+
+/** One table of a capture's answer, named `name`, its members empty but for `extra`. */
+function capturedTable(name: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { name, columns: [], indexes: [], foreignKeys: [], ...extra };
+}
+
+/** What a call answered, or the error it threw. */
+function outcomeOf(call: () => unknown): { readonly answer?: unknown; readonly error?: unknown } {
+  try {
+    return { answer: call() };
+  } catch (error) {
+    return { error };
+  }
+}
+
+describe("callPackageFunction", () => {
+  test("each slot's answer is held to its form and bound, and a refused answer or a throw names the engine and the slot in Studio's words", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const cases: [string, string, ProviderFunction, string | undefined][] = [
+        [COLUMNS, "catalogColumns", () => "SELECT 1", undefined],
+        [COLUMNS, "catalogColumns", () => 42, "wrong-form"],
+        [COLUMNS, "catalogColumns", () => ({ sql: "SELECT 1" }), "wrong-form"],
+        [COLUMNS, "catalogColumns", () => "", "empty"],
+        [COLUMNS, "catalogColumns", () => "x".repeat(16_385), "over-bound"],
+        [EMAIL, "emailShapeTest", () => "x".repeat(1_025), "over-bound"],
+        [SCHEMA, "declaredSchema", () => "s".repeat(129), "over-bound"],
+        [BUILD, "statisticsBuild", () => ({ "main.a": { estimatedRows: 1, columns: [] } }), "wrong-form"],
+        [
+          BUILD,
+          "statisticsBuild",
+          () => new Map([["main.a", { estimatedRows: Number.NaN, columns: [] }]]),
+          "wrong-form",
+        ],
+        [
+          BUILD,
+          "statisticsBuild",
+          () =>
+            new Map([
+              ["a", { estimatedRows: 1, columns: [] }],
+              ["b", { estimatedRows: 1, columns: [] }],
+            ]),
+          "over-bound",
+        ],
+      ];
+      const argumentsOf = (slot: string): never =>
+        (slot === COLUMNS
+          ? [{ table: "orders" }, quote]
+          : slot === EMAIL
+            ? ['"email"', "%@%"]
+            : slot === SCHEMA
+              ? ["MAIN"]
+              : [[{ table_name: "a" }]]) as never;
+      for (const [slot, name, fn, refusal] of cases) {
+        const engine = engineWith({ [name]: fn });
+        const outcome = outcomeOf(() => callPackageFunction(engine, slot as typeof COLUMNS, argumentsOf(slot)));
+        if (refusal === undefined) {
+          expect({ slot, answer: outcome.answer }).toEqual({ slot, answer: "SELECT 1" });
+          continue;
+        }
+        expect({ slot, error: outcome.error }).toEqual({
+          slot,
+          error: expect.objectContaining({ name: "PackageFunctionError", engine: engine.id, slot, kind: refusal }),
+        });
+        expect(outcome.error).toBeInstanceOf(PackageFunctionError);
+        expect((outcome.error as Error).message).toContain(`"${engine.id}"`);
+      }
+      // Each refusal is logged once, by engine, slot and kind.
+      expect(logged).toHaveBeenCalledTimes(cases.length - 1);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a thrown composed SQL reason code is Studio's refusal of that code in Studio's words, and any other throw's text reaches neither the error nor the log", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const marker = `marker-${randomUUID()}`;
+      const known = engineWith({
+        catalogColumns: () => {
+          throw Object.assign(new Error(marker), { reasonCode: "SELECTOR_UNSUPPORTED_BY_DIALECT" });
+        },
+      });
+      const knownError = outcomeOf(() => callPackageFunction(known, COLUMNS, [{ schema: "other" }, quote])).error;
+      expect(knownError).toBeInstanceOf(AgentComposedSqlError);
+      expect((knownError as AgentComposedSqlError).reasonCode).toBe("SELECTOR_UNSUPPORTED_BY_DIALECT");
+      expect((knownError as Error).message).toContain(`"${known.id}"`);
+      expect((knownError as Error).message).not.toContain(marker);
+      expect(logged).not.toHaveBeenCalled();
+
+      const unknown = engineWith({
+        catalogColumns: () => {
+          throw Object.assign(new Error(marker), { reasonCode: "NOT_A_CODE" });
+        },
+      });
+      const unknownError = outcomeOf(() => callPackageFunction(unknown, RELATIONS, [{}, quote])).error;
+      expect(unknownError).toEqual(
+        expect.objectContaining({ name: "PackageFunctionError", engine: unknown.id, slot: RELATIONS, kind: "threw" }),
+      );
+
+      const plain = engineWith({
+        catalogColumns: () => {
+          throw new Error(marker);
+        },
+      });
+      const plainError = outcomeOf(() => callPackageFunction(plain, COLUMNS, [{}, quote])).error as Error;
+      expect(plainError).toBeInstanceOf(PackageFunctionError);
+      expect(`${plainError.message} ${plainError.stack} ${JSON.stringify(plainError)}`).not.toContain(marker);
+      expect(plainError.cause).toBeUndefined();
+      // The two package throws, each logged once by engine, slot and kind; the marker reaches no log call.
+      expect(logged).toHaveBeenCalledTimes(2);
+      expect(logged.mock.calls[1]?.[1]).toEqual({ engine: plain.id, slot: COLUMNS, kind: "threw" });
+      expect(
+        JSON.stringify(logged.mock.calls, (_key, value) => (value instanceof Error ? value.message : value)),
+      ).not.toContain(marker);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a function is called with this undefined and frozen copies of its arguments, so a write into its rows fails and leaves them as they were", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const seen: { self?: unknown; selector?: unknown; writer?: unknown } = {};
+      const selector = { table: "orders" };
+      const reading = engineWith({
+        catalogColumns: function (this: unknown, handed: unknown, writer: unknown) {
+          seen.self = this;
+          seen.selector = handed;
+          seen.writer = writer;
+          return "SELECT 1";
+        } as ProviderFunction,
+      });
+      expect(callPackageFunction(reading, COLUMNS, [selector, quote])).toBe("SELECT 1");
+      expect(seen.self).toBeUndefined();
+      expect(seen.selector).toEqual(selector);
+      expect(seen.selector).not.toBe(selector);
+      expect(Object.isFrozen(seen.selector)).toBe(true);
+      expect(seen.writer).toBe(quote);
+
+      const rows = [{ table_name: "a", stat: "10" }];
+      const writing = engineWith({
+        statisticsBuild: ((handed: Record<string, unknown>[]) => {
+          (handed[0] as Record<string, unknown>).stat = "0";
+          return new Map();
+        }) as ProviderFunction,
+      });
+      const error = outcomeOf(() => callPackageFunction(writing, BUILD, [rows])).error;
+      expect(error).toEqual(expect.objectContaining({ name: "PackageFunctionError", kind: "threw" }));
+      expect(rows).toEqual([{ table_name: "a", stat: "10" }]);
+
+      // A rejected promise is refused as thenable, and its rejection never goes unhandled.
+      const rejecting = engineWith({ catalogColumns: () => Promise.reject(new Error(`late-${randomUUID()}`)) });
+      expect(outcomeOf(() => callPackageFunction(rejecting, COLUMNS, [{}, quote])).error).toEqual(
+        expect.objectContaining({ kind: "thenable" }),
+      );
+
+      // A statistics answer is Studio's own copy.
+      const answer = new Map([["main.a", { estimatedRows: 3, columns: [] }]]);
+      const building = engineWith({ statisticsBuild: () => answer });
+      const read = callPackageFunction(building, BUILD, [rows]);
+      expect(read).not.toBe(answer);
+      expect([...read]).toEqual([["main.a", { estimatedRows: 3, columns: [] }]]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("an engine served by no package, or a slot whose engine states no name, is a host defect, and no function runs", () => {
+    let calls = 0;
+    const engine = engineWith({
+      catalogColumns: () => {
+        calls += 1;
+        return "SELECT 1";
+      },
+    });
+    const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
+    expect(() => callPackageFunction(legacy, COLUMNS, [{}, quote])).toThrow(TypeError);
+    const unbound = "/agent/overlay/dialect/catalogRead/mapRows" as typeof COLUMNS;
+    expect(() => callPackageFunction(engine, unbound, [{}, quote])).toThrow(TypeError);
+    expect(calls).toBe(0);
+  });
+});
+
+describe("callCaptureBuilder", () => {
+  test("a capture builder's answer is held to its form, and a refused answer or a throw names the engine and its catalog capture in Studio's words", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const read = engineWith({
+        captureBuild: ((rows: CatalogRows, kindOf: ComposedKindResolver) =>
+          new Map([
+            [
+              "orders",
+              {
+                ...capturedTable("orders", { kind: kindOf(rows.get("columns")?.[0]?.word) }),
+                columns: [{ name: "id", type: "integer", nullable: false, isPrimary: true }],
+              },
+            ],
+          ])) as ProviderFunction,
+      });
+      const tables = callCaptureBuilder(read, capturedRows(), tableResolver);
+      expect([...tables]).toEqual([
+        [
+          "orders",
+          {
+            name: "orders",
+            kind: "table",
+            columns: [{ name: "id", type: "integer", nullable: false, isPrimary: true }],
+            indexes: [],
+            foreignKeys: [],
+          },
+        ],
+      ]);
+      expect(Object.isFrozen(tables.get("orders"))).toBe(true);
+
+      const cases: [string, ProviderFunction, string][] = [
+        ["no map", () => ({ orders: capturedTable("orders") }), "wrong-form"],
+        ["a promise", () => Promise.resolve(new Map()), "thenable"],
+        ["a proxy", () => new Proxy(new Map(), {}), "wrong-form"],
+        [
+          "more tables than rows",
+          () => new Map(["a", "b", "c", "d"].map((name) => [name, capturedTable(name)])),
+          "over-bound",
+        ],
+        ["a name other than its key", () => new Map([["orders", capturedTable("other")]]), "wrong-form"],
+        [
+          "a throw",
+          () => {
+            throw new Error("thrown");
+          },
+          "threw",
+        ],
+      ];
+      for (const [label, fn, refusal] of cases) {
+        const engine = engineWith({ captureBuild: fn });
+        const error = outcomeOf(() => callCaptureBuilder(engine, capturedRows(), tableResolver)).error;
+        expect({ label, error }).toEqual({
+          label,
+          error: expect.objectContaining({
+            name: "PackageFunctionError",
+            engine: engine.id,
+            slot: CAPTURE,
+            kind: refusal,
+          }),
+        });
+        expect((error as Error).message).toContain(`"${engine.id}" names for its catalog capture`);
+      }
+      expect(logged).toHaveBeenCalledTimes(cases.length);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a capture builder is handed a copy of the rows by kind and a resolver that answers only until it returns, so a write into the rows fails and leaves the run's as they were", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const rows = capturedRows();
+      const seen: { rows?: unknown; self?: unknown } = {};
+      let kept: ComposedKindResolver | undefined;
+      const reading = engineWith({
+        captureBuild: function (this: unknown, handed: CatalogRows, kindOf: ComposedKindResolver) {
+          seen.rows = handed;
+          seen.self = this;
+          kept = kindOf;
+          // A write into the handed map reaches no map of the run.
+          (handed as Map<string, unknown>).delete("indexes");
+          return new Map();
+        } as ProviderFunction,
+      });
+      expect([...callCaptureBuilder(reading, rows, tableResolver)]).toEqual([]);
+      expect(seen.self).toBeUndefined();
+      expect(seen.rows).not.toBe(rows);
+      expect(rows.get("indexes")).toEqual([{ table_name: "orders", index_name: "orders_pk" }]);
+      expect(rows.get("columns")?.[0]).toEqual({ table_name: "orders", column_name: "id", word: "table" });
+      // The resolver kept past the call answers nothing: it throws Studio's TypeError.
+      expect(() => kept?.("table")).toThrow(TypeError);
+
+      // A write into a handed row, or into a handed list, throws inside the builder: the copies are frozen.
+      const writes: [string, (handed: CatalogRows) => void][] = [
+        [
+          "row",
+          (handed) => {
+            const [row] = handed.get("columns") ?? [];
+            (row as Record<string, unknown>).word = "view";
+          },
+        ],
+        [
+          "list",
+          (handed) => {
+            (handed.get("columns") as Record<string, unknown>[]).push({ table_name: "planted" });
+          },
+        ],
+      ];
+      for (const [label, write] of writes) {
+        const writing = engineWith({
+          captureBuild: ((handed: CatalogRows) => {
+            write(handed);
+            return new Map();
+          }) as ProviderFunction,
+        });
+        const error = outcomeOf(() => callCaptureBuilder(writing, rows, tableResolver)).error;
+        expect({ label, error }).toEqual({ label, error: expect.objectContaining({ kind: "threw" }) });
+      }
+      expect(rows).toEqual(capturedRows());
+
+      // A resolver kept from a first call and called inside a second throws there, so the second call fails.
+      let first: ComposedKindResolver | undefined;
+      const keeping = engineWith({
+        captureBuild: ((_handed: CatalogRows, kindOf: ComposedKindResolver) => {
+          if (first === undefined) {
+            first = kindOf;
+            return new Map();
+          }
+          first("table");
+          return new Map();
+        }) as ProviderFunction,
+      });
+      expect([...callCaptureBuilder(keeping, rows, tableResolver)]).toEqual([]);
+      expect(outcomeOf(() => callCaptureBuilder(keeping, rows, tableResolver)).error).toEqual(
+        expect.objectContaining({ name: "PackageFunctionError", slot: CAPTURE, kind: "threw" }),
+      );
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a capture's table bound is the count of rows Studio read, so a builder that writes into the handed map neither raises nor lowers it", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      // Three rows were read; a builder that sets a longer list into its copy and answers five tables is refused.
+      const growing = engineWith({
+        captureBuild: ((handed: CatalogRows) => {
+          const planted: unknown[] = [];
+          planted.length = 1_000_000;
+          (handed as Map<string, unknown>).set("planted", planted);
+          return new Map(["a", "b", "c", "d", "e"].map((name) => [name, capturedTable(name)]));
+        }) as ProviderFunction,
+      });
+      expect(outcomeOf(() => callCaptureBuilder(growing, capturedRows(), tableResolver)).error).toEqual(
+        expect.objectContaining({ name: "PackageFunctionError", slot: CAPTURE, kind: "over-bound" }),
+      );
+
+      // A builder that empties its copy and answers one table is admitted.
+      const clearing = engineWith({
+        captureBuild: ((handed: CatalogRows) => {
+          (handed as Map<string, unknown>).clear();
+          return new Map([["orders", capturedTable("orders")]]);
+        }) as ProviderFunction,
+      });
+      expect([...callCaptureBuilder(clearing, capturedRows(), tableResolver).keys()]).toEqual(["orders"]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a table whose kind the resolver did not answer in that call is refused", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      // A kind the connection never declared, written by the builder itself.
+      const forged = engineWith({
+        captureBuild: (() => new Map([["orders", capturedTable("orders", { kind: "view" })]])) as ProviderFunction,
+      });
+      expect(outcomeOf(() => callCaptureBuilder(forged, capturedRows(), tableResolver)).error).toEqual(
+        expect.objectContaining({ name: "PackageFunctionError", slot: CAPTURE, kind: "wrong-form" }),
+      );
+
+      // A kind the resolver answered in an earlier call only, carried into a later one.
+      let calls = 0;
+      const carrying = engineWith({
+        captureBuild: ((_handed: CatalogRows, kindOf: ComposedKindResolver) => {
+          calls += 1;
+          const kind = calls === 1 ? kindOf("table") : "table";
+          return new Map([["orders", capturedTable("orders", { kind })]]);
+        }) as ProviderFunction,
+      });
+      expect(callCaptureBuilder(carrying, capturedRows(), tableResolver).get("orders")?.kind).toBe("table");
+      expect(outcomeOf(() => callCaptureBuilder(carrying, capturedRows(), tableResolver)).error).toEqual(
+        expect.objectContaining({ kind: "wrong-form" }),
+      );
+
+      // A table with no kind is admitted whatever the resolver answered.
+      const kindless = engineWith({
+        captureBuild: (() => new Map([["orders", capturedTable("orders")]])) as ProviderFunction,
+      });
+      const kindlessTable: unknown = callCaptureBuilder(kindless, capturedRows(), tableResolver).get("orders");
+      expect(kindlessTable).toEqual(capturedTable("orders"));
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("the text of a capture builder's throw, and a value of its refused answer or of its rows, reaches neither the error nor the log", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const marker = `marker-${randomUUID()}`;
+      const rows: CatalogRows = new Map([["columns", [{ table_name: marker }]]] as const);
+      const throwing = engineWith({
+        captureBuild: () => {
+          throw new Error(marker);
+        },
+      });
+      const refusing = engineWith({
+        captureBuild: (() => new Map([[marker, capturedTable(`${marker}-other`)]])) as ProviderFunction,
+      });
+      const errors = [throwing, refusing].map(
+        (engine) => outcomeOf(() => callCaptureBuilder(engine, rows, tableResolver)).error as Error,
+      );
+      expect(errors.map((error) => (error as PackageFunctionError).kind)).toEqual(["threw", "wrong-form"]);
+      for (const error of errors) {
+        expect(error).toBeInstanceOf(PackageFunctionError);
+        expect(`${error.message} ${error.stack} ${JSON.stringify(error)}`).not.toContain(marker);
+        expect(error.cause).toBeUndefined();
+      }
+      expect(logged).toHaveBeenCalledTimes(2);
+      expect(logged.mock.calls[0]?.[1]).toEqual({ engine: throwing.id, slot: CAPTURE, kind: "threw" });
+      expect(
+        JSON.stringify(logged.mock.calls, (_key, value) => (value instanceof Error ? value.message : value)),
+      ).not.toContain(marker);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+});
+
+const READER = "/statementLanguageData/agent/request/reader";
+
+/**
+ * A planted package engine speaking a text language read by `reader`, granted under the digest of its data, or under a
+ * digest one byte off where `granted` is false.
+ */
+function readingEngine(
+  reader: ProviderFunction,
+  granted = true,
+): { engine: EngineRecord; data: ReturnType<typeof acmetextData> } {
+  counter += 1;
+  const id = `acmereader${counter}`;
+  const data = acmetextData(`acmetext${counter}`, `run_acmetext${counter}_read`);
+  const catalog = mcpPackageLanguageCatalog({
+    id,
+    data,
+    functions: { readAcmeText: reader },
+    ...(granted ? {} : { row: { languageSha256: offByOneByte("0".repeat(64)) } }),
+  });
+  return { engine: catalog.engines.get(id) as EngineRecord, data };
+}
+
+/** The reader refusals `data` declares. */
+function readerRefusals(data: ReturnType<typeof acmetextData>) {
+  const form = data.agent?.request;
+  if (form?.kind !== "text") throw new Error("the planted data states no text form");
+  return form.readerRefusals;
+}
+
+describe("readPackageRequest", () => {
+  test("a request reader is handed the request text alone and its answer is passed through, or its declared refusal", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const counted = counting(readAcmeText as ProviderFunction);
+      const { engine, data } = readingEngine(counted.reader as ProviderFunction);
+      const declared = readerRefusals(data);
+
+      expect(readPackageRequest(engine, "get sysname")).toEqual({ admitted: true, identity: "get:sysname" });
+      expect(readPackageRequest(engine, "walk system")).toEqual({
+        admitted: false,
+        refusal: declared.answered[0],
+      });
+      expect(counted.calls).toEqual([
+        { self: undefined, args: ["get sysname"] },
+        { self: undefined, args: ["walk system"] },
+      ]);
+      expect(logged).not.toHaveBeenCalled();
+
+      // A language its engine's grant did not review is a host defect, and its reader is never called.
+      const ungranted = counting(readAcmeText as ProviderFunction);
+      const unreviewed = readingEngine(ungranted.reader as ProviderFunction, false).engine;
+      expect(unreviewed.grants.statementLanguage).toBeNull();
+      expect(() => readPackageRequest(unreviewed, "get sysname")).toThrow(TypeError);
+      const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
+      expect(() => readPackageRequest(legacy, "get sysname")).toThrow(TypeError);
+      expect(ungranted.calls).toEqual([]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a failed request reading is the language's generic refusal, logged once by engine, slot and kind with nothing the package wrote", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    let getterCalls = 0;
+    const getter = { admitted: true };
+    Object.defineProperty(getter, "identity", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return marker;
+      },
+    });
+    try {
+      const cases: [string, ProviderFunction, string][] = [
+        [
+          "an Error",
+          () => {
+            throw new Error(marker);
+          },
+          "threw",
+        ],
+        [
+          "a composed SQL reason code",
+          () => {
+            throw Object.assign(new Error(marker), { reasonCode: "INVALID_SELECTOR" });
+          },
+          "threw",
+        ],
+        ["an undeclared code", () => ({ admitted: false, refusal: "no-such-code" }), "undeclared-refusal"],
+        ["the generic code", () => ({ admitted: false, refusal: "reader-failed" }), "undeclared-refusal"],
+        ["a text", () => marker, "wrong-form"],
+        ["a proxy", () => new Proxy({ admitted: true, identity: marker }, {}), "wrong-form"],
+        ["a promise", () => Promise.reject(new Error(marker)), "thenable"],
+        ["a getter", () => getter, "wrong-form"],
+        [
+          "an identity past the bound",
+          () => ({ admitted: true, identity: `${marker}${"x".repeat(65_537)}` }),
+          "over-bound",
+        ],
+        ["an empty identity", () => ({ admitted: true, identity: "" }), "empty"],
+      ];
+      for (const [name, reader, kind] of cases) {
+        logged.mockClear();
+        const { engine, data } = readingEngine(reader);
+        const answer = readPackageRequest(engine, "get sysname");
+        expect({ name, answer }).toEqual({ name, answer: { admitted: false, refusal: readerRefusals(data).failed } });
+        expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
+        expect({ name, named: logged.mock.calls[0]?.[1] }).toEqual({
+          name,
+          named: { engine: engine.id, slot: READER, kind },
+        });
+        expect(JSON.stringify([logged.mock.calls, answer])).not.toContain(marker);
+      }
+      expect(getterCalls).toBe(0);
+      // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+});
+
+const SEED_CHECK = "/connection/connectionString/seedCheck";
+
+/** A planted package engine whose manifest names `PLANTED_SEED_CHECK`, exported as `check`. */
+function seedCheckEngine(check: ProviderFunction): EngineRecord {
+  counter += 1;
+  const id = `acmeseedcheck${counter}`;
+  const manifest = admittedManifest(id, namingSeedCheck);
+  const catalog = composeServerCatalog(
+    [admittedFor(`acme-${id}`, manifest, { functions: { [id]: { [PLANTED_SEED_CHECK]: check } } })],
+    [],
+    STUDIO_GRANT_REGISTER,
+  );
+  return catalog.engines.get(id) as EngineRecord;
+}
+
+/** What a seed check is handed for an entry writing `host`, and the members its engine's seed entry may write. */
+const SEED_ENTRY = Object.freeze({
+  fields: Object.freeze({ host: "acme.internal" }),
+  unjudged: Object.freeze([]),
+  nonBlankSecrets: Object.freeze(["password"]),
+});
+const SEED_MEMBERS = Object.freeze(["host", "port", "user", "password", "database", "mcp", "agentUser"]);
+
+describe("checkPackageSeed", () => {
+  test("a seed check is handed the entry alone, and its refusals of the engine's seed members are passed through", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const refusals = [
+        { field: "host", sentence: "Enter the host." },
+        { field: "port", sentence: "The port is absent." },
+      ];
+      const counted = counting(refusing(...refusals) as ProviderFunction);
+      const engine = seedCheckEngine(counted.reader as ProviderFunction);
+      expect(checkPackageSeed(engine, SEED_ENTRY, SEED_MEMBERS)).toEqual({ kind: "read", refusals });
+      expect(counted.calls).toEqual([{ self: undefined, args: [SEED_ENTRY] }]);
+      expect(logged).not.toHaveBeenCalled();
+
+      // An engine no package serves is a host defect, and no check is called.
+      const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
+      expect(() => checkPackageSeed(legacy, SEED_ENTRY, SEED_MEMBERS)).toThrow(TypeError);
+      expect(counted.calls).toHaveLength(1);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a seed check's failure is logged once by engine, slot and kind, and nothing it wrote", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    const refusal = (field: string, sentence = `${marker} is refused.`) => ({ field, sentence });
+    try {
+      const cases: [string, ProviderFunction, string][] = [
+        ["an Error", throwing(new Error(marker)), "threw"],
+        ["a text thrown", throwing(marker), "threw"],
+        [
+          "a composed SQL reason code",
+          throwing(Object.assign(new Error(marker), { reasonCode: "INVALID_SELECTOR" })),
+          "threw",
+        ],
+        ["a promise", () => Promise.reject(new Error(marker)), "thenable"],
+        ["a text", () => marker, "wrong-form"],
+        ["a proxy", () => new Proxy([refusal("host")], {}), "wrong-form"],
+        ["a field the engine does not declare", refusing(refusal("acmeUndeclared")), "undeclared-field"],
+        [
+          "a field among others it does not declare",
+          refusing(refusal("host"), refusal("agentPassword")),
+          "undeclared-field",
+        ],
+        ["65 refusals", () => Array.from({ length: 65 }, () => refusal("host")), "over-bound"],
+        ["a sentence past the bound", refusing(refusal("host", `${marker}${"x".repeat(2_000)}`)), "over-bound"],
+        ["an empty sentence", refusing(refusal("host", "")), "empty"],
+        ["a sentence on two lines", refusing(refusal("host", `${marker}\nhere.`)), "control-character"],
+        ["a sentence with a format character", refusing(refusal("host", `${marker}\u202ehere.`)), "format-character"],
+      ];
+      for (const [name, check, kind] of cases) {
+        logged.mockClear();
+        const engine = seedCheckEngine(check);
+        const answer = checkPackageSeed(engine, SEED_ENTRY, SEED_MEMBERS);
+        expect({ name, answer }).toEqual({ name, answer: { kind: "failed" } });
+        expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
+        expect({ name, line: logged.mock.calls[0]?.[0], named: logged.mock.calls[0]?.[1] }).toEqual({
+          name,
+          line: "[seed] A provider package's seed check failed, so Studio did not load the connection.",
+          named: { engine: engine.id, slot: SEED_CHECK, kind },
+        });
+        expect(JSON.stringify([logged.mock.calls, answer])).not.toContain(marker);
+      }
+      // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+});

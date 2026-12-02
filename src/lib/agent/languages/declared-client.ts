@@ -8,12 +8,14 @@
  * browser module loads it: a registry with declared languages is composed on the server (`declared-registry.ts`), and a
  * declared language's words reach the browser in its engine's catalog entry (`agentRail`).
  *
- * Studio fixes everything a declared JSON request language's client facet holds besides its words: its argument is
- * `statement`; it has no advice keys; its variants are `investigation`, offered `run_read_query` and `compose_report`,
- * with no narrowed extras, the SQL variant's plan deliverable, no auto-execute, no requirement and the verifier
- * `agent-investigation.1`, and `operations` (`OPERATIONS_VARIANT`); it has no plan estimate, evidence event, shortfall,
- * reading refusal or requirement of its own; and its posture has the reads arm and the hand-over terms, no widened arm
- * and no plan arm. A language that needs more stays a module until its engine's wave.
+ * Studio fixes everything a declared request language's client facet holds besides its words and two members its
+ * text may state, each composed here and nowhere else: the investigation's plan deliverable (`planDeliverable`, prose
+ * or, absent, the SQL variant's) and a plan arm of the posture (`posture.plan`, its words filled with no value, or,
+ * absent or null, none, so the shared plan posture holds). The rest is fixed: its argument is `statement`; it has no
+ * advice keys; its variants are `investigation`, offered `run_read_query` and `compose_report`, with no narrowed
+ * extras, no auto-execute, no requirement and the verifier `agent-investigation.1`, and `operations`
+ * (`OPERATIONS_VARIANT`); it has no plan estimate, evidence event, shortfall, reading refusal or requirement of its
+ * own; and its posture has the reads arm and the hand-over terms, and no widened arm.
  *
  * Each text is written as declared: a string as it stands, and a list of parts joined with nothing between them, each
  * fill replaced by the value Studio hands for that text. The values each text takes are the SDK's `AGENT_TEXT_FILLS`,
@@ -25,6 +27,7 @@ import type {
   AGENT_TEXT_FILLS,
   AgentLanguageText,
   AgentText,
+  AgentTextPosture,
   StatementLanguageAgent,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
@@ -115,8 +118,19 @@ function budgetValues(bounds: StatementBudgets): AgentTextFillValues<"posture", 
   return { rows: String(bounds.maxResultRows), seconds: String(bounds.statementTimeoutMs / 1000) };
 }
 
+/** The plan posture `plan` states, written with no value to fill, or null where it states none. */
+function declaredPlanPosture(plan: AgentTextPosture["plan"]): AgentPostureCopy | null {
+  if (plan === undefined || plan === null) return null;
+  return Object.freeze({
+    qualifier: fillAgentText(plan.qualifier, {}),
+    title: fillAgentText(plan.title, {}),
+    body: fillAgentText(plan.body, {}),
+  });
+}
+
 /** The client facet of a declared language whose text is `text`, frozen. */
 export function composeDeclaredClientPack(text: AgentLanguageText): AgentLanguageClientPack {
+  const plan = declaredPlanPosture(text.posture.plan);
   const reads = (bounds: StatementBudgets): AgentPostureCopy => {
     const values = budgetValues(bounds);
     return {
@@ -141,7 +155,8 @@ export function composeDeclaredClientPack(text: AgentLanguageText): AgentLanguag
         narrowedExtras: Object.freeze<AgentToolName[]>([]),
         classifierDescription: filledText(text, "investigation", "classifierDescription", {}),
         objective: filledText(text, "investigation", "objective", {}),
-        planDeliverable: "inherits",
+        planDeliverable:
+          text.investigation.planDeliverable === "prose" ? Object.freeze({ kind: "prose" as const }) : "inherits",
         canAutoExecute: false,
         requires: Object.freeze<AgentVariantRequirement[]>([]),
         verifier: "agent-investigation.1",
@@ -156,6 +171,7 @@ export function composeDeclaredClientPack(text: AgentLanguageText): AgentLanguag
     posture: Object.freeze({
       reads,
       handoverTerms: (bounds: StatementBudgets) => filledText(text, "posture", "handover", budgetValues(bounds)),
+      ...(plan === null ? {} : { plan: () => plan }),
     }),
   } satisfies AgentLanguageClientPack);
 }

@@ -98,7 +98,7 @@ describe("a composer defect leaves as itself, not as a refusal", () => {
   });
 
   test("readSchemaStatistics rethrows a foreign error from the availability probe composer", async () => {
-    const { context, queryReadOnly } = contextFor("sqlite");
+    const { context, queryReadOnly } = contextFor("postgres");
 
     await expect(readSchemaStatistics(context)).rejects.toBe(DEFECT);
     expect(queryReadOnly).not.toHaveBeenCalled();

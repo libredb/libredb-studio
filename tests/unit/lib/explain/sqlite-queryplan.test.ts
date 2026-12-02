@@ -1,6 +1,15 @@
 import { describe, test, expect } from "bun:test";
 import { sqliteQueryplanStrategy } from "@/lib/explain/sqlite-queryplan";
 import type { ExplainTreeNode } from "@/lib/explain/types";
+import {
+  grammarDeclaring,
+  SELECT_BEHIND_A_FLAT_COMMENT,
+  WRITE_BEHIND_A_NESTED_COMMENT,
+  withBlockComment,
+} from "../../../helpers/strategy-grammar";
+
+/** The statement grammar of the engines that declare the format, the grammar the route and the browser hand the strategy. */
+const HANDED_GRAMMAR = grammarDeclaring("sqlite-queryplan");
 
 const ROWS = [
   { id: 3, parent: 0, notused: 0, detail: "SCAN employee" },
@@ -14,17 +23,17 @@ describe("sqliteQueryplanStrategy", () => {
   });
 
   test("buildSql wraps SELECT identically in both modes (EXPLAIN QUERY PLAN never executes)", () => {
-    expect(sqliteQueryplanStrategy.buildSql("SELECT * FROM employee", "estimate")).toBe(
+    expect(sqliteQueryplanStrategy.buildSql("SELECT * FROM employee", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN QUERY PLAN SELECT * FROM employee",
     );
-    expect(sqliteQueryplanStrategy.buildSql("SELECT * FROM employee", "analyze")).toBe(
+    expect(sqliteQueryplanStrategy.buildSql("SELECT * FROM employee", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN QUERY PLAN SELECT * FROM employee",
     );
   });
 
   test("buildSql returns null for non-SELECT", () => {
-    expect(sqliteQueryplanStrategy.buildSql("PRAGMA table_info(t)", "estimate")).toBeNull();
-    expect(sqliteQueryplanStrategy.buildSql("EXPLAIN QUERY PLAN SELECT 1", "estimate")).toBeNull();
+    expect(sqliteQueryplanStrategy.buildSql("PRAGMA table_info(t)", "estimate", HANDED_GRAMMAR)).toBeNull();
+    expect(sqliteQueryplanStrategy.buildSql("EXPLAIN QUERY PLAN SELECT 1", "estimate", HANDED_GRAMMAR)).toBeNull();
   });
 
   test("extractPlan stores the raw rows", () => {
@@ -63,17 +72,31 @@ describe("sqliteQueryplanStrategy", () => {
   // so a CTE is safe to explain here - no write can hide inside one.
   test("buildSql explains a CTE and a commented SELECT", () => {
     const cte = "WITH t AS (SELECT 1 AS x) SELECT * FROM t";
-    expect(sqliteQueryplanStrategy.buildSql(cte, "analyze")).toBe(`EXPLAIN QUERY PLAN ${cte}`);
-    expect(sqliteQueryplanStrategy.buildSql("-- note\nSELECT 1", "estimate")).toBe(
+    expect(sqliteQueryplanStrategy.buildSql(cte, "analyze", HANDED_GRAMMAR)).toBe(`EXPLAIN QUERY PLAN ${cte}`);
+    expect(sqliteQueryplanStrategy.buildSql("-- note\nSELECT 1", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN QUERY PLAN -- note\nSELECT 1",
     );
-    expect(sqliteQueryplanStrategy.buildSql("/* note */ SELECT 1", "estimate")).toBe(
+    expect(sqliteQueryplanStrategy.buildSql("/* note */ SELECT 1", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN QUERY PLAN /* note */ SELECT 1",
     );
   });
 
   test("buildSql still declines a comment with no statement behind it", () => {
-    expect(sqliteQueryplanStrategy.buildSql("-- only a comment", "analyze")).toBeNull();
-    expect(sqliteQueryplanStrategy.buildSql("/* only a comment */", "analyze")).toBeNull();
+    expect(sqliteQueryplanStrategy.buildSql("-- only a comment", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(sqliteQueryplanStrategy.buildSql("/* only a comment */", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
+});
+
+describe("sqliteQueryplanStrategy grammar", () => {
+  test.each(["estimate", "analyze"] as const)(
+    "reads the statement under the grammar it is handed, not under one its module resolves (%s)",
+    (mode) => {
+      const nesting = withBlockComment(HANDED_GRAMMAR, "nesting");
+      const flat = withBlockComment(HANDED_GRAMMAR, "flat");
+      expect(sqliteQueryplanStrategy.buildSql(WRITE_BEHIND_A_NESTED_COMMENT, mode, nesting)).toBeNull();
+      expect(sqliteQueryplanStrategy.buildSql(SELECT_BEHIND_A_FLAT_COMMENT, mode, flat)).toBe(
+        `EXPLAIN QUERY PLAN ${SELECT_BEHIND_A_FLAT_COMMENT}`,
+      );
+    },
+  );
 });

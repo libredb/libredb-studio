@@ -1,20 +1,47 @@
 /**
- * A statement language an engine declares as data is admitted by its declared request form alone
+ * A statement language an engine declares as data is admitted by its declared request form
  * (packages/provider-sdk/src/manifest/declared-request-form.ts), and the form and the provider's own reader answer
- * every request alike (tests/helpers/declared-language-census.ts).
+ * every request alike (tests/helpers/declared-language-census.ts). Where the form names its package's reader, the
+ * request the form admits is then read by that reader (`composeDeclaredAdmission`), the same one admission for the
+ * read descriptor and the server pack, and the reader is bound only for a language its engine's grant reviewed.
  *
  * The form here is `acmeread`, a crafted language with a selector naming two reads and every rule kind. Every code and
  * sentence it declares is generated at run time, so an answer that is one of them is the declared one, and a marker
  * written into a request that reaches a refusal would be a quoted request.
  */
 import { describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { AgentRequestForm, AgentRequestRefusal } from "@libredb/provider-sdk/manifest";
+import { parseGrantRegister } from "@libredb/grant-register";
+import type { ProviderFunction, RequestReading } from "@libredb/provider-sdk/calls";
+import type {
+  AgentRequestObjectForm,
+  AgentRequestRefusal,
+  AgentRequestTextForm,
+  StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import { admitDeclaredRequest } from "@libredb/provider-sdk/manifest";
 import { repeatsAKey } from "@libredb/provider-sdk/values";
+import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
+import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
+import { languageServerPack } from "@/lib/agent/languages/server";
+import { composeDeclaredAdmission, declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
+import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
+import { servedLanguageAdmission } from "@/lib/db/operations/served-language-data";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
+import type { PackageRequestReading } from "@/lib/provider-host/package-functions";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import {
+  mcpPackageLanguageCatalog,
+  offByOneByte,
+  withMcpPackageLanguage,
+} from "../../../helpers/agent-package-catalog";
+import { acmereadReaderData, acmetextData } from "../../../helpers/declared-agent-language";
+import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
+import { counting, readAcmeRequest, readAcmeText } from "../../../helpers/planted-request-readers";
 import {
   censusDisagreements,
   type ProviderReading,
@@ -53,7 +80,7 @@ const R = {
  * `topic` name (lower-case letters, digits, `_`, `-` and a range of emoji, 2 to 12 code points, refusing `internal`
  * and then anything opening with `_`, `in` or `connect-`) and takes an optional integer cursor.
  */
-const FORM: AgentRequestForm = {
+const FORM: AgentRequestObjectForm = {
   kind: "json-object",
   maxCharacters: 4096,
   refusals: {
@@ -313,7 +340,7 @@ describe("a data-declared language's admission", () => {
   });
 
   test("a name is a well-formed string whatever its character ranges hold", () => {
-    const wide: AgentRequestForm = {
+    const wide: AgentRequestObjectForm = {
       ...FORM,
       keys: ["topic"],
       selector: null,
@@ -344,7 +371,7 @@ describe("a data-declared language's admission", () => {
   });
 
   test("a request form with no selector is read by its common checks alone", () => {
-    const common: AgentRequestForm = { ...FORM, keys: ["limit"], selector: null, reads: [] };
+    const common: AgentRequestObjectForm = { ...FORM, keys: ["limit"], selector: null, reads: [] };
 
     expect(admitDeclaredRequest(common, "{}")).toBeNull();
     expect(admitDeclaredRequest(common, '{"limit": 9}')).toBeNull();
@@ -421,6 +448,7 @@ describe("the census of a declared request form", () => {
       "acmeread",
       { ...fixture.engines[0].statementLanguageData.agent, request: FORM },
       "x",
+      composeDeclaredAdmission(FORM, null),
     ).adapter;
     // The provider reader's identity of a request: the plan it reads (every key with its default filled in), or the
     // raw text of a request it refuses. Two requests share a fingerprint exactly when they share this identity, so the
@@ -474,11 +502,195 @@ describe("the census of a declared request form", () => {
       "listget",
       fixture.engines[0].statementLanguageData.agent,
       "x",
+      composeDeclaredAdmission(fixture.engines[0].statementLanguageData.agent.request, null),
     ).adapter;
 
     expect(fingerprint('{"read":"get","name":"beta"}')).toBe(fingerprint('{ "name": "beta", "read": "get" }'));
     expect(fingerprint('{"read":"list"}')).toBe(fingerprint('{ "read": "list" }'));
     // Vacuity: two reads of different names are two classes.
     expect(fingerprint('{"read":"get","name":"beta"}')).not.toBe(fingerprint('{"read":"get","name":"gamma"}'));
+  });
+});
+
+/** The object form of a planted reader language, and the reader refusals it declares. */
+function readerForm(data: NonNullable<StatementLanguageData>): AgentRequestObjectForm | AgentRequestTextForm {
+  const form = data.agent?.request;
+  if (form === undefined || form.readerRefusals === undefined) throw new Error("the planted data names no reader");
+  return form;
+}
+
+/**
+ * A host reader of `form` over the package reader `read`, as `readPackageRequest` answers one: an admitted reading as
+ * it is, a refusal by a declared code as that refusal, and anything else as the generic refusal; counting each call.
+ */
+function hostReader(form: AgentRequestObjectForm | AgentRequestTextForm, read: (text: string) => RequestReading) {
+  const calls: string[] = [];
+  const declared = form.readerRefusals as NonNullable<typeof form.readerRefusals>;
+  const reader = (text: string): PackageRequestReading => {
+    calls.push(text);
+    const reading = read(text);
+    if (reading.admitted) return reading;
+    const refusal = declared.answered.find(({ code }) => code === reading.refusal) ?? declared.failed;
+    return { admitted: false, refusal };
+  };
+  return { reader, calls };
+}
+
+/** The SHA-256 of `text`, as hex. */
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+/** The answer of a declared refusal. */
+const answered = (refusal: AgentRequestRefusal) => ({ code: refusal.code, message: refusal.sentence });
+
+/** The admission answers of `text` under the descriptor and the server pack composed from `admission`. */
+function readings(
+  name: string,
+  data: NonNullable<StatementLanguageData>,
+  admission: ReturnType<typeof composeDeclaredAdmission>,
+  text: string,
+) {
+  const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
+  const descriptor = declaredLanguageReadDescriptor(data, admission);
+  const parsed = descriptor.inputSchema.safeParse({ statement: text });
+  const server = composeDeclaredServerPack(name, agent, "x", admission).adapter;
+  return {
+    admit: admission.admit(text),
+    server: server.admit?.(text) ?? null,
+    descriptor: parsed.success ? null : parsed.error.issues[0]?.message,
+  };
+}
+
+describe("a package reader's admission", () => {
+  test("a json-object request the form refuses never reaches the package reader", () => {
+    const data = acmereadReaderData("acmereader", "run_acmereader_read");
+    const form = readerForm(data);
+    if (form.kind !== "json-object") throw new Error("the planted form is not an object form");
+    const { reader, calls } = hostReader(form, readAcmeRequest);
+    const admission = composeDeclaredAdmission(form, reader);
+
+    for (const [text, refusal] of [
+      ["x".repeat(257), form.refusals.tooLong],
+      ["  ", form.refusals.empty],
+      ["[1]", form.refusals.notAnObject],
+      ['{"read":"topics","read":"topics"}', form.refusals.repeatedKey],
+      ['{"read":"topics","other":1}', form.refusals.unknownKey],
+      ['{"read":"topics","limit":0}', form.common[0]?.rule.refusal as AgentRequestRefusal],
+    ] as const) {
+      const message = text.length > form.maxCharacters ? expect.any(String) : refusal.sentence;
+      expect({ text, ...readings("acmereader", data, admission, text) }).toEqual({
+        text,
+        admit: answered(refusal),
+        server: answered(refusal),
+        descriptor: message,
+      });
+      expect({ text, identity: admission.identity(text) }).toEqual({ text, identity: null });
+    }
+    expect(calls).toEqual([]);
+
+    // A request the form admits is the reader's to answer, with its declared sentence.
+    const withheld = '{"read":"offsets","topic":"withheld"}';
+    const declared = form.readerRefusals?.answered[0] as AgentRequestRefusal;
+    expect(readings("acmereader", data, admission, withheld)).toEqual({
+      admit: answered(declared),
+      server: answered(declared),
+      descriptor: declared.sentence,
+    });
+    expect(readings("acmereader", data, admission, '{"read":"topics"}')).toEqual({
+      admit: null,
+      server: null,
+      descriptor: null,
+    });
+    expect(calls.length).toBeGreaterThan(0);
+
+    // The repair identity of an admitted request is the reader's, and of a refused one the text.
+    const { fingerprint } = composeDeclaredServerPack("acmereader", data.agent as never, "x", admission).adapter;
+    expect(fingerprint('{ "limit": 50, "read": "topics" }')).toBe(sha256('acmereader:{"read":"topics","limit":50}'));
+    expect(fingerprint('{"read":"topics"}')).toBe(sha256('acmereader:{"read":"topics"}'));
+    expect(fingerprint(withheld)).toBe(sha256(`acmereader-raw:${withheld}`));
+  });
+
+  test("a text request within the bound is read by the package reader alone", () => {
+    const data = acmetextData("acmetext", "run_acmetext_read");
+    const form = readerForm(data);
+    if (form.kind !== "text") throw new Error("the planted form is not a text form");
+    const { reader, calls } = hostReader(form, readAcmeText);
+    const admission = composeDeclaredAdmission(form, reader);
+
+    expect(admission.admit("g".repeat(257))).toEqual(answered(form.refusals.tooLong));
+    expect(admission.admit(" \t ")).toEqual(answered(form.refusals.empty));
+    expect(admission.identity(" ")).toBeNull();
+    expect(calls).toEqual([]);
+
+    expect(admission.admit("get sysname")).toBeNull();
+    expect(calls).toEqual(["get sysname"]);
+    expect(admission.identity("get sysname")).toBe("get:sysname");
+    expect(calls).toHaveLength(2);
+    expect(admission.admit("walk system")).toEqual(answered(form.readerRefusals.answered[0] as AgentRequestRefusal));
+    expect(admission.identity("walk system")).toBeNull();
+    expect(calls).toHaveLength(4);
+
+    // A form that names a reader and is handed none, or the reverse, is a host defect.
+    expect(() => composeDeclaredAdmission(form, null)).toThrow(Error);
+    expect(() => composeDeclaredAdmission(FORM, reader)).toThrow(Error);
+  });
+
+  test("the reader is handed the request text and nothing else", async () => {
+    const id = "acmetexthanded";
+    const data = acmetextData("acmetexthanded", "run_acmetexthanded_read");
+    const counted = counting(readAcmeText as ProviderFunction);
+    await withCatalog(
+      mcpPackageLanguageCatalog({ id, data, functions: { readAcmeText: counted.reader as ProviderFunction } }),
+      () => {
+        const admission = servedLanguageAdmission(data.name);
+        expect(admission.admit("get sysname")).toBeNull();
+        expect(admission.identity("get sysname")).toBe("get:sysname");
+      },
+    );
+    expect(counted.calls).toEqual([
+      { self: undefined, args: ["get sysname"] },
+      { self: undefined, args: ["get sysname"] },
+    ]);
+  });
+
+  test("two languages whose readers answer one identity keep apart in the repair ledger", () => {
+    const one = acmetextData("acmetextone", "run_acmetextone_read");
+    const two = acmetextData("acmetexttwo", "run_acmetexttwo_read");
+    const same = (): RequestReading => ({ admitted: true, identity: "same" });
+    const print = (data: NonNullable<StatementLanguageData>) => {
+      const admission = composeDeclaredAdmission(readerForm(data), hostReader(readerForm(data), same).reader);
+      return composeDeclaredServerPack(data.name, data.agent as never, "x", admission).adapter.fingerprint("get x");
+    };
+    expect(print(one)).toBe(sha256("acmetextone:same"));
+    expect(print(two)).toBe(sha256("acmetexttwo:same"));
+    expect(print(one)).not.toBe(print(two));
+  });
+
+  test("a language its engine's grant did not review never reaches its reader", async () => {
+    const id = "acmetextunreviewed";
+    const data = acmetextData("acmetextunreviewed", "run_acmetextunreviewed_read");
+    const counted = counting(readAcmeText as ProviderFunction);
+    const functions = { readAcmeText: counted.reader as ProviderFunction };
+    const offByOne = mcpPackageLanguageCatalog({
+      id,
+      data,
+      functions,
+      row: { languageSha256: offByOneByte("0".repeat(64)) },
+    });
+    const manifest = admittedManifest(id, withMcpPackageLanguage(data), ["readOnly"]);
+    const rowless = composeServerCatalog(
+      [admittedFor(`${id}-package`, manifest, { functions: { [id]: functions } })],
+      [],
+      parseGrantRegister([], LEGACY_ENGINE_IDS),
+    );
+    for (const catalog of [offByOne, rowless]) {
+      await withCatalog(catalog, () => {
+        expect(() => languageServerPack(data.name as AgentDeclaredLanguageId)).toThrow(data.name);
+        expect(createCanonicalOperationRegistry().resolve(`${data.name}.query.read`).kind).toBe("denied");
+        expect(Object.keys(agentLanguageMcpFacets())).not.toContain(data.name);
+        expect(mcpStatementSurface().tools).not.toContain("run_acmetextunreviewed_read");
+        expect(() => servedLanguageAdmission(data.name)).toThrow(data.name);
+      });
+    }
+    expect(counted.calls).toEqual([]);
   });
 });

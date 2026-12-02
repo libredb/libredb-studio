@@ -20,6 +20,7 @@ const REQUIRED_PATHS = [
   "extension/media/icon.png",
   "extension/media/libredb.svg",
   "extension/media/engines/index.json",
+  "extension/dist/providers/providers.lock.json",
 ];
 
 interface Entry {
@@ -57,12 +58,41 @@ describe("vsixViolations", () => {
   });
 
   it("requires the package manifest, both bundles, the webview's script and stylesheet, the notices, the licence, the Marketplace icon, the view container icon and the engine index", () => {
-    assert.equal(REQUIRED.length, 10);
+    assert.equal(REQUIRED.length, 11);
     assert.ok(REQUIRED.includes("extension/dist/webview/results.js"));
     assert.ok(REQUIRED.includes("extension/dist/webview/results.css"));
     assert.ok(REQUIRED.includes("extension/media/icon.png"));
     assert.ok(REQUIRED.includes("extension/media/libredb.svg"));
     assert.ok(REQUIRED.includes("extension/media/engines/index.json"));
+  });
+
+  it("a VSIX holds the bundled providers lock, and may hold the locked packages' files under dist/providers", () => {
+    const lock = "extension/dist/providers/providers.lock.json";
+    assert.ok(REQUIRED.includes(lock));
+    const withoutLock = passing().entries.filter((entry) => entry.path !== lock);
+    assert.equal(one(passing(withoutLock)), `${lock} is missing.`);
+    const artifacts = [
+      "extension/dist/providers/@acme/provider-store/0.1.0/package.json",
+      "extension/dist/providers/@acme/provider-store/0.1.0/libredb-provider.json",
+      "extension/dist/providers/@acme/provider-store/0.1.0/dist/index.mjs",
+      "extension/dist/providers/@acme/provider-store/0.1.0/THIRD_PARTY_NOTICES.txt",
+      // A sample a package's manifest declares ships inside its artifact, with its attribution beside it.
+      "extension/dist/providers/@acme/provider-store/0.1.0/sample/data.db",
+      "extension/dist/providers/@acme/provider-store/0.1.0/sample/ATTRIBUTION.md",
+      "extension/dist/providers/acme-plain/1.0.0/dist/index.mjs",
+    ];
+    const entries = [...passing().entries, ...artifacts.map((path) => ({ path, size: KIB }))];
+    assert.deepEqual(vsixViolations(passing(entries)), []);
+    // Only the lock sits directly under dist/providers, and the forbidden kinds stay forbidden inside an artifact.
+    for (const [path, why] of [
+      ["extension/dist/providers/stray.txt", "not on the VSIX allowlist"],
+      ["extension/dist/providers/acme-plain/package.json", "not on the VSIX allowlist"],
+      ["extension/dist/providers/acme-plain/1.0.0/dist/index.mjs.map", "a source map ships"],
+      ["extension/dist/providers/acme-plain/1.0.0/node_modules/x/index.js", "a node_modules entry ships"],
+      ["extension/dist/providers/acme-plain/1.0.0/build/x.node", "a native addon ships"],
+    ]) {
+      assert.equal(one(passing([...passing().entries, { path, size: KIB }])), `${path}: ${why}.`);
+    }
   });
 
   it("passes the engine logos of both themes beside the engine index", () => {

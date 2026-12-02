@@ -52,6 +52,7 @@ import type {
   StorageStats,
   TableStats,
   TrustMaterial,
+  LegacyProviderBuild,
 } from "../../../types";
 import {
   ConnectionError,
@@ -687,3 +688,11 @@ export class Db2Provider extends SQLBaseProvider {
     return [];
   }
 }
+
+/**
+ * The `db2` provider build, which the legacy adapter's open loads through the generated legacy provider index and calls
+ * with the connection's copy, the options, the build context and core's host: it constructs a `Db2Provider`,
+ * unconnected.
+ */
+export const DB2_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new Db2Provider(connection, options, context);

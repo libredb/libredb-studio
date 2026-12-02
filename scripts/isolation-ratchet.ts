@@ -1,18 +1,30 @@
 #!/usr/bin/env bun
 /**
- * The isolation ratchet: counters of provider knowledge in Studio's core, in its non-engine packages and of the grant
- * register's legacy rows that may only fall, and of engines in packages that may only rise (issues #2514 and #2580).
+ * The isolation ratchet: counters of provider knowledge in Studio's core, in its non-engine packages, of the grant
+ * register's legacy rows, of the parity ledger's open gaps, of core source files named after an engine and of contract
+ * members only one shipped engine or package states that may only fall, and of engines in packages that may only rise
+ * (issues #2514, #2580, #2777 and #2778).
  * Every `packages/` directory is classified, so none holds engine knowledge no counter counts.
  * `tests/unit/isolation-ratchet.test.ts` measures the working tree and holds it to the committed baseline
  * `tests/unit/isolation-ratchet.baseline.json`, so a change that adds engine knowledge to core fails, and a change
  * that removes some fails too until it regenerates the baseline, so an improvement can never be undone silently.
  *
- * Run: bun scripts/isolation-ratchet.ts [--write]
+ * Run: bun scripts/isolation-ratchet.ts [--write | --parity]
  * With no argument it prints every counter, gate and report-only, one per line, then each report id list as one JSON
- * array token, then the files of each legacy-or-package fork counter as one JSON object token.
- * `--write` (as `bun run isolation:baseline`) writes the baseline, and refuses, writing nothing, when an exception or
- * a non-engine package entry is stale, when a `packages/` directory is unclassified, or when any gate counter is worse
- * than the committed baseline: the command never raises a gate counter. It writes when no baseline exists yet.
+ * array token, then the files of each legacy-or-package fork counter as one JSON object token, then three JSON object
+ * tokens for review: `report contract.singleConsumerMembers.consumers`, each single-consumer member to the engine or
+ * package stating it, `report contract.secondConsumerPending.members`, each member a `SECOND_CONSUMER_PENDING` entry
+ * excuses to the one stating it now, and `report contract.branchForms.consumers`, each branch form member to the
+ * sorted engines or packages stating it. The report counter `contract.singleConsumerMembers.raw` counts the
+ * single-consumer members before any pending entry excuses one: the gate plus the excused members.
+ * `--write` (as `bun run isolation:baseline`) writes the baseline, and refuses, writing nothing, when an exception, a
+ * path exception, a pending second consumer or a non-engine package entry is stale, when a `packages/` directory is
+ * unclassified, when the parity ledger has a refused row, or when any gate counter is worse than the committed
+ * baseline: the command never raises a gate counter, except `parity.openGaps` by new open gaps the ledger's rule
+ * admits (below). It writes when no baseline exists yet.
+ * `--parity` prints the parity ledger's open gaps for the lead: `parity open gaps <n>`, then for each closing item, in
+ * text order, `closing <item>: <count>` followed by its open rows in id order, `  <id> <kind>, opened by <pr>`; a
+ * ledger with a refused row prints the refusals to the error stream instead and exits 1.
  * A baseline that does not parse is refused by `--write` too, so a change that adds or removes a counter deletes the
  * file and regenerates it, which review sees as a whole-file rewrite.
  *
@@ -61,14 +73,85 @@
  * - Exceptions: `EXCEPTIONS`, a closed list of reviewed lines that name an id but carry no engine knowledge, each with
  *   its file, its ids, the exact trimmed text of the line and the reason. The kinds are: a `STORAGE_PROVIDER` value
  *   (`postgres`, `sqlite`) in a file under `src/lib/storage/`; the product name `libredb` where it is not the engine;
- *   a member of a published library union kept until the one release (`PUBLISHED_UNION`), in `src/lib/types.ts` or
- *   `src/lib/db/types.ts`; and a wire-compatible relative's row naming the driver it rides on (`WIRE_RELATIVE`), in
- *   `src/lib/db/compatibility.ts`. An entry of the last two kinds excepts only the ids of engines a provider package of
- *   the tree serves and no engine declaration states; one naming any other id excepts nothing and is stale. An entry
+ *   and a member of a published library union kept until the one release (`PUBLISHED_UNION`), in `src/lib/types.ts`
+ *   or `src/lib/db/types.ts`. An entry of the last kind excepts only the ids of engines a provider package of the tree
+ *   serves and no engine declaration states; one naming any other id excepts nothing and is stale. An entry
  *   removes only its ids, only from lines of its file whose trimmed text equals its text, and only from the
  *   hand-written core naming counters; any other id on that line still counts. An entry that matches no line naming
  *   each of its ids is stale and fails. Lines are matched by text, not by number, so an entry never goes stale
  *   silently when the file around it moves.
+ * - Core files with an engine in their path: the core source files, generated modules included, with an engine id as a
+ *   path segment (defined below), less those `PATH_EXCEPTIONS` lists. A path exception is a reviewed file whose path
+ *   names an engine id and that carries no engine knowledge: a storage backend (`STORAGE_PROVIDER`), the governance
+ *   source's store, or the product's name. An entry whose file is not a core source file of the tree, whose path holds
+ *   no engine id, or that repeats an earlier entry's file is stale and fails. A renamed engine-named core file is a new
+ *   file, refused even at an unchanged count.
+ * - Shipped engines, read only when the tree holds `LANGUAGE_SCHEMA_FILE` (a tree without it has no contract member
+ *   and reads no pending entry): every engine declaration, its id its file's base name, and every engine of every
+ *   engine package's `packages/provider-<id>/libredb-provider.json` (`engines[]`, its id its `id`). A legacy engine's
+ *   instance is its declaration with its legacy grant register row's `grants` and `reasons` as its `grants` member (the
+ *   `engineGrant` form), whenever the tree holds the register. A declaration or manifest that is not a JSON object, an
+ *   engine package with no manifest, a manifest whose `engines` is not an array or whose engine has no string `id`, an
+ *   id stated twice, a `connection.fields` present and not an array of strings, a declaration with its own `grants`
+ *   while the register holds its legacy row, and a declaration with no legacy row while the tree holds the register are
+ *   refused by name, thrown: a contract the ratchet cannot read never counts as fewer members.
+ * - Contract members: the manifest schema walked from its root through `$ref`, `properties`, `items`, `oneOf`, `anyOf`
+ *   and a schema-valued `additionalProperties`. A member is named by its instance path: property names joined by `.`,
+ *   `[]` for an array's items and `{}` for a map's values, so `calls.console.execute.sessions`; a field name member is
+ *   `engines[].connection.fields=<name>`, and a branch form member `<path>|<discriminator>`. The members are each name
+ *   of every string enum the walk reaches at `engines[].connection.fields[]`, its consumers the engines whose
+ *   `connection.fields` hold it; each optional member (a property some node leaves out of its `required`) and each
+ *   nullable member (a `oneOf` or `anyOf` of exactly one form and `{ "type": "null" }`, counted once with the optional
+ *   member of its path), its consumers the engines stating it for a member under `engines[].`, the packages stating it
+ *   for any other; and each branch form, every other branch but a null one of a `oneOf` or `anyOf` the walk reaches
+ *   outside `engines[].connection.fields[]`, its consumers the engines or packages, by the same rule, holding at its
+ *   path a value the branch accepts. A branch form's discriminator is the `const` of its `properties.kind`, read on the
+ *   branch and through its `$ref` chain, else the definition its `$ref` names, else `#<index>`; a node one of whose
+ *   branches references `#/$defs/declaredFieldName` only admits an engine's own name beside a core one, so it holds no
+ *   branch form and the walk follows its other branches only, at the connection's fields and at each dialog list's
+ *   field alike. Whether a branch accepts a value is the validator's answer: the schema compiled with ajv's 2020-12
+ *   entry in strict mode, as `compileManifestValidator` compiles it, and each branch as a reference into it by its JSON
+ *   Pointer under the schema's `$id`. Stating is holding the member with a value other than null, so `"not-offered"`,
+ *   `false` and `[]` state it. The walk refuses by name a recursive definition, a reference not of the form
+ *   `#/$defs/<name>` or naming no member, a node holding an applicator keyword it does not read (`UNREAD_KEYWORDS`),
+ *   two branches of one node with one name, two `oneOf` or `anyOf` nodes at one path, a declared name branch beside a
+ *   branch that is not a reference alone, a schema it never reaches
+ *   `engines[]` or `engines[].connection.fields[]` in (a schema change that moves either updates the walk in the same
+ *   pull request), a node at `engines[].connection.fields[]`, a `oneOf` or `anyOf` branch included, holding no string
+ *   enum and no `$ref`, `oneOf` or `anyOf` it follows to nodes that do, a schema holding a branch form with no string
+ *   `$id` or that ajv refuses to compile, and a stated value no branch of its node accepts or that two branches of a
+ *   `oneOf` accept, so a declaration or manifest the schema does not admit never counts as fewer members.
+ * - Pending second consumers: `SECOND_CONSUMER_PENDING`, a closed list of reviewed claims `{ member, engines, reason }`
+ *   that a single-consumer member gains its second consumer when the named legacy engines move, their legacy code
+ *   holding the same fact, named in `reason`. An entry excuses its member while it has one consumer. It is stale and
+ *   fails, excusing nothing, when its member does not have exactly one consumer, when it names no engine, an id that is
+ *   no shipped engine, an engine a provider package serves (each move re-reviews the claim) or the legacy engine that
+ *   is its member's one consumer (so no second consumer), or when it repeats an earlier entry's member.
+ * - The parity ledger: `PARITY_LEDGER_FILE`, hand-edited, read as JSON whenever the tree holds it; a tree without it
+ *   has no rows. It lists every surface an engine moved into a provider package lost against its legacy row. Its
+ *   members are exactly `//` (the rule, a list of sentences), `surfaces` (each surface id with one sentence saying what
+ *   it is and where its legacy answer is read), `gaps` and `answerChanges`. A gap row is exactly `{ id, engine,
+ *   surface, kind, openedBy, foundIn, legacy, now, closingItem, state, closedBy, heldBy }`, every member a string but
+ *   `foundIn` and `closedBy` (a string or null) and `heldBy` (null or exactly `{ file, test }`); an answer change row,
+ *   an answer that changed without losing a surface and counted by nothing, is exactly `{ id, engine, surface,
+ *   openedBy, legacy, now, why }`, every member a string. Text that is not JSON or a ledger or row not of this shape is
+ *   refused by name, thrown, so a ledger the ratchet cannot read never counts as no gaps.
+ *   A row of the right shape is refused by name, the refusal collected in `Measurement.parity.refusals` in row order,
+ *   when: its surface is not a key of `surfaces` (gaps); its engine is not one a provider package of the tree serves;
+ *   its id is not `<engine>/<surface>` or repeats an earlier row's; its kind is neither `switch` nor `found`, a found
+ *   row has no `foundIn` or a switch row has one; its state is neither `open` nor `closed`; its `openedBy`, or a set
+ *   `closedBy`, is not `#<number>`; its `closingItem` is empty; an open row has a `closedBy` or a `heldBy`; a closed
+ *   row has no `closedBy` or no `heldBy`, or its `heldBy.file` is not test code under a test root or a package's
+ *   `tests/` (so neither the ledger nor a source file holding the title as a string can hold a row), is not in the
+ *   tree, or does not hold `heldBy.test` as a whole quoted literal (`"title"`, `'title'` or a backtick pair), so a
+ *   `test.each` title with a placeholder cannot hold a row, and a deleted test is caught on every run; its `legacy`
+ *   names no `<path>@<sha>`; an answer change has an empty member. A ledger with a refused row fails the working tree test, `--write` and `--parity`.
+ *   The rule, also the ledger's own `//`: a switch opens no gap on a user-visible surface unless its closing item is in
+ *   the same milestone and named in the row; a gap found on an engine already moved enters as kind `found` with
+ *   `foundIn`, in a pull request that adds ledger rows and nothing else, its baseline regenerated upward there; closing
+ *   a gap is a pull request whose test is the row's `heldBy`; a row never leaves the ledger, it closes; a new surface
+ *   joins `surfaces` in the pull request that finds it; the ledger is deleted when the program ends with every row
+ *   closed, when both parity id lists are empty.
  *
  * Gate counters, in the baseline (all only fall, except engines in packages, which only rises):
  * - `enginesInPackages`: engine ids from `packages/provider-<id>/`.
@@ -94,11 +177,27 @@
  * - `grantRegister.legacyRows`: the grant register's legacy rows. A legacy row is deleted as its engine moves into a
  *   package, and the legacy adapter's deletion leaves none, so the counter reaches 0. A package row counts toward no
  *   gate counter.
+ * - `parity.openGaps`: the parity ledger's gap rows in state `open`.
+ * - `coreSource.filesWithEngineInPath`: the core files with an engine in their path, after the path exceptions.
+ * - `contract.singleConsumerMembers`: the contract members exactly one shipped engine or package states, less those a
+ *   pending second consumer excuses; branch forms and nullable members among them (#2942).
  * - `legacyForks.offersLegacyProvider`, `.legacyProviderType`, `.legacyConnection`, `.providerForm`: the
  *   legacy-or-package forks of hand-written core source, defined below.
  * The baseline also lists the ids behind three id counters, `coreHandwritten.engineIdsNamed`, `enginesInPackages.ids`
  * and `nonEnginePackages.engineIdsNamed`: an id named in core or in a non-engine package that the baseline does not
  * list is refused even when the count is unchanged, and a packaged id that is gone is refused.
+ * It lists the files and members behind the two gates above the forks, `coreSource.filesWithEngineInPathList` and
+ * `contract.singleConsumerMemberNames`: a file or member the baseline does not list is refused even at an unchanged
+ * count, and one that is gone is an improvement to take in.
+ * It lists the parity ledger's open and closed gap ids too, `parity.openGapIds` and `parity.closedGapIds`: a new open
+ * id is refused, an open id now closed is an improvement to take in, an open id that is neither open nor closed now
+ * left the ledger without being closed and is refused, and a closed id that is no longer a closed row is refused.
+ * Admission: a new open id is admitted, a finding of kind `admitted` that `--write` takes in, when its row is not closed
+ * in the baseline and either it is a `found` row and nothing outside the parity counters and lists moved (the ratchet's
+ * reading of a pull request that adds ledger rows and nothing else; review holds the files no counter counts), or it
+ * is a `switch` row whose engine is a provider package now and was not in the baseline (the pull request that first
+ * packages it). A rise of `parity.openGaps` whose new open ids are all admitted is admitted too. The comparison admits
+ * only when it is given the measurement's open rows (`Measurement.parity.openRows`); without them it admits nothing.
  *
  * Line gates, `LINE_GATES`: every generated core module and every statement language module is counted by exactly one
  * of `coreGenerated.lines` and `statementLanguages.lines`, never both and never neither, so the projection of declared
@@ -108,11 +207,11 @@
  * Report counters, printed and compared in no direction: the engine id count, generated core files, lines of the legacy
  * provider, agent language and languages files and of the declarations, and over test code (`tests/`, `e2e/`,
  * `vscode-extension/test/`) the files and lines naming an engine (no exceptions), plus the test code and fixture files
- * under `tests/` and `e2e/` with an engine id as a path segment, and the core source files with an engine id as a path
- * segment. Over the grant register, which Studio's repository keeps for every engine, packaged ones included: the lines
- * naming an engine in its files (`grantRegister.linesNamingAnEngine`), with the ids they name printed as the report id
- * list `grantRegister.engineIdsNamed`, and its files' lines, UTF-8 bytes and review notes (`grantRegister.lines`,
- * `.bytes`, `.reviewNotes`), so a relocation of engine knowledge into the register shows by size.
+ * under `tests/` and `e2e/` with an engine id as a path segment. Over the grant register, which Studio's repository
+ * keeps for every engine, packaged ones included: the lines naming an engine in its files
+ * (`grantRegister.linesNamingAnEngine`), with the ids they name printed as the report id list
+ * `grantRegister.engineIdsNamed`, and its files' lines, UTF-8 bytes and review notes (`grantRegister.lines`, `.bytes`,
+ * `.reviewNotes`), so a relocation of engine knowledge into the register shows by size.
  * The language machinery report, `statementLanguages.machineryLines`, shows whether serving statement languages declared
  * as data grows a second home for engine knowledge: the lines of the engine-neutral modules that serve them
  * (`LANGUAGE_MACHINERY_MODULES`, none of them a statement language module) plus the lines of the SDK's statement
@@ -137,6 +236,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import Ajv2020, { type ValidateFunction } from "ajv/dist/2020.js";
 import { INWARD_IMPORTS } from "../tests/unit/lib/db/provider-imports/inward-allowlist";
 
 /** The committed baseline, relative to the repository root. */
@@ -147,7 +247,7 @@ export const REGENERATE_SENTENCE = "run bun run isolation:baseline and commit th
 
 const HEADER = "Generated by bun run isolation:baseline from scripts/isolation-ratchet.ts; never edit by hand.";
 const PARSE_SUFFIX = "; the file is generated by bun run isolation:baseline and never edited by hand";
-const USAGE = "Usage: bun scripts/isolation-ratchet.ts [--write]";
+const USAGE = "Usage: bun scripts/isolation-ratchet.ts [--write | --parity]";
 const THIS_SCRIPT = "scripts/isolation-ratchet.ts";
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
@@ -176,6 +276,9 @@ export const GATE_COUNTERS: readonly GateCounter[] = [
   { name: "engineKeyedTypePositions", direction: "falls" },
   { name: "nonEnginePackages.linesNamingAnEngine", direction: "falls" },
   { name: "grantRegister.legacyRows", direction: "falls" },
+  { name: "parity.openGaps", direction: "falls" },
+  { name: "coreSource.filesWithEngineInPath", direction: "falls" },
+  { name: "contract.singleConsumerMembers", direction: "falls" },
   { name: "legacyForks.offersLegacyProvider", direction: "falls" },
   { name: "legacyForks.legacyProviderType", direction: "falls" },
   { name: "legacyForks.legacyConnection", direction: "falls" },
@@ -195,11 +298,11 @@ export const REPORT_COUNTERS = [
   "coreTests.linesNamingAnEngine",
   "coreTests.codeFilesWithEngineInPath",
   "coreTests.fixtureFilesWithEngineInPath",
-  "coreSource.filesWithEngineInPath",
   "grantRegister.linesNamingAnEngine",
   "grantRegister.lines",
   "grantRegister.bytes",
   "grantRegister.reviewNotes",
+  "contract.singleConsumerMembers.raw",
 ] as const;
 
 type ReportCounter = (typeof REPORT_COUNTERS)[number];
@@ -229,6 +332,10 @@ const ID_LISTS = [
   "coreHandwritten.engineIdsNamed",
   "enginesInPackages.ids",
   "nonEnginePackages.engineIdsNamed",
+  "parity.openGapIds",
+  "parity.closedGapIds",
+  "coreSource.filesWithEngineInPathList",
+  "contract.singleConsumerMemberNames",
 ] as const;
 
 type IdList = (typeof ID_LISTS)[number];
@@ -240,10 +347,11 @@ export interface Baseline {
 }
 
 /**
- * One measurement of a tree. `stale` names each exception or non-engine package entry that matches nothing, and
- * `unclassified` each `packages/<directory>/` no counter counts. `lineGateFiles` lists, sorted, the files each line
- * gate counted, so the one-gate rule is testable and a count can be traced to its files. `legacyForkFiles` maps, for
- * each fork counter, every file holding its pattern, in sorted order, to the lines counted in it.
+ * One measurement of a tree. `stale` names each exception, path exception, pending second consumer or non-engine
+ * package entry that is stale, and `unclassified` each `packages/<directory>/` no counter counts. `lineGateFiles`
+ * lists, sorted, the files each line gate counted, so the one-gate rule is testable and a count can be traced to its
+ * files. `legacyForkFiles` maps, for each fork counter, every file holding its pattern, in sorted order, to the lines
+ * counted in it.
  */
 export interface Measurement {
   readonly baseline: Baseline;
@@ -253,6 +361,28 @@ export interface Measurement {
   readonly legacyForkFiles: Readonly<Record<LegacyForkCounter, Readonly<Record<string, number>>>>;
   readonly stale: readonly string[];
   readonly unclassified: readonly string[];
+  /**
+   * Each single-consumer contract member `contract.singleConsumerMembers` counts, to the one engine or package that
+   * states it, and each member a `SECOND_CONSUMER_PENDING` entry excuses, to the one that states it now.
+   */
+  readonly singleConsumers: Readonly<Record<string, string>>;
+  readonly pendingConsumers: Readonly<Record<string, string>>;
+  /** Each branch form member (a `oneOf` or `anyOf` branch the contract member walk reaches) to its sorted consumers. */
+  readonly branchForms: Readonly<Record<string, readonly string[]>>;
+  /** The parity ledger's open rows, sorted by id, and its refused rows' messages, in row order. */
+  readonly parity: {
+    readonly openRows: readonly OpenGap[];
+    readonly refusals: readonly string[];
+  };
+}
+
+/** An open row of the parity ledger, as the comparison and `--parity` read it. */
+interface OpenGap {
+  readonly id: string;
+  readonly engine: string;
+  readonly kind: string;
+  readonly openedBy: string;
+  readonly closingItem: string;
 }
 
 /** A reviewed line that names an engine id and carries no engine knowledge. */
@@ -270,11 +400,29 @@ export interface NonEnginePackage {
   readonly reason: string;
 }
 
+/** A reviewed core source file with an engine id in its path that carries no engine knowledge. */
+export interface PathException {
+  readonly file: string;
+  readonly reason: string;
+}
+
+/**
+ * A reviewed claim that a contract member one shipped engine or package states will gain its second consumer when the
+ * named legacy engines move, since their legacy code holds the same fact; `reason` names that code for each engine.
+ */
+export interface SecondConsumerPending {
+  readonly member: string;
+  readonly engines: readonly string[];
+  readonly reason: string;
+}
+
 /** The lists a measurement takes besides the tree. */
 export interface MeasureLists {
   readonly inward: readonly { readonly modules: readonly string[] }[];
   readonly exceptions: readonly Exception[];
   readonly nonEnginePackages: readonly NonEnginePackage[];
+  readonly pathExceptions: readonly PathException[];
+  readonly secondConsumerPending: readonly SecondConsumerPending[];
 }
 
 /** A tree to measure: its file paths, relative to the root with forward slashes, and a reader for them. */
@@ -289,8 +437,18 @@ export const GRANT_REGISTER_DIRECTORY = "grant-register";
 /** The grant register's rows, read whenever the tree holds any grant register file. */
 export const GRANT_REGISTER_FILE = "packages/grant-register/src/register.json";
 
+/** The parity ledger, hand-edited, read whenever the tree holds it. */
+export const PARITY_LEDGER_FILE = "tests/unit/isolation-parity-ledger.json";
+
 /** The generated module that will hold the projection of declared statement language data. */
 export const STATEMENT_LANGUAGE_PROJECTION = "src/lib/db/engine-catalog/statement-language.generated.ts";
+
+/**
+ * The generated core modules that project no engine data, which no counter reads: the distribution channels
+ * (`bun run channels:generate` from distribution/channels.yaml), the places Studio is published. A published channel is
+ * not engine knowledge, and the word `kubernetes` there names a deployment platform, not the engine.
+ */
+export const NON_ENGINE_GENERATED: readonly string[] = ["src/lib/distribution/channels.generated.ts"];
 
 /** The engine-neutral modules that serve a statement language declared as data, counted by the language machinery report. */
 export const LANGUAGE_MACHINERY_MODULES = [
@@ -304,7 +462,10 @@ export const LANGUAGE_MACHINERY_MODULES = [
   "src/lib/db/language-digest.ts",
 ] as const;
 
-/** The SDK's manifest schema, whose statement language definitions the language machinery report counts. */
+/**
+ * The SDK's manifest schema, whose statement language definitions the language machinery report counts and whose
+ * contract members the single-consumer gate counts.
+ */
 export const LANGUAGE_SCHEMA_FILE = "packages/provider-sdk/src/manifest/manifest.schema.json";
 
 export const NON_ENGINE_PACKAGES: readonly NonEnginePackage[] = [
@@ -321,8 +482,6 @@ const VSCODE_SECTION = "the VS Code extension's configuration section, not the e
 const VSCODE_VIEW = "the VS Code extension's view container id, not the engine";
 /** The reason of a published library union's member, an exception kind of its own (see `EXCEPTIONS`). */
 export const PUBLISHED_UNION = "a member of a published library union kept until the one release (Q3)";
-/** The reason of a wire-compatible relative's row, an exception kind of its own (see `EXCEPTIONS`). */
-export const WIRE_RELATIVE = "a wire-compatible relative's row naming the driver it rides on, removed by m6-12 (D5)";
 
 export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/storage/factory.ts", ids: ["sqlite"], line: 'case "sqlite": {', reason: STORAGE_VALUE },
@@ -510,22 +669,236 @@ export const EXCEPTIONS: readonly Exception[] = [
   },
   { file: "src/lib/types.ts", ids: ["kafka"], line: '| "kafka"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["kafka"], line: '| "kafka"', reason: PUBLISHED_UNION },
-  {
-    file: "src/lib/db/compatibility.ts",
-    ids: ["kafka"],
-    line: "* Redpanda, the first relative of the `kafka` driver, from a tenth on 2026-09-25.",
-    reason: WIRE_RELATIVE,
-  },
-  {
-    file: "src/lib/db/compatibility.ts",
-    ids: ["kafka"],
-    line: "// The first relative of the `kafka` driver: it answers the Kafka protocol, so the provider serves",
-    reason: WIRE_RELATIVE,
-  },
-  { file: "src/lib/db/compatibility.ts", ids: ["kafka"], line: 'via: "kafka",', reason: WIRE_RELATIVE },
+  { file: "src/lib/types.ts", ids: ["mqtt"], line: '| "mqtt"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["mqtt"], line: '| "mqtt"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["sparkplug"], line: '| "sparkplug";', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["sparkplug"], line: '| "sparkplug";', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["libsql"], line: '| "libsql"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["sqlite"], line: '| "sqlite"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["clickhouse"], line: '| "clickhouse"', reason: PUBLISHED_UNION },
 ];
 
-const CODE_FILE = /\.(c|m)?(t|j)sx?$/;
+const GOVERNANCE_STORE =
+  "the governance source's PostgreSQL store, a backend Studio writes its own events to, not the engine";
+const PRODUCT_NAME = "the product's name in a file path, not the engine";
+
+/** The core source files with an engine id in their path that carry no engine knowledge (see the Definitions). */
+export const PATH_EXCEPTIONS: readonly PathException[] = [
+  { file: "src/lib/storage/providers/postgres.ts", reason: STORAGE_VALUE },
+  { file: "src/lib/storage/providers/sqlite.ts", reason: STORAGE_VALUE },
+  { file: "src/lib/query-events/postgres-sink.ts", reason: GOVERNANCE_STORE },
+  { file: "src/components/libredb-logo.tsx", reason: PRODUCT_NAME },
+];
+
+/** The reviewed claims that a single-consumer contract member gains its second consumer with a legacy engine's move. */
+export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
+  {
+    member: "engines[].objects.keyScan",
+    engines: ["etcd", "firestore", "netconf", "opcua", "oxia", "redis", "s3"],
+    reason:
+      "each legacy provider's getCapabilities() states a key scan: EtcdProvider's ETCD_KEY_SCAN, FirestoreProvider's FIRESTORE_KEY_SCAN, NetconfProvider's NETCONF_KEY_SCAN, OpcuaProvider's OPCUA_CAPABILITIES.keyScan (OPCUA_KEY_SCAN), OxiaProvider's OXIA_KEY_SCAN, RedisProvider's inline keyScan and S3Provider's S3_KEY_SCAN",
+  },
+  {
+    member: "engines[].cautions",
+    engines: ["modbus", "rabbitmq"],
+    reason:
+      "each legacy provider's connectWarnings() states a fixed caution sentence, which this member carries when it moves: ModbusProvider's empty register map caution and RabbitMQProvider's AMQP_PORT_EMPTY_CAUTION",
+  },
+  {
+    member: "engines[].cautions[].values",
+    engines: ["kubernetes"],
+    reason:
+      "KubernetesProvider's connectWarnings() states the count of discovery entries left out (connect-warnings.ts), a caution with one count value",
+  },
+  {
+    member: "engines[].cautions[].sentenceOne",
+    engines: ["kubernetes"],
+    reason:
+      "KubernetesProvider's connectWarnings() words its count of discovery entries left out apart for exactly one (entry, it is) and for any other count (entries, they are), which a one-count sentence states",
+  },
+  {
+    member: "engines[].presentation.icon.shapes[].rect.rx",
+    engines: ["modbus", "netconf", "rabbitmq", "snmp", "spark"],
+    reason:
+      "each legacy mark draws a rounded rectangle: RabbitMQIcon, SparkIcon, ModbusIcon, NetconfIcon and SnmpIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows",
+  },
+  {
+    member: "engines[].editor.dialect.generators.table.segments",
+    engines: ["netconf", "rabbitmq"],
+    reason:
+      "each legacy dialect generator writes a named JSON member from a clicked path segment: RabbitMQ's readRequest writes vhost from segment 0 and stream from segment 1, and NETCONF's netconfReadRequest writes datastore from segment 0",
+  },
+  {
+    member: "engines[].editor.dialect.generators.select.segments",
+    engines: ["netconf", "rabbitmq"],
+    reason:
+      "each legacy dialect generator writes a named JSON member from a clicked path segment: RabbitMQ's readRequest writes vhost from segment 0 and stream from segment 1, and NETCONF's netconfReadRequest writes datastore from segment 0",
+  },
+  {
+    member: "engines[].presentation.icon.shapes[].circle.fill",
+    engines: ["cassandra", "duckdb", "mysql", "postgres", "trino"],
+    reason:
+      'each legacy mark draws a filled circle without its own stroke (fill="currentColor" stroke="none"): PostgreSQLIcon, MySQLIcon, TrinoIcon, CassandraIcon and DuckDBIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows',
+  },
+  {
+    member: "engines[].presentation.icon.shapes[].circle.stroke",
+    engines: ["cassandra", "duckdb", "mysql", "postgres", "trino"],
+    reason:
+      'each legacy mark draws a filled circle without its own stroke (fill="currentColor" stroke="none"): PostgreSQLIcon, MySQLIcon, TrinoIcon, CassandraIcon and DuckDBIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows',
+  },
+  {
+    member: "engines[].sample",
+    engines: ["libredb"],
+    reason:
+      "the built-in sample of an engine that has not moved into its provider package is a row of SAMPLES in src/lib/seed/samples.ts, which states the same label, file name, asset, digest and size this member carries: LibreDB's sample.libredb",
+  },
+  {
+    member: "runtime.env",
+    engines: ["bigquery", "firestore", "kubernetes", "oracle"],
+    reason:
+      "each legacy provider reads environment variables of its own from process.env, which this member declares when it moves: BigQuery's BIGQUERY_EMULATOR_HOST and credential policy (credential-policy.ts, transport.ts), Firestore's FIRESTORE_ENV_NAMES (readFirestoreEnv in seams.ts), Kubernetes's connection option flags (flag in connection-options.ts) and Oracle's ORACLE_CLIENT_LIB_DIR",
+  },
+  {
+    member: "engines[].presentation.labels.vacuumActionOperation",
+    engines: ["db2", "mssql", "mysql", "oracle"],
+    reason:
+      "each legacy provider's labels point the vacuum action at another maintenance operation, vacuumActionOperation \"optimize\": Db2's db2Labels (capabilities.ts) and the getLabels() of MSSQLProvider, MySQLProvider and OracleProvider",
+  },
+  {
+    member: "engines[].presentation.labels.slowQueriesEmptyState",
+    engines: [
+      "couchbase",
+      "databend",
+      "mongodb",
+      "mssql",
+      "mysql",
+      "oracle",
+      "postgres",
+      "redis",
+      "snowflake",
+      "trino",
+    ],
+    reason:
+      "each legacy provider's labels state where its query statistics come from in the slow queries panel's empty state: the getLabels() of CouchbaseProvider, MongoDBProvider, RedisProvider, MSSQLProvider, MySQLProvider, OracleProvider, PostgresProvider and TrinoProvider, Databend's DATABEND_LABELS and Snowflake's SNOWFLAKE_LABELS",
+  },
+  {
+    member: "engines[].sqlWriting.export.compositeLiterals",
+    engines: ["duckdb", "trino"],
+    reason:
+      "each legacy typed literal writer writes the engine's array, map and row containers from their declared types, which this member states as data when it moves: duckdbLiteral (lists, MAP and STRUCT) and trinoLiteral (ARRAY, MAP and ROW), bound in src/lib/db/sql-writing/index.ts",
+  },
+  {
+    member: "engines[].sqlWriting.export.compositeLiterals.array|compositeArrayCall",
+    engines: ["trino"],
+    reason:
+      "Trino's legacy typed literal writer reads an array declared by its call name, array(T), and writes ARRAY[ its elements ]: trinoValue in src/lib/db/providers/sql/trino/typed-literals.ts, bound through trinoLiteral",
+  },
+  {
+    member: "engines[].sqlWriting.export.compositeLiterals.row|compositeRowPositional",
+    engines: ["trino"],
+    reason:
+      "Trino's legacy typed literal writer writes a row's values by position inside ROW( ): trinoValue in src/lib/db/providers/sql/trino/typed-literals.ts, bound through trinoLiteral",
+  },
+  {
+    member: "engines[].migrationDdl.createTable.foreignKey|migrationDecline",
+    engines: ["bigquery", "databend", "spark", "trino"],
+    reason:
+      "each legacy migration DDL writer declines a CREATE TABLE foreign key in one comment line after the statement: BIGQUERY_CREATE_TABLE_FOREIGN_KEY, DATABEND_CREATE_TABLE_FOREIGN_KEY, SPARK_CREATE_TABLE_FOREIGN_KEY and TRINO_CREATE_TABLE_FOREIGN_KEY, each in its engine's migration-ddl.ts",
+  },
+  {
+    member: "engines[].migrationDdl.createIndex|migrationDecline",
+    engines: ["bigquery", "databend", "snowflake", "spark", "trino"],
+    reason:
+      "each legacy migration DDL writer declines index DDL in one comment line in the statement's place: TRINO_CREATE_INDEX and TRINO_DROP_INDEX, BIGQUERY_CREATE_INDEX and BIGQUERY_DROP_INDEX, DATABEND_CREATE_INDEX and DATABEND_DROP_INDEX, SNOWFLAKE_CREATE_INDEX and SNOWFLAKE_DROP_INDEX, and SPARK_CREATE_INDEX and SPARK_DROP_INDEX, each in its engine's migration-ddl.ts",
+  },
+  {
+    member: "engines[].migrationDdl.dropIndex|migrationDecline",
+    engines: ["bigquery", "databend", "snowflake", "spark", "trino"],
+    reason:
+      "each legacy migration DDL writer declines index DDL in one comment line in the statement's place: TRINO_CREATE_INDEX and TRINO_DROP_INDEX, BIGQUERY_CREATE_INDEX and BIGQUERY_DROP_INDEX, DATABEND_CREATE_INDEX and DATABEND_DROP_INDEX, SNOWFLAKE_CREATE_INDEX and SNOWFLAKE_DROP_INDEX, and SPARK_CREATE_INDEX and SPARK_DROP_INDEX, each in its engine's migration-ddl.ts",
+  },
+  {
+    member: "engines[].migrationDdl.modifyColumn|columnRestatement",
+    engines: ["mysql"],
+    reason:
+      "MySQL's legacy migration DDL writer writes a column change as one restated statement, MODIFY COLUMN with the column's type, its nullability and its default: MYSQL_MODIFY_COLUMN in src/lib/db/providers/sql/mysql-migration-ddl.ts",
+  },
+  {
+    member: "engines[].objects.agentWalkScope",
+    engines: ["kubernetes", "snowflake"],
+    reason:
+      "each legacy provider's getCapabilities() states which containers the agent's grounding walk reads: KubernetesProvider's agentWalkScope (the session's namespace and Cluster) and SnowflakeProvider's agentWalkScope",
+  },
+  {
+    member: "engines[].presentation.icon.shapes[]|iconRectShape",
+    engines: ["modbus", "netconf", "rabbitmq", "snmp", "spark"],
+    reason:
+      "each legacy mark draws a rectangle: RabbitMQIcon, SparkIcon, ModbusIcon, NetconfIcon and SnmpIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows",
+  },
+  {
+    member: "engines[].editor.dialect.generators.table.members[].value|#0",
+    engines: ["rabbitmq"],
+    reason:
+      'RabbitMQ\'s legacy dialect generator writes a member with a constant string value: readRequest in src/lib/db/providers/stream/rabbitmq/generators.ts writes "from" as "last" for the click and "first" for Generate Read Request',
+  },
+  {
+    member: "engines[].editor.dialect.generators.select.members[].value|#0",
+    engines: ["rabbitmq"],
+    reason:
+      'RabbitMQ\'s legacy dialect generator writes a member with a constant string value: readRequest in src/lib/db/providers/stream/rabbitmq/generators.ts writes "from" as "last" for the click and "first" for Generate Read Request',
+  },
+  {
+    member: "engines[].editor.dialect.generators.table.members[].value|#1",
+    engines: ["netconf", "rabbitmq"],
+    reason:
+      'each legacy dialect generator writes a member with a constant integer value: RabbitMQ\'s readRequest writes "limit" as RABBITMQ_READ_DEFAULT_ROWS, and NETCONF\'s netconfReadRequest writes "limit" as 1000',
+  },
+  {
+    member: "engines[].editor.dialect.generators.select.members[].value|#1",
+    engines: ["netconf", "rabbitmq"],
+    reason:
+      'each legacy dialect generator writes a member with a constant integer value: RabbitMQ\'s readRequest writes "limit" as RABBITMQ_READ_DEFAULT_ROWS, and NETCONF\'s netconfReadRequest writes "limit" as 1000',
+  },
+  {
+    member: "engines[].statementLanguageData.agent.request.common[].rule|integer",
+    engines: ["rabbitmq"],
+    reason:
+      'RabbitMQ\'s legacy read request takes on every read an integer key in a range with a default, "limit" from 1 to RABBITMQ_READ_MAX_ROWS, default RABBITMQ_READ_DEFAULT_ROWS (src/lib/db/providers/stream/rabbitmq/limits.ts), refused with LIMIT_RANGE by src/lib/db/providers/stream/rabbitmq/request.ts',
+  },
+  {
+    member: "engines[].statementLanguageData.agent.mcp.text.readPast|#1",
+    engines: ["rabbitmq", "redis", "weaviate"],
+    reason:
+      "each legacy statement language's MCP facet words how to read past a cut result around the number of rows it returned, a text of parts with the shown fill when it moves: readPast of RABBITREAD_MCP_FACET, REDISCLI_MCP_FACET and WEAVIATEAPI_MCP_FACET, in each language's mcp.ts under src/lib/agent/languages/",
+  },
+  {
+    member: "engines[].statementLanguageData.agent.mcp.text.readPast[]|agentTextFill",
+    engines: ["rabbitmq", "redis", "weaviate"],
+    reason:
+      "each legacy statement language's MCP facet words how to read past a cut result around the number of rows it returned, a text of parts with the shown fill when it moves: readPast of RABBITREAD_MCP_FACET, REDISCLI_MCP_FACET and WEAVIATEAPI_MCP_FACET, in each language's mcp.ts under src/lib/agent/languages/",
+  },
+  {
+    member: "engines[].statementLanguageData.agent.mcp.text.readPast[]|agentTextString",
+    engines: ["rabbitmq", "redis", "weaviate"],
+    reason:
+      "each legacy statement language's MCP facet words how to read past a cut result around the number of rows it returned, a text of parts with the shown fill when it moves: readPast of RABBITREAD_MCP_FACET, REDISCLI_MCP_FACET and WEAVIATEAPI_MCP_FACET, in each language's mcp.ts under src/lib/agent/languages/",
+  },
+  {
+    member: "engines[].editor.language.consoleData",
+    engines: ["milvus", "qdrant", "weaviate"],
+    reason:
+      "each legacy console language holds its dialect and route table as code, the data this member states when it moves: MILVUS_CONSOLE and MILVUS_ROUTES (vector/milvus/routes.ts), QDRANT_CONSOLE and QDRANT_ROUTES (vector/qdrant/routes.ts), and WEAVIATE_CONSOLE and WEAVIATE_ROUTES (languages/weaviateapi/routes.ts), each composed in its editor-language.ts",
+  },
+  {
+    member: "engines[].connection.declaredFields[].dialog.control|select",
+    engines: ["snowflake"],
+    reason:
+      "Snowflake alone takes authMethod, which core draws as a select of its own descriptor (CONNECTION_FIELD_DESCRIPTORS.authMethod in src/lib/db/connection-fields.ts, control kind select), so its move declares the field for itself as a select",
+  },
+];
+
+/** The code extensions of core source: `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. */
+export const CODE_FILE = /\.(c|m)?(t|j)sx?$/;
 const TEST_CODE_FILE = /\.(ts|tsx|js|mjs|cjs)$/;
 const CORE_ROOTS = ["src/", "bin/", "scripts/", "vscode-extension/src/"];
 const TEST_ROOTS = ["tests/", "e2e/", "vscode-extension/test/"];
@@ -534,6 +907,7 @@ const LEGACY_PROVIDERS = "src/lib/db/providers/";
 const DECLARATION = /^src\/lib\/db\/engine-declarations\/([^/]+)\.json$/;
 const PACKAGE = /^packages\/provider-([^/]+)\//;
 const PACKAGE_DIRECTORY = /^packages\/([^/]+)\//;
+const PACKAGE_TESTS = /^packages\/[^/]+\/tests\//;
 const AGENT_LANGUAGE_DIR_FILE = /^src\/lib\/agent\/languages\/[^/]+\/./;
 const LANGUAGES = "src/lib/languages/";
 const LANGUAGE_ADMISSION = /^src\/lib\/db\/operations\/[^/]+-admission\.ts$/;
@@ -637,6 +1011,8 @@ interface CountedRow {
   readonly legacy: boolean;
   readonly reviewNotes: number;
   readonly statementLanguage: string | null;
+  /** The row's `grants` and, when present, its `reasons`, the `engineGrant` form a legacy engine's grants are read in. */
+  readonly grant: Readonly<Record<string, unknown>>;
 }
 
 /** The grant register's rows, refusing by name a register that is missing or is not an array of rows. */
@@ -675,6 +1051,7 @@ function readRegisterRows(tree: Tree, files: readonly string[]): CountedRow[] {
       legacy: Object.hasOwn(row, "legacy"),
       reviewNotes: row.reasons === undefined ? 0 : Object.keys(row.reasons).length,
       statementLanguage: language,
+      grant: row.reasons === undefined ? { grants: row.grants } : { grants: row.grants, reasons: row.reasons },
     };
   });
 }
@@ -689,6 +1066,245 @@ function singleEngineLanguages(rows: readonly CountedRow[]): string[] {
     engines.set(statementLanguage, speakers);
   }
   return [...engines].filter(([, speakers]) => speakers.size === 1).map(([language]) => language);
+}
+
+/** The top-level members of the parity ledger, each required. */
+const LEDGER_MEMBERS = ["//", "surfaces", "gaps", "answerChanges"] as const;
+
+/** The members of a gap row, each required; `foundIn` and `closedBy` are a string or null, `heldBy` is checked apart. */
+const GAP_MEMBERS = [
+  "id",
+  "engine",
+  "surface",
+  "kind",
+  "openedBy",
+  "foundIn",
+  "legacy",
+  "now",
+  "closingItem",
+  "state",
+  "closedBy",
+  "heldBy",
+] as const;
+
+/** The members of an answer change row, each a required string. */
+const ANSWER_CHANGE_MEMBERS = ["id", "engine", "surface", "openedBy", "legacy", "now", "why"] as const;
+
+const NULLABLE_GAP_MEMBERS: ReadonlySet<string> = new Set(["foundIn", "closedBy"]);
+const PULL_REQUEST_OR_ISSUE = /^#\d+$/;
+const PATH_AT_COMMIT = /[\w./-]+@[0-9a-f]{9,40}/;
+const QUOTES = ['"', "'", "`"] as const;
+
+/** The test a closed gap is held by: a file of the tree and a test title it holds as a whole quoted literal. */
+interface HeldBy {
+  readonly file: string;
+  readonly test: string;
+}
+
+/** A gap row of the parity ledger, of the ledger's shape. */
+interface LedgerGap {
+  readonly id: string;
+  readonly engine: string;
+  readonly surface: string;
+  readonly kind: string;
+  readonly openedBy: string;
+  readonly foundIn: string | null;
+  readonly legacy: string;
+  readonly now: string;
+  readonly closingItem: string;
+  readonly state: string;
+  readonly closedBy: string | null;
+  readonly heldBy: HeldBy | null;
+}
+
+/** An answer change row of the parity ledger, of the ledger's shape. */
+interface LedgerAnswerChange {
+  readonly id: string;
+  readonly engine: string;
+  readonly surface: string;
+  readonly openedBy: string;
+  readonly legacy: string;
+  readonly now: string;
+  readonly why: string;
+}
+
+/** The parity ledger, of its shape; a tree without the file has an empty one. */
+interface Ledger {
+  readonly surfaces: Readonly<Record<string, string>>;
+  readonly gaps: readonly LedgerGap[];
+  readonly answerChanges: readonly LedgerAnswerChange[];
+}
+
+const EMPTY_LEDGER: Ledger = { surfaces: {}, gaps: [], answerChanges: [] };
+
+/** The article a member's name takes in a refusal. */
+function article(member: string): string {
+  return /^[aeiou]/.test(member) ? "an" : "a";
+}
+
+/** Throws a refusal naming the first member `value` lacks, then the first it holds and `members` does not list. */
+function requireExactMembers(
+  value: Record<string, unknown>,
+  members: readonly string[],
+  label: string,
+  refuse: (problem: string) => never,
+): void {
+  for (const member of members) {
+    if (!Object.hasOwn(value, member)) refuse(`${label} lacks the member ${member}`);
+  }
+  for (const member of Object.keys(value)) {
+    if (!members.includes(member)) refuse(`${label} has the unknown member ${member}`);
+  }
+}
+
+/** The rows of the ledger's list `name`, each refused by name when it is not of `members`'s shape. */
+function readLedgerRows(
+  list: unknown,
+  name: "gaps" | "answerChanges",
+  members: readonly string[],
+  refuse: (problem: string) => never,
+): Record<string, unknown>[] {
+  if (!Array.isArray(list)) return refuse(`${name} is not a list of rows`);
+  return list.map((row: unknown, index) => {
+    if (!isObject(row)) return refuse(`${name} row ${index} is not an object`);
+    const label = `${name} row ${index}${typeof row.id === "string" ? ` (${row.id})` : ""}`;
+    requireExactMembers(row, members, label, refuse);
+    for (const member of members) {
+      const value = row[member];
+      if (member === "heldBy" && name === "gaps") {
+        const held =
+          value === null ||
+          (isObject(value) &&
+            Object.keys(value).length === 2 &&
+            typeof value.file === "string" &&
+            typeof value.test === "string");
+        if (!held) {
+          refuse(`${label} has a heldBy that is neither null nor an object of exactly a string file and a string test`);
+        }
+      } else if (name === "gaps" && NULLABLE_GAP_MEMBERS.has(member)) {
+        if (typeof value !== "string" && value !== null) {
+          refuse(`${label} has ${article(member)} ${member} that is neither a string nor null`);
+        }
+      } else if (typeof value !== "string") {
+        refuse(`${label} has ${article(member)} ${member} that is not a string`);
+      }
+    }
+    return row;
+  });
+}
+
+/**
+ * The parity ledger's text, read as JSON and refused by name when it is not of the ledger's shape: a ledger the ratchet
+ * cannot read never counts as no gaps.
+ */
+function readLedger(text: string): Ledger {
+  const refuse = (problem: string): never => {
+    throw new Error(`${PARITY_LEDGER_FILE}: ${problem}`);
+  };
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`${PARITY_LEDGER_FILE} is not JSON: ${(error as Error).message}`, { cause: error });
+  }
+  if (!isObject(value)) return refuse("the ledger is not a JSON object");
+  requireExactMembers(value, LEDGER_MEMBERS, "the ledger", refuse);
+  const rule = value["//"];
+  if (!Array.isArray(rule) || !rule.every((sentence) => typeof sentence === "string")) {
+    refuse("// is not a list of strings");
+  }
+  const surfaces = value.surfaces;
+  if (!isObject(surfaces) || !Object.values(surfaces).every((sentence) => typeof sentence === "string")) {
+    return refuse("surfaces is not an object of sentences");
+  }
+  const gaps = readLedgerRows(value.gaps, "gaps", GAP_MEMBERS, refuse) as unknown as LedgerGap[];
+  const answerChanges = readLedgerRows(
+    value.answerChanges,
+    "answerChanges",
+    ANSWER_CHANGE_MEMBERS,
+    refuse,
+  ) as unknown as LedgerAnswerChange[];
+  return { surfaces: surfaces as Record<string, string>, gaps, answerChanges };
+}
+
+/**
+ * Whether `file` may hold a closed gap: test code (`TEST_CODE_FILE`) under `TEST_ROOTS` or a package's own
+ * `packages/<directory>/tests/`. Any other file, the ledger itself included, holds quoted strings that are no test.
+ */
+function isHeldByTestCode(file: string): boolean {
+  return TEST_CODE_FILE.test(file) && (under(TEST_ROOTS, file) || PACKAGE_TESTS.test(file));
+}
+
+/** Every refused row of a ledger of the right shape, in row order, gaps first, each message naming its row. */
+function ledgerRefusals(
+  ledger: Ledger,
+  packaged: ReadonlySet<string>,
+  files: ReadonlySet<string>,
+  tree: Tree,
+): string[] {
+  const refusals: string[] = [];
+  const unpackaged = (engine: string) => `names the engine ${engine}, which no provider package of the tree serves`;
+  const gapIds = new Set<string>();
+  for (const gap of ledger.gaps) {
+    const refuse = (problem: string) => refusals.push(`${PARITY_LEDGER_FILE}: gap ${gap.id} ${problem}`);
+    if (!Object.hasOwn(ledger.surfaces, gap.surface)) {
+      refuse(`names the surface ${gap.surface}, which the ledger's surfaces do not list`);
+    }
+    if (!packaged.has(gap.engine)) refuse(unpackaged(gap.engine));
+    if (gap.id !== `${gap.engine}/${gap.surface}`)
+      refuse(`is not its engine and surface, ${gap.engine}/${gap.surface}`);
+    if (gapIds.has(gap.id)) refuse("is listed twice");
+    gapIds.add(gap.id);
+    if (gap.kind === "found") {
+      if (gap.foundIn === null) refuse("is a found gap with no foundIn");
+    } else if (gap.kind === "switch") {
+      if (gap.foundIn !== null) refuse("is a switch gap with a foundIn, which only a found gap has");
+    } else {
+      refuse(`has the kind ${gap.kind}, which is neither switch nor found`);
+    }
+    if (gap.state !== "open" && gap.state !== "closed") {
+      refuse(`has the state ${gap.state}, which is neither open nor closed`);
+    }
+    if (!PULL_REQUEST_OR_ISSUE.test(gap.openedBy)) refuse(`has an openedBy that is not #<number>: ${gap.openedBy}`);
+    if (gap.closedBy !== null && !PULL_REQUEST_OR_ISSUE.test(gap.closedBy)) {
+      refuse(`has a closedBy that is not #<number>: ${gap.closedBy}`);
+    }
+    if (gap.closingItem === "") refuse("has no closingItem");
+    if (gap.state === "open") {
+      if (gap.closedBy !== null) refuse("is open and has a closedBy");
+      if (gap.heldBy !== null) refuse("is open and has a heldBy");
+    } else if (gap.state === "closed") {
+      if (gap.closedBy === null) refuse("is closed with no closedBy");
+      if (gap.heldBy === null) {
+        refuse("is closed with no heldBy");
+      } else if (!isHeldByTestCode(gap.heldBy.file)) {
+        refuse(`is held by ${gap.heldBy.file}, which is no test code file`);
+      } else if (!files.has(gap.heldBy.file)) {
+        refuse(`is held by ${gap.heldBy.file}, which the tree does not hold`);
+      } else {
+        const text = tree.read(gap.heldBy.file);
+        const { test } = gap.heldBy;
+        if (!QUOTES.some((quote) => text.includes(`${quote}${test}${quote}`))) {
+          refuse(`is held by the test "${test}", which ${gap.heldBy.file} holds as no whole quoted literal`);
+        }
+      }
+    }
+    if (!PATH_AT_COMMIT.test(gap.legacy)) refuse("has a legacy answer that names no path at a commit (<path>@<sha>)");
+  }
+  const changeIds = new Set<string>();
+  for (const change of ledger.answerChanges) {
+    const refuse = (problem: string) => refusals.push(`${PARITY_LEDGER_FILE}: answer change ${change.id} ${problem}`);
+    if (!packaged.has(change.engine)) refuse(unpackaged(change.engine));
+    if (change.id !== `${change.engine}/${change.surface}`) {
+      refuse(`is not its engine and surface, ${change.engine}/${change.surface}`);
+    }
+    if (changeIds.has(change.id)) refuse("is listed twice");
+    changeIds.add(change.id);
+    for (const member of ANSWER_CHANGE_MEMBERS) {
+      if (change[member] === "") refuse(`has an empty ${member}`);
+    }
+  }
+  return refusals;
 }
 
 /** Whether a file is a statement language module, counted by `statementLanguages.lines`. */
@@ -780,7 +1396,578 @@ function languageMachineryLines(tree: Tree, files: readonly string[]): number {
   return totalLines(tree, LANGUAGE_MACHINERY_MODULES) + languageSchemaLines(tree.read(LANGUAGE_SCHEMA_FILE));
 }
 
-/** Measures a tree: every gate and report counter, and the stale entries of the two lists. */
+/** A step of a contract member's path: a property, an array's items (`[]`) or the values of a map (`{}`). */
+type MemberStep = { readonly property: string } | "[]" | "{}";
+
+/** A member's name: its property names joined by `.`, with `[]` and `{}` appended to the step before them. */
+function memberName(steps: readonly MemberStep[]): string {
+  let name = "";
+  for (const step of steps) {
+    if (step === "[]" || step === "{}") name += step;
+    else name += name === "" ? step.property : `.${step.property}`;
+  }
+  return name;
+}
+
+/** The applicator keywords the contract member walk does not read; a node holding one is refused by name. */
+const UNREAD_KEYWORDS = [
+  "allOf",
+  "not",
+  "if",
+  "then",
+  "else",
+  "dependentSchemas",
+  "prefixItems",
+  "contains",
+  "patternProperties",
+  "propertyNames",
+  "unevaluatedItems",
+  "unevaluatedProperties",
+  "additionalItems",
+  "$dynamicRef",
+] as const;
+
+/** The root of the engine members the walk counts: an engine of the manifest's `engines`. */
+const ENGINE_MEMBER_ROOT = "engines[]";
+
+/** Where the walk reads the connection field names, the string enum of an engine's `connection.fields` items. */
+const FIELD_NAME_PATH = "engines[].connection.fields[]";
+
+/** The prefix of a field name member's name; the name follows it. */
+const FIELD_NAME_MEMBER = "engines[].connection.fields=";
+
+/**
+ * The reference of the `oneOf` or `anyOf` branch that holds a field an engine declares for itself, a free name of a
+ * pattern: such a name is the engine's own, no member of the contract, so the walk follows every other branch of that
+ * node and never this one (`declaredNameBranches`).
+ */
+const DECLARED_FIELD_NAME_REFERENCE = "#/$defs/declaredFieldName";
+
+/**
+ * The branches the walk follows of `node`'s `oneOf` or `anyOf` (`keyword`) where one of them references
+ * `DECLARED_FIELD_NAME_REFERENCE`: every branch but that one, since a name an engine declares for itself is no contract
+ * member, so such a node holds no branch form, wherever it stands (the connection's fields and the field of each dialog
+ * list alike); undefined where no branch references it. Refused by name, `at` the node's path, where a branch is not a
+ * reference alone, since a branch form beside the declared name would go uncounted.
+ */
+function declaredNameBranches(
+  node: Record<string, unknown>,
+  keyword: "oneOf" | "anyOf",
+  at: string,
+): readonly unknown[] | undefined {
+  const branches = node[keyword];
+  if (!Array.isArray(branches)) return undefined;
+  const declares = (branch: unknown) => isObject(branch) && branch.$ref === DECLARED_FIELD_NAME_REFERENCE;
+  if (!branches.some(declares)) return undefined;
+  const referencesAlone = branches.every(
+    (branch) => isObject(branch) && Object.keys(branch).length === 1 && typeof branch.$ref === "string",
+  );
+  if (!referencesAlone) {
+    refuseWalk(
+      `holds a ${keyword} at ${at} with a branch beside ${DECLARED_FIELD_NAME_REFERENCE} that is not a reference alone, so a branch form there would go uncounted`,
+    );
+  }
+  return branches.filter((branch) => !declares(branch));
+}
+
+/** Refuses the contract member walk by name. */
+function refuseWalk(problem: string): never {
+  throw new Error(`${LANGUAGE_SCHEMA_FILE}: the contract member walk ${problem}`);
+}
+
+/** The annotation keywords a branch may hold beside `$ref` or `type: "null"` and still be a plain reference or null. */
+const ANNOTATION_KEYWORDS = ["description", "title", "$comment"];
+
+/** A step of a JSON Pointer into the schema, escaped as RFC 6901 escapes it (`~` as `~0`, `/` as `~1`). */
+function pointerStep(name: string): string {
+  return name.replaceAll("~", "~0").replaceAll("/", "~1");
+}
+
+/** Whether `branch` is exactly the null type, perhaps annotated: a branch that states nothing, since null states nothing. */
+function isNullBranch(branch: unknown): boolean {
+  return (
+    isObject(branch) &&
+    branch.type === "null" &&
+    Object.keys(branch).every((key) => key === "type" || ANNOTATION_KEYWORDS.includes(key))
+  );
+}
+
+/** A branch form: one branch of a `oneOf` or `anyOf`, named `<path>|<discriminator>`, and its JSON Pointer. */
+interface BranchForm {
+  readonly name: string;
+  readonly pointer: string;
+}
+
+/**
+ * A `oneOf` or `anyOf` node the walk reaches, at most one at each instance path: its keyword, its JSON Pointer, the
+ * steps of its path, and its branch forms (none for a node of one form and null, which is the member at its path).
+ */
+interface BranchNode {
+  readonly keyword: "oneOf" | "anyOf";
+  readonly pointer: string;
+  readonly steps: readonly MemberStep[];
+  readonly branches: readonly BranchForm[];
+}
+
+/**
+ * The manifest schema's contract members: each optional or nullable member's steps, by name, the connection field
+ * names, and each `oneOf` or `anyOf` node holding branch forms, by its path.
+ */
+interface ContractMembers {
+  readonly pathMembers: ReadonlyMap<string, readonly MemberStep[]>;
+  readonly fieldNames: readonly string[];
+  readonly branchNodes: ReadonlyMap<string, BranchNode>;
+}
+
+/**
+ * The discriminator of a branch form: the `const` of its `properties.kind`, read on the branch and then on each
+ * definition its `$ref` chain reaches; else the definition its own `$ref` names; else `#<index>`. A chain that comes
+ * back to a definition stops there, since the walk refuses that recursion by name.
+ */
+function branchDiscriminator(branch: unknown, index: number, definitions: Record<string, unknown>): string {
+  const seen = new Set<string>();
+  for (let node = branch; isObject(node); ) {
+    const kind = isObject(node.properties) && isObject(node.properties.kind) ? node.properties.kind.const : undefined;
+    if (typeof kind === "string") return kind;
+    const reference = typeof node.$ref === "string" ? DEFINITION_REFERENCE.exec(node.$ref)?.[1] : undefined;
+    if (reference === undefined || seen.has(reference)) break;
+    seen.add(reference);
+    node = definitions[reference];
+  }
+  const own =
+    isObject(branch) && typeof branch.$ref === "string" ? DEFINITION_REFERENCE.exec(branch.$ref)?.[1] : undefined;
+  return own !== undefined && Object.hasOwn(definitions, own) ? own : `#${index}`;
+}
+
+/**
+ * The contract members of the manifest schema, walked from the root through `$ref`, `properties`, `items`, `oneOf`,
+ * `anyOf` and a schema-valued `additionalProperties`. Every property some node leaves out of its `required` is an
+ * optional member, and the string enums the walk reaches at `FIELD_NAME_PATH` hold the field names, every name of each.
+ * A `oneOf` or `anyOf` node elsewhere holds branch forms: each branch but a null one is a member named
+ * `<path>|<discriminator>` (`branchDiscriminator`). A node of exactly one form and null is instead the nullable member
+ * at its path, counted once with the optional member of that path, and a node one of whose branches references
+ * `DECLARED_FIELD_NAME_REFERENCE` only admits an engine's own name beside a core one, so it holds no branch form and
+ * the walk follows its other branches only (`declaredNameBranches`), wherever it stands: at `FIELD_NAME_PATH` and at
+ * the field of each dialog list alike. The branches at `FIELD_NAME_PATH` are read for field names only, and the names
+ * an engine declares for itself are no contract member, so the walk counts none of them.
+ * Refused by name, so a schema the walk cannot read never counts as fewer members: a recursive definition, a reference
+ * not of the form `#/$defs/<name>` or naming no member, a keyword of `UNREAD_KEYWORDS`, two branches of one node with
+ * one name or two branching nodes at one path (a stated value could not be told apart), a declared name branch beside
+ * a branch that is not a reference alone, a walk that never reaches
+ * `ENGINE_MEMBER_ROOT` or `FIELD_NAME_PATH` (a schema change that moves either updates the walk in the same pull
+ * request), and a node at `FIELD_NAME_PATH` that holds no string enum and no `$ref`, `oneOf` or `anyOf` the walk
+ * follows to nodes that do, so a branch with a free string name is refused even beside a branch holding an enum, but
+ * for the declared name branch.
+ */
+function contractMembers(schema: Record<string, unknown>): ContractMembers {
+  const definitions = isObject(schema.$defs) ? schema.$defs : {};
+  const pathMembers = new Map<string, readonly MemberStep[]>();
+  const branchNodes = new Map<string, BranchNode>();
+  const reached = new Set<string>();
+  const fieldNames = new Set<string>();
+  const recordBranches = (
+    node: Record<string, unknown>,
+    keyword: "oneOf" | "anyOf",
+    steps: readonly MemberStep[],
+    pointer: string,
+  ): void => {
+    const branches = node[keyword] as unknown[];
+    const name = memberName(steps);
+    const earlier = branchNodes.get(name);
+    if (earlier !== undefined) {
+      if (earlier.pointer === pointer && earlier.keyword === keyword) return;
+      refuseWalk(
+        `reaches two oneOf or anyOf nodes at ${name}, ${earlier.pointer} and ${pointer}, so it cannot tell which one a stated value entered`,
+      );
+    }
+    const forms = branches.flatMap((branch, index) => (isNullBranch(branch) ? [] : [{ branch, index }]));
+    if (forms.length === 1 && branches.length === 2) {
+      pathMembers.set(name, steps);
+      branchNodes.set(name, { keyword, pointer, steps, branches: [] });
+      return;
+    }
+    const named: BranchForm[] = [];
+    for (const { branch, index } of forms) {
+      const form = `${name}|${branchDiscriminator(branch, index, definitions)}`;
+      if (named.some((other) => other.name === form)) {
+        refuseWalk(
+          `names two branches of the ${keyword} at ${pointer} ${form}, so it cannot tell their consumers apart`,
+        );
+      }
+      named.push({ name: form, pointer: `${pointer}/${keyword}/${index}` });
+    }
+    branchNodes.set(name, { keyword, pointer, steps, branches: named });
+  };
+  const walk = (node: unknown, steps: readonly MemberStep[], pointer: string, onPath: ReadonlySet<string>): void => {
+    if (!isObject(node)) return;
+    const name = memberName(steps);
+    const at = name === "" ? "the root" : name;
+    const atFieldNames = name === FIELD_NAME_PATH;
+    const declaredOneOf = declaredNameBranches(node, "oneOf", at);
+    const declaredAnyOf = declaredNameBranches(node, "anyOf", at);
+    const oneOf = declaredOneOf ?? (Array.isArray(node.oneOf) ? node.oneOf : undefined);
+    const anyOf = declaredAnyOf ?? (Array.isArray(node.anyOf) ? node.anyOf : undefined);
+    for (const keyword of UNREAD_KEYWORDS) {
+      if (Object.hasOwn(node, keyword)) refuseWalk(`does not read the keyword ${keyword}, at ${at}`);
+    }
+    reached.add(name);
+    if (atFieldNames) {
+      const values = node.enum;
+      const follows =
+        Object.hasOwn(node, "$ref") ||
+        (oneOf !== undefined && oneOf.length > 0) ||
+        (anyOf !== undefined && anyOf.length > 0);
+      if (Array.isArray(values) && values.length > 0 && values.every((value) => typeof value === "string")) {
+        for (const value of values) fieldNames.add(value);
+      } else if (Object.hasOwn(node, "enum") || !follows) {
+        refuseWalk(`reaches ${FIELD_NAME_PATH} and finds no string enum of field names there`);
+      }
+    }
+    if (Object.hasOwn(node, "$ref")) {
+      const reference = node.$ref;
+      const definition = typeof reference === "string" ? DEFINITION_REFERENCE.exec(reference)?.[1] : undefined;
+      if (definition === undefined) {
+        refuseWalk(`holds the reference ${JSON.stringify(reference)} at ${at}, not one of the form #/$defs/<name>`);
+      }
+      if (!Object.hasOwn(definitions, definition)) {
+        refuseWalk(`references #/$defs/${definition} at ${at}, which the schema does not define`);
+      }
+      if (onPath.has(definition)) {
+        refuseWalk(
+          `reaches #/$defs/${definition} inside itself at ${at}, and a recursive definition has no finite member list`,
+        );
+      }
+      walk(definitions[definition], steps, `/$defs/${pointerStep(definition)}`, new Set([...onPath, definition]));
+    }
+    for (const [keyword, followed, declared] of [
+      ["oneOf", oneOf, declaredOneOf],
+      ["anyOf", anyOf, declaredAnyOf],
+    ] as const) {
+      if (followed === undefined) continue;
+      if (!atFieldNames && declared === undefined) recordBranches(node, keyword, steps, pointer);
+      (node[keyword] as unknown[]).forEach((branch: unknown, index: number) => {
+        if (followed.includes(branch)) walk(branch, steps, `${pointer}/${keyword}/${index}`, onPath);
+      });
+    }
+    if (isObject(node.items)) walk(node.items, [...steps, "[]"], `${pointer}/items`, onPath);
+    if (isObject(node.additionalProperties)) {
+      walk(node.additionalProperties, [...steps, "{}"], `${pointer}/additionalProperties`, onPath);
+    }
+    if (isObject(node.properties)) {
+      const required = Array.isArray(node.required) ? node.required : [];
+      for (const [property, value] of Object.entries(node.properties)) {
+        const member = [...steps, { property }];
+        if (!required.includes(property)) pathMembers.set(memberName(member), member);
+        walk(value, member, `${pointer}/properties/${pointerStep(property)}`, onPath);
+      }
+    }
+  };
+  walk(schema, [], "", new Set());
+  if (!reached.has(ENGINE_MEMBER_ROOT)) {
+    refuseWalk(
+      `does not reach ${ENGINE_MEMBER_ROOT}, the root of the engine members it counts; a manifest schema change that moves it updates the walk in the same pull request`,
+    );
+  }
+  if (!reached.has(FIELD_NAME_PATH)) {
+    refuseWalk(
+      `does not reach ${FIELD_NAME_PATH}, where it reads the connection field names; a manifest schema change that moves it updates the walk in the same pull request`,
+    );
+  }
+  return { pathMembers, fieldNames: [...fieldNames], branchNodes };
+}
+
+/**
+ * Each branch form's validator: the schema compiled once with ajv's JSON Schema 2020-12 entry in strict mode with every
+ * error reported, as the SDK's `compileManifestValidator` compiles it, and each branch compiled as a reference
+ * `<$id>#<pointer>` into it, the form that validator compiles its envelope by (the pointer's steps URI-encoded, as
+ * ajv's own `escapeFragment` encodes them). Refused by name: a schema with no string `$id` to compile a branch under,
+ * and a schema ajv refuses, with ajv's message.
+ */
+function branchValidators(
+  schema: Record<string, unknown>,
+  nodes: readonly BranchNode[],
+): ReadonlyMap<string, ValidateFunction> {
+  const validators = new Map<string, ValidateFunction>();
+  const forms = nodes.flatMap((node) => node.branches);
+  if (forms.length === 0) return validators;
+  if (typeof schema.$id !== "string") {
+    const first = nodes.find((node) => node.branches.length > 0) as BranchNode;
+    refuseWalk(
+      `reaches a oneOf or anyOf branch form at ${memberName(first.steps)} in a schema with no string $id, under which it compiles each branch`,
+    );
+  }
+  const ajv = new Ajv2020({ strict: true, allErrors: true });
+  try {
+    ajv.compile(schema);
+  } catch (error) {
+    refuseWalk(`cannot compile the schema with ajv: ${(error as Error).message}`);
+  }
+  for (const form of forms) {
+    const fragment = form.pointer.split("/").map(encodeURIComponent).join("/");
+    validators.set(form.name, ajv.compile({ $ref: `${schema.$id}#${fragment}` }));
+  }
+  return validators;
+}
+
+/** A file's text read as a JSON object, refused by name when it is not JSON or not an object. */
+function readJsonObject(tree: Tree, file: string): Record<string, unknown> {
+  let value: unknown;
+  try {
+    value = JSON.parse(tree.read(file));
+  } catch (error) {
+    throw new Error(`${file} is not JSON: ${(error as Error).message}`, { cause: error });
+  }
+  if (!isObject(value)) throw new Error(`${file} is not a JSON object`);
+  return value;
+}
+
+/** A shipped engine as the contract reading reads it: its id, the file stating it, and its instance. */
+interface ShippedEngine {
+  readonly id: string;
+  readonly source: string;
+  readonly packaged: boolean;
+  readonly instance: Readonly<Record<string, unknown>>;
+}
+
+/** An engine package's manifest, read for its package-level members. */
+interface ShippedPackage {
+  readonly id: string;
+  readonly manifest: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * The shipped engines and packages: every engine declaration, its instance holding its legacy register row's grants
+ * (`grants` and `reasons`) as its `grants` member when the tree holds the register, and every engine of every engine
+ * package's manifest. Every input the reading cannot read is refused by name.
+ */
+function shippedEngines(
+  tree: Tree,
+  files: ReadonlySet<string>,
+  declarations: readonly string[],
+  packaged: ReadonlySet<string>,
+  registerRows: readonly CountedRow[] | null,
+): { engines: ShippedEngine[]; packages: ShippedPackage[] } {
+  const engines: ShippedEngine[] = [];
+  const packages: ShippedPackage[] = [];
+  const add = (engine: ShippedEngine) => {
+    const earlier = engines.find(({ id }) => id === engine.id);
+    if (earlier !== undefined) {
+      throw new Error(`the engine ${engine.id} is stated twice, by ${earlier.source} and by ${engine.source}`);
+    }
+    const connection = engine.instance.connection;
+    const fields = isObject(connection) ? connection.fields : undefined;
+    if (fields !== undefined && !(Array.isArray(fields) && fields.every((field) => typeof field === "string"))) {
+      throw new Error(
+        `${engine.source}: the engine ${engine.id} has a connection.fields that is not an array of strings`,
+      );
+    }
+    engines.push(engine);
+  };
+  for (const file of declarations) {
+    const id = DECLARATION.exec(file)?.[1] as string;
+    const declared = readJsonObject(tree, file);
+    if (registerRows === null) {
+      add({ id, source: file, packaged: false, instance: declared });
+      continue;
+    }
+    const row = registerRows.find((candidate) => candidate.legacy && candidate.engine === id);
+    if (row === undefined)
+      throw new Error(`${file} has no legacy row in ${GRANT_REGISTER_FILE}, so its grants cannot be read`);
+    if (Object.hasOwn(declared, "grants")) {
+      throw new Error(`${file} holds its own grants, and the grant register's legacy row for ${id} states them`);
+    }
+    add({ id, source: file, packaged: false, instance: { ...declared, grants: row.grant } });
+  }
+  for (const id of [...packaged].sort()) {
+    const file = `packages/provider-${id}/libredb-provider.json`;
+    if (!files.has(file)) {
+      throw new Error(
+        `packages/provider-${id}/ holds no libredb-provider.json, so the engines it serves cannot be read`,
+      );
+    }
+    const manifest = readJsonObject(tree, file);
+    if (!Array.isArray(manifest.engines)) throw new Error(`${file}: engines is not an array`);
+    manifest.engines.forEach((engine: unknown, index) => {
+      if (!isObject(engine) || typeof engine.id !== "string") {
+        throw new Error(`${file}: engine ${index} is not an object with a string id`);
+      }
+      add({ id: engine.id, source: file, packaged: true, instance: engine });
+    });
+    packages.push({ id, manifest });
+  }
+  return { engines, packages };
+}
+
+/** Every value at `steps` inside `value`; an absent member yields none. */
+function valuesAt(value: unknown, steps: readonly MemberStep[]): unknown[] {
+  let values: unknown[] = [value];
+  for (const step of steps) {
+    const next: unknown[] = [];
+    for (const current of values) {
+      if (step === "[]") {
+        if (Array.isArray(current)) next.push(...current);
+      } else if (step === "{}") {
+        if (isObject(current)) next.push(...Object.values(current));
+      } else if (isObject(current) && Object.hasOwn(current, step.property)) {
+        next.push(current[step.property]);
+      }
+    }
+    values = next;
+  }
+  return values;
+}
+
+/** Whether `value` states the member at `steps`: holds it with a value other than null. */
+function states(value: unknown, steps: readonly MemberStep[]): boolean {
+  return valuesAt(value, steps).some((found) => found !== null);
+}
+
+/** The contract reading: every contract member's consumers, and the stale `SECOND_CONSUMER_PENDING` entries. */
+interface ContractReading {
+  /** Each member with one consumer and no pending entry excusing it, to that consumer. */
+  readonly singles: Readonly<Record<string, string>>;
+  /** Each member a pending entry excuses, to its one consumer. */
+  readonly pending: Readonly<Record<string, string>>;
+  /** Each branch form member, by name, to its consumers, sorted. */
+  readonly branchForms: Readonly<Record<string, readonly string[]>>;
+  readonly stale: readonly string[];
+}
+
+/** Whether a member's steps are under `engines[]`, so its consumers are engines rather than packages. */
+function engineLevel(steps: readonly MemberStep[]): boolean {
+  const [first, second] = steps;
+  return typeof first === "object" && first.property === "engines" && second === "[]";
+}
+
+/**
+ * Each branch form's consumers: the engines (a node under `engines[]`) or the packages (any other) holding at its path
+ * a value other than null that its validator accepts. A value no branch of its node accepts, or that two or more
+ * branches of a `oneOf` accept, is refused by name, so a declaration or manifest the schema does not admit never counts
+ * as fewer members; an `anyOf` counts a value for each branch accepting it.
+ */
+function branchConsumers(
+  nodes: readonly BranchNode[],
+  validators: ReadonlyMap<string, ValidateFunction>,
+  engines: readonly ShippedEngine[],
+  packages: readonly ShippedPackage[],
+): Map<string, string[]> {
+  const consumers = new Map<string, string[]>();
+  for (const node of nodes) {
+    if (node.branches.length === 0) continue;
+    for (const form of node.branches) consumers.set(form.name, []);
+    const path = memberName(node.steps);
+    const holders = engineLevel(node.steps)
+      ? engines.map(({ id, source, instance }) => ({
+          id,
+          who: `${source}: the engine ${id}`,
+          values: valuesAt(instance, node.steps.slice(2)),
+        }))
+      : packages.map(({ id, manifest }) => ({
+          id,
+          who: `packages/provider-${id}/libredb-provider.json: the package ${id}`,
+          values: valuesAt(manifest, node.steps),
+        }));
+    for (const { id, who, values } of holders) {
+      for (const value of values) {
+        if (value === null) continue;
+        const accepting = node.branches.filter((form) => (validators.get(form.name) as ValidateFunction)(value));
+        if (accepting.length === 0) {
+          throw new Error(
+            `${who} states ${path} with a value no branch of the ${node.keyword} at ${node.pointer} accepts`,
+          );
+        }
+        if (node.keyword === "oneOf" && accepting.length > 1) {
+          throw new Error(
+            `${who} states ${path} with a value ${accepting.length} branches of the oneOf at ${node.pointer} accept, where a oneOf admits exactly one`,
+          );
+        }
+        for (const form of accepting) {
+          const list = consumers.get(form.name) as string[];
+          if (!list.includes(id)) list.push(id);
+        }
+      }
+    }
+  }
+  return consumers;
+}
+
+/**
+ * Reads the contract members of a tree holding the manifest schema: each connection field name with the engines whose
+ * `connection.fields` hold it, each optional or nullable member with the engines stating it (a member under
+ * `engines[].`) or the packages stating it (any other), and each branch form with its consumers (`branchConsumers`).
+ * A member with one consumer is single, unless a pending entry excuses it.
+ */
+function readContract(
+  tree: Tree,
+  files: ReadonlySet<string>,
+  declarations: readonly string[],
+  packaged: ReadonlySet<string>,
+  registerRows: readonly CountedRow[] | null,
+  pendingEntries: readonly SecondConsumerPending[],
+): ContractReading {
+  const schema = readJsonObject(tree, LANGUAGE_SCHEMA_FILE);
+  const members = contractMembers(schema);
+  const { engines, packages } = shippedEngines(tree, files, declarations, packaged, registerRows);
+  const consumers = new Map<string, string[]>();
+  for (const name of members.fieldNames) {
+    const stating = engines.filter(({ instance }) => {
+      const connection = instance.connection;
+      return isObject(connection) && Array.isArray(connection.fields) && connection.fields.includes(name);
+    });
+    consumers.set(
+      `${FIELD_NAME_MEMBER}${name}`,
+      stating.map(({ id }) => id),
+    );
+  }
+  for (const [name, steps] of members.pathMembers) {
+    consumers.set(
+      name,
+      engineLevel(steps)
+        ? engines.filter(({ instance }) => states(instance, steps.slice(2))).map(({ id }) => id)
+        : packages.filter(({ manifest }) => states(manifest, steps)).map(({ id }) => id),
+    );
+  }
+  const nodes = [...members.branchNodes.values()];
+  const forms = branchConsumers(nodes, branchValidators(schema, nodes), engines, packages);
+  for (const [name, stating] of forms) consumers.set(name, stating);
+
+  const stale: string[] = [];
+  const pending: Record<string, string> = {};
+  const listed = new Set<string>();
+  for (const entry of pendingEntries) {
+    const problems: string[] = [];
+    if (listed.has(entry.member)) problems.push("is listed twice");
+    listed.add(entry.member);
+    const stating = consumers.get(entry.member) ?? [];
+    if (stating.length !== 1) problems.push(`is stated by ${stating.length} shipped engines or packages, not one`);
+    if (entry.engines.length === 0) problems.push("names no engine");
+    for (const id of entry.engines) {
+      const engine = engines.find((candidate) => candidate.id === id);
+      if (engine === undefined) problems.push(`names ${id}, which is no shipped engine`);
+      else if (!engine.packaged && stating.length === 1 && stating[0] === id) {
+        problems.push(`names ${id}, a legacy engine that states it already, so it is no second consumer to wait for`);
+      } else if (engine.packaged) {
+        problems.push(
+          stating.includes(id)
+            ? `names ${id}, which a provider package serves and which states it, so it is no second consumer to wait for`
+            : `names ${id}, which a provider package serves and which does not state it`,
+        );
+      }
+    }
+    for (const problem of problems) stale.push(`SECOND_CONSUMER_PENDING: ${entry.member} ${problem}`);
+    if (problems.length === 0) pending[entry.member] = stating[0] as string;
+  }
+  const singles: Record<string, string> = {};
+  for (const name of [...consumers.keys()].sort()) {
+    const stating = consumers.get(name) as string[];
+    if (stating.length === 1 && !Object.hasOwn(pending, name)) singles[name] = stating[0] as string;
+  }
+  const branchForms: Record<string, readonly string[]> = {};
+  for (const name of [...forms.keys()].sort()) branchForms[name] = [...(forms.get(name) as string[])].sort();
+  return { singles, pending, branchForms, stale };
+}
+
+/** Measures a tree: every gate and report counter, and the stale entries of the reviewed lists. */
 export function measure(tree: Tree, lists: MeasureLists): Measurement {
   const files = [...new Set(tree.files)].sort();
   const stale: string[] = [];
@@ -802,7 +1989,11 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
 
   const core = files.filter(
     (file) =>
-      under(CORE_ROOTS, file) && CODE_FILE.test(file) && !file.startsWith(LEGACY_PROVIDERS) && file !== THIS_SCRIPT,
+      under(CORE_ROOTS, file) &&
+      CODE_FILE.test(file) &&
+      !file.startsWith(LEGACY_PROVIDERS) &&
+      file !== THIS_SCRIPT &&
+      !NON_ENGINE_GENERATED.includes(file),
   );
   const statementLanguageModules = files.filter(isStatementLanguageModule);
   const generated = core.filter((file) => baseName(file).includes(".generated.") && !isStatementLanguageModule(file));
@@ -810,15 +2001,15 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
   const inPath = (file: string) =>
     [...engineIds].some((id) => new RegExp(`(^|[/_.-])${escapeRegExp(id)}([/_.-]|$)`).test(file));
 
-  // An exception of a packaged engine's kind excepts only the ids of engines a provider package of the tree serves and
-  // no engine declaration states; one naming any other id is stale and excepts nothing.
+  // A published union member excepts only the ids of engines a provider package of the tree serves and no engine
+  // declaration states; one naming any other id is stale and excepts nothing.
   const declared = new Set(declarations.map((file) => DECLARATION.exec(file)?.[1] as string));
   const applied = lists.exceptions.filter((entry) => {
-    if (entry.reason !== PUBLISHED_UNION && entry.reason !== WIRE_RELATIVE) return true;
+    if (entry.reason !== PUBLISHED_UNION) return true;
     const unpackaged = entry.ids.filter((id) => !packaged.has(id) || declared.has(id));
     if (unpackaged.length === 0) return true;
     stale.push(
-      `EXCEPTIONS: ${entry.file} excepts ${unpackaged.join(", ")} as ${entry.reason === PUBLISHED_UNION ? "a published union member" : "a wire-compatible relative's row"}, which only the id of an engine a provider package serves and no declaration states may be`,
+      `EXCEPTIONS: ${entry.file} excepts ${unpackaged.join(", ")} as a published union member, which only the id of an engine a provider package serves and no declaration states may be`,
     );
     return false;
   });
@@ -863,6 +2054,16 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
       );
     }
   }
+  const pathExcepted = new Set<string>();
+  const pathListed = new Set<string>();
+  for (const { file } of lists.pathExceptions) {
+    if (pathListed.has(file)) stale.push(`PATH_EXCEPTIONS: ${file} is listed twice`);
+    else if (!core.includes(file)) stale.push(`PATH_EXCEPTIONS: ${file} is not a core source file of the tree`);
+    else if (!inPath(file)) stale.push(`PATH_EXCEPTIONS: ${file} has no engine id in its path`);
+    else pathExcepted.add(file);
+    pathListed.add(file);
+  }
+  const pathFiles = core.filter((file) => inPath(file) && !pathExcepted.has(file));
 
   const legacy = files.filter((file) => file.startsWith(LEGACY_PROVIDERS));
   const agentLanguages = files.filter((file) => AGENT_LANGUAGE_DIR_FILE.test(file));
@@ -872,6 +2073,23 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     LEGACY_FORKS.map(({ name }) => [name, Object.values(forks[name]).reduce((sum, lines) => sum + lines, 0)]),
   ) as Record<LegacyForkCounter, number>;
   const keyed = handwritten.reduce((sum, file) => sum + (tree.read(file).match(KEYED_TYPE)?.length ?? 0), 0);
+
+  const fileSet = new Set(files);
+  const contract = fileSet.has(LANGUAGE_SCHEMA_FILE)
+    ? readContract(
+        tree,
+        fileSet,
+        declarations,
+        packaged,
+        registerFiles.length === 0 ? null : registerRows,
+        lists.secondConsumerPending,
+      )
+    : { singles: {}, pending: {}, branchForms: {}, stale: [] };
+  stale.push(...contract.stale);
+  const ledger = fileSet.has(PARITY_LEDGER_FILE) ? readLedger(tree.read(PARITY_LEDGER_FILE)) : EMPTY_LEDGER;
+  const parityRefusals = ledgerRefusals(ledger, packaged, fileSet, tree);
+  const openGaps = ledger.gaps.filter((gap) => gap.state === "open");
+  const closedGaps = ledger.gaps.filter((gap) => gap.state === "closed");
 
   const testCode = files.filter((file) => under(TEST_ROOTS, file) && TEST_CODE_FILE.test(file));
   const testNaming = scanNaming(tree, testCode, pattern, [], new Set());
@@ -895,6 +2113,9 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     engineKeyedTypePositions: keyed,
     "nonEnginePackages.linesNamingAnEngine": nonEngineNaming.lines,
     "grantRegister.legacyRows": registerRows.filter((row) => row.legacy).length,
+    "parity.openGaps": openGaps.length,
+    "coreSource.filesWithEngineInPath": pathFiles.length,
+    "contract.singleConsumerMembers": Object.keys(contract.singles).length,
     ...forkCounts,
   };
   return {
@@ -904,6 +2125,10 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
         "coreHandwritten.engineIdsNamed": [...naming.ids].sort(),
         "enginesInPackages.ids": [...packaged].sort(),
         "nonEnginePackages.engineIdsNamed": [...nonEngineNaming.ids].sort(),
+        "parity.openGapIds": [...new Set(openGaps.map((gap) => gap.id))].sort(),
+        "parity.closedGapIds": [...new Set(closedGaps.map((gap) => gap.id))].sort(),
+        "coreSource.filesWithEngineInPathList": pathFiles,
+        "contract.singleConsumerMemberNames": Object.keys(contract.singles).sort(),
       },
     },
     report: {
@@ -918,62 +2143,189 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
       "coreTests.linesNamingAnEngine": testNaming.lines,
       "coreTests.codeFilesWithEngineInPath": pathTestFiles.filter((file) => TEST_CODE_FILE.test(file)).length,
       "coreTests.fixtureFilesWithEngineInPath": pathTestFiles.filter((file) => !TEST_CODE_FILE.test(file)).length,
-      "coreSource.filesWithEngineInPath": core.filter(inPath).length,
       "grantRegister.linesNamingAnEngine": registerNaming.lines,
       "grantRegister.lines": totalLines(tree, registerFiles),
       "grantRegister.bytes": registerFiles.reduce((sum, file) => sum + Buffer.byteLength(tree.read(file), "utf8"), 0),
       "grantRegister.reviewNotes": registerRows.reduce((sum, row) => sum + row.reviewNotes, 0),
+      "contract.singleConsumerMembers.raw": Object.keys(contract.singles).length + Object.keys(contract.pending).length,
     },
     reportIds: { "grantRegister.engineIdsNamed": [...registerNaming.ids].sort() },
     lineGateFiles: { "coreGenerated.lines": generated, "statementLanguages.lines": statementLanguageModules },
     legacyForkFiles: forks,
     stale,
     unclassified,
+    singleConsumers: contract.singles,
+    pendingConsumers: contract.pending,
+    branchForms: contract.branchForms,
+    parity: {
+      openRows: openGaps
+        .map(({ id, engine, kind, openedBy, closingItem }) => ({ id, engine, kind, openedBy, closingItem }))
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+      refusals: parityRefusals,
+    },
   };
 }
 
-/** One difference from the baseline: a move the wrong way, or an improvement the baseline has not taken in. */
+/**
+ * One difference from the baseline: a move the wrong way, an improvement the baseline has not taken in, or a new open
+ * gap of the parity ledger that the ledger's rule admits, which `--write` takes in as it takes an improvement.
+ */
 export interface Finding {
-  readonly kind: "worse" | "better";
+  readonly kind: "worse" | "better" | "admitted";
   readonly message: string;
+}
+
+const PARITY_COUNTER = "parity.openGaps";
+const OPEN_GAP_IDS = "parity.openGapIds";
+const CLOSED_GAP_IDS = "parity.closedGapIds";
+
+/** The finding of one gate counter's move, or null when it did not move. */
+function counterFinding(baseline: Baseline, current: Baseline, { name, direction }: GateCounter): Finding | null {
+  const before = baseline.counters[name] as number;
+  const now = current.counters[name] as number;
+  if (before === now) return null;
+  if (now > before === (direction === "rises")) {
+    return {
+      kind: "better",
+      message: `${name}: baseline ${before}, now ${now}, an improvement; ${REGENERATE_SENTENCE}`,
+    };
+  }
+  return {
+    kind: "worse",
+    message: `${name}: baseline ${before}, now ${now}; it may only ${direction === "falls" ? "fall" : "rise"}`,
+  };
+}
+
+/**
+ * The new open gaps the ledger's rule admits, each with its kind: a `found` row when nothing outside the parity
+ * counters moved (a pull request that adds ledger rows and nothing else), a `switch` row when its engine is a provider
+ * package now and was not in the baseline (the pull request that first packages it). A row the baseline lists as
+ * closed is not new, so reopening one is never admitted.
+ */
+function admittedGaps(
+  baseline: Baseline,
+  current: Baseline,
+  openRows: readonly OpenGap[],
+  outside: boolean,
+): Map<string, string> {
+  const packaged = "enginesInPackages.ids";
+  const admitted = new Map<string, string>();
+  for (const id of current.ids[OPEN_GAP_IDS]) {
+    if (baseline.ids[OPEN_GAP_IDS].includes(id) || baseline.ids[CLOSED_GAP_IDS].includes(id)) continue;
+    const row = openRows.find((open) => open.id === id);
+    if (row === undefined) continue;
+    const firstPackage = current.ids[packaged].includes(row.engine) && !baseline.ids[packaged].includes(row.engine);
+    if ((row.kind === "found" && !outside) || (row.kind === "switch" && firstPackage)) admitted.set(id, row.kind);
+  }
+  return admitted;
+}
+
+/** The findings of the two parity id lists. */
+function parityIdFindings(baseline: Baseline, current: Baseline, admitted: ReadonlyMap<string, string>): Finding[] {
+  const findings: Finding[] = [];
+  const open = current.ids[OPEN_GAP_IDS];
+  const closed = current.ids[CLOSED_GAP_IDS];
+  for (const id of open) {
+    if (baseline.ids[OPEN_GAP_IDS].includes(id)) continue;
+    const kind = admitted.get(id);
+    findings.push(
+      kind === undefined
+        ? { kind: "worse", message: `${OPEN_GAP_IDS}: ${id} is a new open gap and the baseline does not list it` }
+        : {
+            kind: "admitted",
+            message: `${OPEN_GAP_IDS}: ${id} is a new ${kind} gap the ledger admits; ${REGENERATE_SENTENCE}`,
+          },
+    );
+  }
+  for (const id of baseline.ids[OPEN_GAP_IDS]) {
+    if (open.includes(id)) continue;
+    findings.push(
+      closed.includes(id)
+        ? { kind: "better", message: `${OPEN_GAP_IDS}: ${id} is closed; ${REGENERATE_SENTENCE}` }
+        : { kind: "worse", message: `${OPEN_GAP_IDS}: ${id} left the ledger without being closed` },
+    );
+  }
+  for (const id of baseline.ids[CLOSED_GAP_IDS]) {
+    if (!closed.includes(id)) {
+      findings.push({ kind: "worse", message: `${CLOSED_GAP_IDS}: ${id} is no longer a closed row of the ledger` });
+    }
+  }
+  for (const id of closed) {
+    if (!baseline.ids[CLOSED_GAP_IDS].includes(id)) {
+      findings.push({
+        kind: "better",
+        message: `${CLOSED_GAP_IDS}: ${id} is a new closed gap; ${REGENERATE_SENTENCE}`,
+      });
+    }
+  }
+  return findings;
 }
 
 /**
  * Every difference between the committed baseline and a measurement, counters first in the baseline's order, then
- * the id lists. Equal measurements yield none.
+ * the id lists. Equal measurements yield none. `openRows` are the measurement's open ledger rows
+ * (`Measurement.parity.openRows`); with none passed no new open gap is admitted, the strictest reading.
  */
-export function compareWithBaseline(baseline: Baseline, current: Baseline): Finding[] {
-  const findings: Finding[] = [];
-  for (const { name, direction } of GATE_COUNTERS) {
-    const before = baseline.counters[name] as number;
-    const now = current.counters[name] as number;
-    if (before === now) continue;
-    const rose = now > before;
-    if (rose === (direction === "rises")) {
-      findings.push({
-        kind: "better",
-        message: `${name}: baseline ${before}, now ${now}, an improvement; ${REGENERATE_SENTENCE}`,
-      });
-    } else {
-      findings.push({
-        kind: "worse",
-        message: `${name}: baseline ${before}, now ${now}; it may only ${direction === "falls" ? "fall" : "rise"}`,
-      });
-    }
-  }
-  findings.push(...namedIdFindings(baseline, current, "coreHandwritten.engineIdsNamed", "core"));
+export function compareWithBaseline(
+  baseline: Baseline,
+  current: Baseline,
+  openRows: readonly OpenGap[] = [],
+): Finding[] {
+  const counters = GATE_COUNTERS.map((counter) => ({
+    name: counter.name,
+    finding: counterFinding(baseline, current, counter),
+  }));
+  const ids: Finding[] = [...namedIdFindings(baseline, current, "coreHandwritten.engineIdsNamed", "core")];
   const packaged = "enginesInPackages.ids";
   for (const id of baseline.ids[packaged]) {
     if (!current.ids[packaged].includes(id)) {
-      findings.push({ kind: "worse", message: `${packaged}: ${id} is in the baseline and is no longer a package` });
+      ids.push({ kind: "worse", message: `${packaged}: ${id} is in the baseline and is no longer a package` });
     }
   }
   for (const id of current.ids[packaged]) {
     if (!baseline.ids[packaged].includes(id)) {
-      findings.push({ kind: "better", message: `${packaged}: ${id} is a new package; ${REGENERATE_SENTENCE}` });
+      ids.push({ kind: "better", message: `${packaged}: ${id} is a new package; ${REGENERATE_SENTENCE}` });
     }
   }
-  findings.push(...namedIdFindings(baseline, current, "nonEnginePackages.engineIdsNamed", "a non-engine package"));
+  ids.push(...namedIdFindings(baseline, current, "nonEnginePackages.engineIdsNamed", "a non-engine package"));
+  ids.push(
+    ...listFindings(
+      baseline,
+      current,
+      "coreSource.filesWithEngineInPathList",
+      "is a core source file with an engine id in its path, and the baseline does not list it",
+      "no longer counts",
+    ),
+    ...listFindings(
+      baseline,
+      current,
+      "contract.singleConsumerMemberNames",
+      "is a contract member only one shipped engine or package states, and the baseline does not list it",
+      "is no longer a single-consumer member",
+    ),
+  );
+  const outside = ids.length > 0 || counters.some(({ name, finding }) => finding !== null && name !== PARITY_COUNTER);
+  const admitted = admittedGaps(baseline, current, openRows, outside);
+  const newOpen = current.ids[OPEN_GAP_IDS].filter((id) => !baseline.ids[OPEN_GAP_IDS].includes(id));
+
+  const findings: Finding[] = [];
+  for (const { name, finding } of counters) {
+    if (finding === null) continue;
+    if (
+      name === PARITY_COUNTER &&
+      finding.kind === "worse" &&
+      newOpen.length > 0 &&
+      newOpen.every((id) => admitted.has(id))
+    ) {
+      findings.push({
+        kind: "admitted",
+        message: `${name}: baseline ${baseline.counters[name]}, now ${current.counters[name]}, admitted for ${newOpen.join(", ")}; ${REGENERATE_SENTENCE}`,
+      });
+    } else {
+      findings.push(finding);
+    }
+  }
+  findings.push(...ids, ...parityIdFindings(baseline, current, admitted));
   return findings;
 }
 
@@ -994,6 +2346,20 @@ function namedIdFindings(baseline: Baseline, current: Baseline, list: IdList, pl
         kind: "better",
         message: `${list}: ${id} is no longer named in ${place}; ${REGENERATE_SENTENCE}`,
       });
+    }
+  }
+  return findings;
+}
+
+/** The findings of a list of names: a new name is worse, a gone name an improvement to take in. */
+function listFindings(baseline: Baseline, current: Baseline, list: IdList, added: string, gone: string): Finding[] {
+  const findings: Finding[] = [];
+  for (const name of current.ids[list]) {
+    if (!baseline.ids[list].includes(name)) findings.push({ kind: "worse", message: `${list}: ${name} ${added}` });
+  }
+  for (const name of baseline.ids[list]) {
+    if (!current.ids[list].includes(name)) {
+      findings.push({ kind: "better", message: `${list}: ${name} ${gone}; ${REGENERATE_SENTENCE}` });
     }
   }
   return findings;
@@ -1085,20 +2451,44 @@ export function realIo(root: string, baselineFile: string): Io {
 /** The command line; returns the exit code. */
 export function main(argv: readonly string[], io: Io): number {
   const write = argv.length === 1 && argv[0] === "--write";
-  if (!write && argv.length !== 0) {
+  const parity = argv.length === 1 && argv[0] === "--parity";
+  if (!write && !parity && argv.length !== 0) {
     io.error(USAGE);
     return 2;
   }
   const measured = measure(
     { files: io.list(), read: io.read },
-    { inward: INWARD_IMPORTS, exceptions: EXCEPTIONS, nonEnginePackages: NON_ENGINE_PACKAGES },
+    {
+      inward: INWARD_IMPORTS,
+      exceptions: EXCEPTIONS,
+      nonEnginePackages: NON_ENGINE_PACKAGES,
+      pathExceptions: PATH_EXCEPTIONS,
+      secondConsumerPending: SECOND_CONSUMER_PENDING,
+    },
   );
+  if (parity) {
+    if (measured.parity.refusals.length > 0) {
+      for (const line of measured.parity.refusals) io.error(line);
+      return 1;
+    }
+    const { openRows } = measured.parity;
+    io.log(`parity open gaps ${openRows.length}`);
+    for (const item of [...new Set(openRows.map((row) => row.closingItem))].sort()) {
+      const rows = openRows.filter((row) => row.closingItem === item);
+      io.log(`closing ${item}: ${rows.length}`);
+      for (const row of rows) io.log(`  ${row.id} ${row.kind}, opened by ${row.openedBy}`);
+    }
+    return 0;
+  }
   if (!write) {
     for (const { name } of GATE_COUNTERS) io.log(`gate ${name} ${measured.baseline.counters[name]}`);
     for (const name of REPORT_COUNTERS) io.log(`report ${name} ${measured.report[name]}`);
     for (const name of REPORT_ID_LISTS) io.log(`report ${name} ${JSON.stringify(measured.reportIds[name])}`);
     for (const { name } of LEGACY_FORKS)
       io.log(`report ${name}.files ${JSON.stringify(measured.legacyForkFiles[name])}`);
+    io.log(`report contract.singleConsumerMembers.consumers ${JSON.stringify(measured.singleConsumers)}`);
+    io.log(`report contract.secondConsumerPending.members ${JSON.stringify(measured.pendingConsumers)}`);
+    io.log(`report contract.branchForms.consumers ${JSON.stringify(measured.branchForms)}`);
     return 0;
   }
   if (measured.stale.length > 0) {
@@ -1111,9 +2501,14 @@ export function main(argv: readonly string[], io: Io): number {
     io.error("The baseline is not rewritten: classify each packages/ directory above.");
     return 1;
   }
+  if (measured.parity.refusals.length > 0) {
+    for (const line of measured.parity.refusals) io.error(line);
+    io.error("The baseline is not rewritten: correct each refused ledger row above.");
+    return 1;
+  }
   const committed = io.readBaseline();
   if (committed !== null) {
-    const worse = compareWithBaseline(parseBaseline(committed), measured.baseline).filter(
+    const worse = compareWithBaseline(parseBaseline(committed), measured.baseline, measured.parity.openRows).filter(
       (finding) => finding.kind === "worse",
     );
     if (worse.length > 0) {

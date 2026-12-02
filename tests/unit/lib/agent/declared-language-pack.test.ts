@@ -3,7 +3,7 @@
  * its client facet (src/lib/agent/languages/declared-client.ts), its server facet
  * (src/lib/agent/languages/declared-server.ts) and its MCP facet (src/lib/agent/languages/declared-mcp.ts) from the
  * language's declared text, request form and MCP statement tool, byte for byte as declared, with the members Studio
- * fixes for every declared JSON request language. Read here on the crafted `acmeread`
+ * fixes for every declared request language. Read here on the crafted `acmeread`
  * (tests/helpers/declared-agent-language.ts), whose every text carries a marker generated at run time.
  */
 import { describe, expect, test } from "bun:test";
@@ -19,7 +19,7 @@ import {
 import type { z } from "zod";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
+import { type AgentDeclaredLanguageId, planDeliverableOf } from "@/lib/agent/agent-manifest";
 import {
   composeDeclaredClientPack,
   type DeclaredAgentLanguage,
@@ -27,8 +27,9 @@ import {
 } from "@/lib/agent/languages/declared-client";
 import { composeDeclaredMcpFacet, declaredMcpFacets } from "@/lib/agent/languages/declared-mcp";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
-import { agentLanguageMcpFacets, type AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
-import { RABBITREAD_MCP_FACET } from "@/lib/agent/languages/rabbitread/mcp";
+import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-read";
+import { agentLanguageMcpFacets, type AgentLanguageMcpFacet, MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
+import { servedClientPacks } from "@/lib/agent/languages/server";
 import { canonicalText, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
@@ -38,6 +39,7 @@ import { shippedStatementLanguages } from "../../../helpers/declared-language-ce
 import { AGENT_LANGUAGE_COPY, DECLARED_AGENT_LANGUAGES } from "../../../helpers/bundled-agent-registry";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { withCatalog } from "../../../helpers/package-catalog";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const BOUNDS = Object.freeze({ maxResultRows: 7, statementTimeoutMs: 2500 });
 const NOUN = Object.freeze({ singular: "topic", plural: "topics" });
@@ -81,7 +83,12 @@ describe("the composer of a data-declared language", () => {
     const { text } = agent;
     const answerNotADataRead = `Not a data read ${randomUUID()}.`;
     const client = composeDeclaredClientPack(text);
-    const server = composeDeclaredServerPack("acmeread", agent, answerNotADataRead);
+    const server = composeDeclaredServerPack(
+      "acmeread",
+      agent,
+      answerNotADataRead,
+      composeDeclaredAdmission(agent.request, null),
+    );
     const budget = { rows: "7", seconds: "2.5" };
 
     expect(client.copy).toEqual({
@@ -191,14 +198,25 @@ describe("the composer of a data-declared language", () => {
     expect(facet.words.reached).toBe(client.copy.reached);
     expect(issuesOf(facet.statementInput, "")).toEqual([["too_small", "statement cannot be empty"]]);
     expect(issuesOf(facet.statementInput, '{"read":"topics"}')).toEqual([]);
-    // Each member Studio fixes is what rabbitread's module states, and what the facet composed from another language's
-    // declared data holds, member for member: the out-of-tree fixture's listget, read from its manifest.
+    // Each member Studio fixes is what every module language's facet holds that is fenced by its admission, takes its
+    // statement as text, as a declared language's does, and states no optional member; and what the facet composed from
+    // another language's declared data holds, member for member: the out-of-tree fixture's listget, read from its
+    // manifest.
     const fixture = JSON.parse(
       readFileSync(path.join(import.meta.dir, "../../../fixtures/out-of-tree-provider/libredb-provider.json"), "utf8"),
     );
     const listget = composeDeclaredMcpFacet(fixture.engines[0].statementLanguageData.agent);
     if (listget === null) throw new Error("the fixture's listget states no MCP statement tool");
-    for (const moduleFacet of [listget, RABBITREAD_MCP_FACET] as readonly AgentLanguageMcpFacet[]) {
+    const plainModuleFacets = Object.values(agentLanguageMcpFacets()).filter(
+      (moduleFacet) =>
+        moduleFacet !== null &&
+        MODULE_MCP_TOOLS.includes(moduleFacet.tool) &&
+        moduleFacet.fence === "language-admission" &&
+        moduleFacet.statementInput.safeParse("x").success &&
+        !["leastTimeout", "answersWarnings", "withholdsDatabase"].some((member) => member in moduleFacet),
+    );
+    expect(plainModuleFacets.length).toBeGreaterThan(0);
+    for (const moduleFacet of [listget, ...plainModuleFacets] as readonly AgentLanguageMcpFacet[]) {
       for (const member of ["takesDatabase", "strictInput", "paging", "fence"] as const) {
         expect<{ member: string; value: unknown }>({ member, value: facet[member] }).toEqual({
           member,
@@ -221,6 +239,86 @@ describe("the composer of a data-declared language", () => {
       if (moduleFacet?.fence !== "language-admission") continue;
       const copy = AGENT_LANGUAGE_COPY[language as keyof typeof AGENT_LANGUAGE_COPY];
       expect({ language, reached: moduleFacet.words.reached }).toEqual({ language, reached: copy.reached });
+    }
+  });
+
+  test("a declared language's plan may be prose with its own plan posture", async () => {
+    const data = acmereadData();
+    const agent = data.agent as NonNullable<typeof data.agent>;
+    const { text } = agent;
+    const plan = {
+      qualifier: `plans only ${randomUUID()}`,
+      title: [`Plan mode ${randomUUID()}`, " reads nothing"],
+      body: `A plan is prose ${randomUUID()}.`,
+    };
+    const stated: AgentLanguageText = {
+      ...text,
+      investigation: { ...text.investigation, planDeliverable: "prose" },
+      posture: { ...text.posture, plan },
+    };
+    const client = composeDeclaredClientPack(stated);
+    expect(client.variants.investigation?.planDeliverable).toEqual({ kind: "prose" });
+    expect(Object.isFrozen(client.variants.investigation?.planDeliverable)).toBe(true);
+    expect(client.posture.plan?.()).toEqual({
+      qualifier: plan.qualifier,
+      title: written(plan.title, {}),
+      body: plan.body,
+    });
+    // Every other member is the one the language composes with neither stated.
+    const today = composeDeclaredClientPack(text);
+    expect(client.copy).toEqual(today.copy);
+    expect<unknown>({ ...client.variants.investigation, planDeliverable: "inherits" }).toEqual(
+      today.variants.investigation,
+    );
+    expect(client.posture.reads(BOUNDS)).toEqual(today.posture.reads(BOUNDS));
+    expect(client.posture.handoverTerms(BOUNDS)).toBe(today.posture.handoverTerms(BOUNDS));
+
+    // Each absent, or at the value it reads as, composes today's facet: the shared plan and no plan arm.
+    for (const unstated of [
+      text,
+      {
+        ...text,
+        investigation: { ...text.investigation, planDeliverable: "inherits" },
+        posture: { ...text.posture, plan: null },
+      },
+    ] as const satisfies readonly AgentLanguageText[]) {
+      const composed = composeDeclaredClientPack(unstated);
+      expect(composed.variants.investigation?.planDeliverable).toBe("inherits");
+      expect("plan" in composed.posture).toBe(false);
+    }
+
+    // The served registry reads the declared deliverable: a plan of the language's investigation is prose.
+    const served = { ...data, agent: { ...agent, text: stated } };
+    await withCatalog(mcpPackageLanguageCatalog({ id: "acmeplanprose", data: served }), () => {
+      expect(planDeliverableOf(data.name as AgentDeclaredLanguageId, "investigation", servedClientPacks())).toEqual({
+        kind: "prose",
+      });
+    });
+  });
+
+  test("a declared MCP tool states its least timeout, whether its answers carry warnings and whether it withholds the database setting, and each member absent or at its fixed value composes today's facet", () => {
+    const agent = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
+    const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
+    const why = `Each read waits for its window ${randomUUID()}`;
+    const stated = composeDeclaredMcpFacet({
+      ...agent,
+      mcp: { ...mcp, leastTimeout: { ms: 5000, why: [why, "."] }, answersWarnings: true, withholdsDatabase: true },
+    });
+    expect(stated?.leastTimeout).toEqual({ ms: 5000, why: `${why}.` });
+    expect(stated?.answersWarnings).toBe(true);
+    expect(stated?.withholdsDatabase).toBe(true);
+
+    // Absent, or at the value an absent member reads as, each composes no member at all, as today.
+    const today = servedShape(composeDeclaredMcpFacet(agent) as AgentLanguageMcpFacet);
+    for (const fixed of [
+      mcp,
+      { ...mcp, leastTimeout: null, answersWarnings: false, withholdsDatabase: false },
+    ] as const satisfies readonly NonNullable<typeof agent.mcp>[]) {
+      const facet = composeDeclaredMcpFacet({ ...agent, mcp: fixed }) as AgentLanguageMcpFacet;
+      for (const member of ["leastTimeout", "answersWarnings", "withholdsDatabase"]) {
+        expect({ member, stated: member in facet }).toEqual({ member, stated: false });
+      }
+      expect(servedShape(facet)).toEqual(today);
     }
   });
 
@@ -345,7 +443,10 @@ describe("the composer of a data-declared language", () => {
     const moduleTools = Object.values(agentLanguageMcpFacets()).flatMap((facet) =>
       facet === null ? [] : [facet.tool],
     );
-    expect(moduleTools).toContain("run_rabbitmq_read");
+    // A module language's own tool, the first one that is not the SQL statement tool.
+    const moduleTool = MODULE_MCP_TOOLS.find((tool) => tool !== "run_read_query");
+    expect(moduleTool).toBeString();
+    expect<readonly string[]>(moduleTools).toContain(moduleTool as string);
     expect(moduleTools).toContain("run_read_query");
     const declaring = (id: string, tool: string | null): DeclaredAgentLanguage => {
       const agent = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
@@ -369,7 +470,7 @@ describe("the composer of a data-declared language", () => {
       acmetwo: null,
     });
 
-    for (const tool of ["run_rabbitmq_read", "run_read_query"]) {
+    for (const tool of [moduleTool as string, "run_read_query"]) {
       expect(() => declaredMcpFacets([declaring("acmeread", tool)], moduleTools)).toThrow(
         `The MCP statement tool "${tool}" is declared as data and is also a module language's tool of this build.`,
       );
@@ -394,6 +495,7 @@ describe("the composer of a data-declared language", () => {
       "acmeread",
       { request: form, text: acmereadText(), mcp: null },
       "x",
+      composeDeclaredAdmission(form, null),
     ).adapter;
     const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -435,6 +537,7 @@ describe("the composer of a data-declared language", () => {
       "acmereadtwo",
       { request: form, text: acmereadText(), mcp: null },
       "x",
+      composeDeclaredAdmission(form, null),
     ).adapter;
     expect(other.fingerprint('{"read":"topics"}')).not.toBe(fingerprint('{"read":"topics"}'));
   });
@@ -459,9 +562,15 @@ describe("the composer of a data-declared language", () => {
         .filter(({ source }) => source === "declaration")
         .map(({ data }) => data),
     );
-    // A census pin: no committed declaration states a language as data since Kafka, the one engine that did, moved into
-    // its provider package.
-    expect(projected.map(({ name }) => name)).toEqual([]);
+    // The languages every shipped engine's declaration or manifest states as data: the projection holds exactly the
+    // legacy engines' part of them.
+    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData === null ? [] : [{ layout, name: declaration.statementLanguageData.name }],
+    );
+    expect(stated.length).toBeGreaterThan(0);
+    expect(projected.map(({ name }) => name)).toEqual(
+      stated.filter(({ layout }) => layout === "legacy").map(({ name }) => name),
+    );
     // The bundled registry composes exactly the projection's languages that state an agent part, in its order.
     expect<readonly string[]>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id)).toEqual(
       projected.filter((data) => data.agent !== null).map(({ name }) => name),
@@ -472,7 +581,13 @@ describe("the composer of a data-declared language", () => {
 
 /** The server facet composed from `text` and the crafted form. */
 function serverOf(text: AgentLanguageText) {
-  return composeDeclaredServerPack("acmeread", { request: acmereadForm(), text, mcp: null }, "x");
+  const form = acmereadForm();
+  return composeDeclaredServerPack(
+    "acmeread",
+    { request: form, text, mcp: null },
+    "x",
+    composeDeclaredAdmission(form, null),
+  );
 }
 
 /** The `[code, message]` of each issue `schema` finds in `value`, none where it admits the value. */

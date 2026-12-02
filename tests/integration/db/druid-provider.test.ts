@@ -67,9 +67,13 @@ import { callerBoundTruncationReason, findKind, kindHasColumns, kindHasSource } 
 import { getExplainStrategy } from "@/lib/explain";
 import { assertObjectSurface } from "../../helpers/object-surface-conformance";
 import type { ExplainTreeNode } from "@/lib/explain/types";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { errorKind } from "@/lib/db/error-record";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+
+/** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
+const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
 
 // ============================================================================
 // Connection
@@ -1690,7 +1694,7 @@ describe("DruidProvider explain", () => {
   test("runs the strategy's statement and renders the plan Druid answered with", async () => {
     const provider = await connectProvider();
     const strategy = getExplainStrategy(provider.getCapabilities().explainFormat);
-    const sql = strategy?.buildSql('SELECT * FROM "libredb_demo" LIMIT 500', "analyze");
+    const sql = strategy?.buildSql('SELECT * FROM "libredb_demo" LIMIT 500', "analyze", HANDED_GRAMMAR);
 
     const result = await provider.query(sql ?? "");
     const stored = strategy?.extractPlan({ rows: result.rows });
@@ -1727,7 +1731,7 @@ describe("DruidProvider explain", () => {
     const provider = await connectProvider();
     const strategy = getExplainStrategy(provider.getCapabilities().explainFormat);
 
-    expect(strategy?.buildSql("UPDATE libredb_demo SET qty = 1", "analyze")).toBeNull();
+    expect(strategy?.buildSql("UPDATE libredb_demo SET qty = 1", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 });
 

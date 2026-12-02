@@ -19,7 +19,7 @@ import {
 } from "@/lib/query-generators";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema, DatabaseType } from "@/lib/types";
-import { bundledGeneratorCatalog, generatorEngine } from "../../helpers/generator-engine";
+import { bundledGeneratorCatalog, generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
 
 /** A minimal SQL declaration with no declared quoting, so only the engine's row can quote differently. */
@@ -56,12 +56,9 @@ describe("sqlFormsOf", () => {
     },
   );
 
-  test.each(["postgres", "clickhouse", "sqlite"] as const)(
-    "answers no row for %s, which writes the shared forms",
-    (type) => {
-      expect(sqlFormsOf(generatorEngine(type))).toBeUndefined();
-    },
-  );
+  test.each(["postgres"] as const)("answers no row for %s, which writes the shared forms", (type) => {
+    expect(sqlFormsOf(generatorEngine(type))).toBeUndefined();
+  });
 
   test.each(OUTSIDE_THE_UNION)("refuses %s by name before any row is read", (_label, value) => {
     expect(refusalThrownBy(() => sqlFormsOf(servedEngine(bundledGeneratorCatalog(), value)))).toEqual(refusalOf(value));
@@ -84,12 +81,14 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
   });
 
   test("an engine with no row, or no engine, gets the default whatever port the declaration names", () => {
+    // A planted SQL package engine that states no SQL generator forms, so it has no row.
+    const shared = plantedSqlEngines().shared.engine;
     for (const port of ROW_PORTS) {
       expect(quoteIdentifier("Order Items", generatorEngine("postgres"), caps({ defaultPort: port }))).toBe(
         '"Order Items"',
       );
       expect(quoteIdentifier("Order Items", undefined, caps({ defaultPort: port }))).toBe('"Order Items"');
-      expect(generateCountQuery(["dbo", "t"], generatorEngine("clickhouse"), caps({ defaultPort: port }))).toBe(
+      expect(generateCountQuery(["dbo", "t"], shared, caps({ defaultPort: port }))).toBe(
         "SELECT COUNT(*) AS row_count\nFROM dbo.t;",
       );
     }

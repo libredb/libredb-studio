@@ -16,7 +16,7 @@
  */
 import { QueryError } from "@/lib/db/errors";
 import { callerBoundTruncationReason } from "@/lib/db/object-kinds";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import type {
   Container,
   ContainerLevels,

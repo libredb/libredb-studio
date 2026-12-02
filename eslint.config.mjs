@@ -34,13 +34,15 @@ const eslintConfig = defineConfig([
   // scripts/copy-monaco.mjs (issue #247) — 16 MB of minified vendor JS that
   // exhausts ESLint's heap, and it only appears once something has built;
   // vscode-extension/{dist,out,dist-vsix,.vscode-test,coverage}/ are the extension's
-  // bundles, e2e bundles, packages, downloaded VS Code builds and coverage.
+  // bundles, e2e bundles, packages, downloaded VS Code builds and coverage;
+  // .lib-build/ is the library build's staging directory (scripts/library-providers.ts).
   globalIgnores([
     ".next/**",
     "public/monaco/**",
     "out/**",
     "build/**",
     "dist/**",
+    ".lib-build/**",
     "snap-payload/**",
     "desktop/src-tauri/payload/**",
     "desktop/src-tauri/target/**",
@@ -131,6 +133,14 @@ const eslintConfig = defineConfig([
   // not a value reference and stays allowed.
   // console goes through no-restricted-globals rather than no-console, which misses
   // `const { warn } = console`.
+  // A provider dials HTTP through the SDK's request (@libredb/provider-sdk/net), whose lookup
+  // is the host's egress service and whose agent is the session's own, so the global fetch
+  // (no lookup hook, and a proxy variable can carry it) and an HTTP module's global agent (a
+  // socket pool shared with every other caller in the process) are refused: the agent
+  // imported by name, read as a member or destructured, and a namespace import of an HTTP
+  // module, which reaches it as a member (import the names used). A request that names no agent and
+  // so falls back to the global one is not visible to a lint; the SDK's request always names
+  // one.
   // The kit (packages/provider-kit) is outside: it is the tool that checks providers, its CLI
   // reads its own environment, working directory and console by design, and the half of it
   // that runs inside Studio is host code. The SDK (packages/provider-sdk) is loaded into
@@ -173,6 +183,24 @@ const eslintConfig = defineConfig([
           message:
             'A provider writes nothing to the console: report through the result, an error or the context the host passes (docs/TOOLCHAIN.md, "Provider source coupling lint").',
         },
+        {
+          name: "fetch",
+          message:
+            "A provider dials HTTP through the SDK's request (@libredb/provider-sdk/net), whose lookup is the host's egress service and whose agent is the session's own, never fetch or a global agent (docs/TOOLCHAIN.md, \"Provider source coupling lint\").",
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[property.name='globalAgent']",
+          message:
+            "A provider dials HTTP through the SDK's request (@libredb/provider-sdk/net), whose lookup is the host's egress service and whose agent is the session's own, never fetch or a global agent (docs/TOOLCHAIN.md, \"Provider source coupling lint\").",
+        },
+        {
+          selector: "ObjectPattern > Property[key.name='globalAgent']",
+          message:
+            "A provider dials HTTP through the SDK's request (@libredb/provider-sdk/net), whose lookup is the host's egress service and whose agent is the session's own, never fetch or a global agent (docs/TOOLCHAIN.md, \"Provider source coupling lint\").",
+        },
       ],
       "no-restricted-imports": [
         "error",
@@ -197,6 +225,30 @@ const eslintConfig = defineConfig([
               name: "node:console",
               message:
                 'A provider writes nothing to the console: report through the result, an error or the context the host passes (docs/TOOLCHAIN.md, "Provider source coupling lint").',
+            },
+            {
+              name: "http",
+              importNames: ["globalAgent"],
+              message:
+                "A provider dials HTTP through the SDK's request (@libredb/provider-sdk/net), whose lookup is the host's egress service and whose agent is the session's own, never fetch or a global agent (docs/TOOLCHAIN.md, \"Provider source coupling lint\").",
+            },
+            {
+              name: "node:http",
+              importNames: ["globalAgent"],
+              message:
+                "A provider dials HTTP through the SDK's request (@libredb/provider-sdk/net), whose lookup is the host's egress service and whose agent is the session's own, never fetch or a global agent (docs/TOOLCHAIN.md, \"Provider source coupling lint\").",
+            },
+            {
+              name: "https",
+              importNames: ["globalAgent"],
+              message:
+                "A provider dials HTTP through the SDK's request (@libredb/provider-sdk/net), whose lookup is the host's egress service and whose agent is the session's own, never fetch or a global agent (docs/TOOLCHAIN.md, \"Provider source coupling lint\").",
+            },
+            {
+              name: "node:https",
+              importNames: ["globalAgent"],
+              message:
+                "A provider dials HTTP through the SDK's request (@libredb/provider-sdk/net), whose lookup is the host's egress service and whose agent is the session's own, never fetch or a global agent (docs/TOOLCHAIN.md, \"Provider source coupling lint\").",
             },
           ],
         },

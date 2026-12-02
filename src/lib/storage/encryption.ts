@@ -200,8 +200,22 @@ const BASE64URL = /^[A-Za-z0-9_-]+$/;
  * was sealed under another key; the re-seal refuses to retire version 1 over it (./reseal.ts).
  */
 export function isVersionOneEnvelope(stored: string): boolean {
+  return isWellFormedEnvelope(stored, PREVIOUS_VERSION);
+}
+
+/**
+ * Whether `stored` is a well-formed version 2 envelope, in the shape `isVersionOneEnvelope` reads, whether or not it
+ * opens anywhere: what the store keeps as given in a record of an engine it does not serve, whose values it cannot bind
+ * (./connection-secrets.ts).
+ */
+export function isVersionTwoEnvelope(stored: string): boolean {
+  return isWellFormedEnvelope(stored, ENVELOPE_VERSION);
+}
+
+/** Whether `stored` is `version`, a base64url IV of 12 bytes and a base64url body of at least the 16-byte tag. */
+function isWellFormedEnvelope(stored: string, version: string): boolean {
   const parts = stored.split(":");
-  if (parts.length !== 3 || parts[0] !== PREVIOUS_VERSION) return false;
+  if (parts.length !== 3 || parts[0] !== version) return false;
   const [, iv64, body64] = parts;
   if (!BASE64URL.test(iv64) || !BASE64URL.test(body64)) return false;
   return Buffer.from(iv64, "base64url").length === IV_BYTES && Buffer.from(body64, "base64url").length >= TAG_BYTES;

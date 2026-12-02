@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
 
 // Core owns the egress decision (FND-2, the provider plugins design section 0.1): one module reads
@@ -15,16 +16,22 @@ const VARIABLE = "DB_HTTP_BLOCK_PRIVATE_HOSTS";
 const READER = "src/lib/db/egress-decision.ts";
 const PROVIDERS = "src/lib/db/providers/";
 const FACTORY = "src/lib/db/factory.ts";
-// The legacy adapter's open imports every legacy provider module and hands each provider core's egress decision and
-// trust material; the provider factory takes the egress decision before it caches, dials or builds anything.
+// The legacy adapter's open hands each legacy provider build core's egress decision and trust material, loading each
+// build through the generated legacy provider index, which imports every legacy provider entry module on demand; the
+// provider factory takes the egress decision before it caches, dials or builds anything.
 const LEGACY_OPEN = "src/lib/provider-host/legacy-adapter/open.ts";
+const LEGACY_PROVIDERS_INDEX = "src/lib/db/engine-catalog/legacy-providers.generated.ts";
 const BOOT_PREFLIGHT = "src/lib/config/egress-preflight.ts";
 // The one ordered open check is core and runs before every session of every engine opens:
 // `src/lib/db/open-check.ts` takes the egress decision among its checks, so an invalid setting is refused before
 // anything is opened, and `src/lib/provider-host/open-context.ts` hands the decision to the package's `open` in its open
-// context (docs/providers/CONTRACT.md, clause C-109).
+// context, with the socket egress service built from it (docs/providers/CONTRACT.md, clause C-109).
 const OPEN_CHECK = "src/lib/db/open-check.ts";
 const PACKAGE_OPEN_CONTEXT = "src/lib/provider-host/open-context.ts";
+// Core's binding of the SDK's gRPC channel for the legacy gRPC engines reads the decision at each open and gives the
+// channel core's socket rule as its lookup source, so no engine threads the decision. It exports no reader, and it is
+// the one route by which a provider module reaches the reader; both leave with the last legacy gRPC engine.
+const GRPC_BINDING = "src/lib/db/grpc/channel.ts";
 const PACKAGES = "packages/";
 
 function readsTheSetting(source: string, fileName = "probe.ts", variable = VARIABLE): boolean {
@@ -52,17 +59,17 @@ function trackedSources(...roots: string[]): string[] {
 
 /**
  * The provider modules the reach tests below scan: every tracked module under `src/lib/db/providers/`. The population
- * tests hold that it is not empty and that every provider module the legacy adapter's open builds from lies inside it,
- * so a provider module that leaves the directory fails here instead of leaving the scan.
+ * tests hold that it is not empty and that every provider module the legacy provider index loads a build from lies
+ * inside it, so a provider module that leaves the directory fails here instead of leaving the scan.
  */
 function providerModules(): string[] {
   return trackedSources(PROVIDERS).filter((name) => /\.tsx?$/.test(name));
 }
 
-/** The specifiers of the legacy adapter's open's dynamic `import()` calls, one for each provider module it builds from. */
-function legacyOpenDynamicImports(): string[] {
+/** The specifiers of the legacy provider index's dynamic `import()` calls, one for each module it loads a build from. */
+function legacyIndexDynamicImports(): string[] {
   return new Bun.Transpiler({ loader: "ts" })
-    .scanImports(readFileSync(join(process.cwd(), LEGACY_OPEN), "utf8"))
+    .scanImports(readFileSync(join(process.cwd(), LEGACY_PROVIDERS_INDEX), "utf8"))
     .filter((entry) => entry.kind === "dynamic-import")
     .map((entry) => entry.path);
 }
@@ -129,13 +136,13 @@ describe("a setting core owns has one reader, and no provider imports it (FND-2 
     expect(readsTheSetting(readFileSync(join(process.cwd(), READER), "utf8"), READER)).toBe(true);
   });
 
-  test("the provider population the reach tests scan is not empty and holds every provider module the legacy adapter's open builds from", () => {
+  test("the provider population the reach tests scan is not empty and holds every provider module the legacy provider index loads a build from", () => {
     const population = providerModules();
     expect(population).not.toEqual([]);
-    const dynamic = legacyOpenDynamicImports();
+    const dynamic = legacyIndexDynamicImports();
     expect(dynamic).not.toEqual([]);
     expect(dynamic.filter((specifier) => !specifier.startsWith("@/lib/db/providers/"))).toEqual([]);
-    const built = valueImportsOf(LEGACY_OPEN).filter((name) => name.startsWith(PROVIDERS));
+    const built = valueImportsOf(LEGACY_PROVIDERS_INDEX).filter((name) => name.startsWith(PROVIDERS));
     expect(built).not.toEqual([]);
     expect(built.filter((name) => !population.includes(name))).toEqual([]);
   });
@@ -149,15 +156,43 @@ describe("a setting core owns has one reader, and no provider imports it (FND-2 
     expect(packageImportersOf(READER)).toEqual([]);
   });
 
-  test("the modules that import src/lib/db/egress-decision.ts are the boot preflight, the provider factory, the open check, the legacy adapter's open and the package open context", () => {
+  test("the modules that import src/lib/db/egress-decision.ts are the boot preflight, the provider factory, the open check, the legacy adapter's open, the package open context and core's gRPC binding", () => {
     expect(importersOfTheReader()).toEqual(
-      [BOOT_PREFLIGHT, FACTORY, OPEN_CHECK, LEGACY_OPEN, PACKAGE_OPEN_CONTEXT].sort(),
+      [BOOT_PREFLIGHT, FACTORY, OPEN_CHECK, LEGACY_OPEN, PACKAGE_OPEN_CONTEXT, GRPC_BINDING].sort(),
     );
   });
 
-  test("no module under src/lib/db/providers/ reaches src/lib/db/egress-decision.ts through its imports", () => {
-    const reaching = providerModules().filter((name) => valueImportClosure(name).modules.includes(READER));
+  test("no module under src/lib/db/providers/ reaches src/lib/db/egress-decision.ts through its imports, but through core's gRPC binding", () => {
+    // For each provider module whose closure holds the reader, the modules of that closure that import the reader:
+    // only the binding may, which hands a channel the rule and no provider the decision.
+    const reaching = providerModules().flatMap((name) => {
+      const { modules } = valueImportClosure(name);
+      if (!modules.includes(READER)) return [];
+      const importers = modules.filter((module) => /\.tsx?$/.test(module) && valueImportsOf(module).includes(READER));
+      return importers.filter((module) => module !== GRPC_BINDING).map((module) => `${name} through ${module}`);
+    });
     expect(reaching).toEqual([]);
+  });
+
+  test("core's gRPC binding exports no reader of the decision, so the route through it hands no provider the decision", () => {
+    const binding = ts.createSourceFile(
+      GRPC_BINDING,
+      readFileSync(join(process.cwd(), GRPC_BINDING), "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const exportedNames = binding.statements.flatMap((statement) => {
+      if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+        return statement.exportClause.elements.map((element) => element.name.text);
+      }
+      const modifiers = ts.canHaveModifiers(statement) ? (ts.getModifiers(statement) ?? []) : [];
+      if (!modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return [];
+      return (ts.isFunctionDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) && statement.name
+        ? [statement.name.text]
+        : ["an exported statement this test does not read"];
+    });
+    expect(exportedNames.filter((name) => /egress|decision/i.test(name))).toEqual([]);
+    expect(exportedNames).toContain("openGrpcChannel");
   });
 
   test("no module under src/lib/db/providers/ reaches the provider factory or the boot preflight through its imports", () => {
@@ -242,14 +277,30 @@ describe("the operator's CA bundle is read by core alone, and no provider reache
   });
 });
 
-// Core owns Studio's storage location and OPC UA's PKI root the same way (FND-2 slice 3, the provider plugins design
-// section 0.1): `src/lib/data-dir.ts` reads STORAGE_SQLITE_PATH, `src/lib/db/provider-files.ts` reads
-// LIBREDB_OPCUA_PKI_ROOT, and the legacy adapter's open hands a provider the file it admitted and the root it decided,
-// so no provider reads either setting or reaches the module that keeps Studio's own files.
+// Core owns Studio's storage location and the state directory an engine declares the same way (FND-2 slice 3, the
+// provider plugins design section 0.1): `src/lib/data-dir.ts` reads STORAGE_SQLITE_PATH, `src/lib/db/provider-files.ts`
+// reads a declared state directory's variable by the declaration alone, never by a name of its own, and the legacy
+// adapter's open hands a provider the file it admitted, and every build the root of the state directory its record
+// declares, so no provider reads Studio's storage setting or reaches the module that keeps Studio's own files. The one
+// place a legacy engine names its variable is its engine facets row, beside its provider.
 const STORAGE_VARIABLE = "STORAGE_SQLITE_PATH";
 const STORAGE_READER = "src/lib/data-dir.ts";
-const PKI_VARIABLE = "LIBREDB_OPCUA_PKI_ROOT";
-const PKI_READER = "src/lib/db/provider-files.ts";
+const STATE_READER = "src/lib/db/provider-files.ts";
+/** A planted variable name, for the detector's own probes. */
+const PLANTED_VARIABLE = "ACME_STATE_ROOT";
+/** The member of an engine record, and of a legacy build's host, that holds a state directory. */
+const STATE_MEMBER = "stateDirectory";
+/**
+ * The modules under src/ and vscode-extension/src/ outside the provider modules that read `stateDirectory`, each with
+ * its reason. A new reader is refused by name.
+ */
+const STATE_MEMBER_READERS: Readonly<Record<string, string>> = {
+  "src/lib/db/provider-files.ts": "the database file admission reserves each served record's declared directory",
+  "src/lib/db/server-catalog-compose.ts":
+    "a package record holds its shipped manifest's declaration, and the set rule reads every declaration",
+  "src/lib/provider-host/legacy-adapter/records.ts": "a legacy record copies its engine facets row's declaration",
+  "src/lib/provider-host/legacy-adapter/open.ts": "the legacy open resolves the record's root for the build's host",
+};
 
 /** The tracked sources under `src/` and `vscode-extension/src/`, other than `reader`, that read `variable`. */
 function readersOtherThan(reader: string, variable: string): string[] {
@@ -261,9 +312,62 @@ function readersOtherThan(reader: string, variable: string): string[] {
   });
 }
 
-describe("Studio's storage location and OPC UA's PKI root are read by core alone, and no provider reaches the module that reads them (FND-2 slice 3)", () => {
-  test("the read detector finds STORAGE_SQLITE_PATH and LIBREDB_OPCUA_PKI_ROOT in a property, an element, a destructuring and the name as a string literal, and ignores a sentence that names them", () => {
-    for (const variable of [STORAGE_VARIABLE, PKI_VARIABLE]) {
+/** The variables the legacy records' state directories declare. */
+function declaredVariables(): string[] {
+  return [...LEGACY_ENGINES.values()].flatMap((engine) =>
+    engine.stateDirectory === null ? [] : [engine.stateDirectory.environment],
+  );
+}
+
+/**
+ * Whether `source` reads a member named `member`: a property access, optional or not, a string element access, or an
+ * object binding pattern's key.
+ */
+function readsMember(source: string, fileName: string, member: string): boolean {
+  if (!source.includes(member)) return false;
+  const kind = fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, kind);
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (ts.isPropertyAccessExpression(node) && node.name.text === member) found = true;
+    else if (
+      ts.isElementAccessExpression(node) &&
+      ts.isStringLiteralLike(node.argumentExpression) &&
+      node.argumentExpression.text === member
+    )
+      found = true;
+    else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+      const key = node.propertyName ?? node.name;
+      if ((ts.isIdentifier(key) || ts.isStringLiteral(key)) && key.text === member) found = true;
+    } else ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+/** Whether `source` reads `process.env` at a computed key that is a declaration's `environment` member. */
+function readsEnvironmentByDeclaration(source: string, fileName: string): boolean {
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found) return;
+    if (
+      ts.isElementAccessExpression(node) &&
+      node.expression.getText(file) === "process.env" &&
+      ts.isPropertyAccessExpression(node.argumentExpression) &&
+      node.argumentExpression.name.text === "environment"
+    )
+      found = true;
+    else ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
+describe("Studio's storage location and a declared state directory's variable are read by core alone, and no provider reaches the module that reads them (FND-2 slice 3)", () => {
+  test("the read detector finds STORAGE_SQLITE_PATH and a planted variable in a property, an element, a destructuring and the name as a string literal, and ignores a sentence that names them", () => {
+    for (const variable of [STORAGE_VARIABLE, PLANTED_VARIABLE]) {
       expect(readsTheSetting(`const a = process.env.${variable};`, "probe.ts", variable)).toBe(true);
       expect(readsTheSetting(`const a = process.env["${variable}"];`, "probe.ts", variable)).toBe(true);
       expect(readsTheSetting(`const { ${variable} } = process.env;`, "probe.ts", variable)).toBe(true);
@@ -285,13 +389,39 @@ describe("Studio's storage location and OPC UA's PKI root are read by core alone
     expect(readsTheSetting(source, STORAGE_READER, STORAGE_VARIABLE)).toBe(true);
   });
 
-  test("no source file under src/ or vscode-extension/src/ other than src/lib/db/provider-files.ts reads LIBREDB_OPCUA_PKI_ROOT", () => {
-    expect(readersOtherThan(PKI_READER, PKI_VARIABLE)).toEqual([]);
+  test("the variable a legacy engine's state directory declares is named only by the provider modules under src/lib/db/providers/", () => {
+    const variables = declaredVariables();
+    expect(variables).not.toEqual([]);
+    for (const variable of variables) {
+      const readers = readersOtherThan("", variable);
+      expect([variable, readers.filter((name) => !name.startsWith(PROVIDERS))]).toEqual([variable, []]);
+    }
   });
 
-  test("src/lib/db/provider-files.ts reads LIBREDB_OPCUA_PKI_ROOT", () => {
-    const source = readFileSync(join(process.cwd(), PKI_READER), "utf8");
-    expect(readsTheSetting(source, PKI_READER, PKI_VARIABLE)).toBe(true);
+  test("src/lib/db/provider-files.ts names no declared variable, and reads process.env by the declaration's environment member", () => {
+    const source = readFileSync(join(process.cwd(), STATE_READER), "utf8");
+    for (const variable of declaredVariables()) {
+      expect([variable, readsTheSetting(source, STATE_READER, variable)]).toEqual([variable, false]);
+    }
+    expect(readsEnvironmentByDeclaration(source, STATE_READER)).toBe(true);
+    expect(readsEnvironmentByDeclaration('const a = process.env["ACME_STATE_ROOT"];', "probe.ts")).toBe(false);
+    expect(readsEnvironmentByDeclaration("const a = process.env[declared.environment];", "probe.ts")).toBe(true);
+  });
+
+  test("the modules under src/ and vscode-extension/src/ that read a member named stateDirectory are the listed core readers and provider modules", () => {
+    // The detector finds each read shape, and a declaration or an assignment of the member is no read.
+    expect(readsMember("const a = engine.stateDirectory;", "probe.ts", STATE_MEMBER)).toBe(true);
+    expect(readsMember("const a = engine?.stateDirectory;", "probe.ts", STATE_MEMBER)).toBe(true);
+    expect(readsMember('const a = engine["stateDirectory"];', "probe.ts", STATE_MEMBER)).toBe(true);
+    expect(readsMember("const { stateDirectory } = engine;", "probe.ts", STATE_MEMBER)).toBe(true);
+    expect(readsMember("const r = { stateDirectory: null };", "probe.ts", STATE_MEMBER)).toBe(false);
+    expect(readsMember("interface R { readonly stateDirectory: string }", "probe.ts", STATE_MEMBER)).toBe(false);
+
+    const readers = trackedSources("src", "vscode-extension/src").filter((name) => {
+      if (name.startsWith(PROVIDERS)) return false;
+      return readsMember(readFileSync(join(process.cwd(), name), "utf8"), name, STATE_MEMBER);
+    });
+    expect(readers.sort()).toEqual(Object.keys(STATE_MEMBER_READERS).sort());
   });
 
   test("no module under src/lib/db/providers/ reaches src/lib/data-dir.ts through its imports", () => {
@@ -306,6 +436,8 @@ describe("Studio's storage location and OPC UA's PKI root are read by core alone
 const PROVIDERS_VARIABLE = "LIBREDB_PROVIDERS_DIR";
 const BUNDLED_PROVIDERS_VARIABLE = "LIBREDB_BUNDLED_PROVIDERS_DIR";
 const PROVIDERS_READER = "src/lib/provider-host/providers-dir.ts";
+/** The VS Code host's fork options, which name the bundled directory for the backend it forks. */
+const BUNDLED_LAUNCHER = "vscode-extension/src/host/fork-options.ts";
 
 describe("the providers directory is read by core alone, and no provider reaches the module that reads it (M1-04)", () => {
   test("no source file under src/ or vscode-extension/src/ other than src/lib/provider-host/providers-dir.ts reads LIBREDB_PROVIDERS_DIR", () => {
@@ -318,8 +450,10 @@ describe("the providers directory is read by core alone, and no provider reaches
     expect(readsTheSetting(source, PROVIDERS_READER, PROVIDERS_VARIABLE)).toBe(true);
   });
 
-  test("no source file under src/ or vscode-extension/src/ other than src/lib/provider-host/providers-dir.ts reads LIBREDB_BUNDLED_PROVIDERS_DIR", () => {
-    expect(readersOtherThan(PROVIDERS_READER, BUNDLED_PROVIDERS_VARIABLE)).toEqual([]);
+  test("no source file under src/ or vscode-extension/src/ other than src/lib/provider-host/providers-dir.ts and the VS Code channel's launcher reads LIBREDB_BUNDLED_PROVIDERS_DIR", () => {
+    // The VS Code channel's launcher, which sets it for its child and refuses an inherited one; it reads no directory
+    // from it.
+    expect(readersOtherThan(PROVIDERS_READER, BUNDLED_PROVIDERS_VARIABLE)).toEqual([BUNDLED_LAUNCHER]);
   });
 
   test("src/lib/provider-host/providers-dir.ts reads LIBREDB_BUNDLED_PROVIDERS_DIR", () => {

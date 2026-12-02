@@ -6,7 +6,8 @@
  * read-only policy that sends no statement in the provider factory's real profiled cache. The run's acquirer, which
  * opens a legacy provider only, fails the case if called. A sentence the package wrote reaches the run only as its
  * record grants the package its words; a failure of its open or of its tree read is answered by the record and logged
- * once; a Studio error is Studio's own; an agent credential is refused by name before the package opens; and a
+ * once; a Studio error is Studio's own; a seed's agent credential is what the package's open is handed, and one the
+ * engine's grant does not take is refused by name before the package opens; and a
  * statement-sending run grounds on its read-only statement session (`sessions.readOnlyStatements` over the real
  * `readOnlyStatementSession`), whose opener refuses by name, before the package opens, a package that takes no
  * read-only execute.
@@ -47,7 +48,7 @@ import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
-import type { EditableEngine } from "../helpers/package-catalog";
+import { type EditableEngine, plantedAgentCredential } from "../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { answersProse, modelOver, promptText, scriptedModel } from "./fixtures/agent-scripted-model";
@@ -90,6 +91,9 @@ const TREE_MODEL: ObjectModel = {
 const TREE = "acmeagenttree";
 const WORDS = "acmeagentwords";
 const BARE = "acmeagentbare";
+/** A package offering the tree whose row grants an agent credential of a user and a password together. */
+const PAIR = "acmeagentpairtree";
+const PAIR_FORM = plantedAgentCredential("pair");
 /** The fence alias TREE's declaration states, a tag no engine of Studio's uses. */
 const TREE_ALIAS = "acmeagenttreeql";
 const withModel = (engine: EditableEngine) => {
@@ -113,8 +117,22 @@ beforeAll(async () => {
       { name: "acme-agent-words", engine: WORDS, offered: ["objects.tree"], edit: withModel },
       // States a model and offers no tree: its session answers no tree read.
       { name: "acme-agent-bare", engine: BARE, edit: withModel },
+      {
+        name: "acme-agent-pair-tree",
+        engine: PAIR,
+        offered: ["objects.tree"],
+        edit: (engine) => {
+          withModel(engine);
+          PAIR_FORM.edit(engine);
+        },
+      },
     ],
-    { [TREE]: ROW, [WORDS]: { ...ROW, ownWords: "scrubbed" }, [BARE]: ROW },
+    {
+      [TREE]: ROW,
+      [WORDS]: { ...ROW, ownWords: "scrubbed" },
+      [BARE]: ROW,
+      [PAIR]: { ...ROW, ...PAIR_FORM.row },
+    },
   );
 });
 
@@ -122,6 +140,7 @@ afterEach(async () => {
   forgetHeldSnapshots();
   await clearProviderCache();
   policies.length = 0;
+  handed.length = 0;
 });
 
 afterAll(async () => {
@@ -162,6 +181,8 @@ type Seen = string[];
 
 /** The policy of each open of a package in the current case, in order; emptied after each case. */
 const policies: OpenContext["policy"][] = [];
+/** The connection each open of a package in the current case was handed, in order; emptied after each case. */
+const handed: OpenContext["connection"][] = [];
 
 /** Hooks for `engine`'s package that open a fresh handle, close, and answer each tree request with `tree`. */
 function hooksFor(
@@ -173,6 +194,7 @@ function hooksFor(
     open: (...args: unknown[]) => {
       seen.push("open");
       policies.push((args[0] as OpenContext).policy);
+      handed.push((args[0] as OpenContext).connection);
       return (options.open ?? (() => Promise.resolve({ handle: { session: randomUUID() } })))(...(args as []));
     },
     close: () => Promise.resolve(),
@@ -256,6 +278,7 @@ async function openRun(
       metadataTree: async () => (await readOnlyMetadataSession({ role: "user" }, connection, engine)).tree,
       monitoring: async () => (await readOnlyMetadataSession({ role: "user" }, connection, engine)).monitoring,
       readOnlyStatements: () => readOnlyStatementSession({ role: "user" }, connection, engine),
+      composedStatements: async () => (await readOnlyMetadataSession({ role: "user" }, connection, engine)).composed,
     },
     acquireProvider,
   };
@@ -360,6 +383,35 @@ describe("an agent run's grounding on a provider package's engine", () => {
     }
   });
 
+  test("a package whose top-level listing says why nothing is listed grounds a plan run that is told nothing was listed, and why", async () => {
+    // The answer a provider package gives where its session lists nothing by its own rule, as a session opened under
+    // the read-only policy may, under a row granting the package its words: the walk reads nothing below the top level.
+    const why = `no request lists what this holds ${randomUUID()}`;
+    const asked: string[] = [];
+    hooksFor(WORDS, {
+      tree: (request) => {
+        asked.push(request.action);
+        return Promise.resolve(
+          request.action === "containers" ? { containers: [], needsConfiguration: why } : answerOf(request),
+        );
+      },
+    });
+    const run = await planRun(connectionOf(WORDS));
+
+    expect(asked).toEqual(["containers"]);
+    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+      tableCount: 0,
+      snapshot: { objects: [], kinds: [{ id: "collection", unavailable: why }] },
+    });
+    const prompt = run.turns.map((turn) => promptText(turn as never)).join("\n");
+    expect(prompt).toContain(`None of the Collections could be listed: ${why}.`);
+    expect(prompt).toContain(
+      "Nothing was listed, so this inventory says nothing about which collections the database holds.",
+    );
+    expect(prompt).not.toContain("This database reported no collections.");
+    expect(run.events.at(-1)).toMatchObject({ kind: "run-finished", status: "succeeded" });
+  });
+
   test("a package's open or tree failure in the grounding walk is answered by its record and logged once", async () => {
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
     try {
@@ -409,7 +461,22 @@ describe("an agent run's grounding on a provider package's engine", () => {
     }
   });
 
-  test("a package engine's connection that carries an agent credential is refused by name before its package opens", async () => {
+  test("a plan-mode run on a package engine's seed that states an agent credential grounds as the agent", async () => {
+    const seen = hooksFor(PAIR);
+    const agent = { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() };
+    const connection = connectionOf(PAIR, agent);
+    const run = await planRun(connection);
+    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({ tableCount: 2 });
+    // One open, on the read-only metadata session, handed the agent's user and password in place of the connection's.
+    expect(seen.filter((call) => call === "open")).toEqual(["open"]);
+    expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
+    expect(handed.map(({ user, password }) => [user, password])).toEqual([[agent.agentUser, agent.agentPassword]]);
+    expect(JSON.stringify(handed)).not.toContain(String(connection.password));
+    expect(run.acquireProvider).not.toHaveBeenCalled();
+  });
+
+  test("an agent credential a package engine's grant does not take leaves a plan run ungrounded, told why", async () => {
+    // TREE's row grants no agent credential form.
     const seen = hooksFor(TREE);
     const connection = connectionOf(TREE, { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() });
     const run = await planRun(connection);
@@ -418,11 +485,12 @@ describe("an agent run's grounding on a provider package's engine", () => {
     const unavailable = run.events.find((event) => event.kind === "context-unavailable");
     expect(unavailable).toMatchObject({
       reasonCode: "CATALOG_READ_REFUSED",
-      profileReasonCode: "AGENT_CREDENTIAL_NOT_TAKEN",
+      profileReasonCode: "AGENT_CREDENTIAL_UNRESOLVABLE",
     });
     expect((unavailable as { detail: string }).detail).toContain(
-      "The connection configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, so the agent credential cannot be applied and nothing was read.",
+      "The connection configures an agent credential that could not be resolved",
     );
+    expect(JSON.stringify(unavailable)).not.toContain(String(connection.agentPassword));
     // A plan run goes on ungrounded.
     expect(run.turns.length).toBeGreaterThan(0);
   });

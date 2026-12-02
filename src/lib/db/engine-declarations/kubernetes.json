@@ -12,6 +12,7 @@
       "apiPath",
       "tlsServerName"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 6443
     },

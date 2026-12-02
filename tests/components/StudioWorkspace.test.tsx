@@ -1,10 +1,27 @@
 import "../setup-dom";
 
 import { mock } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { setupFramerMotionMock } from "../helpers/mock-monaco";
+import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 
 // Setup heavy library mocks before the component is imported
 setupFramerMotionMock();
+
+// The published library's build carries one planted package engine whose editor facts are its own (a query dialect,
+// request templates and a tab editor's Monaco id generated at run time), as the library's stage step lists the package
+// engines a build carries, so the catalog the workspace renders in serves it beside the bundled engines. The editor is
+// mocked below, so the generated Monaco id is read and never registered.
+const PLANTED = (() => {
+  const { engine, capabilities } = plantedEditorEngine();
+  const monacoId = `acme${randomUUID().replaceAll("-", "")}`;
+  const tabEditor = { ...engine.client.editor.tabEditor, monacoId };
+  const editor = { ...engine.client.editor, tabEditor };
+  return { engine: { ...engine, client: { ...engine.client, editor } } as typeof engine, capabilities };
+})();
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze([PLANTED.engine]),
+}));
 
 // ---- Module-level prop capture for child components ----
 let capturedSidebarProps: Record<string, unknown> = {};
@@ -146,6 +163,8 @@ mock.module("@/workspace/hooks/use-query-adapter", () => ({
 // ---- Mock shared studio hooks ----
 
 mock.module("@/hooks/use-tab-manager", () => ({
+  // The shell draws this sentence for an engine whose requests its host cannot write; no case here reaches one.
+  SERVER_REQUEST_UNAVAILABLE_SENTENCE: "the tab manager's request unavailable sentence",
   // Named as a hook because it is one: it holds state for the tests that set `tabManagerHoldsState`.
   useTabManager: mock(function useTabManagerDouble(args: Record<string, unknown>) {
     capturedTabManagerArgs = args;
@@ -333,8 +352,8 @@ import type { DatabaseObject } from "@/lib/db/types";
 import type { QueryTab } from "@/lib/types";
 import type { TreeRowActionHandlers } from "@/components/object-tree";
 import { generateTableQuery } from "@/lib/query-generators";
+import { writtenRequest } from "@/lib/db/query-generators/request-template";
 import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
-import { generatorEngine } from "../helpers/generator-engine";
 
 const { StudioWorkspace, IMPORT_WITHOUT_CONNECTION_SENTENCE } = await import("@/workspace/StudioWorkspace");
 
@@ -1286,10 +1305,10 @@ describe("StudioWorkspace", () => {
     expect(capturedQueryEditorProps.language).toBe("json");
   });
 
-  test("editor language is redis for redis tabs (#427)", () => {
-    tabMgrOverride = { currentTab: { ...baseTab, type: "redis" } };
+  test("editor language is the planted engine's for its tabs (#427)", () => {
+    tabMgrOverride = { currentTab: { ...baseTab, type: PLANTED.engine.client.editor.tabType as QueryTab["type"] } };
     renderWorkspace();
-    expect(capturedQueryEditorProps.language).toBe("redis");
+    expect(capturedQueryEditorProps.language).toBe(PLANTED.engine.client.editor.tabEditor.monacoId);
   });
 
   test("editor language is etcd for etcd tabs (#1089)", () => {
@@ -1303,41 +1322,40 @@ describe("StudioWorkspace", () => {
   // =========================================================================
   //
   // This shell hardcoded `metadata: null` into the tab manager and `metadata={null}`
-  // into every child that reads it, so a Redis connection here still generated
+  // into every child that reads it, so a connection with a dialect of its own here still generated
   // `SELECT * FROM user:* LIMIT 50;` and still offered per-row actions the provider
   // answers 400 to — the whole of #427 was inert in the published surface.
   describe("provider metadata wiring (#427)", () => {
-    const redisMetadata = {
-      capabilities: {
-        queryLanguage: "json",
-        queryDialect: "redis",
-        tablesAreDerivedGroupings: true,
-        supportsMaintenance: true,
-        maintenanceOperations: ["analyze"],
-      },
+    // The planted engine's composed capabilities, as provider-meta answers them.
+    const plantedMetadata = {
+      capabilities: PLANTED.capabilities,
       labels: { selectAction: "Scan Keys" },
     } as unknown as ProviderMetadata;
+    const plantedConnection = { ...dbConn, type: PLANTED.engine.id as QueryTab["type"] };
 
     test("hands the connection adapter's metadata to the tab manager and every child that reads it", () => {
-      connAdapterOverride = { activeConnection: { ...dbConn, type: "redis" as const }, metadata: redisMetadata };
+      connAdapterOverride = { activeConnection: plantedConnection, metadata: plantedMetadata };
       renderWorkspace();
 
-      expect(capturedTabManagerArgs.metadata).toBe(redisMetadata);
-      expect(capturedSidebarProps.metadata).toBe(redisMetadata);
-      expect(capturedQueryToolbarProps.metadata).toBe(redisMetadata);
-      expect(capturedBottomPanelProps.metadata).toBe(redisMetadata);
-      expect(capturedQueryEditorProps.capabilities).toBe(redisMetadata.capabilities);
+      expect(capturedTabManagerArgs.metadata).toBe(plantedMetadata);
+      expect(capturedSidebarProps.metadata).toBe(plantedMetadata);
+      expect(capturedQueryToolbarProps.metadata).toBe(plantedMetadata);
+      expect(capturedBottomPanelProps.metadata).toBe(plantedMetadata);
+      expect(capturedQueryEditorProps.capabilities).toBe(plantedMetadata.capabilities);
     });
 
-    test("a redis connection here generates a redis command, not SQL", () => {
-      connAdapterOverride = { activeConnection: { ...dbConn, type: "redis" as const }, metadata: redisMetadata };
+    test("a planted engine's connection here generates its own request, not SQL", () => {
+      connAdapterOverride = { activeConnection: plantedConnection, metadata: plantedMetadata };
       renderWorkspace();
 
       // The generator the tab manager runs, fed the metadata this shell actually
       // passed it: with `null` it fell through to `SELECT * FROM user:* LIMIT 50;`.
+      const row = PLANTED.engine.client.editor.dialect;
+      if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
       const capabilities = (capturedTabManagerArgs.metadata as ProviderMetadata).capabilities;
-      const query = generateTableQuery(["user:*"], generatorEngine("redis"), capabilities, []);
-      expect(query.startsWith("SCAN ")).toBe(true);
+      const query = generateTableQuery(["user:*"], PLANTED.engine, capabilities, []);
+      expect(query).toBe(writtenRequest(row.generators.table, ["user:*"]));
+      expect(JSON.parse(query)[row.generators.table.objectMember as string]).toBe("user:*");
       expect(query).not.toContain("SELECT");
     });
 
@@ -1432,10 +1450,15 @@ describe("StudioWorkspace", () => {
       expect(tabWrites()).toHaveLength(1);
       const [retype] = tabWrites();
 
-      const redisTab = { ...baseTab, id: "tab-2", name: "Query 2", type: "redis" as const };
+      const otherTab = {
+        ...baseTab,
+        id: "tab-2",
+        name: "Query 2",
+        type: PLANTED.engine.client.editor.tabType as QueryTab["type"],
+      };
       const typedTab = { ...baseTab, id: "tab-3", name: "Query 3", type: "promql" as const };
       const sourceTab = { ...baseTab, id: "tab-4", name: "Source: up", source: { path: ["up"], kind: "metric" } };
-      const written = retype([baseTab, redisTab, typedTab, sourceTab]);
+      const written = retype([baseTab, otherTab, typedTab, sourceTab]);
       expect(written.map((tab) => tab.type)).toEqual(["promql", "promql", "promql", "promql"]);
       expect(written[0].query).toBe(baseTab.query);
       expect(written[2]).toBe(typedTab);

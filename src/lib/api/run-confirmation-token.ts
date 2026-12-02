@@ -126,6 +126,11 @@ export interface RunConfirmationBinding {
    * provider package serves: its server, never its id.
    */
   readonly connection: EngineConnection;
+  /**
+   * The fields the connection's engine declares for the server fingerprint, its record's
+   * `connection.fingerprintFields`, which the connection's digest frames.
+   */
+  readonly fingerprintFields: readonly string[];
   /** The database a server-level connection runs the statement in (`requestCatalog`), or undefined. */
   readonly catalog: string | undefined;
   readonly route: RunConfirmationRoute;
@@ -169,7 +174,7 @@ export async function mintRunConfirmation(
   const token = await new SignJWT({
     v: CLAIMS_VERSION,
     sid: await keyedDigest(binding.issuer, binding.issuer.session()),
-    cid: await connectionDigest(binding.issuer, binding.connection, binding.catalog),
+    cid: await connectionDigest(binding.issuer, binding.connection, binding.fingerprintFields, binding.catalog),
     rt: binding.route,
     sd: await statementDigest(binding.issuer, binding.statement, binding.params),
     vd: await keyedDigest(binding.issuer, verdictText(binding.verdict)),
@@ -211,7 +216,10 @@ export async function verifyRunConfirmation(
   if (claims.sid !== (await keyedDigest(binding.issuer, binding.issuer.session()))) {
     return { valid: false, reason: "this confirmation was issued for another session" };
   }
-  if (claims.cid !== (await connectionDigest(binding.issuer, binding.connection, binding.catalog))) {
+  if (
+    claims.cid !==
+    (await connectionDigest(binding.issuer, binding.connection, binding.fingerprintFields, binding.catalog))
+  ) {
     return { valid: false, reason: "this confirmation was issued for another connection" };
   }
   if (claims.sd !== (await statementDigest(binding.issuer, binding.statement, binding.params))) {
@@ -235,15 +243,17 @@ function frame(value: string): string {
 }
 
 /**
- * The server the statement reaches, by `connectionFingerprint` and never by the connection's id (an inline id is a
- * string the caller typed), framed with the catalog, where the absence of one is its own value.
+ * The server the statement reaches, by `connectionFingerprint` with the fields its engine declares for it, and never
+ * by the connection's id (an inline id is a string the caller typed), framed with the catalog, where the absence of one
+ * is its own value.
  */
 async function connectionDigest(
   issuer: RunConfirmationIssuer,
   connection: EngineConnection,
+  fingerprintFields: readonly string[],
   catalog: string | undefined,
 ): Promise<string> {
-  const server = await connectionFingerprint(connection);
+  const server = await connectionFingerprint(connection, fingerprintFields);
   return keyedDigest(
     issuer,
     frame(server) + (catalog === undefined ? frame("catalog:none") : frame(`catalog:${catalog}`)),

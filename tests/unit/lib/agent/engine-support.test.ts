@@ -6,6 +6,7 @@ import { getDBConfig } from "@/lib/db-ui-config";
 import { BaseDatabaseProvider } from "@/lib/db/base-provider";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
+import { legacyProviderBuild, legacyProviderRows } from "../../../helpers/legacy-provider-builds";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
@@ -29,8 +30,9 @@ const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
  * `DatabaseType` union, and derives all three inputs from source:
  *
  * 1. the union itself, parsed out of `src/lib/types.ts` (the ids are erased at runtime);
- * 2. the module specifier and class name per id, parsed out of the `openLegacyEngine` switch
- *    in `src/lib/provider-host/legacy-adapter/open.ts` - the same map the factory dispatches on;
+ * 2. the module specifier and class name per id, read from the generated legacy provider index the
+ *    `openLegacyEngine` open builds through and from each entry module's build
+ *    (tests/helpers/legacy-provider-builds.ts) - the same map the factory dispatches on;
  * 3. `typeof Class.prototype.queryReadOnly`, read off the real class after importing it.
  *    Property lookup walks the prototype chain, so an implementation inherited from
  *    `SQLBaseProvider` counts exactly as the factory's `typeof provider.queryReadOnly`
@@ -42,7 +44,6 @@ const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 
 const repoRoot = join(import.meta.dir, "..", "..", "..", "..");
 const typesSource = readFileSync(join(repoRoot, "src", "lib", "types.ts"), "utf8");
-const openSource = readFileSync(join(repoRoot, "src", "lib", "provider-host", "legacy-adapter", "open.ts"), "utf8");
 
 /** Every member of the `DatabaseType` union, parsed from its declaration in `src/lib/types.ts`. */
 function parseDatabaseTypes(): DatabaseType[] {
@@ -63,21 +64,15 @@ function parseDatabaseTypes(): DatabaseType[] {
   return ids;
 }
 
-/** type-id -> { class name, module specifier }, parsed from the `openLegacyEngine` switch. */
+/**
+ * type-id -> { class name, module specifier }, read from the legacy provider index's rows and the class each row's
+ * build constructs.
+ */
 function parseFactoryDispatch(): Map<DatabaseType, { exportName: string; specifier: string }> {
   const dispatch = new Map<DatabaseType, { exportName: string; specifier: string }>();
-  // `(?:(?!case ")[\s\S])*?` instead of a bare `[\s\S]*?`: a lazy any-run would let a case
-  // that constructs its provider WITHOUT its own `await import(...)` borrow the specifier of
-  // the NEXT case, silently measuring the wrong provider class for it. Refusing to cross a
-  // `case "` boundary makes such a case fail to parse, which the union-parity test below
-  // then reports as a missing id.
-  const cases = openSource.matchAll(
-    /case "([a-z0-9]+)": \{(?:(?!case ")[\s\S])*?const \{ (\w+) \} = await import\("(@\/[^"]+)"\)/g,
-  );
-  for (const [, id, exportName, specifier] of cases) {
-    dispatch.set(id as DatabaseType, { exportName, specifier });
+  for (const row of legacyProviderRows()) {
+    dispatch.set(row.id as DatabaseType, { exportName: legacyProviderBuild(row).className, specifier: row.specifier });
   }
-  if (dispatch.size === 0) throw new Error("parsed no cases out of the openLegacyEngine switch");
   return dispatch;
 }
 
@@ -101,7 +96,7 @@ const bundledTypes = databaseTypes.filter((type) => (SHIPPED_DATABASE_TYPES as r
  */
 async function hasReadOnlyPath(type: DatabaseType): Promise<boolean> {
   const entry = dispatch.get(type);
-  if (!entry) throw new Error(`no openLegacyEngine case for "${type}"`);
+  if (!entry) throw new Error(`no legacy provider index row for "${type}"`);
   const modulePath = join(repoRoot, "src", entry.specifier.slice("@/".length));
 
   const imported = (await import(modulePath)) as Record<string, unknown>;
@@ -139,18 +134,6 @@ describe("the agent execution review rows", () => {
     expect(databaseTypes).toContain("firestore");
     expect(await hasReadOnlyPath("firestore")).toBe(true);
     expect(AGENT_EXECUTION).toContain("firestore");
-  });
-
-  test("mqtt now offers the read-only statement path, so agent mode executes on it", async () => {
-    expect(databaseTypes).toContain("mqtt");
-    expect(await hasReadOnlyPath("mqtt")).toBe(true);
-    expect(AGENT_EXECUTION).toContain("mqtt");
-  });
-
-  test("sparkplug now offers the read-only statement path, so agent mode executes on it", async () => {
-    expect(databaseTypes).toContain("sparkplug");
-    expect(await hasReadOnlyPath("sparkplug")).toBe(true);
-    expect(AGENT_EXECUTION).toContain("sparkplug");
   });
 
   test("spark still offers no read-only statement path, so agent mode does not execute on it", async () => {

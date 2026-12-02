@@ -3,7 +3,6 @@ import React from "react";
 import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
 import { mock } from "bun:test";
 import { setMockSearchParams, resetMockSearchParams } from "../helpers/mock-navigation";
-import { listShowcaseDatabases } from "@/lib/db-showcase";
 import { LIVE_CHANNELS } from "@/lib/distribution/channels.generated";
 
 // next/navigation is mocked via the preloaded shared helper; search params
@@ -219,7 +218,7 @@ describe("LoginPage (OIDC mode)", () => {
     // engines and the same channel count. Asserted here as well because the two forms have
     // drifted before - the OIDC branch is the one nobody opens while editing copy.
     const { container } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
-    for (const db of listShowcaseDatabases()) {
+    for (const db of loginCatalogFacts().showcase) {
       expect(container.textContent).toContain(db.label);
     }
     expect(container.textContent).toContain(`${LIVE_CHANNELS.length} install channels`);

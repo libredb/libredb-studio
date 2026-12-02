@@ -61,6 +61,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import {
   createRunRegistry,
@@ -710,3 +711,12 @@ export class DatabendProvider extends SQLBaseProvider {
     return { success: true, executionTime, message: DATABEND_MONITORING_SENTENCES.killAsked(pid) };
   }
 }
+
+/**
+ * The `databend` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `DatabendProvider`,
+ * unconnected. The constructor validates nothing and opens nothing; the connection's rules run in connect(), before any
+ * socket.
+ */
+export const DATABEND_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new DatabendProvider(connection, options, context);

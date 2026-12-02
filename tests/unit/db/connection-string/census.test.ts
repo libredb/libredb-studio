@@ -7,6 +7,7 @@
  * the golden files, the paste tests, the parser tests and the seed tests, which read the same rows.
  */
 import { describe, expect, test } from "bun:test";
+import path from "node:path";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import { admittedDeclarations } from "../../../../scripts/generate-engine-catalog";
 import { ENGINE_URI_SCHEMES as PARSER_ENGINE_URI_SCHEMES } from "@/lib/connection-string-parser";
@@ -20,32 +21,10 @@ import { NO_CONNECTION_CONNECTION_STRING } from "@/lib/db/connection-string/no-c
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { engineModulePath } from "../../../helpers/engine-module-path";
 
-/**
- * The module of each engine whose declaration names a connection string function: the flat placements (spec 5.3), and
- * every other one at `<family>/<id>/connection-string.ts`. An engine that names none has no module.
- */
-const FLAT: Readonly<Record<string, string>> = {
-  postgres: "sql/postgres-connection-string",
-  mysql: "sql/mysql-connection-string",
-  mssql: "sql/mssql-connection-string",
-  oracle: "sql/oracle-connection-string",
-  redis: "keyvalue/redis-connection-string",
-};
-
-const FAMILIES: Readonly<Record<string, readonly string[]>> = {
-  document: ["couchbase", "mongodb"],
-  industrial: ["opcua"],
-  keyvalue: ["etcd"],
-  sql: ["clickhouse", "databend", "db2", "libsql", "snowflake", "spark"],
-};
-
-function placement(id: string): string {
-  if (FLAT[id]) return FLAT[id];
-  const family = Object.keys(FAMILIES).find((name) => FAMILIES[name].includes(id));
-  if (!family) throw new Error(`no placement for ${id}`);
-  return `${family}/${id}/connection-string`;
-}
+const ROOT = path.join(import.meta.dir, "..", "..", "..", "..");
+const PROVIDERS = "src/lib/db/providers/";
 
 const ALL: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
 const sorted = (values: Iterable<string>) => [...values].sort();
@@ -66,11 +45,29 @@ const SLOT_EXPORTS = [
   ["seedChecks", "SEED_CHECK"],
 ] as const;
 
+/**
+ * The module of each engine whose declaration names a connection string function, read from the tree by the
+ * placements the registry uses (tests/helpers/engine-module-path.ts): beside the provider as
+ * `<type-id>-connection-string.ts`, or inside its directory as `connection-string.ts`. An engine that names none has no
+ * module.
+ */
+const PLACED: readonly (readonly [string, string])[] = ALL.flatMap((id) => {
+  const file = engineModulePath(ROOT, id, "connection-string");
+  return file === null ? [] : [[id, file] as const];
+});
+
 /** The exports of each engine's module, keyed by its id, for every engine that has one. */
 const EXPORTS: ReadonlyMap<string, Record<string, unknown>> = new Map(
   await Promise.all(
-    [...Object.keys(FLAT), ...Object.values(FAMILIES).flat()].map(
-      async (id) => [id, (await import(`@/lib/db/providers/${placement(id)}`)) as Record<string, unknown>] as const,
+    PLACED.map(
+      async ([id, file]) =>
+        [
+          id,
+          (await import(`@/lib/db/providers/${file.slice(PROVIDERS.length, -".ts".length)}`)) as Record<
+            string,
+            unknown
+          >,
+        ] as const,
     ),
   ),
 );
@@ -128,11 +125,9 @@ describe("connection string registry census", () => {
       }
     }
     expect(foreign).toEqual([]);
-    expect(bound.length).toBe(4 + 13 + 3);
+    expect(bound.length).toBeGreaterThan(0);
     // Every engine that names a function has a module, and every module is that of an engine that names one.
-    expect(sorted(new Set(bound.map((name) => name.split(".")[0] as string)))).toEqual(
-      sorted([...Object.keys(FLAT), ...Object.values(FAMILIES).flat()]),
-    );
+    expect(sorted(new Set(bound.map((name) => name.split(".")[0] as string)))).toEqual(sorted(EXPORTS.keys()));
   });
 
   test("rows are pairwise distinct objects", () => {
@@ -141,26 +136,26 @@ describe("connection string registry census", () => {
     expect(new Set(pastes).size).toBe(pastes.length);
   });
 
-  test("the scheme, URL TLS and seed check rows are the ones today's code has", () => {
-    expect(idsWhere((id) => CONNECTION_STRING[id].scheme !== null)).toEqual([
-      "clickhouse",
-      "couchbase",
-      "databend",
-      "db2",
-      "libsql",
-      "mongodb",
-      "mssql",
-      "mysql",
-      "oracle",
-      "postgres",
-      "redis",
-    ]);
+  test("the scheme, URL TLS and seed check rows are the ones the committed declarations state, and some engines have none", () => {
+    const stating = (member: "scheme" | "urlTls" | "seedCheck") =>
+      idsWhere((id) => declared(id).connection.connectionString[member] !== null);
+    for (const [row, member] of [
+      ["scheme", "scheme"],
+      ["readTls", "urlTls"],
+      ["validateSeed", "seedCheck"],
+    ] as const) {
+      const declaring = stating(member);
+      expect({ member, some: declaring.length > 0, all: declaring.length === ALL.length }).toEqual({
+        member,
+        some: true,
+        all: false,
+      });
+      expect(idsWhere((id) => CONNECTION_STRING[id][row] !== null)).toEqual(declaring);
+    }
     for (const id of ALL) {
       const scheme = CONNECTION_STRING[id].scheme;
       if (scheme !== null) expect(scheme).toBe(id);
     }
-    expect(idsWhere((id) => CONNECTION_STRING[id].readTls !== null)).toEqual(["db2", "mssql", "mysql", "postgres"]);
-    expect(idsWhere((id) => CONNECTION_STRING[id].validateSeed !== null)).toEqual(["etcd", "opcua", "snowflake"]);
   });
 
   test("connectionStringFor answers no connection with its own spec and a type id with its row", () => {

@@ -7,7 +7,7 @@
  *
  * Each case spawns the command from the repository root, as a row author runs it, under a timeout, with `--silent` so
  * that `bun run` adds no line of its own to what the command prints. One case also calls the command's `packageKeys` in
- * process, as the in-repo register row census (tests/unit/db/register-package-row-census.test.ts) does, and holds it
+ * process, as the reviewed grant census (tests/unit/db/register-package-row-census.test.ts) does, and holds it
  * to what the command prints. Engine ids are fixture ids, or read from the out-of-tree fixture's manifest.
  */
 import { afterAll, describe, expect, test } from "bun:test";
@@ -16,7 +16,7 @@ import path from "node:path";
 import { PROVIDER_CONTRACT } from "@libredb/provider-sdk/calls";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { build } from "esbuild";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { engineLanguageSha256, languageDataSha256 } from "@/lib/db/language-digest";
 import { declaredLanguageDataRequest, declaredSqlTextRequest } from "@/lib/db/server-catalog-compose";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { contractRefusal, schemaRefusal } from "@/lib/provider-host/provider-refusals";
@@ -28,6 +28,7 @@ import {
   VALIDATOR,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
+import { CONSOLE_ROUTE_DATA, consoleRouteLanguageData } from "../../helpers/console-route-engine";
 import { artifactDirectoryOf, removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { readFixture } from "../../../scripts/out-of-tree-acceptance";
 import { packageKeys } from "../../../scripts/providers-key";
@@ -316,6 +317,37 @@ describe("the key command", () => {
     const contractPackage = { name: "acme-contract", version: "1.0.0" };
     const contractDirectory = plant(freshProviders(), { ...contractPackage, manifest: otherContract });
     refusedWith(contractDirectory, contractRefusal(contractPackage, PROVIDER_CONTRACT).sentence);
+  });
+
+  test("an engine that states a console beside its statement language data prints the digest that covers both", () => {
+    const raw = rawManifest("acmekeyconsole");
+    const engine = raw.engines[0] as EditableEngine;
+    engine.editor = {
+      ...engine.editor,
+      language: {
+        queryLanguage: "json",
+        monacoId: "acme-request",
+        accent: "border-hue-teal/40",
+        console: true,
+        consoleData: structuredClone(CONSOLE_ROUTE_DATA),
+      },
+    };
+    withStatementLanguageData(engine, consoleRouteLanguageData());
+    const manifest = admitted(raw);
+    const declared = manifest.engines[0] as ProviderManifest["engines"][number];
+    const expected = composerKeys(manifest);
+    expect(expected[0]?.languageSha256).toBe(engineLanguageSha256(declared));
+    expect(expected[0]?.languageSha256).not.toBe(
+      languageDataSha256(declared.statementLanguageData as NonNullable<typeof declared.statementLanguageData>),
+    );
+
+    const providers = freshProviders();
+    const pkg = { name: "@acme/console-keys", version: "1.0.0", manifest: raw };
+    const directory = plant(providers, pkg);
+    const digest = lockedDigest(providers);
+    const run = runKey("--dir", directory);
+    expect([run.exitCode, run.stderr]).toEqual([0, ""]);
+    expect(run.stdout).toBe(keyOutput({ name: pkg.name, version: pkg.version, digest }, expected));
   });
 
   test("packageKeys answers in process what the key command prints", () => {

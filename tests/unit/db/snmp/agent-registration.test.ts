@@ -1,11 +1,9 @@
 /**
- * SNMP's agent leg as the registries and documents state it: the factory hands the provider its execution context, the
- * plan-mode statement language names the four commands and the six withheld modules, MCP stays closed, the read-only
- * flag is untouched, and the B entry that records what agent mode opened is cited both ways.
+ * SNMP's agent leg as the registries state it: the factory hands the provider its execution context, the plan-mode
+ * statement language names the four commands and the six withheld modules, MCP stays closed, and the read-only flag is
+ * untouched.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { DatabaseConfigError, RefusedBeforeSendError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
@@ -25,8 +23,6 @@ const exposable = legacyRegisterTable("exposable");
 const statementRead = legacyRegisterTable("statementRead");
 const statementLanguage = legacyStatementLanguageTable();
 
-const ROOT = path.resolve(import.meta.dir, "../../../..");
-const read = (relative: string) => readFileSync(path.join(ROOT, relative), "utf8");
 const BUDGET = { statementTimeoutMs: 1_000, maxResultRows: 5, maxResultBytes: 1_000 };
 
 const connection = {
@@ -65,11 +61,5 @@ describe("what plan mode is told", () => {
     for (const entry of SNMP_WITHHELD_SUBTREES) expect(language).toContain(entry.module);
     expect(language).toContain("never a value the agent holds");
     expect(language).not.toContain("limit");
-  });
-});
-
-describe("the B entry, closed with MCP read", () => {
-  test("docs/AGENT.md cites no entry for it", () => {
-    expect(read("docs/AGENT.md")).not.toContain("- **B158**:");
   });
 });

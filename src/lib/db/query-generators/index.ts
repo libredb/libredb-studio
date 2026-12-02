@@ -14,9 +14,7 @@ import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generato
 import { MODBUS_GENERATORS } from "@/lib/db/providers/industrial/modbus/generators";
 import { MTCONNECT_GENERATORS } from "@/lib/db/providers/industrial/mtconnect/generators";
 import { OPCUA_GENERATORS } from "@/lib/db/providers/industrial/opcua/generators";
-import { SPARKPLUG_GENERATORS } from "@/lib/db/providers/industrial/sparkplug/generators";
 import { ETCD_GENERATORS } from "@/lib/db/providers/keyvalue/etcd/generators";
-import { MQTT_GENERATORS } from "@/lib/db/providers/keyvalue/mqtt/generators";
 import { OXIA_GENERATORS } from "@/lib/db/providers/keyvalue/oxia/generators";
 import { REDIS_GENERATORS } from "@/lib/db/providers/keyvalue/redis-generators";
 import { NETCONF_GENERATORS } from "@/lib/db/providers/network/netconf/generators";
@@ -44,7 +42,9 @@ import type { DialectGenerators, GeneratorEngine, LanguageGenerators, SqlEngineG
  * provider, or an SQL engine's own forms composed from the forms its catalog entry states, and
  * `src/lib/query-generators.ts` reads it here, by the engine's catalog entry for a dialect (`dialectGeneratorsOf`) and
  * an SQL engine's own forms (`sqlFormsOf`), by the declaration's query language otherwise, never by a type, and names
- * no engine itself.
+ * no engine itself. The one exception is a package engine whose dialect row names request functions: its tree click
+ * and Generate Query are written by its package's own functions, called on Studio's server only
+ * (src/lib/provider-host/dialect-requests.ts), and `requestWrittenOnServer` tells a caller so before it asks here.
  *
  * Pure and browser-safe, like every row it collects: the tab manager, the row menus and the server routes all read it.
  */
@@ -71,7 +71,6 @@ const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   qdrant: QDRANT_GENERATORS,
   weaviate: WEAVIATE_GENERATORS,
   oxia: OXIA_GENERATORS,
-  mqtt: MQTT_GENERATORS,
   firestore: FIRESTORE_GENERATORS,
   rabbitmq: RABBITMQ_GENERATORS,
   s3: S3_GENERATORS,
@@ -81,7 +80,6 @@ const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   modbus: MODBUS_GENERATORS,
   netconf: NETCONF_GENERATORS,
   snmp: SNMP_GENERATORS,
-  sparkplug: SPARKPLUG_GENERATORS,
 } satisfies Record<Exclude<BundledQueryDialect, TemplateDialect>, DialectGenerators>);
 
 /**
@@ -300,14 +298,26 @@ export const DIALECT_GENERATORS_REFUSED_SENTENCE =
 
 /**
  * Why Studio writes no dialect text for `engine`, or null: `DIALECT_GENERATORS_REFUSED_SENTENCE` where its catalog
- * entry's dialect row states no request templates and `DIALECT_GENERATORS` holds no row under the dialect name the entry
- * states, and null for an entry stating no dialect, a row stating templates, and a name Studio holds generators for.
+ * entry's dialect row states no request templates and names no request functions and `DIALECT_GENERATORS` holds no row
+ * under the dialect name the entry states, and null for an entry stating no dialect, a row stating templates, a row
+ * naming request functions, which its package writes on Studio's server, and a name Studio holds generators for.
  * Pure, and it composes nothing, so it is asked before `dialectGeneratorsOf` and never by catching its error.
  */
 export function dialectGeneratorRefusal(engine: GeneratorEngine): string | null {
   const { queryDialect: name, dialect } = engine.client.editor;
-  if (dialect === null || dialect.generators !== null) return null;
+  if (dialect === null || dialect.generators !== null || dialect.requestFunctions !== undefined) return null;
   return name !== null && Object.hasOwn(DIALECT_GENERATORS, name) ? null : DIALECT_GENERATORS_REFUSED_SENTENCE;
+}
+
+/**
+ * Whether `engine`'s tree click and Generate Query requests are written on Studio's server by its provider package's own
+ * functions: true exactly where its catalog entry's dialect row names request functions, false for every other engine
+ * and for no engine. Pure and browser-safe: a caller asks it before `dialectGeneratorsOf`, and fetches the text where it
+ * answers true (src/lib/provider-host/dialect-requests.ts writes it).
+ */
+export function requestWrittenOnServer(engine: GeneratorEngine | undefined): boolean {
+  const dialect = engine === undefined ? null : engine.client.editor.dialect;
+  return dialect !== null && dialect.requestFunctions !== undefined;
 }
 
 /**
@@ -325,6 +335,8 @@ const COMPOSED_TEMPLATES = new WeakMap<object, DialectGenerators>();
  *
  * @throws {GeneratorRefusedError} With `DIALECT_GENERATORS_REFUSED_SENTENCE`, for a row stating no templates under a
  * name `registry` holds no row for.
+ * @throws {Error} Naming the dialect, for a row naming request functions: its text is written on Studio's server, so a
+ * caller that reaches here without asking `requestWrittenOnServer` first is a defect, never a refusal the user reads.
  */
 export function dialectGeneratorsOf(
   engine: GeneratorEngine,
@@ -332,6 +344,11 @@ export function dialectGeneratorsOf(
 ): DialectGenerators | undefined {
   const { queryDialect: name, dialect } = engine.client.editor;
   if (dialect === null) return undefined;
+  if (dialect.requestFunctions !== undefined) {
+    throw new Error(
+      `The query dialect ${JSON.stringify(name)} is written by its provider package on Studio's server: ask requestWrittenOnServer first.`,
+    );
+  }
   const requests = dialect.generators;
   if (requests !== null) {
     const known = COMPOSED_TEMPLATES.get(requests);

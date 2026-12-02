@@ -72,6 +72,7 @@ import {
   type SlowQueryStats,
   type StorageStats,
   type TableStats,
+  type LegacyProviderBuild,
 } from "@/lib/db/types";
 import { formatCacheHitRatio } from "@/lib/monitoring-cache-ratio";
 import { formatBytes } from "@libredb/provider-sdk/values";
@@ -118,7 +119,7 @@ import {
   resolveKeyspaceOf,
   SCOPES_SQL,
 } from "./objects";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   CouchbaseError,
   type CouchbaseQueryResult,
@@ -1680,3 +1681,11 @@ export class CouchbaseProvider extends BaseDatabaseProvider {
     return { success: true, message: `Cancelled request ${target}` };
   }
 }
+
+/**
+ * The `couchbase` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a
+ * `CouchbaseProvider`, unconnected.
+ */
+export const COUCHBASE_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new CouchbaseProvider(connection, options, context);

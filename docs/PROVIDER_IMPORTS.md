@@ -38,6 +38,7 @@ Each core module provider code imports gets one destination of four kinds.
 
 The destination is that of what provider code imports from the module.
 Where that part mixes pure code with host state, the destination is the stricter one, and the reason names the split PR 9 makes.
+`SDK /grpc` is the exception to "no I/O": the gRPC channel opens sockets, and the SDK serves it with grpc-js as an optional peer dependency, so a gRPC provider package dials through it and builds without Studio.
 
 ## Core modules provider code imports
 
@@ -53,16 +54,16 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/connection-fingerprint.ts` | host service: connection fingerprint | Which fields name the server a plan was made against is a host decision the apply step checks, so the host computes the fingerprint and passes it. |
 | `src/lib/db/connection-string/shared.ts` | SDK /manifest | Pure parsing helpers a connection string row composes. |
 | `src/lib/db/connection-string/types.ts` | SDK /manifest | The types of the connection string functions a declaration names, and what a paste parses to. |
-| `src/lib/db/console/bounds.ts` | SDK /console | Pure UTF-8 length arithmetic, the unit every console bound is stated in. |
+| `src/lib/db/console/bounds.ts` | SDK /console | Pure UTF-8 length arithmetic, the unit every console bound is stated in; the SDK's, re-exported here. |
 | `src/lib/db/console/completion.ts` | SDK /console | Pure code of the shared console layer, the same for every console provider. |
-| `src/lib/db/console/dialect.ts` | SDK /console | A console dialect as data, the contract a console provider fills in. |
+| `src/lib/db/console/dialect.ts` | SDK /console | A console dialect as data, the contract a console provider fills in; the SDK's shapes, re-exported here with core's error class. |
 | `src/lib/db/console/format.ts` | SDK /console | Pure code of the shared console layer, the same for every console provider. |
 | `src/lib/db/console/guard.ts` | SDK /console | Pure code of the shared console layer, the same for every console provider. |
-| `src/lib/db/console/parser.ts` | SDK /console | Pure code of the shared console layer, the same for every console provider. |
-| `src/lib/db/console/route-pattern.ts` | SDK /console | Pure route pattern matching and the refused-route sentence every request console writes its table for, shipped to the browser as well. |
+| `src/lib/db/console/parser.ts` | SDK /console | The console grammar's one reader; the SDK's, re-exported here with core's error class. |
+| `src/lib/db/console/route-pattern.ts` | SDK /console | Pure route pattern matching and the refused-route sentence every request console writes its table for, shipped to the browser as well; the SDK's, re-exported here. |
 | `src/lib/db/console/shell-words.ts` | SDK /console | Pure POSIX shell word reading, shipped to the browser as well. |
-| `src/lib/db/console/tagged-json.ts` | SDK /console | The pure JSON value form a console body is read into. |
-| `src/lib/db/console/tagged-readers.ts` | SDK /console | Pure readers of a tagged JSON body, raising through the language's own refusal function, shipped to the browser as well. |
+| `src/lib/db/console/tagged-json.ts` | SDK /console | The pure JSON value form a console body is read into; the SDK's, re-exported here. |
+| `src/lib/db/console/tagged-readers.ts` | SDK /console | Pure readers of a tagged JSON body, raising through the language's own refusal function, shipped to the browser as well; the SDK's, re-exported here. |
 | `src/lib/db/credential-warnings.ts` | core only | The seed credential refusal is a core check over a core table keyed by type-id; core runs it before it builds the provider, as FND-2 did for the other connection checks. |
 | `src/lib/db/destructive-vocabulary.ts` | core only | The shape of the confirmation gate's rows, which move into core statement-language family modules in PR 8b and the language slices, so no provider declares one. |
 | `src/lib/db/editor-language/types.ts` | SDK /manifest | The editor language row contract; its Monaco types go with the browser catalog of phase 3. |
@@ -78,28 +79,27 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/graph/graph-base-provider.ts` | core only | The graph half of the legacy provider bridge, extending `BaseDatabaseProvider`; a native graph provider declares the contract instead. |
 | `src/lib/db/graph/objects.ts` | SDK /graph | The pure graph object surface. |
 | `src/lib/db/graph/profile.ts` | SDK /graph | The pure half of a graph engine profile. |
-| `src/lib/db/grpc/channel.ts` | host service: gRPC transport | The one gRPC channel the host opens, with its option set, deadlines and cancellation. |
-| `src/lib/db/grpc/tls.ts` | host service: gRPC transport | It turns the TLS panel into trust material and a client identity for the host's channel. |
+| `src/lib/db/grpc/channel.ts` | SDK /grpc | The gRPC channel a provider dials with, its option set, deadlines and cancellation, so a gRPC package builds without Studio; the SDK's, re-exported here, with Studio's egress rule as the channel's lookup source. |
+| `src/lib/db/grpc/tls.ts` | SDK /grpc | It turns the connection's TLS settings into trust material and a client identity for the channel; the SDK's, re-exported here. |
 | `src/lib/db/http/bounded-body.ts` | SDK /net | Pure bounded UTF-8 reading of a response body. |
-| `src/lib/db/http/egress-policy.ts` | host service: egress | The egress decision and the guarded DNS and HTTP agents carry host policy. |
-| `src/lib/db/http/endpoint.ts` | host service: egress | The host and port validators raise Studio's configuration error class, beside the link-local and redirect refusals of the egress policy; a package reads its connection fields from the open context. |
-| `src/lib/db/http/fetch-failure.ts` | SDK /net | Pure wording of a network failure; the TLS failure code test it reads from `node-transport.ts` moves with it when PR 9 splits that module. |
-| `src/lib/db/http/node-transport.ts` | host service: egress | The shared REST transport over Node's sockets, bound to the egress policy. |
+| `src/lib/db/http/egress-policy.ts` | host service: egress | The egress decision and the guarded DNS and HTTP agents carry host policy; a provider package applies the socket rule through the `socketEgress` service of each call's context. |
+| `src/lib/db/http/endpoint.ts` | host service: egress | Binds the SDK's origin builder, host and port validators and endpoint joiner (`SDK /net`) to Studio's configuration error class, and checks an origin's literal against the egress decision; a package reads its connection fields from the open context and builds its origins with the SDK's functions. |
+| `src/lib/db/http/fetch-failure.ts` | SDK /net | Pure wording of a network failure, with the TLS failure code test it reads; the SDK's, re-exported here. |
+| `src/lib/db/http/node-transport.ts` | host service: egress | The text transport is the SDK's (`createTextTransport`, `SDK /net`), built here with the egress guard's lookup and Studio's error classes; the byte transport and the SSL / TLS mode mapping are this module's own. |
 | `src/lib/db/inventory-bounds.ts` | host service: run bounds | How much one inventory read may take is a host decision the object browser and the inventory route share; a provider receives the bound. |
 | `src/lib/db/map-database-error.ts` | core only | It reads core's driver error registry; the host classifies a native provider's errors through that provider's own row. |
 | `src/lib/db/migration-ddl/shared.ts` | SDK /manifest | The statement building blocks Studio's migration DDL function table binds and an engine's own migration DDL function reads. |
 | `src/lib/db/migration-ddl/types.ts` | SDK /manifest | The types of the migration DDL row and of the migration DDL functions a declaration names. |
 | `src/lib/db/object-edit.ts` | SDK /objects | The pure edit text bound and position mapping. |
 | `src/lib/db/object-kinds.ts` | core only | Core's derivations over an engine's object model, run before a package's call; a package states its model as data. |
-| `src/lib/db/object-path.ts` | SDK /objects | The pure order and spelling of object paths. |
 | `src/lib/db/query-generators/shared.ts` | core only | Pieces of the browser-read generator tables, which move onto the run-time catalog. |
 | `src/lib/db/query-generators/types.ts` | core only | The browser-read generator table contract, which moves onto the run-time catalog. |
 | `src/lib/db/read-allowance.ts` | host service: run bounds | The billed-read allowance is a ledger of one agent run or MCP call, which the host owns. |
 | `src/lib/db/read-only-budget.ts` | core only | Core's hold of every read-only answer, in Studio's own sentences and refusal classes; a package needs none of it, and measures its own answer with `encodedRowBytes` of SDK /calls if it must. |
 | `src/lib/db/sql-grammar/shared.ts` | SDK /manifest | The redaction placeholder a command redaction reader writes. |
 | `src/lib/db/sql-grammar/types.ts` | SDK /manifest | The types of the SQL grammar functions a declaration names. |
-| `src/lib/db/sql-writing/export-shared.ts` | SDK /manifest | Pure helpers the export forms share, which Studio's SQL writing function table binds and an engine's own SQL writing function reads. |
-| `src/lib/db/sql-writing/shared.ts` | SDK /manifest | The literal, identifier and placeholder building blocks Studio's SQL writing function table binds and an engine's own SQL writing function reads. |
+| `src/lib/db/sql-writing/export-shared.ts` | SDK /manifest | Pure helpers the export forms share, which Studio's SQL writing function table binds and an engine's own SQL writing function reads; the binary literal forms among them (`binaryStandardHex`, `binaryZeroX`, `binaryBinaryHex`, `binaryPgBytea`, `binaryHexToRaw`, `binaryUnhex`, `binaryTextBackslash`) and `binaryText` are the SDK's shared SQL writing functions, SDK /sql, re-exported here. |
+| `src/lib/db/sql-writing/shared.ts` | SDK /sql | The literal, identifier and placeholder building blocks are the SDK's shared SQL writing functions, re-exported here for Studio's SQL writing function table and an engine's own SQL writing function; the type name sets and type readers beside them are core's until an engine's function moves. |
 | `src/lib/db/sql-writing/types.ts` | SDK /manifest | The types of the SQL writing row and of the SQL writing functions a declaration names. |
 | `src/lib/db/types.ts` | core only | The legacy provider interface and its types. Some of the types provider code imports have a type of the same name in SDK /calls, the result, schema, source and monitoring shapes such as `ColumnSchema`, `ObjectDetail` and `HealthInfo`; the rest have none, among them `DatabaseConnection` and `ProviderOptions`, which a contract-form provider reads from its open context (`OpenContext`), `ProviderExecutionContext`, whose read-only and file access posture it reads from the open context's policy (`OpenContext.policy`, an `OpenPolicy`), `QueryResult` and `ReadOnlyStatementMode`, which are `ExecuteAnswer` and `ReadOnlyMode` of SDK /calls, `ReadOnlyStatementBudget`, whose rows and bytes are `ReadBudget` of SDK /calls and whose time is the call context's `deadline` (`CallContext`), and `ProviderCapabilities`, `ProviderLabels` and `ObjectKindSpec`, which are members of its declaration. |
 | `src/lib/db/utils/admitted-file.ts` | host service: file admission | The file the host's legacy open admitted, read from what the host passed. |
@@ -116,12 +116,12 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/utils/result-fields.ts` | SDK /rows | Pure column naming over rows of differing shapes. |
 | `src/lib/db/utils/server-text.ts` | host service: secret scrub | The one boundary a server's text crosses before Studio logs or shows it, the FND-7 scrub the host owns. |
 | `src/lib/db/utils/unwritable-file.ts` | host service: files | It probes the host's file system for write access. |
-| `src/lib/db/vector/count.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
-| `src/lib/db/vector/dense.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
-| `src/lib/db/vector/probe.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
-| `src/lib/db/vector/score.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
-| `src/lib/db/vector/sparse.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
-| `src/lib/db/vector/types.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
+| `src/lib/db/vector/count.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
+| `src/lib/db/vector/dense.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
+| `src/lib/db/vector/probe.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
+| `src/lib/db/vector/score.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
+| `src/lib/db/vector/sparse.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
+| `src/lib/db/vector/types.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
 | `src/lib/db/write-reach.ts` | core only | The legacy fold of a provider's per-path write declaration; a package declares `safeguards.writePaths`. |
 | `src/lib/editor/sql-completions.ts` | core only | The editor's Monaco completion provider, which reads core's grammar registry; mongodb imports only its `SchemaCompletionCache` type, which the editor language row contract carries. |
 | `src/lib/explain/bigquery-dryrun.ts` | SDK /manifest | A marker the explain strategy writes and the provider reads, which belongs in the provider's explain row. |
@@ -154,24 +154,23 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/sql/mssql-read-only-refusals.ts` | provider package: mssql | The openings of the cut-value, serialised-result and time refusals the mssql provider raises as the classes of those error kinds, pure text; the provider imports only the openings, and core reads the module's two too-large answers through `read-only-refusals.ts`. |
 | `src/lib/sql/operative-keyword.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
 | `src/lib/sql/result-order.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
-| `src/lib/sql/spans.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
+| `src/lib/sql/spans.ts` | SDK /sql | Studio's span reader, a pure reader that takes the grammar as an argument; the SDK's, re-exported here. |
 | `src/lib/sql/statement-end.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
 | `src/lib/sql/statement-splitter.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
 | `src/lib/sql/values.ts` | core only | `quoteLiteral` and `unquoteLiteral` read core's SQL writing registry by type-id; a provider spells literals through its engine's SQL writing row. |
-| `src/lib/sql/words.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
+| `src/lib/sql/words.ts` | SDK /sql | Studio's word readers, pure readers that take the grammar as an argument; the SDK's, re-exported here. |
 | `src/lib/types.ts` | core only | The legacy connection and result types; a package reads the open context and answers SDK /calls's types. |
 
 ## Imports between provider directories
 
 These are a snapshot; they leave the provider tree only when their slice moves them.
+The live pairs are held by `tests/unit/lib/db/provider-imports.test.ts` against its reviewed list, `tests/unit/lib/db/provider-imports/cross-unit-allowlist.ts`.
 
 | Imported module | Importers | Destination |
 |---|---|---|
 | `sql/sql-base.ts` | 18 units | the legacy SQL base class, retired with the legacy bridge |
-| `sql/column-types.ts` | 6 units | SDK `/sql`, as a pure column type reader |
+| `sql/column-types.ts` | 6 units | the collector is SDK `/sql`'s, which the file re-exports; each driver reader moves into its engine's package |
 | `sql/pg-wire-cancel.ts` | postgres | moves into the postgres provider |
-| `sql/sqlite-create-table.ts`, `sql/sqlite-int64.ts` | libsql | an SDK subpath shared by the two SQLite dialects, which PR 9 names |
-| `industrial/mtconnect/xml.ts`, `industrial/mtconnect/xml-bounds.ts` | netconf | SDK `/xml`, as a pure bounded XML reader |
 
 ## Packages provider code imports
 
@@ -182,7 +181,8 @@ These are a snapshot as well.
 - `node:` builtins are part of the runtime every provider runs in: `node:crypto` in 17 units, `node:net` in 9 and `node:tls` in 5 are the most used.
 - `monaco-editor` is imported by the 11 editor language rows, and goes with the browser catalog of phase 3.
 - `@libredb/provider-sdk` is the contract every provider builds on, imported by name: `/values` holds the value codec that was `src/lib/db/value-codec.ts` and the JSON text and byte count readers that were core's, and `/errors` the error record's vocabulary and the driver error row contract that was `src/lib/db/driver-errors/types.ts`.
-- `@libredb/provider-sdk/sql` is imported by 47 provider files, the 41 grammar rows among them, for the grammar facts' type and compatibility default.
+- `@libredb/provider-sdk/xml` is the bounded XML reader that was MTConnect's `xml.ts`, imported by MTConnect's `xml.ts` and `xml-bounds.ts` and by NETCONF's `xml.ts`, each passing its own bounds.
+- `@libredb/provider-sdk/sql` is imported by 47 provider files, the 41 grammar rows among them, for the grammar facts' type and compatibility default, and `sql/column-types.ts` imports it for the declared column types collector it re-exports.
 
 ## Imports from core into provider directories
 
@@ -201,10 +201,6 @@ The Imports cell starts with the file's module count, and "Removed by" names the
 | `src/lib/agent/languages/modbusread/adapter.ts` | 1 statement reader module | PR 8 modbusread | the modbusread family, `src/lib/languages/modbusread/` |
 | `src/lib/agent/languages/modbusread/definitions.ts` | 3 agent fact and reader modules | PR 8 modbusread | the modbusread family, `src/lib/languages/modbusread/` |
 | `src/lib/agent/languages/modbusread/server.ts` | 2 agent fact and reader modules | PR 8 modbusread | the modbusread family, `src/lib/languages/modbusread/` |
-| `src/lib/agent/languages/mqttread/adapter.ts` | 1 statement reader module | PR 8 mqttread | the mqttread family, `src/lib/languages/mqttread/` |
-| `src/lib/agent/languages/mqttread/definitions.ts` | 3 agent fact and reader modules | PR 8 mqttread | the mqttread family, `src/lib/languages/mqttread/` |
-| `src/lib/agent/languages/mqttread/mcp.ts` | 2 agent fact and reader modules | PR 8 mqttread | the mqttread family, `src/lib/languages/mqttread/` |
-| `src/lib/agent/languages/mqttread/server.ts` | 2 agent fact and reader modules | PR 8 mqttread | the mqttread family, `src/lib/languages/mqttread/` |
 | `src/lib/agent/languages/mtconnectread/adapter.ts` | 1 statement reader module | PR 8 mtconnectread | the mtconnectread family, `src/lib/languages/mtconnectread/` |
 | `src/lib/agent/languages/mtconnectread/definitions.ts` | 2 agent fact and reader modules | PR 8 mtconnectread | the mtconnectread family, `src/lib/languages/mtconnectread/` |
 | `src/lib/agent/languages/mtconnectread/mcp.ts` | 1 agent fact and reader module | PR 8 mtconnectread | the mtconnectread family, `src/lib/languages/mtconnectread/` |
@@ -224,19 +220,16 @@ The Imports cell starts with the file's module count, and "Removed by" names the
 | `src/lib/agent/languages/snmpget/adapter.ts` | 1 statement reader module | PR 8 snmpget | the snmpget family, `src/lib/languages/snmpget/` |
 | `src/lib/agent/languages/snmpget/definitions.ts` | 1 agent fact and reader module | PR 8 snmpget | the snmpget family, `src/lib/languages/snmpget/` |
 | `src/lib/agent/languages/snmpget/server.ts` | 1 agent fact and reader module | PR 8 snmpget | the snmpget family, `src/lib/languages/snmpget/` |
-| `src/lib/agent/languages/sparkplugread/adapter.ts` | 1 statement reader module | PR 8 sparkplugread | the sparkplugread family, `src/lib/languages/sparkplugread/` |
-| `src/lib/agent/languages/sparkplugread/definitions.ts` | 4 agent fact and reader modules | PR 8 sparkplugread | the sparkplugread family, `src/lib/languages/sparkplugread/` |
-| `src/lib/agent/languages/sparkplugread/mcp.ts` | 1 agent fact and reader module | PR 8 sparkplugread | the sparkplugread family, `src/lib/languages/sparkplugread/` |
-| `src/lib/agent/languages/sparkplugread/server.ts` | 2 agent fact and reader modules | PR 8 sparkplugread | the sparkplugread family, `src/lib/languages/sparkplugread/` |
 | `src/lib/connection-string-parser.ts` | 2 paste reader modules, their sentences re-exported (databend, snowflake) | databend native PR, snowflake native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
 | `src/lib/db/connection-form.ts` | 1 snowflake account host reader, bound by Studio's form function table to the names the declaration gives | snowflake native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
-| `src/lib/db/connection-string/index.ts` | 15 connection string function modules, bound by Studio's connection string function table to the names the declarations give | clickhouse native PR, couchbase native PR, databend native PR, db2 native PR, etcd native PR, libsql native PR, mongodb native PR, mssql native PR, mysql native PR, opcua native PR, oracle native PR, postgres native PR, redis native PR, snowflake native PR, spark native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
+| `src/lib/db/connection-string/index.ts` | 13 connection string function modules, bound by Studio's connection string function table to the names the declarations give | couchbase native PR, databend native PR, db2 native PR, etcd native PR, mongodb native PR, mssql native PR, mysql native PR, opcua native PR, oracle native PR, postgres native PR, redis native PR, snowflake native PR, spark native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
 | `src/lib/db/destructive-commands.ts` | 5 confirmation vocabulary rows | PR 8 etcdctl, PR 8 fsquery, PR 8 milvusrpc, PR 8 qdrantapi, PR 8 s3api | each row into its statement language's core family module |
-| `src/lib/db/driver-errors/index.ts` | 7 driver error rows | PR 11 policy | manifest rows: the PR 9 schema, collected by the PR 11 projection |
-| `src/lib/db/editor-language/index.ts` | 15 editor language code modules, composed with the accent and console the declarations state | etcd native PR, firestore native PR, influxdb native PR, kubernetes native PR, libredb native PR, milvus native PR, mongodb native PR, mtconnect native PR, neo4j native PR, oxia native PR, prometheus native PR, qdrant native PR, redis native PR, s3 native PR, weaviate native PR | each engine's provider package, which decides where its browser-side code runs (M-32, S-24) |
-| `src/lib/db/engine-facets/index.ts` | 42 engine facets rows | PR 11 policy | manifest rows: the PR 9 schema, collected by the PR 11 projection |
+| `src/lib/db/driver-errors/index.ts` | 6 driver error rows | PR 11 policy | manifest rows: the PR 9 schema, collected by the PR 11 projection |
+| `src/lib/db/editor-language/index.ts` | 14 editor language code modules, composed with the accent and console the declarations state | etcd native PR, firestore native PR, influxdb native PR, kubernetes native PR, libredb native PR, milvus native PR, mongodb native PR, neo4j native PR, oxia native PR, prometheus native PR, qdrant native PR, redis native PR, s3 native PR, weaviate native PR | each engine's provider package, which decides where its browser-side code runs (M-32, S-24) |
+| `src/lib/db/engine-catalog/legacy-engine-facets.generated.ts` | 37 engine facets rows | PR 11 policy | manifest rows: the PR 9 schema, collected by the PR 11 projection |
+| `src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts` | 11 migration DDL function modules, bound by Studio's migration DDL function table to the names the declarations give | bigquery native PR, cassandra native PR, databend native PR, db2 native PR, duckdb native PR, mssql native PR, mysql native PR, oracle native PR, snowflake native PR, spark native PR, trino native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
+| `src/lib/db/engine-catalog/legacy-providers.generated.ts` | 35 provider entry modules, imported dynamically | PR 12 | providers loaded at runtime by the loader |
 | `src/lib/db/graph-policy-profiles.ts` | 1 neo4j policy profile | PR 8 cypher | the Cypher family, `src/lib/db/graph/cypher/` |
-| `src/lib/db/migration-ddl/index.ts` | 14 migration DDL function modules, bound by Studio's migration DDL function table to the names the declarations give | bigquery native PR, cassandra native PR, clickhouse native PR, databend native PR, db2 native PR, duckdb native PR, libsql native PR, mssql native PR, mysql native PR, oracle native PR, snowflake native PR, spark native PR, sqlite native PR, trino native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
 | `src/lib/db/operations/cypher-admission.ts` | 1 statement reader module | PR 8 cypher | the Cypher family, `src/lib/db/graph/cypher/` |
 | `src/lib/db/operations/descriptors.ts` | 1 mongodb envelope reader | PR 8 mongo | the mongo family, `src/lib/languages/mongo/` |
 | `src/lib/db/operations/etcdctl-admission.ts` | 1 statement reader module | PR 8 etcdctl | the etcdctl family, `src/lib/languages/etcdctl/` |
@@ -245,7 +238,6 @@ The Imports cell starts with the file's module count, and "Removed by" names the
 | `src/lib/db/operations/milvusrpc-admission.ts` | 1 statement reader module | PR 8 milvusrpc | the milvusrpc family, `src/lib/languages/milvusrpc/` |
 | `src/lib/db/operations/modbusread-admission.ts` | 1 statement reader module | PR 8 modbusread | the modbusread family, `src/lib/languages/modbusread/` |
 | `src/lib/db/operations/mongo-admission.ts` | 1 statement reader module | PR 8 mongo | the mongo family, `src/lib/languages/mongo/` |
-| `src/lib/db/operations/mqttread-admission.ts` | 1 statement reader module | PR 8 mqttread | the mqttread family, `src/lib/languages/mqttread/` |
 | `src/lib/db/operations/mtconnectread-admission.ts` | 1 statement reader module | PR 8 mtconnectread | the mtconnectread family, `src/lib/languages/mtconnectread/` |
 | `src/lib/db/operations/netconfrpc-admission.ts` | 1 statement reader module | PR 8 netconfrpc | the netconfrpc family, `src/lib/languages/netconfrpc/` |
 | `src/lib/db/operations/opcuaread-admission.ts` | 1 statement reader module | PR 8 opcuaread | the opcuaread family, `src/lib/languages/opcuaread/` |
@@ -255,13 +247,11 @@ The Imports cell starts with the file's module count, and "Removed by" names the
 | `src/lib/db/operations/rediscli-admission.ts` | 1 statement reader module | PR 8 rediscli | the rediscli family, `src/lib/languages/rediscli/` |
 | `src/lib/db/operations/s3api-admission.ts` | 1 statement reader module | PR 8 s3api | the s3api family, `src/lib/languages/s3api/` |
 | `src/lib/db/operations/snmpget-admission.ts` | 1 statement reader module | PR 8 snmpget | the snmpget family, `src/lib/languages/snmpget/` |
-| `src/lib/db/operations/sparkplugread-admission.ts` | 1 statement reader module | PR 8 sparkplugread | the sparkplugread family, `src/lib/languages/sparkplugread/` |
-| `src/lib/db/query-generators/index.ts` | 26 query generator modules: 21 dialect and language generator rows, keyed by dialect and language, and 5 SQL engine generator function modules, bound by Studio's SQL generator function table to the names the declarations give | couchbase native PR, druid native PR, etcd native PR, firestore native PR, influxdb native PR, kubernetes native PR, libredb native PR, milvus native PR, modbus native PR, mongodb native PR, mqtt native PR, mssql native PR, mtconnect native PR, mysql native PR, netconf native PR, opcua native PR, oracle native PR, oxia native PR, prometheus native PR, qdrant native PR, rabbitmq native PR, redis native PR, s3 native PR, snmp native PR, sparkplug native PR, weaviate native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
+| `src/lib/db/query-generators/index.ts` | 24 query generator modules: 19 dialect and language generator rows, keyed by dialect and language, and 5 SQL engine generator function modules, bound by Studio's SQL generator function table to the names the declarations give | couchbase native PR, druid native PR, etcd native PR, firestore native PR, influxdb native PR, kubernetes native PR, libredb native PR, milvus native PR, modbus native PR, mongodb native PR, mssql native PR, mtconnect native PR, mysql native PR, netconf native PR, opcua native PR, oracle native PR, oxia native PR, prometheus native PR, qdrant native PR, rabbitmq native PR, redis native PR, s3 native PR, snmp native PR, weaviate native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
 | `src/lib/db/sql-grammar/index.ts` | 3 SQL grammar function modules, bound by Studio's grammar function table to the names the declarations give | mongodb native PR, postgres native PR, redis native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
-| `src/lib/db/sql-writing/index.ts` | 13 SQL writing function modules, bound by Studio's SQL writing function table to the names the declarations give | cassandra native PR, clickhouse native PR, databend native PR, duckdb native PR, mongodb native PR, mssql native PR, oracle native PR, postgres native PR, snowflake native PR, spark native PR, trino native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
+| `src/lib/db/sql-writing/index.ts` | 12 SQL writing function modules, bound by Studio's SQL writing function table to the names the declarations give | cassandra native PR, databend native PR, duckdb native PR, mongodb native PR, mssql native PR, oracle native PR, postgres native PR, snowflake native PR, spark native PR, trino native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
 | `src/lib/explain/firestore-explain.ts` | 1 firestore console parser | PR 8 fsquery | the fsquery family, `src/lib/languages/fsquery/` |
 | `src/lib/kubernetes/kubeconfig-import.ts` | 1 kubernetes limits module | kubernetes native PR | moves with the kubernetes provider package as its connection importer |
-| `src/lib/provider-host/legacy-adapter/open.ts` | 41 provider entry modules, imported dynamically | PR 12 | providers loaded at runtime by the loader |
 
 ## Slices of PR 8
 
@@ -270,7 +260,7 @@ The Imports cell starts with the file's module count, and "Removed by" names the
 | PR 8a | This census and its guard, with no source change. |
 | PR 8b | The 13 confirmation vocabulary rows with no closure inside the provider tree (mongodb, neo4j, modbus, mtconnect, opcua, sparkplug, mqtt, netconf, snmp, kafka, rabbitmq, prometheus, and redis with its command text reader) move into their statement language's core family module. |
 | PR 8 `<language>` | One slice per statement language, or a few small ones together: the language's remaining confirmation row with its reader closure, its admission reader, its agent pack's provider imports and its other core readers move into the family module. |
-| Later program PRs | PR 11 turns the registry indexes into generated projections, PR 12's loader replaces the legacy adapter's open module's imports, and the snmp native PR takes its generator script. |
+| Later program PRs | PR 11 turns the registry indexes into generated projections, PR 12's loader replaces the legacy provider index's imports, which the legacy adapter's open builds through, and the snmp native PR takes its generator script. |
 
 The recommended order of the language slices is the confirmation families first (influxql, oxiacli, weaviateapi, kubectl, qdrantapi, milvusrpc, fsquery, s3api, etcdctl), then the admission-only ones from small to large (libredbkv, kafkaread, cypher, promql, rediscli, mqttread, sparkplugread, modbusread, mongo, mtconnectread, rabbitread, netconfrpc, opcuaread, snmpget), then `sql`.
 A family module lives in `src/lib/sql/` for `sql`, in `src/lib/db/graph/cypher/` for `cypher`, and in `src/lib/languages/<language>/` for every other statement language.
@@ -282,6 +272,9 @@ No core file gains an import into a provider directory.
 `tests/unit/lib/db/provider-imports.test.ts` holds the tree to exactly the pairs of its allowlist: a new pair fails by name, and so does a listed pair the source no longer holds.
 Each slice deletes its pairs from the allowlist and its rows from the inward table in the same PR, so both only shrink.
 The allowlist never grows, a new engine included: the isolation ratchet (`scripts/isolation-ratchet.ts`) holds `inwardImportPairs` to only fall.
+
+No provider unit imports another unit's module, but the pairs `tests/unit/lib/db/provider-imports/cross-unit-allowlist.ts` names, each a shared SQL module of its own, so each engine moves into its package alone.
+The same test holds the tree to exactly those pairs, both ways, so that list only shrinks too.
 
 A provider that imports a core module the outward table does not list fails the same test until the module gets a row and a destination here.
 The same test holds the outward rows whose destination is SDK /sql: the value imports of each such module reach no provider module, so the readers it names can move into the SDK without bringing a provider row with them.

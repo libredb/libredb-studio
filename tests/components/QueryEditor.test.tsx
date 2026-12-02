@@ -106,7 +106,7 @@ mock.module("@monaco-editor/react", () => ({
           // The etcd language's tokens provider is the provider's own lexer, not a Monarch grammar (#1089).
           setTokensProvider: mock(() => {}),
           setLanguageConfiguration: mock(() => {}),
-          // The Milvus and Qdrant console languages register their route completion before the editor mounts (vector-family spec 3.5).
+          // Each console language registers its route completion before the editor mounts (vector-family spec 3.5).
           registerCompletionItemProvider: mock(() => ({ dispose: () => {} })),
         },
       };
@@ -266,6 +266,12 @@ import { ProviderUnavailableError } from "@/lib/db/errors";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { formatConsole } from "@/lib/db/console/format";
+import { consoleDataOf, QDRANT_ROUTES as QDRANT_STAND_IN_ROUTES, QDRANT_STAND_IN } from "../helpers/console-stand-ins";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { FORMATTER_LANGUAGES, sqlTextOf } from "@/lib/db/sql-grammar";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import type { MaintenanceType } from "@/lib/db/types";
 import { UnknownProviderError } from "@/lib/db/errors";
@@ -273,6 +279,8 @@ import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
 import { logger } from "@/lib/logger";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, shapeOfRefusal } from "../helpers/outside-the-union";
+import { censusOf } from "../helpers/engine-census";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 
 // =============================================================================
 // QueryEditor Tests
@@ -834,18 +842,6 @@ describe("QueryEditor", () => {
     expect(formatBtn?.getAttribute("title")).toContain("Format JSON");
   });
 
-  test("FORMAT button names a Milvus request in milvus mode, never SQL (vector-family spec 5.7)", () => {
-    const { queryByText } = render(
-      React.createElement(
-        QueryEditor,
-        createDefaultProps({ language: "milvus", value: 'POST /v2/vectordb/collections/list\n{"dbName": "default"}' }),
-      ),
-    );
-    const formatBtn = queryByText("Format")!.closest("button");
-    expect(formatBtn?.getAttribute("title")).toContain("Format Milvus request");
-    expect(formatBtn?.getAttribute("title")).not.toContain("SQL");
-  });
-
   test("FORMAT button names a Qdrant request in qdrant mode, never SQL (vector-family spec 6.7)", () => {
     const { queryByText } = render(
       React.createElement(QueryEditor, createDefaultProps({ language: "qdrant", value: "GET /collections" })),
@@ -853,6 +849,33 @@ describe("QueryEditor", () => {
     const formatBtn = queryByText("Format")!.closest("button");
     expect(formatBtn?.getAttribute("title")).toContain("Format Qdrant request");
     expect(formatBtn?.getAttribute("title")).not.toContain("SQL");
+  });
+
+  test("a served package engine's console stated as data offers Format, and formats as the console formatter", () => {
+    const monacoId = "acme-request";
+    const spec = { ...QDRANT_STAND_IN, maxTextBytes: 1_048_576 };
+    const { catalog } = plantedEditorEngine({
+      console: {
+        monacoId,
+        accent: "border-hue-teal/40",
+        consoleData: consoleDataOf(spec, QDRANT_STAND_IN_ROUTES),
+      },
+    });
+    const typed =
+      'POST /collections/docs/points/scroll\n{"limit":1,"filter":{"must":[{"key":"a","match":{"value":2}}]}}';
+    const onChange = mock(() => {});
+    const { queryByText, queryByTestId } = render(
+      React.createElement(QueryEditor, createDefaultProps({ onChange, language: monacoId as "sql", value: typed })),
+      { catalog },
+    );
+    const formatBtn = queryByText("Format")?.closest("button");
+    expect(formatBtn?.getAttribute("title")).toContain("Format Acme-request request");
+
+    fireEvent.click(queryByText("Format")!);
+    const formatted = formatConsole({ ...spec, id: monacoId }, typed);
+    expect(formatted).not.toBe(typed);
+    expect((queryByTestId("mock-monaco-editor") as HTMLTextAreaElement).value).toBe(formatted);
+    expect(onChange).toHaveBeenCalledWith(formatted);
   });
 
   // -----------------------------------------------------------------------
@@ -1721,15 +1744,17 @@ describe("QueryEditor", () => {
     test("the rule is any declared dialect, not one dialect's name: a json editor on another dialect registers none", () => {
       // Reachable for a render while a tab is retyped after a connection switch, and the shape a
       // JSON dialect added later arrives in: MongoDB's snippets are no more its grammar than any other's.
+      const { engine, catalog, capabilities } = plantedEditorEngine();
       render(
         React.createElement(
           QueryEditor,
           createDefaultProps({
             language: "json",
-            databaseType: "redis",
-            capabilities: { ...jsonCapabilities, queryDialect: "redis" },
+            databaseType: engine.id as DatabaseType,
+            capabilities: { ...jsonCapabilities, queryDialect: capabilities.queryDialect },
           }),
         ),
+        { catalog },
       );
       expect(mockRegisterMongoDBCompletionProvider).not.toHaveBeenCalled();
     });
@@ -1856,7 +1881,7 @@ describe("QueryEditor", () => {
     const { rerender } = render(React.createElement(QueryEditor, props));
     expect(capturedContextKeys["libredbCanExplain"]).toBe(true);
 
-    // e.g. PostgreSQL -> Redis: the parent drops the handler along with the capability.
+    // e.g. PostgreSQL -> a JSON dialect: the parent drops the handler along with the capability.
     rerender(
       React.createElement(QueryEditor, {
         ...props,
@@ -2084,13 +2109,12 @@ describe("QueryEditor", () => {
   // PromQL (#1085)
   // -----------------------------------------------------------------------
 
-  test("registers the PromQL language before the editor mounts, beside LibreDB and Redis (#1085)", () => {
+  test("registers the PromQL language before the editor mounts, beside LibreDB (#1085)", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "promql", value: "up" })));
 
-    // The two command languages this mount registered before #1085 are the control: they reach the
+    // A command language this mount registered before #1085 is the control: it reaches the
     // same capture, so a missing "promql" is the component and not the mock.
     expect(capturedLanguageRegistrations).toContain("libredb");
-    expect(capturedLanguageRegistrations).toContain("redis");
     expect(capturedLanguageRegistrations).toContain("promql");
   });
 
@@ -2129,13 +2153,12 @@ describe("QueryEditor", () => {
     expect(capturedLanguageRegistrations).toContain("firestore");
   });
 
-  test("registers the etcd language before the editor mounts, beside LibreDB, Redis and PromQL (#1089)", () => {
+  test("registers the etcd language before the editor mounts, beside LibreDB and PromQL (#1089)", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "etcd", value: "get /app/ --prefix" })));
 
-    // The three languages registered before #1089 are the control: they reach the same capture, so a
+    // Languages registered before #1089 are the control: they reach the same capture, so a
     // missing "etcd" is the component and not the mock.
     expect(capturedLanguageRegistrations).toContain("libredb");
-    expect(capturedLanguageRegistrations).toContain("redis");
     expect(capturedLanguageRegistrations).toContain("promql");
     expect(capturedLanguageRegistrations).toContain("etcd");
   });
@@ -2153,11 +2176,31 @@ describe("QueryEditor", () => {
     expect(capturedLanguageRegistrations).toContain("graph-cypher");
   });
 
-  test("registers the four console languages after the custom languages, before the editor mounts (vector-family spec 3.8)", () => {
+  test("registers the console languages after the custom languages, before the editor mounts (vector-family spec 3.8)", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "sql", value: "SELECT 1" })));
 
-    // registerEditorLanguages runs on every mount, and the Milvus, Qdrant, Weaviate and MTConnect rows are the ones that carry a console
-    // language, registered in the registry's order.
+    // registerEditorLanguages runs on every mount: each language an engine's census states is registered once, and the
+    // rows whose census states a console language come after every other.
+    const stated = legacyEngineIds().flatMap((id) => {
+      const language = censusOf(id).editorLanguage;
+      return language === null ? [] : [language];
+    });
+    const consoles = new Set(stated.filter((language) => language.console).map((language) => language.id));
+    expect(consoles.size).toBeGreaterThan(0);
+    expect([...capturedLanguageRegistrations].sort()).toEqual(stated.map((language) => language.id).sort());
+    expect(capturedLanguageRegistrations.findIndex((id) => consoles.has(id))).toBe(
+      capturedLanguageRegistrations.length - consoles.size,
+    );
+  });
+
+  test("registers a console a served package engine states as data before the editor mounts, after the registry's languages", () => {
+    const consoleData = BUNDLED_EDITOR_LANGUAGES.mtconnect.consoleData;
+    if (consoleData === undefined) throw new Error("MTConnect states no console data");
+    const { catalog } = plantedEditorEngine({
+      console: { monacoId: "acme-console", accent: "border-hue-teal/40", consoleData },
+    });
+    render(React.createElement(QueryEditor, createDefaultProps({ language: "sql", value: "SELECT 1" })), { catalog });
+
     expect(capturedLanguageRegistrations).toEqual([
       "libredb",
       "redis",
@@ -2173,6 +2216,7 @@ describe("QueryEditor", () => {
       "qdrant",
       "weaviate",
       "mtconnect",
+      "acme-console",
     ]);
   });
 
@@ -2642,7 +2686,6 @@ describe("QueryEditor", () => {
     const steps = [
       ["promql", false],
       ["json", false],
-      ["redis", false],
       ["libredb", false],
       ["etcd", false],
       ["oxia", false],
@@ -3446,25 +3489,33 @@ describe("QueryEditor", () => {
 });
 
 describe("QueryEditor completion dialect", () => {
-  test.each(["mysql", "sqlite", "duckdb", "mssql", "oracle"] as const)(
+  test.each(["mysql", "duckdb", "mssql", "oracle"] as const)(
     "disposes and replaces completions when switching PostgreSQL to %s and back",
     (dialect) => {
       mockUseMonacoReturn = { Range: class {} };
       mockRegisterSQLCompletionProvider.mockClear();
+      // The row each engine's entry of the rendered catalog composes.
+      const catalog = bundledClientCatalog();
+      const rowOf = (id: string) => sqlTextOf(servedEngine(catalog, id));
       const { rerender, unmount } = render(
         React.createElement(QueryEditor, createDefaultProps({ databaseType: "postgres" })),
+        { catalog },
       );
       expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(
         expect.anything(),
         expect.anything(),
-        "postgres",
+        rowOf("postgres"),
       );
       const postgresRegistration = mockRegisterSQLCompletionProvider.mock.results[0].value as ReturnType<
         typeof mockRegisterSQLCompletionProvider
       >;
       rerender(React.createElement(QueryEditor, createDefaultProps({ databaseType: dialect })));
       expect(postgresRegistration.dispose).toHaveBeenCalledTimes(1);
-      expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), dialect);
+      expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        rowOf(dialect),
+      );
       const otherRegistration = mockRegisterSQLCompletionProvider.mock.results[1].value as ReturnType<
         typeof mockRegisterSQLCompletionProvider
       >;
@@ -3473,7 +3524,7 @@ describe("QueryEditor completion dialect", () => {
       expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(
         expect.anything(),
         expect.anything(),
-        "postgres",
+        rowOf("postgres"),
       );
       expect(mockRegisterSQLCompletionProvider).toHaveBeenCalledTimes(3);
       const finalRegistration = mockRegisterSQLCompletionProvider.mock.results[2].value as ReturnType<
@@ -3483,6 +3534,139 @@ describe("QueryEditor completion dialect", () => {
       expect(finalRegistration.dispose).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe("QueryEditor on a package SQL engine", () => {
+  // A grammar that cuts this text otherwise than the no-connection grammar: its `//` comment holds the `;`, so with the
+  // caret on the second line the statement is the whole first one, where the no-connection grammar sends `y\n, 2`.
+  const TEXT = "SELECT 1 // x; y\n, 2;\nSELECT 3";
+  const CARET = TEXT.indexOf(", 2");
+  /** A formatter language Studio's engines state other than the no-connection default, read at run time. */
+  const LANGUAGE = FORMATTER_LANGUAGES.find((language) => language !== "postgresql") as string;
+  const declaring = (engine: Record<string, Record<string, unknown>>) => {
+    const grammar = (engine.sqlText as Record<string, Record<string, unknown>>).grammar as Record<string, unknown>;
+    grammar.doubleSlashComment = true;
+    grammar.formatterLanguage = LANGUAGE;
+  };
+
+  beforeEach(() => {
+    capturedCommands = [];
+    capturedContextKeys = {};
+    mockSelectionReturn = null;
+    mockSelectedText = "";
+    mockCursorOffset = CARET;
+    mockUseMonacoReturn = {
+      Range: class {
+        constructor(
+          public startLineNumber: number,
+          public startColumn: number,
+          public endLineNumber: number,
+          public endColumn: number,
+        ) {}
+      },
+    };
+    mockRegisterSQLCompletionProvider.mockClear();
+    mockSqlFormat.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    mockUseMonacoReturn = null;
+    mockCursorOffset = 0;
+  });
+
+  /** The query the editor's Run command sends. */
+  function runSends(): string | undefined {
+    let sent: { query: string } | undefined;
+    const handler = ((event: CustomEvent) => {
+      sent = event.detail;
+    }) as EventListener;
+    window.addEventListener("execute-query", handler);
+    act(() => {
+      capturedCommands[0]?.handler();
+    });
+    window.removeEventListener("execute-query", handler);
+    return sent?.query;
+  }
+
+  test("a package SQL engine's tab reads its declared grammar: completion, Format and the statement at the cursor", () => {
+    const { engine, catalog } = plantedSqlEngine({ edit: declaring });
+    expect(LANGUAGE).toBeDefined();
+    const { queryByText } = render(
+      React.createElement(QueryEditor, createDefaultProps({ value: TEXT, databaseType: engine.id as DatabaseType })),
+      { catalog },
+    );
+    // Completion is registered with the row the entry composes, that row itself and not an equal copy.
+    const registeredRows = mockRegisterSQLCompletionProvider.mock.calls.map((call) => call[2]);
+    expect(registeredRows).toHaveLength(1);
+    expect(registeredRows[0]).toBe(sqlTextOf(servedEngine(catalog, engine.id)));
+    // Format offers itself, and hands sql-formatter the declared formatter language.
+    fireEvent.click(queryByText("Format")!);
+    expect(mockSqlFormat).toHaveBeenCalledTimes(1);
+    expect((mockSqlFormat.mock.calls[0] as unknown[])[1]).toMatchObject({ language: LANGUAGE });
+    expect(capturedContextKeys.libredbCanFormatSql).toBe(true);
+    // Run sends the statement at the caret, cut under the declared grammar.
+    expect(runSends()).toBe("SELECT 1 // x; y\n, 2");
+  });
+
+  test("an SQL tab whose engine's entry serves no grammar renders, registers no SQL completion, offers no Format and runs the whole text", () => {
+    const { engine, catalog } = plantedSqlEngine({ reviewed: false, edit: declaring });
+    expect(engine.sqlText).toBeNull();
+    const { queryByText, queryByTestId } = render(
+      React.createElement(QueryEditor, createDefaultProps({ value: TEXT, databaseType: engine.id as DatabaseType })),
+      { catalog },
+    );
+    expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
+    expect(mockRegisterSQLCompletionProvider).not.toHaveBeenCalled();
+    expect(queryByText("Format")).toBeNull();
+    expect(capturedContextKeys.libredbCanFormatSql).toBe(false);
+    // No statement is found at the caret, so the whole text is sent; a selection is sent as written.
+    expect(runSends()).toBe(TEXT);
+    mockSelectionReturn = { isEmpty: () => false };
+    mockSelectedText = "SELECT 3;";
+    expect(runSends()).toBe("SELECT 3;");
+  });
+
+  test("a package SQL engine whose entry serves its grammar is offered Format, and one whose entry serves none is not", () => {
+    for (const reviewed of [true, false]) {
+      // The capabilities provider-meta answers the engine, beside its entry: the composed answer withholds Format
+      // exactly where the entry serves no grammar.
+      const { engine, catalog, capabilities } = plantedSqlEngine({ reviewed, edit: declaring });
+      const { queryByText, unmount } = render(
+        React.createElement(
+          QueryEditor,
+          createDefaultProps({ value: TEXT, databaseType: engine.id as DatabaseType, capabilities }),
+        ),
+        { catalog },
+      );
+      expect([reviewed, queryByText("Format") !== null]).toEqual([reviewed, reviewed]);
+      expect([reviewed, capturedContextKeys.libredbCanFormatSql]).toEqual([reviewed, reviewed]);
+      unmount();
+    }
+  });
+
+  test("a package engine whose tab is JSON is offered Format, which writes its text with the JSON formatter", () => {
+    const { engine, catalog, capabilities } = plantedEditorEngine();
+    expect(capabilities.queryLanguage).toBe("json");
+    const onChange = mock(() => {});
+    const { queryByText, queryByTestId } = render(
+      React.createElement(
+        QueryEditor,
+        createDefaultProps({
+          onChange,
+          value: '{"topic":"acme","limit":5}',
+          language: "json",
+          databaseType: engine.id as DatabaseType,
+          capabilities,
+        }),
+      ),
+      { catalog },
+    );
+    fireEvent.click(queryByText("Format")!);
+    const editor = queryByTestId("mock-monaco-editor") as HTMLTextAreaElement;
+    expect(editor.value).toBe('{\n  "topic": "acme",\n  "limit": 5\n}');
+    expect(onChange).toHaveBeenCalled();
+  });
 });
 
 describe("QueryEditor completion addresses (#1397)", () => {
@@ -3776,8 +3960,10 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
     const warn = spyOn(logger, "warn");
     try {
       mockSqlFormat.mockClear();
+      const catalog = bundledClientCatalog();
       const { rerender, queryByTestId, queryByText } = render(
         editorUnder({ databaseType: "postgres", value: "select 1" }),
+        { catalog },
       );
       expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
       expect(caught).toHaveLength(0);
@@ -3790,8 +3976,9 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
       // The refused render never commits, so no Format control holds a handler that could read the refused value.
       expect(queryByText("Format")).toBeNull();
       expect(mockSqlFormat).toHaveBeenCalledTimes(1);
-      const registeredTypes = mockRegisterSQLCompletionProvider.mock.calls.map((call) => call[2]);
-      expect(registeredTypes).toEqual(["postgres"]);
+      const registeredRows = mockRegisterSQLCompletionProvider.mock.calls.map((call) => call[2]);
+      expect(registeredRows).toEqual([sqlTextOf(servedEngine(catalog, "postgres"))]);
+      expect(registeredRows[0]).toBe(sqlTextOf(servedEngine(catalog, "postgres")));
       const warnings = warn.mock.calls.map((call) => call[0]);
       expect(warnings).not.toContain("Statement formatting failed; the editor text is left as written");
     } finally {
@@ -3824,13 +4011,14 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
   });
 
   test("a served engine renders the editor", () => {
-    const { queryByTestId } = render(editorUnder({ databaseType: "postgres" }));
+    const catalog = bundledClientCatalog();
+    const { queryByTestId } = render(editorUnder({ databaseType: "postgres" }), { catalog });
     expect(caught).toHaveLength(0);
     expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
     expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.anything(),
-      "postgres",
+      sqlTextOf(servedEngine(catalog, "postgres")),
     );
   });
 

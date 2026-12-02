@@ -6,8 +6,6 @@
  * test, so a change to what core refuses, or to the words it refuses with, fails here by name.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -15,22 +13,15 @@ import { decideTunnel as decideWithRecord } from "@/lib/db/tunnel-decision";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
-import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
 
-const REFUSED_ENGINES: readonly DatabaseType[] = [
-  "rabbitmq",
-  "bigquery",
-  "snowflake",
-  "firestore",
-  "snmp",
-  "cassandra",
-  "couchbase",
-  "sqlite",
-  "duckdb",
-  "libredb",
-];
+/** The legacy engines whose declaration offers no SSH tunnel, read from the committed JSON. */
+const REFUSED_ENGINES: readonly DatabaseType[] = shippedEngines()
+  .filter(({ layout, declaration }) => layout === "legacy" && !declaration.connection.sshTunnel.offered)
+  .map(({ id }) => id as DatabaseType);
 
 const UNOPENABLE =
   "This connection's SSH tunnel is on, but the connection names no Host and Port for the tunnel to forward to, so no tunnel was opened and nothing was sent. Fill in Host and Port, or turn the tunnel off.";
@@ -227,33 +218,21 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     },
   );
 
-  test("the row refuses rabbitmq, bigquery, snowflake, firestore, snmp, cassandra, couchbase, sqlite, duckdb and libredb", () => {
+  test("the row refuses exactly the legacy engines whose declaration offers no tunnel", () => {
+    // Vacuity over every shipped engine: some declarations offer no tunnel, and not every one.
+    const refusing = shippedEngines().filter(({ declaration }) => !declaration.connection.sshTunnel.offered);
+    expect(refusing.length).toBeGreaterThan(0);
+    expect(refusing.length).toBeLessThan(shippedEngines().length);
     const refused = SHIPPED_DATABASE_TYPES.filter((type) => sshTunnel[type] !== null);
     expect<readonly string[]>([...refused].sort()).toEqual([...REFUSED_ENGINES].sort());
   });
 
-  test("each refused engine's sentence is written out here as users read it", () => {
-    expect(sshTunnel).toMatchObject({
-      rabbitmq:
-        "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two.",
-      cassandra:
-        "Apache Cassandra does not run through an SSH tunnel: the tunnel forwards one address, and the driver reaches every other node of the ring at the address that node advertises. Connect to the cluster directly, or turn the tunnel off.",
-      couchbase:
-        "Couchbase does not run through an SSH tunnel: the tunnel forwards one port, and queries go to the query service, on another port, at the address the cluster's node map advertises. Turn the tunnel off.",
-      bigquery:
-        "BigQuery does not run through an SSH tunnel: every request goes over HTTPS to Google's API hosts, and a tunnel forwards one address of the several the provider reaches. Turn the tunnel off.",
-      firestore:
-        "Firestore does not run through an SSH tunnel: every request goes over TLS to Google's API hosts, and a tunnel forwards one address of the several the provider reaches. Turn the tunnel off.",
-      snowflake:
-        "Snowflake does not run through an SSH tunnel: the driver reaches the account's Snowflake hosts over HTTPS, and a tunnel forwards one address. Turn the tunnel off.",
-      snmp: "SNMP does not run through an SSH tunnel: the tunnel forwards TCP, and SNMP reads travel as UDP datagrams. Turn the tunnel off.",
-      sqlite:
-        "SQLite opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-      duckdb:
-        "DuckDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-      libredb:
-        "LibreDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-    });
+  test("each refused engine's sentence is the one its census writes out as users read it", () => {
+    const refusing = legacyEngineIds().filter((id) => censusOf(id).sshTunnelRefusal !== null);
+    expect(refusing.length).toBeGreaterThan(0);
+    for (const id of legacyEngineIds()) {
+      expect({ id, refusal: sshTunnel[id] }).toEqual({ id, refusal: censusOf(id).sshTunnelRefusal });
+    }
   });
 
   test("no refusal quotes a value", () => {
@@ -285,22 +264,5 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     const before = JSON.stringify(connection);
     decideTunnel(connection);
     expect(JSON.stringify(connection)).toBe(before);
-  });
-
-  test("docs/providers/README.md names exactly the engines the row refuses, and each listed package's engine whose manifest offers no tunnel", () => {
-    const readme = readFileSync(join(import.meta.dir, "../../../../docs/providers/README.md"), "utf8");
-    const lead = "Studio refuses a connection whose SSH tunnel is on, before it dials anything, for each engine below";
-    const start = readme.indexOf(lead);
-    expect(start).toBeGreaterThan(-1);
-    const end = readme.indexOf("\n\n", start);
-    // Each bullet opens with the type-ids it covers, in backticks and separated by commas, before its colon.
-    const listed = [...readme.slice(start, end).matchAll(/^- ((?:`[a-z0-9]+`(?:, )?)+):/gm)].flatMap((match) =>
-      [...match[1].matchAll(/`([a-z0-9]+)`/g)].map((id) => id[1]),
-    );
-    // A listed package's engine is shipped beside the bundled ones, so the page names it where its manifest offers none.
-    const packaged = publishedPackageEngineDeclarations()
-      .filter((engine) => !(engine.connection as { sshTunnel: { offered: boolean } }).sshTunnel.offered)
-      .map(({ id }) => id);
-    expect([...listed].sort()).toEqual([...REFUSED_ENGINES, ...packaged].sort());
   });
 });

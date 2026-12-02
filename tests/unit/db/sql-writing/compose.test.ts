@@ -208,8 +208,12 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       "nonFinite",
       "insertForm",
     ]);
-    expect(BUNDLED_SQL_WRITING.clickhouse.placeholder).toBeNull();
-    expect(SQL_WRITING.clickhouse.placeholder).toBeNull();
+    // Every row whose declaration states no placeholder composes to a null placeholder, and some declarations do.
+    const unbound = IDS.filter((id) => BUNDLED_SQL_WRITING[id].placeholder === null);
+    expect(unbound.length).toBeGreaterThan(0);
+    for (const id of unbound) {
+      expect({ id, placeholder: SQL_WRITING[id].placeholder }).toEqual({ id, placeholder: null });
+    }
     expect(SQL_WRITING.mysql.temporalLiteral).toBeNull();
     // Every hook stated by name is there, bound.
     expect(Object.keys(SQL_WRITING.cassandra.export)).toEqual([
@@ -248,18 +252,25 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   });
 
   test("each type pattern is compiled once, when its row is composed", () => {
-    const declared = BUNDLED_SQL_WRITING.clickhouse.export.typeVocabulary;
-    const vocabulary = SQL_WRITING.clickhouse.export.typeVocabulary;
-    for (const member of ["floatType", "exactNumericType", "numericWrapper"] as const) {
-      expect(vocabulary[member]).toBeInstanceOf(RegExp);
-      expect({ source: vocabulary[member].source, flags: vocabulary[member].flags }).toEqual(declared[member]);
+    expect(IDS.length).toBeGreaterThan(0);
+    for (const id of IDS) {
+      const declared = BUNDLED_SQL_WRITING[id].export.typeVocabulary;
+      const vocabulary = SQL_WRITING[id].export.typeVocabulary;
+      // A composition of the same declaration compiles its own.
+      const again = composeSqlWriting(id, BUNDLED_SQL_WRITING[id], SQL_WRITING_FUNCTIONS).export.typeVocabulary;
+      for (const member of ["floatType", "exactNumericType", "numericWrapper"] as const) {
+        expect(vocabulary[member]).toBeInstanceOf(RegExp);
+        expect({ id, member, source: vocabulary[member].source, flags: vocabulary[member].flags }).toEqual({
+          id,
+          member,
+          ...declared[member],
+        });
+        // The same objects on every read.
+        expect(sqlWritingFor(id).export.typeVocabulary[member]).toBe(vocabulary[member]);
+        expect(again[member]).not.toBe(vocabulary[member]);
+        expect(again[member]).toEqual(vocabulary[member]);
+      }
     }
-    // The same objects on every read.
-    expect(sqlWritingFor("clickhouse").export.typeVocabulary.numericWrapper).toBe(vocabulary.numericWrapper);
-    // A composition compiles its own.
-    const again = composeSqlWriting("clickhouse", BUNDLED_SQL_WRITING.clickhouse, SQL_WRITING_FUNCTIONS);
-    expect(again.export.typeVocabulary.numericWrapper).not.toBe(vocabulary.numericWrapper);
-    expect(again.export.typeVocabulary.numericWrapper).toEqual(vocabulary.numericWrapper);
   });
 
   test("every declared bare type name is its own entry of the bare type families, `__proto__` included", () => {
@@ -422,8 +433,9 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       }
     }
     expect(unbound).toEqual([]);
-    expect(named.filter((binding) => binding.startsWith("shared ")).length).toBe(177);
-    expect(named.filter((binding) => binding.startsWith("own ")).length).toBe(17);
+    // Vacuity: the declarations bind both shared blocks and engine-own functions.
+    expect(named.filter((binding) => binding.startsWith("shared ")).length).toBeGreaterThan(0);
+    expect(named.filter((binding) => binding.startsWith("own ")).length).toBeGreaterThan(0);
   });
 
   test("Studio's SQL writing function table holds exactly the functions the committed declarations name, each at its own slot", () => {
@@ -448,9 +460,10 @@ describe("Studio's SQL writing, composed from the declarations", () => {
         });
       }
     }
-    // 17 bindings, each an engine's own function; the shared functions are bound by name in `shared` alone.
+    // Some bindings, each an engine's own function and held to exactly the declared names above; the shared functions
+    // are bound by name in `shared` alone.
     const bindings = (Object.keys(SLOT_NAMES) as OwnKind[]).flatMap((kind) => Object.keys(SQL_WRITING_FUNCTIONS[kind]));
-    expect(bindings.length).toBe(17);
+    expect(bindings.length).toBeGreaterThan(0);
     expect(SQL_WRITING_FUNCTIONS.insertDocuments.mongodb?.insertDocuments).toBe(MONGODB_INSERT_DOCUMENTS);
     expect(SQL_WRITING_FUNCTIONS.createTableKeyClauses.cassandra?.createTableKeyClause).toBe(
       CASSANDRA_CREATE_TABLE_KEY_CLAUSE,

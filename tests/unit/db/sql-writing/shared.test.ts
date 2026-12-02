@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import {
   asBytes as exportSharedAsBytes,
   binaryBinaryHex,
@@ -13,7 +14,6 @@ import {
 } from "@/lib/db/sql-writing/export-shared";
 import {
   BARE_TYPE_FAMILY,
-  CLICKHOUSE_WRAPPER,
   EXACT_DECIMAL_TYPE_NAMES,
   EXACT_NUMERIC_TYPE,
   FLOAT_TYPE,
@@ -29,6 +29,7 @@ import {
   literalStandard,
   literalUnicode,
   NO_BARE_SPELLING,
+  NO_TYPE_WRAPPER,
   NOTHING_STANDS_ALONE,
   NULL_NON_FINITE,
   placeholderAtP,
@@ -52,6 +53,7 @@ import { positionalPlaceholder, quoteLiteral, unquoteLiteral } from "@/lib/sql/v
 import type { DatabaseType } from "@/lib/types";
 import { IDENTIFIER_NAMES, LITERAL_VALUES, PLACEHOLDER_POSITIONS, RAW_LITERALS } from "./fixtures";
 import { generatorEngine } from "../../../helpers/generator-engine";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 /**
  * Each shared building block answers what today's public function answers for one engine
@@ -134,9 +136,12 @@ describe("SQL writing shared building blocks", () => {
     ]);
   });
 
-  test("unwrappedType lowers the type and takes its ClickHouse wrappers off", () => {
-    expect(unwrappedType(" Nullable(DateTime64(6, 'UTC')) ")).toBe("datetime64(6, 'utc')");
-    expect(unwrappedType("LowCardinality(Nullable(String))")).toBe("string");
+  test("unwrappedType lowers the type and takes off each wrapper the engine declares, and no other", () => {
+    const declared = /^\s*(?:Opt|Enc)\((.*)\)\s*$/;
+    expect(unwrappedType(" Opt(Stamp64(6, 'UTC')) ", declared)).toBe("stamp64(6, 'utc')");
+    expect(unwrappedType("Enc(Opt(Text))", declared)).toBe("text");
+    expect(unwrappedType("Nullable(String)", declared)).toBe("nullable(string)");
+    expect(unwrappedType(" Opt(Text) ", NO_TYPE_WRAPPER)).toBe("opt(text)");
   });
 
   test("firstWord reads the first word with its parameters off", () => {
@@ -146,34 +151,57 @@ describe("SQL writing shared building blocks", () => {
   });
 });
 
-/** One engine of each binary literal form, with the literal it writes for `BYTES` and for no bytes. */
+/**
+ * One engine of each binary literal form, a bundled engine by its id or, for `binaryUnhex`, a planted SQL package engine
+ * stating it, each with the label its title prints and the literal it writes for `BYTES` and for no bytes.
+ */
 const BYTES = new Uint8Array([0x01, 0x02, 0xde, 0xad, 0xbe, 0xef]);
 const NO_BYTES = new Uint8Array([]);
 
-const BINARY_FORMS: ReadonlyArray<readonly [DatabaseType, (bytes: Uint8Array) => string, string, string]> = [
-  ["postgres", binaryPgBytea, "'\\x0102deadbeef'::bytea", "'\\x'::bytea"],
-  ["mssql", binaryZeroX, "0x0102deadbeef", "0x"],
-  ["db2", binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
-  ["oracle", binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
-  ["clickhouse", binaryUnhex, "unhex('0102deadbeef')", "unhex('')"],
-  ["mysql", binaryStandardHex, "X'0102deadbeef'", "X''"],
-  ["bigquery", binaryTextBackslash, "'\\\\x0102deadbeef'", "'\\\\x'"],
+/** The bundled engine `dialect` as the page's catalog serves it, labelled as its title prints it. */
+const bundled = (dialect: DatabaseType): readonly [string, () => ClientEngine] => [
+  `${dialect} writes today`,
+  () => generatorEngine(dialect),
 ];
 
-/** The literal today's INSERT export writes for a one-cell binary row on `dialect`. */
-function exportedBinary(dialect: DatabaseType, bytes: Uint8Array): string | undefined {
+/** A planted SQL package engine stating `binaryLiteral` as its binary literal. */
+const stating = (binaryLiteral: string): readonly [string, () => ClientEngine] => [
+  "a package engine stating it writes",
+  () =>
+    plantedSqlEngine({
+      edit: (engine) => {
+        (engine.sqlWriting as { export: Record<string, unknown> }).export.binaryLiteral = binaryLiteral;
+      },
+    }).engine,
+];
+
+const BINARY_FORMS: ReadonlyArray<
+  readonly [readonly [string, () => ClientEngine], (bytes: Uint8Array) => string, string, string]
+> = [
+  [bundled("postgres"), binaryPgBytea, "'\\x0102deadbeef'::bytea", "'\\x'::bytea"],
+  [bundled("mssql"), binaryZeroX, "0x0102deadbeef", "0x"],
+  [bundled("db2"), binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
+  [bundled("oracle"), binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
+  [stating("binaryUnhex"), binaryUnhex, "unhex('0102deadbeef')", "unhex('')"],
+  [bundled("mysql"), binaryStandardHex, "X'0102deadbeef'", "X''"],
+  [bundled("bigquery"), binaryTextBackslash, "'\\\\x0102deadbeef'", "'\\\\x'"],
+];
+
+/** The literal today's INSERT export writes for a one-cell binary row on `engine`. */
+function exportedBinary(engine: ClientEngine, bytes: Uint8Array): string | undefined {
   const { content } = buildResultExport("sql-insert", {
     rows: [{ b: bytes }],
     fields: ["b"],
     tabName: "t",
-    engine: generatorEngine(dialect),
+    engine,
   });
   return /VALUES \((.*)\);$/.exec(content)?.[1];
 }
 
 describe("SQL export shared building blocks", () => {
-  for (const [engine, write, full, empty] of BINARY_FORMS) {
-    test(`${write.name} writes what ${engine} writes today`, () => {
+  for (const [[label, engineOf], write, full, empty] of BINARY_FORMS) {
+    test(`${write.name} writes what ${label}`, () => {
+      const engine = engineOf();
       expect(write(BYTES)).toBe(full);
       expect(write(NO_BYTES)).toBe(empty);
       expect(write(BYTES)).toBe(exportedBinary(engine, BYTES) as string);
@@ -199,13 +227,14 @@ describe("SQL export shared building blocks", () => {
     expect(STANDARD_TYPE_VOCABULARY.bareTypeFamily).toBe(BARE_TYPE_FAMILY);
     expect(STANDARD_TYPE_VOCABULARY.floatType).toBe(FLOAT_TYPE);
     expect(STANDARD_TYPE_VOCABULARY.exactNumericType).toBe(EXACT_NUMERIC_TYPE);
-    expect(STANDARD_TYPE_VOCABULARY.numericWrapper).toBe(CLICKHOUSE_WRAPPER);
+    expect(STANDARD_TYPE_VOCABULARY.numericWrapper).toBe(NO_TYPE_WRAPPER);
   });
 
   test("the type vocabulary patterns read today's spellings", () => {
     expect(FLOAT_TYPE.test("binary_double")).toBe(true);
     expect(EXACT_NUMERIC_TYPE.test("decfloat")).toBe(true);
-    expect(CLICKHOUSE_WRAPPER.exec("Nullable(Float64)")?.[1]).toBe("Float64");
+    expect(NO_TYPE_WRAPPER.exec("Nullable(Float64)")).toBeNull();
+    expect(NO_TYPE_WRAPPER.exec("")).toBeNull();
   });
 
   test("the shared patterns fill an export spec's type vocabulary", () => {
@@ -213,7 +242,7 @@ describe("SQL export shared building blocks", () => {
       bareTypeFamily: BARE_TYPE_FAMILY,
       floatType: FLOAT_TYPE,
       exactNumericType: EXACT_NUMERIC_TYPE,
-      numericWrapper: CLICKHOUSE_WRAPPER,
+      numericWrapper: NO_TYPE_WRAPPER,
     };
     expect(Object.keys(vocabulary.bareTypeFamily)).toHaveLength(42);
     expect(vocabulary.bareTypeFamily.varchar2).toBe("text");

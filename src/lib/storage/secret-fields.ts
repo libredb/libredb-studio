@@ -12,7 +12,28 @@ import type { DatabaseConnection, SSHTunnelConfig, SSLConfig } from "@/lib/types
  *
  * This module's imports stay type-only and it re-exports nothing, so it pulls no runtime code into
  * whatever bundles it; tests/unit/lib/storage/secret-fields.test.ts holds both.
+ *
+ * A record may also hold connection fields its engine declares for itself (`connection.declaredFields` of its
+ * declaration or manifest), which core's maps below do not name. Every walk here therefore takes the classes Studio
+ * grants the record's engine (`DeclaredFieldClasses`, resolved by the caller through `storedFieldClasses` in
+ * src/lib/db/stored-field-classes.ts), or null where the server serves no record of the record's type. A root key is
+ * read as core's maps classify it, a key the engine declares at its granted class, and any other key is not walked,
+ * as before declared fields existed: a connection in memory carries members no store holds (a governed connection's
+ * `access`), which are no credential. The store reads a stored record more strictly (`storedRecordClasses`): there, any
+ * other key holding text is `secret`, so a credential nobody classified is sealed rather than stored in the clear,
+ * while a key holding a value that is not text is left as it is (no credential has that shape, and an editable seed
+ * copy is stored with the managed payload's `roles` list and `mcp` flag). With null, `unclassifiedFields` names the
+ * keys a stored record holds that only its engine could classify.
  */
+
+/** One connection field a record's engine declares for itself, with the class Studio grants it. */
+export interface DeclaredFieldClass {
+  readonly field: string;
+  readonly class: "secret" | "public" | "identity";
+}
+
+/** The class granted to each field a record's engine declares for itself, in declaration order. */
+export type DeclaredFieldClasses = readonly DeclaredFieldClass[];
 
 /**
  * A connection whose `createdAt` may be the ISO string a stored settings entry holds rather than a
@@ -46,6 +67,9 @@ export type SecretFieldRecord = Omit<DatabaseConnection, "createdAt" | "type"> &
  * how safely it travels (TLS and SSH verification, consent to plaintext, a mechanism that sends the
  * secret itself).
  *
+ * These maps classify core's members: a field an engine declares for itself is classified by its declaration and Studio's
+ * grant (`DeclaredFieldClasses`), and the SDK validator refuses a declared name that is one of these members.
+ *
  * The identity set is part of the stored envelope format. Adding a NEW field as `identity` is safe
  * for upgrades: records written before it do not carry it, so their digest is unchanged. It is a
  * downgrade boundary, as a new envelope version is: an older version leaves the field out of the
@@ -53,7 +77,10 @@ export type SecretFieldRecord = Omit<DatabaseConnection, "createdAt" | "type"> &
  * into or out of `identity`, or removing an identity field from the type, changes the digest of
  * every record that carries it, and every sealed value of those records then reads as
  * undecryptable. That is a new envelope version with its own re-seal, never an edit here;
- * tests/unit/lib/storage/connection-secrets.test.ts pins the thirty identity paths.
+ * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty-nine identity paths. The one exception is a field
+ * that leaves these maps for the declaration of the one engine that takes it, granted the class it had here: that
+ * engine's records keep their digest, and a record of another engine that carries the field reads it as a stray text
+ * key, sealed (tests/unit/lib/storage/stored-record-corpus.test.ts holds both).
  *
  * Server code that edits a stored connection must seal its credentials again from the plaintext it
  * opened (`encryptConnections` in ./connection-secrets.ts does), because a sealed value kept across
@@ -88,10 +115,6 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   // against it is the secret, and it is classified above. Identity: it is the database the
   // principal lives in, so another value names another principal.
   authSource: "identity",
-  // A SASL MECHANISM NAME (`SCRAM-SHA-512`), which a broker's own configuration lists in the
-  // clear. It says how the password is checked; the password is the secret, classified above.
-  // Identity: PLAIN sends the password itself where SCRAM sends a proof.
-  saslMechanism: "identity",
   schema: "public",
   queryTimeout: "public",
   // A display preference: whether this browser reads the catalog when the connection
@@ -248,6 +271,80 @@ const IDENTITY_CONTAINERS: readonly (readonly ["ssl" | "sshTunnel", string[]])[]
   ["sshTunnel", identitiesOf(SSH_TUNNEL_FIELDS)],
 ];
 
+/** Whether `key` is a member core's root map classifies. */
+function isCoreField(key: string): boolean {
+  return Object.hasOwn(CONNECTION_FIELDS, key);
+}
+
+/** The class `classes` grants `key`, a field the record's engine declares for itself, or undefined for any other key. */
+function declaredClassOf(classes: DeclaredFieldClasses, key: string): DeclaredFieldClass["class"] | undefined {
+  return classes.find((declared) => declared.field === key)?.class;
+}
+
+/**
+ * The root keys of `record` read as secret under `classes`: core's secret keys, and with classes, every other key of the
+ * record the engine declares as secret, in the record's own key order.
+ */
+function rootSecretKeys(record: Record<string, unknown>, classes: DeclaredFieldClasses | null): string[] {
+  if (classes === null) return CONNECTION_SECRET_KEYS;
+  const others = Object.keys(record).filter((key) => !isCoreField(key) && declaredClassOf(classes, key) === "secret");
+  return [...CONNECTION_SECRET_KEYS, ...others];
+}
+
+/**
+ * The classes a stored record is sealed, opened and re-sealed under (./connection-secrets.ts, ./envelope-binding.ts):
+ * its engine's `classes`, and each other root key of the record core's maps do not name that holds text, as `secret`,
+ * after them in the record's own key order. Null stays null: a record of an engine the server does not serve is read
+ * by `unclassifiedFields`.
+ */
+export function storedRecordClasses<T extends SecretFieldRecord>(
+  connection: T,
+  classes: DeclaredFieldClasses | null,
+): DeclaredFieldClasses | null {
+  if (classes === null) return null;
+  const record = connection as unknown as Record<string, unknown>;
+  const undeclared = Object.keys(record).filter(
+    (key) => !isCoreField(key) && declaredClassOf(classes, key) === undefined && typeof record[key] === "string",
+  );
+  return undeclared.length === 0
+    ? classes
+    : [...classes, ...undeclared.map((field) => ({ field, class: "secret" as const }))];
+}
+
+/** The root keys bound into a record's sealed values under `classes`: core's identity keys and the granted ones. */
+function rootIdentityKeys(classes: DeclaredFieldClasses | null): string[] {
+  if (classes === null) return CONNECTION_IDENTITY_KEYS;
+  const granted = classes.filter((declared) => declared.class === "identity" && !isCoreField(declared.field));
+  return [...CONNECTION_IDENTITY_KEYS, ...granted.map(({ field }) => field)];
+}
+
+/** Sets `key` of `target` to `value` as an own data property, so a key such as `__proto__` stays a plain member. */
+function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
+}
+
+/**
+ * The members an editable seed copy is stored with beyond `DatabaseConnection`: the managed payload's `roles` list and
+ * `mcp` flag (`ManagedConnection` in src/lib/seed/types.ts). Core reads them itself, no engine declares a field under
+ * either name (the SDK's `connectionRecordMember`), and neither is ever bound into a sealed value.
+ */
+const STORED_RECORD_MEMBERS: ReadonlySet<string> = new Set(["roles", "mcp"]);
+
+/**
+ * The root keys of `connection` no walk can classify under `classes`: with null, every key core's map does not name
+ * except the stored record members core reads itself (`roles`, `mcp`), whatever its value's type, since only the
+ * record's engine could classify it (a field it declares, a number or a flag a typed save stored as such, or a stray
+ * value); none with classes. The store keeps a record that holds one exactly as stored (./connection-secrets.ts), since
+ * its sealed values are bound to an identity projection that may include it.
+ */
+export function unclassifiedFields<T extends SecretFieldRecord>(
+  connection: T,
+  classes: DeclaredFieldClasses | null,
+): string[] {
+  if (classes !== null) return [];
+  return Object.keys(connection).filter((key) => !isCoreField(key) && !STORED_RECORD_MEMBERS.has(key));
+}
+
 /**
  * Applies `transform` to each named field of `target` in place, passing the field's path (`prefix`
  * plus its name). A transform returning `undefined` DELETES the field rather than storing
@@ -264,6 +361,7 @@ function mapSecretFields(
 ): number {
   let dropped = 0;
   for (const key of keys) {
+    if (!Object.hasOwn(target, key)) continue;
     const value = target[key];
     if (typeof value !== "string" || value.length === 0) continue;
     const next = transform(value, `${prefix}${key}`);
@@ -271,7 +369,7 @@ function mapSecretFields(
       delete target[key];
       dropped += 1;
     } else {
-      target[key] = next;
+      setOwn(target, key, next);
     }
   }
   return dropped;
@@ -283,14 +381,16 @@ function mapSecretFields(
  * field is two walkers with two opinions.
  *
  * `path` is what a secret is stored under outside a connection: the field name at the root,
- * `ssl.<field>` or `sshTunnel.<field>` below it.
+ * `ssl.<field>` or `sshTunnel.<field>` below it. `classes` are the record engine's granted classes, or null (see the
+ * module's docblock).
  */
 export function walkSecretFields<T extends SecretFieldRecord>(
   connection: T,
   transform: (value: string, path: string) => string | undefined,
+  classes: DeclaredFieldClasses | null,
 ): { connection: T; dropped: number } {
   const copy: Record<string, unknown> = { ...connection };
-  let dropped = mapSecretFields(copy, CONNECTION_SECRET_KEYS, "", transform);
+  let dropped = mapSecretFields(copy, rootSecretKeys(copy, classes), "", transform);
 
   if (copy.ssl) {
     const ssl = { ...(copy.ssl as Record<string, unknown>) };
@@ -313,8 +413,11 @@ export function walkSecretFields<T extends SecretFieldRecord>(
  * secret tomorrow is withheld here without a second list to remember. An empty value stays, as it
  * does in the walker: there is nothing in it to withhold.
  */
-export function withoutSecretFields<T extends SecretFieldRecord>(connection: T): T {
-  return walkSecretFields(connection, () => undefined).connection;
+export function withoutSecretFields<T extends SecretFieldRecord>(
+  connection: T,
+  classes: DeclaredFieldClasses | null,
+): T {
+  return walkSecretFields(connection, () => undefined, classes).connection;
 }
 
 /**
@@ -322,18 +425,25 @@ export function withoutSecretFields<T extends SecretFieldRecord>(connection: T):
  * `sshTunnel.passphrase`, ...). The same walk as encryption, so a field classified secret tomorrow
  * is collected here without a second list to remember. The input is not changed.
  */
-export function secretFieldValues<T extends SecretFieldRecord>(connection: T): Record<string, string> {
+export function secretFieldValues<T extends SecretFieldRecord>(
+  connection: T,
+  classes: DeclaredFieldClasses | null,
+): Record<string, string> {
   const values: Record<string, string> = {};
-  walkSecretFields(connection, (value, path) => {
-    values[path] = value;
-    return value;
-  });
+  walkSecretFields(
+    connection,
+    (value, path) => {
+      setOwn(values, path, value);
+      return value;
+    },
+    classes,
+  );
   return values;
 }
 
 /**
- * The identity projection of a connection: the fields classified `identity` that the record holds, which every sealed
- * value of the record is bound to (./envelope-binding.ts).
+ * The identity projection of a connection: the fields classified `identity` that the record holds, core's and those its
+ * engine is granted under `classes`, which every sealed value of the record is bound to (./envelope-binding.ts).
  *
  * Taken from the record as the store holds it, so the seal side (the record as written) and the open side (the record
  * as read back) project the same value for every shape the store can hold: the record is first shaped by
@@ -341,12 +451,13 @@ export function secretFieldValues<T extends SecretFieldRecord>(connection: T): R
  * identity that is present is kept, and for `ssl` and `sshTunnel` the identity keys of the container when it is a plain
  * object, or the container value itself (null, a string, a number) when it is not.
  */
-export function identityFields<T extends SecretFieldRecord>(record: T): Record<string, unknown> {
-  const stored = JSON.parse(JSON.stringify(walkSecretFields(record, (value) => value).connection)) as Record<
-    string,
-    unknown
-  >;
-  return projectIdentity(stored);
+export function identityFields<T extends SecretFieldRecord>(
+  record: T,
+  classes: DeclaredFieldClasses | null,
+): Record<string, unknown> {
+  const shaped = walkSecretFields(record, (value) => value, classes).connection;
+  const stored = JSON.parse(JSON.stringify(shaped)) as Record<string, unknown>;
+  return projectIdentity(stored, classes);
 }
 
 /**
@@ -354,15 +465,21 @@ export function identityFields<T extends SecretFieldRecord>(record: T): Record<s
  * that must not serialize the record (`connectionBindingProblem` in ./envelope-binding.ts). A record reaches the store
  * from `JSON.parse` of a request body or of a stored row, so what it holds as given is what the store holds.
  */
-export function identityFieldsAsGiven<T extends SecretFieldRecord>(record: T): Record<string, unknown> {
-  return projectIdentity(record as unknown as Record<string, unknown>);
+export function identityFieldsAsGiven<T extends SecretFieldRecord>(
+  record: T,
+  classes: DeclaredFieldClasses | null,
+): Record<string, unknown> {
+  return projectIdentity(record as unknown as Record<string, unknown>, classes);
 }
 
-/** The identity keys `stored` holds, and the identity keys of its `ssl` and `sshTunnel` containers. */
-function projectIdentity(stored: Record<string, unknown>): Record<string, unknown> {
+/** The identity keys `stored` holds under `classes`, and the identity keys of its `ssl` and `sshTunnel` containers. */
+function projectIdentity(
+  stored: Record<string, unknown>,
+  classes: DeclaredFieldClasses | null,
+): Record<string, unknown> {
   const identity: Record<string, unknown> = {};
-  for (const key of CONNECTION_IDENTITY_KEYS) {
-    if (Object.hasOwn(stored, key)) identity[key] = stored[key];
+  for (const key of rootIdentityKeys(classes)) {
+    if (Object.hasOwn(stored, key)) setOwn(identity, key, stored[key]);
   }
   for (const [container, keys] of IDENTITY_CONTAINERS) {
     if (!Object.hasOwn(stored, container)) continue;
@@ -380,7 +497,7 @@ function projectIdentity(stored: Record<string, unknown>): Record<string, unknow
   return identity;
 }
 
-/** Every path `walkSecretFields` can visit, and so the only paths `withSecretFieldValues` writes. */
+/** Every path of core's maps `walkSecretFields` can visit; a root key the record's engine classifies adds its own. */
 const SECRET_PATHS = new Map<string, { container?: "ssl" | "sshTunnel"; key: string }>([
   ...CONNECTION_SECRET_KEYS.map((key) => [key, { key }] as const),
   ...SSL_SECRET_KEYS.map((key) => [`ssl.${key}`, { container: "ssl", key }] as const),
@@ -393,27 +510,47 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The secret paths of `connection` that hold a value which is neither text nor null: a number, a boolean, a list or an
- * object. No credential has that shape, and `walkSecretFields` visits text only, so such a value would pass every seal
- * and every open unexamined; the server store refuses it by path (./connection-secrets.ts).
+ * The secret paths of `connection` under `classes` that hold a value which is neither text nor null: a number, a
+ * boolean, a list or an object, at a path of core's maps or at a root key its engine declares as secret. No credential
+ * has that shape, and `walkSecretFields` visits text only, so such a value would pass every seal and every open
+ * unexamined; the server store refuses it by path (./connection-secrets.ts). An undeclared key holding such a value is
+ * not secret, so it is not named.
  */
-export function nonTextSecretPaths<T extends SecretFieldRecord>(connection: T): string[] {
+export function nonTextSecretPaths<T extends SecretFieldRecord>(
+  connection: T,
+  classes: DeclaredFieldClasses | null,
+): string[] {
   const record = connection as unknown as Record<string, unknown>;
+  const declaredSecrets = (classes ?? []).filter(
+    (declared) => declared.class === "secret" && !isCoreField(declared.field),
+  );
   const paths: string[] = [];
-  for (const [path, { container, key }] of SECRET_PATHS) {
+  const targets: [string, { container?: "ssl" | "sshTunnel"; key: string }][] = [
+    ...SECRET_PATHS,
+    ...declaredSecrets.map(({ field }) => [field, { key: field }] as [string, { key: string }]),
+  ];
+  for (const [path, { container, key }] of targets) {
     const holder = container ? record[container] : record;
-    if (!isPlainObject(holder)) continue;
+    if (!isPlainObject(holder) || !Object.hasOwn(holder, key)) continue;
     const value = holder[key];
     if (value !== undefined && value !== null && typeof value !== "string") paths.push(path);
   }
   return paths;
 }
 
-/** A copy of `connection` without the values at `paths`, each one of `SECRET_PATHS`. The input is not changed. */
+/** Where `path` is written: a path of core's maps, or a root key of the record, named by the path itself. */
+function pathTarget(path: string): { container?: "ssl" | "sshTunnel"; key: string } {
+  return SECRET_PATHS.get(path) ?? { key: path };
+}
+
+/**
+ * A copy of `connection` without the values at `paths`, each a path `nonTextSecretPaths` names. The input is not
+ * changed.
+ */
 export function withoutSecretPaths<T extends SecretFieldRecord>(connection: T, paths: readonly string[]): T {
   const copy: Record<string, unknown> = { ...connection };
   for (const path of paths) {
-    const { container, key } = SECRET_PATHS.get(path)!;
+    const { container, key } = pathTarget(path);
     if (container) {
       const holder = { ...(copy[container] as Record<string, unknown>) };
       delete holder[key];
@@ -427,21 +564,27 @@ export function withoutSecretPaths<T extends SecretFieldRecord>(connection: T, p
 
 /**
  * A copy of `connection` with each value of `values` written at its path, the inverse of
- * `secretFieldValues`. The call throws on a path the classification does not call secret (a public
- * field, a container, `__proto__`) or on one whose container the connection does not have as an
- * object, which a hand-edited settings entry can hold as a string or a boolean: writing anything
- * else would let a stored secret overwrite a field nobody stored as one. The thrown message names
- * the path, never the value. The input is not changed; the record and each container written to
- * are copies, and a container no path writes into is left as it was.
+ * `secretFieldValues` under the same `classes`. The call throws on a path the classification does not call secret (a
+ * public field, a container, `__proto__`, a field the engine declares readable or does not declare) or on one whose
+ * container the connection does not have as an object, which a hand-edited settings entry can hold as a string or a
+ * boolean: writing anything else would let a stored secret overwrite a field nobody stored as one. With classes, a root
+ * path core's maps do not name is written where the engine declares it secret. The thrown message names the path,
+ * never the value. The input is not changed; the record and each container written to are
+ * copies, and a container no path writes into is left as it was.
  */
 export function withSecretFieldValues<T extends SecretFieldRecord>(
   connection: T,
   values: Readonly<Record<string, string>>,
+  classes: DeclaredFieldClasses | null,
 ): T {
   const copy: Record<string, unknown> = { ...connection };
   const copied = new Set<string>();
   for (const path of Object.keys(values)) {
-    const target = SECRET_PATHS.get(path);
+    const engineSecret =
+      classes !== null && !SECRET_PATHS.has(path) && !isCoreField(path) && declaredClassOf(classes, path) === "secret";
+    const target: { container?: "ssl" | "sshTunnel"; key: string } | undefined = engineSecret
+      ? { key: path }
+      : SECRET_PATHS.get(path);
     if (!target) throw new Error(`"${path}" is not a secret field of a connection.`);
     let record = copy;
     if (target.container) {
@@ -457,7 +600,7 @@ export function withSecretFieldValues<T extends SecretFieldRecord>(
       }
       record = copy[target.container] as Record<string, unknown>;
     }
-    record[target.key] = values[path];
+    setOwn(record, target.key, values[path]);
   }
   return copy as unknown as T;
 }

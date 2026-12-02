@@ -19,6 +19,8 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const PROVIDERS = path.join(ROOT, "src/lib/db/providers");
@@ -86,7 +88,9 @@ const namedIn = (sentence: string): string[] => [
 
 describe("the endOpenQueryTransaction implementer list", () => {
   test("the providers themselves are the list, and it is not empty", () => {
-    expect(implementers).toEqual(["duckdb", "postgres", "redis", "spark", "sqlite"]);
+    const stated = legacyEngineIds().filter((id) => censusOf(id).endsOpenQueryTransaction);
+    expect(stated.length).toBeGreaterThan(0);
+    expect(implementers).toEqual([...stated].sort());
   });
 
   for (const site of PROSE_SITES) {

@@ -3,13 +3,14 @@
  *
  * The gate reads the row its reader passes, the engine's catalog entry's `client.editor.dialect`, and no capabilities:
  * the row is known before provider-meta answers. The shipped rows are
- * passed as the generated registry holds them, and Qdrant's, Milvus's and Oxia's are the shipped rows that decline the
+ * passed as the generated registry holds them, and Qdrant's and Oxia's are the shipped rows that decline the
  * SQL formats; two rows crafted here, which no shipped dialect states, stand in for one that declines them and one that
  * offers them, so the rule is pinned apart from any engine.
  */
 import { describe, expect, test } from "bun:test";
 import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { type DialectOffers, offersSqlExport } from "@/lib/db/types";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const ROW: DialectOffers = {
   offersColumnProfiling: false,
@@ -25,13 +26,14 @@ describe("offersSqlExport", () => {
   });
 
   test("offers them to every shipped dialect whose record offers them", () => {
-    for (const dialect of ["libredb", "redis", "etcd"] as const) {
-      expect(offersSqlExport(QUERY_DIALECTS[dialect]), dialect).toBe(true);
+    // The dialects whose legacy declaration's row offers the SQL formats, read from the JSON.
+    const offering = shippedEngines().flatMap(({ layout, declaration: { editor } }) =>
+      layout === "legacy" && editor.dialect?.offersSqlExport ? [editor.dialect.name] : [],
+    );
+    expect(offering.length).toBeGreaterThan(0);
+    for (const dialect of offering) {
+      expect(offersSqlExport(QUERY_DIALECTS[dialect as keyof typeof QUERY_DIALECTS]), dialect).toBe(true);
     }
-  });
-
-  test("withholds them from milvus, whose record declines them (vector-family spec 5.7)", () => {
-    expect(offersSqlExport(QUERY_DIALECTS.milvus)).toBe(false);
   });
 
   test("withholds them from qdrant, whose record declines them (vector-family spec 3.10)", () => {

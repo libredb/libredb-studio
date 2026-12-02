@@ -6,13 +6,14 @@ import { describe, test, expect, mock, beforeAll, afterAll, beforeEach } from "b
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { SQLiteProvider } from "@/lib/db/providers/sql/sqlite";
-import { admittedFileConnection } from "@/lib/db/provider-files";
-import type { DatabaseConnection, QueryTab } from "@/lib/types";
+import { QueryError } from "@/lib/db/errors";
+import type { DatabaseProvider } from "@/lib/db/types";
+import type { DatabaseConnection, QueryResult, QueryTab } from "@/lib/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { editorEntryOf } from "../helpers/editor-session-entry";
+import { FakeLegacyProvider, LEGACY_STAND_IN, resetFakeLegacy } from "../helpers/fake-legacy-provider";
 
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -23,11 +24,14 @@ afterAll(forgetHostCore);
  * DISJOINT row sets.
  *
  * Every other test in this change measures one seam. This one measures the whole path at
- * once, with as little doubled as the harness allows: a real SQLite database holding 121
- * ordered rows, the real `SQLiteProvider`, the real `POST /api/db/query` handler, and the
- * real hooks of BOTH products. Only the session, the connection resolution and the
- * provider cache are stubbed, because those are how the route reaches a provider and not
- * what it does with one.
+ * once, with as little doubled as the harness allows: a stated table of 121 ordered rows
+ * answered by the fake legacy provider (tests/helpers/fake-legacy-provider.ts) behind the
+ * real legacy bridge, the real `POST /api/db/query` handler, and the real hooks of BOTH
+ * products. Only the session, the connection resolution and the provider cache are
+ * stubbed, because those are how the route reaches a provider and not what it does with
+ * one. The fake prepares a statement as a SQL provider does, with the core's own limiter,
+ * and answers the page that limiter's `LIMIT n OFFSET m` names, read from the statement it
+ * was sent (`answerOrders`), so a page the route asks for is the page the table holds.
  *
  * It exists because the two defects in the issue hid each other. The control was missing,
  * so nobody ever triggered the dropped offset behind it, and a suite of per-seam tests
@@ -44,7 +48,62 @@ afterAll(forgetHostCore);
 const PAGE_SIZE = 50;
 const SEEDED_ROWS = 121;
 
-let provider: SQLiteProvider;
+/** One row of the stated `orders` table. */
+interface OrderRow {
+  id: number;
+  label: string;
+}
+
+/** The stated `orders` table, in id order; the empty-page case moves 50 of its rows away and back. */
+const table: OrderRow[] = Array.from({ length: SEEDED_ROWS }, (_, index) => ({
+  id: index + 1,
+  label: `row-${index + 1}`,
+}));
+
+/**
+ * The base statements this file sends, closed: each one's rows of `table`. A statement's own `LIMIT` and the bound the
+ * core's limiter appends are read off its end (`BOUND`), so the base is what is left.
+ */
+const BASE_STATEMENTS: ReadonlyMap<string, (row: OrderRow) => boolean> = new Map([
+  ["SELECT * FROM orders ORDER BY id", () => true],
+  ["SELECT * FROM orders WHERE id <= 100 ORDER BY id", (row: OrderRow) => row.id <= 100],
+  ["SELECT id, label FROM orders WHERE id <= 3 ORDER BY id", (row: OrderRow) => row.id <= 3],
+]);
+
+/** The statement of the failed-page case, which names a table that is not there. */
+const MISSING_TABLE = "SELECT * FROM no_such_table ORDER BY id";
+
+/** The bound at a statement's end: its row count, and the offset when one is named. */
+const BOUND = / LIMIT (\d+)(?: OFFSET (\d+))?$/;
+
+/**
+ * The answer to `statement`: the rows of `table` its base statement selects, in id order, cut to its bound. A page that
+ * holds no row answers no columns, as SQLite answered one (measured: `SELECT * FROM orders ORDER BY id LIMIT 50 OFFSET
+ * 100` returned `rows: 0, fields: []`), the shape the empty-page case guards against.
+ *
+ * @throws {QueryError} For `MISSING_TABLE`, as an engine refuses a table that is not there.
+ * @throws {Error} Naming the statement, for a base statement this file does not state.
+ */
+function answerOrders(statement: string): QueryResult {
+  const bound = BOUND.exec(statement);
+  const base = bound === null ? statement : statement.slice(0, bound.index);
+  if (base === MISSING_TABLE) {
+    throw new QueryError("no such table: no_such_table", LEGACY_STAND_IN.type, statement);
+  }
+  const selects = BASE_STATEMENTS.get(base);
+  if (selects === undefined) throw new Error(`the stated table has no answer for ${statement}`);
+  const offset = Number(bound?.[2] ?? 0);
+  const selected = table.filter(selects).sort((left, right) => left.id - right.id);
+  const rows = selected.slice(offset, bound === null ? undefined : offset + Number(bound[1]));
+  return {
+    rows: rows.map((row) => ({ ...row })),
+    fields: rows.length === 0 ? [] : ["id", "label"],
+    rowCount: rows.length,
+    executionTime: 1,
+  };
+}
+
+let provider: FakeLegacyProvider;
 
 // The spread form, not a hand-written five-key stub: `src/lib/auth.ts` exports more
 // names than such a stub carries, and only one of them is being replaced here (backlog D85).
@@ -77,12 +136,12 @@ mock.module("@/lib/seed/resolve-connection", () => {
   };
 });
 
-// Only the editor's open, `getOrCreateEditorSession`, is replaced, and its entry hands back the REAL provider: the
-// route's `prepareQuery`, the driver's `LIMIT n OFFSET m` and the engine's own answer all stay.
+// Only the editor's open, `getOrCreateEditorSession`, is replaced, and its entry hands back the fake legacy provider:
+// the route's `prepareQuery`, the core limiter's `LIMIT n OFFSET m` and the stated table's answer all stay.
 const factoryModule = { ...(await import("@/lib/db/factory")) };
 mock.module("@/lib/db/factory", () => ({
   ...factoryModule,
-  getOrCreateEditorSession: mock(async () => editorEntryOf(provider)),
+  getOrCreateEditorSession: mock(async () => editorEntryOf(provider as unknown as DatabaseProvider)),
 }));
 
 const { POST } = await import("@/app/api/db/query/route");
@@ -91,9 +150,10 @@ const { useQueryAdapter } = await import("@/workspace/hooks/use-query-adapter");
 
 const connection: DatabaseConnection = {
   id: "conn-1",
-  name: "Seeded SQLite",
-  type: "sqlite",
-  database: ":memory:",
+  name: "Seeded stand-in",
+  type: LEGACY_STAND_IN.type,
+  host: "db.example.test",
+  database: "app",
   createdAt: new Date(0),
 };
 
@@ -160,17 +220,14 @@ async function callRoute(body: Record<string, unknown>) {
 }
 
 beforeAll(async () => {
-  // Admitted as Studio's provider factory admits it, so the provider opens the file core decided (FND-2 slice 3).
-  provider = new SQLiteProvider(admittedFileConnection({ ...connection }));
+  provider = new FakeLegacyProvider(connection);
   await provider.connect();
-  await provider.query("CREATE TABLE orders (id INTEGER PRIMARY KEY, label TEXT)");
-  for (let id = 1; id <= SEEDED_ROWS; id++) {
-    await provider.query(`INSERT INTO orders (id, label) VALUES (${id}, 'row-${id}')`);
-  }
+  FakeLegacyProvider.answer = answerOrders;
 });
 
 afterAll(async () => {
   await provider.disconnect();
+  resetFakeLegacy();
 });
 
 // ─── One matrix, both products ──────────────────────────────────────────────
@@ -527,10 +584,10 @@ describe.each(SHELLS)("$name: paging a seeded table end to end (#816)", (shell) 
   /**
    * A PAGE THAT COMES BACK EMPTY, because the table shrank between two clicks.
    *
-   * SQLite answers a query that matched nothing with `fields: []` (measured: `SELECT * FROM
-   * orders ORDER BY id LIMIT 50 OFFSET 100` returns `rows: 0, fields: []`), and both hooks
-   * rebuilt the tab's result from the NEW page, so the grid kept its rows and lost the
-   * columns they are rendered under: "50 rows / 0 columns", no headers and no cells.
+   * An engine can answer a query that matched nothing with `fields: []` (SQLite did, as
+   * `answerOrders` states, and the stated table answers so), and both hooks rebuilt the
+   * tab's result from the NEW page, so the grid kept its rows and lost the columns they
+   * are rendered under: "50 rows / 0 columns", no headers and no cells.
    *
    * A page of the same statement cannot change the shape, so the shape the rows on screen
    * were rendered under is what survives. Page one still offers a page two, the rows behind
@@ -547,12 +604,12 @@ describe.each(SHELLS)("$name: paging a seeded table end to end (#816)", (shell) 
     expect(fields).toEqual(["id", "label"]);
     expect(tabs[0].result!.pagination!.hasMore).toBe(true);
 
-    await provider.query("UPDATE orders SET id = id + 1000 WHERE id > 50 AND id <= 100");
+    for (const row of table) if (row.id > 50 && row.id <= 100) row.id += 1000;
     try {
       await hook.loadMore();
       await waitFor(() => expect(tabs[0].result!.pagination!.hasMore).toBe(false));
     } finally {
-      await provider.query("UPDATE orders SET id = id - 1000 WHERE id > 1050 AND id <= 1100");
+      for (const row of table) if (row.id > 1050 && row.id <= 1100) row.id -= 1000;
     }
     expect(tabs[0].result!.rows).toHaveLength(PAGE_SIZE);
     expect(tabs[0].result!.rowCount).toBe(PAGE_SIZE);

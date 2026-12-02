@@ -5,11 +5,11 @@
  * (docs/providers/CONTRACT.md, clause M-15).
  *
  * A declaration's authored members, `AUTHORED_MEMBERS` (`id`, `displayName`, `location`, and of `connection` its
- * `fields`, `defaults`, `seedOnly`, `refused`, of its `connectionString` the `accepted`, `dialogOffersUri`, `scheme`,
- * `urlTls`, `paste` and `seedCheck`, and its `tls`, `readsTrustMaterial`, `dialog`, `hostUriSchemes`,
- * `credentialWarnings`, `fieldRules`, `hostHint`, `hostIdentity`, `import` and `connectBudgetMs`, and its claims
- * `sshTunnel`, `hostPathFields`, `opensLocalFile`, `serverLevelWithoutDatabase` and `agentCredential`, of `facets` its
- * `monitoring`, `maintenance`, `maintenanceSpecs` and `agentReadings`, of `agent` its `statementLanguage` and
+ * `fields`, `declaredFields`, `defaults`, `seedOnly`, `refused`, of its `connectionString` the `accepted`,
+ * `dialogOffersUri`, `scheme`, `urlTls`, `paste` and `seedCheck`, and its `tls`, `readsTrustMaterial`, `dialog`,
+ * `hostUriSchemes`, `credentialWarnings`, `fieldRules`, `hostHint`, `hostIdentity`, `import` and `connectBudgetMs`, and
+ * its claims `sshTunnel`, `hostPathFields`, `opensLocalFile`, `serverLevelWithoutDatabase` and `agentCredential`, of
+ * `facets` its `monitoring`, `maintenance`, `maintenanceSpecs` and `agentReadings`, of `agent` its `statementLanguage` and
  * `overlay`, the whole `statementLanguageData`, of `editor` its `commitKeyword`, `consentDeadline`,
  * `fenceAliases`, `dialect` and `language`, of `sqlText` its `readsSqlText`, `grammar`, `redaction`, `updateTarget`
  * and `completion`, and the whole `sqlWriting`, `migrationDdl`, `sqlGenerators`, `policy`, `mcp` and `safeguards`), are
@@ -43,7 +43,7 @@
  * functions of its own.
  *
  * A function a table holds is named, never carried, and named by the slot it fills, one convention for every engine, a
- * shared SQL writing function apart (below): written by hand in the authored connection string members, `urlTls` for
+ * shared SQL writing or migration DDL function apart (below): written by hand in the authored connection string members, `urlTls` for
  * the connection string's URL TLS reader, `pasteReader` for its paste reader (one name for the reader's claims, names
  * and parse) and `seedCheck` for its seed load check, which Studio's connection string function table in
  * src/lib/db/connection-string/index.ts binds, and, written by hand in the authored connection form members,
@@ -77,7 +77,8 @@
  * catalog generator projects it into src/lib/db/engine-catalog/migration-ddl.generated.ts, from which Studio composes
  * each engine's migration DDL row (clause M-80). A refused form is its refusal line, its null transaction wrapper and
  * its reasons; a written form is its transaction wrapper as `{ begin, commit }` or null, its CREATE TABLE by its kind,
- * each function named by its slot, `createTablePrimaryKey` and `createTableForeignKey` for a written CREATE TABLE's
+ * each shared function named by its vocabulary name, the SDK's `SHARED_MIGRATION_DDL_FUNCTIONS`, and each function of
+ * the engine's own by its slot, `createTablePrimaryKey` and `createTableForeignKey` for a written CREATE TABLE's
  * key writers, `createTableRefusal` for a refused one's line, and `columnDef`, `createIndex`, `dropIndex`,
  * `addForeignKey`, `dropForeignKey`, `addColumn`, `dropColumn`, `modifyColumn` and `dropTable` for the statement
  * writers, each bound by Studio's migration DDL function table in src/lib/db/migration-ddl/index.ts, and its reasons.
@@ -151,7 +152,8 @@
  * editors and editor languages (scripts/generate-engine-catalog.ts, clause M-77), which hold every declaration of one
  * dialect, tab type or language to one statement. A language's registration, completion source and formatter, and a
  * console's grammar and routes, stay browser code Studio's editor reads, composed with the accent and console the
- * declarations state (src/lib/db/editor-language/index.ts).
+ * declarations state (src/lib/db/editor-language/index.ts), except a console whose grammar and routes the declaration
+ * states as data (`editor.language.consoleData`), which the editor reads from that data.
  *
  * Every built declaration is held to the names Studio holds, `STUDIO_HELD_NAMES` (src/lib/db/studio-held-names.ts),
  * the four tables admission and this script share: a declaration stating an explain format, query language, Monaco
@@ -162,7 +164,8 @@
  * strategies and the tab types. The dialects, the Monaco languages and the formatter languages are projected from the
  * committed declarations themselves, so for those the check holds a declaration to the committed projection, and
  * Studio's code holds the names further: a dialect by the provider's typed capabilities, a Monaco language by the type
- * of `DIALECT_EDITORS` and by `EDITOR_LANGUAGES`' refusal at load of a language it holds no code for, and a formatter
+ * of `DIALECT_EDITORS` and by `EDITOR_LANGUAGES`' refusal at load of a language it holds neither code nor console data
+ * for, and a formatter
  * language by the SQL formatter, which refuses a language sql-formatter does not format.
  *
  * Run: bun scripts/generate-engine-declarations.ts --write | --check [--out <directory>]
@@ -520,6 +523,7 @@ export function buildEngineDeclaration(
     location: authored.location,
     connection: {
       fields: authored.connection.fields,
+      declaredFields: authored.connection.declaredFields,
       defaults: authored.connection.defaults,
       seedOnly: authored.connection.seedOnly,
       refused: authored.connection.refused,

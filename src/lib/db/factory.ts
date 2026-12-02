@@ -13,7 +13,8 @@
  * record: a legacy record's through `getOrCreateProvider`'s body, keyed by `editorCacheKey`, and a package's through
  * the package's own `open`, keyed by `package\0<package name>\0<frame>`, the frame `frameCacheKey`
  * (./provider-cache-key) answers, so a legacy and a package's key never meet. Both run through the cache's one open table
- * (clause C-44) under the engine's connect budget (clause C-55). The sweep, a removal, the close of the caches and
+ * (clause C-44) under the engine's connect budget (clause C-55), and both open a connection's SSH tunnel through the one
+ * tunnel pool where the record offers one (`openCachedSession` for a package's sessions, clause C-109). The sweep, a removal, the close of the caches and
  * `getProviderCacheStats` read every entry alike; an entry's teardown is chosen by its form, never by its engine: a
  * legacy provider's rolls back an open transaction and disconnects it, a package's session is closed under a cleanup
  * context with no rollback step (`teardownContractSession` in @/lib/provider-host/core/contract-session), each under
@@ -56,16 +57,21 @@ import { createSSHTunnel, closeSSHTunnel, releaseUnopenedTunnel, tunnelProviderO
 import type { TunnelInfo } from "@/lib/ssh/tunnel";
 import { isEnvelopeClaim } from "@/lib/storage/envelope-claim";
 import { frameCacheKey, providerCacheKey, providerOwner } from "./provider-cache-key";
-import { assertConnectionIsPlainData, providerFields } from "./provider-connection";
-import { decideTunnel } from "./tunnel-decision";
+import { assertConnectionIsPlainData, isPlainData, providerFields } from "./provider-connection";
+import { decideTunnel, type TunnelDecision } from "./tunnel-decision";
 import { supportsQueryCancel } from "./query-cancel";
 import { egressDecision } from "./egress-decision";
 import { registerOwnerRemoval } from "./owner-removal";
-import { sessionCapacity } from "./session-capacity";
+import { type SessionCapacity, sessionCapacity } from "./session-capacity";
 import { assertStatementsReviewed } from "./statement-review";
 import { clientCapabilities } from "./client-capabilities";
 import { IDLE_TIMEOUT_MS, SWEEP_INTERVAL_MS } from "./idle-sweep";
-import { type ProviderTextScrub, providerTextScrub, withholdProviderError } from "./operations/provider-text";
+import {
+  connectionTextScrub,
+  type ProviderTextScrub,
+  providerTextScrub,
+  withholdProviderError,
+} from "./operations/provider-text";
 import {
   type EngineConnection,
   type EngineRecord,
@@ -77,7 +83,7 @@ import {
 } from "./server-catalog";
 import {
   assertClaimsGranted,
-  assertOpenable,
+  assertOpenableBeforeTunnel,
   assertOwnerPoolHonoured,
   assertProviderEnabled,
   assertReadOnlyHonoured,
@@ -96,7 +102,7 @@ import { enabledProviderTypes } from "./enabled-providers";
 import { type DatabaseType, TUNNEL_FAR_END, type WithTunnelFarEnd } from "@/lib/types";
 import { logger } from "@/lib/logger";
 import { onProviderCacheClose } from "@/lib/shutdown";
-import { getAppVersion } from "@/lib/app-version";
+import { callStudioVersion, getAppVersion } from "@/lib/app-version";
 import {
   createOpenFlights,
   type DiscardedFlight,
@@ -183,11 +189,13 @@ import * as path from "path";
  *   with no boot hook reads the file and keeps the outcome, and an invalid file refuses every such build, before the
  *   log line, while every other engine is built as before
  * @throws DatabaseConfigError if a SQLite, DuckDB or LibreDB connection names one of Studio's own storage files, a
- *   path holding a NUL byte, a file name that is not text, a path the reserved check cannot read or, for SQLite, a
- *   connection string with no file after `file:`, before the provider is built (see admittedFileConnection),
+ *   path in a providers directory or in a state directory an engine declares, a path holding a NUL byte, a file name
+ *   that is not text, a path the reserved check cannot read or, for SQLite, a connection string with no file after
+ *   `file:`, before the provider is built (see admittedFileConnection),
  *   if an OPC UA connection's client certificate or private key path names one of Studio's own storage files, holds a
  *   NUL byte, is not text or cannot be checked, naming the field (see admittedHostPathConnection),
- *   or if an OPC UA connection is built while `LIBREDB_OPCUA_PKI_ROOT` is relative (see opcuaPkiRoot)
+ *   or if an engine whose record declares a state directory is built while the variable it declares is relative (see
+ *   stateDirectoryRoot in ./provider-files)
  *
  * Every error raised while the provider is built, each refusal above and a provider constructor's own, answers `outcome`
  * `not-sent` (`buildPhase` in ./errors): a build sends no statement.
@@ -361,7 +369,7 @@ export async function readProviderDeclarations(
  * Two things closed it: `TunnelInfo` now carries `remoteHost`/`remotePort`, and the pool keys on
  * them and on the bastion route, so a request for a forward nothing has opened opens its own.
  */
-function tunnelledConnection(base: DatabaseConnection, tunnel: TunnelInfo): DatabaseConnection & WithTunnelFarEnd {
+function tunnelledConnection<T extends EngineConnection>(base: T, tunnel: TunnelInfo): T & WithTunnelFarEnd {
   return {
     ...base,
     host: tunnel.localHost,
@@ -432,14 +440,39 @@ async function releaseTunnelOfUnopenedProvider(
  * pooled paths apply): one that is malformed, on an engine that takes none, or on a
  * connection with no host and port to forward to (a connection-string connection) is
  * refused before anything is dialled or run.
+ *
+ * This is the published entry point (`@libredb/studio/providers`), for any engine the server catalog serves, a legacy
+ * engine's or a provider package's: its type is read first, and one that names no engine, or an unavailable one, is
+ * refused by name. A package engine's connection is tunnelled for the published library's session-backed provider,
+ * whose open hands the package the tunnel's local end and far end (src/lib/provider-host/session-backed-provider.ts).
+ * Test Connection runs the same scope over any engine's record through `withEngineOneShotTunnel`.
  */
 export async function withOneShotTunnel<T>(
   connection: DatabaseConnection,
   run: (effective: DatabaseConnection) => Promise<T>,
 ): Promise<T> {
-  // First, before the tunnel is dialled: a type that names no provider is refused by name (FND-1). The checks below
-  // read the engine's record (./open-check).
-  const engine = legacyProviderEngine(connection.type);
+  // First, before the tunnel is dialled: a type that names no engine is refused by name (FND-1).
+  const engine = servedEngineRecord(connection.type);
+  // The scrub reaches every provider of the connection (`"any"`), as the callers build theirs with the connection's own
+  // credentials.
+  return await withEngineOneShotTunnel(connection, engine, providerTextScrub(connection, "any"), run);
+}
+
+/**
+ * `withOneShotTunnel`'s scope over `engine`, the record of `connection`'s engine as the server catalog serves it, a
+ * legacy engine's or a provider package's: Test Connection's tunnel (`testConnection` in src/lib/api/test-connection.ts)
+ * for a record that offers one. A package's session, opened by `run` over the tunnelled copy, is handed the tunnel's
+ * local end and its far end (`packageOpenContext` in src/lib/provider-host/open-context.ts), and is closed inside `run`
+ * before this scope closes the tunnel. A failure to close the tunnel is logged through `scrub`, the caller's scrub of
+ * the connection.
+ */
+export async function withEngineOneShotTunnel<C extends EngineConnection, T>(
+  connection: C,
+  engine: EngineRecord,
+  scrub: ProviderTextScrub,
+  run: (effective: C) => Promise<T>,
+): Promise<T> {
+  // The checks below read the engine's record (./open-check).
   assertProviderEnabled(engine);
   assertReadOnlyHonoured(engine, connection);
   assertClaimsGranted(engine);
@@ -462,10 +495,8 @@ export async function withOneShotTunnel<T>(
     return await run(tunnelledConnection(connection, tunnel));
   } finally {
     // Logged through the connection's scrub, not rethrown: a failing teardown must not replace the caller's error,
-    // which is the one that says why the database connection did not work. The scrub reaches every provider of the
-    // connection (`"any"`), as the callers build theirs with the connection's own credentials.
+    // which is the one that says why the database connection did not work.
     await tunnel.close().catch((error: unknown) => {
-      const scrub = providerTextScrub(connection, "any");
       logger.warn(`[DB] Error closing a one-shot SSH tunnel`, {
         connectionId: connection.id,
         error: String(withholdProviderError(scrub, error)),
@@ -889,7 +920,7 @@ const profiledProviderCache = new Map<string, CachedSession>();
  * The profiled cache's key, which is the shared cache's key with the profile framed onto it
  * (GHSA-3wh2-8x78-jfw4). It used to be `${profile}::${connection.id}`, so it carried the same
  * forgeable id and was reachable by the same forgery - reproduced on this path too, in
- * `tests/isolated/factory.test.ts`. {@link providerCacheKey} states the whole argument.
+ * `tests/isolated/factory-legacy-provider.test.ts`. {@link providerCacheKey} states the whole argument.
  *
  * The profile stays in the key because the two caches' isolation is per profile: an
  * `agent-read-only` acquisition may never be served what `agent-operations` opened.
@@ -1104,7 +1135,7 @@ async function teardownProvider(
  * connection, kind and code, never its text.
  */
 async function teardownSession(connectionId: string, opened: OpenedPackageSession): Promise<boolean> {
-  const outcome = await teardownContractSession(opened.session, opened.env);
+  const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress, callStudioVersion());
   if (outcome.close === "done") return true;
   logger.warn(
     outcome.close === "timed-out"
@@ -1390,7 +1421,8 @@ async function openWritable(
   const owner = providerOwner(connection, execution.owner);
   // Which session serves the call (docs/providers/CONTRACT.md, clause C-66): the host's class, from Studio's records and
   // the connection alone, decides whether a tree, monitoring or health read, or a kill, shares the editor's session.
-  const session = reads === "tree" && sessionCapacity(connection) === "several" ? METADATA_SESSION : EDITOR_SESSION;
+  const session =
+    reads === "tree" && sessionCapacity(connection, connection.type) === "several" ? METADATA_SESSION : EDITOR_SESSION;
   const frame = await editorCacheKey(connection, execution);
   const cacheKey = session.key(frame);
   // The metadata session's pool size, shared or owned: the caller's other pool options stand, and the owner's share is
@@ -1581,14 +1613,15 @@ async function openEditorProvider(
  * are cached with (`openPackageEntry`), so a removal by this key names both. A connection without an id is refused
  * before the key frames it, as in `getOrCreateProvider` (#1539), naming its engine's legacy provider where it has one.
  *
- * Exported for two callers that must name a cached entry without deriving a second key, as `profiledCacheKey` is for its
- * own. The transaction route records the key a governed `begin` resolved, and a later request that resolves another
+ * Exported for three callers that must name a cached entry without deriving a second key, as `profiledCacheKey` is for
+ * its own. The transaction route records the key a governed `begin` resolved, and a later request that resolves another
  * one, because the owner's grant level or the connection's credential changed, has the transaction rolled back on the
  * editor entry {@link findCachedEditorEntry} answers for the connection and the recorded key
  * (docs/GOVERNANCE.md#per-user-providers). And without
  * governance the disconnect route removes only the entries the caller's own record names, its editor entry and its
- * execution-profile entries, by the key scope of `removeProvider` (docs/SECURITY.md, note 0.9). The package does not
- * re-export it.
+ * execution-profile entries, by the key scope of `removeProvider` (docs/SECURITY.md, note 0.9). And provider-meta reads
+ * the run controls of the caller's own open editor session (`cachedSessionRunControls` in
+ * src/lib/api/session-run-controls.ts). The package does not re-export it.
  */
 export async function editorCacheKey(
   connection: EngineConnection,
@@ -1613,8 +1646,11 @@ export async function editorCacheKey(
  * ./connection-fingerprint), a type names one record, and an editor entry's key is its frame for a record that offers a
  * legacy provider and its package's name and its frame for a provider package's, so one connection id and one frame
  * name one key. For `cachedEditorConsoleTarget` in src/lib/api/editor-provider.ts, on which the transaction route rolls
- * back a transaction whose owner's credential changed (docs/GOVERNANCE.md#per-user-providers); the package does not
- * re-export it.
+ * back a transaction whose owner's credential changed (docs/GOVERNANCE.md#per-user-providers), and for the published
+ * library's cached session-backed provider (`cachedSessionBackedProvider` in
+ * src/lib/provider-host/session-backed-provider.ts), which reads whether the entry it acquired is still the cache's
+ * before every member, and for `cachedSessionRunControls` in src/lib/api/session-run-controls.ts, on which provider-meta
+ * answers an open editor session's run controls; the package does not re-export it.
  */
 export function findCachedEditorEntry(connectionId: string, frame: string): CachedSession | null {
   for (const entry of providerCache.values()) {
@@ -1635,10 +1671,12 @@ export function findCachedEditorEntry(connectionId: string, frame: string): Cach
  *
  * A record that offers a legacy provider opens through `getOrCreateProvider`'s body, whose checks, key and refusals
  * are that entry point's own (its type is read by name first, FND-1), with no provider options. A provider package's
- * record is checked first (`assertOpenable` in ./open-check), keyed by its package's name and the frame `frameCacheKey`
- * answers, and opened through the package's own `open` within the engine's connect budget (`openPackageEntry`).
+ * record is checked first (`assertOpenableBeforeTunnel` in ./open-check), keyed by its package's name and the frame
+ * `frameCacheKey` answers, and opened through the package's own `open` within the engine's connect budget
+ * (`openPackageEntry`).
  *
- * @throws {DatabaseConfigError} Not-sent, for a package's connection with no id or one a check refuses.
+ * @throws {DatabaseConfigError} Not-sent, for a package's connection with no id, one a check refuses or one naming a
+ *   local file core does not admit (`packageOpenContext` in src/lib/provider-host/open-context.ts).
  * @throws {StudioTimeoutRefusal} Not-sent, when the engine's connect budget ended the open.
  * @throws {ConnectionError} Not-sent, when a removal or a cache close overtook the open.
  * @throws A legacy provider's error as `getOrCreateProvider` raises it, or the package's error by reference, marked
@@ -1661,8 +1699,10 @@ export async function getOrCreateEditorSession(
  *
  * - A record that offers a legacy provider: `getOrCreateMetadataProvider`'s body (`openWritable`), whose checks, key,
  *   pool, entry and refusals are that entry point's own.
- * - A provider package's record whose connection serves one session (`sessionCapacity`, from its register row): the
- *   editor's session, as `getOrCreateEditorSession` answers it.
+ * - A provider package's record whose connection serves one session (`sessionCapacity`, from its register row, or an
+ *   in-memory database where its record grants a local file): the editor's session, as `getOrCreateEditorSession`
+ *   answers it. The class is read first, so a name the file admission refuses is refused there by the admission's
+ *   sentence, not-sent and naming no provider (`packageSessionCapacity`).
  * - Every other provider package's record: a session of its own, opened through its package as the editor's is
  *   (`openPackageEntry`), cached in the metadata cache under the editor's key with the metadata frame, its entry's
  *   frame the editor's, so every removal that names the editor's entry names it too, and opened with a pool of at most
@@ -1683,8 +1723,24 @@ export async function getOrCreateMetadataSession(
   wait?: OpenWait,
 ): Promise<CachedSession> {
   if (offersLegacyProvider(engine, connection)) return openWritable(connection, {}, execution, wait, "tree");
-  if (sessionCapacity(connection) === "one") return getOrCreateEditorSession(connection, engine, execution, wait);
+  if (packageSessionCapacity(connection) === "one")
+    return getOrCreateEditorSession(connection, engine, execution, wait);
   return openPackageEntry(connection, engine, execution, wait, PACKAGE_METADATA_PLACE);
+}
+
+/**
+ * The session capacity class of a provider package's connection (`sessionCapacity`), read in the package form: a
+ * refusal of the name it reads names no provider, and is marked not-sent, since nothing reached the package.
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a name the file admission refuses.
+ */
+function packageSessionCapacity(connection: EngineConnection): SessionCapacity {
+  try {
+    return sessionCapacity(connection, undefined);
+  } catch (error) {
+    markNotSent(error);
+    throw error;
+  }
 }
 
 /** Where a provider package's session is cached and opened: its cache, its opens in flight, its key and its pool. */
@@ -1773,10 +1829,13 @@ function notSentRefusal(sentence: string, code: ExecutionProfileDenyCode): Studi
 
 /**
  * The refusal `getOrCreateReadOnlyStatementSession` throws for every connection of `engine` by its record alone, with
- * its sentence and code, or null where its record keeps none of them: an engine read only beneath the read roots a seed
- * declares (`grants.readRootsRequired`), then an engine whose connections serve one session (`grants.servesOneSession`).
- * Read by the opener and by MCP's served set (src/lib/mcp/tools/served-engines.ts), so a statement tool never names an
- * engine whose session it could never open. Pure: it reads the record and throws nothing.
+ * its sentence and code, or null where its record keeps none: an engine read only beneath the read roots a seed
+ * declares (`grants.readRootsRequired`). An engine whose connections serve one session (`grants.servesOneSession`) is
+ * refused nothing here: that class names the session the editor's tree, monitoring and health reads run on (C-66),
+ * and its read-only statement session opens beside the editor's, as the execution-profile acquisition opens a legacy
+ * one-session engine's own provider beside the editor's (C-118). Read by the opener and by MCP's served set
+ * (src/lib/mcp/tools/served-engines.ts), so a statement tool never names an engine whose session it could never open.
+ * Pure: it reads the record and throws nothing.
  */
 export function readOnlyStatementRecordRefusal(
   engine: EngineRecord,
@@ -1784,12 +1843,6 @@ export function readOnlyStatementRecordRefusal(
   if (engine.grants.readRootsRequired) {
     return {
       sentence: `${engine.displayName} reads only beneath the read roots a seed declares, and a provider package's open receives no read roots, so Studio opens no read-only statement session on it.`,
-      code: "PROFILE_UNSUPPORTED_BY_PROVIDER",
-    };
-  }
-  if (engine.grants.servesOneSession !== null) {
-    return {
-      sentence: `${engine.displayName} serves one session per connection, which the editor holds, so Studio opens no second, read-only statement session on it.`,
       code: "PROFILE_UNSUPPORTED_BY_PROVIDER",
     };
   }
@@ -1819,18 +1872,25 @@ export function readOnlyStatementRecordRefusal(
  * 3. an engine whose record does not grant agent execution (`assertStatementsReviewed`), `PROFILE_ENGINE_NOT_REVIEWED`;
  * 4. an engine read only beneath the read roots a seed declares (`grants.readRootsRequired`), since a package's open
  *    receives no read roots (C-109), `PROFILE_UNSUPPORTED_BY_PROVIDER` (`readOnlyStatementRecordRefusal`);
- * 5. an engine whose connections serve one session (`grants.servesOneSession`), which the editor holds, so no second
- *    session opens beside it, `PROFILE_UNSUPPORTED_BY_PROVIDER` (`readOnlyStatementRecordRefusal`);
- * 6. a connection that configures an agent credential, which a package's open does not receive (C-109),
- *    `AGENT_CREDENTIAL_NOT_TAKEN`.
+ * 5. then, as for every read-only session (`openPackageEntry`): a connection with no id, a connection that is not plain
+ *    data, an agent credential the record's grant does not take (`agentSessionConnection`), and core's one ordered open
+ *    check on the connection the package is handed.
  *
- * A seventh refusal comes after the open and before the cache: a session whose open's refinement withdrew `readOnly`
+ * The session opens as the seed's agent credential where the connection states one (`agentSessionConnection`), so a
+ * connection with two faults is refused for its agent credential before the open check's first step.
+ *
+ * An engine whose connections serve one session (`grants.servesOneSession`) gets one here as any other engine does,
+ * beside the editor's session, since that class names only the session the editor's tree, monitoring and health reads
+ * run on (C-66).
+ *
+ * A sixth refusal comes after the open and before the cache: a session whose open's refinement withdrew `readOnly`
  * from the request fields execute honours, which the record's offer, composed from the manifest, cannot show, is closed
  * under the teardown's deadlines and refused, `PROFILE_UNSUPPORTED_BY_PROVIDER`, marked not-sent; nothing is cached, so
  * the next call opens again and is refused again (`openCachedSession`).
  *
  * @throws {Error} A host defect, for a record that offers a legacy provider.
- * @throws {StudioProfileRefusal} Not-sent, for each refusal above, the seventh included.
+ * @throws {StudioProfileRefusal} Not-sent, for each refusal above, the sixth included, and for an agent credential the
+ * record's grant does not take.
  * @throws As `getOrCreateEditorSession` throws for a provider package's record.
  */
 export async function getOrCreateReadOnlyStatementSession(
@@ -1858,12 +1918,6 @@ export async function getOrCreateReadOnlyStatementSession(
   }
   const refused = readOnlyStatementRecordRefusal(engine);
   if (refused !== null) throw notSentRefusal(refused.sentence, refused.code);
-  if (connection.agentUser || connection.agentPassword) {
-    throw notSentRefusal(
-      `Connection "${connection.id}" configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, which receives no agent credential, so no read-only statement session opens on it.`,
-      "AGENT_CREDENTIAL_NOT_TAKEN",
-    );
-  }
   return openPackageEntry(connection, engine, execution, wait, PACKAGE_READ_ONLY_STATEMENT_PLACE);
 }
 
@@ -1872,27 +1926,31 @@ export async function getOrCreateReadOnlyStatementSession(
  * C-66 and C-109), the cache's entry: the session agent mode's grounding walk and curated readings and MCP's
  * `inspect_schema` read a package engine on without sending a statement (`readOnlyMetadataSession` in
  * src/lib/api/editor-provider.ts, the one caller). It is opened through the package's own `open` as the editor's
- * session is (`openPackageEntry`), with the editor's checks and key, under the read-only policy that sends no
- * statement, `readOnly` without `sendsStatements` (`packageOpenContext` in src/lib/provider-host/open-context.ts), so
+ * session is (`openPackageEntry`), with the editor's checks and key, under the read-only policy that does not send the
+ * model's statements, `readOnly` without `sendsStatements` (`packageOpenContext` in src/lib/provider-host/open-context.ts), so
  * the package may answer these reads less than it answers the editor, and the session takes no read-only execute.
  * It is cached in the profiled cache (`PACKAGE_READ_ONLY_METADATA_PLACE`), beside the editor's, the metadata and the
  * read-only statement sessions and never answered for any of them, counted by `getExecutionProfileCacheStats`,
  * opened once per key (C-44), kept by the idle sweep while a read runs on it (`running`), and leaves with the sweep,
  * with every removal that names its connection, its owner or its record's key, and with the caches' teardown under the
  * teardown's deadlines (C-45). A caller that waits with a signal of its own hands it as `wait`, as
- * `getOrCreateEditorSession` takes it. On a connection that serves one session (`sessionCapacity`) it answers the
- * editor's session, as `getOrCreateMetadataSession` does there (C-66).
+ * `getOrCreateEditorSession` takes it. On a connection of either session capacity class (`sessionCapacity`) it opens
+ * beside the editor's session, as the execution-profile acquisition opens a legacy one-session engine's own provider
+ * beside the editor's (C-66).
  *
- * It gates no statement review, read roots or one-session refusal, since the session is sent no statement, as the
- * execution-profile acquisition gates none for a profile that sends none. Each connection it cannot open one for is
- * refused by name before any cache read or open, every refusal marked not-sent, in this order:
+ * It gates no statement review or read roots, since the session is sent no statement a model or a caller wrote, only
+ * the statements the engine's own dialect composed (clause M-69), as the execution-profile acquisition gates none for
+ * the operations profile, whose session a bundled engine's composed statistics read is sent on. It opens as the seed's agent credential where the connection
+ * states one, as the read-only statement session does (`agentSessionConnection`). Each connection it cannot open one
+ * for is refused by name before any cache read or open, every refusal marked not-sent, in this order:
  * 1. a record that offers a legacy provider, a host defect: a legacy record's agent and MCP reads go through the
  *    execution-profile acquisition (`acquireExecutionProfileProvider`);
- * 2. a connection that configures an agent credential, which a package's open does not receive (C-109),
- *    `AGENT_CREDENTIAL_NOT_TAKEN`, as the read-only statement session refuses it.
+ * 2. then, as for every read-only session (`openPackageEntry`): a connection with no id, a connection that is not plain
+ *    data, an agent credential the record's grant does not take (`agentSessionConnection`), and core's one ordered open
+ *    check on the connection the package is handed.
  *
  * @throws {Error} A host defect, for a record that offers a legacy provider.
- * @throws {StudioProfileRefusal} Not-sent, for a connection that configures an agent credential.
+ * @throws {StudioProfileRefusal} Not-sent, for an agent credential the record's grant does not take.
  * @throws As `getOrCreateEditorSession` throws for a provider package's record.
  */
 export async function getOrCreateReadOnlyMetadataSession(
@@ -1906,20 +1964,18 @@ export async function getOrCreateReadOnlyMetadataSession(
       "The factory opens a read-only metadata session only through a provider package, and this caller handed it a legacy engine's record, whose agent and MCP reads go through the execution-profile acquisition: a host defect.",
     );
   }
-  if (connection.agentUser || connection.agentPassword) {
-    throw notSentRefusal(
-      `Connection "${connection.id}" configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, which receives no agent credential, so no read-only metadata session opens on it.`,
-      "AGENT_CREDENTIAL_NOT_TAKEN",
-    );
-  }
-  if (sessionCapacity(connection) === "one") return getOrCreateEditorSession(connection, engine, execution, wait);
   return openPackageEntry(connection, engine, execution, wait, PACKAGE_READ_ONLY_METADATA_PLACE);
 }
 
 /**
  * The session of a provider package's record that `place` caches, the cache's entry: the cached one, else the open in
- * flight under its key or a new one (`openCachedSession`). The record is checked first (`assertOpenable` in
- * ./open-check) and keyed by its package's name and the frame `frameCacheKey` answers, which is the entry's frame.
+ * flight under its key or a new one (`openCachedSession`). A place whose policy is read-only opens as the connection
+ * `agentSessionConnection` answers, the seed's agent credential where the connection states one, and every other place
+ * as the connection as given. The connection the package is handed is checked first (`assertOpenableBeforeTunnel` in
+ * ./open-check, which takes a tunnel that is on and not yet opened), and the entry is keyed by its package's name and
+ * the frame `frameCacheKey` answers for the connection as given, which is the entry's frame, the editor's key, and
+ * frames the tunnel's route as a legacy key does; that frame's credentials digest frames the agent credential too, so
+ * a connection that differs only in it opens an entry of its own.
  */
 async function openPackageEntry(
   connection: EngineConnection,
@@ -1929,11 +1985,24 @@ async function openPackageEntry(
   place: PackagePlace,
 ): Promise<CachedSession> {
   if (!connection.id) throw refused("Connection ID is required");
-  assertOpenable(engine, connection, execution, "connect");
+  // Derived from the policy itself, so no place of this cache can state a read-only policy and open as the connection's
+  // own login; the library's one-shot open (`openEngineOnce`) is no place and hands the connection as given.
+  const opensAs = place.execution.readOnly === true ? agentSessionConnection(engine, connection) : connection;
+  // The file access posture as a definite boolean, absent read as denied, as the legacy cached path reads it
+  // (`openWritable`): the check, the key and the open all read this one, so a record whose grant refuses a denied
+  // posture refuses an absent one here too. A context that is not plain data is checked as given and refused at its
+  // step, since a copy of it could answer differently from the object the caller handed.
+  const allowExternalFileAccess = execution.allowExternalFileAccess === true;
+  const framed: EditorExecutionContext = isPlainData(execution) ? { ...execution, allowExternalFileAccess } : execution;
+  assertOpenableBeforeTunnel(engine, opensAs, framed);
+  // Pure, and already passed by the check above, which refused every tunnel this would refuse.
+  const tunnelDecision = decideTunnel(opensAs, engine);
   const owner = engine.grants.singleWriterFile ? undefined : execution.owner;
   const frame = await frameCacheKey(connection, {
     readsPosture: engine.grants.readsFileAccessPosture,
-    allowExternalFileAccess: execution.allowExternalFileAccess === true,
+    declaredKeyFields: engine.connection.cacheKeyFields,
+    fingerprintFields: engine.connection.fingerprintFields,
+    allowExternalFileAccess,
     owner,
   });
   const key = place.key(`package\u0000${servedPackage(engine).name}\u0000${frame}`);
@@ -1949,14 +2018,11 @@ async function openPackageEntry(
     budget: packageConnectBudget(engine),
     name: sessionName(connection.id, engine),
   };
-  // The open is handed the posture as the caller gave it, so the open check `openEngine` runs reads what the check
-  // above read; `packageOpenContext` hands the package the definite boolean. The derived boolean frames the key alone.
-  // The place adds the read-only statement policy for a read-only statement session, the read-only policy for a
-  // read-only metadata session, and nothing for any other.
+  // The open is handed the posture the check above read, so the open check `openEngine` runs reads the same one, and
+  // `packageOpenContext` hands it to the package. The place adds the read-only statement policy for a read-only
+  // statement session, the read-only policy for a read-only metadata session, and nothing for any other.
   const opened: ProviderExecutionContext = {
-    ...(execution.allowExternalFileAccess !== undefined && {
-      allowExternalFileAccess: execution.allowExternalFileAccess,
-    }),
+    allowExternalFileAccess,
     ...(owner !== undefined && { owner, ownerPoolMax: execution.ownerPoolMax }),
     ...place.execution,
   };
@@ -1964,7 +2030,7 @@ async function openPackageEntry(
     place.flights,
     key,
     meta,
-    (flight) => openCachedSession(connection, engine, opened, flight, place),
+    (flight) => openCachedSession(connection, opensAs, engine, opened, flight, place, tunnelDecision),
     wait,
   );
 }
@@ -1977,64 +2043,95 @@ function refused(sentence: string): DatabaseConfigError {
 }
 
 /**
- * The open `openPackageEntry` shares under `flight.key` for a provider package's record: it opens the session
- * through the one open function within the engine's connect budget, with the flight's signal as the open's stop and
+ * The open `openPackageEntry` shares under `flight.key` for a provider package's record: it opens the session as
+ * `opensAs`, the connection or the copy `agentSessionConnection` answers for a read-only session, through the one open
+ * function within the engine's connect budget, with the flight's signal as the open's stop and
  * `place`'s pool, and admits it into `place`'s cache, unless a removal or a cache close overtook it (`flight.signal`, or a close of the
  * caches still running, `cacheClosesRunning`), in which case it closes what it opened under the teardown's deadlines
  * and fails as overtaken, admitting nothing. A stop of the package's open by the flight's signal fails as overtaken
  * too. Nothing is awaited between the check and the admission. A read-only statement session whose open's refinement
  * withdrew `readOnly` from execute's honours takes no read-only execute: it is closed under the teardown's deadlines
  * and refused by name, admitting nothing. Every failure is marked not-sent (`connectPhase`).
+ *
+ * The deadline is taken first, the open's start plus the engine's connect budget (clause C-55), so the SSH tunnel's
+ * own open counts against it. Where `tunnelDecision` opens a tunnel, it is opened through the tunnel pool as
+ * `getOrCreateProvider` opens a legacy provider's (`createSSHTunnel`, pooled by connection id, bastion route, tunnel
+ * credential, pinned host key and far end), and the package is opened with the copy `tunnelledConnection` makes of
+ * `opensAs`, its
+ * `host` and `port` the tunnel's local end and its far end read off the tunnel (`packageOpenContext` in
+ * src/lib/provider-host/open-context.ts hands both). The pool is told exactly once how the open fared: opened
+ * (`tunnelProviderOpened`) right before the admission, with nothing awaited between, and released
+ * (`releaseTunnelOfUnopenedProvider`) on every other path, the forward closing once no other caller connects or is
+ * served through it. A session admitted with its tunnel keeps the forward open while any cache entry of its connection
+ * id is served, and the forward closes with the last one (the idle sweep and `removeProvider` close it by id).
  */
 async function openCachedSession(
   connection: EngineConnection,
+  opensAs: EngineConnection,
   engine: EngineRecord,
   execution: ProviderExecutionContext,
   flight: Flight<OpenMeta>,
   place: PackagePlace,
+  tunnelDecision: TunnelDecision,
 ): Promise<CachedSession> {
+  const deadline = Date.now() + flight.meta.budget;
   let admitted: CachedSession | undefined;
   await connectPhase(async () => {
-    let opened: OpenedPackageSession;
+    let tunnel: TunnelInfo | null = null;
+    let reported = false;
     try {
-      opened = openedSession(
-        await openEngine(engine, {
-          connection,
-          execution,
-          purpose: "connect",
-          options: {},
-          within: { deadline: Date.now() + flight.meta.budget, signal: flight.signal },
-          ...(place.pool !== undefined && { pool: place.pool }),
-        }),
-      );
-    } catch (error) {
-      if (flight.signal.aborted && error === flight.signal.reason) throw new ConnectionError(OVERTAKEN_OPEN);
-      throw error;
-    }
-    if (opened.session.readOnlyStatements && !opened.session.calls.console.execute.honours.includes("readOnly")) {
+      if (tunnelDecision.open) {
+        tunnel = await createSSHTunnel(connection.id, tunnelDecision.tunnel, tunnelDecision.host, tunnelDecision.port);
+      }
+      const effective = tunnel === null ? opensAs : tunnelledConnection(opensAs, tunnel);
+      let opened: OpenedPackageSession;
+      try {
+        opened = openedSession(
+          await openEngine(engine, {
+            connection: effective,
+            execution,
+            purpose: "connect",
+            options: {},
+            within: { deadline, signal: flight.signal },
+            ...(place.pool !== undefined && { pool: place.pool }),
+          }),
+        );
+      } catch (error) {
+        if (flight.signal.aborted && error === flight.signal.reason) throw new ConnectionError(OVERTAKEN_OPEN);
+        throw error;
+      }
+      if (opened.session.readOnlyStatements && !opened.session.calls.console.execute.honours.includes("readOnly")) {
+        flightsClosing.add(flight);
+        await teardownSession(connection.id, opened);
+        throw notSentRefusal(
+          `The provider package of ${engine.displayName} withdrew readOnly from the request fields its session honours when it opened, so Studio opens no read-only statement session on it.`,
+          "PROFILE_UNSUPPORTED_BY_PROVIDER",
+        );
+      }
+      if (!flight.signal.aborted && cacheClosesRunning === 0) {
+        admitted = {
+          opened: { form: "session", ...opened },
+          engine,
+          connectionId: connection.id,
+          ...(flight.meta.owner !== undefined && { owner: flight.meta.owner }),
+          frame: flight.meta.frame,
+          lastUsed: Date.now(),
+          running: 0,
+        };
+        if (tunnel !== null) tunnelProviderOpened(tunnel);
+        reported = true;
+        place.cache.set(flight.key, admitted);
+        return;
+      }
       flightsClosing.add(flight);
       await teardownSession(connection.id, opened);
-      throw notSentRefusal(
-        `The provider package of ${engine.displayName} withdrew readOnly from the request fields its session honours when it opened, so Studio opens no read-only statement session on it.`,
-        "PROFILE_UNSUPPORTED_BY_PROVIDER",
-      );
+      throw new ConnectionError(OVERTAKEN_OPEN);
+    } catch (error) {
+      if (tunnel !== null && !reported) {
+        await releaseTunnelOfUnopenedProvider(tunnel, connection.id, connectionTextScrub(connection, undefined, "any"));
+      }
+      throw error;
     }
-    if (!flight.signal.aborted && cacheClosesRunning === 0) {
-      admitted = {
-        opened: { form: "session", ...opened },
-        engine,
-        connectionId: connection.id,
-        ...(flight.meta.owner !== undefined && { owner: flight.meta.owner }),
-        frame: flight.meta.frame,
-        lastUsed: Date.now(),
-        running: 0,
-      };
-      place.cache.set(flight.key, admitted);
-      return;
-    }
-    flightsClosing.add(flight);
-    await teardownSession(connection.id, opened);
-    throw new ConnectionError(OVERTAKEN_OPEN);
   });
   startIdleSweep();
   return admitted as CachedSession;
@@ -2048,7 +2145,8 @@ async function openCachedSession(
  * the stop is closed by the host core. Every failure is marked not-sent (`buildPhase`), as `createDatabaseProvider`
  * marks a build's: nothing was sent.
  *
- * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection.
+ * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection, or, for a provider package's
+ *   record, when it names a local file core does not admit (`packageOpenContext` in src/lib/provider-host/open-context.ts).
  * @throws A provider constructor's or the package's error by reference, marked not-sent; a stop answers the signal's
  *   reason.
  */
@@ -2185,7 +2283,7 @@ export function executionContextFor(
  *   credential would be silently dropped and the agent would run as the more
  *   privileged embedded user.
  */
-function resolveAgentCredential(connection: DatabaseConnection): { user?: string; password?: string } | null {
+function resolveAgentCredential(connection: AgentCredentialFields): { user?: string; password?: string } | null {
   const { agentUser, agentPassword } = connection;
   if (agentUser === undefined && agentPassword === undefined) return null;
   if (connection.connectionString) {
@@ -2215,7 +2313,7 @@ function resolveAgentCredential(connection: DatabaseConnection): { user?: string
  */
 function assertAgentCredentialForm(
   engine: EngineRecord,
-  connection: DatabaseConnection,
+  connection: AgentCredentialFields,
   password: string | undefined,
 ): void {
   const { agentUser, agentPassword } = connection;
@@ -2271,7 +2369,7 @@ function assertAgentCredentialForm(
  */
 function assertAgentUserTaken(
   engine: EngineRecord,
-  connection: DatabaseConnection,
+  connection: AgentCredentialFields,
   credential: { readonly user?: string },
 ): void {
   if (credential.user === undefined || !("user" in engine.connection.refused)) return;
@@ -2279,6 +2377,82 @@ function assertAgentUserTaken(
     `Connection "${connection.id}" configures an agent user, and this engine takes no user name: clear the agent user`,
     "AGENT_CREDENTIAL_UNRESOLVABLE",
   );
+}
+
+/**
+ * The fields of a connection the agent credential's rules read (`resolveAgentCredential`, `assertAgentCredentialForm`,
+ * `assertAgentUserTaken`): a legacy engine's connection and a provider package's both carry them.
+ */
+type AgentCredentialFields = Pick<EngineConnection, "id" | "user" | "connectionString" | "agentUser" | "agentPassword">;
+
+/**
+ * Refuses a half of the agent credential that a provider package's engine declares no field for
+ * (docs/providers/CONTRACT.md, clause C-109): a package is handed only the fields its declaration names
+ * (`packageOpenContext` in src/lib/provider-host/open-context.ts), so a half with no field to go in would be dropped
+ * and the session would open with whatever else the connection carries. The execution-profile acquisition overlays
+ * each half only into a field a legacy engine receives and leaves this case to its provider; a package's read-only
+ * session refuses it by name, naming the field and never a value. Runs after `assertAgentUserTaken`, whose sentence
+ * answers first for an engine that refuses a user name.
+ *
+ * @throws {StudioProfileRefusal} `AGENT_CREDENTIAL_UNRESOLVABLE`, naming the first field, `password` then `user`, that
+ * the credential holds a value for and the declaration does not name.
+ */
+function assertAgentCredentialFieldsDeclared(
+  engine: EngineRecord,
+  connection: AgentCredentialFields,
+  credential: { readonly user?: string; readonly password?: string },
+): void {
+  for (const field of ["password", "user"] as const) {
+    if (credential[field] === undefined || engine.connection.fields.includes(field)) continue;
+    throw new StudioProfileRefusal(
+      `Connection "${connection.id}" configures an agent credential, and this engine's provider package declares no ${field} field to receive the agent's ${field}, so no session opens as the agent: clear the agent credential`,
+      "AGENT_CREDENTIAL_UNRESOLVABLE",
+    );
+  }
+}
+
+/**
+ * The connection a provider package's read-only session of `engine` opens with (docs/providers/CONTRACT.md, clauses
+ * C-66, C-78, C-109 and M-58): `connection` itself where it states no agent credential, else a copy whose `password`,
+ * and `user` where the credential holds one, are the seed's agent credential in place of the connection's own. Read by
+ * `openPackageEntry` for every place whose policy is read-only, the read-only statement session and the read-only
+ * metadata session, and for no other, so the editor's sessions and Test Connection open as the connection's own login.
+ * The library's one-shot open (`openEngineOnce`, which `createDatabaseProvider` of src/exports/providers.ts reaches
+ * through the session-backed provider) reads none of it: an embedder's connection is handed as given under whatever
+ * policy the embedder states, as the library hands a legacy engine's provider its connection with no agent overlay.
+ *
+ * The rules are the execution-profile acquisition's, read from the record: the connection is held to plain data first,
+ * since a copy of anything else could answer differently from what the rules read (`assertConnectionIsPlainData`);
+ * then the credential is resolved (`resolveAgentCredential`: one beside a connection string, and a password shaped
+ * like a storage envelope, are refused), held to the form the record's grant takes (`assertAgentCredentialForm`), to a
+ * user name the engine takes (`assertAgentUserTaken`), and to a field the engine's declaration names for each half
+ * (`assertAgentCredentialFieldsDeclared`). The copy keeps the agent credential's own fields, which no package is handed
+ * (`packageOpenContext` hands only declared fields).
+ *
+ * Every refusal is marked not-sent and thrown before the entry's key is framed, before any tunnel opens and before
+ * core's open check, so it names no value the open check would have read.
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a connection that is not plain data.
+ * @throws {StudioProfileRefusal} Not-sent, `AGENT_CREDENTIAL_WITH_CONNECTION_STRING` or
+ * `AGENT_CREDENTIAL_UNRESOLVABLE`, for an agent credential the rules above refuse.
+ */
+function agentSessionConnection(engine: EngineRecord, connection: EngineConnection): EngineConnection {
+  try {
+    assertConnectionIsPlainData(connection);
+    const credential = resolveAgentCredential(connection);
+    if (credential === null) return connection;
+    assertAgentCredentialForm(engine, connection, credential.password);
+    assertAgentUserTaken(engine, connection, credential);
+    assertAgentCredentialFieldsDeclared(engine, connection, credential);
+    return {
+      ...connection,
+      ...(credential.user === undefined ? {} : { user: credential.user }),
+      ...(credential.password === undefined ? {} : { password: credential.password }),
+    };
+  } catch (error) {
+    markNotSent(error);
+    throw error;
+  }
 }
 
 /** A service-account key JSON, the one Google credential whose token Studio mints itself, at the scope it asks for. */

@@ -6,9 +6,10 @@
  * serves after every earlier test has torn down.
  *
  * Servers are counted by Server.prototype.connect, which the SDK calls once on the server it builds for each request
- * it serves, an McpServer's included; providers by the real SQLite provider's connect.
+ * it serves, an McpServer's included; providers by the connect of the fake legacy provider the legacy factory builds
+ * for the seed (tests/helpers/fake-legacy-provider.ts), mounted on its engine's provider module at the file's top.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -16,11 +17,9 @@ import { SdkErrorCode, SdkHttpError } from "@modelcontextprotocol/client";
 import { createMcpHandler, McpServer, Server } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import * as route from "@/app/api/mcp/route";
-import { SQLiteProvider } from "@/lib/db/providers/sql/sqlite";
 import {
   APP_VERSION,
   countMethod,
-  createSqliteFile,
   gateMethod,
   holdGate,
   pinMcpTestEnvironment,
@@ -39,9 +38,18 @@ import {
   type ServeRequest,
 } from "../../helpers/mcp-harness";
 import { listedMcpToolNames } from "../../helpers/mcp-tool-names";
+import {
+  builtLegacyStandIn,
+  FakeLegacyProvider,
+  fakeLegacyModule,
+  LEGACY_STAND_IN,
+  resetFakeLegacy,
+} from "../../helpers/fake-legacy-provider";
 import { mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+
+mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -54,20 +62,20 @@ const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-lifecycle-"));
 let token = "";
 let restoreChannel: () => void = () => {};
 
-beforeAll(() => {
-  createSqliteFile(join(dir, "shop.db"), [
-    "CREATE TABLE numbers (id INTEGER PRIMARY KEY)",
-    "INSERT INTO numbers VALUES (1), (2), (3)",
-  ]);
-});
-
 beforeEach(async () => {
   restoreChannel = useMcpChannel();
   token = await mintTestToken();
-  writeSeedFile(dir, [{ id: "shop", type: "sqlite", database: join(dir, "shop.db") }]);
+  writeSeedFile(dir, [{ id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" }]);
+  FakeLegacyProvider.answer = () => ({
+    rows: [{ id: 1 }, { id: 2 }, { id: 3 }],
+    fields: ["id"],
+    rowCount: 3,
+    executionTime: 1,
+  });
 });
 
 afterEach(async () => {
+  resetFakeLegacy();
   restoreChannel();
   delete process.env.RATE_LIMIT_QUERY_MAX;
   await resetMcpTestState();
@@ -191,7 +199,7 @@ describe("one server per served request", () => {
   });
 
   test("tools/list builds no provider, and answers the token's own list in registration order every time", async () => {
-    const connects = countMethod(SQLiteProvider.prototype, "connect");
+    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
     try {
       const replies = await Promise.all(
         [1, 2].map(async (id) =>
@@ -200,7 +208,7 @@ describe("one server per served request", () => {
       );
       for (const reply of replies) {
         expect(reply.result?.tools.map((tool: { name: string }) => tool.name)).toEqual(
-          listedMcpToolNames(new Set(["sqlite"])),
+          listedMcpToolNames(new Set([LEGACY_STAND_IN.type])),
         );
       }
       expect(connects.calls).toBe(0);
@@ -211,8 +219,12 @@ describe("one server per served request", () => {
 });
 
 describe("one provider per connection and profile", () => {
+  test("the provider the factory built is the fake", async () => {
+    expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+  });
+
   test("twelve concurrent run_read_query requests with connect held construct one provider, and all twelve succeed", async () => {
-    const gate = gateMethod(SQLiteProvider.prototype, "connect");
+    const gate = gateMethod(FakeLegacyProvider.prototype, "connect");
     try {
       const calls = Array.from({ length: 12 }, (_, index) => serve(legacyPost(runQuery(index + 1), { token })));
       await gate.entered;
@@ -229,7 +241,7 @@ describe("one provider per connection and profile", () => {
   });
 
   test("inspect_schema and run_read_query on one connection construct two providers, one per profile", async () => {
-    const connects = countMethod(SQLiteProvider.prototype, "connect");
+    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
     try {
       await readJsonRpc(await serve(legacyPost(runQuery(1), { token })));
       await readJsonRpc(
@@ -464,7 +476,7 @@ describe("the module-scope handler", () => {
     const response = await serve(legacyPost({ jsonrpc: "2.0", id: 99, method: "tools/list" }, { token }));
     expect(response.status).toBe(200);
     expect((await readJsonRpc(response)).result?.tools.map((tool: { name: string }) => tool.name)).toEqual(
-      listedMcpToolNames(new Set(["sqlite"])),
+      listedMcpToolNames(new Set([LEGACY_STAND_IN.type])),
     );
   });
 });

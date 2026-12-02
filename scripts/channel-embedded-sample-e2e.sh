@@ -191,14 +191,18 @@ channel_tarball() {
   log tarball "extracting $(basename "$tarball")"
   mkdir -p "$WORK/app" "$WORK/data"
   tar -xzf "$tarball" -C "$WORK/app" --strip-components=1
-  # No launcher here: the script sets SEED_ASSETS_DIR itself, as a user running
-  # server.js directly would.
+  # No launcher here: the script sets SEED_ASSETS_DIR and the bundled providers
+  # directory itself, as a user running server.js directly would
+  # (docs/DISTRIBUTION.md, "Bundled providers directory"). Without the latter
+  # the server serves no bundled provider package, SQLite among them, so it
+  # seeds no SQLite sample.
   (
     cd "$WORK/app" && exec env "${AUTH_ENV[@]}" \
       NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
       HOSTNAME=127.0.0.1 PORT="$port" \
       STORAGE_PROVIDER=sqlite STORAGE_SQLITE_PATH="$WORK/data/storage.db" \
       SEED_ASSETS_DIR="$WORK/app/seed-assets" \
+      LIBREDB_BUNDLED_PROVIDERS_DIR="$WORK/app/providers" \
       node server.js
   ) >"$WORK/server.log" 2>&1 &
   SERVER_PID=$!

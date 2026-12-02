@@ -22,7 +22,6 @@ import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { admittedFor, admittedManifest } from "./package-catalog";
 
@@ -32,7 +31,7 @@ let bundled: ClientCatalog | undefined;
 export function bundledGeneratorCatalog(): ClientCatalog {
   bundled ??= JSON.parse(
     canonicalJsonText(
-      clientCatalogOf(LEGACY_ENGINES, new Map(), gateHoldsGrammar, agentRailOfRecords(LEGACY_ENGINES)),
+      clientCatalogOf(LEGACY_ENGINES, new Map(), agentRailOfRecords(LEGACY_ENGINES)),
       "bundled client catalog",
     ),
   );
@@ -72,7 +71,7 @@ export function plantedEngineId(): string {
 
 /** What provider-meta answers package engine `record`: its record's capabilities, composed as the route composes them. */
 export function composedCapabilities(record: EngineRecord): ProviderCapabilities {
-  return recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session.calls);
+  return recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session);
 }
 
 /** The two planted SQL package engines of `PlantedSqlEngines`, beside the bundled engines. */
@@ -94,7 +93,7 @@ export function plantedSqlEngines(): PlantedSqlEngines {
   );
   const catalog: ClientCatalog = JSON.parse(
     canonicalJsonText(
-      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
       "planted generator catalog",
     ),
   );

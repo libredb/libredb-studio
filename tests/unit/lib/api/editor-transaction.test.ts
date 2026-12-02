@@ -14,6 +14,7 @@ import {
   type CallContext,
   envReader,
   rowsSource,
+  type SocketEgress,
   type TransactionAnswer,
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
@@ -32,17 +33,19 @@ import {
 } from "@/lib/api/editor-transaction";
 import { entryConsoleTarget, providerConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
-import type { EngineConnection } from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { errorOutcome } from "@/lib/db/error-record";
 import {
   QueryCancelledError,
   QueryError,
   StudioByteBudgetRefusal,
+  StudioOffsetRefusal,
   StudioTimeoutRefusal,
   waitedSeconds,
 } from "@/lib/db/errors";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, PreparedQuery, QueryPrepareOptions } from "@/lib/db/types";
+import { appendedBoundNote } from "@/lib/db/utils/query-limiter";
 import { logger } from "@/lib/logger";
 import { HOST_DEFECT_PREFIX } from "@/lib/provider-host/access";
 import type { ConsoleSession } from "@/lib/provider-host/core/console";
@@ -51,6 +54,8 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
+import { withHostPaging } from "../../../helpers/package-catalog";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -663,29 +668,38 @@ describe("the transaction facade on a provider package's session", () => {
     monitoring: { panel: "not-offered", poolStats: "not-offered" },
   };
   const connection = { id: "p", name: "p", type: "acmetx", queryTimeout: 2_000 } as unknown as EngineConnection;
+  /** The record of an engine that states no paging, its own words through core's scrub. */
+  const NO_PAGING = { grants: { ownWords: "scrubbed" }, paging: null } as unknown as Pick<
+    EngineRecord,
+    "grants" | "paging"
+  >;
 
   /**
    * A provider package's cache entry over a session holding one transaction, whose state its calls set, and the
    * console target of it. Each transaction call and execute is recorded with the entry's running count as the call saw
    * it; `transaction` answers what `hold` gives where set, so a case decides when a call settles.
    */
-  function packageTransactional() {
+  function packageTransactional(engine: Pick<EngineRecord, "grants" | "paging"> = NO_PAGING) {
     const fx = {
       state: "not-in-transaction" as SessionState,
       seen: [] as { request: unknown; ctx: CallContext; running: number }[],
       hold: undefined as (() => Promise<TransactionAnswer>) | undefined,
+      fail: undefined as Error | undefined,
     };
     const env = envReader([], () => undefined);
+    const socketEgress: SocketEgress = { lookup: () => () => undefined };
     const session: ConsoleSession = {
       calls: CALLS,
       readOnlyStatements: false,
       execute: async (request, ctx) => {
         fx.seen.push({ request, ctx, running: entry.running });
+        if (fx.fail !== undefined) throw fx.fail;
         return {
           results: [rowsSource([{ name: "n", type: "int4" }], [[1], [2], [3]], 3)],
           warnings: [],
           executionTimeMs: 5,
-          pageApplied: false,
+          // The session honours offset and applies the page it is sent.
+          pageApplied: true,
           ...(request.transaction === true ? { sessionState: fx.state } : {}),
         };
       },
@@ -701,12 +715,12 @@ describe("the transaction facade on a provider package's session", () => {
       },
     };
     const entry = {
-      opened: { form: "session", session, env },
-      engine: { grants: { ownWords: "scrubbed" } },
+      opened: { form: "session", session, env, socketEgress },
+      engine,
       running: 0,
       lastUsed: 0,
     } as unknown as CachedSession;
-    return { fx, env, entry, target: entryConsoleTarget(entry, connection) };
+    return { fx, env, socketEgress, entry, target: entryConsoleTarget(entry, connection) };
   }
 
   test("transactionOffered answers whether the target's session offers console.transaction, a package's and the bridge's alike", () => {
@@ -726,7 +740,7 @@ describe("the transaction facade on a provider package's session", () => {
   });
 
   test("a begin, COMMIT, ROLLBACK and state read on a package entry's console target call the package's transaction with its declared environment, each counted on the entry until it answered", async () => {
-    const { fx, env, entry, target } = packageTransactional();
+    const { fx, env, socketEgress, entry, target } = packageTransactional();
 
     const begun = await beginInTransaction(target, true, callerOf());
     const state = await readTransactionState(target, callerOf());
@@ -753,6 +767,7 @@ describe("the transaction facade on a provider package's session", () => {
     ]);
     for (const call of fx.seen) {
       expect(call.ctx.env).toBe(env);
+      expect(call.ctx.socketEgress).toBe(socketEgress);
       expect(call.running).toBe(1);
     }
     // The deadlines read the connection's own statement timeout.
@@ -761,7 +776,7 @@ describe("the transaction facade on a provider package's session", () => {
   });
 
   test("a statement inside a package's transaction is sent with transaction and answers its page as the query route's package run does, with the session state the execute answered", async () => {
-    const { fx, entry, target } = packageTransactional();
+    const { fx, socketEgress, entry, target } = packageTransactional();
     fx.state = "in-transaction";
 
     const outcome = await runInTransaction(
@@ -786,8 +801,99 @@ describe("the transaction facade on a provider package's session", () => {
       { statement: "SELECT n FROM t", page: { limit: 3, offset: 0 }, transaction: true },
       { statement: "SELECT n FROM t", page: { limit: 3, offset: 0 } },
     ]);
+    for (const call of fx.seen) expect(call.ctx.socketEgress).toBe(socketEgress);
     expect(fx.seen[0]?.running).toBe(1);
     expect(entry.running).toBe(0);
+  });
+
+  test("a statement inside a host-paged package's transaction whose bound Studio refuses to write is a failed statement, not-sent, with the session state read after it", async () => {
+    // A planted engine stating one clause that must follow the row limit, `FOR SHARE`.
+    const engine = plantedSqlEngine({
+      edit: (declared) => {
+        withHostPaging()(declared);
+        (declared.sqlText.grammar as { trailingLimitClauses: unknown[] }).trailingLimitClauses = [
+          { source: "\\s+FOR\\s+SHARE\\s*$", flags: "i" },
+        ];
+      },
+    }).record;
+    const { fx, target } = packageTransactional(engine);
+    fx.state = "in-transaction";
+
+    const refused = await runInTransaction(
+      target,
+      { statement: `SELECT n FROM t${" FOR SHARE".repeat(70)}`, options: { limit: 2 }, scrub },
+      callerOf(),
+    );
+    expect(refused.kind).toBe("failed");
+    const { error, sessionState } = refused as { error: unknown; sessionState: unknown };
+    expect(error).toBeInstanceOf(QueryError);
+    expect((error as Error).message).toBe("The statement ends in more than 64 clauses that must follow the row limit");
+    expect(errorOutcome(error)).toBe("not-sent");
+    expect(sessionState).toBe("in-transaction");
+    // No statement reached the session; only the state read after it.
+    expect(fx.seen.map((call) => (call.request as { statement?: string }).statement)).not.toContainEqual(
+      expect.stringContaining("FOR SHARE"),
+    );
+  });
+
+  test("a statement inside a host-paged package's transaction is sent as the statement Studio wrote, and an offset on one it did not write is refused not-sent", async () => {
+    const { fx, target } = packageTransactional(plantedSqlEngine({ edit: withHostPaging() }).record);
+    fx.state = "in-transaction";
+
+    const outcome = await runInTransaction(
+      target,
+      { statement: "SELECT n FROM t", options: { limit: 2 }, scrub },
+      callerOf(),
+    );
+    expect(outcome.kind).toBe("answered");
+    expect((outcome as { body: { pagination: unknown } }).body.pagination).toEqual({
+      limit: 2,
+      offset: 0,
+      hasMore: true,
+      totalReturned: 2,
+      wasLimited: true,
+    });
+    // A write that returns rows runs once, as written; at a non-zero offset it is refused before anything is sent.
+    const write = "UPDATE t SET n = n + 1 RETURNING n";
+    const asWritten = await runInTransaction(target, { statement: write, options: { limit: 2 }, scrub }, callerOf());
+    expect((asWritten as { body: { rows: unknown[] } }).body.rows).toHaveLength(3);
+    const refused = await runInTransaction(
+      target,
+      { statement: write, options: { limit: 2, offset: 2 }, scrub },
+      callerOf(),
+    );
+    expect(refused.kind).toBe("not-sent");
+    expect((refused as { error: unknown }).error).toBeInstanceOf(StudioOffsetRefusal);
+    expect(fx.seen.map((call) => call.request)).toEqual([
+      { statement: "SELECT n FROM t LIMIT 3", page: { unlimited: true }, transaction: true },
+      { statement: write, page: { unlimited: true }, transaction: true },
+    ]);
+  });
+
+  test("an engine error inside a host-paged package's transaction that points into the bound Studio wrote says so, and one on a statement sent as written does not", async () => {
+    const { fx, target } = packageTransactional(plantedSqlEngine({ edit: withHostPaging() }).record);
+    fx.state = "in-transaction";
+    const message = 'near "LIMIT": syntax error';
+
+    // A package's own plain error, frozen: the noted answer is a new error, the package's own its cause.
+    fx.fail = Object.freeze(new Error(message));
+    const written = await runInTransaction(
+      target,
+      { statement: "SELECT n FROM t", options: { limit: 2 }, scrub },
+      callerOf(),
+    );
+    expect(written.kind).toBe("failed");
+    expect(((written as { error: unknown }).error as Error).message).toBe(`${message} ${appendedBoundNote("LIMIT 3")}`);
+    expect(((written as { error: unknown }).error as Error).cause).toBe(fx.fail);
+
+    fx.fail = new Error(message);
+    const asWritten = await runInTransaction(
+      target,
+      { statement: "SELECT n FROM t LIMIT 1", options: { limit: 2 }, scrub },
+      callerOf(),
+    );
+    expect(asWritten.kind).toBe("failed");
+    expect(((asWritten as { error: unknown }).error as Error).message).toBe(message);
   });
 
   test("a package transaction call Studio stopped waiting for stays counted on the entry until the call it stopped waiting for settled", async () => {

@@ -18,7 +18,10 @@
  *
  * Two consumers read this: the connection dialog (so a MariaDB user knows to pick
  * MySQL) and the compatibility table in `docs/providers/README.md`. Neither may
- * hold its own copy of the data.
+ * hold its own copy of the data. These rows are a bundled engine's relatives only: a
+ * provider package's engine's relatives are the ones its manifest's `compatibility`
+ * declares, which the dialog and the login line read from its record
+ * (`EngineRecord.relatives` in ./server-catalog), never from here.
  */
 import type { DatabaseType } from "@/lib/types";
 import { BUNDLED_CATALOG, type BundledEngineId } from "./engine-catalog/catalog.generated";
@@ -128,8 +131,8 @@ export const CONNECTION_FORM_URI_MODE: Readonly<Record<BundledEngineId, boolean>
 
 /**
  * The types whose provider reads `connectionString` (Spec A section 7):
- * getCapabilities().supportsConnectionString, except sqlite (declares false, opens the field as the file path)
- * and mssql (declares true for the form's paste, builds from the fields only). Static because the seed schema
+ * getCapabilities().supportsConnectionString, except mssql (declares true for the form's paste, builds from the fields
+ * only). Static because the seed schema
  * decides at load, before any provider exists, and refuses a
  * `connectionString` where this answers false, naming the connection and the type, because a provider that
  * ignores the string would list a connection that opens somewhere else than the file says.
@@ -137,9 +140,8 @@ export const CONNECTION_FORM_URI_MODE: Readonly<Record<BundledEngineId, boolean>
  * Each row is the engine's `connection.connectionString.accepted`, authored in its declaration and projected into
  * `./engine-catalog/connection-flags.generated.ts` (docs/providers/CONTRACT.md, clause M-71): an exhaustive frozen
  * Record over the bundled ids, held equal to every other shipped provider's declaration by the census in
- * `tests/unit/db/connection-string-records.test.ts`, and pinned there for the two exceptions by behavioural tests:
- * sqlite opens the file a `file:` string names (docs/providers/sqlite.md), and mssql builds a string-only config
- * against localhost (docs/providers/mssql.md).
+ * `tests/unit/db/connection-string-records.test.ts`, and pinned for the exception by a behavioural test: mssql builds a
+ * string-only config against localhost (docs/providers/mssql.md), pinned in the census file.
  */
 export const CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId, boolean>> =
   BUNDLED_CONNECTION_STRING_ACCEPTED;
@@ -177,8 +179,7 @@ export interface WireCompatibleEngine {
  * and SingleStore from a fifth run the same day, ScyllaDB from a sixth run on
  * 2026-08-21/22, Apache Doris, Garnet and both Percona distributions from a seventh run
  * on 2026-08-26, ParadeDB and OrioleDB from an eighth on 2026-08-27, and
- * VictoriaMetrics, the first relative of the `prometheus` driver, from a ninth on 2026-09-23, and
- * Redpanda, the first relative of the `kafka` driver, from a tenth on 2026-09-25.
+ * VictoriaMetrics, the first relative of the `prometheus` driver, from a ninth on 2026-09-23.
  * Databend, probed in the eighth run, is no longer a relative: it ships as the `databend`
  * type-id over its own HTTP query API, and one product is never counted twice.
  * The nine MySQL-wire relatives of the day, Databend among them, were re-measured together on 2026-09-06 for issues
@@ -584,29 +585,21 @@ export const WIRE_COMPATIBLE_ENGINES: readonly WireCompatibleEngine[] = [
       "PromQL infos and warnings do not appear beside a result: VictoriaMetrics answered rate(up[5m]) with no notice where Prometheus 3.13.3 attaches 'PromQL info: metric might not be a counter', and it sent none with any other answer measured.",
     ],
   },
-  {
-    // The first relative of the `kafka` driver: it answers the Kafka protocol, so the provider serves
-    // it unchanged. Probed as a single node seeded by the Kafka fixture's own scripts, through a real
-    // provider run by tests/live/kafka-read-only.ts, with Apache Kafka 4.3.1 as the baseline in the
-    // same pass (#1088 section 8). Every surface answered and the broker's state was unchanged by the
-    // run; the caveats name the figures Redpanda does not publish over the protocol, and the group
-    // type it cannot report, which is right there because it has no other kind of group.
-    name: "Redpanda",
-    via: "kafka",
-    tier: "full",
-    probedVersion: "Redpanda v26.2.2",
-    caveats: [
-      "Max connections reads 0, no limit published: Redpanda's DescribeConfigs answer for a broker holds no max.connections, and it keeps its connection limits in its cluster configuration, which the Kafka protocol does not read.",
-      "A broker's Source tab lists nine configs where Apache Kafka 4.3.1 lists 340: Redpanda answers DescribeConfigs for a broker with those nine entries only.",
-      "The Storage tab shows no usage percentage: Redpanda's DescribeLogDirs answer carries no total or usable bytes for its data directory, so only the size is shown.",
-      "Every consumer group reads as classic, which on Redpanda is always right: it answers ListGroups up to v4, which carries no group type, and it has no KIP-848 consumer group protocol at all.",
-    ],
-  },
 ];
 
 /** The verified relatives served by one shipped driver, in registry order; none for any other engine id. */
 export function compatibleEnginesFor(type: string): readonly WireCompatibleEngine[] {
   return WIRE_COMPATIBLE_ENGINES.filter((engine) => engine.via === type);
+}
+
+/**
+ * What `connectableProductCount` reads of a served engine record (`EngineRecord` in ./server-catalog): its location and
+ * its declared relatives. Stated here rather than imported, so this module's type graph stays off the server catalog's,
+ * which every module reading the connection form would otherwise typecheck (tests/unit/lib/db/connection-form.test.ts).
+ */
+interface CountedRecord {
+  readonly client: { readonly location: string };
+  readonly relatives: readonly unknown[];
 }
 
 /**
@@ -623,12 +616,22 @@ export function compatibleEnginesFor(type: string): readonly WireCompatibleEngin
  * The name now says the set. A product is countable here when a user can point the
  * app at it, so the embedded store is out of both halves of the sum.
  *
+ * It counts the served records `engines` hands it: each one whose location is external,
+ * then Studio's bundled relatives (`WIRE_COMPATIBLE_ENGINES`), then every relative a
+ * served record's package declares (`EngineRecord.relatives`), so a relative counts
+ * exactly once whichever side states it.
+ *
  * Still no runtime consumer: README.md and the docs table are markdown and quote the
  * number as prose, and the login hero prints the two halves separately - the external
  * count in the proof row, the relatives count in the relatives line - rather than their
  * sum. This exists
  * so the arithmetic has one definition, and the unit test pins it.
  */
-export function connectableProductCount(): number {
-  return EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length;
+export function connectableProductCount(engines: ReadonlyMap<string, CountedRecord>): number {
+  const records = [...engines.values()];
+  return (
+    records.filter(({ client }) => client.location === "external").length +
+    WIRE_COMPATIBLE_ENGINES.length +
+    records.reduce((count, { relatives }) => count + relatives.length, 0)
+  );
 }

@@ -9,14 +9,13 @@ import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 
 /** A new parse of the bundled catalog on each call, so a caller's catalog is never another caller's object. */
 export function bundledClientCatalog(): ClientCatalog {
   return JSON.parse(
     canonicalJsonText(
-      clientCatalogOf(LEGACY_ENGINES, new Map(), gateHoldsGrammar, agentRailOfRecords(LEGACY_ENGINES)),
+      clientCatalogOf(LEGACY_ENGINES, new Map(), agentRailOfRecords(LEGACY_ENGINES)),
       "bundled client catalog",
     ),
   );

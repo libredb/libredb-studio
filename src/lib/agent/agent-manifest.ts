@@ -39,39 +39,19 @@ import {
   statementFamilyOf,
 } from "./languages/client";
 import { enginesSupporting } from "./languages/engines/client";
+import type { LegacyModuleLanguageId } from "./languages/engines/legacy-language-families.generated";
 import type { AgentPackVariantRequirement, AgentVariantRequirementSpec } from "./languages/pack";
 import type { AgentOperationId, AgentToolName } from "./tools";
 import type { AgentRunMode, AgentRunWorkflowType } from "./types";
 import { OPERATIONS_VARIANT } from "./workflow-tool-sets";
 
 /**
- * The statement languages Studio holds as modules, each with a pack under `languages/<id>/`. A later engine reuses one,
- * or declares its language as data (`AgentDeclaredLanguageId`).
+ * The statement languages Studio holds as modules, each with a pack under `languages/<id>/`: SQL, Studio's reference
+ * language, and every other module language the generated families index lists, whose rows `bun run engines:generate`
+ * writes from the declarations and the languages' directories. A later engine reuses one, or declares its language as
+ * data (`AgentDeclaredLanguageId`).
  */
-export type AgentModuleLanguageId =
-  | "sql"
-  | "kubectl"
-  | "mongo"
-  | "libredbkv"
-  | "influxql"
-  | "weaviateapi"
-  | "qdrantapi"
-  | "cypher"
-  | "milvusrpc"
-  | "rediscli"
-  | "etcdctl"
-  | "oxiacli"
-  | "rabbitread"
-  | "s3api"
-  | "fsquery"
-  | "snmpget"
-  | "netconfrpc"
-  | "modbusread"
-  | "promql"
-  | "opcuaread"
-  | "mtconnectread"
-  | "mqttread"
-  | "sparkplugread";
+export type AgentModuleLanguageId = "sql" | LegacyModuleLanguageId;
 
 declare const declaredLanguage: unique symbol;
 
@@ -172,7 +152,9 @@ type AgentListedRequirement = Exclude<AgentVariantRequirement, "agent-readings">
  * operations variant names, has no list: it holds on an engine whose own grants hold at least one curated reading
  * (`operationsWorkflowOpens`), so a package engine's reading counts too.
  * `agent-manifest.test.ts` holds both SQL requirements to the composed-SQL entry points in `composed-sql.ts` and each
- * pack requirement to the providers that declare its reading.
+ * pack requirement to the providers that declare its reading. These lists name the bundled engines; the server appends
+ * each served provider package SQL engine whose dialect, composed from its record, supplies a requirement
+ * (`servedAvailabilityTables` in `languages/server.ts`).
  */
 export const AGENT_REQUIREMENT_ENGINES: Readonly<Record<AgentListedRequirement, readonly DatabaseType[]>> =
   Object.freeze({

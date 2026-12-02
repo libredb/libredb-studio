@@ -38,9 +38,9 @@ export interface ReaderEnrollment {
 }
 
 /**
- * Each language a committed declaration states an agent part for, by name: its reader and its corpus. None does today:
- * the one language stated as data, kafkaread, moved with its engine into packages/provider-kafka, whose own census
- * (packages/provider-kafka/tests/unit/agent-read-census.test.ts) reads its form against its reader.
+ * Each language a committed declaration states an agent part for, by name: its reader and its corpus. None is enrolled
+ * today: kafkaread and mqttread moved with their engines into packages/provider-kafka and packages/provider-mqtt, whose
+ * own censuses (each package's tests/unit/agent-read-census.test.ts) read each form against its package's reader.
  */
 export const READER_ENROLLMENTS: ReadonlyMap<string, ReaderEnrollment> = new Map();
 

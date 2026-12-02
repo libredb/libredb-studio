@@ -52,7 +52,7 @@ const provider = {
 };
 export const findOpenSingleWriterProvider = () => null;
 export const isSingleWriterFileOpen = () => false;
-export const withOneShotTunnel = async (connection, run) => run(connection);
+export const withEngineOneShotTunnel = async (connection, _engine, _scrub, run) => run(connection);
 export const openEngineOnce = async () => ({ form: "provider", provider });
 `;
 

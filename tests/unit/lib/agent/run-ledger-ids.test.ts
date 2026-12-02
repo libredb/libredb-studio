@@ -20,6 +20,7 @@ import { publishedPackageAgentLanguages } from "../../../helpers/published-engin
 import {
   admittedFor,
   admittedManifest,
+  craftedCatalog,
   declaredLanguageSha256,
   packageRow,
   withCatalog,
@@ -31,6 +32,13 @@ import {
   DECLARED_AGENT_LANGUAGES,
   workflowAvailability,
 } from "../../../helpers/bundled-agent-registry";
+import { shippedEngines } from "../../../helpers/shipped-engines";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+
+/** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
+const WITHOUT_READINGS = shippedEngines()
+  .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
+  .map(({ id }) => id as BundledEngineId);
 
 /**
  * A run header persists three ids this build resolves (FND-1): the statement language the run is written in, the
@@ -63,8 +71,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   promql: true,
   opcuaread: true,
   mtconnectread: true,
-  mqttread: true,
-  sparkplugread: true,
 };
 
 /** Every language this build holds: the module languages, then each one a shipped declaration states as data. */
@@ -403,7 +409,11 @@ describe("runHeaderRefusal", () => {
     },
   );
 
-  test.each(["mqtt", "sparkplug", "opcua", "mtconnect"])(
+  test("some shipped engine's grant states no agent reading, so the cases over the legacy ones read a populated set", () => {
+    expect(shippedEngines().filter(({ grants }) => grants.agentReadings.length === 0).length).toBeGreaterThan(0);
+  });
+
+  test.each([...WITHOUT_READINGS])(
     "an agent-mode operations header on an engine that offers no reading is refused by name (%s)",
     (engine) => {
       expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine })).toEqual({
@@ -416,12 +426,20 @@ describe("runHeaderRefusal", () => {
     },
   );
 
-  test("a planning operations header on such an engine is read", () => {
-    expect(runHeaderRefusal({ mode: "planning", workflowType: "operations", engine: "mqtt" })).toBeNull();
+  test("a planning operations header on such an engine is read", async () => {
+    // etcd's record, crafted to offer agent mode no reading.
+    await withCatalog(craftedCatalog({ etcd: { agentReadings: [] } }), () => {
+      expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine: "etcd" })?.field).toBe("workflowType");
+      expect(runHeaderRefusal({ mode: "planning", workflowType: "operations", engine: "etcd" })).toBeNull();
+    });
   });
 
-  test("an agent-mode header on an engine that offers no reading is read for a workflow other than operations", () => {
-    expect(runHeaderRefusal({ ...AGENT, statementLanguage: "mqttread", engine: "mqtt" })).toBeNull();
+  test("an agent-mode header on an engine that offers no reading is read for a workflow other than operations", async () => {
+    // etcd's record, crafted to offer agent mode no reading.
+    await withCatalog(craftedCatalog({ etcd: { agentReadings: [] } }), () => {
+      expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine: "etcd" })?.field).toBe("workflowType");
+      expect(runHeaderRefusal({ ...AGENT, statementLanguage: "etcdctl", engine: "etcd" })).toBeNull();
+    });
   });
 
   test("an agent-mode operations header on an engine that offers a reading is read", () => {

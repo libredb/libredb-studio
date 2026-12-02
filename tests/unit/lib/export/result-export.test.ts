@@ -15,6 +15,7 @@ import { UnwritableValue } from "@/lib/export/typed-literals";
 import type { DatabaseType } from "@/lib/types";
 import { generatorEngine, plantedEngineId } from "../../../helpers/generator-engine";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 /** The bundled engine a case exports from, by its id, or undefined for no connection. */
 type Dialect = DatabaseType | undefined;
@@ -98,7 +99,7 @@ describe("buildResultExport — json", () => {
   // disagreed with itself (#1381). Measured 2026-10-03 on PostgreSQL 18.6 (`bytea`)
   // and on SQL Server (`varbinary`), whose cells both reach the browser in that form.
   test("writes a bytea or varbinary cell as the same text the CSV writes for it", () => {
-    for (const dialect of ["postgres", "mssql", "mysql", "sqlite", "oracle"] as const) {
+    for (const dialect of ["postgres", "mssql", "mysql", "oracle"] as const) {
       const rows = [{ id: 1, payload: { type: "Buffer", data: [0xde, 0xad, 0xbe, 0xef, 0x00, 0xff] } }];
       const json = buildResultExport("json", source({ rows, fields: ["id", "payload"], dialect }));
       const csv = buildResultExport("csv", source({ rows, fields: ["id", "payload"], dialect }));
@@ -180,7 +181,6 @@ describe("buildResultExport — sql-insert", () => {
   // Each spelling was replayed into its engine: SQLite stores a quoted 'Infinity' as
   // TEXT and has no NaN, Oracle reads its own constants into BINARY_DOUBLE.
   test.each([
-    ["sqlite", "VALUES (NULL, 9e999, -9e999);"],
     ["oracle", "VALUES (BINARY_DOUBLE_NAN, BINARY_DOUBLE_INFINITY, -BINARY_DOUBLE_INFINITY);"],
     ["duckdb", "VALUES ('NaN', 'Infinity', '-Infinity');"],
     // Databend: the spellings M08b inserted on the pinned image, read back as NaN, inf and -inf.
@@ -197,36 +197,6 @@ describe("buildResultExport — sql-insert", () => {
     expect(file.content).toContain(expected);
   });
 
-  // Over HTTP the server sends the words as strings, which are floats only where the
-  // column was declared one; a text column may hold the word itself.
-  test("writes a non-finite word as a float only in a column declared as a float", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({
-        rows: [{ f: "Infinity", d: "-Infinity", r: "NaN", t: "Infinity" }],
-        fields: ["f", "d", "r", "t"],
-        dialect: "sqlite",
-        columnTypes: { f: "REAL", d: " double precision ", r: "FLOAT", t: "TEXT" },
-      }),
-    );
-
-    expect(file.content).toContain("VALUES (9e999, -9e999, NULL, 'Infinity');");
-  });
-
-  test("leaves a word in a column whose declared type is not a string as text", () => {
-    const file = buildResultExport(
-      "sql-insert",
-      source({
-        rows: [{ f: "NaN" }],
-        fields: ["f"],
-        dialect: "sqlite",
-        columnTypes: { f: 7 } as unknown as Record<string, string>,
-      }),
-    );
-
-    expect(file.content).toContain("VALUES ('NaN');");
-  });
-
   test("writes a non-finite number as JSON and CSV words too", () => {
     const rows = [{ a: NaN, b: Infinity, c: -Infinity }];
     const fields = ["a", "b", "c"];
@@ -236,33 +206,6 @@ describe("buildResultExport — sql-insert", () => {
     ]);
     // A number is never text, so `-Infinity` passes the formula guard as the number it is.
     expect(buildResultExport("csv", source({ rows, fields })).content).toBe("a,b,c\nNaN,Infinity,-Infinity");
-  });
-
-  test("writes a ClickHouse Float's NaN and infinities as its bare words, and plain in CSV (SF-045)", () => {
-    const rows = [
-      { id: 1, f: "Infinity", n: "-Infinity", g: "NaN" },
-      { id: 2, f: "-Infinity", n: null, g: 1.5 },
-    ];
-    const fields = ["id", "f", "n", "g"];
-    const columnTypes = { id: "Int32", f: "Float64", n: "Nullable(Float64)", g: "LowCardinality(Float32)" };
-    const insert = buildResultExport(
-      "sql-insert",
-      source({ rows, fields, columnTypes, dialect: "clickhouse", tabName: "t" }),
-    );
-    expect(insert.content).toBe(
-      [
-        `INSERT INTO t ("id", "f", "n", "g") VALUES (1, inf, -inf, nan);`,
-        `INSERT INTO t ("id", "f", "n", "g") VALUES (2, -inf, NULL, 1.5);`,
-      ].join("\n"),
-    );
-    // With no declared type, a number the host built itself still gets ClickHouse's spelling.
-    const undeclared = buildResultExport(
-      "sql-insert",
-      source({ rows: [{ f: Number.NEGATIVE_INFINITY }], fields: ["f"], dialect: "clickhouse", tabName: "t" }),
-    );
-    expect(undeclared.content).toBe(`INSERT INTO t ("f") VALUES (-inf);`);
-    const csv = buildResultExport("csv", source({ rows, fields, columnTypes, dialect: "clickhouse" }));
-    expect(csv.content).toBe("id,f,n,g\n1,Infinity,-Infinity,NaN\n2,-Infinity,,1.5");
   });
 
   test("writes a -Infinity that crossed JSON as text plain in a numeric column, guarded in a text one", () => {
@@ -615,7 +558,7 @@ describe("buildResultExport — a binary value in a statement", () => {
 
   test("writes the standard X'…' form for the dialects whose engines take it", () => {
     // InfluxDB 3 measured on 3.12.0: `SELECT arrow_typeof(X'00ff')` answers `Binary`.
-    for (const dialect of ["mysql", "sqlite", "trino", "druid", "influxdb3"] as const) {
+    for (const dialect of ["mysql", "trino", "druid", "influxdb3"] as const) {
       const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect }));
 
       expect(file.content).toContain("VALUES (X'0102deadbeef');");
@@ -626,9 +569,9 @@ describe("buildResultExport — a binary value in a statement", () => {
     // No statement is ever built for these to read: MongoDB, Redis and the embedded store
     // declare `queryLanguage: "json"` and Prometheus declares `"promql"` (#1085), so the
     // export can claim only the portable form, as `values.ts` does for their literals. Neo4j writes
-    // Cypher, which has no INSERT and no byte literal, so the same holds for it, for Milvus and Qdrant, whose
-    // console requests are JSON, for InfluxQL, which has no INSERT and no byte literal either, and for Oxia, which
-    // has no statement language for a value, and for S3, whose console words name buckets and keys and never a value.
+    // Cypher, which has no INSERT and no byte literal, so the same holds for it, for InfluxQL, which has no INSERT and no
+    // byte literal either, for Oxia, which has no statement language for a value, and for S3, whose console words name
+    // buckets and keys and never a value.
     for (const dialect of [
       "mongodb",
       "redis",
@@ -636,8 +579,6 @@ describe("buildResultExport — a binary value in a statement", () => {
       "prometheus",
       "etcd",
       "neo4j",
-      "milvus",
-      "qdrant",
       "influxdb",
       "oxia",
       "s3",
@@ -688,12 +629,6 @@ describe("buildResultExport — a binary value in a statement", () => {
   // spelling it was measured with: M08b inserted `unhex('00ff10')` and read back the three bytes.
   test("writes Databend's unhex", () => {
     const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "databend" }));
-
-    expect(file.content).toContain("VALUES (unhex('0102deadbeef'));");
-  });
-
-  test("writes ClickHouse's unhex", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "clickhouse" }));
 
     expect(file.content).toContain("VALUES (unhex('0102deadbeef'));");
   });
@@ -777,10 +712,8 @@ describe("buildResultExport — a binary column in the DDL", () => {
     const spellings: [Dialect, string][] = [
       ["postgres", '"payload" BYTEA'],
       ["mysql", "`payload` BLOB"],
-      ["sqlite", '"payload" BLOB'],
       ["oracle", '"payload" BLOB'],
       ["mssql", "[payload] VARBINARY(MAX)"],
-      ["clickhouse", '"payload" String'],
       ["trino", '"payload" VARBINARY'],
       ["cassandra", '"payload" BLOB'],
       [undefined, '"payload" BLOB'],
@@ -904,7 +837,6 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
     expect(ddl({ c: "DECIMAL(10, 2)" }, "mysql")).toContain("`c` DECIMAL(10, 2)");
     expect(ddl({ c: "varchar(40)" }, "mysql")).toContain("`c` varchar(40)");
     expect(ddl({ c: "VARCHAR2(4000)" }, "oracle")).toContain('"c" VARCHAR2(4000)');
-    expect(ddl({ c: "Nullable(Int64)" }, "clickhouse")).toContain('"c" Nullable(Int64)');
   });
 
   test("matches the name whatever its case and spacing", () => {
@@ -948,13 +880,24 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
     );
   });
 
-  // `varchar` is one of the names SQLite and ClickHouse were measured to store
-  // unbounded (the measured rows below), so it goes through for those two; with no target
-  // dialect at all there is no engine standing behind any spelling, so the portable
-  // one is written instead.
+  // A planted engine stating that it stands behind `varchar` keeps it; a planted engine stating no bare name, and no
+  // target dialect at all, have no engine standing behind any spelling, so the portable one is written instead.
   test("keeps a bare type only where the target engine stands behind it", () => {
-    expect(ddl({ c: "varchar" }, "sqlite")).toContain('"c" varchar');
-    expect(ddl({ c: "varchar" }, "clickhouse")).toContain('"c" varchar');
+    const standing = plantedSqlEngine({
+      edit: (engine) => {
+        (engine.sqlWriting as { export: Record<string, unknown> }).export.standsAlone = ["varchar"];
+      },
+    }).engine;
+    const plantedDdl = (engine: ClientEngine | undefined) =>
+      buildResultExport("sql-ddl", {
+        rows: [{ c: null }],
+        fields: ["c"],
+        tabName: "t",
+        engine,
+        columnTypes: { c: "varchar" },
+      }).content;
+    expect(plantedDdl(standing)).toContain('"c" varchar');
+    expect(plantedDdl(plantedSqlEngine().engine)).toContain('"c" TEXT');
     expect(ddl({ c: "varchar" }, undefined)).toContain('"c" TEXT');
   });
 
@@ -971,61 +914,13 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
 // the ACTIVE connection's type beside the tab's own result, so querying Oracle and
 // switching to a ClickHouse connection before exporting wrote `VARCHAR2` and
 // `BINARY_DOUBLE` into a file that replays nowhere, and with no connection at all it
-// wrote them too (measured 2026-08-24, one Oracle result under each target). The four
+// wrote them too (measured 2026-08-24, one Oracle result under each target). The
 // rows below are the remaining dialects an engine could be measured on, one `CREATE
 // TABLE probe (c <name>)` per candidate name read back out of that engine's own
 // catalog — the same method the first four rows used.
 describe("buildResultExport — the bare names the remaining reachable dialects stand behind", () => {
   const ddl = (columnTypes: Record<string, string>, dialect: Dialect) =>
     buildResultExport("sql-ddl", source({ rows: [{ c: null }], fields: ["c"], dialect, columnTypes })).content;
-
-  // Measured through `bun:sqlite`: every candidate name parses except `set` (`near
-  // "set": syntax error`) and every one is stored verbatim in `pragma_table_info`, so
-  // a declared type survives a SQLite target as it was spelled.
-  test("keeps the names SQLite stores verbatim", () => {
-    for (const bare of ["varchar", "VARCHAR2", "CLOB", "longtext", "bytea", "NUMBER", "datetime2", "RAW"]) {
-      expect(ddl({ c: bare }, "sqlite")).toContain(`"c" ${bare}`);
-    }
-  });
-
-  // The three that do narrow, and they narrow silently — which is the SQL Server
-  // lesson. `enum`, `uniqueidentifier` and `rowid` match none of SQLite's affinity
-  // keywords, so the column gets NUMERIC affinity: measured, `INSERT INTO p (c)
-  // VALUES ('007')` into each of the three reads back as the INTEGER 7, where the
-  // same insert into a `varchar2` column reads back as the TEXT `007`.
-  test("re-spells the three SQLite names that convert a text value to a number", () => {
-    expect(ddl({ c: "enum" }, "sqlite")).toContain('"c" TEXT');
-    expect(ddl({ c: "uniqueidentifier" }, "sqlite")).toContain('"c" TEXT');
-    expect(ddl({ c: "rowid" }, "sqlite")).toContain('"c" TEXT');
-    // `set` is not in SQLite's grammar as a type name at all.
-    expect(ddl({ c: "set" }, "sqlite")).toContain('"c" TEXT');
-  });
-
-  // Measured on ClickHouse 26.7.1, read back out of `system.columns`: every character
-  // and byte alias it knows resolves to `String`, which is unbounded — and its alias
-  // set is wider than the defect report assumed, `VARCHAR2` and `CLOB` included, so those two
-  // columns of an Oracle result were never the defect there. `BINARY_DOUBLE` was.
-  test("keeps ClickHouse's own character and byte aliases", () => {
-    for (const bare of ["varchar", "VARCHAR2", "clob", "longtext", "blob", "bytea", "varbinary", "timestamp", "year"]) {
-      expect(ddl({ c: bare }, "clickhouse")).toContain(`"c" ${bare}`);
-    }
-  });
-
-  test("re-spells what ClickHouse does not know or would narrow", () => {
-    // `Unknown data type family: nvarchar2` / `: number` / `: binary_double`, each
-    // suggesting a name ClickHouse does have (`['NVARCHAR','VARCHAR2']`).
-    expect(ddl({ c: "NVARCHAR2" }, "clickhouse")).toContain('"c" TEXT');
-    expect(ddl({ c: "uniqueidentifier" }, "clickhouse")).toContain('"c" TEXT');
-    expect(ddl({ c: "BINARY_DOUBLE" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    expect(ddl({ c: "NUMBER" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    // Narrowings rather than refusals: `decimal` is stored as `Decimal(10, 0)`, which
-    // rounds every decimal the column existed for, and MySQL's `set` — a character
-    // type — is stored as `UInt64`, because ClickHouse's `SET` is something else
-    // entirely.
-    expect(ddl({ c: "decimal" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    expect(ddl({ c: "numeric" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    expect(ddl({ c: "set" }, "clickhouse")).toContain('"c" TEXT');
-  });
 
   // The trap: Trino's own `varchar` is legal AND unbounded, so widening the
   // rule to re-spell from the family whenever the target is unmeasured would have
@@ -1123,12 +1018,12 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
     expect(ddl({ c: "year" }, undefined)).toContain('"c" BIGINT');
   });
 
-  // The fifteen dialects no row could be measured for: Druid takes no INSERT without the
+  // The thirteen dialects no row could be measured for: Druid takes no INSERT without the
   // MSQ extension, the two search endpoints and Couchbase parse no CREATE TABLE (a SQL++ collection
   // takes no columns), InfluxDB 3 parses SQL but its 3.12 planner refuses DDL and DML, and MongoDB, Redis,
   // etcd and the embedded store declare `queryLanguage: "json"`, `prometheus` declares `"promql"`,
-  // `neo4j` declares `"cypher"`, `influxdb` declares `"influxql"`, and `milvus`, `qdrant` and `oxia` each
-  // declare `"json"` with a dialect of their own, so no SQL statement is ever built for those ten to read.
+  // `neo4j` declares `"cypher"`, `influxdb` declares `"influxql"`, and `oxia` declares `"json"` with a dialect of
+  // its own, so no SQL statement is ever built for those eight to read.
   // A file for one of those is a file meant to run somewhere else, so it gets the same
   // portable spelling as no dialect at all rather than a guessed row.
   test("writes portable standard SQL for the dialects that parse no CREATE TABLE", () => {
@@ -1145,8 +1040,6 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
       "prometheus",
       "etcd",
       "neo4j",
-      "milvus",
-      "qdrant",
       "influxdb",
       "influxdb3",
       "oxia",
@@ -1577,35 +1470,8 @@ describe("buildResultExport: a cell whose literal depends on its declared type (
     expect(insert("postgres", { a: true }, { a: "boolean" })).toContain("VALUES (true);");
   });
 
-  test("writes a ClickHouse Array, Map and Tuple as ClickHouse literals", () => {
-    expect(insert("clickhouse", { a: [1, 2, 3] }, { a: "Array(Int32)" })).toContain("VALUES ([1, 2, 3]);");
-    expect(insert("clickhouse", { a: { k: 1, "it's": 2 } }, { a: "Map(String, Int32)" })).toContain(
-      "VALUES (map('k', 1, 'it''s', 2));",
-    );
-    expect(insert("clickhouse", { a: {} }, { a: "Map(String, Int32)" })).toContain("VALUES (map());");
-    expect(insert("clickhouse", { a: [1, "x"] }, { a: "Tuple(Int32, String)" })).toContain("VALUES (tuple(1, 'x'));");
-    expect(insert("clickhouse", { a: { b: ["p"], a: 7 } }, { a: "Tuple(a Int32, b Array(String))" })).toContain(
-      "VALUES (tuple(7, ['p']));",
-    );
-    expect(insert("clickhouse", { a: [[1, null], []] }, { a: "Array(Array(Nullable(Int32)))" })).toContain(
-      "VALUES ([[1, NULL], []]);",
-    );
-  });
-
-  test("writes a quoted 64-bit integer inside a ClickHouse container bare", () => {
-    expect(insert("clickhouse", { a: ["18446744073709551615"] }, { a: "Array(UInt64)" })).toContain(
-      "VALUES ([18446744073709551615]);",
-    );
-    expect(insert("clickhouse", { a: { "1": "2.5" } }, { a: "Map(UInt8, Decimal(9, 2))" })).toContain(
-      "VALUES (map(1, 2.5));",
-    );
-  });
-
-  test("leaves a dialect with no typed form, and a scalar ClickHouse column, to the generic writer", () => {
-    expect(insert("sqlite", { a: [1, 2] }, { a: "integer[]" })).toContain(`VALUES ('[1,2]');`);
-    expect(insert("clickhouse", { a: "18446744073709551615" }, { a: "UInt64" })).toContain(
-      "VALUES ('18446744073709551615');",
-    );
+  test("leaves a dialect with no typed form to the generic writer", () => {
+    expect(insert("mysql", { a: [1, 2] }, { a: "integer[]" })).toContain(`VALUES ('[1,2]');`);
   });
 });
 
@@ -2266,6 +2132,7 @@ describe("buildResultExport: an engine's SQL writing from its catalog entry (#26
       ? {
           [id]: (engine: object) => {
             (engine as Record<string, unknown>).sqlWriting = null;
+            (engine as Record<string, unknown>).migrationDdl = null;
           },
         }
       : {};
@@ -2290,14 +2157,67 @@ describe("buildResultExport: an engine's SQL writing from its catalog entry (#26
     );
   });
 
-  test("a package engine's SQL export names its table from the tab, never from a grammar Studio does not hold", () => {
-    const engine = plantedEngine();
+  /** A planted package engine whose export writes NaN and the infinities as literals marked at run time. */
+  const nonFiniteEngine = () => {
+    const id = plantedEngineId();
+    const mark = randomUUID().replaceAll("-", "").slice(0, 12);
+    const literals = { NaN: `nan_${mark}`, Infinity: `inf_${mark}`, "-Infinity": `ninf_${mark}` };
+    const edit = (engine: object) => {
+      const writing = (engine as Record<string, Record<string, Record<string, unknown>>>).sqlWriting;
+      writing.export.nonFinite = literals;
+    };
+    const engine = plantedClientCatalog([id], [], { [id]: edit }).client.engines.find(
+      (candidate) => candidate.id === id,
+    );
+    if (engine === undefined) throw new Error(`the planted catalog serves no ${id}`);
+    return { engine, literals };
+  };
+
+  // Over HTTP the server sends the words as strings, which are floats only where the
+  // column was declared one; a text column may hold the word itself.
+  test("writes a non-finite word as a float only in a column declared as a float", () => {
+    const { engine, literals } = nonFiniteEngine();
+    const file = buildResultExport(
+      "sql-insert",
+      source({
+        rows: [{ f: "Infinity", d: "-Infinity", r: "NaN", t: "Infinity" }],
+        fields: ["f", "d", "r", "t"],
+        engine,
+        columnTypes: { f: "REAL", d: " double precision ", r: "FLOAT", t: "TEXT" },
+      }),
+    );
+
+    expect(file.content).toContain(
+      `VALUES (${literals.Infinity}, ${literals["-Infinity"]}, ${literals.NaN}, 'Infinity');`,
+    );
+  });
+
+  test("leaves a word in a column whose declared type is not a string as text", () => {
+    const { engine } = nonFiniteEngine();
+    const file = buildResultExport(
+      "sql-insert",
+      source({
+        rows: [{ f: "NaN" }],
+        fields: ["f"],
+        engine,
+        columnTypes: { f: 7 } as unknown as Record<string, string>,
+      }),
+    );
+
+    expect(file.content).toContain("VALUES ('NaN');");
+  });
+
+  test("a package engine's SQL export names its table from its statement where its entry serves its grammar, and from the tab where it serves none", () => {
+    const reviewed = plantedSqlEngine().engine;
+    const unreviewed = plantedSqlEngine({ reviewed: false }).engine;
+    expect([reviewed.sqlText === null, unreviewed.sqlText]).toEqual([false, null]);
     const query = "SELECT id FROM orders";
     const table = (over: Partial<ResultExportSource> & { dialect?: Dialect }) =>
       buildResultExport("sql-insert", source({ ...row, query, ...over })).content.split(" (")[0];
     expect(table({ tabName: "audit", dialect: "postgres" })).toBe("INSERT INTO orders");
-    expect(table({ tabName: "audit", engine })).toBe("INSERT INTO audit");
-    expect(table({ tabName: "Query 1", engine })).toBe(`INSERT INTO ${FALLBACK_TABLE_NAME}`);
+    expect(table({ tabName: "audit", engine: reviewed })).toBe("INSERT INTO orders");
+    expect(table({ tabName: "audit", engine: unreviewed })).toBe("INSERT INTO audit");
+    expect(table({ tabName: "Query 1", engine: unreviewed })).toBe(`INSERT INTO ${FALLBACK_TABLE_NAME}`);
     expect(table({ tabName: "audit", dialect: undefined })).toBe("INSERT INTO orders");
   });
 

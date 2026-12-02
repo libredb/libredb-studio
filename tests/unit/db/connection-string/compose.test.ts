@@ -5,6 +5,7 @@
  * at that slot. A name the table holds no function for at that slot is refused by name, with no default.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { admittedDeclarations, type BundledDeclaration } from "../../../../scripts/generate-engine-catalog";
 import {
   CONNECTION_STRING_FUNCTIONS,
@@ -78,12 +79,12 @@ describe("composing a connection string", () => {
         refused.push(type);
       }
     }
-    const naming15 = Object.entries(STRINGS)
+    const namingAFunction = Object.entries(STRINGS)
       .filter(([, entry]) => entry.urlTls !== null || entry.paste !== null || entry.seedCheck !== null)
       .map(([type]) => type);
-    expect(refused).toEqual(naming15);
-    expect(refused.length).toBe(15);
-    expect(composed.length).toBe(ADMITTED.length - 15);
+    expect(namingAFunction.length).toBeGreaterThan(0);
+    expect(refused).toEqual(namingAFunction);
+    expect(composed.length).toBe(ADMITTED.length - namingAFunction.length);
   });
 
   test("a name Studio holds only for another slot is refused by name", () => {
@@ -104,6 +105,41 @@ describe("composing a connection string", () => {
         `${type} names the function "${name}", which Studio holds no function for.`,
       );
     }
+  });
+
+  test("a declaration stating a URL form composes Studio's reader over it and binds no function", () => {
+    const secret = randomUUID();
+    const entry: ConnectionStringEntry = {
+      scheme: "acmeurlform",
+      urlTls: null,
+      paste: {
+        reader: null,
+        catchAll: false,
+        formats: ["acmeurlform://"],
+        urlForm: {
+          schemes: [{ scheme: "acmeurlform", defaultPort: 7443, tls: "require" }],
+          user: false,
+          database: false,
+          queryParameter: "ticket",
+        },
+      },
+      seedCheck: null,
+    };
+    const empty: ConnectionStringFunctions = { urlTlsReaders: {}, pasteReaders: {}, seedChecks: {} };
+    const composed = composeConnectionString("acmeurlform" as BundledEngineId, entry, empty);
+
+    expect(composed.scheme).toBe("acmeurlform");
+    expect(composed.paste?.formats).toEqual(["acmeurlform://"]);
+    expect(composed.paste?.catchAll).toBe(false);
+    expect(composed.paste?.claims("acmeurlform://db.example.test")).toBe(true);
+    expect(composed.paste?.parse(`acmeurlform://db.example.test?ticket=${secret}`)).toEqual({
+      type: "acmeurlform",
+      host: "db.example.test",
+      port: "7443",
+      password: secret,
+      sslMode: "require",
+    } as unknown as ReturnType<NonNullable<typeof composed.paste>["parse"]>);
+    expect(Object.isFrozen(composed.paste)).toBe(true);
   });
 
   test("Studio's connection string function table holds exactly the functions the committed declarations name, each at its own slot", () => {

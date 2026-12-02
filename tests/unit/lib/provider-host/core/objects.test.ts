@@ -3,7 +3,8 @@
  * call is checked before it is made and refused as a record, runs on a context and request frozen in place, is waited
  * for until the call's signal, and reads its answer with `checkTreeAnswer` against its action's form: one that is not
  * that form is refused as a record, and one that is is answered as the session's own answer, by reference, as the
- * console calls answer theirs.
+ * console calls answer theirs. Its key scan call is held to the session's offer and its engine's key scan shape before it
+ * is made, and its page to `checkKeyScanAnswer` (clause C-117).
  *
  * Every session here is a fake whose `tree` the test drives through promises it settles itself; no assertion follows a
  * timer. `objects-bounds.test.ts` holds a tree call that never settles, with a real deadline, in a bounded Node child.
@@ -14,6 +15,8 @@ import {
   type CallContext,
   type CallRefusal,
   envReader,
+  type KeyScanAnswer,
+  type KeyScanRequest,
   type ObjectSourceDocument,
   type ObjectSourcePart,
   SOURCE_CHARACTER_LIMIT,
@@ -22,10 +25,10 @@ import {
   type TreeAnswer,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { Calls, KeyScanShape, ObjectModel } from "@libredb/provider-sdk/manifest";
 import type { HostCallPorts } from "@/lib/provider-host/core/console";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
-import { type ObjectsSession, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
+import { keyScanCall, type ObjectsSession, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
 import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import { createMockProvider } from "../../../../helpers/mock-provider";
 
@@ -427,6 +430,78 @@ describe("treeCall", () => {
     expect(late).toEqual([]);
   });
 
+  test("on a session that withholds its inventory, a tree answer that lists a container or an object, or counts one, is refused as tree-answer-unreadable at its first entry, and an empty answer is answered", async () => {
+    const { ports, late } = portsOf();
+    const container = [marker()];
+    const detail = (name: string) => ({ path: [...container, name], columns: [], indexes: [], foreignKeys: [] });
+    // Each answer is well formed: only the session's withholding refuses it, and never by a value it holds.
+    const listing: [TreeRequest, TreeAnswer, string][] = [
+      [
+        { action: "containers" },
+        {
+          containers: [
+            { path: [marker()], name: marker(), level: 0 },
+            { path: [marker()], name: marker(), level: 0 },
+          ],
+        },
+        "/containers/0",
+      ],
+      [
+        { action: "list", container, kind: "table" },
+        { objects: [{ path: [...container, marker()], name: marker(), kind: "table" }] },
+        "/objects/0",
+      ],
+      [{ action: "count", container }, { counts: { table: { count: 0 }, view: { count: 2 } } }, "/counts/view"],
+      [
+        { action: "describeMany", container, kind: "table", limit: 5 },
+        { details: [detail(marker()), detail(marker())] },
+        "/details/0",
+      ],
+    ];
+    const empty: [TreeRequest, TreeAnswer][] = [
+      [{ action: "containers" }, { containers: [] }],
+      [{ action: "containers", parent: container }, { containers: [] }],
+      [{ action: "list", container, kind: "table" }, { objects: [] }],
+      [{ action: "count", container }, { counts: { table: { count: 0 }, view: { count: 0 } } }],
+      [{ action: "describeMany", container, kind: "table", limit: 5 }, { details: [] }],
+    ];
+    const withholding = (answer: TreeAnswer) => {
+      const fx = sessionOf(async () => answer);
+      const session: ObjectsSession = {
+        ...fx.session,
+        objectModel: { ...modelOf(), agentWalkScope: { mode: "none", alsoWalk: [], whenNoDefault: null } },
+        withholdsInventory: true,
+      };
+      return { ...fx, session };
+    };
+
+    for (const [request, answer, pointer] of listing) {
+      const fx = withholding(answer);
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      const record = await treeCall(fx.session, request, contextOf(), ports);
+      expect(record, request.action).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "tree-answer-unreadable", pointer }],
+      });
+      expect(fx.reads).toHaveLength(1);
+      for (const part of JSON.stringify(answer).match(/[0-9a-f-]{36}/g) ?? []) {
+        expect(JSON.stringify(record)).not.toContain(part);
+      }
+      // Every other session answers the same answer by reference.
+      const other = sessionOf(async () => answer);
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time.
+      expect(await treeCall(other.session, request, contextOf(), ports)).toEqual({ kind: "answered", answer });
+    }
+    for (const [request, answer] of empty) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time.
+      const record = await treeCall(withholding(answer).session, request, contextOf(), ports);
+      if (record.kind !== "answered") throw new Error(`An answer was expected, not ${record.kind}.`);
+      expect(record.answer).toBe(answer);
+    }
+    expect(late).toEqual([]);
+  });
+
   test("a bridged session's tree answer is held to the same form, and a well-formed one is answered by reference", async () => {
     const { ports } = portsOf();
     const objects = [{ path: ["app", marker()], name: marker(), kind: "table" }];
@@ -751,5 +826,163 @@ describe("sourceCall", () => {
     await stopped.settled;
     await turn();
     expect(late).toEqual([thrown]);
+  });
+});
+
+describe("keyScanCall", () => {
+  /** A decimal-cursor prefix walk's shape, as an engine's object model states it. */
+  const SHAPE: KeyScanShape = {
+    defaultCount: 1_000,
+    maxCount: 10_000,
+    separator: "/",
+    cursor: "decimal",
+    pattern: "prefix",
+    totalScope: "none",
+  };
+
+  /** A session that offers the key scan unless told otherwise, whose model states `shape`, recording each call. */
+  function walkSessionOf(
+    answer: (request: KeyScanRequest, ctx: CallContext) => Promise<KeyScanAnswer>,
+    options: { readonly offered?: boolean; readonly shape?: KeyScanShape | null; readonly model?: boolean } = {},
+  ) {
+    const reads: { readonly request: KeyScanRequest; readonly ctx: CallContext }[] = [];
+    const called = Promise.withResolvers<void>();
+    const calls = callsOf(false);
+    const session: ObjectsSession = {
+      calls: {
+        ...calls,
+        objects: { ...calls.objects, keyScan: options.offered === false ? "not-offered" : "offered" },
+      },
+      ...(options.model === false
+        ? {}
+        : { objectModel: { ...modelOf(), keyScan: options.shape === undefined ? SHAPE : options.shape } }),
+      keyScan: (request, ctx) => {
+        reads.push({ request, ctx });
+        called.resolve();
+        return answer(request, ctx);
+      },
+    };
+    return { session, reads, called: called.promise };
+  }
+
+  const pageOf = (pattern: string): KeyScanAnswer => ({
+    keys: [`${pattern}a`, `${pattern}b`],
+    cursor: "0",
+    types: { [`${pattern}a`]: "retained" },
+    total: 0,
+    readOutcome: { scope: "unknown", endReason: marker() },
+  });
+
+  test("a package session's key scan is called only with a request its shape admits", async () => {
+    const { ports } = portsOf();
+    const pattern = `${marker()}/`;
+    const answer = pageOf(pattern);
+    const fx = walkSessionOf(async () => answer);
+
+    // A session that does not offer the facet, declared or left out, is refused before the call.
+    const notOffered = walkSessionOf(async () => answer, { offered: false });
+    expect(await keyScanCall(notOffered.session, { cursor: "0", count: 1 }, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "facet-not-offered", pointer: "/objects/keyScan", name: "objects.keyScan" }],
+    });
+    const leftOut = walkSessionOf(async () => answer);
+    const { keyScan: _dropped, ...withoutOffer } = leftOut.session.calls.objects;
+    const absent: ObjectsSession = { ...leftOut.session, calls: { ...leftOut.session.calls, objects: withoutOffer } };
+    expect((await keyScanCall(absent, { cursor: "0", count: 1 }, contextOf(), ports)).kind).toBe("refused");
+    // An aborted signal or a passed deadline is refused before the call.
+    const aborted = new AbortController();
+    aborted.abort(new Error(marker()));
+    expect((await keyScanCall(fx.session, { cursor: "0", count: 1 }, contextOf(aborted), ports)).kind).toBe("refused");
+    expect(
+      (
+        await keyScanCall(
+          fx.session,
+          { cursor: "0", count: 1 },
+          contextOf(new AbortController(), Date.now() - 1),
+          ports,
+        )
+      ).kind,
+    ).toBe("refused");
+    // A request the shape does not admit is refused before the call, every refusal in request order.
+    expect(await keyScanCall(fx.session, { cursor: "x", pattern: "", count: 10_001 }, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [
+        { rule: "request-cursor-unreadable", pointer: "/cursor" },
+        { rule: "request-field-empty", pointer: "/pattern", name: "pattern" },
+        { rule: "request-limit-out-of-range", pointer: "/count", name: "count" },
+      ],
+    });
+    expect(notOffered.reads).toEqual([]);
+    expect(leftOut.reads).toEqual([]);
+    expect(fx.reads).toEqual([]);
+
+    // An admitted request is made once, on a frozen request and context, and its page answered by reference.
+    const request: KeyScanRequest = { cursor: "12", pattern, count: 2 };
+    const ctx = contextOf();
+    const record = await keyScanCall(fx.session, request, ctx, ports);
+    expect(record).toEqual({ kind: "answered", answer });
+    expect(record.kind === "answered" ? record.answer : undefined).toBe(answer);
+    expect(fx.reads).toHaveLength(1);
+    expect(fx.reads[0]?.request).toBe(request);
+    expect(Object.isFrozen(request)).toBe(true);
+    expect(Object.isFrozen(ctx)).toBe(true);
+    expect(createHostCore().keyScanCall).toBe(keyScanCall);
+  });
+
+  test("a package session's key scan page is refused for what it answered, and a stopped call settles once", async () => {
+    const { ports, late, firstLate } = portsOf();
+    const pattern = `${marker()}/`;
+    const request = (): KeyScanRequest => ({ cursor: "0", pattern, count: 2 });
+
+    // A malformed page is refused for what it answered, called.
+    const malformed = walkSessionOf(async () => ({ ...pageOf(pattern), cursor: "x", total: 3 }));
+    expect(await keyScanCall(malformed.session, request(), contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [
+        { rule: "key-scan-answer-unreadable", pointer: "/cursor" },
+        { rule: "key-scan-answer-unreadable", pointer: "/total" },
+      ],
+    });
+    // The provider's error reaches the caller as the same object.
+    const thrownByProvider = new Error(marker());
+    const throwing = walkSessionOf(async () => {
+      throw thrownByProvider;
+    });
+    expect(await failure(() => keyScanCall(throwing.session, request(), contextOf(), ports))).toBe(thrownByProvider);
+
+    // A stop answers at once, and the later failure reaches the late handler once.
+    const failing = Promise.withResolvers<KeyScanAnswer>();
+    const fx = walkSessionOf(() => failing.promise);
+    const controller = new AbortController();
+    const reason = new Error(marker());
+    const running = keyScanCall(fx.session, request(), contextOf(controller), ports);
+    await fx.called;
+    controller.abort(reason);
+    const record = await running;
+    if (record.kind !== "stopped") throw new Error(`A stop was expected, not ${record.kind}.`);
+    const thrown = new Error(marker());
+    failing.reject(thrown);
+    expect(record.reason).toBe(reason);
+    expect(await firstLate).toBe(thrown);
+    await record.settled;
+    await turn();
+    expect(late).toEqual([thrown]);
+
+    // A session that offers the facet and states no model, or no shape, is the host's defect, named.
+    const noModel = walkSessionOf(async () => pageOf(pattern), { model: false });
+    expect(((await failure(() => keyScanCall(noModel.session, request(), contextOf(), ports))) as Error).message).toBe(
+      "The session offers objects.keyScan and states no object model, a defect of the host's session.",
+    );
+    const noShape = walkSessionOf(async () => pageOf(pattern), { shape: null });
+    expect(((await failure(() => keyScanCall(noShape.session, request(), contextOf(), ports))) as Error).message).toBe(
+      "The session offers objects.keyScan and its object model states no key scan shape, a defect of the host's session.",
+    );
+    const noFunction: ObjectsSession = { calls: fx.session.calls, objectModel: fx.session.objectModel };
+    expect(((await failure(() => keyScanCall(noFunction, request(), contextOf(), ports))) as Error).message).toBe(
+      "The session offers objects.keyScan and has no key scan function, a defect of the host's session.",
+    );
   });
 });

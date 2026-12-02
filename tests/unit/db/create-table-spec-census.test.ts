@@ -1,41 +1,32 @@
 import { beforeAll, describe, test, expect } from "bun:test";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { CreateTableSpec } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
-import { DUCKDB_CREATE_TABLE } from "@/lib/db/providers/sql/duckdb/create-table";
-import { MSSQL_CREATE_TABLE } from "@/lib/db/providers/sql/mssql-create-table";
-import { MYSQL_CREATE_TABLE } from "@/lib/db/providers/sql/mysql-create-table";
-import { ORACLE_CREATE_TABLE } from "@/lib/db/providers/sql/oracle-create-table";
-import { POSTGRES_CREATE_TABLE } from "@/lib/db/providers/sql/postgres-create-table";
-import { SQLITE_CREATE_TABLE } from "@/lib/db/providers/sql/sqlite-create-table";
-import { TRINO_CREATE_TABLE } from "@/lib/db/providers/sql/trino/create-table";
-import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /**
  * Every provider's `createTable` declaration, and every declared grammar against its own invariants (#1822).
  *
  * `createTable` is what puts the Create Table form, the object-tree "Create <kind>" item and the import into a new
  * table in front of an engine, and its value is the grammar the form writes. A provider that declares none offers
- * none of the three, so the set of declaring ids is a product decision this file holds to a closed list.
+ * none of the three, so the set of declaring ids is a product decision each legacy engine's census module states
+ * (`createTable`, tests/helpers/engine-census/): the driver-free constant its provider returns, imported from the
+ * provider's own module, or null.
  *
  * Nothing here connects: `createDatabaseProvider` is a switch over dynamic imports and a constructor, and
- * `getCapabilities()` is plain data, so the census runs against `CENSUS_CONNECTION`'s unconnected configurations.
+ * `getCapabilities()` is plain data, so the census runs against the census modules' unconnected configurations.
  */
 
-/** The eight ids that declare a grammar, each with the driver-free constant it returns. libsql embeds SQLite. */
-const DECLARED: Readonly<Partial<Record<DatabaseType, CreateTableSpec>>> = Object.freeze({
-  postgres: POSTGRES_CREATE_TABLE,
-  mysql: MYSQL_CREATE_TABLE,
-  mssql: MSSQL_CREATE_TABLE,
-  oracle: ORACLE_CREATE_TABLE,
-  sqlite: SQLITE_CREATE_TABLE,
-  libsql: SQLITE_CREATE_TABLE,
-  duckdb: DUCKDB_CREATE_TABLE,
-  trino: TRINO_CREATE_TABLE,
-});
+const ALL_TYPES = legacyEngineIds();
+const DECLARING_TYPES = ALL_TYPES.filter((type) => censusOf(type).createTable !== null);
 
-const ALL_TYPES = Object.keys(CENSUS_CONNECTION) as DatabaseType[];
-const DECLARING_TYPES = Object.keys(DECLARED) as DatabaseType[];
+/** The grammar `type`'s census module states; only called for a declaring engine. */
+function declaredGrammar(type: string): CreateTableSpec {
+  const spec = censusOf(type).createTable;
+  if (spec === null) throw new Error(`${type}'s census module declares no createTable grammar`);
+  return spec;
+}
 
 describe("createTable census (#1822)", () => {
   describe("over every type-id", () => {
@@ -48,24 +39,24 @@ describe("createTable census (#1822)", () => {
       providers = await Promise.all(ALL_TYPES.map((type) => createDatabaseProvider(censusConnection(type))));
     }, 60_000);
 
-    test("exactly the eight ids with a measured grammar declare one", () => {
+    test("exactly the ids whose census module states a measured grammar declare one", () => {
       const declaring = ALL_TYPES.filter((_, index) => providers[index].getCapabilities().createTable !== undefined);
       expect(declaring.sort()).toEqual([...DECLARING_TYPES].sort());
     });
   });
 
-  test.each(DECLARING_TYPES)("%s returns its own module's constant, the same object", async (type) => {
-    const provider = await createDatabaseProvider(censusConnection(type));
-    expect(provider.getCapabilities().createTable).toBe(DECLARED[type] as CreateTableSpec);
+  test("some legacy engines declare a grammar and some do not, so the census reads both sides", () => {
+    expect(DECLARING_TYPES.length).toBeGreaterThan(0);
+    expect(DECLARING_TYPES.length).toBeLessThan(ALL_TYPES.length);
   });
 
-  test("sqlite and libsql share one object, by import and never by a type-id branch", () => {
-    expect(DECLARED.libsql).toBe(SQLITE_CREATE_TABLE);
-    expect(DECLARED.sqlite).toBe(SQLITE_CREATE_TABLE);
+  test.each(DECLARING_TYPES)("%s returns its own module's constant, the same object", async (type) => {
+    const provider = await createDatabaseProvider(censusConnection(type));
+    expect(provider.getCapabilities().createTable).toBe(declaredGrammar(type));
   });
 });
 
-describe.each(Object.entries(DECLARED) as [DatabaseType, CreateTableSpec][])("the %s grammar", (type, spec) => {
+describe.each(DECLARING_TYPES.map((type) => [type, declaredGrammar(type)] as const))("the %s grammar", (_, spec) => {
   test("lists at least one type and no type twice", () => {
     expect(spec.types.length).toBeGreaterThan(0);
     expect(new Set(spec.types).size).toBe(spec.types.length);

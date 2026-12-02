@@ -13,11 +13,46 @@
  * dialog's bundle and the server load the same functions. tests/unit/lib/db/connection-field-rules.test.ts holds its
  * run-time graph.
  */
-import type { ConnectionFieldRule, FieldRuleSpec } from "@/lib/db/connection-form";
+import type { ConnectionFieldRule, DialogField, FieldRuleSpec } from "@/lib/db/connection-form";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 // The storage classification, aliased because ./connection-form's own `CONNECTION_FIELDS` is the field lists: whether
-// a field is a credential is answered there once, for storage, the VS Code prompts and a required secret's blank rule.
+// a core field is a credential is answered there once, for storage, the VS Code prompts and a required secret's blank
+// rule; whether a field an engine declares for itself is one is the class Studio grants it, which its form carries
+// (`fieldClasses`).
 import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
+
+/**
+ * A connection's fields as the rules and the dialog's layout read them, by name: a connection record, typed by core's
+ * fields, or a record of the fields the form holds, the fields its engine declares for itself among them.
+ */
+export type DialogFieldValues =
+  | Readonly<Partial<Record<ConnectionField, unknown>>>
+  | Readonly<Partial<Record<DialogField, unknown>>>;
+
+/**
+ * The value `values` holds in `field`. A declared name is read the same way, since the SDK's validator holds it to a
+ * name no member of `Object.prototype` takes.
+ */
+function valueOf(values: DialogFieldValues, field: DialogField): unknown {
+  return (values as Readonly<Record<string, unknown>>)[field];
+}
+
+/**
+ * Whether `field` is stored as a secret: the storage classification's class for a core field, and the class Studio
+ * grants a field the engine declares for itself, from `config.fieldClasses`.
+ *
+ * @throws {Error} Naming the field, for one that is neither a core field nor granted a class by `config`: no composer
+ * writes a rule for such a field, since every field an engine declares is granted a class.
+ */
+function isSecretField(config: Pick<FieldRuleSpec, "fieldClasses">, field: DialogField): boolean {
+  if (Object.hasOwn(FIELD_CLASS, field)) return FIELD_CLASS[field as ConnectionField] === "secret";
+  if (config.fieldClasses !== undefined && Object.hasOwn(config.fieldClasses, field)) {
+    return config.fieldClasses[field] === "secret";
+  }
+  throw new Error(
+    `The field ${field} is neither a connection field of Studio's nor one its engine's form grants a storage class.`,
+  );
+}
 
 /**
  * Whether the dialog draws a field the engine takes, by the engine's `fieldShownWhen`: true when the field has no
@@ -27,12 +62,12 @@ import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
  */
 export function connectionFieldShown(
   config: Pick<FieldRuleSpec, "fieldShownWhen" | "fieldDefaults">,
-  field: ConnectionField,
-  connection: Partial<Record<ConnectionField, unknown>>,
+  field: DialogField,
+  connection: DialogFieldValues,
 ): boolean {
   const condition = config.fieldShownWhen?.[field];
   if (condition === undefined) return true;
-  const value = connection[condition.field] ?? config.fieldDefaults?.[condition.field];
+  const value = valueOf(connection, condition.field) ?? config.fieldDefaults?.[condition.field];
   return value !== undefined && String(value) === condition.equals;
 }
 
@@ -45,12 +80,12 @@ function holdsNoValue(value: unknown): boolean {
 }
 
 /**
- * Whether `value` is blank for the `required` rule of `field`: for a field the storage classification calls `secret`,
- * a value that is not text or holds only whitespace, as the provider reads a secret it cannot sign in without; for any
- * other field, no value (`holdsNoValue`).
+ * Whether `value` is blank for the `required` rule of `field`: for a secret field (`isSecretField`), a value that is
+ * not text or holds only whitespace, as the provider reads a secret it cannot sign in without; for any other field, no
+ * value (`holdsNoValue`).
  */
-function blankForRequired(field: ConnectionField, value: unknown): boolean {
-  if (FIELD_CLASS[field] === "secret") return typeof value !== "string" || value.trim() === "";
+function blankForRequired(config: Pick<FieldRuleSpec, "fieldClasses">, field: DialogField, value: unknown): boolean {
+  if (isSecretField(config, field)) return typeof value !== "string" || value.trim() === "";
   return holdsNoValue(value);
 }
 
@@ -63,10 +98,7 @@ function blankForRequired(field: ConnectionField, value: unknown): boolean {
  * absent, null or empty. A field `connectionFieldShown` hides is not checked, since the dialog neither draws nor
  * writes it.
  */
-export function connectionFieldRefusal(
-  config: FieldRuleSpec,
-  values: Readonly<Partial<Record<ConnectionField, unknown>>>,
-): string | undefined {
+export function connectionFieldRefusal(config: FieldRuleSpec, values: DialogFieldValues): string | undefined {
   return connectionFieldRuleRefusal(config, values)?.sentence;
 }
 
@@ -79,13 +111,13 @@ export function connectionFieldRefusal(
  */
 export function connectionFieldRuleRefusal(
   config: FieldRuleSpec,
-  values: Readonly<Partial<Record<ConnectionField, unknown>>>,
-  judged: (field: ConnectionField) => boolean = () => true,
-): { readonly field: ConnectionField; readonly sentence: string } | undefined {
+  values: DialogFieldValues,
+  judged: (field: DialogField) => boolean = () => true,
+): { readonly field: DialogField; readonly sentence: string } | undefined {
   for (const field of config.connectionFields) {
     const rule = config.fieldRules?.[field];
     if (rule === undefined || !connectionFieldShown(config, field, values)) continue;
-    const sentence = ruleRefusal(rule, field, values[field], judged(field));
+    const sentence = ruleRefusal(config, rule, field, valueOf(values, field), judged(field));
     if (sentence !== undefined) return { field, sentence };
   }
   return undefined;
@@ -97,12 +129,13 @@ export function connectionFieldRuleRefusal(
  * the value is `judged`, and its named check, in that order.
  */
 function ruleRefusal(
+  config: Pick<FieldRuleSpec, "fieldClasses">,
   rule: ConnectionFieldRule,
-  field: ConnectionField,
+  field: DialogField,
   value: unknown,
   judged: boolean,
 ): string | undefined {
-  if (rule.required !== undefined && blankForRequired(field, value)) return rule.required;
+  if (rule.required !== undefined && blankForRequired(config, field, value)) return rule.required;
   if (holdsNoValue(value)) return undefined;
   const text = String(value);
   if (!judged) return rule.check?.(text);
@@ -117,21 +150,19 @@ function ruleRefusal(
  * The sentence of the first required secret `config` declares that `values`, a connection's fields, shows and leaves
  * blank, or `undefined` when there is none. `config` is an engine record's field rules (`fieldRules`), a bundled
  * engine's form entry or a provider package's engine's (`packageFieldRules` in ./connection-form). A required secret is
- * a `fieldRules` entry with `required` on a field the storage classification calls `secret`, shown by
+ * a `fieldRules` entry with `required` on a secret field, one the storage classification calls `secret` or a declared
+ * field whose granted class is `secret` (`isSecretField`), shown by
  * `connectionFieldShown` (an absent controlling field read as its `fieldDefaults` value), and blank as
  * `connectionFieldRefusal` reads it, not text or only whitespace. The fields are read in `connectionFields` order, and
  * only these: every other rule is the dialog's and the provider's. The one ordered open check reads it over every
  * engine's record before an open that may connect (`assertOpenable` in ./open-check).
  */
-export function requiredSecretOf(
-  config: FieldRuleSpec,
-  values: Readonly<Partial<Record<ConnectionField, unknown>>>,
-): string | undefined {
+export function requiredSecretOf(config: FieldRuleSpec, values: DialogFieldValues): string | undefined {
   for (const field of config.connectionFields) {
     const required = config.fieldRules?.[field]?.required;
-    if (required === undefined || FIELD_CLASS[field] !== "secret") continue;
+    if (required === undefined || !isSecretField(config, field)) continue;
     if (!connectionFieldShown(config, field, values)) continue;
-    if (blankForRequired(field, values[field])) return required;
+    if (blankForRequired(config, field, valueOf(values, field))) return required;
   }
   return undefined;
 }

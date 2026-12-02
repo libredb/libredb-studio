@@ -8,7 +8,7 @@ import { readConnection } from "@/lib/db/providers/industrial/opcua/connection";
 import { ADMITTED_HOST_PATH_MISSING } from "@/lib/db/utils/admitted-file";
 import type { DatabaseConnection } from "@/lib/types";
 
-/** The PKI root Studio's provider factory decides and the provider hands the reader (`opcuaPkiRoot`). */
+/** The PKI root Studio's provider factory decides and the provider hands the reader (`stateDirectoryRoot`). */
 const PKI_ROOT = "/app/data/opcua-pki";
 
 function connection(over: Record<string, unknown>): DatabaseConnection & Record<string, unknown> {
@@ -121,7 +121,7 @@ describe("the pinned server certificate", () => {
 
 describe("the PKI root and the client's own identity", () => {
   /**
-   * THE ROOT IS THE ONE THE PROVIDER WAS BUILT WITH. Studio's provider factory decides it (`opcuaPkiRoot` in
+   * THE ROOT IS THE ONE THE PROVIDER WAS BUILT WITH. Studio's provider factory decides it (`stateDirectoryRoot` in
    * `src/lib/db/provider-files.ts`, whose tests hold the default under the data directory and the refusal of a relative
    * variable), so the reader carries it into the options as it is and reads no environment; a provider built without
    * one carries none, and its session is refused by name (`openReadOnlySession`).

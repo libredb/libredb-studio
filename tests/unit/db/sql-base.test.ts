@@ -5,6 +5,7 @@
 
 import { describe, test, expect } from "bun:test";
 import { SQLBaseProvider } from "@/lib/db/providers/sql/sql-base";
+import { plantedEngineId } from "../../helpers/generator-engine";
 import type {
   DatabaseConnection,
   QueryResult,
@@ -161,8 +162,8 @@ describe("SQLBaseProvider", () => {
       expect(p.callEscapeIdentifier("users")).toBe("`users`");
     });
 
-    test("sqlite wraps in double quotes", () => {
-      const p = new TestSQLProvider(makeConfig("sqlite"));
+    test("an engine with no dialect branch wraps in double quotes", () => {
+      const p = new TestSQLProvider(makeConfig(plantedEngineId() as DatabaseConnection["type"]));
       expect(p.callEscapeIdentifier("users")).toBe('"users"');
     });
 
@@ -305,8 +306,8 @@ describe("SQLBaseProvider", () => {
       expect(p.callGetDefaultSchema()).toBe("dbo");
     });
 
-    test("sqlite returns empty string", () => {
-      const p = new TestSQLProvider(makeConfig("sqlite"));
+    test("an engine with no default schema returns an empty string", () => {
+      const p = new TestSQLProvider(makeConfig(plantedEngineId() as DatabaseConnection["type"]));
       expect(p.callGetDefaultSchema()).toBe("");
     });
   });
@@ -337,7 +338,7 @@ describe("SQLBaseProvider", () => {
     });
 
     test("PRAGMA is read-only", () => {
-      const p = new TestSQLProvider(makeConfig("sqlite"));
+      const p = new TestSQLProvider(makeConfig("postgres"));
       expect(p.callIsReadOnlyQuery("PRAGMA table_info(users)")).toBe(true);
     });
 
@@ -366,9 +367,9 @@ describe("SQLBaseProvider", () => {
       expect(p.callIsReadOnlyQuery("  SELECT 1")).toBe(true);
     });
 
-    // A comment is not whitespace. The SQLite provider routes on this predicate
-    // (`sqlite.ts` picks `all()` vs `run()`), so a commented SELECT misread as a
-    // write came back with zero rows and zero changes rather than its data (#275).
+    // A comment is not whitespace. A provider that routes on this predicate, as SQLite's
+    // legacy provider picked `all()` or `run()` by it, reads a commented SELECT as a
+    // write and answers zero rows and zero changes rather than its data (#275).
     describe("leading comments", () => {
       test.each<[string, string]>([
         ["a line comment", "-- annotated\nSELECT 1"],

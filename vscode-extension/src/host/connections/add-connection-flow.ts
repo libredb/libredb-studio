@@ -13,8 +13,8 @@ import type {
   TestConnectionResult,
   WireConnection,
 } from "../../protocol";
-import { FIELD_PROMPTS, FORM_DEFAULTS, fieldLabel, isMaskedField } from "./field-prompts";
-import { type ProfileEntry, toEntry } from "./profile";
+import { FIELD_PROMPTS, FORM_DEFAULTS, fieldInput, fieldLabel, isMaskedField } from "./field-prompts";
+import { classesOf, type ProfileEntry, toEntry } from "./profile";
 
 export interface FlowInit {
   readonly catalog: EngineCatalog;
@@ -156,10 +156,16 @@ type Position =
   | { readonly at: "dialog"; readonly answer?: TestConnectionResult };
 
 /** The fields a kept pasted string stands for, which the web rule clears (handlePasteConnectionString). */
-const PASTE_CLEARS: ReadonlySet<ConnectionField> = new Set(["host", "port", "user", "password"]);
+const PASTE_CLEARED: readonly ConnectionField[] = ["host", "port", "user", "password"];
+/** PASTE_CLEARED, read by any field's name. */
+const PASTE_CLEARS: ReadonlySet<string> = new Set(PASTE_CLEARED);
 /** Written even when empty, as buildConnection writes every addressed field; a port is not (builder's call 2). */
-const ALWAYS_WRITTEN: ReadonlySet<ConnectionField> = new Set(["host", "user", "database"]);
+const ALWAYS_WRITTEN: ReadonlySet<string> = new Set<ConnectionField>(["host", "user", "database"]);
 const PORT = /^\d{1,5}$/;
+/** The item of a declared select's pick that writes nothing, listed first where the select offers None. */
+const NONE_CHOICE = "none";
+/** The prefix of a declared select's choice item, before the value it writes, so no value is read as NONE_CHOICE. */
+const CHOICE_PREFIX = "choice:";
 /** The modes v0 offers: it takes no certificate, which verify-ca and verify-full exist to pin (SSLMode docblock). */
 const SSL_CHOICES: readonly (FlowItem & { readonly id: SSLMode })[] = [
   { id: "disable", label: "disable", description: "No TLS" },
@@ -176,7 +182,8 @@ export class AddConnectionFlow {
   private position: Position = { at: "engine" };
   /** Set by the engine step before any later step reads it. */
   private engine!: EngineForm;
-  private draft = new Map<ConnectionField, string>();
+  /** By field name: one of Studio's connection fields, or one the engine declares for itself. */
+  private draft = new Map<string, string>();
   private sslMode: SSLMode = FORM_DEFAULTS.sslMode;
   /** The pasted text, verbatim, while the draft keeps it as the connection string; undefined otherwise. */
   private kept: string | undefined;
@@ -203,7 +210,7 @@ export class AddConnectionFlow {
     const field =
       position.at === "field" ? this.linear[position.index] : position.at === "edit" ? position.field : undefined;
     if (field !== undefined) {
-      return FIELD_PROMPTS[field.name].input === "port" && !isPort(value) ? PORT_REFUSAL : undefined;
+      return fieldInput(field) === "port" && !isPort(value) ? PORT_REFUSAL : undefined;
     }
     if (position.at !== "name") return undefined;
     const name = value.trim();
@@ -259,6 +266,7 @@ export class AddConnectionFlow {
       throw new Error(`"${id}" is not an item of this step`);
     }
     if (this.position.at === "review") return this.reviewed(id);
+    if (this.position.at === "field" || this.position.at === "edit") return this.chosen(id);
     if (this.position.at === "ssl") {
       this.sslMode = id as SSLMode;
       return this.reviewStep();
@@ -285,6 +293,18 @@ export class AddConnectionFlow {
     return field === undefined ? this.reviewStep() : this.editStep(field);
   }
 
+  /** A declared select's pick: None writes the empty value, which the writing rule leaves out; a choice its value. */
+  private chosen(id: string): FlowStep {
+    const value = id === NONE_CHOICE ? "" : id.slice(CHOICE_PREFIX.length);
+    const { position } = this;
+    if (position.at === "field") {
+      this.draft.set(this.linear[position.index].name, value);
+      return this.fieldOrTest(position.index + 1);
+    }
+    this.draft.set((position as Extract<Position, { at: "edit" }>).field.name, value);
+    return this.reviewStep();
+  }
+
   private accepted(value: string): FlowStep {
     const refusal = this.validate(value);
     if (refusal !== undefined) return { ...(this.shown as InputStep), value, validationMessage: refusal };
@@ -302,7 +322,7 @@ export class AddConnectionFlow {
       return { kind: "parse", text: value };
     }
     this.position = { at: "save" };
-    return { kind: "save", ...toEntry(this.wire(value.trim())) };
+    return { kind: "save", ...toEntry(this.wire(value.trim()), classesOf(this.engine)) };
   }
 
   /**
@@ -434,7 +454,7 @@ export class AddConnectionFlow {
             password: parsed.password,
           }
         : {};
-    for (const name of PASTE_CLEARS) if (this.has(name)) this.draft.set(name, reading[name] ?? "");
+    for (const name of PASTE_CLEARED) if (this.has(name)) this.draft.set(name, reading[name] ?? "");
     if (this.has("database")) this.draft.set("database", parsed.database ?? "");
     if (parsed.sslMode !== undefined) this.sslMode = parsed.sslMode;
     this.cautions = pasteCautions(parsed, this.sslMode);
@@ -444,22 +464,18 @@ export class AddConnectionFlow {
     return this.engine.fields.some((each) => each.name === name);
   }
 
-  private value(name: ConnectionField): string {
+  private value(name: string): string {
     return this.draft.get(name) ?? "";
   }
 
   /** The engine's fields in order, minus the advanced ones and those FIELD_PROMPTS never asks in a box. */
   private get linear(): EngineField[] {
-    return this.engine.fields.filter(
-      (each) => each.placement !== "advanced" && FIELD_PROMPTS[each.name].input !== "none",
-    );
+    return this.engine.fields.filter((each) => each.placement !== "advanced" && fieldInput(each) !== "none");
   }
 
   /** The fields Review lists: the linear ones, then the advanced ones a box can ask. */
   private get reviewFields(): EngineField[] {
-    const advanced = this.engine.fields.filter(
-      (each) => each.placement === "advanced" && FIELD_PROMPTS[each.name].input !== "none",
-    );
+    const advanced = this.engine.fields.filter((each) => each.placement === "advanced" && fieldInput(each) !== "none");
     return [...this.linear, ...advanced];
   }
 
@@ -529,13 +545,30 @@ export class AddConnectionFlow {
     if (field === undefined) return this.testStep();
     this.position = { at: "field", index };
     const first = this.engine.pasteScheme === null ? 2 : 3;
-    return { ...this.box(field), step: first + index, totalSteps: this.total, moreOptions: true };
+    return { ...this.ask(field), step: first + index, totalSteps: this.total, moreOptions: true };
   }
 
-  /** A field's box opened from Review: no numbers, and Back or Enter returns to Review. */
+  /** A field's box or pick opened from Review: no numbers, and Back, Enter or a pick returns to Review. */
   private editStep(field: EngineField): FlowStep {
     this.position = { at: "edit", field };
-    return this.box(field);
+    return this.ask(field);
+  }
+
+  /** How `field` is asked: a declared select as a pick of its choices, None first where it offers None; else a box. */
+  private ask(field: EngineField): PickStep | InputStep {
+    const { declared } = field;
+    if (declared === null || declared.input !== "select") return this.box(field);
+    return {
+      kind: "pick",
+      title: this.title(fieldLabel(field)),
+      ...(field.hint === null ? {} : { placeholder: field.hint }),
+      items: [
+        ...(declared.offerNone ? [{ id: NONE_CHOICE, label: "None" }] : []),
+        ...declared.choices.map(({ value, label }) => ({ id: `${CHOICE_PREFIX}${value}`, label })),
+      ],
+      back: true,
+      moreOptions: false,
+    };
   }
 
   private box(field: EngineField): InputStep {
@@ -545,7 +578,7 @@ export class AddConnectionFlow {
       ...(field.hint === null ? {} : { prompt: field.hint }),
       ...(field.placeholder === null ? {} : { placeholder: field.placeholder }),
       value: this.value(field.name),
-      password: isMaskedField(field.name),
+      password: isMaskedField(field),
       back: true,
       moreOptions: false,
     };
@@ -602,7 +635,7 @@ export class AddConnectionFlow {
     return {
       id: `field:${field.name}`,
       label: field.placement === "advanced" ? `${fieldLabel(field)} (optional)` : fieldLabel(field),
-      description: isMaskedField(field.name) ? masked : value,
+      description: isMaskedField(field) ? masked : value,
     };
   }
 
@@ -666,8 +699,9 @@ export class AddConnectionFlow {
       type: this.engine.type,
       createdAt: this.init.now().toISOString(),
     };
-    for (const { name: field } of this.engine.fields) {
-      const { input } = FIELD_PROMPTS[field];
+    for (const each of this.engine.fields) {
+      const field = each.name;
+      const input = fieldInput(each);
       const value = this.value(field);
       // A none field is never written; a kept string stands for the four it clears.
       if (input === "none" || (this.kept !== undefined && PASTE_CLEARS.has(field))) continue;

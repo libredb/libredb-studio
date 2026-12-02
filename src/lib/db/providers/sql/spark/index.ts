@@ -36,6 +36,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { MAX_UNLIMITED_ROWS } from "@/lib/db/utils/query-limiter";
 import { logger } from "@/lib/logger";
@@ -969,3 +970,12 @@ export class SparkProvider extends SQLBaseProvider {
     throw new QueryError(SPARK_PROVIDER_SENTENCES.maintenanceRefused, this.type);
   }
 }
+
+/**
+ * The `spark` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `SparkProvider`,
+ * unconnected. Two arguments only: the third, the wire transport, is a test's seam this build never passes, and the
+ * provider takes no build context.
+ */
+export const SPARK_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options) =>
+  new SparkProvider(connection, options);

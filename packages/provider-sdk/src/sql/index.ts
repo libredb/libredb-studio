@@ -1,10 +1,21 @@
 /**
  * The SQL grammar facts: the `SqlGrammar` type and its member types, the compatibility default
- * `DEFAULT_SQL_GRAMMAR`, and `hashRunIsAmbiguous` (docs/providers/CONTRACT.md, "SQL grammar"); and the vocabulary of
- * Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, with its slot and name types (clause S-16).
+ * `DEFAULT_SQL_GRAMMAR`, and `hashRunIsAmbiguous` (docs/providers/CONTRACT.md, "SQL grammar"); the vocabulary of
+ * Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, with its slot and name types (clause S-16);
+ * and the functions themselves, one under each name the vocabulary lists, with `binaryText`; and the vocabulary of
+ * Studio's shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, with the fills of a declined change,
+ * `MIGRATION_DECLINE_FILLS`, and their slot and name types (clause S-19), and the fills of a dropped default a column
+ * restatement does not remove, `MIGRATION_REMOVAL_FILLS`.
+ * The declared column types collector, `declaredColumnTypes`, with its answer type `DeclaredColumnTypes`.
+ * Studio's SQL span reader, `readSqlSpan` with the readings over it (`hasUnterminatedSpan`,
+ * `hasLoneCarriageReturnInLineComment`, `hasCodeCharacter`, `spanGrammarOf`), and its word readers, `readSqlWord`,
+ * `findCodeWord` and `indexCodeWords`; the grammar compiler, `grammarFromFacts`, which turns declared grammar facts into
+ * a `SqlGrammar`, and the canonical JSON text it compares a fact by, `canonicalJsonText`.
  * Studio's SQL readers, every engine's grammar row and Studio's SQL writing import them from
- * `@libredb/provider-sdk/sql` by name.
+ * `@libredb/provider-sdk/sql` by name, and a provider package writes the literals its declaration names with them.
  */
+export { canonicalJsonText } from "./canonical-json";
+export { type DeclaredColumnTypes, declaredColumnTypes } from "./column-types";
 export {
   type BlockCommentGrammar,
   type BracketGrammar,
@@ -17,4 +28,65 @@ export {
   type ScriptGrammar,
   type SqlGrammar,
 } from "./grammar";
-export { SHARED_SQL_WRITING_FUNCTIONS, type SharedSqlWritingFunction, type SqlWritingSlot } from "./sql-writing";
+export { grammarFromFacts } from "./grammar-facts";
+export {
+  MIGRATION_DECLINE_FILLS,
+  MIGRATION_REMOVAL_FILLS,
+  type MigrationDdlSlot,
+  type MigrationDeclineFill,
+  type MigrationDeclineSlot,
+  type MigrationRemovalFill,
+  SHARED_MIGRATION_DDL_FUNCTIONS,
+  type SharedMigrationDdlFunction,
+} from "./migration-ddl";
+export {
+  binaryBinaryHex,
+  binaryHexToRaw,
+  binaryPgBytea,
+  binaryStandardHex,
+  binaryText,
+  binaryTextBackslash,
+  binaryUnhex,
+  binaryZeroX,
+  identifierBacktickBackslash,
+  identifierBacktickDoubled,
+  identifierBracket,
+  identifierDoubleQuoted,
+  literalBackslash,
+  literalDoubleAndBackslash,
+  literalStandard,
+  literalUnicode,
+  placeholderAtP,
+  placeholderColon,
+  placeholderDollar,
+  placeholderQuestion,
+  SHARED_SQL_WRITING_FUNCTIONS,
+  type SharedSqlWritingFunction,
+  type SqlWritingSlot,
+  unquoteBackslash,
+  unquoteDoubleAndBackslash,
+  unquoteStandard,
+  unquoteUnicode,
+} from "./sql-writing";
+export {
+  hasCodeCharacter,
+  hasLoneCarriageReturnInLineComment,
+  hasUnterminatedSpan,
+  IDENTIFIER_PART,
+  IDENTIFIER_START,
+  readSqlSpan,
+  SPAN_GRAMMAR_FACTS,
+  type SqlSpan,
+  type SqlSpanGrammar,
+  type SqlSpanKind,
+  spanGrammarOf,
+} from "./spans";
+export {
+  type CodeWord,
+  type CodeWordIndex,
+  type CodeWordQuery,
+  findCodeWord,
+  indexCodeWords,
+  readSqlWord,
+  type SqlWord,
+} from "./words";

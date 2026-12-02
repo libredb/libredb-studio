@@ -10,7 +10,7 @@
  * Studio's storage location, the storage file the variable names resolved against the working directory and the
  * directory that holds it, is taken once per process (`storageLocation`): at boot on a standalone server, after the
  * shutdown handler and before the auth bootstrap (`src/instrumentation.ts`), and at the first call of the provider
- * factory, whatever engine it builds, where no boot runs (the published package, the VS Code backend). The reserved set
+ * factory, whatever engine it builds, where `register()` does not run (the published package, the VS Code backend). The reserved set
  * below is derived from it, so a later change of the working directory or of the variable moves neither the files
  * Studio protects nor what a connection is compared with. The location lives on `globalThis` under a registered
  * symbol, not in a module-level variable, because Next.js bundles the instrumentation apart from the route handlers,
@@ -287,4 +287,71 @@ export function reservedStorageCheck(): (candidate: string) => boolean {
 /** Whether `candidate` is one of Studio's own storage files (`reservedStorageCheck`). Throws what that check throws. */
 export function isReservedStoragePath(candidate: string): boolean {
   return reservedStorageCheck()(candidate);
+}
+
+/** The codes that mean "nothing at this path": Bun raises ENOTDIR for a path below a file where Node answers none. */
+const NO_ENTRY: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
+
+/**
+ * The device and inode of the file at `file`, following links, as bigint stats, since a Number loses an NTFS or ReFS
+ * file id above 2^53; undefined when nothing is there. Any other error is thrown.
+ */
+export function identityOf(file: string): fs.BigIntStats | undefined {
+  try {
+    return fs.statSync(file, { bigint: true });
+  } catch (error) {
+    if (NO_ENTRY.has((error as NodeJS.ErrnoException).code ?? "")) return undefined;
+    throw error;
+  }
+}
+
+/** Whether two identities are one file. */
+export function sameFile(a: fs.BigIntStats | undefined, b: fs.BigIntStats | undefined): boolean {
+  return a !== undefined && b !== undefined && a.dev === b.dev && a.ino === b.ino;
+}
+
+/** The two predicates of `directoryTreeCheck`, each over a candidate its caller already resolved and canonicalized. */
+export interface DirectoryTreeCheck {
+  /**
+   * Whether the candidate's folded key (`foldPathKey`: letter case and Unicode normalization folded) is the directory's
+   * or lies inside it, as configured or as its real path. It reads nothing.
+   */
+  readonly byKey: (resolved: string) => boolean;
+  /**
+   * Whether the candidate, or one of its existing ancestors, is the directory's file (device and inode). It reads the
+   * candidate's and its ancestors' identities, and throws what that read throws other than "nothing there".
+   */
+  readonly byIdentity: (resolved: string) => boolean;
+}
+
+/**
+ * The check of a path against `directory` and everything in it, in two predicates so a caller can read something else
+ * between them (the providers directory's check reads its lock's identity there): `byKey` and `byIdentity`. The
+ * directory's real path (`canonicalize`, `canonicalPath` by default) and identity are read here, and an error reading
+ * them other than "nothing there" is thrown here; a directory that does not exist reserves its keys and no identity.
+ *
+ * The identity of an ancestor reserves a spelling the folded key cannot see: Node's JavaScript real-path read keeps the
+ * given spelling of a component that is not a link, so on Windows a short 8.3 name of the directory, and anywhere a bind
+ * mount, names it under another key. `canonicalize` is a parameter so a test can stand for that read. A hard link made
+ * elsewhere to a file inside the directory is not recognised.
+ */
+export function directoryTreeCheck(
+  directory: string,
+  canonicalize: (file: string) => string = canonicalPath,
+): DirectoryTreeCheck {
+  const keys = [...new Set([directory, canonicalize(directory)].map((key) => foldPathKey(key)))];
+  const identity = identityOf(directory);
+  return {
+    byKey: (resolved) => {
+      const key = foldPathKey(resolved);
+      return keys.some((root) => key === root || key.startsWith(root.endsWith(path.sep) ? root : `${root}${path.sep}`));
+    },
+    byIdentity: (resolved) => {
+      if (identity === undefined) return false;
+      for (let up = resolved; ; up = path.dirname(up)) {
+        if (sameFile(identityOf(up), identity)) return true;
+        if (path.dirname(up) === up) return false;
+      }
+    },
+  };
 }

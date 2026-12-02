@@ -95,14 +95,18 @@ export const REGISTRIES: readonly Listed[] = [
     reason:
       "each engine's policy and MCP claim requests, generated from the declarations and compile-enforced over the bundled ids",
   },
-  ...["BUNDLED_CONNECTION_FIELDS", "BUNDLED_SEED_ONLY", "BUNDLED_REFUSED_FIELDS", "BUNDLED_CREDENTIAL_WARNINGS"].map(
-    (declaration) => ({
-      path: "src/lib/db/engine-catalog/connection.generated.ts",
-      declaration,
-      count: 1,
-      reason: "a data-only connection table, generated from the declarations and compile-enforced over the bundled ids",
-    }),
-  ),
+  ...[
+    "BUNDLED_CONNECTION_FIELDS",
+    "BUNDLED_DECLARED_FIELDS",
+    "BUNDLED_SEED_ONLY",
+    "BUNDLED_REFUSED_FIELDS",
+    "BUNDLED_CREDENTIAL_WARNINGS",
+  ].map((declaration) => ({
+    path: "src/lib/db/engine-catalog/connection.generated.ts",
+    declaration,
+    count: 1,
+    reason: "a data-only connection table, generated from the declarations and compile-enforced over the bundled ids",
+  })),
   {
     path: "src/lib/db/engine-catalog/connection-form.generated.ts",
     declaration: "BUNDLED_CONNECTION_FORMS",
@@ -133,9 +137,23 @@ export const REGISTRIES: readonly Listed[] = [
   ...[["src/lib/db/engine-facets/index.ts", "ENGINE_FACETS"]].map(([path, declaration]) => ({
     path,
     declaration,
-    count: 2,
+    count: 1,
     reason: CONTRACT,
   })),
+  {
+    path: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
+    declaration: "LEGACY_ENGINE_FACETS",
+    count: 1,
+    reason:
+      "each legacy engine's facets row, imported by the generated legacy module index and compile-enforced over the bundled ids",
+  },
+  {
+    path: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
+    declaration: "LEGACY_PROVIDERS",
+    count: 1,
+    reason:
+      "each legacy engine's provider build, loaded on demand by the generated legacy provider index and compile-enforced over the bundled ids",
+  },
   {
     path: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
     declaration: "BUNDLED_MIGRATION_DDL",
@@ -224,8 +242,8 @@ export const REGISTRIES: readonly Listed[] = [
     reason: DEFAULT_ENGINE,
   },
   {
-    path: "src/lib/db/migration-ddl/index.ts",
-    declaration: "migrationDialectHeader",
+    path: "src/lib/schema-diff/migration-generator.ts",
+    declaration: "generateMigrationSQL",
     count: 1,
     reason: DEFAULT_ENGINE,
   },
@@ -264,12 +282,6 @@ export const REGISTRIES: readonly Listed[] = [
       "the confirmation gate's registry, each row declared in its statement language's family module or beside its provider",
   },
   {
-    path: "src/lib/provider-host/legacy-adapter/open.ts",
-    declaration: "openLegacyEngine",
-    count: 42,
-    reason: "the legacy adapter's composition root, which maps each legacy type id to its provider class",
-  },
-  {
     path: "src/lib/db/type-id.ts",
     declaration: "typeIdRow",
     count: 1,
@@ -287,7 +299,6 @@ export const REGISTRIES: readonly Listed[] = [
     count: 1,
     reason: DISPLAY_ORDER,
   },
-  { path: "src/lib/db-showcase.ts", declaration: "SHOWCASE_RANK", count: 1, reason: DISPLAY_ORDER },
   {
     path: "src/lib/db-ui-config.ts",
     declaration: "DB_UI_CONFIG",
@@ -304,9 +315,9 @@ export const REGISTRIES: readonly Listed[] = [
   {
     path: "src/lib/seed/samples.ts",
     declaration: "SAMPLES",
-    count: 4,
+    count: 3,
     reason:
-      "the built-in sample databases, a core-owned Studio feature: one row per engine that ships a sample, in listing order",
+      "the built-in sample databases, a core-owned Studio feature: one row per engine that ships a sample and has not moved into its provider package",
   },
   {
     path: "src/lib/sql/read-query-forms.ts",
@@ -334,10 +345,10 @@ export const FALSE_POSITIVES: readonly Listed[] = [
   {
     path: "src/lib/storage/provider-type.ts",
     declaration: "getStorageProviderType",
-    count: 2,
+    count: 1,
     reason: STORAGE_BACKEND,
   },
-  { path: "src/lib/storage/factory.ts", declaration: "getStorageProvider", count: 2, reason: STORAGE_BACKEND },
+  { path: "src/lib/storage/factory.ts", declaration: "getStorageProvider", count: 1, reason: STORAGE_BACKEND },
   {
     path: "src/lib/agent/config.ts",
     declaration: "resolveAgentAvailability",

@@ -14,6 +14,7 @@ import type {
   ObjectEditOutcome,
   ObjectEditPlan,
   ObjectEditRequest,
+  ObjectRequestInput,
   ObjectSourceDocument,
   ProviderCapabilities,
   ProviderLabels,
@@ -183,6 +184,32 @@ export interface WorkspaceObjectReader {
    * tab. See `sourceReader` in `src/workspace/hooks/use-connection-adapter.ts`.
    */
   readObjectSource?(connectionId: string, path: readonly string[], kind: string): Promise<ObjectSourceDocument>;
+  /**
+   * The request a provider package engine's own function writes for an object, if this host can ask its server for one.
+   *
+   * Asked only for an engine whose catalog entry's query dialect names request functions (`requestWrittenOnServer`),
+   * never for another: the workspace writes every other engine's tree click and Generate Query text in the browser. A
+   * package's code never runs in the browser, so the workspace asks its host, and the host's server answers with
+   * `writeObjectRequest` of `@libredb/studio/providers`, which calls the package's function as Studio's own server does.
+   * `input` is the request's form, the object's path and its columns as the workspace's tree holds them, each column's
+   * name and type alone (`ObjectRequestInput`). What this answers is that text, unchanged. Two lines are the whole of a
+   * host's part: in the browser, forward `connectionId` and `input` whole to the host's server; on the server,
+   * `writeObjectRequest(connectionOf(connectionId), input)`. Forwarding `input` whole is what lets a later input a
+   * dialect needs reach the server with no change to the host.
+   *
+   * OPTIONAL, by B76's rule, which `readObjectSource` above states: where it is missing, Generate Query on such an
+   * engine is drawn disabled with the reason, and a tree click on one of its objects opens nothing and draws the same
+   * reason in the workspace's own line, so a host that declares nothing is offered nothing that cannot work.
+   *
+   * THE ADAPTER CALLS IT BOUND, for the reason `describeObject` above states. The declared type is not a runtime
+   * guarantee and the seam does not assume it is: a method that throws before returning, or returns anything but a
+   * promise, is turned into a refusal; and the answer is held to the request form, the form the server holds a
+   * package's answer to (a text of 1 to 2,097,152 UTF-8 bytes holding no control character but a line feed, no format
+   * character and no line or paragraph separator), and refused otherwise. A rejection's `Error` message is drawn to the
+   * user, so a host relays the server export's sentence; any other rejection is drawn as the seam's own sentence. See
+   * `requestWriter` in `src/workspace/hooks/use-connection-adapter.ts`.
+   */
+  writeObjectRequest?(connectionId: string, input: ObjectRequestInput): Promise<string>;
   /**
    * The host's own editor, if it has one (#789 Phase 3, from discussion #778).
    *

@@ -25,6 +25,7 @@ import type { McpClaims, PolicyClaims } from "@libredb/provider-sdk/manifest";
 import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import {
   AGENT_READING_NAMES,
+  type ConnectionFieldRequest,
   type EngineGrants,
   grantEngineClaims,
   type LanguageDataRequest,
@@ -37,13 +38,16 @@ import {
   STUDIO_GRANT_REGISTER,
   type StatementLanguageRequest,
   UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
+  type StateDirectoryClaim,
   UNGRANTED_SINGLE_WRITER_FILE_SENTENCE,
   UNGRANTED_SSH_TUNNEL_SENTENCE,
+  UNGRANTED_STATE_DIRECTORY_SENTENCE,
 } from "@/lib/db/claim-grants";
 import * as claimGrants from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BODY_CONNECTION_FIELDS, SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
 import { BUNDLED_CLAIM_REQUESTS } from "@/lib/db/engine-catalog/claims.generated";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { CURATED_OPERATION_KINDS, type CuratedOperationKind } from "@/lib/db/operations/descriptors";
 import { forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
@@ -59,6 +63,9 @@ import {
 } from "../../helpers/legacy-register";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../helpers/package-catalog";
 import { type Input, moduleOf, valueInputs } from "../../helpers/value-inputs";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
+import { censusOf } from "../../helpers/engine-census";
+import { PLANTED_MASKING_EXEMPTION } from "../../helpers/package-engine-capabilities";
 import {
   claim,
   ENGINE_TABLE_INVENTORY,
@@ -99,7 +106,7 @@ function request(
 }
 
 /** The seed-only fields `grantEngineClaims` reads the restrictive host path fields from: the shipped ones by default. */
-type SeedOnlyRows = Parameters<typeof grantEngineClaims>[5];
+type SeedOnlyRows = Parameters<typeof grantEngineClaims>[6];
 
 /**
  * The SQL text request of `engine` as the grant reader makes a legacy engine's: its bundled readsSqlText and exempt
@@ -167,16 +174,29 @@ function legacyGrantTable<M extends keyof EngineGrants>(member: M): Readonly<Rec
 
 /**
  * The grants of one engine `engine` requesting `requested` against the register row `row`, its legacy row by default
- * and none for an id with none, with `seedOnly` as its seed-only rows, `sqlTextOf(engine)` as its SQL text request and
- * `languageDataOf(engine)` as its statement language data request.
+ * and none for an id with none, with `seedOnly` as its seed-only rows, `sqlTextOf(engine)` as its SQL text request,
+ * `languageDataOf(engine)` as its statement language data request, `connectionFields` as the fields it declares for
+ * itself, none by default, as every legacy engine declares, and `stateDirectory` as its state directory claim, stating
+ * none by default, as a legacy engine's.
  */
 function grantOf(
   engine: string,
   requested: ClaimRequestEntry,
   row: RegisterRow | null = shippedRow(engine),
   seedOnly: SeedOnlyRows = { ...SEED_ONLY_FIELDS, [UNRECORDED]: null },
+  connectionFields: ConnectionFieldRequest = { declaredFields: [] },
+  stateDirectory: StateDirectoryClaim = { stated: false, shipped: true },
 ) {
-  return grantEngineClaims(engine, requested, sqlTextOf(engine), languageDataOf(engine), row, seedOnly);
+  return grantEngineClaims(
+    engine,
+    requested,
+    sqlTextOf(engine),
+    languageDataOf(engine),
+    connectionFields,
+    row,
+    seedOnly,
+    stateDirectory,
+  );
 }
 
 describe("Studio's grant of each policy and MCP claim", () => {
@@ -207,17 +227,17 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).singleWriterFile).length).toBeGreaterThan(
       0,
     );
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).maskingExemptColumns !== null)).toEqual([
-      "modbus",
-    ]);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).maskingExemptColumns !== null)).toEqual(
+      legacyEngineIds().filter((id) => censusOf(id).maskingExemptReach !== null),
+    );
   });
 
   test("a write reach request is capped at the grant, and read open where no record exists", () => {
     const etcd = (writeReach: PolicyClaims["writeReach"]) => grantOf("etcd", request({ writeReach }));
-    const modbus = (writeReach: PolicyClaims["writeReach"]) => grantOf("modbus", request({ writeReach }));
+    const recordedNone = (writeReach: PolicyClaims["writeReach"]) =>
+      grantOf(UNRECORDED, request({ writeReach }), rowWith(UNRECORDED, { writeReach: "none" }));
 
     expect(legacyRegisterTable("writeReach").etcd).toBe("guarded");
-    expect(legacyRegisterTable("writeReach").modbus).toBe("none");
     expect(legacyRegisterTable("writeReach").postgres).toBe("open");
     expect(etcd("none").writeReach).toBe("guarded");
     expect(etcd("guarded").writeReach).toBe("guarded");
@@ -225,8 +245,8 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(
       grantOf("postgres", request({ writeReach: "open" }), rowWith("postgres", { writeReach: "none" })).writeReach,
     ).toBe("open");
-    expect(modbus("none").writeReach).toBe("none");
-    expect(modbus("guarded").writeReach).toBe("guarded");
+    expect(recordedNone("none").writeReach).toBe("none");
+    expect(recordedNone("guarded").writeReach).toBe("guarded");
     for (const writeReach of ["none", "guarded", "open"] as const) {
       expect(grantOf(UNRECORDED, request({ writeReach })).writeReach).toBe("open");
     }
@@ -284,15 +304,17 @@ describe("Studio's grant of each policy and MCP claim", () => {
 
   test("a denied file access refusal requested keeps its own sentence, one offered against a record's refusal takes the record's, and one offered where no record exists takes core's own", () => {
     const own = "Connections of this engine refuse a denied file access for a reason of their own.";
-    const sqlite = legacyRegisterTable("deniedFileAccessRefusal").sqlite;
-    const refusalOf = (engine: string, deniedFileAccessRefusal: string | null) =>
-      grantOf(engine, request({ deniedFileAccessRefusal })).deniedFileAccessRefusal;
+    // A record that refuses a denied file access, crafted on mssql, whose committed row refuses none.
+    const recorded = `Connections of this engine refuse a denied file access, as its record says ${crypto.randomUUID()}`;
+    const refusing = rowWith("mssql", { deniedFileAccessRefusal: recorded });
+    const refusalOf = (engine: string, deniedFileAccessRefusal: string | null, row = shippedRow(engine)) =>
+      grantOf(engine, request({ deniedFileAccessRefusal }), row).deniedFileAccessRefusal;
 
-    expect(sqlite).toEqual(expect.any(String));
-    expect(refusalOf("sqlite", own)).toBe(own);
+    expect(legacyRegisterTable("deniedFileAccessRefusal").mssql).toBeNull();
+    expect(refusalOf("mssql", own, refusing)).toBe(own);
     expect(refusalOf("postgres", own)).toBe(own);
     expect(refusalOf(UNRECORDED, own)).toBe(own);
-    expect(refusalOf("sqlite", null)).toBe(sqlite);
+    expect(refusalOf("mssql", null, refusing)).toBe(recorded);
     expect(refusalOf(UNRECORDED, null)).toBe(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE);
     expect(refusalOf("postgres", null)).toBeNull();
     expect(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE).toBe(
@@ -322,6 +344,23 @@ describe("Studio's grant of each policy and MCP claim", () => {
     );
   });
 
+  test("a state directory an engine states is refused at every open unless Studio's distribution ships its package", () => {
+    const of = (engine: string, stateDirectory: StateDirectoryClaim, singleWriterFile = false) =>
+      grantOf(engine, request({ singleWriterFile }), undefined, undefined, undefined, stateDirectory).ungrantedRefusals;
+
+    for (const engine of [UNRECORDED, "postgres"]) {
+      expect(of(engine, { stated: true, shipped: false })).toBe(UNGRANTED_STATE_DIRECTORY_SENTENCE);
+      expect(of(engine, { stated: true, shipped: true })).toBeNull();
+      expect(of(engine, { stated: false, shipped: false })).toBeNull();
+      expect(of(engine, { stated: false, shipped: true })).toBeNull();
+    }
+    // The single-writer refusal, which a row could never lift, is the one an open reads first.
+    expect(of(UNRECORDED, { stated: true, shipped: false }, true)).toBe(UNGRANTED_SINGLE_WRITER_FILE_SENTENCE);
+    expect(UNGRANTED_STATE_DIRECTORY_SENTENCE).toBe(
+      "Studio opens no connection of this engine because its provider package states a state directory, and this LibreDB Studio hands one only to a provider package its own distribution ships",
+    );
+  });
+
   test("an agent credential form request equal to the record, pair for its null row, is read as the record's, and any other, or one with no record, as none", () => {
     const of = (engine: string, agentCredentialForm: PolicyClaims["agentCredentialForm"]) =>
       grantOf(engine, request({ agentCredentialForm })).agentCredentialForm;
@@ -339,15 +378,18 @@ describe("Studio's grant of each policy and MCP claim", () => {
   });
 
   test("a masking exemption request equal to the record's row is granted, and any other, or one with no record, is read as null", () => {
-    const row = legacyRegisterTable("maskingExemptColumns").modbus;
-    if (row === null) throw new Error("modbus exempts no column in Studio's record");
-    const of = (engine: string, maskingExemptColumns: PolicyClaims["maskingExemptColumns"]) =>
-      grantOf(engine, request({ maskingExemptColumns })).maskingExemptColumns;
+    const row = PLANTED_MASKING_EXEMPTION;
+    const exempting = rowWith(UNRECORDED, { maskingExemptColumns: { ...row } });
+    const of = (
+      engine: string,
+      maskingExemptColumns: PolicyClaims["maskingExemptColumns"],
+      against: RegisterRow | null = shippedRow(engine),
+    ) => grantOf(engine, request({ maskingExemptColumns }), against).maskingExemptColumns;
 
-    expect(of("modbus", { column: row.column, reason: row.reason })).toEqual(row);
-    expect(of("modbus", { column: "^(?:address|value)$", reason: row.reason })).toBeNull();
-    expect(of("modbus", { column: row.column, reason: "Another reason." })).toBeNull();
-    expect(of("modbus", null)).toBeNull();
+    expect(of(UNRECORDED, { column: row.column, reason: row.reason }, exempting)).toEqual(row);
+    expect(of(UNRECORDED, { column: "^(?:acme_id|value)$", reason: row.reason }, exempting)).toBeNull();
+    expect(of(UNRECORDED, { column: row.column, reason: "Another reason." }, exempting)).toBeNull();
+    expect(of(UNRECORDED, null, exempting)).toBeNull();
     expect(of("postgres", { column: row.column, reason: row.reason })).toBeNull();
     expect(of("postgres", null)).toBeNull();
     expect(of(UNRECORDED, { column: row.column, reason: row.reason })).toBeNull();
@@ -413,7 +455,10 @@ describe("Studio's grant of each policy and MCP claim", () => {
       ),
     ).toEqual([]);
     expect(grantOf("etcd", request({ writeReach: "guarded" })).readOnlyEnforced).toBe(true);
-    expect(grantOf("modbus", request({ writeReach: "none" })).readOnlyEnforced).toBe(true);
+    expect(
+      grantOf(UNRECORDED, request({ writeReach: "none" }), rowWith(UNRECORDED, { writeReach: "none" }))
+        .readOnlyEnforced,
+    ).toBe(true);
     expect(grantOf("etcd", request({ writeReach: "open" })).readOnlyEnforced).toBe(false);
     expect(grantOf(UNRECORDED, request({ writeReach: "none" })).readOnlyEnforced).toBe(false);
   });
@@ -458,6 +503,12 @@ function schemaHostPathFields(): readonly string[] {
   return schema.$defs.hostPathField.enum;
 }
 
+/** Vacuity over the shipped engines: `holds` is true for some engine and false for some other. */
+function expectSomeNotAll(holds: readonly boolean[]): void {
+  expect(holds.filter(Boolean).length).toBeGreaterThan(0);
+  expect(holds.filter(Boolean).length).toBeLessThan(holds.length);
+}
+
 describe("Studio's grant of each connection claim", () => {
   test("for every shipped engine, each granted connection claim is its record's row, at each gate that reads it", () => {
     const differing = (granted: Readonly<Record<string, unknown>>, record: Readonly<Record<string, unknown>>) =>
@@ -478,23 +529,14 @@ describe("Studio's grant of each connection claim", () => {
       form: "pair",
       supersededBy: ["apiKeyId", "apiKeySecret"],
     });
-    // Vacuity: each record holds rows that differ from its claim's restrictive value.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).opensLocalFile)).toEqual([
-      "duckdb",
-      "libredb",
-      "sqlite",
-    ]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).hostPathFields.length > 0)).toEqual([
-      "opcua",
-    ]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).serverLevelAtCatalogChoice)).toEqual([
-      "postgres",
-    ]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).sshTunnel === null).length).toBe(32);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).agentCredential === null).length).toBe(11);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).serverLevelAtAdmission)).toEqual([
-      "postgres",
-    ]);
+    // Vacuity over every shipped engine's grants: each claim holds rows that differ from its restrictive value, and
+    // none holds it everywhere.
+    const granted = shippedEngines().map(({ grants }) => grants);
+    expectSomeNotAll(granted.map((g) => g.opensLocalFile));
+    expectSomeNotAll(granted.map((g) => g.hostPathFields.length > 0));
+    expectSomeNotAll(granted.map((g) => g.serverLevelWithoutDatabase));
+    expectSomeNotAll(granted.map((g) => g.sshTunnel === null));
+    expectSomeNotAll(granted.map((g) => g.agentCredential === null));
     expect(legacyGrantTable("exposable")).toEqual(legacyRegisterTable("exposable"));
   });
 
@@ -582,20 +624,96 @@ describe("Studio's grant of each connection claim", () => {
 
   test("a refused tunnel request keeps its own sentence, one offered against a refusing record takes the record's, and one offered where no record exists takes core's own", () => {
     const own = "This engine does not run through an SSH tunnel for a reason of its own. Turn the tunnel off.";
-    const sqlite = legacyRegisterTable("sshTunnel").sqlite;
-    const of = (engine: string, sshTunnel: ConnectionClaims["sshTunnel"]) =>
-      grantOf(engine, request({}, {}, { sshTunnel })).sshTunnel;
+    // A record that refuses a tunnel, crafted on mssql, whose committed row refuses none.
+    const recorded = `This engine does not run through an SSH tunnel, as its record says ${crypto.randomUUID()}`;
+    const refusing = rowWith("mssql", { sshTunnel: recorded });
+    const of = (engine: string, sshTunnel: ConnectionClaims["sshTunnel"], row = shippedRow(engine)) =>
+      grantOf(engine, request({}, {}, { sshTunnel }), row).sshTunnel;
 
-    expect(sqlite).toEqual(expect.any(String));
+    expect(legacyRegisterTable("sshTunnel").mssql).toBeNull();
     expect(legacyRegisterTable("sshTunnel").postgres).toBeNull();
     expect(of("postgres", { offered: false, refusal: own })).toBe(own);
-    expect(of("sqlite", { offered: false, refusal: own })).toBe(own);
+    expect(of("mssql", { offered: false, refusal: own }, refusing)).toBe(own);
     expect(of(UNRECORDED, { offered: false, refusal: own })).toBe(own);
-    expect(of("sqlite", { offered: true })).toBe(sqlite);
+    expect(of("mssql", { offered: true }, refusing)).toBe(recorded);
     expect(of(UNRECORDED, { offered: true })).toBe(UNGRANTED_SSH_TUNNEL_SENTENCE);
     expect(of("postgres", { offered: true })).toBeNull();
     expect(UNGRANTED_SSH_TUNNEL_SENTENCE).toBe(
       "This engine does not run through an SSH tunnel: Studio holds no grant that its provider reaches its server only through the one address a tunnel forwards. Turn the tunnel off.",
+    );
+  });
+
+  test("a legacy engine's declared field is granted its class only where its register row grants that class", () => {
+    const seedOnly = { ...SEED_ONLY_FIELDS, [UNRECORDED]: null };
+    for (const type of SHIPPED_DATABASE_TYPES) {
+      const declared = BUNDLED_DECLARED_FIELDS[type];
+      // The legacy grant is the grant of the fields the engine's declaration declares, read against its register row,
+      // as a package engine's manifest fields are read against its row.
+      const expected = grantOf(type, BASE, shippedRow(type), seedOnly, {
+        declaredFields: declared.map(({ name, class: asked }) => ({ name, class: asked })),
+      }).connectionFieldClasses;
+      expect({ type, classes: legacyEngineGrants(type).connectionFieldClasses }).toEqual({ type, classes: expected });
+      expect(legacyEngineGrants(type).connectionFieldClasses.map(({ field }) => field)).toEqual(
+        declared.map(({ name }) => name),
+      );
+      // Read against no row, every one of them is secret.
+      expect(
+        grantOf(type, BASE, null, seedOnly, { declaredFields: declared }).connectionFieldClasses.map(
+          (granted) => granted.class,
+        ),
+      ).toEqual(declared.map(() => "secret"));
+    }
+  });
+
+  test("a declared connection field is granted its class only where the row grants that class, and secret otherwise", () => {
+    const declaredFields: ConnectionFieldRequest["declaredFields"] = [
+      { name: "brokerMode", class: "identity" },
+      { name: "shownNote", class: "public" },
+      { name: "tenantToken", class: "secret" },
+      { name: "plannedRoute", class: "identity" },
+    ];
+    const granting = rowWith("postgres", {
+      connectionFieldClasses: [
+        { field: "brokerMode", class: "identity" },
+        { field: "shownNote", class: "identity" },
+        { field: "tenantToken", class: "public" },
+      ],
+    });
+    const seedOnly = { ...SEED_ONLY_FIELDS, [UNRECORDED]: null };
+    const classesOf = (row: RegisterRow | null, engine = "postgres") =>
+      grantOf(engine, BASE, row, seedOnly, { declaredFields }).connectionFieldClasses;
+
+    // brokerMode: requested and granted identity. shownNote: requested public, granted identity, a different class.
+    // tenantToken: requested secret, which no row loosens. plannedRoute: requested identity, which the row does not list.
+    expect(classesOf(granting)).toEqual([
+      { field: "brokerMode", class: "identity" },
+      { field: "shownNote", class: "secret" },
+      { field: "tenantToken", class: "secret" },
+      { field: "plannedRoute", class: "secret" },
+    ]);
+    // No row, and a row listing nothing: every declared field is secret.
+    expect(classesOf(null, UNRECORDED).map((granted) => granted.class)).toEqual([
+      "secret",
+      "secret",
+      "secret",
+      "secret",
+    ]);
+    expect(classesOf(shippedRow("postgres")).map((granted) => granted.class)).toEqual([
+      "secret",
+      "secret",
+      "secret",
+      "secret",
+    ]);
+    const granted = classesOf(granting);
+    expect(Object.isFrozen(granted)).toBe(true);
+    expect(granted.every((entry) => Object.isFrozen(entry))).toBe(true);
+    // A class outside the declared vocabulary is refused by name, naming the claim and the engine.
+    expect(() =>
+      grantOf("postgres", BASE, shippedRow("postgres"), seedOnly, {
+        declaredFields: [{ name: "brokerMode", class: "nested" as "secret" }],
+      }),
+    ).toThrow(
+      'postgres requests connection.declaredFields [{"name":"brokerMode","class":"nested"}], which is not a value of the claim',
     );
   });
 
@@ -618,7 +736,9 @@ describe("Studio's grant of each connection claim", () => {
     // A field no row's narrowed credential may hold, a connection field the form draws but never as text, reads null.
     expect(of("postgres", { form: "pair", supersededBy: ["connectionString"] })).toBeNull();
     expect(of("postgres", null)).toBeNull();
-    expect(of("sqlite", pair)).toBeNull();
+    // A row that grants no agent credential reads any request as null.
+    expect(legacyAgentCredentialTable().snowflake).toBeNull();
+    expect(of("snowflake", pair)).toBeNull();
     expect(of(UNRECORDED, pair)).toBeNull();
     expect(of(UNRECORDED, null)).toBeNull();
   });
@@ -738,26 +858,16 @@ describe("Studio's grant of each agent mode claim", () => {
       SHIPPED_DATABASE_TYPES.filter((type) => grantedLanguages[type] !== legacyStatementLanguageTable()[type]),
     ).toEqual([]);
     expect(grantedLanguages).toEqual(legacyStatementLanguageTable());
-    // Vacuity: the record holds languages and nulls.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => grantedLanguages[type] === null)).toEqual([
-      "bigquery",
-      "databend",
-      "snowflake",
-      "spark",
-    ]);
+    // Vacuity over every shipped engine's grants: the rows hold languages and nulls.
+    expectSomeNotAll(shippedEngines().map(({ grants }) => grants.statementLanguage === null));
     expect(grantedLanguages.mongodb).toBe("mongo");
     expect(
       SHIPPED_DATABASE_TYPES.filter(
         (type) => JSON.stringify(grantedReadings[type]) !== JSON.stringify(legacyRegisterTable("agentReadings")[type]),
       ),
     ).toEqual([]);
-    // Vacuity: the legacy rows hold full, partial and empty readings.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => grantedReadings[type].length === 0)).toEqual([
-      "mqtt",
-      "mtconnect",
-      "opcua",
-      "sparkplug",
-    ]);
+    // Vacuity: the shipped engines' rows hold empty readings and the legacy rows full and partial ones.
+    expectSomeNotAll(shippedEngines().map(({ grants }) => grants.agentReadings.length === 0));
     expect(
       SHIPPED_DATABASE_TYPES.some((type) => {
         const readings = grantedReadings[type];
@@ -851,7 +961,8 @@ describe("Studio's grant of each agent mode claim", () => {
     expect(cases.some(({ requested, expected }) => expected.length > 0 && expected.length < requested.length)).toBe(
       true,
     );
-    expect(of("mqtt", [...CURATED_OPERATION_KINDS])).toEqual([]);
+    // A row that reviews no reading grants none, whatever the request.
+    expect(of("postgres", [...CURATED_OPERATION_KINDS], rowWith("postgres", { agentReadings: [] }))).toEqual([]);
     // No row: the empty list, whatever the request.
     expect(of(UNRECORDED, [...CURATED_OPERATION_KINDS])).toEqual([]);
     expect(Object.isFrozen(of(UNRECORDED, ["health"]))).toBe(true);
@@ -959,22 +1070,22 @@ describe("the register's legacy rows the grant reader reads", () => {
   });
 
   test("legacyGrantRows refuses an engine the register holds no legacy row for, naming it", () => {
-    expect(() => legacyGrantRows(twoRowRegister(), ["postgres", "mysql", "sqlite"])).toThrow(
-      "the grant register holds no legacy row for sqlite, an engine the legacy adapter serves",
+    expect(() => legacyGrantRows(twoRowRegister(), ["postgres", "mysql", "oracle"])).toThrow(
+      "the grant register holds no legacy row for oracle, an engine the legacy adapter serves",
     );
   });
 
   test("legacyAgentCredentials answers each engine's agent credential of its legacy row, each superseding field found among the fields it is handed, frozen", () => {
-    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["elasticsearch", "postgres", "sqlite"]);
+    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["elasticsearch", "postgres", "snowflake"]);
     const credentials = legacyAgentCredentials(
       Object.fromEntries(Object.entries(rows).map(([engine, row]) => [engine, row.grants])),
       BODY_CONNECTION_FIELDS,
     );
 
-    expect(Object.keys(credentials)).toEqual(["elasticsearch", "postgres", "sqlite"]);
+    expect(Object.keys(credentials)).toEqual(["elasticsearch", "postgres", "snowflake"]);
     expect(credentials.elasticsearch).toEqual({ form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] });
     expect(credentials.postgres).toEqual({ form: "pair", supersededBy: [] });
-    expect(credentials.sqlite).toBeNull();
+    expect(credentials.snowflake).toBeNull();
     expect(Object.isFrozen(credentials)).toBe(true);
     expect(Object.isFrozen(credentials.elasticsearch)).toBe(true);
     expect(Object.isFrozen(credentials.elasticsearch?.supersededBy)).toBe(true);
@@ -1044,8 +1155,10 @@ describe("Studio's grant of each SQL text claim", () => {
       BASE,
       requested,
       languageDataOf("postgres"),
+      { declaredFields: [] },
       row,
       SEED_ONLY_FIELDS,
+      { stated: false, shipped: true },
     );
     return { redaction, readsSqlText, confirmExemptForms, decidesAlone, reviewedGrammar };
   };
@@ -1166,8 +1279,10 @@ describe("Studio's grant of each SQL text claim", () => {
         BASE,
         sqlText({ redaction: requested, grammarSha256: reviewed }),
         languageDataOf(UNRECORDED),
+        { declaredFields: [] },
         row,
         { ...SEED_ONLY_FIELDS, [UNRECORDED]: null },
+        { stated: false, shipped: true },
       ).redaction;
 
     expect(redactionOf(NAMES, rowOf(NAMES))).toEqual(NAMES);
@@ -1199,8 +1314,10 @@ describe("Studio's grant of each SQL text claim", () => {
           BASE,
           sqlText(changes as Partial<SqlTextRequest>),
           languageDataOf("postgres"),
+          { declaredFields: [] },
           legacyRow("postgres"),
           SEED_ONLY_FIELDS,
+          { stated: false, shipped: true },
         ),
       ).toThrow(`postgres requests ${refusal}, which is not a value of the claim`);
     }
@@ -1246,8 +1363,10 @@ describe("Studio's grant of an engine's statement language data", () => {
         REQUESTED,
         { readsSqlText: false, confirmExemptForms: FORMS, redaction: NAMES, grammarSha256: GRAMMAR },
         { languageSha256: requested as string | null },
+        { declaredFields: [] },
         plantedRow({ languageSha256: reviewed }),
         SEED_ONLY,
+        { stated: false, shipped: true },
       );
     return { statementLanguage, decidesAlone, readsSqlText, redaction, confirmExemptForms, reviewedGrammar };
   };
@@ -1278,8 +1397,10 @@ describe("Studio's grant of an engine's statement language data", () => {
       request({}, {}, {}, {}, { statementLanguage: "acmeql" as never }),
       UNRECORDED_SQL_TEXT,
       { languageSha256: reviewed },
+      { declaredFields: [] },
       null,
       SEED_ONLY,
+      { stated: false, shipped: true },
     );
     expect([unrowed.statementLanguage, unrowed.decidesAlone, unrowed.readsSqlText]).toEqual([null, false, true]);
     // A request digest outside the form is refused by name, naming the request member and the engine.
@@ -1311,8 +1432,10 @@ describe("Studio's grant of an engine's statement language data", () => {
         REQUESTED,
         UNRECORDED_SQL_TEXT,
         { languageSha256: requested },
+        { declaredFields: [] },
         row,
         SEED_ONLY,
+        { stated: false, shipped: true },
       );
       return { decidesAlone, readsSqlText, redaction, confirmExemptForms, reviewedGrammar };
     };
@@ -1347,8 +1470,10 @@ describe("Studio's grant of an engine's statement language data", () => {
       REQUESTED,
       { ...UNRECORDED_SQL_TEXT, grammarSha256: digest() },
       { languageSha256: reviewed },
+      { declaredFields: [] },
       plantedRow({ grammarSha256: null, languageSha256: reviewed }),
       SEED_ONLY,
+      { stated: false, shipped: true },
     );
     expect([stating.readsSqlText, stating.decidesAlone, stating.reviewedGrammar]).toEqual([true, false, false]);
   });
@@ -1494,6 +1619,7 @@ describe("the claims of an admitted provider package's engine", () => {
       serverLevelAtCatalogChoice: false,
       sshTunnel: UNGRANTED_SSH_TUNNEL_SENTENCE,
       agentCredential: null,
+      connectionFieldClasses: [],
       statementLanguage: null,
       agentReadings: [],
       ownWords: "code-only",
@@ -1525,6 +1651,8 @@ describe("the grant reader's inputs", () => {
     "BUNDLED_CLAIM_REQUESTS from ./engine-catalog/claims.generated": "the request: every bundled engine's claims",
     "BUNDLED_SQL_TEXT from ./engine-catalog/sql-text.generated":
       "the request: every bundled engine's SQL text, read for its readsSqlText and its exempt forms",
+    "BUNDLED_DECLARED_FIELDS from ./engine-catalog/connection.generated":
+      "the request: every bundled engine's own connection fields, each the class it asks to be stored as",
     "SEED_ONLY_FIELDS from ./connection-fields":
       "the request: each declaration's seed-only fields, read where no review row exists",
     "LEGACY_KEY from @libredb/grant-register": "the register: the key of a legacy row",

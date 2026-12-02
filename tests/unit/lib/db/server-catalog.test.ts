@@ -7,7 +7,7 @@
  * Every package here is built in memory (tests/helpers/package-catalog.ts): no file is written and nothing is imported,
  * so each case installs a catalog of its own and forgets it after.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -20,10 +20,12 @@ import {
   UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
   UNGRANTED_SINGLE_WRITER_FILE_SENTENCE,
   UNGRANTED_SSH_TUNNEL_SENTENCE,
+  UNGRANTED_STATE_DIRECTORY_SENTENCE,
 } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { CONNECTION_STRING_PASTES, ENGINE_URI_SCHEMES } from "@/lib/db/connection-string";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { BUNDLED_FENCE_ALIASES } from "@/lib/db/engine-catalog/editor.generated";
@@ -33,6 +35,7 @@ import {
   BUNDLED_EDITOR_LANGUAGES,
   BUNDLED_QUERY_DIALECTS,
 } from "@/lib/db/engine-catalog/query-editor.generated";
+import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import {
@@ -68,21 +71,29 @@ import {
   catalogConflicts,
   composeServerCatalog,
   declaredSqlTextRequest,
+  loosenedClaims,
   moduleMcpToolConflicts,
   type RefusedForCatalog,
 } from "@/lib/db/server-catalog-compose";
 import { languageDataSha256 } from "@/lib/db/language-digest";
+import { logger } from "@/lib/logger";
 import { assertDatabaseType, isDatabaseType, typeIdRefusal, typeIdRow } from "@/lib/db/type-id";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import type { EngineDeclaration, GrammarFacts, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type {
+  ConsoleData,
+  EngineDeclaration,
+  GrammarFacts,
+  StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import {
   codeStatementLanguageRow,
   consoleTextByteLimit,
   engineStatementLanguageRow,
 } from "@/lib/db/destructive-commands";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
+import { READ_QUERY_FORMS } from "@/lib/sql/read-query-forms";
 import { readingOfEngine, readingOfRecord, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog } from "../../../helpers/bundled-client-catalog";
@@ -100,16 +111,30 @@ import {
   type EditableEngine,
   generatedDigest,
   packageRow,
+  PLANTED_TEXT_DIALOG,
+  plantedPresentation,
+  presenting,
   rawManifest,
   VALIDATOR,
   withFieldRules,
   withLegacyProviderOffers,
   withLoosestClaims,
+  withDeclaredFields,
+  withDeclaredRelative,
+  withHostPaging,
+  withHostPathFields,
+  withReadQueryForms,
+  withSchemaRefresh,
+  withStateDirectory,
+  withPlan,
+  providerMarkerPlanFormat,
   withStatementLanguageData,
+  withUrlForm,
 } from "../../../helpers/package-catalog";
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -125,8 +150,15 @@ const RECORD_KEYS = [
   "id",
   "maintenance",
   "offers",
+  "paging",
+  "presentation",
+  "readQueryForms",
+  "relatives",
+  "schemaRefreshPattern",
   "source",
+  "sqlText",
   "sqlWriting",
+  "stateDirectory",
   "statementGrammar",
   "statementLanguageData",
   "statementLanguageRow",
@@ -138,6 +170,7 @@ const OFFER_KEYS = [
   "columnProfile",
   "connectionDeclarations",
   "database",
+  "editorStatements",
   "executionProfiles",
   "explain",
   "hostFiles",
@@ -453,10 +486,10 @@ describe("the accessor", () => {
 });
 
 describe("one engine record for every engine", () => {
-  test("with nothing installed, serverEngine answers a served record for each of the 42 declared ids, each with the legacy identity @libredb/studio at the root package.json's version", () => {
+  test("with nothing installed, serverEngine answers a served record for each declared id, each with the legacy identity @libredb/studio at the root package.json's version", () => {
     expect(serverCatalogInstalled()).toBe(false);
     const ids = declaredIds();
-    expect(ids).toHaveLength(42);
+    expect(ids).toHaveLength(legacyEngineIds().length);
     const version = rootVersion();
     for (const id of ids) {
       const engine = servedRecord(id);
@@ -516,14 +549,17 @@ describe("one engine record for every engine", () => {
   });
 
   test("every record carries the statement language data its declaration states, by reference: a legacy engine's projected data, a package's admitted data, null where none is stated", () => {
-    let stating = 0;
+    // The engines whose declaration or manifest states statement language data, over every shipped engine.
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(stating.length).toBeGreaterThan(0);
+    const legacyStating: string[] = [];
     for (const [id, engine] of LEGACY_ENGINES) {
       const projected = typeIdRow(BUNDLED_STATEMENT_LANGUAGE_DATA, id);
       expect([id, engine.statementLanguageData === projected]).toEqual([id, true]);
-      if (projected !== null) stating += 1;
+      if (projected !== null) legacyStating.push(id);
     }
-    // No legacy engine states data since Kafka, the one engine whose declaration did, moved into its provider package.
-    expect(stating).toBe(0);
+    // The legacy records state data exactly where the shipped list's legacy declarations do.
+    expect(legacyStating).toEqual(stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id));
 
     const declaring = admittedManifest("acmedatarecord", (engine) => withStatementLanguageData(engine));
     const silent = admittedManifest("acmenodatarecord");
@@ -541,6 +577,37 @@ describe("one engine record for every engine", () => {
     for (const id of LEGACY_ENGINES.keys()) {
       expect(servedRecord(id).statementLanguageData).toBe(LEGACY_ENGINES.get(id)?.statementLanguageData ?? null);
     }
+  });
+
+  test("a record states its declaration's SQL text without the redaction: a package's from its manifest, a legacy engine's from its generated entry, and none where the declaration states none", () => {
+    for (const [id, engine] of LEGACY_ENGINES) {
+      expect([id, engine.sqlText === typeIdRow(BUNDLED_SQL_TEXT, id)]).toEqual([id, true]);
+    }
+    const stating = admittedManifest("acmesqltextrecord");
+    const silent = admittedManifest("acmenosqltextrecord", (engine) => {
+      const members = engine as Record<string, unknown>;
+      members.sqlText = null;
+      members.sqlWriting = null;
+      members.migrationDdl = null;
+    });
+    installServerCatalog(
+      composeServerCatalog(
+        [admittedFor("acme-sqltextrecord", stating), admittedFor("acme-nosqltextrecord", silent)],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const declared = stating.engines[0]?.sqlText;
+    if (declared === null || declared === undefined) throw new Error("the fixture manifest states no SQL text");
+    const record = servedRecord("acmesqltextrecord").sqlText;
+    expect(Object.keys(record ?? {})).toEqual(["readsSqlText", "grammar", "updateTarget", "completion"]);
+    // Each member by reference, the redaction, a claim, left out.
+    expect(record?.grammar).toBe(declared.grammar);
+    expect(record?.updateTarget).toBe(declared.updateTarget);
+    expect(record?.completion).toBe(declared.completion);
+    expect(record?.readsSqlText).toBe(declared.readsSqlText);
+    expect(Object.isFrozen(record)).toBe(true);
+    expect(servedRecord("acmenosqltextrecord").sqlText).toBeNull();
   });
 
   test("an engine record offers no statementVocabulary and no consoleTextBound; its console bound is its statement language row's", () => {
@@ -566,7 +633,8 @@ describe("one engine record for every engine", () => {
       const byEntry = readingOfEngine(entry);
       expect(Object.keys(byRecord).sort()).toEqual(Object.keys(byEntry).sort());
       expect([id, byEntry.engine, byEntry.explainReading]).toEqual([id, byRecord.engine, byRecord.explainReading]);
-      expect([id, byEntry.grammar === byRecord.grammar]).toEqual([id, true]);
+      // The browser's grammar is composed from the entry's served SQL text, so it equals the record's in content.
+      expect([id, byEntry.grammar]).toEqual([id, byRecord.grammar]);
       for (const member of ["reviewedGrammar", "readsSqlText", "confirmExemptForms", "decidesAlone"] as const) {
         expect([id, member, byEntry.grants[member]]).toEqual([id, member, byRecord.grants[member]]);
       }
@@ -707,6 +775,272 @@ describe("one engine record for every engine", () => {
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
   });
 
+  test("a package engine offers an SSH tunnel exactly where its declaration offers one and its composed grant takes it", () => {
+    const rowSentence = `This engine takes no tunnel here: ${randomUUID()}.`;
+    const declarationSentence = `This engine refuses a tunnel: ${randomUUID()}.`;
+    const refusing = (engine: EditableEngine) => {
+      (engine.connection as Record<string, unknown>).sshTunnel = { offered: false, refusal: declarationSentence };
+    };
+    const granted = admittedFor("acme-tunnel-granted", admittedManifest("acmetunnelgranted"));
+    const ungranted = admittedFor("acme-tunnel-ungranted", admittedManifest("acmetunnelungranted"));
+    const rowRefused = admittedFor("acme-tunnel-row", admittedManifest("acmetunnelrow"));
+    const declared = admittedFor("acme-tunnel-declared", admittedManifest("acmetunneldeclared", refusing));
+    const readOnly = admittedFor(
+      "acme-tunnel-ro",
+      admittedManifest("acmetunnelro", () => undefined, ["readOnly"]),
+    );
+    installServerCatalog(
+      composeServerCatalog(
+        [granted, ungranted, rowRefused, declared, readOnly],
+        [],
+        STUDIO_GRANT_REGISTER.withPackageRows([
+          packageRow(granted, "acmetunnelgranted", { sshTunnel: null }),
+          packageRow(rowRefused, "acmetunnelrow", { sshTunnel: rowSentence }),
+          packageRow(declared, "acmetunneldeclared", { sshTunnel: null }),
+          packageRow(readOnly, "acmetunnelro", { sshTunnel: null }),
+        ]),
+      ),
+    );
+    const tunnel = (id: string) => {
+      const engine = servedRecord(id);
+      return [engine.offers.sshTunnel, engine.grants.sshTunnel];
+    };
+    expect(tunnel("acmetunnelgranted")).toEqual([true, null]);
+    expect(tunnel("acmetunnelungranted")).toEqual([false, UNGRANTED_SSH_TUNNEL_SENTENCE]);
+    expect(tunnel("acmetunnelrow")).toEqual([false, rowSentence]);
+    // The declaration's refusal stands under a row that would grant the tunnel.
+    expect(tunnel("acmetunneldeclared")).toEqual([false, declarationSentence]);
+    expect(tunnel("acmetunnelro")).toEqual([true, null]);
+    // The tunnel is the only offer the grant changes, and a read-only execute keeps its read-only statement session.
+    const others = (id: string) => ({ ...servedRecord(id).offers, sshTunnel: false });
+    for (const id of ["acmetunnelgranted", "acmetunnelrow", "acmetunneldeclared"]) {
+      expect(others(id)).toEqual(servedRecord("acmetunnelungranted").offers);
+    }
+    expect(servedRecord("acmetunnelro").offers.readOnlyStatements).toBe(true);
+    expect(others("acmetunnelro")).toEqual({ ...servedRecord("acmetunnelungranted").offers, readOnlyStatements: true });
+  });
+
+  test("a package engine offers the key scan exactly where its package offers objects.keyScan", () => {
+    /** A package of the engine `id` that offers objects.keyScan with a decimal-cursor prefix walk where `walks`, admitted. */
+    const packageOf = (name: string, id: string, walks: boolean, honours: readonly string[] = []) => {
+      const raw = rawManifest(id);
+      const calls = raw.calls as Record<string, Record<string, unknown>>;
+      (calls.console as Record<string, unknown>).execute = { honours: [...honours] };
+      if (walks) {
+        (calls.objects as Record<string, unknown>).keyScan = "offered";
+        const engine = (raw.engines as Record<string, unknown>[])[0] as Record<string, unknown>;
+        engine.objects = {
+          containerLevels: [],
+          containerPathShapes: "exact",
+          containerNameSpelling: null,
+          objectKinds: [],
+          rowActions: [],
+          containersNameKinds: false,
+          tablesNeedContainer: false,
+          tablesAreDerivedGroupings: false,
+          agentWalkScope: null,
+          schemaDiffScope: null,
+          maskedNameKinds: [],
+          keyScan: {
+            defaultCount: 1_000,
+            maxCount: 10_000,
+            separator: "/",
+            cursor: "decimal",
+            pattern: "prefix",
+            totalScope: "none",
+          },
+        };
+      }
+      const verdict = VALIDATOR.validate(raw);
+      if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
+      return admittedFor(name, verdict.manifest);
+    };
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          packageOf("acme-walk", "acmewalk", true),
+          packageOf("acme-walk-ro", "acmewalkro", true, ["readOnly"]),
+          packageOf("acme-nowalk", "acmenowalk", false),
+          packageOf("acme-nowalk-ro", "acmenowalkro", false, ["readOnly"]),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const offered = (id: string) => servedRecord(id).offers.keyScan;
+    expect(["acmewalk", "acmewalkro", "acmenowalk", "acmenowalkro"].map(offered)).toEqual([true, true, false, false]);
+    // The member is the only offer the facet changes, and each record's offers are frozen.
+    expect({ ...servedRecord("acmewalk").offers, keyScan: false }).toEqual(servedRecord("acmenowalk").offers);
+    expect({ ...servedRecord("acmewalkro").offers, keyScan: false }).toEqual(servedRecord("acmenowalkro").offers);
+    expect(Object.isFrozen(servedRecord("acmewalk").offers)).toBe(true);
+    // Every legacy record offers it, as before: its walk is its provider's.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
+  });
+
+  test("a package engine offers Test Connection's cautions exactly where its declaration states one", () => {
+    const cautions = [{ id: "quiet-plant", sentence: "The plant was quiet." }];
+    const stating = (engine: EditableEngine) => {
+      engine.cautions = cautions as unknown as Record<string, unknown>;
+    };
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor("acme-caution", admittedManifest("acmecaution", stating)),
+          admittedFor("acme-caution-two", admittedManifest("acmecautiontwo", stating)),
+          admittedFor("acme-plain", admittedManifest("acmeplain")),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const offered = (id: string) => servedRecord(id).offers.testCautions;
+    expect(["acmecaution", "acmecautiontwo", "acmeplain"].map(offered)).toEqual([true, true, false]);
+    // The member is the only offer the declaration changes, and engines with the same facets share one offers object.
+    expect({ ...servedRecord("acmecaution").offers, testCautions: false }).toEqual(servedRecord("acmeplain").offers);
+    expect(servedRecord("acmecaution").offers).toBe(servedRecord("acmecautiontwo").offers);
+    expect(Object.isFrozen(servedRecord("acmecaution").offers)).toBe(true);
+    // The declared session holds the declaration's cautions, which the host core reads an open's against.
+    const session = servedRecord("acmecaution").source.package?.session;
+    expect(session?.cautions).toEqual(cautions);
+    expect(session?.cautions).toBe(servedRecord("acmecaution").source.package?.manifest.engines[0]?.cautions);
+    expect("cautions" in (servedRecord("acmeplain").source.package?.session ?? {})).toBe(false);
+    // Every legacy record offers them, as before: they are its provider's connectWarnings and test-only probes.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
+  });
+
+  test("a package engine offers Test Connection's cautions where its declaration states cautions or its package offers the check", () => {
+    const stating = (engine: EditableEngine) => {
+      engine.cautions = [{ id: "quiet-plant", sentence: "The plant was quiet." }] as unknown as Record<string, unknown>;
+    };
+    const checking = (offer: string) => (manifest: Record<string, unknown>) => {
+      (manifest.calls as Record<string, unknown>).testConnection = { check: offer };
+    };
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor("acme-stated", admittedManifest("acmestated", stating)),
+          admittedFor("acme-checked", admittedManifest("acmechecked", undefined, [], checking("offered"))),
+          admittedFor("acme-both", admittedManifest("acmeboth", stating, [], checking("offered"))),
+          admittedFor("acme-unchecked", admittedManifest("acmeunchecked", undefined, [], checking("not-offered"))),
+          admittedFor("acme-neither", admittedManifest("acmeneither")),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const offered = (id: string) => servedRecord(id).offers.testCautions;
+    expect(["acmestated", "acmechecked", "acmeboth", "acmeunchecked", "acmeneither"].map(offered)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    // The check changes no other offer: a checking engine's offers are a stating one's.
+    expect(servedRecord("acmechecked").offers).toBe(servedRecord("acmestated").offers);
+    expect(servedRecord("acmeunchecked").offers).toBe(servedRecord("acmeneither").offers);
+  });
+
+  test("a package engine offers the editor statement exactly where its execute serves the editor's session", () => {
+    /** A package of the engine `id` whose execute honours `honours` and states `sessions` where one is given, admitted. */
+    const packageOf = (name: string, id: string, honours: readonly string[], sessions?: readonly string[]) => {
+      const raw = rawManifest(id);
+      ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
+        honours: [...honours],
+        ...(sessions === undefined ? {} : { sessions: [...sessions] }),
+      };
+      const verdict = VALIDATOR.validate(raw);
+      if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
+      return admittedFor(name, verdict.manifest);
+    };
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          packageOf("acme-es-unstated", "acmesunstated", ["readOnly"]),
+          packageOf("acme-es-editor", "acmeseditor", [], ["editor"]),
+          packageOf("acme-es-both", "acmesboth", ["readOnly"], ["editor", "readOnly"]),
+          packageOf("acme-es-ro", "acmesro", ["readOnly"], ["readOnly"]),
+          packageOf("acme-es-none", "acmesnone", []),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const offered = (id: string) => servedRecord(id).offers.editorStatements;
+    expect(["acmesunstated", "acmeseditor", "acmesboth", "acmesro", "acmesnone"].map(offered)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      true,
+    ]);
+    // The member is the only offer the statement sessions change, and each record's offers are frozen.
+    expect({ ...servedRecord("acmesro").offers, editorStatements: true }).toEqual(servedRecord("acmesunstated").offers);
+    expect(servedRecord("acmesboth").offers).toBe(servedRecord("acmesunstated").offers);
+    expect(servedRecord("acmeseditor").offers).toBe(servedRecord("acmesnone").offers);
+    expect(Object.isFrozen(servedRecord("acmesro").offers)).toBe(true);
+    // Every legacy record offers it: the editor runs its statements through its provider.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
+  });
+
+  test("a package engine's record holds its manifest's relatives, the entries whose product is not its display name, and a legacy record holds none", () => {
+    const raw = rawManifest("acmerelone");
+    (raw.engines as Record<string, unknown>[]).push({ ...structuredClone(raw.engines[0]), id: "acmereltwo" });
+    (raw.compatibility as Record<string, unknown>[]).push({
+      ...structuredClone((raw.compatibility as Record<string, unknown>[])[0]),
+      engine: "acmereltwo",
+    });
+    const notes = [`a note ${randomUUID()}`, `another note ${randomUUID()}`];
+    withDeclaredRelative(raw, "acmerelone", { product: "Acme Relative A", tested: ["1.0", "1.1"], notes });
+    withDeclaredRelative(raw, "acmerelone", { product: "Acme Relative B", tested: ["2.0"] });
+    const verdict = VALIDATOR.validate(raw);
+    if (!verdict.admitted) throw new Error(`the manifest is refused: ${JSON.stringify(verdict.refusals)}`);
+    installServerCatalog(composeServerCatalog([admittedFor("acme-rel", verdict.manifest)], [], STUDIO_GRANT_REGISTER));
+
+    const relatives = servedRecord("acmerelone").relatives;
+    expect(relatives).toEqual([
+      { product: "Acme Relative A", tested: ["1.0", "1.1"], notes },
+      { product: "Acme Relative B", tested: ["2.0"], notes: [] },
+    ]);
+    expect(Object.isFrozen(relatives)).toBe(true);
+    for (const relative of relatives) {
+      expect(Object.isFrozen(relative)).toBe(true);
+      expect(Object.isFrozen(relative.tested)).toBe(true);
+      expect(Object.isFrozen(relative.notes)).toBe(true);
+    }
+    expect(servedRecord("acmereltwo").relatives).toEqual([]);
+    for (const id of SHIPPED_DATABASE_TYPES) {
+      expect([id, servedRecord(id).relatives]).toEqual([id, []]);
+      expect(Object.isFrozen(servedRecord(id).relatives)).toBe(true);
+    }
+  });
+
+  test("a package record holds its declaration's presentation frozen, and a legacy record none", () => {
+    const presentation = plantedPresentation("hue-pink-alt");
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor("acme-pres", admittedManifest("acmepresone", presenting(presentation))),
+          admittedFor("acme-plain", admittedManifest("acmepresnone")),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+
+    const declared = servedRecord("acmepresone").presentation;
+    expect(declared).toEqual(presentation);
+    const pending: unknown[] = [declared];
+    while (pending.length > 0) {
+      const next = pending.pop();
+      if (typeof next !== "object" || next === null) continue;
+      expect(Object.isFrozen(next)).toBe(true);
+      pending.push(...Object.values(next));
+    }
+    expect(servedRecord("acmepresnone").presentation).toBeNull();
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, servedRecord(id).presentation]).toEqual([id, null]);
+  });
+
   test("the composed catalog holds every legacy record by identity, then the admitted engines", () => {
     const pkg = admittedFor("acme-order", admittedManifest("acmeorder"));
     const composed = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER);
@@ -763,13 +1097,13 @@ describe("one engine record for every engine", () => {
     );
   });
 
-  test("a record states whether a provider built without connecting answers its per-connection facts and whether it offers a column profile: true for a legacy engine, false for a package's", () => {
+  test("a record states whether a provider built without connecting answers its per-connection facts: true for a legacy engine, false for a package's, and every legacy record offers a column profile", () => {
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-readers", admittedManifest("acmereaders"))], [], STUDIO_GRANT_REGISTER),
     );
     const readers = ({ offers }: EngineRecord) => [offers.connectionDeclarations, offers.columnProfile];
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, readers(servedRecord(id))]).toEqual([id, [true, true]]);
-    expect(readers(servedRecord("acmereaders"))).toEqual([false, false]);
+    expect(servedRecord("acmereaders").offers.connectionDeclarations).toBe(false);
   });
 
   test("the declared session model reader answers a package's declared model, null without one, and refuses a legacy record as a host defect", () => {
@@ -915,26 +1249,85 @@ describe("one engine record for every engine", () => {
 });
 
 describe("what the catalog composes", () => {
-  test("the composed catalog holds no engine knowledge the declaration did not state: only its SQL writing in shared names, no grammar, migration DDL or generator row, and its connection form and connection string only as its declared client facts", () => {
+  test("a package engine's record declares its manifest's state directory only where Studio's distribution ships the package", () => {
+    const STATED = { name: "acme-state", environment: "ACME_STATE_ROOT" };
+    /** A manifest of the engines `ids`, one package stating the planted state directory, each changed by `edit`. */
+    const stating = (ids: readonly string[], edit: (engine: EditableEngine) => void = () => undefined) =>
+      admittedManifest(ids[0] as string, edit, [], (manifest) => {
+        withStateDirectory(STATED.name, STATED.environment)(manifest);
+        const compatibility = manifest.compatibility as Record<string, unknown>[];
+        for (const id of ids.slice(1)) {
+          manifest.engines.push({ ...structuredClone(manifest.engines[0] as EditableEngine), id } as EditableEngine);
+          compatibility.push({ ...structuredClone(compatibility[0]), engine: id });
+        }
+      });
+    /** The record of each engine of `pkg`, composed alone. */
+    const recordsOf = (pkg: AdmittedForCatalog): EngineRecord[] => {
+      const { engines } = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER);
+      return pkg.manifest.engines.map(({ id }) => engines.get(id) as EngineRecord);
+    };
+
+    // Studio's distribution ships it: the bundled providers directory's package, and the library's composed one.
+    const shipped = admittedFor("acme-stated", stating(["acmestated", "acmestatedtwo"]), { bundled: true });
+    const library = admittedFor("acme-stated-library", stating(["acmestatedlib"]), { bundled: true, directory: null });
+    for (const pkg of [shipped, library]) {
+      for (const record of recordsOf(pkg)) {
+        expect(record.stateDirectory).toEqual(STATED);
+        expect(Object.isFrozen(record.stateDirectory)).toBe(true);
+        expect(record.grants.ungrantedRefusals).toBeNull();
+      }
+    }
+    expect(recordsOf(shipped)).toHaveLength(2);
+
+    // An operator's package that states one declares none, and every open of its engine is refused by its grants.
+    const [operator] = recordsOf(admittedFor("acme-stated-operator", stating(["acmestatedop"])));
+    expect(operator?.stateDirectory).toBeNull();
+    expect(operator?.grants.ungrantedRefusals).toBe(UNGRANTED_STATE_DIRECTORY_SENTENCE);
+
+    // A package that states none declares none and is refused nothing, shipped or not.
+    for (const bundled of [true, false]) {
+      const [quiet] = recordsOf(admittedFor("acme-quiet", admittedManifest("acmequiet"), { bundled }));
+      expect(quiet?.stateDirectory).toBeNull();
+      expect(quiet?.grants.ungrantedRefusals).toBeNull();
+    }
+
+    // A single-writer claim Studio did not grant keeps its own sentence first.
+    const writer = stating(["acmestatedwriter"], (engine) => {
+      engine.policy.singleWriterFile = true;
+    });
+    const [refusedTwice] = recordsOf(admittedFor("acme-stated-writer", writer));
+    expect(refusedTwice?.grants.ungrantedRefusals).toBe(UNGRANTED_SINGLE_WRITER_FILE_SENTENCE);
+  });
+
+  test("the composed catalog holds no engine knowledge the declaration did not state: only its SQL writing in shared names, no grammar or generator row, and its connection form, connection string and migration DDL only as its declared client facts", () => {
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-keys", admittedManifest("acmekeys"))], [], STUDIO_GRANT_REGISTER),
     );
     const engine = servedRecord("acmekeys");
     expect(Object.keys(engine).sort()).toEqual(RECORD_KEYS);
+    // No state directory: its manifest states none.
+    expect(engine.stateDirectory).toBeNull();
+    // Its migration DDL is its declaration's, as declared data the browser composes, never a composed row.
+    expect(engine.client.migrationDdl).toStrictEqual(admittedManifest("acmekeys").engines[0].migrationDdl);
     expect(Object.keys(engine.fieldRules).sort()).toEqual(["connectionFields"]);
     expect(Object.keys(engine.connection).sort()).toEqual([
+      "agentIdentityFields",
+      "cacheKeyFields",
       "connectionStringAccepted",
       "credentialWarnings",
       "dialogOffersUri",
       "fields",
+      "fingerprintFields",
       "readsTrustMaterial",
       "refused",
+      "resolvableFields",
       "seedOnly",
       "tlsModes",
     ]);
     expect(Object.keys(engine.source).sort()).toEqual(["digest", "name", "package", "version"]);
     const served = servedPackage(engine);
     expect(Object.keys(served).sort()).toEqual([
+      "bundled",
       "digest",
       "directory",
       "manifest",
@@ -991,6 +1384,7 @@ describe("what the catalog composes", () => {
     });
     const unwritten = admittedManifest("acmenowriting", (engine) => {
       (engine as Record<string, unknown>).sqlWriting = null;
+      (engine as Record<string, unknown>).migrationDdl = null;
     });
     installServerCatalog(
       composeServerCatalog(
@@ -1253,6 +1647,55 @@ describe("the set rules", () => {
       "acme-dialect-c 1.0.0 query-dialect",
     ]);
     expect(named([studioRow])).toEqual([]);
+  });
+
+  test("a package engine's console stated as data reaches its client entry, and a bundled console language stated with other data is refused as editor-language", () => {
+    const stated = BUNDLED_EDITOR_LANGUAGES.mtconnect.consoleData;
+    if (stated === undefined) throw new Error("MTConnect states no console data");
+    const consoleOf = (monacoId: string, accent: string, consoleData: ConsoleData) => (engine: EditableEngine) => {
+      (engine.editor as Record<string, unknown>).dialect = {
+        name: `${engine.id}tab`,
+        offersColumnProfiling: false,
+        offersCodeGeneration: false,
+        offersCountQuery: false,
+        offersSqlExport: false,
+        historyMask: null,
+        generators: null,
+      };
+      (engine.editor as Record<string, unknown>).language = {
+        queryLanguage: "json",
+        monacoId,
+        accent,
+        console: true,
+        consoleData: structuredClone(consoleData),
+      };
+      (engine as Record<string, unknown>).sqlText = null;
+      (engine as Record<string, unknown>).sqlWriting = null;
+      (engine as Record<string, unknown>).migrationDdl = null;
+    };
+    const accent = BUNDLED_EDITOR_LANGUAGES.mtconnect.accent;
+    const alike = admittedFor("acme-alike", admittedManifest("acmealike", consoleOf("mtconnect", accent, stated)));
+    const changed: ConsoleData = {
+      ...stated,
+      routes: stated.routes.map((route, index) => (index === 0 ? Object.assign({}, route, { op: "changed" }) : route)),
+    };
+    const other = admittedFor("acme-other", admittedManifest("acmeother", consoleOf("mtconnect", accent, changed)));
+    const own = admittedFor(
+      "acme-own",
+      admittedManifest("acmeown", consoleOf("acme-console", "border-hue-teal/40", changed)),
+    );
+
+    expect(named([alike, other, own])).toEqual(["acme-other 1.0.0 editor-language"]);
+    const served = composeServerCatalog([alike, own], [], STUDIO_GRANT_REGISTER).engines;
+    expect(served.get("acmeown")?.client.editor.language).toEqual({
+      accent: "border-hue-teal/40",
+      console: true,
+      consoleData: changed,
+    });
+    expect(served.get("acmeown")?.client.editor.tabEditor).toEqual({ monacoId: "acme-console" });
+    expect(served.get("acmealike")?.client.editor.language).toEqual(BUNDLED_EDITOR_LANGUAGES.mtconnect);
+    // An engine stating no console data carries no member for it, as every bundled language but MTConnect's.
+    expect(Object.keys(BUNDLED_EDITOR_LANGUAGES.milvus)).toEqual(["accent", "console"]);
   });
 
   test("a dialect's request templates are part of its row: a package stating Studio's is admitted, and one stating others or none is refused as query-dialect", () => {
@@ -1601,9 +2044,15 @@ describe("the set rules", () => {
     const bundledTools = [...LEGACY_ENGINES.values()].flatMap(
       (record) => record.statementLanguageData?.agent?.mcp?.tool ?? [],
     );
-    // An empty set: no bundled declaration states a language as data since Kafka, the one engine that did, moved into
-    // its provider package; the loop holds the rule for the next one.
-    expect(bundledTools).toEqual([]);
+    // The MCP tools every shipped engine's declared language states, over the union, so the pin does not change when an
+    // engine moves; the legacy records state exactly the legacy declarations' tools, and the loop holds the rule for
+    // each of them.
+    const shippedTools = shippedEngines().flatMap(({ layout, declaration }) => {
+      const tool = declaration.statementLanguageData?.agent?.mcp?.tool;
+      return tool === undefined ? [] : [{ layout, tool }];
+    });
+    expect(shippedTools.length).toBeGreaterThan(0);
+    expect(bundledTools).toEqual(shippedTools.filter(({ layout }) => layout === "legacy").map(({ tool }) => tool));
     for (const bundled of bundledTools) {
       const claimant = languagePackage("acme-bundled", "acmebundled", acmereadData(generatedLanguage(), bundled));
       expect(named([claimant.pkg, quiet.pkg], registerOf([claimant.row, quiet.row])), bundled).toEqual([
@@ -1713,6 +2162,127 @@ describe("the set rules", () => {
     expect(moduleNamed([sql, one.pkg], registerOf([sqlRow, one.row]), MODULE_MCP_TOOLS)).toEqual([]);
   });
 
+  /** A package `name` serving engine `id`, whose paste states a URL form listing `schemes`. */
+  const formPackage = (name: string, id: string, schemes: readonly string[]) =>
+    admittedFor(
+      name,
+      admittedManifest(id, withUrlForm({ schemes: schemes.map((scheme) => [scheme, 7000, null] as const) })),
+    );
+
+  /**
+   * The schemes a bundled paste row claims, read from its own formats: the leading scheme of each format, kept only
+   * where the row claims the bare text `<scheme>://`, so the test spells no reader's knowledge of its own.
+   */
+  const claimedSchemes = (paste: (typeof CONNECTION_STRING_PASTES)[number]["paste"]) =>
+    paste.formats
+      .map((format) => /^[a-z][a-z0-9+.-]*/.exec(format)?.[0])
+      .filter((scheme): scheme is string => scheme !== undefined && paste.claims(`${scheme}://`));
+
+  test("a URL form's scheme a bundled paste reader claims, as its own or as an alias, refuses the package as paste-scheme", () => {
+    const canonical = new Set(Object.values(ENGINE_URI_SCHEMES));
+    const own = CONNECTION_STRING_PASTES.flatMap(({ paste }) => claimedSchemes(paste)).find((scheme) =>
+      canonical.has(scheme),
+    );
+    const alias = CONNECTION_STRING_PASTES.filter(({ paste }) => !paste.catchAll)
+      .flatMap(({ paste }) => claimedSchemes(paste))
+      .find((scheme) => !canonical.has(scheme));
+    const quiet = admittedFor("acme-quiet", admittedManifest("acmequiet"));
+    for (const scheme of [own, alias]) {
+      expect(scheme).toBeDefined();
+      const claimant = formPackage("acme-url-claimant", "acmeurlclaim", [`acmeurlclaim`, scheme as string]);
+      expect(named([claimant, quiet])).toEqual(["acme-url-claimant 1.0.0 paste-scheme"]);
+      expect(() => composeServerCatalog([claimant], [], STUDIO_GRANT_REGISTER)).toThrow(
+        "the admitted packages still conflict",
+      );
+    }
+    // The refusal names the package and the rule, and neither it nor its sentence holds the scheme.
+    const [conflict] = catalogConflicts(
+      [formPackage("acme-url-own", "acmeurlown", [own as string])],
+      STUDIO_GRANT_REGISTER,
+    );
+    const refusal = catalogConflictRefusal(conflict as NonNullable<typeof conflict>, "paste-scheme");
+    expect([refusal.code, refusal.rule, refusal.name, refusal.version, refusal.sentence]).toEqual([
+      "PROVIDER_CATALOG_CONFLICT",
+      "paste-scheme",
+      "acme-url-own",
+      "1.0.0",
+      "PROVIDER_CATALOG_CONFLICT: acme-url-own 1.0.0: it states a paste URL scheme a reader bundled with Studio claims or another package states",
+    ]);
+    expect(`${JSON.stringify(conflict)} ${refusal.sentence}`).not.toContain(`${own}`);
+  });
+
+  test("two packages whose URL forms list one scheme are both refused as paste-scheme, whatever the order", () => {
+    const one = formPackage("acme-url-one", "acmeurlone", ["acmeurlone", "acmeurlshared"]);
+    const two = formPackage("acme-url-two", "acmeurltwo", ["acmeurlshared"]);
+    const quiet = formPackage("acme-url-quiet", "acmeurlquiet", ["acmeurlquiet"]);
+    const expected = ["acme-url-one 1.0.0 paste-scheme", "acme-url-two 1.0.0 paste-scheme"];
+    for (const order of permutations([one, two, quiet])) expect(named(order)).toEqual(expected);
+  });
+
+  test("a URL form listing a scheme no reader claims is kept, and a named reader is not read by the rule", () => {
+    const form = formPackage("acme-url-kept", "acmeurlkept", ["acmeurlkept", "acmeurlkept+tls"]);
+    const bundledScheme = Object.values(ENGINE_URI_SCHEMES)[0] as string;
+    const reader = admittedFor(
+      "acme-url-reader",
+      admittedManifest("acmeurlreader", (engine) => {
+        engine.connection.connectionString = {
+          accepted: true,
+          dialogOffersUri: false,
+          scheme: bundledScheme,
+          urlTls: null,
+          paste: { reader: "pasteReader", catchAll: true, formats: [`${bundledScheme}://`, "acmeurlkept://"] },
+          seedCheck: null,
+        };
+      }),
+    );
+
+    expect(named([form, reader])).toEqual([]);
+    const catalog = composeServerCatalog([form, reader], [], STUDIO_GRANT_REGISTER);
+    expect([...catalog.engines.keys()]).toContain("acmeurlkept");
+  });
+
+  test("two claims of one state directory name or variable refuse every claimant as state-directory, whatever the order", () => {
+    /** Package `name` of engine `id` stating the state directory `directory` under variable `environment`. */
+    const stating = (name: string, id: string, directory: string, environment: string, bundled = true) =>
+      admittedFor(name, admittedManifest(id, undefined, [], withStateDirectory(directory, environment)), { bundled });
+    const first = stating("acme-stated", "acmestated", "acme-state", "ACME_STATE_ROOT");
+    const twin = stating("acme-stated-twin", "acmestatedtwin", "acme-state", "ACME_TWIN_ROOT");
+    const variable = stating("acme-stated-variable", "acmestatedvar", "acme-other-state", "ACME_STATE_ROOT");
+    const own = stating("acme-stated-own", "acmestatedown", "acme-own-state", "ACME_OWN_ROOT");
+    const quiet = admittedFor("acme-quiet", admittedManifest("acmequiet"));
+
+    for (const order of permutations([first, twin, quiet])) {
+      expect(named(order)).toEqual(["acme-stated 1.0.0 state-directory", "acme-stated-twin 1.0.0 state-directory"]);
+    }
+    for (const order of permutations([variable, first, quiet])) {
+      expect(named(order)).toEqual(["acme-stated 1.0.0 state-directory", "acme-stated-variable 1.0.0 state-directory"]);
+    }
+    expect(named([first, own, quiet])).toEqual([]);
+    // An operator's package is a claimant too, though it is handed no directory.
+    const operator = stating("acme-stated-operator", "acmestatedop", "acme-state", "ACME_OPERATOR_ROOT", false);
+    expect(named([operator, first])).toEqual([
+      "acme-stated 1.0.0 state-directory",
+      "acme-stated-operator 1.0.0 state-directory",
+    ]);
+    // A legacy record's declaration is claimed by its name and by its variable, each alone.
+    const legacy = [...LEGACY_ENGINES.values()].find((engine) => engine.stateDirectory !== null)?.stateDirectory;
+    if (legacy === undefined || legacy === null) throw new Error("no legacy record declares a state directory");
+    const legacyName = stating("acme-stated-legacy-name", "acmestatedln", legacy.name, "ACME_STATE_ROOT");
+    const legacyVariable = stating("acme-stated-legacy-variable", "acmestatedlv", "acme-state", legacy.environment);
+    expect(named([legacyName, quiet])).toEqual(["acme-stated-legacy-name 1.0.0 state-directory"]);
+    expect(named([quiet, legacyVariable])).toEqual(["acme-stated-legacy-variable 1.0.0 state-directory"]);
+    expect(() => composeServerCatalog([first, twin], [], STUDIO_GRANT_REGISTER)).toThrow(
+      "the admitted packages still conflict",
+    );
+    // The refusal names the package and the rule, and neither it nor its sentence holds the variable.
+    const [conflict] = catalogConflicts([first, variable], STUDIO_GRANT_REGISTER);
+    const refusal = catalogConflictRefusal(conflict as NonNullable<typeof conflict>, "state-directory");
+    expect(refusal.sentence).toBe(
+      "PROVIDER_CATALOG_CONFLICT: acme-stated 1.0.0: it states a state directory name or variable that an engine bundled with Studio or another package states",
+    );
+    expect(`${JSON.stringify(conflict)} ${refusal.sentence}`).not.toContain("ACME_STATE_ROOT");
+  });
+
   test("a set rule refusal carries the package's name, version and rule and no value of its declaration", () => {
     const marker = "acmemarkerfence";
     const pkg = admittedFor(
@@ -1786,6 +2356,7 @@ describe("a package engine's register row", () => {
     serverLevelAtCatalogChoice: false,
     sshTunnel: UNGRANTED_SSH_TUNNEL_SENTENCE,
     agentCredential: null,
+    connectionFieldClasses: [],
     statementLanguage: null,
     agentReadings: [],
     ownWords: "code-only",
@@ -1836,6 +2407,7 @@ describe("a package engine's register row", () => {
     decidesAlone: false,
     grammarSha256: null,
     languageSha256: null,
+    connectionFieldClasses: [],
   } as const satisfies RegisterGrants;
 
   test("a package record's grants are its register row for its name, version, digest and engine, and the restrictive value of every claim where no row exists", () => {
@@ -1864,6 +2436,7 @@ describe("a package engine's register row", () => {
       serverLevelAtCatalogChoice: true,
       sshTunnel: null,
       agentCredential: { form: "pair", supersededBy: [] },
+      connectionFieldClasses: [],
       statementLanguage: "sql",
       // The request's readings the row holds, in the row's order.
       agentReadings: ["health", "sessions"],
@@ -1907,6 +2480,227 @@ describe("a package engine's register row", () => {
       NO_ROW_GRANTS,
     );
     expect(grantsOf([loose], STUDIO_GRANT_REGISTER, "acmerow")).toEqual(NO_ROW_GRANTS);
+  });
+
+  test("a package engine's record carries the classes its manifest grants", () => {
+    const declared = admittedFor(
+      "acme-fields",
+      admittedManifest(
+        "acmefields",
+        withDeclaredFields([
+          { name: "plannedRoute", class: "identity", cacheKey: false },
+          { name: "shownNote", class: "public", cacheKey: false },
+          { name: "ungrantedRoute", class: "identity", cacheKey: false },
+          { name: "tenantToken", class: "secret", cacheKey: true },
+        ]),
+      ),
+    );
+    const row = packageRow(declared, "acmefields", {
+      connectionFieldClasses: [
+        { field: "plannedRoute", class: "identity" },
+        { field: "shownNote", class: "public" },
+      ],
+    });
+
+    expect(grantsOf([declared], registerOf(row), "acmefields").connectionFieldClasses).toEqual([
+      { field: "plannedRoute", class: "identity" },
+      { field: "shownNote", class: "public" },
+      { field: "ungrantedRoute", class: "secret" },
+      { field: "tenantToken", class: "secret" },
+    ]);
+    // With no row, every declared field is stored as secret.
+    expect(grantsOf([declared], STUDIO_GRANT_REGISTER, "acmefields").connectionFieldClasses).toEqual([
+      { field: "plannedRoute", class: "secret" },
+      { field: "shownNote", class: "secret" },
+      { field: "ungrantedRoute", class: "secret" },
+      { field: "tenantToken", class: "secret" },
+    ]);
+    // The row loosens a claim, so boot names it when an operator's lock grants it.
+    expect(loosenedClaims(declared, "acmefields", registerOf(row))).toContain("connectionFieldClasses");
+  });
+
+  test("the engine record holds the fields its fingerprint, its agent identity and its seed resolution read, and none Studio stores as secret in the first two", () => {
+    const declared = admittedFor(
+      "acme-roles",
+      admittedManifest(
+        "acmeroles",
+        withDeclaredFields([
+          // Granted identity: read by every role it states.
+          {
+            name: "brokerPort",
+            class: "identity",
+            cacheKey: false,
+            resolvable: true,
+            fingerprint: true,
+            agentIdentity: true,
+          },
+          // Granted public: in the agent identity, not the fingerprint, not resolved.
+          { name: "shownNote", class: "public", cacheKey: false, agentIdentity: true },
+          // Asks identity with no grant, so Studio stores it as secret: framed in the cache key, resolved as declared,
+          // and in neither digest that leaves the server, whatever its declaration states.
+          {
+            name: "ungrantedRoute",
+            class: "identity",
+            cacheKey: false,
+            resolvable: true,
+            fingerprint: true,
+            agentIdentity: true,
+          },
+          // Declared secret: resolved as declared, in no digest.
+          { name: "tenantToken", class: "secret", cacheKey: true, resolvable: true },
+          // Granted identity, in the fingerprint alone, after another fingerprint field in declaration order.
+          { name: "brokerLane", class: "identity", cacheKey: false, fingerprint: true },
+        ]),
+      ),
+    );
+    const row = packageRow(declared, "acmeroles", {
+      connectionFieldClasses: [
+        { field: "brokerPort", class: "identity" },
+        { field: "shownNote", class: "public" },
+        { field: "brokerLane", class: "identity" },
+      ],
+    });
+    installServerCatalog(composeServerCatalog([declared], [], registerOf(row)));
+    const { connection } = servedRecord("acmeroles");
+
+    expect(connection.cacheKeyFields).toEqual(["ungrantedRoute", "tenantToken"]);
+    expect(connection.fingerprintFields).toEqual(["brokerPort", "brokerLane"]);
+    expect(connection.agentIdentityFields).toEqual(["brokerPort", "shownNote"]);
+    expect(connection.resolvableFields).toEqual(["brokerPort", "ungrantedRoute", "tenantToken"]);
+    for (const list of [
+      connection.cacheKeyFields,
+      connection.fingerprintFields,
+      connection.agentIdentityFields,
+      connection.resolvableFields,
+    ]) {
+      expect(Object.isFrozen(list)).toBe(true);
+    }
+    // A legacy engine that declares no field of its own has four empty lists.
+    const undeclaring = legacyEngineIds().filter(
+      (id) => servedRecord(id).client.connection.declaredFields.length === 0,
+    );
+    expect(undeclaring.length).toBeGreaterThan(0);
+    for (const id of undeclaring) {
+      const record = servedRecord(id).connection;
+      expect([
+        id,
+        record.cacheKeyFields,
+        record.fingerprintFields,
+        record.agentIdentityFields,
+        record.resolvableFields,
+      ]).toEqual([id, [], [], [], []]);
+    }
+    forgetServerCatalog();
+  });
+
+  test("a package engine's client facts carry each declared field's dialog, and no class", () => {
+    const select = Object.freeze({
+      control: Object.freeze({ kind: "select", offerNone: false }),
+      save: "always",
+      icon: "globe",
+    } as const);
+    const textarea = Object.freeze({
+      control: Object.freeze({ kind: "textarea", rows: 6 }),
+      save: "nonEmpty",
+      icon: null,
+    } as const);
+    const manifest = admittedManifest("acmedialog", (engine) => {
+      withDeclaredFields([
+        { name: "tenantRegion", class: "identity", cacheKey: false, dialog: select, label: "Region" },
+        { name: "tenantPhrase", class: "secret", cacheKey: true },
+        { name: "routeMap", class: "public", cacheKey: false, dialog: textarea, label: "Route map" },
+      ])(engine);
+      (engine.connection.dialog as { options: unknown[] }).options = [
+        { field: "tenantRegion", choices: [{ value: "eu", label: "Europe" }] },
+      ];
+    });
+    installServerCatalog(composeServerCatalog([admittedFor("acme-dialog", manifest)], [], STUDIO_GRANT_REGISTER));
+
+    const { connection } = servedRecord("acmedialog").client;
+    // Each declared field in declaration order, its name and dialog as declared, never its class: the class a browser
+    // reads is Studio's grant, served beside the engine's other grants.
+    expect(connection.declaredFields).toEqual([
+      { name: "tenantRegion", dialog: select },
+      { name: "tenantPhrase", dialog: PLANTED_TEXT_DIALOG },
+      { name: "routeMap", dialog: textarea },
+    ]);
+    expect(connection.declaredFields.map((entry) => Object.keys(entry).sort())).toEqual([
+      ["dialog", "name"],
+      ["dialog", "name"],
+      ["dialog", "name"],
+    ]);
+    expect(Object.isFrozen(connection.declaredFields)).toBe(true);
+    expect(connection.declaredFields.every((entry) => Object.isFrozen(entry) && Object.isFrozen(entry.dialog))).toBe(
+      true,
+    );
+    expect(connection.fields).toEqual([
+      "host",
+      "port",
+      "user",
+      "password",
+      "database",
+      "tenantRegion",
+      "tenantPhrase",
+      "routeMap",
+    ]);
+    // Every legacy engine declares none.
+    for (const id of legacyEngineIds()) {
+      expect([id, servedRecord(id).client.connection.declaredFields]).toEqual([id, []]);
+    }
+    forgetServerCatalog();
+  });
+
+  test("a package engine offers host files exactly where its register row names every host path field its declaration names", () => {
+    const both = admittedManifest("acmehostgranted", withHostPathFields());
+    const granted = admittedFor("acme-hostfiles", both);
+    const noRow = admittedFor("acme-hostfiles-norow", admittedManifest("acmehostnorow", withHostPathFields()));
+    const partial = admittedFor("acme-hostfiles-partial", admittedManifest("acmehostpartial", withHostPathFields()));
+    const plain = admittedFor("acme-hostfiles-plain", admittedManifest("acmehostplain"));
+    const plainRowless = admittedFor("acme-hostfiles-plainrowless", admittedManifest("acmehostplainrowless"));
+    const twin = admittedFor("acme-hostfiles-twin", admittedManifest("acmehosttwin", withHostPathFields()));
+    const register = registerOf(
+      packageRow(granted, "acmehostgranted", { hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"] }),
+      packageRow(partial, "acmehostpartial", { hostPathFields: ["clientCertificatePath"] }),
+      packageRow(plain, "acmehostplain", { hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"] }),
+      packageRow(twin, "acmehosttwin", { hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"] }),
+    );
+    const catalog = composeServerCatalog([granted, noRow, partial, plain, plainRowless, twin], [], register);
+    const offers = (id: string) => (catalog.engines.get(id) as EngineRecord).offers;
+
+    // The row names both fields the declaration names: Studio reads the engine's host files.
+    expect(offers("acmehostgranted").hostFiles).toBe(true);
+    // No row: the declaration's request alone opens nothing.
+    expect(offers("acmehostnorow").hostFiles).toBe(false);
+    // A row that names one field of two: all or nothing, so none.
+    expect(offers("acmehostpartial").hostFiles).toBe(false);
+    // A declaration that names no host path field offers none, with a row naming both or with no row.
+    expect(offers("acmehostplain").hostFiles).toBe(false);
+    expect(offers("acmehostplainrowless").hostFiles).toBe(false);
+    // Two engines with the same facets share one frozen offers object.
+    expect(offers("acmehosttwin")).toBe(offers("acmehostgranted"));
+    expect(Object.isFrozen(offers("acmehostgranted"))).toBe(true);
+    // The grant itself is the union either way, so it never told the two apart.
+    expect((catalog.engines.get("acmehostnorow") as EngineRecord).grants.hostPathFields).toEqual(
+      (catalog.engines.get("acmehostgranted") as EngineRecord).grants.hostPathFields,
+    );
+  });
+
+  test("a lock grant that admits a package engine's host files is named among the claims it loosens", () => {
+    const declared = admittedFor("acme-hostfiles", admittedManifest("acmehostgranted", withHostPathFields()));
+    const both = packageRow(declared, "acmehostgranted", {
+      hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"],
+    });
+    const one = packageRow(declared, "acmehostgranted", { hostPathFields: ["clientCertificatePath"] });
+    const none = packageRow(declared, "acmehostgranted");
+
+    const named = (row: RegisterRow) => loosenedClaims(declared, "acmehostgranted", registerOf(row));
+
+    // The row that names both fields loosens exactly one claim more than the row that names none: the host files.
+    expect(named(both)).toEqual([...named(none), "hostPathFields"].sort());
+    // A row naming one field of two turns no host file on, so it loosens nothing more than a row naming none.
+    expect(named(one)).toEqual(named(none));
+    expect(named(none)).not.toContain("hostPathFields");
+    expect(loosenedClaims(declared, "acmehostgranted", STUDIO_GRANT_REGISTER)).toEqual([]);
   });
 
   test("a package record's SQL text grants are its register row's for the grammar the row reviewed, and restrictive without a row or for another grammar", () => {
@@ -2089,6 +2883,486 @@ describe("a package engine's register row", () => {
     expect(statedRecord.statementGrammar).not.toBeNull();
     expect(statedRecord.grants.reviewedGrammar).toBe(true);
     expect(statedRecord.grants.decidesAlone).toBe(true);
+  });
+
+  test("a package engine's schema refresh pattern is its declared source, and null where it states none", () => {
+    const source = "\\b(CREATE|DROP)\\s+ACME\\b";
+    const composed = composeServerCatalog(
+      [
+        admittedFor("acme-refreshed", admittedManifest("acmerefreshed", withSchemaRefresh(source))),
+        admittedFor("acme-unrefreshed", admittedManifest("acmeunrefreshed")),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    expect(composed.engines.get("acmerefreshed")?.schemaRefreshPattern).toBe(source);
+    expect(composed.engines.get("acmeunrefreshed")?.schemaRefreshPattern).toBeNull();
+    // Every legacy record states none: its provider answers its own pattern.
+    for (const [id, record] of LEGACY_ENGINES) expect([id, record.schemaRefreshPattern]).toEqual([id, null]);
+  });
+
+  test("a package engine's host paging is its declared clause and endings under the grammar its register row reviewed, and null under any other", () => {
+    const ending = { source: "\\bKEEP\\s+[A-Z]+\\s*$", flags: "i" } as const;
+    const recordOf = (admitted: AdmittedForCatalog, register: ReturnType<typeof registerOf>, id: string) => {
+      installServerCatalog(composeServerCatalog([admitted], [], register));
+      const record = servedRecord(id);
+      forgetServerCatalog();
+      return record;
+    };
+    const manifest = admittedManifest("acmepaged", withHostPaging([ending]));
+    const paged = admittedFor("acme-paged", manifest);
+    const declared = grammarSha256((manifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar);
+
+    // A row reviewed the grammar it declares, and its text is SQL: the clause, the record's grammar and its endings.
+    const reviewed = recordOf(
+      paged,
+      registerOf(packageRow(paged, "acmepaged", { grammarSha256: declared })),
+      "acmepaged",
+    );
+    expect(reviewed.paging?.clause).toBe("limit-offset");
+    expect(reviewed.paging?.grammar).toBe(reviewed.statementGrammar as NonNullable<EngineRecord["statementGrammar"]>);
+    expect(reviewed.paging?.unpagedEndings.map(({ source, flags }) => ({ source, flags }))).toEqual([ending]);
+    expect(Object.isFrozen(reviewed.paging)).toBe(true);
+    expect(Object.isFrozen(reviewed.paging?.unpagedEndings)).toBe(true);
+    // No row, or a row that reviewed another grammar: no host paging.
+    expect(recordOf(paged, STUDIO_GRANT_REGISTER, "acmepaged").paging).toBeNull();
+    const other = grammarSha256({ planted: randomUUID() });
+    expect(
+      recordOf(paged, registerOf(packageRow(paged, "acmepaged", { grammarSha256: other })), "acmepaged").paging,
+    ).toBeNull();
+
+    // A reviewed grammar whose text Studio grants is not SQL: no host paging.
+    const notSqlManifest = admittedManifest("acmepagednotsql", (engine) => {
+      withHostPaging([ending])(engine);
+      engine.sqlText.readsSqlText = false;
+      withStatementLanguageData(engine);
+    });
+    const notSql = admittedFor("acme-paged-not-sql", notSqlManifest);
+    const notSqlRecord = recordOf(
+      notSql,
+      registerOf(
+        packageRow(notSql, "acmepagednotsql", {
+          readsSqlText: false,
+          grammarSha256: grammarSha256(
+            (notSqlManifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar,
+          ),
+          languageSha256: declaredLanguageSha256(notSqlManifest),
+        }),
+      ),
+      "acmepagednotsql",
+    );
+    expect(notSqlRecord.grants).toMatchObject({ reviewedGrammar: true, readsSqlText: false });
+    expect(notSqlRecord.paging).toBeNull();
+
+    // An engine that declares none, under a reviewed grammar: none.
+    const unpagedManifest = admittedManifest("acmeunpaged");
+    const unpaged = admittedFor("acme-unpaged", unpagedManifest);
+    const unpagedGrammar = grammarSha256(
+      (unpagedManifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar,
+    );
+    expect(
+      recordOf(
+        unpaged,
+        registerOf(packageRow(unpaged, "acmeunpaged", { grammarSha256: unpagedGrammar })),
+        "acmeunpaged",
+      ).paging,
+    ).toBeNull();
+    // Every legacy record states none: its provider's own prepare pages it.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, servedRecord(id).paging]).toEqual([id, null]);
+  });
+
+  test("a package engine that states paging under a grammar no register row reviewed is logged once when its record is composed, and a reviewed one is not", () => {
+    const ending = { source: "\\bKEEP\\s+[A-Z]+\\s*$", flags: "i" } as const;
+    const manifest = admittedManifest("acmepagedlog", withHostPaging([ending]));
+    const paged = admittedFor("acme-paged-log", manifest);
+    const declared = grammarSha256((manifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const unreviewed = composeServerCatalog([paged], [], STUDIO_GRANT_REGISTER);
+      expect(unreviewed.engines.get("acmepagedlog")?.paging).toBeNull();
+      const lines = warn.mock.calls.filter(([line]) => String(line).includes("sqlText.paging"));
+      expect(lines).toEqual([
+        [
+          "A provider package's engine states sqlText.paging, and Studio does not write its pages: no register row reviewed the grammar it declares, so its session is sent bounded pages to apply or refuse",
+          { route: "server-catalog", package: `${paged.name} ${paged.version}`, engine: "acmepagedlog" },
+        ],
+      ]);
+      // No package text: no ending, no grammar.
+      expect(JSON.stringify(lines)).not.toContain("KEEP");
+
+      warn.mockClear();
+      composeServerCatalog([paged], [], registerOf(packageRow(paged, "acmepagedlog", { grammarSha256: declared })));
+      expect(warn.mock.calls.filter(([line]) => String(line).includes("sqlText.paging"))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a package engine's read query forms are its declared statements with its clause's paging words where Studio writes its pages, and null otherwise, logged once", () => {
+    const statements = `planted ${randomUUID()}`;
+    const NOT_SERVED =
+      "A provider package's engine states sqlText.readQueryForms, and run_read_query does not serve it: Studio does not write its pages";
+    const formed = (engine: EditableEngine) => {
+      withHostPaging()(engine);
+      withReadQueryForms(statements)(engine);
+    };
+    const reviewedRow = (pkg: AdmittedForCatalog, id: string, grants: Partial<RegisterGrants> = {}) =>
+      packageRow(pkg, id, {
+        grammarSha256: grammarSha256((pkg.manifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar),
+        ...grants,
+      });
+    const formsLines = (calls: unknown[][]) => calls.filter(([line]) => String(line).includes("readQueryForms"));
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      // A row reviewed the grammar it declares, and its text is SQL: its statements and its clause's paging words.
+      const served = admittedFor("acme-formed", admittedManifest("acmeformed", formed));
+      const reviewed = composeServerCatalog([served], [], registerOf(reviewedRow(served, "acmeformed")));
+      const forms = reviewed.engines.get("acmeformed")?.readQueryForms;
+      expect(forms).toEqual({ statements, paging: "LIMIT n OFFSET m", pagesWithOffset: true });
+      expect(Object.isFrozen(forms)).toBe(true);
+      // The client catalog's SQL text gains nothing: the record's sqlText holds its four members.
+      expect(Object.keys(reviewed.engines.get("acmeformed")?.sqlText ?? {}).sort()).toEqual([
+        "completion",
+        "grammar",
+        "readsSqlText",
+        "updateTarget",
+      ]);
+      expect(formsLines(warn.mock.calls)).toEqual([]);
+
+      // No row, a row that reviewed another grammar, or a reviewed grammar whose text is granted not SQL: none, logged
+      // once per record.
+      warn.mockClear();
+      const noRow = admittedFor("acme-formed-norow", admittedManifest("acmeformednorow", formed));
+      expect(
+        composeServerCatalog([noRow], [], STUDIO_GRANT_REGISTER).engines.get("acmeformednorow")?.readQueryForms,
+      ).toBeNull();
+      const lines = formsLines(warn.mock.calls);
+      expect(lines).toEqual([
+        [NOT_SERVED, { route: "server-catalog", package: `${noRow.name} ${noRow.version}`, engine: "acmeformednorow" }],
+      ]);
+      // No package text: not its statements.
+      expect(JSON.stringify(lines)).not.toContain(statements);
+      const other = grammarSha256({ planted: randomUUID() });
+      const otherPkg = admittedFor("acme-formed-other", admittedManifest("acmeformedother", formed));
+      warn.mockClear();
+      expect(
+        composeServerCatalog(
+          [otherPkg],
+          [],
+          registerOf(packageRow(otherPkg, "acmeformedother", { grammarSha256: other })),
+        ).engines.get("acmeformedother")?.readQueryForms,
+      ).toBeNull();
+      expect(formsLines(warn.mock.calls)).toHaveLength(1);
+      const notSqlManifest = admittedManifest("acmeformednotsql", (engine) => {
+        formed(engine);
+        engine.sqlText.readsSqlText = false;
+        withStatementLanguageData(engine);
+      });
+      const notSql = admittedFor("acme-formed-not-sql", notSqlManifest);
+      warn.mockClear();
+      const notSqlRecord = composeServerCatalog(
+        [notSql],
+        [],
+        registerOf(
+          reviewedRow(notSql, "acmeformednotsql", {
+            readsSqlText: false,
+            languageSha256: declaredLanguageSha256(notSqlManifest),
+          }),
+        ),
+      ).engines.get("acmeformednotsql");
+      expect(notSqlRecord?.grants).toMatchObject({ reviewedGrammar: true, readsSqlText: false });
+      expect(notSqlRecord?.readQueryForms).toBeNull();
+      expect(formsLines(warn.mock.calls)).toHaveLength(1);
+
+      // Paging and no forms: none, and no such line.
+      warn.mockClear();
+      const pagedOnly = admittedFor("acme-paged-only", admittedManifest("acmepagedonly", withHostPaging()));
+      expect(
+        composeServerCatalog([pagedOnly], [], registerOf(reviewedRow(pagedOnly, "acmepagedonly"))).engines.get(
+          "acmepagedonly",
+        )?.readQueryForms,
+      ).toBeNull();
+      expect(formsLines(warn.mock.calls)).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("every legacy record's read query forms are its row of core's hand table, by reference", () => {
+    for (const [id, record] of LEGACY_ENGINES) {
+      expect([id, record.readQueryForms]).toEqual([id, READ_QUERY_FORMS[id as BundledEngineId]]);
+      expect(record.readQueryForms === READ_QUERY_FORMS[id as BundledEngineId]).toBe(true);
+    }
+    const formed = [...LEGACY_ENGINES.values()]
+      .filter((record) => record.readQueryForms !== null)
+      .map(({ id }): string => id);
+    expect([...formed].sort()).toEqual(
+      Object.entries(READ_QUERY_FORMS)
+        .filter(([id, forms]) => forms !== null && LEGACY_ENGINES.has(id))
+        .map(([id]) => id)
+        .sort(),
+    );
+    expect(formed.length).toBeGreaterThan(0);
+  });
+
+  test("a host-paged engine whose execute serves the editor offers the unbounded page", () => {
+    const packageOf = (name: string, id: string, paged: boolean, sessions?: readonly string[]) => {
+      const raw = rawManifest(id);
+      if (paged) withHostPaging()(raw.engines[0] as EditableEngine);
+      ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
+        honours: ["readOnly"],
+        ...(sessions === undefined ? {} : { sessions: [...sessions] }),
+      };
+      const verdict = VALIDATOR.validate(raw);
+      if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
+      return admittedFor(name, verdict.manifest);
+    };
+    const admitted = [
+      packageOf("acme-ub-paged", "acmeubpaged", true),
+      packageOf("acme-ub-unreviewed", "acmeubunreviewed", true),
+      packageOf("acme-ub-ro", "acmeubro", true, ["readOnly"]),
+      packageOf("acme-ub-unpaged", "acmeubunpaged", false),
+    ];
+    const reviewedRow = (pkg: AdmittedForCatalog, id: string) =>
+      packageRow(pkg, id, {
+        grammarSha256: grammarSha256((pkg.manifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar),
+      });
+    installServerCatalog(
+      composeServerCatalog(
+        admitted,
+        [],
+        registerOf(
+          reviewedRow(admitted[0] as AdmittedForCatalog, "acmeubpaged"),
+          reviewedRow(admitted[2] as AdmittedForCatalog, "acmeubro"),
+          reviewedRow(admitted[3] as AdmittedForCatalog, "acmeubunpaged"),
+        ),
+      ),
+    );
+    const offered = (id: string) => servedRecord(id).offers.unboundedPage;
+    expect(["acmeubpaged", "acmeubunreviewed", "acmeubro", "acmeubunpaged"].map(offered)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    // The member is the only offer host paging changes, and each record's offers are frozen.
+    expect({ ...servedRecord("acmeubpaged").offers, unboundedPage: false }).toEqual(
+      servedRecord("acmeubunpaged").offers,
+    );
+    expect(servedRecord("acmeubunreviewed").offers).toBe(servedRecord("acmeubunpaged").offers);
+    expect(Object.isFrozen(servedRecord("acmeubpaged").offers)).toBe(true);
+    // Every legacy record offers it: its provider's own prepare writes the page of Load All.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
+  });
+
+  /**
+   * A package of the engine `id` whose declaration `edits` change in order and whose execute states `sessions` where
+   * given, admitted, and the digest of the grammar it then declares.
+   */
+  const planPackage = (
+    name: string,
+    id: string,
+    edits: readonly ((engine: EditableEngine) => void)[],
+    sessions?: readonly string[],
+  ) => {
+    const raw = rawManifest(id);
+    for (const edit of edits) edit(raw.engines[0] as EditableEngine);
+    // A read-only statement session is served only by an execute that honours readOnly.
+    ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
+      honours: sessions?.includes("readOnly") ? ["readOnly"] : [],
+      ...(sessions === undefined ? {} : { sessions: [...sessions] }),
+    };
+    const verdict = VALIDATOR.validate(raw);
+    if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
+    const grammar = (verdict.manifest.engines[0] as { sqlText: { grammar: GrammarFacts } }).sqlText.grammar;
+    return { pkg: admittedFor(name, verdict.manifest), grammar, digest: grammarSha256(grammar) };
+  };
+
+  /** A text-not-SQL engine's declaration: its statement language data, and `readsSqlText` false. */
+  const textNotSql = (engine: EditableEngine) => {
+    withStatementLanguageData(engine);
+    (engine.sqlText as { readsSqlText: boolean }).readsSqlText = false;
+  };
+
+  test("a package engine is offered a plan exactly where it declares an explain format, a register row reviewed its grammar, Studio reads its text as SQL and its execute serves the editor", () => {
+    const offered = planPackage("acme-plan-offered", "acmeplanoffered", [withPlan()]);
+    const noFormat = planPackage("acme-plan-noformat", "acmeplannoformat", []);
+    const noRow = planPackage("acme-plan-norow", "acmeplannorow", [withPlan()]);
+    const otherGrammar = planPackage("acme-plan-other", "acmeplanother", [withPlan()]);
+    const notSql = planPackage("acme-plan-notsql", "acmeplannotsql", [withPlan(), textNotSql]);
+    const readOnly = planPackage("acme-plan-ro", "acmeplanro", [withPlan()], ["readOnly"]);
+    // Declares text-not-SQL, and its row reviews its grammar alone: Studio grants it SQL text.
+    const grantedSql = planPackage("acme-plan-granted", "acmeplangranted", [
+      withPlan(),
+      (engine) => {
+        (engine.sqlText as { readsSqlText: boolean }).readsSqlText = false;
+      },
+    ]);
+    const anotherDigest = grammarSha256({ ...otherGrammar.grammar, blockComment: "nesting" });
+    installServerCatalog(
+      composeServerCatalog(
+        [offered, noFormat, noRow, otherGrammar, notSql, readOnly, grantedSql].map(({ pkg }) => pkg),
+        [],
+        registerOf(
+          packageRow(offered.pkg, "acmeplanoffered", { grammarSha256: offered.digest }),
+          packageRow(noFormat.pkg, "acmeplannoformat", { grammarSha256: noFormat.digest }),
+          packageRow(otherGrammar.pkg, "acmeplanother", { grammarSha256: anotherDigest }),
+          packageRow(notSql.pkg, "acmeplannotsql", {
+            grammarSha256: notSql.digest,
+            languageSha256: languageDataSha256(ACME_LANGUAGE_DATA),
+            readsSqlText: false,
+          }),
+          packageRow(readOnly.pkg, "acmeplanro", { grammarSha256: readOnly.digest }),
+          packageRow(grantedSql.pkg, "acmeplangranted", { grammarSha256: grantedSql.digest }),
+        ),
+      ),
+    );
+    const ids = [
+      "acmeplanoffered",
+      "acmeplannoformat",
+      "acmeplannorow",
+      "acmeplanother",
+      "acmeplannotsql",
+      "acmeplanro",
+      "acmeplangranted",
+    ];
+    expect(ids.map((id) => [id, servedRecord(id).offers.explain])).toEqual([
+      ["acmeplanoffered", true],
+      ["acmeplannoformat", false],
+      ["acmeplannorow", false],
+      ["acmeplanother", false],
+      ["acmeplannotsql", false],
+      ["acmeplanro", false],
+      ["acmeplangranted", true],
+    ]);
+    expect(servedRecord("acmeplangranted").grants.readsSqlText).toBe(true);
+    expect(servedRecord("acmeplannotsql").grants.readsSqlText).toBe(false);
+    // The plan is the only offer the format changes, and each record's offers are frozen.
+    expect({ ...servedRecord("acmeplanoffered").offers, explain: false }).toEqual(
+      servedRecord("acmeplannoformat").offers,
+    );
+    expect(servedRecord("acmeplannorow").offers).toBe(servedRecord("acmeplannoformat").offers);
+    expect(Object.isFrozen(servedRecord("acmeplanoffered").offers)).toBe(true);
+    // Every legacy record offers it: its connected provider's capabilities decide.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, servedRecord(id).offers.explain]).toEqual([id, true]);
+  });
+
+  test("a package engine is offered the column profile exactly where it speaks SQL, its execute serves the editor's session and it states no SQL generator forms of its own", () => {
+    // Studio writes the profile's names only with its own forms, so an engine whose forms name a function of its own
+    // is offered none; the SDK's minimal manifest states such forms.
+    const noForms = (engine: EditableEngine) => {
+      (engine as Record<string, unknown>).sqlGenerators = null;
+    };
+    // A JSON engine under Studio's held JSON editor language, with no dialect row or with a row of its own naming
+    // that offers the profiler to the menus' language rule.
+    const json = (row: boolean) => (engine: EditableEngine) => {
+      noForms(engine);
+      const held = BUNDLED_EDITOR_LANGUAGES.json;
+      (engine.editor as Record<string, unknown>).language = {
+        queryLanguage: "json",
+        monacoId: "json",
+        accent: held.accent,
+        console: held.console,
+      };
+      if (row) {
+        (engine.editor as Record<string, unknown>).dialect = {
+          name: "acmeprofilerow",
+          offersColumnProfiling: true,
+          offersCodeGeneration: false,
+          offersCountQuery: false,
+          offersSqlExport: false,
+          historyMask: null,
+          generators: null,
+        };
+      }
+    };
+    const offered = planPackage("acme-profile-offered", "acmeprofileoffered", [noForms]);
+    const offeredToo = planPackage("acme-profile-too", "acmeprofiletoo", [noForms]);
+    const ownForms = planPackage("acme-profile-forms", "acmeprofileforms", []);
+    const readOnly = planPackage("acme-profile-ro", "acmeprofilero", [noForms], ["readOnly"]);
+    const jsonBare = planPackage("acme-profile-json", "acmeprofilejson", [json(false)]);
+    const jsonRow = planPackage("acme-profile-jsonrow", "acmeprofilejsonrow", [json(true)]);
+    installServerCatalog(
+      composeServerCatalog(
+        [offered, offeredToo, ownForms, readOnly, jsonBare, jsonRow].map(({ pkg }) => pkg),
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const profiled = (id: string) => servedRecord(id).offers.columnProfile;
+    expect(
+      ["acmeprofileoffered", "acmeprofileforms", "acmeprofilero", "acmeprofilejson", "acmeprofilejsonrow"].map((id) => [
+        id,
+        profiled(id),
+      ]),
+    ).toEqual([
+      ["acmeprofileoffered", true],
+      ["acmeprofileforms", false],
+      ["acmeprofilero", false],
+      ["acmeprofilejson", false],
+      ["acmeprofilejsonrow", false],
+    ]);
+    // Two engines with the same facets share one frozen offers object.
+    expect(servedRecord("acmeprofileoffered").offers).toBe(servedRecord("acmeprofiletoo").offers);
+    expect(Object.isFrozen(servedRecord("acmeprofileoffered").offers)).toBe(true);
+    // Every legacy record offers it, as before.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, profiled(id)]).toEqual([id, true]);
+  });
+
+  test("a format whose statement only its own bundled provider reads is offered to no package engine", () => {
+    const marker = planPackage("acme-plan-marker", "acmeplanmarker", [withPlan(providerMarkerPlanFormat())]);
+    const own = planPackage("acme-plan-own", "acmeplanown", [withPlan()]);
+    installServerCatalog(
+      composeServerCatalog(
+        [marker.pkg, own.pkg],
+        [],
+        registerOf(
+          packageRow(marker.pkg, "acmeplanmarker", { grammarSha256: marker.digest }),
+          packageRow(own.pkg, "acmeplanown", { grammarSha256: own.digest }),
+        ),
+      ),
+    );
+    expect(servedRecord("acmeplanmarker").offers.explain).toBe(false);
+    expect(servedRecord("acmeplanown").offers.explain).toBe(true);
+  });
+
+  test("a package engine that declares an explain format Studio offers no plan for is logged once when its record is composed, with the reason, and an offered one is not", () => {
+    const unreviewed = planPackage("acme-plan-log-unreviewed", "acmeplanlogunreviewed", [withPlan()]);
+    const notSql = planPackage("acme-plan-log-notsql", "acmeplanlognotsql", [withPlan(), textNotSql]);
+    const marker = planPackage("acme-plan-log-marker", "acmeplanlogmarker", [withPlan(providerMarkerPlanFormat())]);
+    const readOnly = planPackage("acme-plan-log-ro", "acmeplanlogro", [withPlan()], ["readOnly"]);
+    const own = planPackage("acme-plan-log-own", "acmeplanlogown", [withPlan()]);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      composeServerCatalog(
+        [unreviewed, notSql, marker, readOnly, own].map(({ pkg }) => pkg),
+        [],
+        registerOf(
+          packageRow(notSql.pkg, "acmeplanlognotsql", {
+            grammarSha256: notSql.digest,
+            languageSha256: languageDataSha256(ACME_LANGUAGE_DATA),
+            readsSqlText: false,
+          }),
+          packageRow(marker.pkg, "acmeplanlogmarker", { grammarSha256: marker.digest }),
+          packageRow(readOnly.pkg, "acmeplanlogro", { grammarSha256: readOnly.digest }),
+          packageRow(own.pkg, "acmeplanlogown", { grammarSha256: own.digest }),
+        ),
+      );
+      const lines = warn.mock.calls.filter(([line]) => String(line).includes("editor.explainFormat"));
+      const line = (pkg: AdmittedForCatalog, engine: string, reason: string): [string, Record<string, string>] => [
+        "A provider package's engine states editor.explainFormat, and Studio offers it no plan",
+        { route: "server-catalog", package: `${pkg.name} ${pkg.version}`, engine, reason },
+      ];
+      expect(lines).toEqual([
+        line(unreviewed.pkg, "acmeplanlogunreviewed", "no register row reviewed the grammar it declares"),
+        line(notSql.pkg, "acmeplanlognotsql", "Studio reads its text as not SQL"),
+        line(marker.pkg, "acmeplanlogmarker", "the format's statement is read only by a provider bundled with Studio"),
+      ]);
+      // No package text: no format, no grammar.
+      expect(JSON.stringify(lines)).not.toContain(providerMarkerPlanFormat());
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("a register row for another version or digest of the same package grants nothing", () => {

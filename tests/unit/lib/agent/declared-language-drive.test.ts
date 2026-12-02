@@ -17,13 +17,15 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  * The server composes a declared language, and the browser reads what the server composed: the words its rail draws
  * reach it in the engine's catalog entry (`agentRail`). This file substitutes the statement language projection
  * (`@/lib/db/engine-catalog/statement-language.generated`) with the shipped one plus `acmeread`, stated under Spark,
- * and `acmeplain`, a language with no agent part, stated under Snowflake, and the legacy grants of MQTT
+ * and `acmeplain`, a language with no agent part, stated under Snowflake, and the legacy grants of MTConnect
  * (`legacyEngineGrants`) with a grant of `acmeread`. The server's registries compose the language data of each served
- * record whose grant names it (`servedLanguageData`), so the file installs a crafted catalog whose MQTT record is
+ * record whose grant names it (`servedLanguageData`), so the file installs a crafted catalog whose MTConnect record is
  * granted `acmeread` and states the projection's very `acmeread` data object; Spark's record states it too, through
- * the substituted projection, but no grant names it there, so the server composes it once, from MQTT's record, and the
- * client catalog it serves carries MQTT's rail words composed from it. MQTT rather than
- * an engine whose declaration states its language as data, so no such engine's test reads a substituted language.
+ * the substituted projection, but no grant names it there, so the server composes it once, from MTConnect's record,
+ * and the client catalog it serves carries MTConnect's rail words composed from it. MTConnect because a run and an MCP
+ * read on it reach a legacy provider, its own grant executes in a module language no other engine is granted, and it
+ * offers agent mode no reading; and rather than an engine whose declaration states its language as data, so no such
+ * engine's test reads a substituted language.
  * Spark and Snowflake state no statement language of their own and Studio holds no code row for either, so the
  * confirmation gate's resolver, which compiles a row from each engine's stated data and refuses an engine holding both,
  * loads in this process; both follow every shipped engine stating its language as data in the projection's id order,
@@ -42,9 +44,9 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  * execute. A declared statement is admitted by its declared form and sent through the package's read-only statement
  * session, never judged by the SQL guard, and agent mode sends a package granted `sql` no statement, since the SQL
  * workflows' requirements hold on legacy engines alone: its text meets only plan mode's draft fence, which reads
- * Studio's default grammar. While the package catalog is installed, MQTT's substituted grant names a language no
- * served record states, so neither case reads MQTT; each reinstalls the crafted catalog when it ends. The fence and
- * the query events are recorded by substitutions spreading the real modules captured before them, each recorder
+ * Studio's default grammar. While the package catalog is installed, MTConnect's substituted grant names a language no
+ * served record states, so neither case reads MTConnect; each reinstalls the crafted catalog when it ends. The fence
+ * and the query events are recorded by substitutions spreading the real modules captured before them, each recorder
  * calling the captured function, so every other case reads them unchanged.
  */
 
@@ -65,7 +67,7 @@ mock.module("@/lib/db/engine-catalog/statement-language.generated", () => ({
 mock.module("@/lib/db/claim-grants", () => ({
   ...REAL_CLAIM_GRANTS,
   legacyEngineGrants: (id: string) =>
-    id === "mqtt"
+    id === "mtconnect"
       ? Object.freeze({ ...REAL_CLAIM_GRANTS.legacyEngineGrants(id), statementLanguage: "acmeread" })
       : REAL_CLAIM_GRANTS.legacyEngineGrants(id),
 }));
@@ -88,10 +90,14 @@ const { forgetServerCatalog, installServerCatalog, servedEngines, servedEngineRe
 const { craftedCatalog, withEngineRecord, withLoosestClaims, withStatementLanguageData } = await import(
   "../../../helpers/package-catalog"
 );
-const CRAFTED = withEngineRecord(craftedCatalog({ mqtt: { statementLanguage: "acmeread" } }), "mqtt", (engine) => ({
-  ...engine,
-  statementLanguageData: ACMEREAD,
-}));
+const CRAFTED = withEngineRecord(
+  craftedCatalog({ mtconnect: { statementLanguage: "acmeread" } }),
+  "mtconnect",
+  (engine) => ({
+    ...engine,
+    statementLanguageData: ACMEREAD,
+  }),
+);
 installServerCatalog(CRAFTED);
 
 const {
@@ -139,7 +145,7 @@ const { admitDeclaredRequest } = await import("@libredb/provider-sdk/manifest");
 const { createTargetScope } = await import("@/lib/db/operations/policy");
 const { createHostCore } = await import("@/lib/provider-host/core/host-core");
 const { forgetHostCore, installHostCore } = await import("@/lib/provider-host/instance");
-const { CENSUS_CONNECTION } = await import("../../../helpers/census-connection");
+const { censusConnection } = await import("../../../helpers/census-connection");
 const { clearProviderCache, createDatabaseProvider } = await import("@/lib/db/factory");
 const { admitSessionPackages, setHooks } = await import("../../../helpers/package-session-fixture");
 const { removeScratch, scratchDirectory } = await import("../../../helpers/provider-artifacts");
@@ -169,9 +175,9 @@ describe("a data-declared language in the language registries", () => {
   test("the language registries hold a data-declared language beside the module languages, and refuse one whose name a module or another declared language holds", () => {
     expect(Object.hasOwn(servedClientPacks(), "acmeread")).toBe(true);
     expect(Object.hasOwn(servedClientPacks(), "acmeplain")).toBe(false);
-    expect<string | null>(agentLanguageOfGrant("mqtt", "acmeread", servedClientPacks())).toBe("acmeread");
-    expect(() => agentLanguageOfGrant("mqtt", "acmeplain", servedClientPacks())).toThrow(
-      'mqtt is granted the statement language "acmeplain", for which agent mode holds no pack',
+    expect<string | null>(agentLanguageOfGrant("mtconnect", "acmeread", servedClientPacks())).toBe("acmeread");
+    expect(() => agentLanguageOfGrant("mtconnect", "acmeplain", servedClientPacks())).toThrow(
+      'mtconnect is granted the statement language "acmeplain", for which agent mode holds no pack',
     );
 
     const client = serverLanguageClientPack(ACME);
@@ -214,8 +220,9 @@ describe("a data-declared language in the language registries", () => {
     // The load check, read on the module languages this build holds: every language but the declared ones.
     const modules = Object.keys(MODULE_CLIENT_PACKS);
     expect(declaredAgentLanguages([ACMEREAD, ACMEPLAIN], modules).map(({ id }) => id as string)).toEqual(["acmeread"]);
-    expect(() => declaredAgentLanguages([acmereadData("rabbitread")], modules)).toThrow(
-      'The statement language "rabbitread" is declared as data and is also a module language of this build.',
+    expect(modules.length).toBeGreaterThan(0);
+    expect(() => declaredAgentLanguages([acmereadData(modules[0])], modules)).toThrow(
+      `The statement language "${modules[0]}" is declared as data and is also a module language of this build.`,
     );
     expect(() => declaredAgentLanguages([ACMEREAD, acmereadData()], modules)).toThrow(
       'The statement language "acmeread" is declared as data twice.',
@@ -226,18 +233,18 @@ describe("a data-declared language in the language registries", () => {
     const client = serverLanguageClientPack(ACME);
     const variant = client.variants.investigation ?? null;
     const tables = servedAvailabilityTables();
-    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("mqtt"), tables)).toEqual({
+    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("mtconnect"), tables)).toEqual({
       open: true,
       statementLanguage: ACME,
       variant,
     });
-    // The operations variant is Studio's, which needs an agent reading MQTT does not offer.
+    // The operations variant is Studio's, which needs an agent reading MTConnect does not offer.
     expect(client.variants.operations?.requires).toEqual(["agent-readings"]);
-    expect(workflowAvailability("agent", "operations", legacyAgentEngine("mqtt"), tables)).toMatchObject({
+    expect(workflowAvailability("agent", "operations", legacyAgentEngine("mtconnect"), tables)).toMatchObject({
       open: false,
       cause: "requirement-unmet",
     });
-    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("mqtt"), tables)).toMatchObject({
+    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("mtconnect"), tables)).toMatchObject({
       open: false,
       cause: "no-variant",
     });
@@ -251,13 +258,13 @@ describe("a data-declared language in the language registries", () => {
     expect(workflowToolRules()[ACME]?.investigation).toBe(AGENT.text.investigation.toolRule as string);
 
     const bounds = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
-    // The strip draws the words the server composed into MQTT's entry of the client catalog it serves.
+    // The strip draws the words the server composed into MTConnect's entry of the client catalog it serves.
     expect(
       agentPosture({
         catalog: JSON.parse(servedClientCatalog().text),
         mode: "agent",
-        engine: "mqtt",
-        engineLabel: "MQTT",
+        engine: "mtconnect",
+        engineLabel: "MTConnect",
         handover: true,
       }),
     ).toEqual({
@@ -267,8 +274,8 @@ describe("a data-declared language in the language registries", () => {
     });
     expect(client.posture.reads(BOUNDS).body).toContain(" 7 rows and 2.5 seconds each.");
 
-    expect(agentEnginePack("mqtt")).toBe(agentLanguagePack(ACME));
-    expect<string | null>(mcpStatementToolFor("mqtt")).toBe("run_acme_read");
+    expect(agentEnginePack("mtconnect")).toBe(agentLanguagePack(ACME));
+    expect<string | null>(mcpStatementToolFor("mtconnect")).toBe("run_acme_read");
 
     // The read operation is registered and resolved like any language's.
     expect(isStatementReadOperation("acmeread.query.read")).toBe(true);
@@ -306,8 +313,8 @@ describe("a data-declared language in the language registries", () => {
     // The arm: the declared tool on the engine granted the language, with the input Studio fixes.
     expect<string>(arm.tool).toBe("run_acme_read");
     expect(arm.title).toBe(mcp.text.title as string);
-    expect<readonly string[]>(arm.types).toEqual(["mqtt"]);
-    expect(arm.engines).toBe(getDBConfig("mqtt").label);
+    expect<readonly string[]>(arm.types).toEqual(["mtconnect"]);
+    expect(arm.engines).toBe(getDBConfig("mtconnect").label);
     expect(arm.argument).toBe("statement");
     expect(arm.paging).toBe("none");
     expect(arm.holdsNoTables).toBe(true);
@@ -331,16 +338,16 @@ describe("a data-declared language in the language registries", () => {
     expect(listedConnectionSchema(mcpStatementSurface().tools).shape.read_tool.safeParse("run_acme_read").success).toBe(
       true,
     );
-    expect<string | null>(mcpStatementToolFor("mqtt")).toBe("run_acme_read");
-    expect<string | null>(mcpTablelessReadTool("mqtt")).toBe("run_acme_read");
-    expect<readonly string[] | undefined>(mcpStatementSurface().arms.mqttread?.types).toEqual([]);
+    expect<string | null>(mcpStatementToolFor("mtconnect")).toBe("run_acme_read");
+    expect<string | null>(mcpTablelessReadTool("mtconnect")).toBe("run_acme_read");
+    expect<readonly string[] | undefined>(mcpStatementSurface().arms.mtconnectread?.types).toEqual([]);
 
     // Through the route: tools/list offers it, a refused request answers the declared sentence before anything is
     // acquired, and an admitted one reaches the acquisition under the agent read-only profile.
     pinMcpTestEnvironment();
     const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-acmeread-"));
-    // The factory's MQTT provider, never connected, with only its read-only statement answered here.
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION.mqtt as DatabaseConnection);
+    // The factory's MTConnect provider, never connected, with only its read-only statement answered here.
+    const provider = await createDatabaseProvider(censusConnection("mtconnect") as DatabaseConnection);
     const queryReadOnly = spyOn(provider, "queryReadOnly").mockImplementation(
       async (): Promise<QueryResult> => ({ rows: [{ name: "t" }], fields: ["name"], rowCount: 1, executionTime: 1 }),
     );
@@ -358,7 +365,7 @@ describe("a data-declared language in the language registries", () => {
       }
     };
     try {
-      writeSeedFile(dir, [{ id: "plant", type: "mqtt", host: "broker.example", port: 1883 }]);
+      writeSeedFile(dir, [{ id: "plant", type: "mtconnect", host: "agent.example", port: 5000 }]);
       const session = await connectClient(serve, { negotiation: "legacy" });
       try {
         const listed = (await session.client.listTools()).tools.find((tool) => tool.name === "run_acme_read");
@@ -411,7 +418,7 @@ describe("a data-declared language in the language registries", () => {
       expect(queryReadOnly).toHaveBeenCalledTimes(1);
       expect(queryReadOnly.mock.calls[0]?.[0]).toBe('{"read":"topics"}');
       expect(admitted.isError ?? false).toBe(false);
-      expect(admitted.content[0]).toEqual({ type: "text", text: databaseContentNotice(providerAuthor("mqtt")) });
+      expect(admitted.content[0]).toEqual({ type: "text", text: databaseContentNotice(providerAuthor("mtconnect")) });
       expect(JSON.parse(admitted.content[1]?.text as string)).toMatchObject({
         connection_id: "seed:plant",
         rows: [{ name: "t" }],
@@ -436,9 +443,9 @@ describe("a data-declared language in the language registries", () => {
   });
 });
 
-/** A run on an MQTT connection granted `acmeread`, whose provider answers one row. */
+/** A run on an MTConnect connection granted `acmeread`, whose provider answers one row. */
 async function harness() {
-  const connection = CENSUS_CONNECTION.mqtt as DatabaseConnection;
+  const connection = censusConnection("mtconnect") as DatabaseConnection;
   const real = await createDatabaseProvider(connection);
   const queryReadOnly = mock(
     async (): Promise<QueryResult> => ({ rows: [{ name: "t" }], fields: ["name"], rowCount: 1, executionTime: 1 }),
@@ -711,16 +718,17 @@ describe("a provider package's own declared language", () => {
       expect(calls.executes).toHaveLength(1);
       for (const recorder of [inspected, built, recorded]) expect(recorder).not.toHaveBeenCalled();
 
-      // A package granted sql: agent mode sends it no statement, so nothing opens; plan mode's draft is judged by the
-      // fence under Studio's default grammar, which is handed no grammar of the package's.
+      // A package granted sql whose dialect composes a catalog read and an estimating plan: agent mode opens the SQL
+      // workflows on it (clause M-67), and nothing opens until a run asks; plan mode's draft is judged by the fence
+      // under Studio's default grammar, which is handed no grammar of the package's.
       const sql = servedEngineRecord(PKG_SQL);
       expect(sql.grants).toMatchObject({ statementLanguage: "sql", agentExecution: true, reviewedGrammar: false });
       expect(sql.offers.readOnlyStatements).toBe(true);
       const sqlCalls = packageHooks(PKG_SQL);
       for (const workflow of ["investigation", "query-optimization", "database-assessment", "data-analysis"] as const) {
         expect(workflowAvailability("agent", workflow, sql, servedAvailabilityTables())).toMatchObject({
-          open: false,
-          cause: "requirement-unmet",
+          open: true,
+          statementLanguage: "sql",
         });
       }
       const draft = "SELECT id FROM orders";

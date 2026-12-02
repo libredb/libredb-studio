@@ -5,6 +5,7 @@
  * providers hold the real dialects and route tables, and once they ship, their tests read those instead. A stand-in
  * route table is built from the committed route fixtures under tests/fixtures/vector/routes/.
  */
+import type { ConsoleData, ConsoleMethod } from "@libredb/provider-sdk/manifest";
 import type { ConsoleDialectSpec, QueryKeySpec, RouteClass, RouteSpec } from "@/lib/db/console/dialect";
 
 /** A POST-only console under a long prefix, `#` comments before the request line only, no body comments. */
@@ -176,3 +177,36 @@ export const QDRANT_ROUTES: readonly RouteSpec[] = [
     body: "optional",
   },
 ];
+
+/**
+ * A stand-in dialect and route table written as a manifest states them (`editor.language.consoleData`): the dialect
+ * without its id, each route's params and query keys as lists in the table's own order, a key's words only where the
+ * table states them. A test plants it in a package engine's manifest, which the SDK's validator then admits or refuses.
+ */
+export function consoleDataOf(spec: ConsoleDialectSpec, routes: readonly RouteSpec[]): ConsoleData {
+  return {
+    dialect: {
+      methods: spec.methods as readonly ConsoleMethod[],
+      pathPrefix: spec.pathPrefix,
+      shortForm: spec.shortForm,
+      commentMarkers: spec.commentMarkers as readonly ("#" | "//")[],
+      bodyComments: spec.bodyComments,
+      maxTextBytes: spec.maxTextBytes,
+      maxDepth: spec.maxDepth,
+      maxNodes: spec.maxNodes,
+      maxNumericLeaves: spec.maxNumericLeaves,
+      maxScalarLeaves: spec.maxScalarLeaves,
+    },
+    routes: routes.map((route) => ({
+      method: route.method as ConsoleMethod,
+      template: route.template,
+      op: route.op,
+      class: route.class,
+      params: Object.entries(route.params).map(([name, kind]) => ({ name, kind })),
+      query: Object.entries(route.query).map(([name, key]) =>
+        key.words === undefined ? { name, kind: key.kind } : { name, kind: key.kind, words: key.words },
+      ),
+      body: route.body,
+    })),
+  };
+}

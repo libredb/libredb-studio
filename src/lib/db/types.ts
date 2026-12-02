@@ -30,7 +30,7 @@ import type {
 import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "./engine-facets/types";
 import type { RunReadAllowance } from "./read-allowance";
-import type { MetadataOnlyDeclaration } from "@libredb/provider-sdk/calls";
+import type { DialectRequestColumn, MetadataOnlyDeclaration } from "@libredb/provider-sdk/calls";
 
 // ============================================================================
 // Pool Configuration
@@ -1194,9 +1194,9 @@ export interface ProviderCapabilities {
    * It exempts, it never adds: a column this does not name is masked exactly as before, so no
    * engine can widen what another engine's user sees.
    *
-   * Modbus is the case: a read answers a column named `address`
-   * (`providers/industrial/modbus/read.ts`), the zero-based PDU register the caller asked for
-   * rather than a place; `builtin-address` stars out the one value the request was about.
+   * The case it was made for: a read answers a column named `address` that is the register
+   * number the caller asked for rather than a place, and `builtin-address` stars out the one
+   * value the request was about.
    *
    * WHERE THIS BOUNDARY WILL BREAK. The exemption is read, through `splitMaskedColumns`, by the
    * grid, `PivotTable.tsx` and `DataCharts.tsx` from the capabilities `BottomPanel.tsx` hands them,
@@ -1266,7 +1266,8 @@ export interface ProviderCapabilities {
    * Whether the column profiler may be offered for this SQL engine, read by `offersColumnProfiling`.
    *
    * An SQL engine declares false when a profile's full-column scans would bill a warehouse per click and cannot be
-   * cancelled; absent keeps the SQL rule.
+   * cancelled; absent keeps the SQL rule. The capabilities Studio composes from a provider package's record write false
+   * exactly where the record offers no column profile (`recordCapabilities` in ./client-capabilities).
    * Only `false` is accepted, so the field can withhold the profiler and never grant it to an engine the language
    * rule refuses.
    */
@@ -1279,7 +1280,8 @@ export interface ProviderCapabilities {
   supportsSqlFormat?: false;
   /**
    * False where the connection's session offers no object tree (`objects.tree`): Studio reads none of its objects, and
-   * the sidebar, the schema explorer and the object list say the engine lists no objects (`offersObjectTree`). Absent:
+   * the schema explorer and the object list say the engine lists no objects (`offersObjectTree`), as the sidebar does
+   * unless the session offers a key scan (`keyScan`), whose Keys panel is then the whole sidebar. Absent:
    * the tree is offered, as every legacy provider's session offers it through the legacy bridge. Written by
    * `recordCapabilities` (src/lib/db/client-capabilities.ts) for a provider package's engine from its session's declared
    * calls; a provider never writes it.
@@ -1326,7 +1328,8 @@ export interface ProviderCapabilities {
    * route cannot disagree, which a second, hand-written declaration of the same fact would
    * allow. For a provider package's engine it answers it from the session's declared
    * `console.cancel` call (`recordCapabilities` in `src/lib/db/client-capabilities.ts`), the
-   * offer the cancel route checks.
+   * offer the cancel route checks, before the editor's session is open, and from that open
+   * session's own calls once it is (`sessionRunControls` in the same file).
    *
    * It says the provider CAN ask; whether one cancel worked is the route's `cancelled`
    * answer, because a provider's engine can still refuse (a PostgreSQL-wire engine that does
@@ -1345,7 +1348,10 @@ export interface ProviderCapabilities {
    * answered after 69.7 s during one statement).
    *
    * Declared by the provider, unlike `supportsQueryCancel`: it is a property of the driver,
-   * and nothing on the provider's surface shows it. It is why the editor disables its
+   * and nothing on the provider's surface shows it.
+   * A provider package's session states it in the answer of its open (the refinement's
+   * `runsStatements`), answered once the editor's session is open (`sessionRunControls` in
+   * `src/lib/db/client-capabilities.ts`). It is why the editor disables its
    * Cancel control there instead of offering "Stop waiting": with the server blocked,
    * nothing else the user could do next would be answered before the statement ends.
    */
@@ -1858,10 +1864,13 @@ export interface ProviderCapabilities {
    * no container is read beyond `alsoWalk`, as before. It is for an engine whose session has a catalog and no schema
    * when only the catalog is configured.
    *
+   * `{ mode: "none" }`: no container: every open whose policy is read-only answers no container and no object, so the
+   * agent's grounding reads nothing and the run is ungrounded; it states no `alsoWalk` and no `whenNoDefault`.
+   *
    * Optional for the same published-interface reason as `containerLevels`.
    */
   agentWalkScope?: {
-    readonly mode: "session-default";
+    readonly mode: "session-default" | "none";
     readonly alsoWalk?: readonly (readonly string[])[];
     readonly whenNoDefault?: {
       readonly walk: "parent-default-children";
@@ -1979,7 +1988,9 @@ export interface ProviderLabels {
    * What a statement for this engine is WRITTEN IN, named for a model rather than
    * for a person, and declared only where the engine's own name misleads one.
    *
-   * Read by the agent's plan contract (`src/lib/agent/investigation.ts`). An engine
+   * Said by agent mode's rules and by the agent's plan contract (`PlanningEngine.statementLanguage` in
+   * `src/lib/agent/investigation.ts`); a provider package states it as its declared language's
+   * `agent.text.writtenIn` instead, said only under its register row's grant. An engine
    * whose statements a model would write correctly unprompted leaves it absent: a
    * connection stamped `postgres` needs nobody to add that its statements are PostgreSQL
    * SQL, and a sentence saying so would spend
@@ -2290,7 +2301,7 @@ export function newQueryCallScope(): string {
  * A runtime shape check, the same one `POST /api/db/transaction` uses for the interactive
  * session: the method is optional on `DatabaseProvider` because only a provider that can
  * name the session its statements ran on can answer truthfully (`endOpenQueryTransaction`'s
- * declaration argues why). `postgres`, `sqlite`, `duckdb`, `redis` and `spark` implement
+ * declaration argues why). `postgres`, `duckdb`, `redis` and `spark` implement
  * it; on the rest a caller leaves the handle exactly as it found it, because inventing a
  * rollback there would be guessing at another engine's state. On `spark` it releases the
  * scope's Spark session and answers `"none"`, since Spark has no transaction across
@@ -2330,7 +2341,8 @@ export interface DatabaseProvider {
    * connect that succeeded is not always the connection asked for: Materialize accepts a
    * session database that does not exist and reports it only as a startup NOTICE (#1401).
    * Optional, because most engines have no such channel; `POST /api/db/test-connection` reads
-   * it when it is there. A caution that needs a request of its own belongs in
+   * it when it is there, on the provider it built for that click and never on a borrowed one,
+   * whose connect was not the connection under test. A caution that needs a request of its own belongs in
    * `testConnectionWarnings()`, because `connect()` also runs on every background cache miss,
    * where nobody reads a caution.
    */
@@ -2487,8 +2499,9 @@ export interface DatabaseProvider {
    *
    * OPTIONAL, for the reason `queryReadOnly` is: only a provider that can name the session
    * its own `query()` ran on can answer truthfully, and a provider that cannot must say
-   * nothing rather than guess. `postgres`, `sqlite`, `duckdb`, `redis` and `spark` implement
-   * it: the first three are the engines D71 was measured on, and `redis` was added by D75,
+   * nothing rather than guess. `postgres`, `duckdb`, `redis` and `spark` implement
+   * it: the first two are engines D71 was measured on (its third, SQLite, ends its scope in
+   * its provider package since its move), and `redis` was added by D75,
    * which walked every remaining type-id and wrote the absence down where it could not. On
    * `spark` it releases the scope's Spark session and answers `"none"`, since Spark has no
    * transaction across statements. A caller shape-checks for it; there is no default,
@@ -2509,8 +2522,8 @@ export interface DatabaseProvider {
    * the same string it passed to every `query()` it made, and nothing this scope did not
    * run on can be ended here. A scope that left nothing open answers `"none"`.
    *
-   * An implementer that holds ONE session for the whole provider — `sqlite`, `duckdb` and
-   * `redis` do — has nothing to disambiguate and takes no argument at all, which is exactly
+   * An implementer that holds ONE session for the whole provider, as `duckdb` and `redis`
+   * do, has nothing to disambiguate and takes no argument at all, which is exactly
    * assignable to this declaration. The parameter is required rather than optional because
    * an unnamed call on a POOLED implementer has no truthful answer, and answering `"none"`
    * there would certify an absence nobody read.
@@ -2533,7 +2546,7 @@ export interface DatabaseProvider {
    * words, or `undefined` where it can be listed (U189).
    *
    * Optional, declared only by a provider whose engine has no request that lists what it holds, so its inventory is
-   * the configuration a connection keeps: Modbus, whose objects are the connection's register map. With none kept,
+   * the configuration a connection keeps, such as a map of what to read that the user supplies. With none kept,
    * such a provider lists no container, and a reader of that empty answer could not tell "holds nothing" from
    * "was asked nothing". The legacy bridge asks it on the tree's top-level `containers` listing and answers its reason
    * as the containers answer's `needsConfiguration` (docs/providers/CONTRACT.md, clauses C-50 and C-61), which the
@@ -2925,7 +2938,7 @@ export interface ProviderExecutionContext {
    * SQLite refuses only an explicit `false`. `getOrCreateProvider` reads an absent posture as
    * `false`, and so does `executionContextFor`, which carries the requester's posture into
    * every execution profile; `createDatabaseProvider` called without a context opens SQLite
-   * with the trusted reach (docs/providers/sqlite.md).
+   * with the trusted reach (packages/provider-sqlite/docs/sqlite.md).
    */
   allowExternalFileAccess?: boolean;
   /**
@@ -3007,6 +3020,45 @@ export interface ProviderBuildContext extends ProviderExecutionContext {
    */
   readonly trust?: TrustMaterial;
 }
+
+/**
+ * A state directory an engine declares: a directory on Studio's host in which its provider keeps its own state across
+ * connections, such as a client identity. `name` is the directory's name under Studio's data directory, the default
+ * root, and `environment` the variable an operator sets to an absolute path to put the root elsewhere. Core alone
+ * resolves the root (`stateDirectoryRoot` in `./provider-files`), and no connection's database file may name a path in
+ * it (`admittedFile` in `./provider-files`). A legacy engine states it in its engine facets row (`EngineFacets` in
+ * `./engine-facets/types`), and a provider package Studio's own distribution ships in its manifest's
+ * `runtime.stateDirectory`. Internal: the package does not export this type.
+ */
+export interface StateDirectoryDeclaration {
+  readonly name: string;
+  readonly environment: string;
+}
+
+/**
+ * What core decides for a legacy provider build beyond its context, handed by the legacy adapter's open
+ * (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts) to every build, frozen: `stateDirectory`, the
+ * root core resolved at this open for the state directory the engine's record declares (`stateDirectoryRoot` in
+ * `./provider-files`), or undefined for an engine whose record declares none. A provider module cannot resolve it
+ * itself, since no provider module reaches Studio's data directory. Internal: the package exports neither this type nor
+ * `LegacyProviderBuild`.
+ */
+export interface LegacyProviderHost {
+  readonly stateDirectory: string | undefined;
+}
+
+/**
+ * A legacy engine's provider build, exported by its provider entry module as `<ID>_LEGACY_PROVIDER` and loaded through
+ * the generated legacy provider index (src/lib/db/engine-catalog/legacy-providers.generated.ts): it constructs the
+ * engine's provider, unconnected, from the connection copy, the options and the build context the legacy adapter's open
+ * (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts) prepared, and the host.
+ */
+export type LegacyProviderBuild = (
+  connection: DatabaseConnection,
+  options: ProviderOptions,
+  context: ProviderBuildContext,
+  host: LegacyProviderHost,
+) => DatabaseProvider;
 
 // ============================================================================
 // Internal Types
@@ -3921,6 +3973,30 @@ export interface ObjectSourceDocument {
   readonly path: readonly string[];
   readonly kind: string;
   readonly parts: readonly [ObjectSourcePart, ...ObjectSourcePart[]];
+}
+
+/**
+ * Which request is asked for, of an engine whose provider package writes its own requests: the one an object's
+ * activation runs (`table`) or the one Generate Query writes into a tab (`select`). The words are the forms a package's
+ * dialect row names its request functions under (`editor.dialect.requestFunctions`).
+ */
+export type ObjectRequestForm = "table" | "select";
+
+/**
+ * One of the object's columns as a request is written from it: its name and the type its column reader answered, and
+ * nothing else (the SDK's `DialectRequestColumn`, what a package's request function is handed).
+ */
+export type ObjectRequestColumn = DialectRequestColumn;
+
+/**
+ * What a request is written from: its form, the object's path and its columns as the tree holds them (an empty list
+ * where it holds none), each a record of a name and a type alone. A record rather than arguments, so a host that
+ * forwards the record whole carries an input a later dialect needs without a change.
+ */
+export interface ObjectRequestInput {
+  readonly form: ObjectRequestForm;
+  readonly path: readonly string[];
+  readonly columns: readonly ObjectRequestColumn[];
 }
 
 export type ObjectPartEdit = { readonly offered: true } | { readonly offered: false; readonly reason: string };

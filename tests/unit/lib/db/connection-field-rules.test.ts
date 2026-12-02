@@ -5,8 +5,9 @@
  * M-33).
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { builtinModules } from "node:module";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { CONNECTION_FORM, type FieldRuleSpec } from "@/lib/db/connection-form";
 import { connectionFieldRefusal, requiredSecretOf } from "@/lib/db/connection-field-rules";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
@@ -38,12 +39,47 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     expect([...closure.modules].sort()).toEqual([MODULE, "src/lib/storage/secret-fields.ts"]);
   });
 
+  test("a required declared field is blank by its granted class: whitespace for a secret, nothing for a readable one", () => {
+    const required = (sentence: string) => ({ required: sentence });
+    const rules: FieldRuleSpec = {
+      connectionFields: ["tenantPhrase", "viewNote", "planNote"],
+      fieldRules: {
+        tenantPhrase: required("Enter the phrase."),
+        viewNote: required("Enter the note."),
+        planNote: required("Enter the plan."),
+      },
+      fieldClasses: { tenantPhrase: "secret", viewNote: "public", planNote: "secret" },
+    };
+    const phrase = randomUUID();
+    // A secret of spaces, or one that is not text, is blank, as its provider reads a secret it cannot sign in with.
+    expect(connectionFieldRefusal(rules, { tenantPhrase: "   ", viewNote: "n", planNote: "p" })).toBe(
+      "Enter the phrase.",
+    );
+    expect(requiredSecretOf(rules, { tenantPhrase: "   ", viewNote: "n", planNote: "p" })).toBe("Enter the phrase.");
+    expect(requiredSecretOf(rules, { tenantPhrase: 7, viewNote: "n", planNote: "p" })).toBe("Enter the phrase.");
+    // A field declared identity and never granted is stored, and so required, as a secret.
+    expect(requiredSecretOf(rules, { tenantPhrase: phrase, viewNote: "", planNote: " " })).toBe("Enter the plan.");
+    // A readable field of spaces holds a value, as a core public field does; an empty one is blank, but not a secret.
+    expect(connectionFieldRefusal(rules, { tenantPhrase: phrase, viewNote: "   ", planNote: "p" })).toBeUndefined();
+    expect(connectionFieldRefusal(rules, { tenantPhrase: phrase, viewNote: "", planNote: "p" })).toBe(
+      "Enter the note.",
+    );
+    expect(requiredSecretOf(rules, { tenantPhrase: phrase, viewNote: "", planNote: "p" })).toBeUndefined();
+    // A rule on a field neither core's nor granted a class is a form no composer writes, refused by name.
+    expect(() => requiredSecretOf({ ...rules, fieldClasses: {} }, { tenantPhrase: phrase })).toThrow(
+      "The field tenantPhrase is neither a connection field of Studio's nor one its engine's form grants a storage class.",
+    );
+  });
+
   test("a field holding null holds no value: its required rule refuses it and no other check reads it", () => {
-    // RabbitMQ's AMQP port and Path prefix are optional: null is no port and no prefix, as the provider reads it.
-    expect(
-      connectionFieldRefusal(CONNECTION_FORM.rabbitmq, withFields("rabbitmq", { amqpPort: null })),
-    ).toBeUndefined();
-    expect(connectionFieldRefusal(CONNECTION_FORM.rabbitmq, withFields("rabbitmq", { apiPath: null }))).toBeUndefined();
+    // A planted form whose one rule is an optional field's format: null is no value, so the format is never read.
+    const sentence = `Path prefix must be one lowercase segment (${randomUUID()}).`;
+    const planted = {
+      ...CONNECTION_FORM.postgres,
+      connectionFields: [...CONNECTION_FORM.postgres.connectionFields, "apiPath" as const],
+      fieldRules: { apiPath: { format: { pattern: /^\/[a-z]+$/, sentence } } },
+    };
+    expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: null }))).toBeUndefined();
     // A required field holding null is blank, so its required sentence answers, as the provider's does.
     expect(connectionFieldRefusal(CONNECTION_FORM.spark, withFields("spark", { host: null }))).toBe(
       CONNECTION_FORM.spark.fieldRules?.host?.required,
@@ -60,8 +96,6 @@ describe("src/lib/db/connection-field-rules.ts", () => {
       CONNECTION_FORM.snowflake.fieldRules?.password?.required,
     );
     // The control: a value that is text is still read by every check.
-    expect(connectionFieldRefusal(CONNECTION_FORM.rabbitmq, withFields("rabbitmq", { amqpPort: "null" }))).toBe(
-      CONNECTION_FORM.rabbitmq.fieldRules?.amqpPort?.format?.sentence,
-    );
+    expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: "null" }))).toBe(sentence);
   });
 });

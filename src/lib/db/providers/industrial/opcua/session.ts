@@ -149,7 +149,7 @@ async function endpointsGuarded(bridge: OpcuaLibraryBridge, options: OpcuaSessio
  * a read-only parent - so the `EACCES` arrives here, with the endpoint in hand and the directory
  * only in the library's own text, and the reader was told "This connection could not be opened to
  * opc.tcp://... Check the endpoint URL" about a server that was listening. The default root is
- * inside the data directory (`opcuaPkiRoot` in `src/lib/db/provider-files.ts`), so this is what a read-only data mount, or a host directory
+ * inside the data directory (`stateDirectoryRoot` in `src/lib/db/provider-files.ts`), so this is what a read-only data mount, or a host directory
  * owned by another uid, produces on the first connect of an installation.
  *
  * BOTH HALVES ARE REQUIRED, so an unrelated `EACCES` - a socket the kernel refuses, a tunnel key
@@ -213,7 +213,7 @@ function dialRefusal(error: unknown, options: OpcuaSessionOptions): Error {
 
 /**
  * The refusal of a connection that reaches the session with no PKI root: its provider was built without Studio's
- * provider factory, which decides the root (`opcuaPkiRoot` in `src/lib/db/provider-files.ts`).
+ * provider factory, which decides the root (`stateDirectoryRoot` in `src/lib/db/provider-files.ts`).
  */
 export const OPCUA_PKI_ROOT_MISSING =
   "This OPC UA connection has no PKI root: Studio's provider factory decides where the client's key pair and trust list live, so build the provider with createDatabaseProvider";

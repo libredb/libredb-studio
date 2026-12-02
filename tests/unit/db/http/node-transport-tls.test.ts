@@ -168,8 +168,8 @@ describe("the identity the certificate is checked against (R32 9, etcd E5)", () 
 
   test("a tunnel to a far end by name verifies the far end's name, never 127.0.0.1", async () => {
     const listener = await httpsListener(certificates.farName, ok);
-    expect((await call("127.0.0.1", listener, verifyFull(certificates.ca), "qdrant.test")).status).toBe(200);
-    expect(listener.seen[0].servername).toBe("qdrant.test");
+    expect((await call("127.0.0.1", listener, verifyFull(certificates.ca), "far-name.test")).status).toBe(200);
+    expect(listener.seen[0].servername).toBe("far-name.test");
   });
 
   test("a tunnel to a far end by address verifies the far end's IP SAN with no server name", async () => {

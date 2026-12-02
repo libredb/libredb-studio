@@ -23,7 +23,7 @@ import * as readOnlyBudget from "@/lib/db/read-only-budget";
  * reference exactly one budget, must not be a conditional with a branch that holds none (one construction, one class),
  * and must construct that budget's class, a `RefusedBeforeSendError` or a `TimeoutError`. A class declared in the same
  * file is read as the class it extends, through every same-file class between them, as `errorKind` reads an error by
- * its nearest class: Modbus's `class ModbusAgentRefusal extends RefusedBeforeSendError` is a refusal before send, and a
+ * its nearest class: a same-file `class AgentRefusal extends RefusedBeforeSendError` is a refusal before send, and a
  * same-file `class LocalError extends QueryError` constructing a budget sentence is refused by its own name.
  *
  * What escapes it: a sentence that reaches a construction through a function's return value, a parameter of a

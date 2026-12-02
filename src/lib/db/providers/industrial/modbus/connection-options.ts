@@ -12,8 +12,8 @@
  * refusal for exception 01 mentions a certificate's role, and `docs/providers/modbus.md` says
  * `mbaps` checks the chain and the host name. Six sentences about a mode no connection could enter.
  */
-import { nodeTlsMaterial } from "@/lib/db/http/node-transport";
-import type { DatabaseConnection } from "@/lib/types";
+import { nodeTlsMaterial, tlsIdentityOf } from "@/lib/db/http/node-transport";
+import type { DatabaseConnection, WithTunnelFarEnd } from "@/lib/types";
 import type { Endpoint } from "./client";
 import { MODBUS_DEFAULT_PORT } from "./constants";
 
@@ -26,13 +26,17 @@ import { MODBUS_DEFAULT_PORT } from "./constants";
  * pair are checked here exactly as they are for AMQP and the HTTP transport: `disable` is no TLS
  * rather than TLS that verifies nothing, a mode the panel does not define is refused, and half a
  * client pair is refused rather than dialled with half of one.
+ *
+ * The certificate is checked against the host dialled, or through an SSH tunnel against the
+ * tunnel's far end (`tlsIdentityOf`), since `host` is then the local forward core wrote there.
+ * That name is asked for only when the panel yields TLS: a plaintext dial checks no certificate.
  */
-export function modbusEndpoint(config: DatabaseConnection): Endpoint {
+export function modbusEndpoint(config: DatabaseConnection & WithTunnelFarEnd): Endpoint {
   const host = config.host ?? "127.0.0.1";
   const tls = nodeTlsMaterial(config.ssl, host);
   return {
     host,
     port: config.port ?? MODBUS_DEFAULT_PORT,
-    ...(tls === null ? {} : { tls }),
+    ...(tls === null ? {} : { tls: { ...tls, identity: tlsIdentityOf(config, host).name } }),
   };
 }

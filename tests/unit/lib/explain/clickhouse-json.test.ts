@@ -2,6 +2,15 @@ import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { clickhouseJsonStrategy } from "@/lib/explain/clickhouse-json";
 import type { ExplainTreeNode } from "@/lib/explain/types";
+import {
+  grammarDeclaring,
+  SELECT_BEHIND_A_FLAT_COMMENT,
+  WRITE_BEHIND_A_NESTED_COMMENT,
+  withBlockComment,
+} from "../../../helpers/strategy-grammar";
+
+/** The statement grammar of the engines that declare the format, the grammar the route and the browser hand the strategy. */
+const HANDED_GRAMMAR = grammarDeclaring("clickhouse-json");
 
 // Captured verbatim from ClickHouse 26.7.1.1315 for
 // `EXPLAIN json = 1, indexes = 1 SELECT id, email FROM users WHERE id > 1 ORDER BY email LIMIT 10`.
@@ -178,10 +187,12 @@ describe("clickhouseJsonStrategy", () => {
   // tenfold on the live server and adds only expression internals the tree model
   // cannot render.
   test("buildSql asks for the JSON plan with index details and nothing else", () => {
-    expect(clickhouseJsonStrategy.buildSql("SELECT id FROM users", "estimate")).toBe(
+    expect(clickhouseJsonStrategy.buildSql("SELECT id FROM users", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN json = 1, indexes = 1 SELECT id FROM users",
     );
-    expect(clickhouseJsonStrategy.buildSql("  SELECT 1", "estimate")).toBe("EXPLAIN json = 1, indexes = 1   SELECT 1");
+    expect(clickhouseJsonStrategy.buildSql("  SELECT 1", "estimate", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN json = 1, indexes = 1   SELECT 1",
+    );
   });
 
   // ClickHouse EXPLAIN never executes the statement, so there is no analyze
@@ -191,7 +202,7 @@ describe("clickhouseJsonStrategy", () => {
   // sqlite-queryplan.ts and couchbase-json.ts return the estimate for both modes
   // for the same reason.
   test("buildSql returns the estimate plan in analyze mode, matching the SQLite and Couchbase strategies", () => {
-    expect(clickhouseJsonStrategy.buildSql("SELECT id FROM users", "analyze")).toBe(
+    expect(clickhouseJsonStrategy.buildSql("SELECT id FROM users", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN json = 1, indexes = 1 SELECT id FROM users",
     );
   });
@@ -201,12 +212,12 @@ describe("clickhouseJsonStrategy", () => {
   // tree can never be built. The FORMAT belongs to the statement's own result, not to
   // the plan, so it is dropped rather than honoured.
   test("buildSql drops a trailing FORMAT clause, which would otherwise reformat the plan itself", () => {
-    expect(clickhouseJsonStrategy.buildSql("SELECT id FROM users FORMAT TSV", "estimate")).toBe(
+    expect(clickhouseJsonStrategy.buildSql("SELECT id FROM users FORMAT TSV", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN json = 1, indexes = 1 SELECT id FROM users",
     );
-    expect(clickhouseJsonStrategy.buildSql("SELECT id FROM users format JSONEachRow  ", "analyze")).toBe(
-      "EXPLAIN json = 1, indexes = 1 SELECT id FROM users",
-    );
+    expect(
+      clickhouseJsonStrategy.buildSql("SELECT id FROM users format JSONEachRow  ", "analyze", HANDED_GRAMMAR),
+    ).toBe("EXPLAIN json = 1, indexes = 1 SELECT id FROM users");
   });
 
   // prepareQuery already treats both of these as carrying a trailing FORMAT (its own
@@ -214,7 +225,7 @@ describe("clickhouseJsonStrategy", () => {
   // SETTINGS"), so the explain builder has to recognise the same shapes or the plan
   // comes back as TSV and no tree can be built.
   test("buildSql drops a trailing FORMAT that is followed by a semicolon", () => {
-    expect(clickhouseJsonStrategy.buildSql("SELECT id FROM users FORMAT TSV;", "estimate")).toBe(
+    expect(clickhouseJsonStrategy.buildSql("SELECT id FROM users FORMAT TSV;", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN json = 1, indexes = 1 SELECT id FROM users;",
     );
   });
@@ -224,23 +235,31 @@ describe("clickhouseJsonStrategy", () => {
   // the shape of the EXPLAIN output itself.
   test("buildSql drops a trailing FORMAT but keeps a SETTINGS clause after it", () => {
     expect(
-      clickhouseJsonStrategy.buildSql("SELECT id FROM users FORMAT TSV SETTINGS max_threads = 1", "estimate"),
+      clickhouseJsonStrategy.buildSql(
+        "SELECT id FROM users FORMAT TSV SETTINGS max_threads = 1",
+        "estimate",
+        HANDED_GRAMMAR,
+      ),
     ).toBe("EXPLAIN json = 1, indexes = 1 SELECT id FROM users SETTINGS max_threads = 1");
   });
 
   test("buildSql drops a trailing FORMAT before SETTINGS and a semicolon together", () => {
     expect(
-      clickhouseJsonStrategy.buildSql("SELECT id FROM users FORMAT JSONEachRow SETTINGS max_threads=2;", "analyze"),
+      clickhouseJsonStrategy.buildSql(
+        "SELECT id FROM users FORMAT JSONEachRow SETTINGS max_threads=2;",
+        "analyze",
+        HANDED_GRAMMAR,
+      ),
     ).toBe("EXPLAIN json = 1, indexes = 1 SELECT id FROM users SETTINGS max_threads=2;");
   });
 
   test("buildSql keeps a statement whose FORMAT is not a trailing clause intact", () => {
-    expect(clickhouseJsonStrategy.buildSql("SELECT formatDateTime(d, '%Y') FROM t", "estimate")).toBe(
+    expect(clickhouseJsonStrategy.buildSql("SELECT formatDateTime(d, '%Y') FROM t", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN json = 1, indexes = 1 SELECT formatDateTime(d, '%Y') FROM t",
     );
-    expect(clickhouseJsonStrategy.buildSql("SELECT id FROM t WHERE note = 'FORMAT TSV'", "estimate")).toBe(
-      "EXPLAIN json = 1, indexes = 1 SELECT id FROM t WHERE note = 'FORMAT TSV'",
-    );
+    expect(
+      clickhouseJsonStrategy.buildSql("SELECT id FROM t WHERE note = 'FORMAT TSV'", "estimate", HANDED_GRAMMAR),
+    ).toBe("EXPLAIN json = 1, indexes = 1 SELECT id FROM t WHERE note = 'FORMAT TSV'");
   });
 
   // Block comments nest in ClickHouse too (#300), so this strategy reads the statement
@@ -251,20 +270,32 @@ describe("clickhouseJsonStrategy", () => {
   // comment does.
   test("buildSql reads a nested comment the way ClickHouse does", () => {
     expect(
-      clickhouseJsonStrategy.buildSql("/* a /* b */ SELECT 1 */ ALTER TABLE users DELETE WHERE id = 1", "estimate"),
+      clickhouseJsonStrategy.buildSql(
+        "/* a /* b */ SELECT 1 */ ALTER TABLE users DELETE WHERE id = 1",
+        "estimate",
+        HANDED_GRAMMAR,
+      ),
     ).toBeNull();
 
     const read = "/* a /* b */ x */ SELECT 1";
-    expect(clickhouseJsonStrategy.buildSql(read, "estimate")).toBe(`EXPLAIN json = 1, indexes = 1 ${read}`);
+    expect(clickhouseJsonStrategy.buildSql(read, "estimate", HANDED_GRAMMAR)).toBe(
+      `EXPLAIN json = 1, indexes = 1 ${read}`,
+    );
   });
 
   test("buildSql returns null for non-SELECT statements in both modes", () => {
-    expect(clickhouseJsonStrategy.buildSql("INSERT INTO users FORMAT Values (1)", "estimate")).toBeNull();
     expect(
-      clickhouseJsonStrategy.buildSql("ALTER TABLE users UPDATE country = 'TR' WHERE id = 1", "estimate"),
+      clickhouseJsonStrategy.buildSql("INSERT INTO users FORMAT Values (1)", "estimate", HANDED_GRAMMAR),
     ).toBeNull();
-    expect(clickhouseJsonStrategy.buildSql("EXPLAIN json = 1 SELECT 1", "estimate")).toBeNull();
-    expect(clickhouseJsonStrategy.buildSql("OPTIMIZE TABLE users FINAL", "analyze")).toBeNull();
+    expect(
+      clickhouseJsonStrategy.buildSql(
+        "ALTER TABLE users UPDATE country = 'TR' WHERE id = 1",
+        "estimate",
+        HANDED_GRAMMAR,
+      ),
+    ).toBeNull();
+    expect(clickhouseJsonStrategy.buildSql("EXPLAIN json = 1 SELECT 1", "estimate", HANDED_GRAMMAR)).toBeNull();
+    expect(clickhouseJsonStrategy.buildSql("OPTIMIZE TABLE users FINAL", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 
   // The single cell is a String whose value is JSON, so the envelope parse leaves a
@@ -413,17 +444,33 @@ describe("clickhouseJsonStrategy", () => {
   // so a CTE is safe to explain here - no write can hide inside one.
   test("buildSql explains a CTE and a commented SELECT", () => {
     const cte = "WITH t AS (SELECT 1 AS x) SELECT * FROM t";
-    expect(clickhouseJsonStrategy.buildSql(cte, "analyze")).toBe(`EXPLAIN json = 1, indexes = 1 ${cte}`);
-    expect(clickhouseJsonStrategy.buildSql("-- note\nSELECT 1", "estimate")).toBe(
+    expect(clickhouseJsonStrategy.buildSql(cte, "analyze", HANDED_GRAMMAR)).toBe(
+      `EXPLAIN json = 1, indexes = 1 ${cte}`,
+    );
+    expect(clickhouseJsonStrategy.buildSql("-- note\nSELECT 1", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN json = 1, indexes = 1 -- note\nSELECT 1",
     );
-    expect(clickhouseJsonStrategy.buildSql("/* note */ SELECT 1", "estimate")).toBe(
+    expect(clickhouseJsonStrategy.buildSql("/* note */ SELECT 1", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN json = 1, indexes = 1 /* note */ SELECT 1",
     );
   });
 
   test("buildSql still declines a comment with no statement behind it", () => {
-    expect(clickhouseJsonStrategy.buildSql("-- only a comment", "analyze")).toBeNull();
-    expect(clickhouseJsonStrategy.buildSql("/* only a comment */", "analyze")).toBeNull();
+    expect(clickhouseJsonStrategy.buildSql("-- only a comment", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(clickhouseJsonStrategy.buildSql("/* only a comment */", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
+});
+
+describe("clickhouseJsonStrategy grammar", () => {
+  test.each(["estimate", "analyze"] as const)(
+    "reads the statement under the grammar it is handed, not under one its module resolves (%s)",
+    (mode) => {
+      const nesting = withBlockComment(HANDED_GRAMMAR, "nesting");
+      const flat = withBlockComment(HANDED_GRAMMAR, "flat");
+      expect(clickhouseJsonStrategy.buildSql(WRITE_BEHIND_A_NESTED_COMMENT, mode, nesting)).toBeNull();
+      expect(clickhouseJsonStrategy.buildSql(SELECT_BEHIND_A_FLAT_COMMENT, mode, flat)).toBe(
+        `EXPLAIN json = 1, indexes = 1 ${SELECT_BEHIND_A_FLAT_COMMENT}`,
+      );
+    },
+  );
 });

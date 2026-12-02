@@ -1,4 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +9,8 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { forgetStorageLocation } from "@/lib/data-dir";
 import { resetCache as resetSeedCache } from "@/lib/seed";
 import { NO_FILE_AFTER_SCHEME, PATH_NOT_CHECKED, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
+import { fakeLegacyModule, LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
+import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 
 /**
  * The button a user presses: a connection that names Studio's own storage database, sent inline to the real routes.
@@ -16,10 +19,17 @@ import { NO_FILE_AFTER_SCHEME, PATH_NOT_CHECKED, RESERVED_STORAGE_PATH } from "@
  * control 3.45), so Test Connection answers with the reserved sentence as it did when the provider refused at connect,
  * and provider-meta, which builds a provider without connecting, now answers the same refusal instead of the provider's
  * capabilities. `@/lib/db` is not mocked: the routes reach the real factory. Only the session is: an administrator,
- * whom the SQLite file-access posture lets open a file, unless a test names the user role, whose posture SQLite
- * refuses: the factory answers that role SQLite's own refusal before it reads the path the connection names, so the
- * answer is the same for every path.
+ * whom the engine's file-access posture lets open a file, unless a test names the user role, whose posture the engine's
+ * record refuses: the factory answers that role the record's refusal before it reads the path the connection names, so
+ * the answer is the same for every path.
+ *
+ * The engine that opens a local file is the legacy stand-in (tests/helpers/fake-legacy-provider.ts): its provider module
+ * is mounted with the fake legacy provider, and its record is crafted (`POSTURED`) to open a local file, read the
+ * file-access posture and refuse a denied one with a sentence generated at run time, installed with `withCatalog`
+ * around each case that reads it. The fake opens no file, so nothing a case reads comes from a file a provider created.
  */
+mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+
 let role: "admin" | "user" = "admin";
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
@@ -38,7 +48,15 @@ const previousStoragePath = process.env.STORAGE_SQLITE_PATH;
 process.env.STORAGE_SQLITE_PATH = storageFile;
 forgetStorageLocation();
 
-const reservedSqlite = { id: "inline-reserved", name: "Reserved", type: "sqlite", database: storageFile };
+/** The sentence the crafted record refuses a denied file-access posture with, generated for the run. */
+const DENIED = `The stand-in refuses a denied file-access posture ${randomUUID()}`;
+
+/** Studio's catalog with the stand-in's record crafted to open a local file and refuse a denied posture with `DENIED`. */
+const POSTURED = craftedCatalog({
+  [LEGACY_STAND_IN.type]: { opensLocalFile: true, readsFileAccessPosture: true, deniedFileAccessRefusal: DENIED },
+});
+
+const reservedFile = { id: "inline-reserved", name: "Reserved", type: LEGACY_STAND_IN.type, database: storageFile };
 
 // An operator's seed file whose OPC UA connection names the storage database as its client private key: the one place
 // such a path can come from, since a connection a browser or a client supplies inline cannot set it.
@@ -80,9 +98,11 @@ afterAll(() => {
 });
 
 describe("the routes answer a connection to Studio's own storage database with the reserved sentence (FND-2 slice 3)", () => {
-  test("Test Connection answers a SQLite connection to the storage database with the reserved sentence and creates nothing", async () => {
-    const response = await testConnectionPost(
-      createMockRequest("/api/db/test-connection", { method: "POST", body: { connection: reservedSqlite } }) as never,
+  test("Test Connection answers a connection of an engine that opens a local file to the storage database with the reserved sentence and creates nothing", async () => {
+    const response = await withCatalog(POSTURED, () =>
+      testConnectionPost(
+        createMockRequest("/api/db/test-connection", { method: "POST", body: { connection: reservedFile } }) as never,
+      ),
     );
     expect(response.status).toBe(400);
     expect(await parseResponseJSON<Record<string, unknown>>(response)).toEqual({
@@ -113,8 +133,10 @@ describe("the routes answer a connection to Studio's own storage database with t
   });
 
   test("provider-meta answers the same connection with the reserved sentence", async () => {
-    const response = await providerMetaPost(
-      createMockRequest("/api/db/provider-meta", { method: "POST", body: { connection: reservedSqlite } }) as never,
+    const response = await withCatalog(POSTURED, () =>
+      providerMetaPost(
+        createMockRequest("/api/db/provider-meta", { method: "POST", body: { connection: reservedFile } }) as never,
+      ),
     );
     expect(response.status).toBe(400);
     expect(await parseResponseJSON<Record<string, unknown>>(response)).toEqual({
@@ -140,7 +162,7 @@ describe("the routes answer a connection whose file Studio cannot check or that 
       const throughFile = {
         id: "inline-enotdir",
         name: "Through a file",
-        type: "sqlite",
+        type: LEGACY_STAND_IN.type,
         database: join(plain, "x.db"),
       };
       for (const [route, post] of [
@@ -148,8 +170,8 @@ describe("the routes answer a connection whose file Studio cannot check or that 
         ["/api/db/provider-meta", providerMetaPost],
       ] as const) {
         // oxlint-disable-next-line no-await-in-loop -- one request at a time, so each answer is read on its own.
-        const response = await post(
-          createMockRequest(route, { method: "POST", body: { connection: throughFile } }) as never,
+        const response = await withCatalog(POSTURED, () =>
+          post(createMockRequest(route, { method: "POST", body: { connection: throughFile } }) as never),
         );
         // oxlint-disable-next-line no-await-in-loop -- as above.
         const body = await parseResponseJSON<Record<string, unknown>>(response);
@@ -159,10 +181,17 @@ describe("the routes answer a connection whose file Studio cannot check or that 
     },
   );
 
-  test("Test Connection answers a SQLite connection string that names no file after file: with that sentence", async () => {
-    const bareScheme = { id: "inline-bare-scheme", name: "Bare scheme", type: "sqlite", connectionString: "file:" };
-    const response = await testConnectionPost(
-      createMockRequest("/api/db/test-connection", { method: "POST", body: { connection: bareScheme } }) as never,
+  test("Test Connection answers a connection string that names no file after file: with that sentence", async () => {
+    const bareScheme = {
+      id: "inline-bare-scheme",
+      name: "Bare scheme",
+      type: LEGACY_STAND_IN.type,
+      connectionString: "file:",
+    };
+    const response = await withCatalog(POSTURED, () =>
+      testConnectionPost(
+        createMockRequest("/api/db/test-connection", { method: "POST", body: { connection: bareScheme } }) as never,
+      ),
     );
     expect(response.status).toBe(400);
     expect(await parseResponseJSON<Record<string, unknown>>(response)).toEqual({
@@ -175,14 +204,10 @@ describe("the routes answer a connection whose file Studio cannot check or that 
   });
 });
 
-/** SQLite's own refusal of a connection whose file-access posture is denied, as its provider raises it. */
-const ADMINISTRATOR_REFUSAL =
-  "SQLite connections require an administrator because this driver cannot confine statement-level file access";
-
 /** The filesystem reads the reserved check makes, each spied on to see which paths Studio read. */
 const FILESYSTEM_READS = ["realpathSync", "lstatSync", "statSync", "readlinkSync"] as const;
 
-describe("a role whose file-access posture SQLite refuses is answered with that refusal before Studio reads the path it names (FND-2 slice 3)", () => {
+describe("a role whose file-access posture the engine's record refuses is answered with that refusal before Studio reads the path it names (FND-2 slice 3)", () => {
   test("Test Connection, provider-meta and a query naming a database answer the user role the administrator refusal for Studio's storage file, a path under a regular file, an unreadable directory and a self-referencing link, and read none of them", async () => {
     role = "user";
     const plain = join(workDir, "plain-for-user");
@@ -205,16 +230,18 @@ describe("a role whose file-access posture SQLite refuses is answered with that 
       const answers: unknown[] = [];
       for (const database of paths) {
         for (const [route, post, fields] of routes) {
-          const connection = { id: "inline-user-file", name: "User file", type: "sqlite", database };
+          const connection = { id: "inline-user-file", name: "User file", type: LEGACY_STAND_IN.type, database };
           const body = { connection, ...fields };
           // oxlint-disable-next-line no-await-in-loop -- one request at a time, so each answer is read on its own.
-          const response = await post(createMockRequest(route, { method: "POST", body }) as never);
+          const response = await withCatalog(POSTURED, () =>
+            post(createMockRequest(route, { method: "POST", body }) as never),
+          );
           // oxlint-disable-next-line no-await-in-loop -- as above.
           answers.push([route, database, response.status, await parseResponseJSON(response)]);
         }
       }
       const refusal = {
-        error: ADMINISTRATOR_REFUSAL,
+        error: DENIED,
         code: "CONFIG_ERROR",
         statusCode: 400,
         kind: "config",

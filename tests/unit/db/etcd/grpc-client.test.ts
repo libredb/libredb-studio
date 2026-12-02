@@ -46,6 +46,7 @@ import {
   type EtcdWatchBatch,
 } from "@/lib/db/providers/keyvalue/etcd/client";
 import type { GrpcTlsOptions } from "@/lib/db/grpc/tls";
+import * as egressPolicy from "@/lib/db/http/egress-policy";
 import type { EtcdConnectionOptions } from "@/lib/db/providers/keyvalue/etcd/connection-options";
 import { applyEtcdValueEdit, buildEtcdValueEdit } from "@/lib/db/providers/keyvalue/etcd/edit";
 import { type EtcdErrorContext, toProviderError } from "@/lib/db/providers/keyvalue/etcd/errors";
@@ -3645,6 +3646,12 @@ describe("over grpc-js: the channel's own rules (spec E1, E4, E16, 6.1)", () => 
     const txt = spyOn(dns.promises, "resolveTxt").mockImplementation((async () => [
       [`grpc_config=${JSON.stringify([{ serviceConfig: retryPolicy }])}`],
     ]) as never);
+    // The channel resolves the name through the lookup core's egress rule answers, and grpc-js's own resolver never
+    // sees it; the spies above answer the control channel below, which grpc-js resolves.
+    const channelLookup = spyOn(egressPolicy, "socketEgress").mockImplementation(
+      (() => (_hostname: string, _options: unknown, callback: (...args: unknown[]) => void) =>
+        callback(null, [{ address: "127.0.0.1", family: 4 }])) as never,
+    );
     try {
       const target = `dns:etcd-txt.test:${port}`;
       const write = {
@@ -3688,6 +3695,7 @@ describe("over grpc-js: the channel's own rules (spec E1, E4, E16, 6.1)", () => 
     } finally {
       lookup.mockRestore();
       txt.mockRestore();
+      channelLookup.mockRestore();
       server.forceShutdown();
     }
   }, 20_000);
@@ -3713,6 +3721,15 @@ describe("over grpc-js: the channel's own rules (spec E1, E4, E16, 6.1)", () => 
       { address: "127.0.0.1", family: 4 },
       { address: "::1", family: 6 },
     ]) as never);
+    // The channel resolves the name through the lookup core's egress rule answers, and grpc-js's own resolver never
+    // sees it.
+    const channelLookup = spyOn(egressPolicy, "socketEgress").mockImplementation(
+      (() => (_hostname: string, _options: unknown, callback: (...args: unknown[]) => void) =>
+        callback(null, [
+          { address: "127.0.0.1", family: 4 },
+          { address: "::1", family: 6 },
+        ])) as never,
+    );
     const client = await createGrpcEtcdClient({
       ...PLAINTEXT,
       target: `dns:etcd-failover.test:${first.port}`,
@@ -3740,6 +3757,7 @@ describe("over grpc-js: the channel's own rules (spec E1, E4, E16, 6.1)", () => 
     } finally {
       await client.close();
       lookup.mockRestore();
+      channelLookup.mockRestore();
       first.server.forceShutdown();
       second.server.forceShutdown();
     }
@@ -3796,6 +3814,15 @@ describe("over grpc-js: the channel's own rules (spec E1, E4, E16, 6.1)", () => 
       { address: "127.0.0.1", family: 4 },
       { address: "::1", family: 6 },
     ]) as never);
+    // The channel resolves the name through the lookup core's egress rule answers, and grpc-js's own resolver never
+    // sees it.
+    const channelLookup = spyOn(egressPolicy, "socketEgress").mockImplementation(
+      (() => (_hostname: string, _options: unknown, callback: (...args: unknown[]) => void) =>
+        callback(null, [
+          { address: "127.0.0.1", family: 4 },
+          { address: "::1", family: 6 },
+        ])) as never,
+    );
     const client = await createGrpcEtcdClient({
       ...PLAINTEXT,
       target: `dns:etcd-silent.test:${port}`,
@@ -3815,6 +3842,7 @@ describe("over grpc-js: the channel's own rules (spec E1, E4, E16, 6.1)", () => 
     } finally {
       await client.close();
       lookup.mockRestore();
+      channelLookup.mockRestore();
       for (const socket of sockets) socket.destroy();
       for (const { listener } of forwarders) listener.close();
       for (const { server } of members) server.forceShutdown();

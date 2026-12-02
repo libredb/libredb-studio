@@ -240,6 +240,7 @@ describe("assertEditorFieldsOffered", () => {
         database: false,
         catalog: false,
         unboundedPage: false,
+        editorStatements: true,
         ...offers,
       },
     }) as unknown as EngineRecord;
@@ -299,6 +300,26 @@ describe("assertEditorFieldsOffered", () => {
     // record offers catalogs it is not read here, and keeps its answer where the route reads it.
     expect(refusalOf(NOTHING, { explain: true, catalog: 7 })).toBeInstanceOf(DatabaseConfigError);
     expect(refusalOf(EVERYTHING, { catalog: 7 })).toBeUndefined();
+  });
+
+  test("refuses an editor statement on a record that offers none, before every field, by name and not-sent", () => {
+    const sentence =
+      "This connection's engine runs no editor statement in this LibreDB Studio: its provider package's execute serves only the read-only statement session agent mode and MCP read through, so Studio opened nothing.";
+    const READ_ONLY_ONLY = offering({ editorStatements: false });
+    // Whatever fields the request sets, a malformed catalog included, the statement itself is refused first.
+    for (const fields of [{}, { explain: true, database: 2, catalog: "shop", unlimited: true }, { catalog: 7 }]) {
+      const refused = refusalOf(READ_ONLY_ONLY, fields);
+      expect(refused).toBeInstanceOf(FacetNotOfferedError);
+      expect([
+        (refused as FacetNotOfferedError).message,
+        (refused as FacetNotOfferedError).facet,
+        (refused as FacetNotOfferedError).operation,
+        (refused as FacetNotOfferedError).provider,
+      ]).toEqual([sentence, "console", "editorStatement", undefined]);
+      expect(errorOutcome(refused)).toBe("not-sent");
+    }
+    // A record that offers it is refused nothing new.
+    expect(refusalOf(NOTHING, {})).toBeUndefined();
   });
 });
 

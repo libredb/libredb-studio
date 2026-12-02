@@ -6,7 +6,6 @@ import type { CatalogEntry } from "./projection";
 export const BUNDLED_CATALOG = Object.freeze({
   bigquery: Object.freeze({ location: "external", connectBudgetMs: 140000 }),
   cassandra: Object.freeze({ location: "external", connectBudgetMs: null }),
-  clickhouse: Object.freeze({ location: "external", connectBudgetMs: null }),
   couchbase: Object.freeze({ location: "external", connectBudgetMs: null }),
   databend: Object.freeze({ location: "external", connectBudgetMs: null }),
   db2: Object.freeze({ location: "external", connectBudgetMs: null }),
@@ -19,11 +18,9 @@ export const BUNDLED_CATALOG = Object.freeze({
   influxdb3: Object.freeze({ location: "external", connectBudgetMs: null }),
   kubernetes: Object.freeze({ location: "external", connectBudgetMs: null }),
   libredb: Object.freeze({ location: "embedded", connectBudgetMs: null }),
-  libsql: Object.freeze({ location: "external", connectBudgetMs: null }),
   milvus: Object.freeze({ location: "external", connectBudgetMs: null }),
   modbus: Object.freeze({ location: "external", connectBudgetMs: null }),
   mongodb: Object.freeze({ location: "external", connectBudgetMs: null }),
-  mqtt: Object.freeze({ location: "external", connectBudgetMs: null }),
   mssql: Object.freeze({ location: "external", connectBudgetMs: null }),
   mtconnect: Object.freeze({ location: "external", connectBudgetMs: null }),
   mysql: Object.freeze({ location: "external", connectBudgetMs: null }),
@@ -42,8 +39,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   snmp: Object.freeze({ location: "external", connectBudgetMs: null }),
   snowflake: Object.freeze({ location: "external", connectBudgetMs: 80000 }),
   spark: Object.freeze({ location: "external", connectBudgetMs: null }),
-  sparkplug: Object.freeze({ location: "external", connectBudgetMs: null }),
-  sqlite: Object.freeze({ location: "external", connectBudgetMs: null }),
   trino: Object.freeze({ location: "external", connectBudgetMs: null }),
   weaviate: Object.freeze({ location: "external", connectBudgetMs: null }),
 }) satisfies Readonly<Record<string, CatalogEntry>>;

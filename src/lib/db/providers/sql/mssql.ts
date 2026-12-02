@@ -43,6 +43,7 @@ import {
   type ContainerLevelSpec,
   type ObjectSourceDocument,
   type ObjectSourcePart,
+  type LegacyProviderBuild,
 } from "../../types";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
 import {
@@ -54,7 +55,7 @@ import {
   findKind,
   requireSourceKind,
 } from "../../object-kinds";
-import { comparePaths } from "../../object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   ByteBudgetRefusal,
   CutValueRefusal,
@@ -92,6 +93,8 @@ import { hasLoneCarriageReturnInLineComment, readSqlSpan } from "@/lib/sql/spans
 import { readSqlWord } from "@/lib/sql/words";
 import { readStatementEnd } from "@/lib/sql/statement-end";
 import { CACHE_HIT_RATIO_UNAVAILABLE, formatCacheHitRatio, measuredNumber } from "@/lib/monitoring-cache-ratio";
+import { tlsIdentityOf } from "@/lib/db/http/node-transport";
+import type { WithTunnelFarEnd } from "@/lib/types";
 
 /**
  * SQL Server's identity for the shared container-path renderer.
@@ -1932,7 +1935,12 @@ export class MSSQLProvider extends SQLBaseProvider {
   private buildConfig(): mssql.config {
     const host = this.config.host || "localhost";
     const port = this.config.port || 1433;
-    const isAzure = host.endsWith(".database.windows.net");
+    // The server Studio means: the host it dials directly, the SSH tunnel's far end through a tunnel, where `host` is
+    // the tunnel's local forward. Azure is read from it, and through a tunnel tedious checks the certificate against it
+    // (`serverName`). Directly tedious keeps checking the server it dials, and the target of an Azure gateway's
+    // redirect, which a `serverName` would override.
+    const identity = tlsIdentityOf(this.config as typeof this.config & WithTunnelFarEnd, host);
+    const isAzure = identity.name.endsWith(".database.windows.net");
 
     const sslConfig = this.config.ssl;
     // SQL Server 2022+ enforces encryption by default; always encrypt and trust self-signed certs for non-Azure
@@ -1962,6 +1970,7 @@ export class MSSQLProvider extends SQLBaseProvider {
       options: {
         encrypt,
         trustServerCertificate,
+        ...(identity.throughTunnel ? { serverName: identity.name } : {}),
         connectTimeout: this.poolConfig.acquireTimeout,
         requestTimeout: this.queryTimeout,
       },
@@ -3898,3 +3907,11 @@ export class MSSQLProvider extends SQLBaseProvider {
     }
   }
 }
+
+/**
+ * The `mssql` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `MSSQLProvider`,
+ * unconnected.
+ */
+export const MSSQL_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new MSSQLProvider(connection, options, context);

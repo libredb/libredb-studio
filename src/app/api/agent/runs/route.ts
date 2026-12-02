@@ -489,6 +489,7 @@ export async function POST(req: Request) {
     */
     const connectionIdentityOfRun = connectionIdentity(
       catalog === undefined ? connection : catalogSessionConnection(legacyConnection(engine, connection), catalog),
+      engine.connection.agentIdentityFields,
     );
 
     /*

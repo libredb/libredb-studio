@@ -1,6 +1,17 @@
 import { NextRequest } from "next/server";
-import { handleObjectRequest, ObjectRouteError, optionalDatabase, requireString } from "@/lib/api/object-route";
+import type { KeyScanShape as DeclaredKeyScanShape } from "@libredb/provider-sdk/manifest";
+import { keyScanCountRefusal, keyScanPage } from "@/lib/api/key-scan";
+import {
+  handleObjectRequest,
+  ObjectRouteError,
+  optionalDatabase,
+  requireString,
+  type TreeRequestContext,
+} from "@/lib/api/object-route";
+import { capabilityKeyScan } from "@/lib/db/client-capabilities";
 import { containerDepth } from "@/lib/db/object-kinds";
+import { declaredSessionModel, type EngineConnection, type EngineRecord } from "@/lib/db/server-catalog";
+import { quoteTypeId } from "@/lib/db/type-id";
 import { scrubKeyScanPage } from "@/lib/db/operations/provider-text";
 import {
   keyScanShape,
@@ -66,7 +77,17 @@ export const dynamic = "force-dynamic";
  * The panel draws each folder a level page answers as complete for its level, so a folder from another level, or one drawn twice, would be a wrong tree with no visible error.
  * Every prefix must therefore sit exactly one separator under the pattern and appear once, every key must sit directly under the pattern, and the page must hold no more entries than the `count` it was asked for.
  * A key walk must carry no prefixes at all, and its count is never checked, because a Redis `SCAN` page may hold more keys than `COUNT`.
- * A page that passes these checks answers its keys, prefixes and figures as given, and its skipped reason and read outcome sentences through the connection's scrub.
+ * A page that passes these checks answers its keys, prefixes and figures as given, and its skipped reason and read outcome sentences as the record grants the engine its words, through the connection's scrub on every legacy record.
+ *
+ * A PROVIDER PACKAGE'S WALK (docs/providers/CONTRACT.md, clause C-117) is its `objects.keyScan`, walked on its record's
+ * editor session through the host core (`keyScanPage` in src/lib/api/key-scan.ts) under the shape its declaration
+ * states (`objects.keyScan` of its object model), which `handleObjectRequest` hands its `sessionRun` for any record that
+ * offers the key scan and no per-connection declarations; a legacy record keeps its provider's walk. The request is
+ * read by the same `walkRequest` and refused in the same words before the call: the declared shape names no container
+ * database and no levels, so a `database` and a `level` are refused as for a legacy walk that declares neither. The
+ * host core holds the request to the shape again and the page to `checkKeyScanAnswer`, which refuses a level page's
+ * prefixes, so this route checks no page of a package's itself. Its sentences reach the client as the record grants
+ * the engine its words, and the page is recorded as the same `key-scan` event.
  *
  * Budget: shared, through `handleObjectRequest`, with the object routes and `POST /api/db/query`
  * (`src/lib/api/object-route.ts`). A walk a person drives with a progress bar spends the same
@@ -103,54 +124,110 @@ export async function POST(req: NextRequest) {
           500,
         );
       }
-      const options = {
-        cursor: readCursor(body, shape),
-        pattern: readPattern(body, shape),
-        count: readCount(body, capability),
-        // Absent means the provider's own session database, which is the provider's answer to give:
-        // `SELECT` state lives on the connection and not in this route.
-        database: optionalDatabase(body, "database"),
-      };
-      if (options.database !== undefined && containerDepth(capabilities) === 0) {
-        throw new ObjectRouteError(
-          `${provider.type} walks one key space and declares no database level: "database" names the numbered ` +
-            `database to walk, and this engine has none to name`,
-          400,
-        );
-      }
-      // Read after the database refusal, so a request that engine refused before "level" existed is
-      // refused in the same words now.
-      const level = readLevel(body);
-      if (level && capability.levels === undefined) {
-        throw new ObjectRouteError(
-          `${provider.type} declares no folder listing: its walk pages keys only, so "level" has nothing to ask for`,
-          400,
-        );
-      }
-      // `level` travels only when asked, so a walk without it hands the provider exactly the four keys it
-      // always did, with no `level` key at all.
-      const forwarded: KeyScanOptions = { ...options, ...(level ? { level: true as const } : {}) };
-      // One `key-scan` event per page, which reads key names (docs/GOVERNANCE.md#query-events), with the keys it answered
-      // as its row count.
-      return await runRecorded(
-        {
-          source: "key-scan",
-          session: context.session,
-          connection: context.connection,
-          statement: scanStatement(forwarded),
-          statementType: "OTHER",
-        },
-        async () => {
-          const page = await walk.call(provider, forwarded);
-          checkAnswer(provider.type, page, forwarded, shape.separator);
-          // The skipped and read outcome sentences are the provider's own words, answered through the connection's
-          // scrub; the keys the check read and the row count reads are kept.
-          return scrubKeyScanPage(context.scrub, page);
-        },
-        (page) => page.keys.length,
-      );
+      const forwarded = walkRequest(provider.type, capability, containerDepth(capabilities) > 0, body);
+      return await recordedPage(context, forwarded, async () => {
+        const page = await walk.call(provider, forwarded);
+        checkAnswer(provider.type, page, forwarded, shape.separator);
+        return scrubKeyScanPage(context.words, page);
+      });
     },
-    { request: "keyScan" },
+    {
+      request: "keyScan",
+      // A provider package's walk, on its editor session through the host core, under the shape its declaration
+      // states; the shape names no container database and no levels, so both are refused in the provider arm's words.
+      sessionRun: async (target, body, context) => {
+        const capability = capabilityKeyScan(declaredKeyScan(context.engine));
+        const forwarded = walkRequest(context.engine.id, capability, false, body);
+        return await recordedPage(context, forwarded, async () =>
+          scrubKeyScanPage(context.words, await keyScanPage(target, forwarded, req.signal, context.route)),
+        );
+      },
+    },
+  );
+}
+
+/**
+ * The key scan shape `engine`'s declaration states, which the host core holds the package's session to: a record offers
+ * the key scan only where its package offers `objects.keyScan`, and admission requires a shape of every engine of such
+ * a package (docs/providers/CONTRACT.md, clause C-117).
+ *
+ * @throws {Error} A host defect, naming the engine, when the declaration states none.
+ */
+function declaredKeyScan(engine: EngineRecord): DeclaredKeyScanShape {
+  const shape = declaredSessionModel(engine)?.keyScan ?? null;
+  if (shape === null) {
+    throw new Error(
+      `The engine ${quoteTypeId(engine.id)} offers the key scan and its declaration states no key scan shape, which admission refuses: a host defect.`,
+    );
+  }
+  return shape;
+}
+
+/**
+ * The page request `body` asks of a walk of `capability`'s shape, read and refused as every walk's is, whoever walks:
+ * the cursor, the pattern and the count in the declared shape (`readCursor`, `readPattern`, `readCount`), a `database`
+ * refused where `takesDatabase` is false, which names an engine with no container level to name, and `level` refused
+ * where the walk declares no levels, each in this route's own words naming `type`, the engine's id.
+ */
+function walkRequest(
+  type: string,
+  capability: KeyScanCapability,
+  takesDatabase: boolean,
+  body: Record<string, unknown>,
+): KeyScanOptions {
+  const shape = keyScanShape(capability);
+  const options = {
+    cursor: readCursor(body, shape),
+    pattern: readPattern(body, shape),
+    count: readCount(body, capability),
+    // Absent means the provider's own session database, which is the provider's answer to give:
+    // `SELECT` state lives on the connection and not in this route.
+    database: optionalDatabase(body, "database"),
+  };
+  if (options.database !== undefined && !takesDatabase) {
+    throw new ObjectRouteError(
+      `${type} walks one key space and declares no database level: "database" names the numbered ` +
+        `database to walk, and this engine has none to name`,
+      400,
+    );
+  }
+  // Read after the database refusal, so a request that engine refused before "level" existed is
+  // refused in the same words now.
+  const level = readLevel(body);
+  if (level && capability.levels === undefined) {
+    throw new ObjectRouteError(
+      `${type} declares no folder listing: its walk pages keys only, so "level" has nothing to ask for`,
+      400,
+    );
+  }
+  // `level` travels only when asked, so a walk without it hands the provider exactly the four keys it
+  // always did, with no `level` key at all.
+  return { ...options, ...(level ? { level: true as const } : {}) };
+}
+
+/**
+ * The page `read` answers for `forwarded`, recorded as one `key-scan` query event, which reads key names
+ * (docs/GOVERNANCE.md#query-events), with the keys it answered as its row count. Each arm's `read` answers its page's
+ * skipped and read outcome sentences under the record's grant of the engine's words (`scrubKeyScanPage`): through the
+ * connection's scrub where it grants them, as every legacy record does, and as Studio's sentence where it does not; the
+ * keys, the descriptors and the counts are data and kept.
+ */
+async function recordedPage(
+  context: Pick<TreeRequestContext, "session" | "scrub"> & { readonly connection: EngineConnection },
+  forwarded: KeyScanOptions,
+  read: () => Promise<KeyScanPage>,
+): Promise<KeyScanPage> {
+  return await runRecorded(
+    {
+      source: "key-scan",
+      session: context.session,
+      connection: context.connection,
+      scrub: context.scrub,
+      statement: scanStatement(forwarded),
+      statementType: "OTHER",
+    },
+    read,
+    (page) => page.keys.length,
   );
 }
 
@@ -209,21 +286,14 @@ function readPattern(body: Record<string, unknown>, shape: KeyScanShape): string
  *
  * `Number.isSafeInteger` rather than a truthiness test: `0`, `-1`, `1.5` and `NaN` are all
  * real values a caller can send, and a fractional `COUNT` is not something Redis accepts
- * meaningfully even though its parser would take it.
+ * meaningfully even though its parser would take it. The sentences are `keyScanCountRefusal`'s, which the published
+ * library's session-backed provider throws too.
  */
 function readCount(body: Record<string, unknown>, capability: KeyScanCapability): number {
   if (body.count === undefined) return capability.defaultCount;
-  const count = body.count;
-  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 1) {
-    throw new ObjectRouteError('"count" must be a positive integer', 400);
-  }
-  if (count > capability.maxCount) {
-    throw new ObjectRouteError(
-      `"count" must be at most ${capability.maxCount}, which is the batch size this engine declares`,
-      400,
-    );
-  }
-  return count;
+  const refusal = keyScanCountRefusal(body.count, capability.maxCount);
+  if (refusal !== undefined) throw new ObjectRouteError(refusal, 400);
+  return body.count as number;
 }
 
 /**

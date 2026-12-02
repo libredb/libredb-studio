@@ -8,7 +8,7 @@ import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseProvider } from "@/lib/db/types";
-import type { DatabaseConnection } from "@/lib/types";
+import { type DatabaseConnection, TUNNEL_FAR_END } from "@/lib/types";
 // The REAL Extended JSON serializer, taken before `mock.module` replaces the driver below
 // and handed straight back to the mock, so the source read's rendering is exercised against
 // the implementation that ships rather than against a double of it (#789). A double here
@@ -472,6 +472,27 @@ describe("MongoDBProvider", () => {
     test("an explicit rejectUnauthorized wins over the mode", async () => {
       const options = await connectWithSSL({ mode: "verify-full", rejectUnauthorized: false });
       expect(options.rejectUnauthorized).toBe(false);
+    });
+
+    // The driver checks each replica set member against the name it dials, so a direct connection is handed no name of
+    // its own: one name bound for every connection would refuse every other member. Only a tunnelled one is
+    // (tests/security/tunnel-tls-identity-mongodb.test.ts).
+    test("a direct connection hands the driver no server name and no name check of its own", async () => {
+      const options = await connectWithSSL({ mode: "verify-full" });
+      expect("servername" in options).toBe(false);
+      expect("checkServerIdentity" in options).toBe(false);
+    });
+
+    test("through an SSH tunnel, the driver is handed the far end's name and the check for it", async () => {
+      // Core writes the tunnel's local end into host and port and the server it forwards to under TUNNEL_FAR_END.
+      const options = await connectWithSSL({ mode: "verify-full" }, {
+        host: "127.0.0.1",
+        port: 40017,
+        [TUNNEL_FAR_END]: { host: "db.far.test", port: 27017 },
+      } as Partial<DatabaseConnection>);
+      expect(mongoDriver.lastUri).toContain("127.0.0.1:40017/");
+      expect(options.servername).toBe("db.far.test");
+      expect(typeof options.checkServerIdentity).toBe("function");
     });
 
     test("the CA and client certificate bundle reaches the driver under Node's own names", async () => {

@@ -112,8 +112,9 @@ export type DatabaseType =
   // Apache Kafka (#1088). A message log browsed read-only over the Kafka protocol, the first
   // member of the `stream/` family. Its editor text is a JSON read request, so it declares
   // `queryLanguage: "json"` with a `queryDialect` of its own. The connection is one bootstrap
-  // address plus TLS and an optional SASL credential, `saslMechanism` below naming how `user` and
-  // `password` are checked; the client learns every other broker from the cluster's metadata.
+  // address plus TLS and an optional SASL credential, the mechanism that checks `user` and `password`
+  // being a field its package declares for itself; the client learns every other broker from the
+  // cluster's metadata.
   | "kafka"
   // etcd (#1089). A key-value store read and written over its gRPC API, the second member of the
   // `keyvalue/` family beside Redis. Its editor text is a subset of etcdctl's command line, so it
@@ -127,11 +128,10 @@ export type DatabaseType =
   // with none, the server's home database is used. Every write is refused before it is sent,
   // whatever `readOnly` says.
   | "neo4j"
-  // Milvus (vector-family spec 5). A vector database read over its gRPC API by a client of this repository's own,
-  // the first member of the `vector/` family. Its editor text is Milvus's own `POST /v2/vectordb/<route>` request
-  // with one JSON body, so it declares `queryLanguage: "json"` with a `queryDialect` of its own. The connection is
-  // one endpoint plus TLS, an optional user and a password or token, and an optional database; `readOnly` is a mode
-  // its provider enforces.
+  // Milvus (vector-family spec 5). A vector database read over its gRPC API by its provider's own client. Its editor
+  // text is Milvus's own `POST /v2/vectordb/<route>` request with one JSON body, so it declares `queryLanguage:
+  // "json"` with a `queryDialect` of its own. The connection is one endpoint plus TLS, an optional user and a password
+  // or token, and an optional database; `readOnly` is a mode its provider enforces.
   | "milvus"
   // Qdrant (vector-family spec 6). A vector database read over its REST API by a client of this repository's own on
   // the shared node transport (`src/lib/db/http/node-transport.ts`), a member of the `vector/` family. Its editor
@@ -140,10 +140,10 @@ export type DatabaseType =
   // there is no user and no database, and `readOnly` is a mode its provider enforces.
   | "qdrant"
   // Weaviate (#1566). A vector database read over its REST API, and over GraphQL for the searches of a server below
-  // 1.39.7, by a client of this repository's own on the shared node transport, a member of the `vector/` family. Its
-  // editor text is Weaviate's own `METHOD /v1/path` request with one JSON body, so it declares `queryLanguage:
-  // "json"` with a `queryDialect` of its own. The connection is one endpoint plus TLS and an API key or OIDC access
-  // token in `password`; there is no user and no database, and `readOnly` is a mode its provider enforces.
+  // 1.39.7, by its provider's own client. Its editor text is Weaviate's own `METHOD /v1/path` request with one JSON
+  // body, so it declares `queryLanguage: "json"` with a `queryDialect` of its own. The connection is one endpoint plus
+  // TLS and an API key or OIDC access token in `password`; there is no user and no database, and `readOnly` is a mode
+  // its provider enforces.
   | "weaviate"
   // InfluxDB (InfluxDB spec I2). A time-series store read over the v1 `/query` endpoint, as a form POST (R14), in
   // InfluxQL: the TSM generation (1.x, and 2.x through its virtual DBRP mappings) and InfluxDB 3 through its
@@ -178,7 +178,7 @@ export type DatabaseType =
   // are its own fields; a client certificate rides in the SSL panel.
   | "kubernetes"
   // MQTT (#1635). A broker's topic tree, read only, over MQTT 5.0 on TCP or TLS by a client of this
-  // repository's own (`src/lib/db/providers/keyvalue/mqtt/`). MQTT has no command that lists topics, so the tree
+  // repository's own (`packages/provider-mqtt/`). MQTT has no command that lists topics, so the tree
   // is built from what a subscription delivers and the provider never claims a read was complete; what it can
   // prove it reports, and nothing else. The connection is one broker address plus TLS and an optional
   // credential, with the discovery filter below naming what to subscribe to. Read-only is structural rather
@@ -193,10 +193,9 @@ export type DatabaseType =
   // the credential comes from an emulator server or an operator-seeded server identity.
   | "firestore"
   // RabbitMQ (#1656), one broker read only: virtual hosts, streams, queues and exchanges from the management HTTP API,
-  // and a bounded, non-destructive read of a stream's messages over AMQP 0-9-1 by a client of this repository's own
-  // (`src/lib/db/providers/stream/rabbitmq/`). Never takes a message from a queue and never writes to the broker. The
-  // connection's Port is the management port, `amqpPort` the AMQP port of stream reads (empty means browse only), and
-  // `apiPath` the management API's path prefix.
+  // and a bounded, non-destructive read of a stream's messages over AMQP 0-9-1. Never takes a message from a queue and
+  // never writes to the broker. The connection's Port is the management port, `amqpPort` the AMQP port of stream reads
+  // (empty means browse only), and `apiPath` the management API's path prefix.
   | "rabbitmq"
   // OPC UA (#1677). A plant's address space, read only, over `opc.tcp` by `node-opcua-client`
   // (`src/lib/db/providers/industrial/opcua/`), the first member of the `industrial/` family. One connection is
@@ -218,12 +217,12 @@ export type DatabaseType =
   // Read-only is structural rather than a mode: the request table holds nine routes and every one of them is a GET,
   // so there is nothing to send that writes.
   | "mtconnect"
-  // Modbus TCP (#1723), the third member of the `industrial/` family. A device or a gateway in
-  // front of serial devices, read only: the encoder names four read function codes and device
-  // identification, and there is no code here that can build a write - read-only is structural
-  // rather than a mode, as it is for the two above. Modbus has NO DISCOVERY: no request lists
-  // what a device holds, and no register carries a name, a type or a unit, so the object tree is
-  // built from a register map the user supplies with the connection rather than from the device.
+  // Modbus TCP (#1723). A device or a gateway in front of serial devices, read only: the
+  // encoder names four read function codes and device identification, and no code can build a
+  // write - read-only is structural rather than a mode, as it is for the two above. Modbus has
+  // NO DISCOVERY: no request lists what a device holds, and no register carries a name, a type
+  // or a unit, so the object tree is built from a register map the user supplies with the
+  // connection rather than from the device.
   // One connection is one device address and one unit id; `mbaps`, the protocol's TLS form on
   // port 802, rides on the SSL panel the other engines already use.
   | "modbus"
@@ -238,8 +237,8 @@ export type DatabaseType =
   // namespace answers an empty document rather than an error on both servers measured.
   | "netconf"
   | "snmp"
-  // Eclipse Sparkplug B (#1720). One MQTT subscription read only, the third member of the `industrial/` family,
-  // with its own bounded session (`src/lib/db/providers/industrial/sparkplug/`) rather than the shipped MQTT read,
+  // Eclipse Sparkplug B (#1720). One MQTT subscription read only, served from its provider package
+  // (`packages/provider-sparkplug/`) with its own bounded session rather than MQTT's read,
   // because that read returns a map keyed by topic while a Sparkplug read depends on the ORDER of successive
   // messages on one topic: a sequence gap is read from two consecutive data messages, a rebirth replaces a
   // definition mid-read, and the specification warns a death can arrive after the next birth. One connection is
@@ -286,9 +285,10 @@ export const ENVIRONMENT_LABELS: Record<ConnectionEnvironment, string> = {
  * (see `readBooleanTLS` in src/lib/db/connection-string/shared.ts for the rule).
  *
  * `verify-ca` checks the chain and `verify-full` also the server name. That split is honoured
- * only where the driver exposes the name check on its own - Oracle's `sslServerDNMatch` is
- * the one that does; the Node TLS drivers cannot separate the two, so both land on
- * `rejectUnauthorized: true` there and each provider doc says so. etcd's gRPC adapter could
+ * where the driver exposes the name check on its own - Oracle's `sslServerDNMatch` and
+ * mysql2's `verifyIdentity` do, and mysql2's also holds for `verify-system`; the other Node TLS
+ * drivers cannot separate the two, so both land on `rejectUnauthorized: true` there and each
+ * provider doc says so. etcd's gRPC adapter could
  * separate them and checks the name in both all the same, by decision, so that one mode means
  * one thing across engines (#1089 E5).
  *
@@ -527,16 +527,6 @@ export interface DatabaseConnection {
    * is a field of its own rather than a reuse of `database`.
    */
   authSource?: string;
-  /**
-   * Kafka: the SASL mechanism that checks `user` and `password`, absent meaning none (#1088).
-   *
-   * A mechanism NAME, never a credential, and not a refinement either: a broker keeps a SCRAM
-   * credential per mechanism, so the same user and password are a different principal's secret
-   * under each, and a credential sent with no mechanism has no way to be sent at all, which the
-   * provider refuses rather than dropping. PLAIN and both SCRAM mechanisms require TLS there.
-   * OAUTHBEARER and GSSAPI are not offered.
-   */
-  saslMechanism?: "PLAIN" | "SCRAM-SHA-256" | "SCRAM-SHA-512";
   /**
    * Db2: connect with no TLS although the password then crosses the network in cleartext (#786).
    *
@@ -843,11 +833,11 @@ export interface ColumnSchema {
    * nobody wrote (#795). SQLite, libSQL and DuckDB report it the same way MariaDB does and
    * decode it the same way (#1029).
    *
-   * ClickHouse is neither. `readDefault` in `clickhouse/introspect.ts` answers the bare
-   * expression for kind `DEFAULT` and CONSTRUCTS `MATERIALIZED a + b` for the other kinds,
-   * so the field there names its own clause and is not pasteable after the word DEFAULT.
-   * The migration generator has `clickhouseDefaultKind` for exactly that, and the half of it
-   * that was never applied is issue #1032.
+   * ClickHouse is neither. Its provider answers the bare expression for kind `DEFAULT` and
+   * CONSTRUCTS `MATERIALIZED a + b` for the other kinds, so the field there names its own
+   * clause and is not pasteable after the word DEFAULT. The migration generator reads that
+   * clause back out of the field for exactly that, and the half of it that was never applied
+   * is issue #1032.
    *
    * Decoding is why {@link defaultExpression} exists: once a provider decodes, this field is
    * no longer something a reader can paste after the word DEFAULT, so the provider that

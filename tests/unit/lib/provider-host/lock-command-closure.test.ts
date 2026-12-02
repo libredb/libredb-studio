@@ -2,7 +2,9 @@
  * The value-import closures of the lock command (scripts/providers-lock.ts) and the key command
  * (scripts/providers-key.ts). The lock command ships to operators, so it reaches none of Studio's engine knowledge: no
  * module of the engine catalog or the engine declarations, no compatibility table, no type-id module, no logger, and no
- * package but acorn and Node.js built-ins, so not the SDK's manifest validator either. The key command is a repository
+ * package but acorn, Node.js built-ins and the grant register's reader and schema (`@libredb/grant-register/parse` and
+ * its `register.schema.json`), which read a lock entry's grants, so not the SDK's manifest validator, nor the grant
+ * register's root, which carries the committed register's rows. The key command is a repository
  * command that validates a manifest with the SDK, so the SDK is its own; it reaches no engine catalog, type-id or logger
  * module either.
  *
@@ -30,9 +32,16 @@ function forbiddenModules(closure: ValueImportClosure): string[] {
   );
 }
 
-/** The packages of `closure` the lock command may not import: anything but acorn and a `node:` built-in. */
+/** The packages the lock command may import besides `node:` built-ins. */
+const LOCK_COMMAND_PACKAGES: readonly string[] = [
+  "acorn",
+  "@libredb/grant-register/parse",
+  "@libredb/grant-register/register.schema.json",
+];
+
+/** The packages of `closure` the lock command may not import: anything but `LOCK_COMMAND_PACKAGES` and a built-in. */
 function forbiddenPackages(closure: ValueImportClosure): string[] {
-  return closure.packages.filter((name) => name !== "acorn" && !name.startsWith("node:"));
+  return closure.packages.filter((name) => !LOCK_COMMAND_PACKAGES.includes(name) && !name.startsWith("node:"));
 }
 
 describe("the lock commands' closures", () => {
@@ -41,7 +50,14 @@ describe("the lock commands' closures", () => {
     expect(closure.unresolved).toEqual([]);
     expect(forbiddenModules(closure)).toEqual([]);
     expect(forbiddenPackages(closure)).toEqual([]);
-    expect(closure.packages).toEqual(["acorn", "node:crypto", "node:fs", "node:path"]);
+    expect(closure.packages).toEqual([
+      "@libredb/grant-register/parse",
+      "@libredb/grant-register/register.schema.json",
+      "acorn",
+      "node:crypto",
+      "node:fs",
+      "node:path",
+    ]);
 
     // Controls: type-id.ts imports the engine catalog, and the providers directory module imports the logger.
     const typeId = forbiddenModules(valueImportClosure("src/lib/db/type-id.ts"));

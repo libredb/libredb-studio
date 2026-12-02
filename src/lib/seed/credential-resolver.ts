@@ -59,6 +59,21 @@ const RESOLVABLE_FIELDS = [
 type ResolvableField = (typeof RESOLVABLE_FIELDS)[number];
 type SslField = Extract<ResolvableField, `${typeof SSL_PREFIX}${string}`>;
 
+/**
+ * A field the resolver reads: one of core's `RESOLVABLE_FIELDS`, or a name the connection's engine declares for itself
+ * as resolvable (its record's `connection.resolvableFields`), which the SDK's declared-name form keeps a top-level name
+ * with no dot, so never one under `ssl`.
+ */
+type ReadField = ResolvableField | (string & {});
+
+/**
+ * The fields the resolver reads on a connection whose engine declares `declaredFields` resolvable: core's first, so an
+ * undefined variable in one of core's fields is still the one named, then the declared ones in declaration order.
+ */
+function readFields(declaredFields: readonly string[]): readonly ReadField[] {
+  return [...RESOLVABLE_FIELDS, ...declaredFields];
+}
+
 interface ResolvableSsl {
   caCert?: string;
   clientCert?: string;
@@ -92,7 +107,7 @@ interface VaultResolvableConnection {
 
 type TopLevelField = Exclude<keyof VaultResolvableConnection, "id" | "ssl">;
 
-function isSslField(field: ResolvableField): field is SslField {
+function isSslField(field: ReadField): field is SslField {
   return field.startsWith(SSL_PREFIX);
 }
 
@@ -101,8 +116,10 @@ function sslKeyOf(field: SslField): keyof ResolvableSsl {
 }
 
 /** A resolvable field's value: at the connection's top level, or under `ssl` for the TLS material. */
-function fieldValue(conn: VaultResolvableConnection, field: ResolvableField): string | undefined {
-  return isSslField(field) ? conn.ssl?.[sslKeyOf(field)] : conn[field];
+function fieldValue(conn: VaultResolvableConnection, field: ReadField): unknown {
+  return isSslField(field)
+    ? conn.ssl?.[sslKeyOf(field)]
+    : (conn as unknown as Readonly<Record<string, unknown>>)[field];
 }
 
 /**
@@ -111,9 +128,9 @@ function fieldValue(conn: VaultResolvableConnection, field: ResolvableField): st
  * shares `defaults.ssl` with every other such connection (`mergeDefaults`), and the parsed seed file
  * is cached, so writing into it would put a resolved key into the cached file.
  */
-function setFieldValue(target: VaultResolvableConnection, field: ResolvableField, value: string | undefined): void {
+function setFieldValue(target: VaultResolvableConnection, field: ReadField, value: string | undefined): void {
   if (isSslField(field)) target.ssl = { ...target.ssl, [sslKeyOf(field)]: value };
-  else target[field] = value;
+  else (target as unknown as Record<string, unknown>)[field] = value;
 }
 
 /** The fields whose literal value is a secret a seed file should not carry, each warned about once per connection. */
@@ -223,11 +240,12 @@ export function isCredentialReference(value: string | undefined): boolean {
 
 /**
  * Whether the resolver resolves a reference written in `field`, a field of the seed entry named as `RESOLVABLE_FIELDS`
- * names it. Reference text in any other field is never resolved: it is the value as written. The seed schema reads it
- * to tell a value resolution decides from one the file shows.
+ * names it, or one of `declaredFields`, the fields the entry's engine declares resolvable (its record's
+ * `connection.resolvableFields`). Reference text in any other field is never resolved: it is the value as written. The
+ * seed schema reads it to tell a value resolution decides from one the file shows.
  */
-export function isResolvableSeedField(field: string): boolean {
-  return (RESOLVABLE_FIELDS as readonly string[]).includes(field);
+export function isResolvableSeedField(field: string, declaredFields: readonly string[]): boolean {
+  return readFields(declaredFields).includes(field);
 }
 
 function resolveField(value: string | undefined, fieldName: string, connId: string): string | undefined {
@@ -259,9 +277,18 @@ function resolveField(value: string | undefined, fieldName: string, connId: stri
   return envValue;
 }
 
-export function resolveConnectionCredentials<T extends SeedFileConnection>(conn: T): T {
+/**
+ * `conn` with each whole-value `${NAME}` reference resolved from this process's environment, in core's resolvable
+ * fields and in `declaredFields`, the fields its engine declares resolvable (its record's `connection.resolvableFields`).
+ *
+ * @throws {UndefinedSeedVariableError} When a referenced variable is not defined, naming it and the field.
+ */
+export function resolveConnectionCredentials<T extends SeedFileConnection>(
+  conn: T,
+  declaredFields: readonly string[],
+): T {
   const resolved = { ...conn };
-  for (const field of RESOLVABLE_FIELDS) {
+  for (const field of readFields(declaredFields)) {
     const value = fieldValue(resolved, field);
     if (typeof value === "string") {
       setFieldValue(resolved, field, resolveField(value, field, conn.id));
@@ -270,7 +297,7 @@ export function resolveConnectionCredentials<T extends SeedFileConnection>(conn:
   return resolved;
 }
 
-function parseVaultReference(value: string, connId: string, fieldName: ResolvableField): { path: string; key: string } {
+function parseVaultReference(value: string, connId: string, fieldName: ReadField): { path: string; key: string } {
   const match = value.match(VAULT_REF_PATTERN);
   if (!match) {
     // A VaultError, not a bare Error, so the API layer classifies a typo in the
@@ -288,13 +315,16 @@ function parseVaultReference(value: string, connId: string, fieldName: Resolvabl
  *
  * Called from `resolveServedConnection` after the role check, so a reference is read only for a
  * connection the caller may already open, and only once per connection. A connection with
- * no `${vault:...}` reference returns unchanged without touching Vault.
+ * no `${vault:...}` reference returns unchanged without touching Vault. The fields read are core's resolvable fields
+ * and `declaredFields`, the fields the connection's engine declares resolvable (its record's
+ * `connection.resolvableFields`).
  */
 export async function resolveVaultCredentials<T extends VaultResolvableConnection>(
   conn: T,
+  declaredFields: readonly string[],
   deps?: VaultDeps,
 ): Promise<T> {
-  const references = RESOLVABLE_FIELDS.flatMap((field) => {
+  const references = readFields(declaredFields).flatMap((field) => {
     const value = fieldValue(conn, field);
     return typeof value === "string" && isVaultReference(value) ? [{ field, value }] : [];
   });

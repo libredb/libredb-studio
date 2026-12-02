@@ -4,8 +4,8 @@
  * sample, which is neither seeded nor listed when the factory could never open it.
  *
  * It has two sources. A process that sets its enabled set in process (`setEnabledProviders`) reads that list: the VS
- * Code backend child sets it once at its start, from the engines its catalog serves less the channel's held-back ones
- * (vscode-extension/src/backend/main.ts). Every other process reads `LIBREDB_ENABLED_PROVIDERS`, which the web app,
+ * Code backend child sets it once at its start, after its admission installed its catalog, from the engines that
+ * catalog serves less the channel's held-back ones (`admitChannelEngines` in vscode-extension/src/backend/channel.ts). Every other process reads `LIBREDB_ENABLED_PROVIDERS`, which the web app,
  * Docker, Helm, npx and the desktop launchers leave unset. The two never meet: a set variable refuses the in-process
  * set by name, and the VS Code host forks its backend without the variable.
  *
@@ -15,8 +15,10 @@
  * stays in the list and its connections answer `PROVIDER_UNAVAILABLE` naming the codes, as with no list; one refused
  * package never refuses every other engine's open. An entry naming nothing the catalog knows refuses the whole list by
  * name. With nothing installed and no boot begun (a unit test, the library) the bundled engines are served, each a type
- * id (`isDatabaseType`), and none is unavailable, as `servedEngines` in ./server-catalog answers then. The catalog is read from the process's slot
- * (./server-catalog-slot), which loads no engine code, since the built-in samples read this list at boot. The check
+ * id (`isDatabaseType`), and none is unavailable, as `servedEngines` in ./server-catalog answers then; so the published
+ * library's open guard admits its provider packages before an open when the variable names an id the bundled records do
+ * not serve (`enabledProvidersListed`), and the list is then read against the catalog they compose. The catalog is
+ * read from the process's slot (./server-catalog-slot), which loads no engine code, since the built-in samples read this list at boot. The check
  * reads the boot's state first, as every composition from the catalog does: a read while boot has begun and not
  * installed the catalog is a defect of Studio's own composition order (`EnabledProvidersOrderError`), and a read after
  * a boot that ended unfinished is that boot's failure (`EnabledProvidersBootUnfinishedError`), never an answer from the
@@ -79,7 +81,8 @@ function holder(): EnabledProvidersHolder {
 
 /**
  * Sets `engines`, served engine ids, as this process's enabled set, read by every later `readEnabledProviders`. Its one
- * caller is the VS Code backend child's entry (vscode-extension/src/backend/main.ts), once, before it serves.
+ * caller is the VS Code backend child's admission step (`admitChannelEngines` in vscode-extension/src/backend/channel.ts),
+ * once, before it serves.
  *
  * @throws {Error} A composition defect, by name: for a second call, which keeps the first list; while
  * `LIBREDB_ENABLED_PROVIDERS` is set and not blank, since two sources would disagree with no one to tell; and for an
@@ -109,6 +112,27 @@ export function forgetEnabledProviders(): void {
 }
 
 /**
+ * The ids `LIBREDB_ENABLED_PROVIDERS` lists, as written: trimmed, with empty entries dropped and each id kept once in
+ * first-seen order, an empty list for a set value that lists none; null when the variable is unset or blank. It reads
+ * neither the in-process set nor any catalog, so an id no engine serves is listed as written. Besides
+ * `readEnabledProviders`, its one caller is the published library's open guard (`libraryAdmission` in
+ * src/lib/provider-host/library-admission.ts), which admits the library's provider packages first when the list names
+ * an engine the bundled records do not serve, since only the catalog their admission installs knows it.
+ */
+export function enabledProvidersListed(): readonly string[] | null {
+  const raw = process.env.LIBREDB_ENABLED_PROVIDERS;
+  if (raw === undefined || raw.trim() === "") return null;
+  return [
+    ...new Set(
+      raw
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ""),
+    ),
+  ];
+}
+
+/**
  * The enabled set as it stands, read on every call and never cached.
  *
  * @throws {EnabledProvidersOrderError} For a set variable read while boot has begun and not yet installed the server's
@@ -119,16 +143,8 @@ export function forgetEnabledProviders(): void {
 export function readEnabledProviders(): EnabledProviders {
   const set = holder()[ENABLED_PROVIDERS_KEY];
   if (set !== undefined) return { kind: "listed", types: set };
-  const raw = process.env.LIBREDB_ENABLED_PROVIDERS;
-  if (raw === undefined || raw.trim() === "") return { kind: "every" };
-  const entries = [
-    ...new Set(
-      raw
-        .split(",")
-        .map((entry) => entry.trim())
-        .filter((entry) => entry !== ""),
-    ),
-  ];
+  const entries = enabledProvidersListed();
+  if (entries === null) return { kind: "every" };
   if (entries.length === 0) {
     return {
       kind: "refused",

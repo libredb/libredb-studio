@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 
 /**
  * `supportsSqlFormat` across every shipped provider.
@@ -22,7 +22,7 @@ describe("supportsSqlFormat across the shipped providers", () => {
   });
 
   test("spark declares false", async () => {
-    const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION.spark)).getCapabilities();
+    const capabilities = (await createDatabaseProvider(censusConnection("spark"))).getCapabilities();
     expect(capabilities.supportsSqlFormat).toBe(false);
   });
 });

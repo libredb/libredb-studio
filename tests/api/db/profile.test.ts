@@ -17,7 +17,12 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
 import { deadlineSignal } from "@libredb/provider-sdk/calls";
+import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { withRecordingHostCore } from "../../helpers/recording-host-core";
+import { randomUUID } from "node:crypto";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { withCatalog, withEngineRecord } from "../../helpers/package-catalog";
 
 // The route reads every statement through the host core, so the file installs one, as the server's composition root
 // does.
@@ -125,7 +130,10 @@ mock.module("@/lib/seed/resolve-connection", () => {
 
 // ─── Mock @/lib/db/factory BEFORE importing the route ───────────────────────
 mock.module("@/lib/db/factory", () => ({
-  getOrCreateProvider: typedStandIn,
+  // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route opens the editor's session.
+  getOrCreateProvider: mock(async () => {
+    throw new Error("getOrCreateProvider is not read by this route");
+  }),
   createDatabaseProvider: mock(async () => mockSQLProvider),
   // The barrel `@/lib/db` re-exports it from this module, and the route loads the barrel; never called here.
   readProviderDeclarations: mock(async () => {
@@ -137,10 +145,11 @@ mock.module("@/lib/db/factory", () => ({
   getOrCreateMetadataProvider: mock(async () => {
     throw new Error("getOrCreateMetadataProvider is not read by this route");
   }),
-  // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route opens no editor session.
-  getOrCreateEditorSession: mock(async () => {
-    throw new Error("getOrCreateEditorSession is not read by this route");
-  }),
+  // The editor's session the route opens: a legacy record's entry over the test's stand-in, which is handed the open's
+  // arguments at the positions `getOrCreateProvider` takes them, so a case reads the open's wait where it always did.
+  getOrCreateEditorSession: mock(async (connection: unknown, _engine: unknown, execution: unknown, wait: unknown) =>
+    editorEntryOf(await typedStandIn(connection, {}, execution, wait)),
+  ),
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no object tree.
   getOrCreateMetadataSession: mock(async () => {
     throw new Error("getOrCreateMetadataSession is not read by this route");
@@ -157,8 +166,6 @@ mock.module("@/lib/db/factory", () => ({
 // ─── Import route handler AFTER mocking ─────────────────────────────────────
 const { POST } = await import("@/app/api/db/profile/route");
 const { EtcdProvider } = await import("@/lib/db/providers/keyvalue/etcd/index");
-const { SQLiteProvider } = await import("@/lib/db/providers/sql/sqlite");
-const { admittedFileConnection } = await import("@/lib/db/provider-files");
 const { ConnectionError, PermissionDeniedError, QueryError, TimeoutError } = await import("@/lib/db/errors");
 const { InfluxDB3Provider, InfluxDBProvider } = await import("@/lib/db/providers/timeseries/influxdb/index");
 const { createInfluxClient } = await import("@/lib/db/providers/timeseries/influxdb/client");
@@ -167,6 +174,7 @@ const { loadInfluxCapture } = await import("../../helpers/influxdb-fixtures");
 const { recordingInfluxTransport } = await import("../../helpers/influxdb-transport");
 const { contextOn, EXECUTE_SLACK_MS, executeViews, queryTimeoutError } = await import("@/lib/api/editor-query");
 const { DEFAULT_QUERY_TIMEOUT } = await import("@/lib/db/types");
+const { LEGACY_STAND_IN } = await import("../../helpers/fake-legacy-provider");
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 const validConnection = {
@@ -191,14 +199,6 @@ const etcdConnection = {
   type: "etcd" as const,
   host: "localhost",
   port: 2379,
-};
-
-const redisConnection = {
-  id: "test-redis",
-  name: "Test Redis",
-  type: "redis" as const,
-  host: "localhost",
-  port: 6379,
 };
 
 const influxdbConnection = {
@@ -371,105 +371,6 @@ describe("POST /api/db/profile", () => {
     expect(emitted).toContain("SELECT COUNT(*) AS total FROM app.`Order Items`");
     expect(emitted.some((sql) => sql.startsWith("SELECT `Order Date` FROM app.`Order Items`"))).toBe(true);
     expect(emitted.join("\n")).not.toContain('"Order');
-  });
-
-  // E2E-007's root cause: one PostgreSQL-only statement for every engine. Every statement
-  // the route writes is now plain SQL with no cast, so it is checked here on an engine that
-  // is not PostgreSQL, through the real provider: SQLite rejected `::text` outright.
-  describe("on a real SQLite database", () => {
-    const sqliteConnection = {
-      id: "test-sqlite",
-      name: "Test SQLite",
-      type: "sqlite" as const,
-      database: ":memory:",
-      createdAt: new Date(0),
-    };
-
-    async function seededSqlite() {
-      const provider = new SQLiteProvider(admittedFileConnection(sqliteConnection));
-      await provider.connect();
-      await provider.query("CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, total REAL, payload BLOB)");
-      // ids 1..200, so text ordering would answer max 99; every third name is NULL.
-      for (let id = 1; id <= 200; id++) {
-        const name = id % 3 === 0 ? "NULL" : `'n${id % 7}'`;
-        await provider.query(`INSERT INTO customers VALUES (${id}, ${name}, ${id * 2.5}, x'DEAD')`);
-      }
-      return provider;
-    }
-
-    test("profiles every column, with numeric min and max and real null counts", async () => {
-      const provider = await seededSqlite();
-      mockGetOrCreateProvider.mockResolvedValueOnce(provider);
-      const body = { connection: sqliteConnection, tablePath: ["customers"], columns: ["id", "name", "total"] };
-
-      const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
-      const data = await parseResponseJSON<{ totalRows: number; columns: Record<string, unknown>[] }>(res);
-      await provider.disconnect();
-
-      expect(res.status).toBe(200);
-      expect(data.totalRows).toBe(200);
-      expect(data.columns).toEqual([
-        expect.objectContaining({
-          name: "id",
-          nullCount: 0,
-          nullPercent: 0,
-          distinctCount: 200,
-          minValue: "1",
-          maxValue: "200",
-          sampleValues: ["1", "2", "3", "4", "5"],
-        }),
-        expect.objectContaining({ name: "name", nullCount: 66, nullPercent: 33, distinctCount: 7 }),
-        expect.objectContaining({ name: "total", minValue: "2.5", maxValue: "500" }),
-      ]);
-      for (const column of data.columns) {
-        expect(column.error).toBeUndefined();
-        expect(column.warnings).toBeUndefined();
-      }
-    });
-
-    test("writes a binary min and max as hex, not as a serialized Buffer", async () => {
-      const provider = await seededSqlite();
-      mockGetOrCreateProvider.mockResolvedValueOnce(provider);
-      const body = { connection: sqliteConnection, tablePath: ["customers"], columns: ["payload"] };
-
-      const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
-      const data = await parseResponseJSON<{ columns: Record<string, unknown>[] }>(res);
-      await provider.disconnect();
-
-      expect(data.columns[0]).toMatchObject({ minValue: "\\xdead", maxValue: "\\xdead" });
-    });
-
-    // A lowercase reserved word passes the bare-name test, so it went into the statement
-    // unquoted and the engine read it as a keyword: `COUNT(order)` is a syntax error (#2245).
-    test("profiles a column named after a reserved word", async () => {
-      const provider = new SQLiteProvider(admittedFileConnection(sqliteConnection));
-      await provider.connect();
-      await provider.query('CREATE TABLE orders (id INTEGER PRIMARY KEY, "order" INTEGER, "group" TEXT)');
-      await provider.query("INSERT INTO orders VALUES (1, 10, 'a'), (2, NULL, 'b'), (3, 30, NULL)");
-      mockGetOrCreateProvider.mockResolvedValueOnce(provider);
-      const body = { connection: sqliteConnection, tablePath: ["orders"], columns: ["order", "group"] };
-
-      const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
-      const data = await parseResponseJSON<{ columns: Record<string, unknown>[] }>(res);
-      await provider.disconnect();
-
-      expect(res.status).toBe(200);
-      expect(data.columns).toEqual([
-        expect.objectContaining({
-          name: "order",
-          nullCount: 1,
-          distinctCount: 2,
-          minValue: "10",
-          maxValue: "30",
-          sampleValues: ["10", "NULL", "30"],
-        }),
-        expect.objectContaining({ name: "group", nullCount: 1, distinctCount: 2, sampleValues: ["a", "b", "NULL"] }),
-      ]);
-      for (const column of data.columns) {
-        expect(column.error).toBeUndefined();
-        expect(column.warnings).toBeUndefined();
-      }
-    });
   });
 
   test("no statement carries a PostgreSQL cast, and the sample is bounded by the provider", async () => {
@@ -1167,8 +1068,8 @@ describe("POST /api/db/profile", () => {
   /**
    * A language this route writes no statement in is refused before anything is sent (#1085).
    *
-   * The route used to take every language that is not SQL for MongoDB, so a PromQL or a Redis
-   * connection was sent an `aggregate` document. Each refusal below is paired, in the same
+   * The route used to take every language that is not SQL for MongoDB, so a PromQL connection,
+   * or one in a JSON dialect of its own, was sent an `aggregate` document. Each refusal below is paired, in the same
    * test, with the same request against a provider the route CAN profile, whose statements do
    * run, so "nothing was sent" cannot pass because the request never reached a provider. The
    * table and column names are distinctive so the message can be shown not to echo them.
@@ -1218,25 +1119,54 @@ describe("POST /api/db/profile", () => {
   });
 
   test("refuses JSON in a dialect of its own, which is not the document the route builds", async () => {
-    const redisProvider = createMockProvider({
-      type: "redis",
-      capabilities: { queryLanguage: "json", queryDialect: "redis" },
+    // The legacy stand-in's record, its editor stating a JSON dialect of its own whose name is generated at run time and
+    // whose row offers no column profiling, and a provider speaking JSON in that dialect: no dialect row of Studio's
+    // holds the name, so the refusal is read from the record and the capabilities alone.
+    const dialect = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const catalog = withEngineRecord(
+      composeServerCatalog([], [], STUDIO_GRANT_REGISTER),
+      LEGACY_STAND_IN.type,
+      (engine) => ({
+        ...engine,
+        client: {
+          ...engine.client,
+          editor: {
+            ...engine.client.editor,
+            dialect: {
+              tabType: dialect,
+              offersColumnProfiling: false,
+              offersCodeGeneration: false,
+              offersCountQuery: false,
+              offersSqlExport: false,
+              historyMask: null,
+              generators: null,
+            },
+          },
+        },
+      }),
+    );
+    const dialectProvider = createMockProvider({
+      type: LEGACY_STAND_IN.type,
+      // A name no dialect row of Studio's holds, so the union of Studio's names does not type it.
+      capabilities: { queryLanguage: "json", queryDialect: dialect as never },
     });
     const mongoProvider = createMockProvider({ type: "mongodb", capabilities: { queryLanguage: "json" } });
-    mockGetOrCreateProvider.mockResolvedValueOnce(redisProvider);
+    mockGetOrCreateProvider.mockResolvedValueOnce(dialectProvider);
     mockGetOrCreateProvider.mockResolvedValueOnce(mongoProvider);
     const address = { tablePath: ["refusal_probe_prefix"], columns: ["refusal_probe_field"] };
-    const body = { connection: redisConnection, ...address };
+    const body = { connection: { ...validConnection, type: LEGACY_STAND_IN.type }, ...address };
 
-    const refused = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
+    const refused = await withCatalog(catalog, () =>
+      POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never),
+    );
     const data = await parseResponseJSON<{ error: string; code: string }>(refused);
 
     expect(refused.status).toBe(400);
     expect(data.code).toBe("CONFIG_ERROR");
-    expect(data.error).toContain('"json" in the redis dialect');
+    expect(data.error).toContain(`"json" in the ${dialect} dialect`);
     expect(data.error).not.toContain("refusal_probe_prefix");
     expect(data.error).not.toContain("refusal_probe_field");
-    expect(redisProvider.query).not.toHaveBeenCalled();
+    expect(dialectProvider.query).not.toHaveBeenCalled();
 
     // The control: MongoDB's JSON, with no dialect, is profiled with its two statements.
     const control = { connection: mongoConnection, ...address };

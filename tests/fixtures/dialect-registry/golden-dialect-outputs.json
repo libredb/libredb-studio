@@ -23,18 +23,6 @@
   "selectQuery": "SELECT\n  id,\n  name\nFROM c0.\"Order\"\"Items\"\nLIMIT 100;",
   "countQuery": "SELECT COUNT(*) AS row_count\nFROM c0.\"Order\"\"Items\";"
  },
- "clickhouse": {
-  "queryLanguage": "sql",
-  "queryDialect": null,
-  "tabType": "sql",
-  "monacoLanguage": "sql",
-  "offersColumnProfiling": true,
-  "offersCodeGeneration": true,
-  "offersCountQuery": true,
-  "tableQuery": "SELECT * FROM c0.\"Order\"\"Items\";",
-  "selectQuery": "SELECT\n  id,\n  name\nFROM c0.\"Order\"\"Items\"\nWHERE 1=1\nLIMIT 100;",
-  "countQuery": "SELECT COUNT(*) AS row_count\nFROM c0.\"Order\"\"Items\";"
- },
  "couchbase": {
   "queryLanguage": "sql",
   "queryDialect": null,
@@ -179,18 +167,6 @@
   "selectQuery": "# LibreDB commands for \"Order\\\"Items\" — select a line and Run Selected.\n\n# Read the value\nget Order\"Items\n\n# Create or update it\nput Order\"Items '{\"id\":\"example\",\"name\":\"example\"}'\n\n# Delete it\ndelete Order\"Items",
   "countQuery": null
  },
- "libsql": {
-  "queryLanguage": "sql",
-  "queryDialect": null,
-  "tabType": "sql",
-  "monacoLanguage": "sql",
-  "offersColumnProfiling": true,
-  "offersCodeGeneration": true,
-  "offersCountQuery": true,
-  "tableQuery": "SELECT * FROM c0.\"Order\"\"Items\";",
-  "selectQuery": "SELECT\n  id,\n  name\nFROM c0.\"Order\"\"Items\"\nWHERE 1=1\nLIMIT 100;",
-  "countQuery": "SELECT COUNT(*) AS row_count\nFROM c0.\"Order\"\"Items\";"
- },
  "milvus": {
   "queryLanguage": "json",
   "queryDialect": "milvus",
@@ -226,18 +202,6 @@
   "tableQuery": "{\n  \"database\": \"c0\",\n  \"collection\": \"Order\\\"Items\",\n  \"operation\": \"find\",\n  \"filter\": {},\n  \"options\": {\n    \"limit\": 50\n  }\n}",
   "selectQuery": "{\n  \"database\": \"c0\",\n  \"collection\": \"Order\\\"Items\",\n  \"operation\": \"find\",\n  \"filter\": {},\n  \"options\": {\n    \"projection\": {\n      \"id\": 1,\n      \"name\": 1\n    },\n    \"limit\": 100\n  }\n}",
   "countQuery": "{\n  \"database\": \"c0\",\n  \"collection\": \"Order\\\"Items\",\n  \"operation\": \"count\",\n  \"filter\": {}\n}"
- },
- "mqtt": {
-  "queryLanguage": "json",
-  "queryDialect": "mqtt",
-  "tabType": "mqtt",
-  "monacoLanguage": "json",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "// MQTT has no query console. Order\"Items opens in its Source tab from the Keys panel.",
-  "selectQuery": "// MQTT has no query console. Order\"Items opens in its Source tab from the Keys panel.",
-  "countQuery": null
  },
  "mssql": {
   "queryLanguage": "sql",
@@ -454,30 +418,6 @@
   "tableQuery": "SELECT * FROM `c0`.`Order\"Items`;",
   "selectQuery": "SELECT\n  `id`,\n  `name`\nFROM `c0`.`Order\"Items`\nWHERE 1=1\nLIMIT 100;",
   "countQuery": "SELECT COUNT(*) AS row_count\nFROM `c0`.`Order\"Items`;"
- },
- "sparkplug": {
-  "queryLanguage": "json",
-  "queryDialect": "sparkplug",
-  "tabType": "sparkplug",
-  "monacoLanguage": "json",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "{\n  \"group\": \"c0\",\n  \"edgeNode\": \"Order\\\"Items\"\n}",
-  "selectQuery": "{\n  \"group\": \"c0\",\n  \"edgeNode\": \"Order\\\"Items\"\n}",
-  "countQuery": null
- },
- "sqlite": {
-  "queryLanguage": "sql",
-  "queryDialect": null,
-  "tabType": "sql",
-  "monacoLanguage": "sql",
-  "offersColumnProfiling": true,
-  "offersCodeGeneration": true,
-  "offersCountQuery": true,
-  "tableQuery": "SELECT * FROM c0.\"Order\"\"Items\";",
-  "selectQuery": "SELECT\n  id,\n  name\nFROM c0.\"Order\"\"Items\"\nWHERE 1=1\nLIMIT 100;",
-  "countQuery": "SELECT COUNT(*) AS row_count\nFROM c0.\"Order\"\"Items\";"
  },
  "trino": {
   "queryLanguage": "sql",

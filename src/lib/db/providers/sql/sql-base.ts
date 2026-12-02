@@ -12,6 +12,7 @@ import {
 } from "../../types";
 import { analyzeQuery, applyQueryLimit, DEFAULT_QUERY_LIMIT, MAX_UNLIMITED_ROWS } from "../../utils/query-limiter";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { TUNNEL_FAR_END, type WithTunnelFarEnd } from "@/lib/types";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
 
 // ============================================================================
@@ -71,10 +72,12 @@ export abstract class SQLBaseProvider extends BaseDatabaseProvider {
   }
 
   /**
-   * Determine if SSL should be enabled based on host
+   * Determine if SSL should be enabled based on the server's host: the SSH tunnel's far end when a tunnel carries the
+   * connection, since `host` is then the tunnel's local forward
    */
   protected shouldEnableSSL(): boolean {
-    const host = this.config.host?.toLowerCase() || "";
+    const farEnd = (this.config as typeof this.config & WithTunnelFarEnd)[TUNNEL_FAR_END];
+    const host = (farEnd?.host ?? this.config.host)?.toLowerCase() || "";
     const cloudProviders = ["supabase", "render", "neon", "planetscale", "aws", "azure", "gcp", "cloud"];
     return this.options.ssl === true || cloudProviders.some((provider) => host.includes(provider));
   }

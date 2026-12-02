@@ -76,7 +76,7 @@ export function providerFields(type: DatabaseType): readonly (keyof DatabaseConn
  * defined on the prototype or as not enumerable, and reads an own getter once into a plain value; only for plain data
  * does the copy answer every field exactly as the original does.
  */
-function isPlainData(value: unknown): value is object {
+export function isPlainData(value: unknown): value is object {
   if (value === null || typeof value !== "object") return false;
   const prototype: unknown = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) return false;

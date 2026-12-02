@@ -59,12 +59,15 @@ describe("the seed layer keeps all three", () => {
   test("the API path and the TLS server name resolve ${VAR}; the namespace list is taken as written", () => {
     process.env.K8S_TEST_API_PATH = "/k8s/clusters/c-9";
     process.env.K8S_TEST_TLS_NAME = "api.internal";
-    const resolved = resolveConnectionCredentials({
-      ...seed,
-      apiPath: "${K8S_TEST_API_PATH}",
-      tlsServerName: "${K8S_TEST_TLS_NAME}",
-      namespaces: "shop",
-    });
+    const resolved = resolveConnectionCredentials(
+      {
+        ...seed,
+        apiPath: "${K8S_TEST_API_PATH}",
+        tlsServerName: "${K8S_TEST_TLS_NAME}",
+        namespaces: "shop",
+      },
+      [],
+    );
     expect([resolved.apiPath, resolved.tlsServerName, resolved.namespaces]).toEqual([
       "/k8s/clusters/c-9",
       "api.internal",
@@ -83,19 +86,19 @@ describe("classification and identity", () => {
   });
 
   test("the API path and the TLS server name pick the server; absent and empty leave the digest unchanged", async () => {
-    const plain = await connectionFingerprint(base);
-    expect(await connectionFingerprint({ ...base, apiPath: "" })).toBe(plain);
-    expect(await connectionFingerprint({ ...base, tlsServerName: "" })).toBe(plain);
-    const one = await connectionFingerprint({ ...base, apiPath: "/k8s/clusters/c-1" });
+    const plain = await connectionFingerprint(base, []);
+    expect(await connectionFingerprint({ ...base, apiPath: "" }, [])).toBe(plain);
+    expect(await connectionFingerprint({ ...base, tlsServerName: "" }, [])).toBe(plain);
+    const one = await connectionFingerprint({ ...base, apiPath: "/k8s/clusters/c-1" }, []);
     expect(one).not.toBe(plain);
-    expect(one).not.toBe(await connectionFingerprint({ ...base, apiPath: "/k8s/clusters/c-2" }));
-    expect(await connectionFingerprint({ ...base, tlsServerName: "a.internal" })).not.toBe(plain);
+    expect(one).not.toBe(await connectionFingerprint({ ...base, apiPath: "/k8s/clusters/c-2" }, []));
+    expect(await connectionFingerprint({ ...base, tlsServerName: "a.internal" }, [])).not.toBe(plain);
     // Tagged frames: a path and a server name of the same text are two different servers.
-    expect(await connectionFingerprint({ ...base, apiPath: "/x" })).not.toBe(
-      await connectionFingerprint({ ...base, tlsServerName: "/x" }),
+    expect(await connectionFingerprint({ ...base, apiPath: "/x" }, [])).not.toBe(
+      await connectionFingerprint({ ...base, tlsServerName: "/x" }, []),
     );
     // The namespace list picks no server.
-    expect(await connectionFingerprint({ ...base, namespaces: "shop" })).toBe(plain);
+    expect(await connectionFingerprint({ ...base, namespaces: "shop" }, [])).toBe(plain);
   });
 
   test("two connections differing only in apiPath, tlsServerName or namespaces get different cache keys", async () => {
@@ -108,9 +111,9 @@ describe("classification and identity", () => {
   });
 
   test("the agent identity moves with the API path and the TLS server name, not with the namespace list", () => {
-    const plain = connectionIdentity(base);
-    expect(connectionIdentity({ ...base, apiPath: "/k8s/clusters/c-1" })).not.toBe(plain);
-    expect(connectionIdentity({ ...base, tlsServerName: "a.internal" })).not.toBe(plain);
-    expect(connectionIdentity({ ...base, namespaces: "shop" })).toBe(plain);
+    const plain = connectionIdentity(base, []);
+    expect(connectionIdentity({ ...base, apiPath: "/k8s/clusters/c-1" }, [])).not.toBe(plain);
+    expect(connectionIdentity({ ...base, tlsServerName: "a.internal" }, [])).not.toBe(plain);
+    expect(connectionIdentity({ ...base, namespaces: "shop" }, [])).toBe(plain);
   });
 });

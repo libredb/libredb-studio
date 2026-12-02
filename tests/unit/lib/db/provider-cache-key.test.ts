@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHash, randomUUID } from "node:crypto";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { UnknownProviderError } from "@/lib/db/errors";
@@ -11,7 +12,23 @@ import {
   SSL_FIELDS,
 } from "@/lib/storage/connection-secrets";
 import { type DatabaseConnection, type DatabaseType, LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
+import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy, shapeOfRefusal } from "../../../helpers/outside-the-union";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import {
+  admittedFor,
+  admittedManifest,
+  craftedCatalog,
+  packageRow,
+  withCatalog,
+  withDeclaredFields,
+} from "../../../helpers/package-catalog";
+import {
+  DECLARED_FIELD_GRANTS,
+  DECLARING_ENGINE,
+  withPlantedDeclaredFields,
+} from "../../../helpers/planted-declared-fields";
 
 /**
  * The read-only mode in the provider cache key, and in nothing else (#1089).
@@ -88,11 +105,11 @@ describe("providerCacheKey frames the DuckDB file-access posture, and only DuckD
 
 describe("the read-only mode is part of no identity digest (#1089)", () => {
   test("the server a plan is sealed to does not move with it", async () => {
-    expect(await connectionFingerprint({ ...base, readOnly: true })).toBe(await connectionFingerprint(base));
+    expect(await connectionFingerprint({ ...base, readOnly: true }, [])).toBe(await connectionFingerprint(base, []));
   });
 
   test("the database a reading came from does not move with it", () => {
-    expect(connectionIdentity({ ...base, readOnly: true })).toBe(connectionIdentity(base));
+    expect(connectionIdentity({ ...base, readOnly: true }, [])).toBe(connectionIdentity(base, []));
   });
 });
 
@@ -230,7 +247,6 @@ describe("providerCacheKey frames every public field that decides who a connecti
     ["ssl.caCert", { ...base, ssl: { ...ssl, caCert: "other-ca" } }, { ...base, ssl }],
     ["ssl.clientCert", { ...base, ssl: { ...ssl, clientCert: "other-cert" } }, { ...base, ssl }],
     ["ssl.rejectUnauthorized", { ...base, ssl: { ...ssl, rejectUnauthorized: false } }, { ...base, ssl }],
-    ["saslMechanism", { ...base, saslMechanism: "SCRAM-SHA-256" }, { ...base, saslMechanism: "SCRAM-SHA-512" }],
     ["authSource", { ...base, authSource: "admin" }, { ...base, authSource: "app" }],
     ["allowInsecureAuth", { ...base, allowInsecureAuth: true }, base],
     ["dataServers", { ...base, dataServers: "a.internal:6648" }, { ...base, dataServers: "b.internal:6648" }],
@@ -369,11 +385,13 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
     database: "/srv/data/warehouse.duckdb",
     createdAt: new Date(0),
   };
-  const sqlite: DatabaseConnection = {
+  /** A connection of the legacy stand-in, whose record a case crafts to read the file-access posture. */
+  const posture: DatabaseConnection = {
     id: "local",
     name: "Local",
-    type: "sqlite",
-    database: "/srv/data/local.db",
+    type: LEGACY_STAND_IN.type,
+    host: "db.example.test",
+    database: "app",
     createdAt: new Date(0),
   };
 
@@ -387,10 +405,12 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
     // The owner is the last part, framed like every other one, so two subjects never answer one key.
     expect(await providerCacheKey(base, undefined, "alice-subject")).toBe(`${today}19:owner:alice-subject`);
     expect(await providerCacheKey(base, true, "f:ldap-1:bob")).toBe(`${today}18:owner:f:ldap-1:bob`);
-    // After the file-access posture, on an engine that reads one.
-    expect(await providerCacheKey(sqlite, false, "alice-subject")).toBe(
-      `${await providerCacheKey(sqlite, false)}19:owner:alice-subject`,
-    );
+    // After the file-access posture, on an engine whose record reads one.
+    await withCatalog(craftedCatalog({ [LEGACY_STAND_IN.type]: { readsFileAccessPosture: true } }), async () => {
+      const denied = await providerCacheKey(posture, false);
+      expect(denied.endsWith("-deny-file-access")).toBe(true);
+      expect(await providerCacheKey(posture, false, "alice-subject")).toBe(`${denied}19:owner:alice-subject`);
+    });
 
     for (const connection of [duck, libredb]) {
       for (const posture of [true, false]) {
@@ -399,6 +419,120 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
         );
       }
     }
+  });
+});
+
+describe("providerCacheKey frames each field a package engine declares that the key frames", () => {
+  /** The planted declaring engine's catalog, its register row granting three of its declared fields a looser class. */
+  const declaringCatalog = () => {
+    const pkg = admittedFor("acme-cache-declared", admittedManifest(DECLARING_ENGINE, withPlantedDeclaredFields));
+    return composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, DECLARING_ENGINE, DECLARED_FIELD_GRANTS)]),
+    );
+  };
+  const declaring = {
+    id: "declared",
+    name: "Declared",
+    type: DECLARING_ENGINE,
+    host: "db.internal",
+    port: 7000,
+    createdAt: new Date(0),
+  } as unknown as DatabaseConnection;
+  const keyOf = (fields: Record<string, unknown>) =>
+    providerCacheKey({ ...declaring, ...fields } as unknown as DatabaseConnection);
+
+  test("a declared field stored as secret or stating cacheKey true splits the key, and a granted readable one stating false does not", async () => {
+    await withCatalog(declaringCatalog(), async () => {
+      const phrase = randomUUID();
+      const none = await keyOf({});
+      // tenantPhrase is declared secret; planNote is declared identity and never granted, so it is stored as secret
+      // and framed although its declaration states cacheKey false.
+      expect(await keyOf({ tenantPhrase: phrase })).not.toBe(none);
+      expect(await keyOf({ tenantPhrase: phrase })).not.toBe(await keyOf({ tenantPhrase: randomUUID() }));
+      expect(await keyOf({ planNote: phrase })).not.toBe(none);
+      // tenantRegion is granted identity and states cacheKey true: readable, and framed.
+      expect(await keyOf({ tenantRegion: "us" })).not.toBe(none);
+      expect(await keyOf({ tenantRegion: "us" })).not.toBe(await keyOf({ tenantRegion: "eu" }));
+      // Framed by name, so one value in either field answers two keys.
+      expect(await keyOf({ planNote: phrase })).not.toBe(await keyOf({ tenantPhrase: phrase }));
+      expect(await keyOf({ tenantRegion: phrase })).not.toBe(await keyOf({ tenantPhrase: phrase }));
+      // A value that is not text is framed as what it is, never read as no value.
+      expect(await keyOf({ tenantPhrase: 7 })).not.toBe(none);
+      expect(await keyOf({ tenantPhrase: 7 })).not.toBe(await keyOf({ tenantPhrase: "7" }));
+      // An empty or null value is no value: the key without one.
+      expect(await keyOf({ tenantPhrase: "" })).toBe(none);
+      expect(await keyOf({ tenantRegion: null })).toBe(none);
+      // Granted public fields that state cacheKey false decide no provider.
+      expect(await keyOf({ viewNote: randomUUID(), routeMap: "a -> b" })).toBe(none);
+    });
+  });
+
+  test("the engine record holds the fields its key frames, in declaration order", () => {
+    const engine = declaringCatalog().engines.get(DECLARING_ENGINE);
+    expect(engine?.connection.cacheKeyFields).toEqual(["tenantRegion", "tenantPhrase", "planNote"]);
+    expect(Object.isFrozen(engine?.connection.cacheKeyFields)).toBe(true);
+  });
+
+  test("a connection that sets no declared cache-key field keeps its key byte for byte, and a declared one is framed in the mechanism's place", async () => {
+    await withCatalog(declaringCatalog(), async () => {
+      const connection = { ...declaring, tenantRegion: "us" } as unknown as DatabaseConnection;
+      // The credential digest's eleventh of its 27 fixed parts holds each declared key field the connection sets,
+      // <name>=<JSON value> length-framed; every other part is empty here, and no optional part follows.
+      const piece = 'tenantRegion="us"';
+      const slot = `${piece.length}:${piece}`;
+      const framed = `${"0:".repeat(10)}${slot.length}:${slot}${"0:".repeat(16)}`;
+      const digest = createHash("sha256").update(framed, "utf8").digest("hex");
+      const server = await connectionFingerprint(connection, []);
+      const frame = (value: string) => `${value.length}:${value}`;
+      expect(await providerCacheKey(connection)).toBe(
+        `${frame("declared")}${frame(server)}${frame(digest)}${frame("read-write")}`,
+      );
+      // No declared key field set: the slot is empty, as it is for every engine that declares none.
+      const none = createHash("sha256").update("0:".repeat(27), "utf8").digest("hex");
+      expect(await providerCacheKey(declaring)).toBe(
+        `${frame("declared")}${frame(await connectionFingerprint(declaring, []))}${frame(none)}${frame("read-write")}`,
+      );
+    });
+  });
+
+  test("the key frames the engine's declared fingerprint fields through the server part", async () => {
+    const pkg = admittedFor(
+      "acme-cache-lanes",
+      admittedManifest(
+        "acmelanes",
+        withDeclaredFields([{ name: "brokerLane", class: "identity", cacheKey: false, fingerprint: true }]),
+      ),
+    );
+    const granted = { connectionFieldClasses: [{ field: "brokerLane", class: "identity" }] } as const;
+    const catalog = composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmelanes", granted)]),
+    );
+    await withCatalog(catalog, async () => {
+      const lane = { ...declaring, type: "acmelanes", brokerLane: "east" } as unknown as DatabaseConnection;
+      const none = createHash("sha256").update("0:".repeat(27), "utf8").digest("hex");
+      const frame = (value: string) => `${value.length}:${value}`;
+      // The server part is the fingerprint with the engine's fingerprint fields; the credential part frames nothing,
+      // since the field states cacheKey false and Studio grants it identity.
+      expect(await providerCacheKey(lane)).toBe(
+        `${frame("declared")}${frame(await connectionFingerprint(lane, ["brokerLane"]))}${frame(none)}${frame("read-write")}`,
+      );
+      expect(await connectionFingerprint(lane, ["brokerLane"])).not.toBe(await connectionFingerprint(lane, []));
+    });
+  });
+
+  test("a connection that sets no declared secret keeps the key it had, byte for byte", async () => {
+    // The pinned key of `base`, which the owner case above pins too: no legacy engine declares a field.
+    expect(await providerCacheKey(base)).toBe(
+      "7:cluster64:e2db789313b86b9d6312f61cf097d28ccb162834df6429c22d049c2d64f138c564:a955208a182148bc3f483b9983aab19b4d188b568948e46de77efd445e57d7c210:read-write",
+    );
+    // A declared name on a connection of an engine that does not declare it is no field of that engine.
+    expect(await providerCacheKey({ ...base, tenantPhrase: randomUUID() } as DatabaseConnection)).toBe(
+      await providerCacheKey(base),
+    );
   });
 });
 
@@ -440,14 +574,20 @@ describe("a type outside the union is refused by name, never read as another eng
   });
 });
 
-test("SQLite denied callers cannot reuse an administrator's handle", async () => {
+test("a denied caller of an engine that reads the posture cannot reuse an administrator's handle", async () => {
   const connection: DatabaseConnection = {
-    id: "sqlite-posture",
-    name: "SQLite",
-    type: "sqlite",
-    database: ":memory:",
+    id: "posture",
+    name: "Posture",
+    type: LEGACY_STAND_IN.type,
+    host: "db.example.test",
+    database: "app",
     createdAt: new Date(0),
   };
-  expect(await providerCacheKey(connection, false)).not.toBe(await providerCacheKey(connection, true));
-  expect((await providerCacheKey(connection, false)).endsWith("23:sqlite-deny-file-access")).toBe(true);
+  const segment = `${connection.type}-deny-file-access`;
+  await withCatalog(craftedCatalog({ [connection.type]: { readsFileAccessPosture: true } }), async () => {
+    expect(await providerCacheKey(connection, false)).not.toBe(await providerCacheKey(connection, true));
+    expect((await providerCacheKey(connection, false)).endsWith(`${segment.length}:${segment}`)).toBe(true);
+  });
+  // Studio's own row of the stand-in reads no posture, so both callers share one key.
+  expect(await providerCacheKey(connection, false)).toBe(await providerCacheKey(connection, true));
 });

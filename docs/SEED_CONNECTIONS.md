@@ -71,7 +71,7 @@ The one schema error that refuses only its own entry is a type that has the shap
 
 A seed entry can name a type this Studio has no provider for: an engine a newer Studio ships, or one not installed here.
 This applies to a type that is text, is not exactly a type id, names no engine an admitted provider package serves, and has the shape a type id can take: at most 64 ASCII letters, digits, `.`, `_`, `-` and spaces.
-An entry whose type is an engine an admitted provider package serves is a connection like any other: it is checked by the fields, field rules and grants of its engine's record, a field its package does not declare is refused by name, and it resolves and opens through its package.
+An entry whose type is an engine an admitted provider package serves is a connection like any other: it is checked by the fields, field rules and grants of its engine's record, a field its package does not declare is refused by name, save `connectionString` where its engine's record accepts a connection string and opens a local file, since the string then names that file, and it resolves and opens through its package.
 A type that is missing, empty or not text names no provider anywhere and still fails the whole file, as any invalid field does.
 So does text of any other shape, a connection URL put in `type` by mistake say, because the type of an unavailable entry is repeated as written wherever the entry is listed; the error names `connections.<n>.type` and never quotes the value.
 
@@ -109,7 +109,7 @@ A connection that sets `connectionString` on a type whose provider does not read
 Earlier versions accepted such a file and the provider ignored the string, so the connection opened whatever the other fields said; a file that relied on that no longer loads.
 An mssql seed that carried only a `connectionString`, for example, loaded and opened `localhost`, and is now refused.
 The types whose provider reads it are clickhouse, couchbase, db2, libsql, mongodb, mysql, oracle, postgres and sqlite.
-sqlite reads it as the database file path, with a `file:` prefix removed, although its provider's capability flag says it does not ([docs/providers/sqlite.md](./providers/sqlite.md)).
+sqlite reads it as the database file path, with a `file:` prefix removed ([packages/provider-sqlite/docs/sqlite.md](../packages/provider-sqlite/docs/sqlite.md)).
 mssql does not read it, although its provider's capability flag says it does: the flag covers the connection form, which splits a pasted URI into fields, and the provider builds from those fields only ([docs/providers/mssql.md](./providers/mssql.md#44-connection-string-nuance)).
 The 34 that refuse it are bigquery, cassandra, databend, druid, duckdb, elasticsearch, etcd, firestore, influxdb, influxdb3, kafka, kubernetes, libredb, milvus, modbus, mqtt, mssql, mtconnect, neo4j, netconf, opcua, opensearch, oxia, prometheus, qdrant, rabbitmq, redis, s3, snmp, snowflake, spark, sparkplug, trino and weaviate.
 To fix a refused file, move the value into `host`, `port`, `user`, `password` and `database`, and remove `connectionString`.
@@ -421,7 +421,7 @@ connections:
 | `connections[].instanceName` | No | — | SQL Server instance name |
 | `connections[].localDataCenter` | No¹ | — | Cassandra local data centre (`datacenter1`). ¹Optional in the schema because no other engine has it, and **required by the Cassandra provider**: the driver refuses to connect without one |
 | `connections[].saslMechanism` | No | - | Kafka: `PLAIN`, `SCRAM-SHA-256` or `SCRAM-SHA-512`, absent meaning none; `user` and `password` are sent only with a mechanism, and only over TLS. It takes a literal name: it is neither a credential nor an address, so a `${ENV}` or `${vault:...}` reference in it is refused when the file loads, naming the field, because the file is validated before any reference is resolved |
-| `connections[].allowInsecureAuth` | No | absent | Db2, both InfluxDB types, Oxia, Databend, S3, MQTT, RabbitMQ and SNMP (#786): `true` accepts that a connection with no TLS sends its password to the server in cleartext, which the Db2 provider otherwise refuses when the connection opens ([providers/db2.md](providers/db2.md)), and that an InfluxDB connection sends its password or token without TLS to a host that is not loopback, which both InfluxDB providers otherwise refuse before any socket ([providers/influxdb.md](providers/influxdb.md), [providers/influxdb3.md](providers/influxdb3.md)), and that an Oxia connection sends its token in cleartext, which the Oxia provider otherwise refuses when the connection opens ([providers/oxia.md](providers/oxia.md), section 4.6, where a token to this machine or through an SSH tunnel needs no tick), and that a Databend connection sends its password without TLS to a host that is not loopback, which the Databend provider otherwise refuses when the connection opens, and that an S3 connection reaches a host that is not loopback over plain HTTP, signed or not, which the S3 provider otherwise refuses when the connection opens ([providers/s3.md](providers/s3.md)), and that an MQTT connection carries its username and password in the CONNECT packet in cleartext, which the MQTT provider sends over whatever transport the SSL mode selects, refusing nothing of its own ([providers/mqtt.md](providers/mqtt.md)), and that a RabbitMQ connection sends its password without TLS to a host that is not this machine, on the management API and the AMQP port both, which the RabbitMQ provider otherwise refuses when the connection opens; a signed request sent that way is replayable while the server's clock window lasts. Set `ssl` instead wherever the server offers TLS. Every other engine ignores it. A literal boolean: a `${ENV}` reference fails the whole file |
+| `connections[].allowInsecureAuth` | No | absent | Db2, both InfluxDB types, Oxia, Databend, S3, MQTT, RabbitMQ and SNMP (#786): `true` accepts that a connection with no TLS sends its password to the server in cleartext, which the Db2 provider otherwise refuses when the connection opens ([providers/db2.md](providers/db2.md)), and that an InfluxDB connection sends its password or token without TLS to a host that is not loopback, which both InfluxDB providers otherwise refuse before any socket ([providers/influxdb.md](providers/influxdb.md), [providers/influxdb3.md](providers/influxdb3.md)), and that an Oxia connection sends its token in cleartext, which the Oxia provider otherwise refuses when the connection opens ([providers/oxia.md](providers/oxia.md), section 4.6, where a token to this machine or through an SSH tunnel needs no tick), and that a Databend connection sends its password without TLS to a host that is not loopback, which the Databend provider otherwise refuses when the connection opens, and that an S3 connection reaches a host that is not loopback over plain HTTP, signed or not, which the S3 provider otherwise refuses when the connection opens ([providers/s3.md](providers/s3.md)), and that an MQTT connection carries its username and password in the CONNECT packet in cleartext, which the MQTT provider sends over whatever transport the SSL mode selects, refusing nothing of its own ([packages/provider-mqtt/docs/mqtt.md](../packages/provider-mqtt/docs/mqtt.md)), and that a RabbitMQ connection sends its password without TLS to a host that is not this machine, on the management API and the AMQP port both, which the RabbitMQ provider otherwise refuses when the connection opens; a signed request sent that way is replayable while the server's clock window lasts. Set `ssl` instead wherever the server offers TLS. Every other engine ignores it. A literal boolean: a `${ENV}` reference fails the whole file |
 | `connections[].dataServers` | No | absent | Oxia only: the public addresses of a cluster's data servers, as `host:port` entries separated by commas or whitespace, at most 64. Exact entries only, never a pattern. A `${ENV}` or `${vault:...}` reference is resolved, as in `host`. Not a secret: it is listed with the connection, and the token it receives is not. Refused together with an SSH tunnel |
 | `connections[].location` | No | absent | BigQuery only: where jobs run, e.g. `EU` or `europe-west3`. Absent, the provider takes the default dataset's location, else the one most datasets share ([providers/bigquery.md](providers/bigquery.md)). Not a secret |
 | `connections[].warehouse` | No | absent | Databend and Snowflake: the warehouse statements run on. Databend sends it as the `X-DATABEND-WAREHOUSE` header; Databend Cloud requires one (the `warehouse=` value of its DSN) and resumes a suspended warehouse on the first statement, billing while it runs, so with one set Studio sends the connection no background health checks ([providers/databend.md](providers/databend.md)). Snowflake sends it as the `warehouse` field of every request body; it is optional there, and empty means the user's default warehouse. A `${ENV}` or `${vault:...}` reference is resolved, as in `host`. Not a secret |
@@ -442,7 +442,7 @@ connections:
 | `connections[].clientCertificatePath` / `connections[].clientPrivateKeyPath` | No | absent | OPC UA only: the client certificate and private key to present, as paths on the host that runs Studio, supplied together or not at all. A server holding a trust list of its own has to be given a STABLE client identity before it will accept a secured channel, which is what a mounted pair is for; absent, the library generates one under the PKI root (`LIBREDB_OPCUA_PKI_ROOT`), which is stable for as long as that directory is. Paths and never keys: the private key stays in the file. Each path is resolved against the working directory when the provider is built and refused by name when it names one of Studio's own storage files. Never listed by `GET /api/connections/managed`, and refused on a connection supplied inline |
 | `connections[].authSource` | No | - | MongoDB: the database its credentials live in (`admin` in the ordinary deployment). Without it the driver checks the user against the database being opened, which reports a credentials error. A seed for MongoDB agent mode names the read user's own database here: [the agent's user](providers/mongodb.md#setting-up-the-agents-user) has the whole entry |
 | `connections[].mcp` | No | absent | `true` makes the connection visible to MCP clients whose token's role the connection's `roles` admit ([docs/MCP.md](MCP.md)). Anything but a boolean fails the whole file. A Firestore, Modbus, NETCONF or Oxia connection refuses `mcp: true` when the file loads: MCP is not offered for it. An S3 connection with `mcp: true` and no agent credential is refused too, since MCP reads S3 only under an agent read key of its own ([An agent credential](#an-agent-credential)), and so is an OPC UA connection with `mcp: true` and no `agentReadRoots`, since MCP reads OPC UA only beneath read roots its seed declares ([An OPC UA connection's read roots](#an-opc-ua-connections-read-roots)). An etcd connection with `mcp: true` whose effective MCP principal is `root`, its `agentUser` where it sets one and its `user` otherwise, is refused too, since MCP reads etcd only under a user the server proves reads only ([providers/etcd.md](providers/etcd.md), section 15.7) |
-| `connections[].agentUser` | No | absent | The principal every agent execution profile and every MCP call on this connection signs in as, on an engine Studio bundles, in the engine's own user field: a database role, an etcd user, an S3 access key ID. Set with `agentPassword` on an engine that takes a user and a password, and never on one that takes the agent's secret alone. Resolved like `user`. Public, as `user` is ([An agent credential](#an-agent-credential)) |
+| `connections[].agentUser` | No | absent | The principal every agent execution profile and every MCP call on this connection signs in as, in the engine's own user field: a database role, an etcd user, an S3 access key ID. Set with `agentPassword` on an engine that takes a user and a password, and never on one that takes the agent's secret alone. Resolved like `user`. Public, as `user` is ([An agent credential](#an-agent-credential)) |
 | `connections[].agentPassword` | No | absent | That principal's secret, or on an engine that takes the agent's secret alone the whole credential: a bearer token, a service-account key JSON. Resolved like `password`, and stripped from `GET /api/connections/managed` as `password` is. Only on a managed connection, and never in `defaults` ([An agent credential](#an-agent-credential)) |
 | `connections[].agentReadRoots` | No | absent | OPC UA only: a list of 1 to 32 node ids, each written with its namespace URI (`nsu=<uri>;s=<name>`), beneath which agent mode and MCP read. A literal, never resolved from a reference; on a managed or an unmanaged connection, never in `defaults`, and stripped from `GET /api/connections/managed` ([An OPC UA connection's read roots](#an-opc-ua-connections-read-roots)) |
 
@@ -458,8 +458,8 @@ With no seed file, or with no entry that opts in for the token's role, `list_con
 
 A seed connection may carry an agent credential of its own, `agentUser` and `agentPassword`, beside its own `user` and `password`.
 Every agent execution profile on the connection, the read-only one, the operations one and the hand-over one, and every MCP call on it then signs in as the agent credential; the editor, the tree and the monitoring panels keep the connection's own login.
+On an engine a provider package serves, the same reads run on the package's two read-only sessions, the statement session and the metadata session, which open as the agent credential in the form the engine's grant takes, and refuse by name, before the package opens, one the grant does not take, one beside a connection string, and one with a half the engine declares no field for.
 A connection without one runs its agent and MCP calls under its own login, as before.
-A provider package's engine takes no agent credential: its sessions open through its package with the connection's own login, so an agent run and an MCP statement tool call on a connection of it that configures one are refused by name, `AGENT_CREDENTIAL_NOT_TAKEN`.
 So the agent can run as a least-privileged principal while the connection keeps a wider one, which is what an engine's read-only proof asks for (each provider doc says what its proof admits).
 
 Which fields a seed of each engine takes is Studio's grant of the engine's `connection.agentCredential` claim, the engine record's `grants.agentCredential`, for every engine Studio ships its legacy row of the grant register in `packages/grant-register/src/register.json`, which follows each provider's declared form (`AgentCredentialForm` in `src/lib/db/types.ts`):
@@ -1720,7 +1720,7 @@ Discovered connections are validated one by one, and a bad one never fails the l
 
 ### Credential Protection
 
-- `managed: true` connections: credentials **never reach the client**. The API strips every field `src/lib/storage/secret-fields.ts` classifies as secret, which on a seed means `password`, `connectionString`, the Elasticsearch `apiKeyId` and `apiKeySecret` pair, and `ssl.clientKey`. Certificates (`ssl.caCert`, `ssl.clientCert`) are public and still reach it. Server resolves credentials at query execution time.
+- `managed: true` connections: credentials **never reach the client**. The API strips every field `src/lib/storage/secret-fields.ts` classifies as secret, which on a seed means `password`, `connectionString`, the Elasticsearch `apiKeyId` and `apiKeySecret` pair, `ssl.clientKey`, and each field a provider package's engine declares as secret or Studio's grant leaves secret. Certificates (`ssl.caCert`, `ssl.clientCert`) are public and still reach it. Server resolves credentials at query execution time.
 - That covers what the API returns, not what an engine answers a statement with. A managed Redis seed that authenticates with `requirepass` answers `CONFIG GET requirepass` with the password, so give a managed seed a least-privilege credential, for Redis an ACL user without `+config`.
 - Config file should be mounted **read-only** (`:ro` in Docker, `readOnly: true` in Kubernetes).
 - Use `${ENV_VAR}` for the secrets of a file you write by hand.
@@ -1765,7 +1765,7 @@ The exporter's own variables (`DISCOVERY_*` and `DOCKER_SOCKET`) are read by `do
 The Kubernetes exporter's (`KUBERNETES_DISCOVERY_*`) are read by `docker/discover-kubernetes.mjs` only, and are listed there too.
 `NEXT_PUBLIC_MANAGED_REFRESH_FLOOR_MS` is inlined at build time like `NEXT_PUBLIC_MANAGED_POLL_MS` (see [Built-in Sample Connections](#built-in-sample-connections)), so it is not in `.env.example` and setting it on a running container has no effect.
 
-These are unrelated to the built-in sample connections described below, which use their own `LIBREDB_EMBEDDED_SAMPLE`, `SQLITE_EMBEDDED_SAMPLE`, their `_PATH` overrides and `SEED_ASSETS_DIR`.
+These are unrelated to the built-in sample connections described below, which use their own `<ENGINE>_EMBEDDED_SAMPLE` switches, their `_PATH` overrides and `SEED_ASSETS_DIR`.
 
 ---
 
@@ -1773,9 +1773,11 @@ These are unrelated to the built-in sample connections described below, which us
 
 Standalone deployments also get two built-in sample connections.
 None of this has any effect when embedded in libredb-platform: it is not part of the published `@libredb/studio` package surface.
-The samples are one table, `SAMPLES` in `src/lib/seed/samples.ts`, listed in its order:
+A sample's facts come from one of two places: a row of the table `SAMPLES` in `src/lib/seed/samples.ts`, for an engine whose provider has not moved into its provider package, or the `sample` member of the manifest of a provider package Studio's distribution bundles ([A sample a provider package declares](#a-sample-a-provider-package-declares)).
+The samples are listed in the order `distribution/sample-order.json` states; a sample whose engine it does not list follows the listed ones.
+The first sample below is declared by SQLite's provider package, and the second is a row of the table:
 
-- **Sample (Employees)**, a SQLite database: the employees sample from [bytebase/employee-sample-database](https://github.com/bytebase/employee-sample-database) `dataset_small`, originally [datacharmer/test_db](https://github.com/datacharmer/test_db) (see `seed-assets/sqlite/ATTRIBUTION.md`), copied to `<data dir>/sample-employees.db`.
+- **Sample (Employees)**, a SQLite database: the employees sample from [bytebase/employee-sample-database](https://github.com/bytebase/employee-sample-database) `dataset_small`, originally [datacharmer/test_db](https://github.com/datacharmer/test_db) (see `sample/ATTRIBUTION.md` in the package), copied to `<data dir>/sample-employees.db`.
 - **Sample (LibreDB)**, a LibreDB database with a `users` table, an `articles` document collection and two key-value entries, one per LibreDB lens, copied to `<data dir>/sample.libredb`.
 
 The SQLite sample is listed first, because a client with no saved active connection opens the first one listed, and the SQLite sample offers every agent workflow.
@@ -1783,10 +1785,10 @@ An operator's own seed connections are listed before both.
 
 ### How a sample is created
 
-Each sample is a committed file in the seed assets directory, `SEED_ASSETS_DIR`.
+Each sample of the table is a committed file in the seed assets directory, `SEED_ASSETS_DIR`; a sample a provider package declares is read from the package's admitted artifact instead ([A sample a provider package declares](#a-sample-a-provider-package-declares)).
 Every launcher sets it to the `seed-assets` directory its payload ships beside `server.js`, and in a source checkout `bun dev` and `bun start` set it to the checkout's own ([DISTRIBUTION.md](DISTRIBUTION.md#built-in-sample-assets)).
 The server never takes it from its working directory: with `SEED_ASSETS_DIR` unset or blank, an enabled, admitted sample whose file is not at its target yet is listed unavailable as `asset-directory-unset`, and one whose file is already there is listed as usual.
-Each file is the output of a committed script, held by a test that reruns it, and the sample table pins its size and SHA-256 digest; `seed-assets/README.md` lists them.
+Each file is the output of a committed script, held by a test that reruns it, and the sample table or the package's manifest pins its size and SHA-256 digest; `seed-assets/README.md` lists the table's.
 At boot, `src/lib/seed/sample-copy.ts` copies each enabled sample's file into the data directory and opens no database:
 
 - a target that already exists is never touched, so a user's edits survive every restart;
@@ -1797,7 +1799,27 @@ At boot, `src/lib/seed/sample-copy.ts` copies each enabled sample's file into th
 
 Both copies are asynchronous: boot never waits for them.
 While a copy is in flight, `GET /api/connections/managed` lists the sample's seed id in `pendingSeeds`, and the client polls (1s, max 30 attempts; the interval constant is inlined at build time, so `NEXT_PUBLIC_MANAGED_POLL_MS` only affects source builds and tests, not packaged artifacts) so the connection appears without a page refresh.
-The SQLite sample is committed in WAL journal mode, so the first opens of a fresh sample, made by several requests at once, have no journal switch to race ([`docs/providers/sqlite.md` §4.1](providers/sqlite.md#41-embedded-sample-database-standalone-mode)).
+The SQLite sample is committed in WAL journal mode, so the first opens of a fresh sample, made by several requests at once, have no journal switch to race ([`packages/provider-sqlite/docs/sqlite.md`, The built-in sample](../packages/provider-sqlite/docs/sqlite.md#the-built-in-sample)).
+
+### A sample a provider package declares
+
+A provider package states its engine's sample as data, the engine's optional `sample` member in its manifest: the listed `name`, the copy's `fileName`, the `asset` path inside the package's artifact, its `sha256` digest and its size in `bytes`.
+Studio reads it only from a package its own distribution bundles, one of its bundled providers directory, never from a package of the operator's providers directory.
+The schema refuses an `asset` or a `fileName` that leaves its directory, by member and never by value, and a sample on an engine that does not open a local file by its `database` field; such a manifest is refused like any other, so its package is refused.
+
+The member names no variable, role, seed id or order:
+
+- the seed id is `<engine id>-embedded-sample`, so the connection id is `seed:<engine id>-embedded-sample`;
+- the switch is `<ENGINE>_EMBEDDED_SAMPLE` and the path override `<ENGINE>_EMBEDDED_SAMPLE_PATH`, `<ENGINE>` being the engine id in upper case;
+- the roles follow Studio's grant of the engine's denied file-access refusal, as a row's do: `["admin"]` where the engine refuses a handle under a denied file-access posture, `["*"]` otherwise;
+- the order is `distribution/sample-order.json`'s.
+
+The table's rows follow the same naming rule, so both samples below keep their names.
+The copy is the one described above, read from the package's admitted artifact instead of the seed assets directory: the asset must be a regular file there, not a link, and its real path must lie inside the artifact, or it is listed unavailable as `asset-missing`.
+A defect of the sample (a missing asset, other bytes or a refused target) refuses the sample alone; its package still serves its engine.
+
+An engine `distribution/sample-order.json` lists whose provider package boot refused is listed unavailable as `provider-refused` to administrators, named `Sample (<engine id>)`, since Studio reads nothing of a refused package's manifest.
+Its switch, governance and `LIBREDB_ENABLED_PROVIDERS` turn it off as they turn any sample off.
 
 ### Who sees a sample
 
@@ -1809,7 +1831,7 @@ Neither sample is ever visible to an MCP client, because neither carries `mcp: t
 
 One rule decides whether a sample is on, for both:
 
-- In [governance mode](#governance-mode) neither sample is created or listed, whatever `LIBREDB_EMBEDDED_SAMPLE` and `SQLITE_EMBEDDED_SAMPLE` say.
+- In [governance mode](#governance-mode) no sample is created or listed, whatever its switch says, and the boot check refuses every `<ENGINE>_EMBEDDED_SAMPLE` variable set to anything but `false`.
 - A sample is neither created nor listed when `LIBREDB_ENABLED_PROVIDERS` is set and does not name its engine, or holds a value the provider factory refuses as a whole, since no open of it could then succeed.
 - Otherwise its switch decides: only the exact value `false` turns it off.
 - With the [Kubernetes access review](#kubernetes-access-review) on, the LibreDB sample is off unless `LIBREDB_EMBEDDED_SAMPLE` is exactly `true`: it is offered to all roles and names no Secret, so no review gates it, and an operator who wants every signed-in person to see it opts in.
@@ -1820,22 +1842,24 @@ A change to any of these variables, or to a `_PATH` override, takes effect at th
 
 ### A sample that could not be created
 
-A sample whose copy fails, or whose target is refused, is logged once as the warning `Embedded sample unavailable` with its reason, the target path and the seed assets directory (`null` when `SEED_ASSETS_DIR` is unset or blank), and boot continues.
+A sample whose copy fails, or whose target is refused, is logged once as the warning `Embedded sample unavailable` with its reason, the target path and the directory its asset is read from, the seed assets directory (`null` when `SEED_ASSETS_DIR` is unset or blank) or its provider package's artifact, and boot continues.
+A sample whose provider package was refused is logged once the same way, with its refusal codes.
 So is a sample whose file a request finds lost after boot.
 `GET /api/connections/managed` then answers it in `unavailableSamples`, for the roles the sample is offered to, with one of these reasons and a sentence that names no path:
 
 | Reason | What happened |
 |--------|---------------|
 | `asset-directory-unset` | `SEED_ASSETS_DIR` is unset or blank, so the server has no seed assets directory to copy the sample from; it never uses its working directory instead |
-| `asset-missing` | The sample's file is not in the seed assets directory |
-| `asset-unreadable` | The sample's file in the seed assets directory could not be read; the sentence names the error code, such as `EACCES` or `EIO` |
-| `digest-mismatch` | The file in the seed assets directory is not the one this release ships |
+| `asset-missing` | The sample's file is not in the seed assets directory, or, for a sample a provider package declares, not in its package's artifact, or is a link there or leads out of it |
+| `asset-unreadable` | The sample's file in the seed assets directory or in its provider package could not be read; the sentence names the error code, such as `EACCES` or `EIO` |
+| `digest-mismatch` | The file in the seed assets directory is not the one this release ships, or the file in its provider package is not the one its manifest declares |
 | `copy-failed` | The copy into the data directory failed; the sentence names the error code, such as `EACCES` or `ENOSPC` |
 | `copy-defect` | The copy failed with an error the copy does not know, a defect, which the server log shows again as an unhandled rejection |
 | `target-unreadable` | The sample's path could not be checked before any copy; the sentence names the error code, such as `EACCES`, `ENOTDIR` or `ELOOP` |
 | `target-reserved` | The sample's path, or one of its sidecar files, names one of the server's own storage files, in any letter case or Unicode normalization form |
 | `target-conflict` | The sample's path is another sample's, or differs from it only in letter case or Unicode normalization form, so only the first one is created |
 | `target-lost` | The sample's file was in place, and a later request could not find it or check its path; the sentence names the error code, such as `ENOENT` or `EACCES` |
+| `provider-refused` | The provider package of an engine `distribution/sample-order.json` lists was refused when the server started; the sentence names the refusal codes, offered to administrators only |
 
 The sidebar shows each one as a row with the Unavailable marker, whose title is the sentence, and no action.
 It is never a connection: no picker, route or MCP tool can reach a sample that has no file.
@@ -1848,7 +1872,10 @@ This is separate from the `SEED_CONFIG_PATH` file and needs no config of its own
 | `LIBREDB_EMBEDDED_SAMPLE_PATH` | `<data dir>/sample.libredb` | Override the LibreDB sample file's location |
 | `SQLITE_EMBEDDED_SAMPLE` | `true` | Set to `false` (exact match) to disable the SQLite sample |
 | `SQLITE_EMBEDDED_SAMPLE_PATH` | `<data dir>/sample-employees.db` | Override the SQLite sample file's location |
-| `SEED_ASSETS_DIR` | None: every launcher sets it to its payload's `seed-assets`, and `bun dev` and `bun start` to the checkout's ([DISTRIBUTION.md](DISTRIBUTION.md#built-in-sample-assets)) | The directory both samples are copied from; a relative value is resolved against the working directory. Unset or blank, a sample not yet copied is listed unavailable as `asset-directory-unset`, and the working directory is never used instead |
+| `SEED_ASSETS_DIR` | None: every launcher sets it to its payload's `seed-assets`, and `bun dev` and `bun start` to the checkout's ([DISTRIBUTION.md](DISTRIBUTION.md#built-in-sample-assets)) | The directory the table's samples are copied from; a relative value is resolved against the working directory. Unset or blank, a sample not yet copied is listed unavailable as `asset-directory-unset`, and the working directory is never used instead |
+
+A sample a provider package declares is switched and placed by the same two variables of its own engine, `<ENGINE>_EMBEDDED_SAMPLE` and `<ENGINE>_EMBEDDED_SAMPLE_PATH`, and copied from its package, never from `SEED_ASSETS_DIR`.
+The launcher resolves a relative value of every variable of the `_EMBEDDED_SAMPLE_PATH` form against the directory it was run from.
 
 `SEED_ASSETS_DIR` replaces `SQLITE_EMBEDDED_SAMPLE_TEMPLATE`, which is no longer read.
 
@@ -1899,6 +1926,10 @@ Hover the marker for the reason, and find the warning `Embedded sample unavailab
   Give each sample its own.
 - `target-lost`: the sample's file was in place, and a later request could not find it (`ENOENT`) or could not check its path (`EACCES`, `ENOTDIR`).
   Give the server back access to the path, or restart it, which copies a removed sample again when `SEED_ASSETS_DIR` is set; without it the sample is listed as `asset-directory-unset`.
+- `provider-refused`: the provider package of the sample's engine was refused at boot, and the sentence names the refusal codes.
+  Find the package's refusal in the server log, correct or reinstall it, then restart.
+- `asset-missing`, `asset-unreadable` or `digest-mismatch` on a sample a provider package declares: its package's artifact does not hold the file its manifest declares, holds a link there, or holds other bytes.
+  Reinstall Studio, or rebuild its payload, so the bundled providers directory is the one this release ships.
 
 A restart retries the copy and reads the variables again; a sample whose file exists is never copied again.
 
@@ -2030,7 +2061,9 @@ seed-connections.yaml (SEED_CONFIG_PATH)
 | `vault-client.ts` | HashiCorp Vault KV v2 reads: env config, Kubernetes auth, per-path TTL cache |
 | `connection-filter.ts` | Role filter, and `mergeDefaults`, which each operator source applies to its own connections (`sources/config-text.ts`) |
 | `resolve-connection.ts` | Shared utility for all API routes |
-| `samples.ts` | The built-in samples: the `SAMPLES` table, enablement, targets and their admission, the seed assets directory, the seed state and `startSampleSeeding()` |
+| `samples.ts` | The built-in samples: the `SAMPLES` table, the samples bundled provider packages declare, the sample order, enablement, targets and their admission, the seed assets directory, the seed state and `startSampleSeeding()` |
+| `sample-names.ts` | The naming rule of a sample's seed id and its two variables, from its engine id |
+| `sample-order.ts` | The reader of `distribution/sample-order.json`, the order samples are listed in |
 | `sample-copy.ts` | The verified copy of one pinned sample asset to its target |
 | `index.ts` | Public API: `getManagedConnections()`, `getSeedListing()`, `getPendingSeeds()`, `getUnavailableSamples()`, `getSeedConnectionByIdUnfiltered()` and `resetCache()` |
 | `roles.ts` | `seedRolesOf()`: the session's role and the claim roles that carry `OIDC_ROLE_PREFIX`, which seed roles are matched against; `KUBERNETES_REVIEWED_ROLE`, the role reserved for Kubernetes-discovered connections while the access review is on, which the role filter never selects |

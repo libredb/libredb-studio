@@ -1,22 +1,31 @@
 /**
  * The provider contract's calls (docs/providers/CONTRACT.md, the calls chapter): the shapes of the mandatory calls, the
- * optional console facets, the optional object facets, the optional maintenance facets and the optional monitoring
- * facets, the contexts the host passes them, `defineProvider` and `checkProviderModule`, which make and check the
- * record a package's entry default-exports, `envReader`, the declared environment behind `ctx.env`, and the host's
+ * optional console facets, the optional object facets, the optional maintenance facets, the optional monitoring facets
+ * and the optional Test Connection check, the contexts the host passes them, `defineProvider` and `checkProviderModule`, which make and check the
+ * record a package's entry default-exports, the function table's slots `FUNCTION_TABLE_SLOTS` with
+ * `readFunctionSlots`, the reader of the names an engine states there, and `checkFunctionAnswer`, which holds what a
+ * function Studio calls answered to its slot's form and bound (clause M-32), `dialectRequestArguments`, the arguments
+ * Studio hands a dialect's request function (`DialectRequestFunction`): the object's path and its columns' names and
+ * types (`DialectRequestColumn`), `envReader`, the declared environment behind `ctx.env`, `SocketEgress`, the
+ * host's socket egress service behind `ctx.socketEgress`, `ReadAllowance`, the host's billed-read allowance service
+ * behind `ctx.readAllowance`, and the host's
  * checks of a call: `checkExecuteRequest`, which refuses a request field the session does not honour,
  * `checkReadOnlyRequest`, which refuses a read-only execute to a session not opened for one and any other execute to
  * one that is,
- * `checkConsoleFacet`, `checkObjectsFacet`, `checkMaintenanceFacet` and `checkMonitoringFacet`, which refuse a console,
- * object, maintenance or monitoring facet the session does not offer, `checkMaintenanceRunRequest` and
+ * `checkConsoleFacet`, `checkObjectsFacet`, `checkMaintenanceFacet`, `checkMonitoringFacet` and
+ * `checkTestConnectionFacet`, which refuse a console, object, maintenance, monitoring or Test Connection facet the
+ * session does not offer, `checkMaintenanceRunRequest` and
  * `checkMaintenancePreviewRequest`, which refuse a maintenance request the session's maintenance does not take,
  * `checkMonitoringPanelRequest`, which refuses a panel the session's engine does not offer and a limit outside its
  * list's bound, `checkTreeRequest`, which refuses a tree request naming a level or a kind the session's object model
  * does not state, `checkSourceRequest`, which refuses a source request naming a kind the model states without source
- * or a path deeper than it admits, `checkTransactionAnswer` and `checkTransactionStatement`, which refuse a session
+ * or a path deeper than it admits, `checkKeyScanRequest`, which refuses a key scan request whose cursor, pattern or
+ * count the engine's key scan shape does not admit, `checkTransactionAnswer` and `checkTransactionStatement`, which refuse a session
  * state a transaction call or a statement inside the transaction answered that the host cannot read,
  * `checkExecuteAnswer`, which refuses a member of an execute answer the host reads that is not of the SDK's type there,
  * `checkTreeAnswer`, which refuses a tree answer that is not its action's form, `checkSourceAnswer`, which refuses a
- * source answer that is not the SDK's closed source document, `checkPanelAnswer`, `checkPoolStatsAnswer`,
+ * source answer that is not the SDK's closed source document, `checkKeyScanAnswer`, which refuses a key scan page that
+ * is not the SDK's `KeyScanAnswer` for its request and the engine's key scan shape, `checkPanelAnswer`, `checkPoolStatsAnswer`,
  * `checkHealthAnswer`, `checkMaintenanceRunAnswer`, `checkMaintenancePreviewAnswer`, `checkCancelAnswer` and
  * `checkEndScopeAnswer`, which refuse a monitoring panel, pool statistics, health, maintenance run, maintenance
  * preview, cancel or end of scope answer outside the SDK's type, each answering the answer itself, typed, where it refuses nothing
@@ -24,7 +33,8 @@
  * and `SOURCE_CHARACTER_LIMIT` with the bound helper `applySourceBound`, its sentence `sourceBoundTruncationReason`, and
  * `boundSourceAnswer`, the host's cut of a source answer, `checkRefinement` and `sessionCalls`, which narrow a session's
  * calls by the refinement `open` answers, `sessionMaintenance`, which narrows a session's maintenance by the placements its
- * server accepts, and `freezeContext` and `freezeData`, which deep-freeze the contexts and requests the host passes;
+ * server accepts, `runsStatementsOnHostThread`, which reads whether the refinement states that the session's statements
+ * run on the host's own thread, and `freezeContext` and `freezeData`, which deep-freeze the contexts and requests the host passes;
  * and the byte budgets of a result, `BATCH_MAX_BYTES` and `PAGE_MAX_BYTES`, with `encodedRowBytes`, the row measure,
  * `rowsSource`, a batch holder for rows already in memory, and `pumpPage`, the host's pump that cuts a page by size and
  * hands each pull its own row measure, so each row is measured once; and a call's deadline: `deadlineSignal`, the
@@ -37,7 +47,12 @@
  * `declareMetadataOnly`, the statement of a set of projections without their readers, and the host's hold of a
  * package's read-only answer to its declaration's `safeguards.metadataOnly` by the same kind rules,
  * `checkMetadataOnlyColumns`, which answers the stated operation an answer's first result's columns are, and
- * `checkMetadataOnlyRows`, which reads a page's cells against that operation's kinds.
+ * `checkMetadataOnlyRows`, which reads a page's cells against that operation's kinds; and an open's cautions (clauses
+ * M-93 and C-120): `checkOpenCautions`, which reads the cautions an open answered against the ones its engine declares,
+ * and `cautionText`, which writes a named caution's declared sentence with its counts; and a Test Connection check's
+ * answer: `checkTestConnectionAnswer`, which reads it into Studio's own frozen copy within its bounds,
+ * `CHECK_CAUTIONS_MAX` and `CHECK_CAUTION_TEXT_MAX`, and `TEST_CONNECTION_CHECK_BUDGET_MS`, how long Studio waits for
+ * a check at most.
  */
 export {
   checkProviderModule,
@@ -64,6 +79,7 @@ export {
   checkEndScopeAnswer,
   checkExecuteAnswer,
   checkHealthAnswer,
+  checkKeyScanAnswer,
   checkMaintenancePreviewAnswer,
   checkMaintenanceRunAnswer,
   checkPanelAnswer,
@@ -71,7 +87,39 @@ export {
   checkSourceAnswer,
   checkTreeAnswer,
 } from "./answers";
+export { cautionText, checkOpenCautions, type NamedCaution, type OpenCautionsCheck } from "./cautions";
+export type { SocketEgress } from "./egress";
 export { type EnvReader, envReader, UndeclaredEnvironmentError } from "./env";
+export {
+  type AnsweredFunctionSlot,
+  CAPTURE_NAME_MAX_CHARACTERS,
+  CAPTURE_TEXT_MAX_CHARACTERS,
+  checkFunctionAnswer,
+  COMPOSED_STATEMENT_MAX_BYTES,
+  DIALECT_REQUEST_MAX_BYTES,
+  type DialectRequestColumn,
+  type DialectRequestFunction,
+  dialectRequestArguments,
+  ESTIMATE_NAME_MAX_CHARACTERS,
+  FUNCTION_ANSWER_FORMS,
+  FUNCTION_TABLE_SLOTS,
+  type FunctionAnswer,
+  type FunctionAnswerCheck,
+  type FunctionAnswerRefusal,
+  type FunctionTableSlot,
+  type ProviderFunction,
+  type ProviderFunctions,
+  REQUEST_IDENTITY_MAX_CHARACTERS,
+  type RequestReading,
+  readFunctionSlots,
+  SEED_REFUSAL_SENTENCE_MAX_CHARACTERS,
+  SEED_REFUSALS_MAX,
+  type SeedCheckEntry,
+  type SeedRefusal,
+  SHAPE_TEST_MAX_BYTES,
+  type StatedFunctionName,
+  type UnreadSlot,
+} from "./functions";
 export { freezeContext, freezeData } from "./freeze";
 export {
   checkMetadataOnlyColumns,
@@ -108,6 +156,7 @@ export {
 export {
   checkConsoleFacet,
   checkExecuteRequest,
+  checkKeyScanRequest,
   checkMaintenanceFacet,
   checkMaintenancePreviewRequest,
   checkMaintenanceRunRequest,
@@ -117,7 +166,9 @@ export {
   checkReadOnlyRequest,
   checkRefinement,
   checkSourceRequest,
+  checkTestConnectionFacet,
   checkTreeRequest,
+  runsStatementsOnHostThread,
   sessionCalls,
   sessionMaintenance,
 } from "./session";
@@ -128,5 +179,11 @@ export {
   SOURCE_PART_LIMIT,
   sourceBoundTruncationReason,
 } from "./source";
+export {
+  CHECK_CAUTION_TEXT_MAX,
+  CHECK_CAUTIONS_MAX,
+  checkTestConnectionAnswer,
+  TEST_CONNECTION_CHECK_BUDGET_MS,
+} from "./test-connection-check";
 export { checkTransactionAnswer, checkTransactionStatement } from "./transaction";
 export * from "./types";

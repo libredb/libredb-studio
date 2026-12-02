@@ -67,41 +67,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     facets: Object.freeze({ agentReadings: Object.freeze(["sessions", "health"] as const) }),
     agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
   }),
-  clickhouse: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "open",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({
-      agentReadings: Object.freeze([
-        "sessions",
-        "slow-queries",
-        "table-stats",
-        "index-stats",
-        "storage",
-        "health",
-      ] as const),
-    }),
-    agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
-  }),
   couchbase: Object.freeze({
     policy: Object.freeze({
       writeReach: "open",
@@ -453,34 +418,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     facets: Object.freeze({ agentReadings: Object.freeze(["table-stats", "storage", "health"] as const) }),
     agent: Object.freeze({ statementLanguage: "libredbkv", catalogReadCommandShaped: false }),
   }),
-  libsql: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "open",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "token",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "secret", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({
-      agentReadings: Object.freeze(["table-stats", "index-stats", "storage", "health"] as const),
-    }),
-    agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
-  }),
   milvus: Object.freeze({
     policy: Object.freeze({
       writeReach: "guarded",
@@ -570,32 +507,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
       ] as const),
     }),
     agent: Object.freeze({ statementLanguage: "mongo", catalogReadCommandShaped: false }),
-  }),
-  mqtt: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "none",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze([] as const) }),
-    agent: Object.freeze({ statementLanguage: "mqttread", catalogReadCommandShaped: false }),
   }),
   mssql: Object.freeze({
     policy: Object.freeze({
@@ -1123,65 +1034,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     }),
     facets: Object.freeze({ agentReadings: Object.freeze(["health"] as const) }),
     agent: Object.freeze({ statementLanguage: null, catalogReadCommandShaped: false }),
-  }),
-  sparkplug: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "none",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: null,
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze([] as const) }),
-    agent: Object.freeze({ statementLanguage: "sparkplugread", catalogReadCommandShaped: false }),
-  }),
-  sqlite: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "open",
-      readsFileAccessPosture: true,
-      deniedFileAccessRefusal:
-        "SQLite connections require an administrator because this driver cannot confine statement-level file access",
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({
-        offered: false,
-        refusal:
-          "SQLite opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-      }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: true,
-      serverLevelWithoutDatabase: false,
-      agentCredential: null,
-    }),
-    facets: Object.freeze({
-      agentReadings: Object.freeze(["table-stats", "index-stats", "storage", "health"] as const),
-    }),
-    agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
   }),
   trino: Object.freeze({
     policy: Object.freeze({

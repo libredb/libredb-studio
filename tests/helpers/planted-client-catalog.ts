@@ -8,17 +8,24 @@
  * Kept apart from ./engine-catalog, which every reader test imports, so those tests load no admission or composer.
  */
 import { randomUUID } from "node:crypto";
+import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { composeServerCatalog, type RefusedForCatalog } from "@/lib/db/server-catalog-compose";
+import { type AdmittedForCatalog, composeServerCatalog, type RefusedForCatalog } from "@/lib/db/server-catalog-compose";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { admittedFor, admittedManifest, type EditableEngine, VALIDATOR } from "./package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  type EditableManifest,
+  packageRow,
+  VALIDATOR,
+} from "./package-catalog";
 import { publishedPackageRegisterRows } from "./published-engines";
 import { bundledProviderPackages } from "../../scripts/bundled-providers";
 
@@ -37,12 +44,17 @@ export interface PlantedClientCatalog {
  * The bundled engines, then one admitted package per id of `served`, each serving that engine; and one refused package
  * per id of `unavailable`, each naming that engine and refused with `PLANTED_REFUSAL_CODE`. `edits` holds, by served
  * id, the edit applied to that engine's minimal manifest before it is admitted (`admittedManifest`), so its entry is
- * still composed from its declaration.
+ * still composed from its declaration; `manifestEdits` holds, by served id, the edit applied to that package's whole
+ * manifest, such as a declared relative (`withDeclaredRelative`); `rows` holds, by served id, the grants of a register
+ * row Studio's register gains for that engine's package (`packageRow`), such as the classes of its declared fields, and
+ * a served id it holds none for has no row.
  */
 export function plantedClientCatalog(
   served: readonly string[],
   unavailable: readonly string[] = [],
   edits: Readonly<Record<string, (engine: EditableEngine) => void>> = {},
+  manifestEdits: Readonly<Record<string, (manifest: EditableManifest) => void>> = {},
+  rows: Readonly<Record<string, Partial<RegisterGrants>>> = {},
 ): PlantedClientCatalog {
   const refused = unavailable.map(
     (id): RefusedForCatalog => ({
@@ -52,16 +64,27 @@ export function plantedClientCatalog(
       code: PLANTED_REFUSAL_CODE,
     }),
   );
-  const server = composeServerCatalog(
-    served.map((id) =>
-      admittedFor(`acme-served-${id}`, admittedManifest(id, Object.hasOwn(edits, id) ? edits[id] : undefined)),
+  const admitted = served.map((id) =>
+    admittedFor(
+      `acme-served-${id}`,
+      admittedManifest(
+        id,
+        Object.hasOwn(edits, id) ? edits[id] : undefined,
+        [],
+        Object.hasOwn(manifestEdits, id) ? manifestEdits[id] : undefined,
+      ),
     ),
-    refused,
-    STUDIO_GRANT_REGISTER,
   );
+  const register = STUDIO_GRANT_REGISTER.withPackageRows(
+    admitted.flatMap((pkg, index) => {
+      const id = served[index];
+      return Object.hasOwn(rows, id) ? [packageRow(pkg, id, rows[id])] : [];
+    }),
+  );
+  const server = composeServerCatalog(admitted, refused, register);
   const client: ClientCatalog = JSON.parse(
     canonicalJsonText(
-      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
       "planted client catalog",
     ),
   );
@@ -159,12 +182,29 @@ export function withAgentRail(
 
 /**
  * The published server catalog: the bundled engines, then each package `distribution/bundled-providers.json` lists,
- * admitted from its committed manifest under the name, version and digest of its register row, as every server channel
- * composes them. Only data is read: the manifest and the register, never the package's code.
+ * admitted from its committed manifest under the name, version and digest of its grant row
+ * (`publishedPackageRegisterRows`, read from the manifest's own grants), and composed against Studio's register with
+ * those rows added, as boot admission adds a bundled package's manifest grants. Only data is read: the manifests and
+ * the register, never the package's code.
  *
  * @throws {Error} Naming the package, for a listed package whose manifest the validator refuses or that has no row.
  */
 export function publishedServerCatalog(): ServerCatalog {
+  const { admitted, rows } = publishedPackagesAdmitted();
+  return composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER.withPackageRows(rows));
+}
+
+/**
+ * The packages {@link publishedServerCatalog} composes, each admitted from its committed manifest, and their grant rows.
+ * With `bundled`, each is admitted as boot admits the distribution's list, bundled and at its own directory, so the
+ * sample its manifest declares is read (`bundledPackageSamples` in src/lib/provider-host/declared-samples.ts).
+ *
+ * @throws {Error} Naming the package, for a listed package whose manifest the validator refuses or that has no row.
+ */
+export function publishedPackagesAdmitted(options: { readonly bundled?: boolean } = {}): {
+  readonly admitted: readonly AdmittedForCatalog[];
+  readonly rows: readonly RegisterPackageRow[];
+} {
   const root = path.resolve(import.meta.dir, "..", "..");
   const listed = bundledProviderPackages(root);
   if (!listed.ok) throw new Error(listed.refusal);
@@ -174,13 +214,14 @@ export function publishedServerCatalog(): ServerCatalog {
     const verdict = VALIDATOR.validate(raw);
     if (!verdict.admitted) throw new Error(`${directory}'s manifest is refused: ${JSON.stringify(verdict.refusals)}`);
     const row = rows.find(({ engine }) => engine === verdict.manifest.engines[0]?.id);
-    if (row === undefined) throw new Error(`${directory} has no register row`);
+    if (row === undefined) throw new Error(`${directory} has no grant row`);
     return admittedFor(row.package.name, verdict.manifest, {
       version: row.package.version,
       digest: row.package.digest,
+      ...(options.bundled === true ? { bundled: true, directory: path.join(root, ...directory.split("/")) } : {}),
     });
   });
-  return composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER);
+  return { admitted, rows };
 }
 
 /** The browser's copy of {@link publishedServerCatalog}'s client catalog, as GET /api/engines answers it. */
@@ -188,7 +229,7 @@ export function publishedClientCatalog(): ClientCatalog {
   const server = publishedServerCatalog();
   return JSON.parse(
     canonicalJsonText(
-      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
       "published client catalog",
     ),
   );

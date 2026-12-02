@@ -13,8 +13,9 @@ import { LITERAL_SEED_FILE, type WithLiteralSeedFile, type WithTunnelFarEnd } fr
  * Naming an id another session had open returned THAT session's provider, already authenticated
  * as them, with the sent credentials never compared; a `seed:` id is an operator-chosen slug and
  * is guessable, and the role filter that guards the `connectionId` path is not on the inline one.
- * Reproduced against the real sqlite driver before this existed, in
- * `tests/isolated/factory.test.ts` ("getOrCreateProvider cache isolation").
+ * Reproduced against the real sqlite driver before this existed; the cases now run on the fake
+ * legacy provider in `tests/isolated/factory-legacy-provider.test.ts`
+ * ("getOrCreateProvider cache isolation").
  *
  * So the key still carries the id, but the id is no longer the WHOLE of it. Four parts, framed
  * together so none can be forged on its own:
@@ -95,14 +96,34 @@ export async function providerCacheKey(
   owner?: string,
 ): Promise<string> {
   // Read before either digest, so a type naming no engine is refused by name before anything is framed.
-  const readsPosture = servedEngineRecord(connection.type).grants.readsFileAccessPosture;
-  return frameCacheKey(connection, { readsPosture, allowExternalFileAccess, owner: providerOwner(connection, owner) });
+  const { grants, connection: tables } = servedEngineRecord(connection.type);
+  return frameCacheKey(connection, {
+    readsPosture: grants.readsFileAccessPosture,
+    declaredKeyFields: tables.cacheKeyFields,
+    fingerprintFields: tables.fingerprintFields,
+    allowExternalFileAccess,
+    owner: providerOwner(connection, owner),
+  });
 }
 
-/** What a cache key frames beside the connection: the engine's posture grant, the posture, and the keyed owner. */
+/**
+ * What a cache key frames beside the connection: the engine's posture grant, the fields the engine declares for itself
+ * that the key frames in the credentials and in the server, the posture, and the keyed owner.
+ */
 export interface KeyFrame {
   /** Whether the connection's engine opens its handle under a file-access posture, Studio's grant of the claim. */
   readonly readsPosture: boolean;
+  /**
+   * The fields the connection's engine declares for itself that the key frames in the credentials (`credentialDigest`),
+   * in declaration order: its record's `connection.cacheKeyFields`. Empty for an engine that declares none.
+   */
+  readonly declaredKeyFields: readonly string[];
+  /**
+   * The fields the connection's engine declares for itself that the server part frames (`connectionFingerprint` in
+   * ./connection-fingerprint), in declaration order: its record's `connection.fingerprintFields`. Empty for an engine
+   * that declares none.
+   */
+  readonly fingerprintFields: readonly string[];
   readonly allowExternalFileAccess?: boolean;
   /** The owner the key frames, already decided for the engine (`providerOwner`), or undefined for a shared one. */
   readonly owner?: string;
@@ -119,8 +140,11 @@ export async function frameCacheKey(
   connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile,
   frame: KeyFrame,
 ): Promise<string> {
-  const { readsPosture, allowExternalFileAccess, owner: keyedOwner } = frame;
-  const [server, credentials] = await Promise.all([connectionFingerprint(connection), credentialDigest(connection)]);
+  const { readsPosture, declaredKeyFields, fingerprintFields, allowExternalFileAccess, owner: keyedOwner } = frame;
+  const [server, credentials] = await Promise.all([
+    connectionFingerprint(connection, fingerprintFields),
+    credentialDigest(connection, declaredKeyFields),
+  ]);
   const mode = connection.readOnly === true ? "read-only" : "read-write";
   const parts = [connection.id, server, credentials, mode];
   // Only an engine that reads a file-access posture, and only its deny posture, adds bytes: the
@@ -173,7 +197,7 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  * Every field `src/lib/storage/secret-fields.ts` classifies as `secret` has to move this digest
  * or the fingerprint, and `tests/unit/lib/db/provider-cache-key.test.ts` walks those maps to hold it,
  * because this list is hand-kept and the API key pair was once missing from it. The public fields
- * below (the agent user, what TLS presents and trusts, the mechanism, the auth database, the consent,
+ * below (the agent user, what TLS presents and trusts, the auth database, the consent,
  * the data servers, the warehouse, the region, the sign-in method, the role, the tunnel's auth method
  * and host key, the operator's grant) are outside that walk, so the same file holds them in a table of
  * their own, one row per field.
@@ -184,17 +208,12 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *   transport sends `Authorization: ApiKey` built from the pair in preference to `user` and
  *   `password` (`src/lib/db/providers/sql/search/http-transport.ts`), so a connection differing
  *   only in either half must not be handed a provider opened with the other.
- * - `agentUser` and `agentPassword` are the least-privilege identity the execution profiles open
- *   as (#328). They are an identity, so a connection differing only in them must not be handed a
+ * - `agentUser` and `agentPassword` are the least-privilege identity the execution profiles and a
+ *   provider package's read-only sessions open as (#328). They are an identity, so a connection differing only in them must not be handed a
  *   pool opened as the privileged user.
  * - `ssl` decides both what the client PRESENTS (`clientCert`, `clientKey`, which are an
  *   authentication method on their own under PostgreSQL's `cert` auth) and what it TRUSTS
  *   (`mode`, `caCert`, `rejectUnauthorized`).
- * - `saslMechanism` decides which stored credential the broker checks the password against,
- *   because Kafka keeps a SCRAM credential per mechanism (#1088), so the same user and password
- *   under another mechanism are another principal's secret. Nothing asks for it here: this list is
- *   hand-kept and no compiler walks `DatabaseConnection` for it, and without it two connections
- *   differing only in the mechanism would share one cached provider.
  * - `authSource` names the database MongoDB looks the user up in (`buildConnectionString` in
  *   `src/lib/db/providers/document/mongodb/index.ts`), so the same user and password under another auth
  *   database are another principal's record. `connectionIdentity` in
@@ -227,6 +246,16 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  * - The tunnel's SECRETS and `hostKeyFingerprint`. Its ROUTE is deliberately absent: `tunnelRoute`
  *   frames the four route values inside the fingerprint already, and this is the half that file
  *   explicitly leaves out as "a credential, not a route".
+ * - Each field the connection's engine declares for itself that the key frames (`declaredKeyFields`, its record's
+ *   `connection.cacheKeyFields`): each Studio stores as secret, a credential of the engine's own, so a connection
+ *   differing in one must not be handed a provider opened with the other, as for every core secret above; and each
+ *   whose declaration states `cacheKey: true`, the engine's word that a connection differing in it alone is opened as
+ *   another principal or trusted differently (a SASL mechanism, say, where a server keeps a credential per mechanism,
+ *   so the same user and password under another one are another principal's secret). Studio's storage classification
+ *   cannot name such a field, so the census walk does not reach it; the test file holds the role on a planted
+ *   engine. Framed as the eleventh part (`declaredKeyPart`), the place a core field once held, empty where the
+ *   connection sets none, so every connection that sets none, every connection of an engine that declares none among
+ *   them, keeps the key it had byte for byte.
  * - `managed` decides whom an empty credential signs in as: BigQuery and Firestore sign a keyless connection in with
  *   the server's own identity only when `managed` is exactly true, the operator's grant. A seed the operator demotes to
  *   `managed: false` keeps its id, server and empty credential, so without this a provider opened as the server went
@@ -239,7 +268,10 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *   (`tests/api/db/literal-seed-server-identity.test.ts`). Framed after `managed` and only when set, so every other
  *   connection keeps the key it had.
  */
-async function credentialDigest(connection: EngineConnection & WithLiteralSeedFile): Promise<string> {
+async function credentialDigest(
+  connection: EngineConnection & WithLiteralSeedFile,
+  declaredKeyFields: readonly string[],
+): Promise<string> {
   const ssl = connection.ssl;
   const tunnel = connection.sshTunnel;
   const framed = [
@@ -253,7 +285,7 @@ async function credentialDigest(connection: EngineConnection & WithLiteralSeedFi
     ssl?.clientCert ?? "",
     ssl?.clientKey ?? "",
     ssl === undefined ? "" : String(ssl.rejectUnauthorized ?? ""),
-    connection.saslMechanism ?? "",
+    declaredKeyPart(connection, declaredKeyFields),
     connection.authSource ?? "",
     connection.allowInsecureAuth === true ? "insecure-auth" : "",
     connection.dataServers ?? "",
@@ -281,4 +313,23 @@ async function credentialDigest(connection: EngineConnection & WithLiteralSeedFi
     .join("");
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(framed));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * The credential digest's eleventh part: for each field `connection` sets that its engine declares for itself and the
+ * key frames (`declaredKeyFields`), in declaration order, that holds a value (neither absent, null nor empty text),
+ * `<name>=<value as JSON>` length-framed, the pieces joined, so a name and a value never slide across a boundary and a
+ * value that is not text is framed as what it is. The empty text where the connection sets none. Its fixed place
+ * keeps it apart from every other part of the digest, so it needs no prefix.
+ */
+function declaredKeyPart(connection: EngineConnection, declaredKeyFields: readonly string[]): string {
+  const record = connection as unknown as Readonly<Record<string, unknown>>;
+  return declaredKeyFields
+    .flatMap((field) => {
+      const value = record[field];
+      if (value === undefined || value === null || value === "") return [];
+      const piece = `${field}=${JSON.stringify(value)}`;
+      return [`${piece.length}:${piece}`];
+    })
+    .join("");
 }

@@ -96,7 +96,11 @@ function setup(items: ProfileItem[] = [VALID_PG, VALID_MONGO]) {
     readAt: [] as number[],
     changes: new EventEmitter<void>(),
   };
-  const icons = new EngineIcons(Uri.file("/ext"), { postgres: { label: "PostgreSQL" }, mongodb: { label: "MongoDB" } });
+  const icons = new EngineIcons(
+    Uri.file("/ext"),
+    { postgres: { label: "PostgreSQL" }, mongodb: { label: "MongoDB" } },
+    { current: () => undefined },
+  );
   const tree = new ConnectionsTree({
     store: { list: () => store.items, onDidChange: store.changes.event },
     client,

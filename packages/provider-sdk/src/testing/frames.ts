@@ -18,10 +18,12 @@ export const SERVED_CALLS = Object.freeze([
   "console.transaction",
   "objects.tree",
   "objects.source",
+  "objects.keyScan",
   "maintenance.run",
   "maintenance.preview",
   "monitoring.panel",
   "monitoring.poolStats",
+  "testConnection.check",
   "result.next",
   "result.close",
 ] as const);

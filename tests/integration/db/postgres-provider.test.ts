@@ -12322,7 +12322,7 @@ describe("PostgreSQL server-level connection (#1530)", () => {
       });
       if (!build.built) throw new Error("narrowing");
       expect(build.plan.path).toEqual(["shop", "app", "order_total(integer)"]);
-      expect(build.plan.connectionFingerprint).toBe(await connectionFingerprint(makePgConfig({ database: "" })));
+      expect(build.plan.connectionFingerprint).toBe(await connectionFingerprint(makePgConfig({ database: "" }), []));
 
       const session = await provider.forCatalog("shop");
       const applied = { outcome: "applied" as const, revision: { token: "r" }, duration: 1 };

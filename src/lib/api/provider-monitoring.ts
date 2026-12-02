@@ -14,8 +14,9 @@ import { callContext, contextOn, EXECUTE_SLACK_MS, executeDeadlineFor } from "@/
 import type { PackageAnswers } from "@/lib/api/package-errors";
 import { markedCall, type MonitoringTarget } from "@/lib/api/session-target";
 import { memberOf, type PanelMember, readDeclaredPanels } from "@/lib/db/engine-facets/monitoring";
+import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
 import { errorCode, errorKind } from "@/lib/db/error-record";
-import { waitedSeconds } from "@/lib/db/errors";
+import { FacetNotOfferedError, markNotSent, waitedSeconds } from "@/lib/db/errors";
 import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { legacyProviderType } from "@/lib/db/server-catalog";
 import type { MonitoringData, MonitoringOptions } from "@/lib/db/types";
@@ -110,6 +111,14 @@ export interface ProviderMonitoring {
   readHealth(): Promise<HealthInfo>;
   /** The overview's figures, or `undefined` with no call where the session's engine does not offer the overview. */
   readOverview(): Promise<DatabaseOverview | undefined>;
+  /**
+   * The member of the panel `request` names, read by one panel call; a session that does not offer panels, or that
+   * panel, is refused by this facade before any call, a `FacetNotOfferedError` naming the call or the panel
+   * (`panelRefusal`), not-sent, since the host core holds a request for a panel not offered to be its caller's defect.
+   * The published library's session-backed provider
+   * reads each panel member of its published shape through it (src/lib/provider-host/session-backed-provider.ts).
+   */
+  readPanel<R extends MonitoringPanelRequest>(request: R): Promise<PanelMember<R["panel"]>>;
 }
 
 /** What Test Connection's health read answers: the provider's health, or that the test's wait ended. */
@@ -140,6 +149,22 @@ function monitoringLate(route: string, facet: MonitoringRead, panel?: string): (
       code: errorCode(failure),
     });
   };
+}
+
+/**
+ * The refusal of a read of `panel`, a panel the session's engine does not offer, before any call, marked not-sent: a
+ * `FacetNotOfferedError` naming the panel, never a value of the session's, and no provider type, since the session's
+ * record alone decides what it offers.
+ */
+function panelRefusal(panel: MonitoringPanel): FacetNotOfferedError {
+  const refused = new FacetNotOfferedError(
+    `This connection's engine does not offer the ${panel} monitoring panel, so Studio did not call it.`,
+    undefined,
+    "monitoring",
+    panel,
+  );
+  markNotSent(refused);
+  return refused;
 }
 
 /** A read's answer as it was answered: the member reader of every read but the overview's. */
@@ -191,7 +216,7 @@ export function providerMonitoring(
     ) => Promise<RefusedRecord | StoppedRecord | { readonly kind: "answered"; readonly answer: Answer }>,
     member: (answer: Answer) => Member,
   ): Promise<Member> {
-    const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env);
+    const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress);
     try {
       return member(answerOf(await markedCall(target, () => call(ctx)), viewOf(read)));
     } catch (error) {
@@ -254,14 +279,24 @@ export function providerMonitoring(
       // answered as its panel read's failure.
       return readPanelOf(core, request, (answer) => memberOf(request, answer));
     },
+    readPanel: async (request) => {
+      const core = hostCore();
+      // A session that does not offer panels, or this panel, is refused by name before any call (clause C-111): the
+      // core holds a request for a panel the engine does not offer to be its caller's defect.
+      const refusals = checkMonitoringFacet(session.calls, "panel");
+      if (refusals.length > 0) throw refusalError({ kind: "refused", called: false, refusals }, viewOf("panel"));
+      if (session.panels[request.panel] !== "offered") throw panelRefusal(request.panel);
+      // The member's form is checked inside the read's answered span, as the overview's is.
+      return readPanelOf(core, request, (answer) => memberOf(request, answer));
+    },
   };
 }
 
 /**
  * Test Connection's health read of `session`, a session the test holds, a legacy provider's bridged one or a provider
  * package's own (docs/providers/CONTRACT.md, clause C-75; `testConnection` in ./test-connection): one health
- * call of `core` with the context `ctx`, the test's own deadline, its signal and the environment the session's calls
- * are given. The promise answers the session's health by reference, or `ended` when the wait ended before the call or
+ * call of `core` with the context `ctx`, the test's own deadline, its signal, and the environment and, for a provider
+ * package's session, the socket egress service the session's calls are given. The promise answers the session's health by reference, or `ended` when the wait ended before the call or
  * while it was pending; a health answer the host core refused (`checkHealthAnswer`, clause C-112) rejects as the
  * `HostDefectError` naming its refusals, whose author the caller reads (`packageFailureAnswer` in ./package-errors); a
  * failure after the wait ended is logged under `route` by kind and code.
@@ -301,7 +336,7 @@ export type GrantedPanel<P extends MonitoringPanelRequest["panel"]> =
 
 /** A granted read's context: the grant's deadline, a signal that aborts at it alone, and the target's environment. */
 function grantedContext(grant: GrantedRead, target: MonitoringTarget) {
-  return contextOn(grant.deadline, deadlineSignal(grant.deadline), target.env);
+  return contextOn(grant.deadline, deadlineSignal(grant.deadline), target.env, target.socketEgress);
 }
 
 /**

@@ -235,7 +235,7 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
   // the callers' log lines and error responses, which do not hold the connection. The ledger still records the
   // failure from the original error, by its class and code. The scrub covers every provider of the
   // connection ("any"): the capability read below is built from the connection's own credential, the statement
-  // providers from the agent's, and a provider package's session opens with the connection's own credential.
+  // providers and a provider package's read-only sessions from the agent's where the seed states one.
   const scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
   try {
     // An agent-mode run whose workflow sends statements on a provider package's engine is decided by the start route's
@@ -287,11 +287,12 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     // opens the connection's pooled tunnel itself.
     //
     // Built under the agent-mode context and never as an editor handle: every profile a run acquires opens read-only,
-    // and a provider may declare less on such a handle (Sparkplug declares no tree, since every level of it is a
-    // withheld id), so the grounding walk lists only what the handle it acquires will answer. The operations context
-    // sends no statement, so no provider proves a statement boundary for a provider that is never connected. It carries
-    // the editor posture of the run's persisted actor, as the acquirer below does, so a connection that posture denies
-    // file access is refused here, before Studio reads the path it names, and one it grants is built.
+    // and a provider may answer less on such a handle, so the grounding walk lists only what the handle it acquires will
+    // answer; an engine whose every read-only open answers no container states its agent walk scope as `none`, and its
+    // grounding reads nothing. The operations context sends no statement, so no provider proves a statement boundary
+    // for a provider that is never connected. It carries the editor posture of the run's persisted actor, as the
+    // acquirer below does, so a connection that posture denies file access is refused here, before Studio reads the
+    // path it names, and one it grants is built.
     const { capabilities, labels } = await agentEngineDeclarations(
       engine,
       connection,
@@ -335,14 +336,17 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
             editorExecutionContext(actor, target),
           ),
         // The package's read-only metadata session under the run's persisted actor, opened under the read-only policy
-        // that sends no statement, one entry for both targets: the grounding walk of a run that sends no statement and
-        // the curated readings open it on a provider package's engine only, whose run holds no catalog (refused above
-        // where it was recorded with one). The package's read-only statement session under the same actor: the
-        // grounding walk of a statement-sending run and its statements open it on a provider package's engine only.
+        // that does not send the model's statements, one entry for its three targets: the grounding walk of a run that
+        // sends no statement, the curated readings and the composed statistics statements open it on a provider
+        // package's engine only, whose run holds no catalog (refused above where it was recorded with one). The
+        // package's read-only statement session under the same actor: the grounding walk of a statement-sending run and
+        // its statements open it on a provider package's engine only.
         sessions: {
           metadataTree: async () => (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).tree,
           monitoring: async () => (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).monitoring,
           readOnlyStatements: () => readOnlyStatementSession({ role: actor.role }, connection, engine),
+          composedStatements: async () =>
+            (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).composed,
         },
       },
     });
@@ -418,8 +422,6 @@ const PROFILE_REFUSAL_REASON: Readonly<Record<ExecutionProfileDenyCode, AgentRun
   AGENT_CREDENTIAL_REQUIRED: "agent-credential-unusable",
   // A seed whose read roots were removed after the run opened; the repair is the seed entry's read roots.
   READ_ROOTS_REQUIRED: "read-roots-required",
-  // A provider package's engine whose connection names an agent credential: the repair is the agent credential field.
-  AGENT_CREDENTIAL_NOT_TAKEN: "agent-credential-unusable",
 } satisfies Record<ExecutionProfileDenyCode, AgentRunFailureReason>);
 
 /**

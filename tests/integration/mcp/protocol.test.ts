@@ -5,15 +5,18 @@
  * as a client reads them.
  *
  * Everything here calls the production handler directly with an identity built in the test;
- * the route's own admission is tested through the route.
+ * the route's own admission is tested through the route. The `shop` seed is of the planted SQL engine
+ * (tests/helpers/mcp-planted-sql-seed.ts), whose package answers the rows or the failure a case states.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { decodeValue, MAX_VALUE_DEPTH } from "@libredb/provider-sdk/values";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { providerAuthor } from "@/lib/db/operations/provider-text";
+import { forgetServerCatalog } from "@/lib/db/server-catalog";
 import { DuckDBProvider } from "@/lib/db/providers/sql/duckdb";
 import type { QueryResult } from "@/lib/types";
 import { logger } from "@/lib/logger";
@@ -22,7 +25,6 @@ import { listedStatementArms } from "@/lib/mcp/tools/statement-arms";
 import {
   APP_VERSION,
   createDuckdbFile,
-  createSqliteFile,
   gateMethod,
   pinMcpTestEnvironment,
   resetMcpTestState,
@@ -39,7 +41,9 @@ import {
   readJsonRpc,
   testAuthInfo,
 } from "../../helpers/mcp-harness";
+import { plantedRows, plantMcpSqlSeeds, servePlantedSql } from "../../helpers/mcp-planted-sql-seed";
 import { listedMcpToolNames, registeredMcpToolNames } from "../../helpers/mcp-tool-names";
+import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
@@ -56,14 +60,11 @@ const ROOT = resolve(import.meta.dir, "../../..");
 const serve = handlerServe();
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-protocol-"));
 const SDK_ONERROR = "MCP request refused or failed inside the SDK";
+const providers = scratchDirectory("studio-mcp-protocol-");
+// At the module's top, so the lists below read the catalog the planted packages compose.
+const planted = await plantMcpSqlSeeds(providers);
 
 beforeAll(async () => {
-  createSqliteFile(join(dir, "shop.db"), [
-    "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)",
-    "INSERT INTO users VALUES (1, 'Ada'), (2, 'Grace')",
-    "CREATE TABLE blobs (data BLOB)",
-    "INSERT INTO blobs VALUES (x'00ff10')",
-  ]);
   await createDuckdbFile(join(dir, "slow.duckdb"), [
     "CREATE TABLE answers (answer INTEGER)",
     "INSERT INTO answers VALUES (42)",
@@ -72,7 +73,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   writeSeedFile(dir, [
-    { id: "shop", type: "sqlite", database: join(dir, "shop.db") },
+    { id: "shop", type: planted.sql.id, host: "db.example.test" },
     { id: "slow", type: "duckdb", database: join(dir, "slow.duckdb") },
   ]);
 });
@@ -82,12 +83,14 @@ afterEach(async () => {
 });
 
 afterAll(() => {
+  forgetServerCatalog();
+  removeScratch(providers);
   rmSync(dir, { recursive: true, force: true });
 });
 
 const TOOL_NAMES = registeredMcpToolNames();
-/** The admin token's list: this file seeds a SQLite and a DuckDB connection offered to admins. */
-const LISTED = listedMcpToolNames(new Set(["sqlite", "duckdb"]));
+/** The admin token's list: this file seeds a planted SQL and a DuckDB connection offered to admins. */
+const LISTED = listedMcpToolNames(new Set([planted.sql.id, "duckdb"]));
 const legacyInitialize = (protocolVersion: string) =>
   legacyPost(
     {
@@ -110,7 +113,7 @@ describe("the default legacy client", () => {
       expect(listed).toEqual(LISTED);
       // The wire order against the records themselves: the metadata tools first, then each serving arm in record order.
       expect(listed.slice(0, 2)).toEqual(["list_connections", "inspect_schema"]);
-      expect(listed.slice(2)).toEqual(listedStatementArms(new Set(["sqlite", "duckdb"])).map((arm) => arm.tool));
+      expect(listed.slice(2)).toEqual(listedStatementArms(new Set([planted.sql.id, "duckdb"])).map((arm) => arm.tool));
 
       const result = await session.client.callTool({ name: "list_connections", arguments: {} });
       expect(result.isError ?? false).toBe(false);
@@ -362,6 +365,9 @@ describe("an error answer's record", () => {
   ];
 
   test.each(clients)("a %s client reads a failure's record in structuredContent", async (_label, options) => {
+    servePlantedSql(planted.sql.id, () => {
+      throw providerError("query", { message: "no such table: no_such_table" });
+    });
     const session = await connectClient(serve, options);
     try {
       const result = await session.client.callTool({
@@ -431,8 +437,14 @@ describe("the cells of an answer", () => {
       .filter((event) => event.action === "run_read_query")
       .at(-1);
 
-  test("a real SQLite BLOB and infinite REAL reach the client as bytes and nf tagged values", async () => {
-    const result = await callRows("seed:shop", "SELECT data, 1e999 AS p, -1e999 AS n FROM blobs");
+  test("a BLOB and infinite REAL cell reach the client as bytes and nf tagged values", async () => {
+    servePlantedSql(planted.sql.id, () =>
+      plantedRows(
+        ["data", "p", "n"],
+        [[new Uint8Array([0, 255, 16]), Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]],
+      ),
+    );
+    const result = await callRows("seed:shop", "SELECT data, p, n FROM blobs");
     expect(result.isError ?? false).toBe(false);
     const rows = (result.structuredContent as { rows: unknown }).rows;
     expect(rows).toEqual([
@@ -446,6 +458,7 @@ describe("the cells of an answer", () => {
   });
 
   test("a row whose columns are exactly $ and v reaches the client in the obj escape", async () => {
+    servePlantedSql(planted.sql.id, () => plantedRows(["$", "v"], [["i64", "9"]]));
     const result = await callRows("seed:shop", `SELECT 'i64' AS "$", '9' AS v`);
     expect(result.isError ?? false).toBe(false);
     const rows = (result.structuredContent as { rows: unknown }).rows;

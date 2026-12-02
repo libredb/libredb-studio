@@ -12,7 +12,15 @@ const mockClose = mock(async () => {});
 const mockGetAllData = mock(async () => ({}));
 
 function makeMockProvider() {
+  /** What the store would write for each connection list: the decorator's callback, handed no stored list. */
+  const writtenConnections: unknown[] = [];
   return {
+    writtenConnections,
+    mergeOverStoredConnections: mock(
+      async (_userId: string, _data: unknown, connections: (stored: string | null) => unknown) => {
+        writtenConnections.push(connections(null));
+      },
+    ),
     initialize: mockInitialize,
     close: mockClose,
     getAllData: mockGetAllData,
@@ -181,7 +189,7 @@ describe("factory: getStorageProvider", () => {
       { id: "c1", name: "Prod", type: "postgres", password: "FACTORY-CANARY", createdAt: new Date(0) },
     ] as never);
 
-    const written = JSON.stringify(mockSQLiteInstance.setCollection.mock.calls);
+    const written = JSON.stringify(mockSQLiteInstance.writtenConnections);
     expect(written).not.toContain("FACTORY-CANARY");
     expect(written).toContain("v2:");
   });

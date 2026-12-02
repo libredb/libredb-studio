@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import { generateMigrationSQL } from "../../helpers/bundled-migration";
 import type { SchemaDiff, TableDiff } from "@/lib/schema-diff/types";
 import type { DatabaseType } from "@/lib/types";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 function diff(table: Partial<TableDiff>): SchemaDiff {
   return {
@@ -12,65 +13,21 @@ function diff(table: Partial<TableDiff>): SchemaDiff {
   };
 }
 
-// Every canonical id must declare its ADD/DROP grammar; a future provider cannot
-// silently inherit PostgreSQL's statements. Null means there is no table DDL.
-const COLUMN_GRAMMAR: Record<BundledEngineId, [string, string] | null> = {
-  postgres: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
-  mysql: ["ADD COLUMN `extra` integer;", "DROP COLUMN `old`;"],
-  mssql: ["ADD [extra] integer;", "DROP COLUMN [old];"],
-  oracle: ['ADD ("extra" integer);', 'DROP COLUMN "old";'],
-  // Both measured on Db2 LUW 12.1.0.0 against an empty table (#786): `ALTER TABLE APP.EMPTY_T ADD
-  // COLUMN "extra" integer` and `... DROP COLUMN "extra"` run. The drop leaves the table
-  // REORG-pending, which a REORG clears; the statement itself is the standard one.
-  db2: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
-  sqlite: ['ADD COLUMN "extra" integer;', 'Cannot drop column "old" directly.'],
-  libsql: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
-  duckdb: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
-  cassandra: ['ADD "extra" integer;', 'DROP "old";'],
-  clickhouse: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
-  trino: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
-  couchbase: null,
-  druid: null,
-  elasticsearch: null,
-  opensearch: null,
-  mongodb: null,
-  redis: null,
-  libredb: null,
-  prometheus: null,
-  etcd: null,
-  neo4j: null,
-  milvus: null,
-  qdrant: null,
-  weaviate: null,
-  influxdb: null,
-  influxdb3: null,
-  oxia: null,
-  // Databend's ALTER TABLE takes the standard ADD COLUMN and DROP COLUMN, with its backtick name quote.
-  databend: ["ADD COLUMN `extra` integer;", "DROP COLUMN `old`;"],
-  bigquery: ["ADD COLUMN `extra` integer;", "DROP COLUMN `old`;"],
-  snowflake: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
-  spark: ["ADD COLUMN `extra` integer;", "DROP COLUMN `old`;"],
-  s3: null,
-  kubernetes: null,
-  mqtt: null,
-  firestore: null,
-  rabbitmq: null,
-  // No migration dialect: a node has attributes defined by its type in the server's model (#1677).
-  opcua: null,
-  // No migration dialect: a data item's shape is the agent's own model, which no client writes (#1722).
-  mtconnect: null,
-  // No migration dialect: a register's meaning is the device vendor's, and no client writes it (#1723).
-  modbus: null,
-  netconf: null,
-  snmp: null,
-  // No migration dialect: a metric's shape is declared by a birth certificate the edge node publishes, and
-  // this provider has no code that can publish one (#1720).
-  sparkplug: null,
-};
+// Every legacy engine declares its ADD/DROP grammar as `migrationColumnGrammar` in its census module
+// (tests/helpers/engine-census/), so a future provider cannot silently inherit PostgreSQL's statements. Null means
+// there is no table DDL.
+const COLUMN_GRAMMAR: readonly (readonly [DatabaseType, readonly [string, string] | null])[] = legacyEngineIds().map(
+  (id) => [id, censusOf(id).migrationColumnGrammar],
+);
 
 describe("migration dialect regressions (#284)", () => {
-  for (const [id, grammar] of Object.entries(COLUMN_GRAMMAR)) {
-    const dialect = id as DatabaseType;
+  test("some, not all, of the legacy engines write column DDL, so both arms below are read", () => {
+    const writing = COLUMN_GRAMMAR.filter(([, grammar]) => grammar !== null);
+    expect(writing.length).toBeGreaterThan(0);
+    expect(writing.length).toBeLessThan(COLUMN_GRAMMAR.length);
+  });
+
+  for (const [dialect, grammar] of COLUMN_GRAMMAR) {
     test(`${dialect}: added and removed columns follow the engine grammar`, () => {
       const sql = generateMigrationSQL(
         diff({
@@ -178,7 +135,7 @@ describe("migration dialect regressions (#284)", () => {
     });
   }
 
-  for (const dialect of ["mssql", "oracle", "sqlite", "cassandra"] as const) {
+  for (const dialect of ["mssql", "oracle", "cassandra"] as const) {
     test(`${dialect}: object names cannot escape generated comments with a newline`, () => {
       const attack = "x\r\nDELETE FROM valuable;\n--";
       const sql = generateMigrationSQL(
@@ -197,7 +154,7 @@ describe("migration dialect regressions (#284)", () => {
 });
 
 describe("index and foreign-key fallback refusals", () => {
-  for (const dialect of ["clickhouse", "trino"] as const) {
+  for (const dialect of ["trino"] as const) {
     for (const action of ["added", "modified"] as const) {
       test(`${dialect}: ${action} table keeps columns but refuses unsupported index/FK clauses`, () => {
         const sql = generateMigrationSQL(

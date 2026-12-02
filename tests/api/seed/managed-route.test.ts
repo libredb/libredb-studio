@@ -25,6 +25,14 @@ import { getManagedConnections, resetCache } from "@/lib/seed";
 import { resetDiscoveryCache } from "@/lib/seed/discovery-loader";
 import { getSession } from "@/lib/auth";
 import { resetSampleSeedStates, setSampleSeedState, unavailableSentence } from "@/lib/seed/samples";
+import {
+  PLANTED_FIRST_ORDER,
+  PLANTED_SAMPLE_FILE,
+  PLANTED_SAMPLE_NAME,
+  PLANTED_SAMPLE_PATH,
+  PLANTED_SAMPLE_SEED_ID,
+  plantDeclaredSample,
+} from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
 import { SEED_CONFIG_UNREADABLE_REASON } from "@/hooks/use-connection-payload";
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
@@ -57,9 +65,7 @@ describe("GET /api/connections/managed", () => {
       file,
       JSON.stringify({
         version: "1",
-        connections: [
-          { id: "shop", name: "Shop", type: "sqlite", database: path.join(dir, "shop.db"), roles: ["*"], mcp: "yes" },
-        ],
+        connections: [{ id: "shop", name: "Shop", type: "postgres", host: "shop.example", roles: ["*"], mcp: "yes" }],
       }),
     );
     process.env.SEED_CONFIG_PATH = file;
@@ -465,19 +471,21 @@ describe("GET /api/connections/managed", () => {
 
   it("pendingSeeds lists both samples while they copy", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-pending-samples-"));
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample-employees.db");
+    // A bundled package's declared sample, listed first, beside the sample table's LibreDB row.
+    const planted = plantDeclaredSample(path.join(dir, "artifact"));
+    process.env[PLANTED_SAMPLE_PATH] = path.join(dir, PLANTED_SAMPLE_FILE);
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample.libredb");
     try {
-      await seedSamples();
-      setSampleSeedState("sqlite-embedded-sample", { phase: "seeding" });
+      await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
+      setSampleSeedState(PLANTED_SAMPLE_SEED_ID, { phase: "seeding" });
       setSampleSeedState("libredb-embedded-sample", { phase: "seeding" });
       const res = await GET();
       const data = await res.json();
-      expect(data.pendingSeeds).toEqual(["sqlite-embedded-sample", "libredb-embedded-sample"]);
+      expect(data.pendingSeeds).toEqual([PLANTED_SAMPLE_SEED_ID, "libredb-embedded-sample"]);
       expect(data.unavailableSamples).toEqual([]);
     } finally {
       resetSampleSeedStates();
-      delete process.env.SQLITE_EMBEDDED_SAMPLE_PATH;
+      delete process.env[PLANTED_SAMPLE_PATH];
       delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
       rmSync(dir, { recursive: true, force: true });
     }
@@ -485,21 +493,24 @@ describe("GET /api/connections/managed", () => {
 
   it("answers unavailableSamples for the session's roles", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-unavailable-samples-"));
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample-employees.db");
+    // A bundled package's declared sample, offered to administrators only and listed first, beside the LibreDB row.
+    const planted = plantDeclaredSample(path.join(dir, "artifact"));
+    process.env[PLANTED_SAMPLE_PATH] = path.join(dir, PLANTED_SAMPLE_FILE);
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample.libredb");
-    // An empty assets directory: both copies fail as asset-missing.
+    // An empty assets directory and an artifact without its asset: both copies fail as asset-missing.
     const assets = mkdtempSync(path.join(tmpdir(), "libredb-no-assets-"));
     process.env.SEED_ASSETS_DIR = assets;
+    rmSync(path.join(planted.declared.artifact, "sample", "data.db"));
     const sentence = unavailableSentence("asset-missing");
     try {
-      await seedSamples();
+      await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
       const admin = await (await GET()).json();
       expect(admin.unavailableSamples).toEqual([
         {
-          seedId: "sqlite-embedded-sample",
-          name: "Sample (Employees)",
+          seedId: PLANTED_SAMPLE_SEED_ID,
+          name: PLANTED_SAMPLE_NAME,
           reason: "asset-missing",
-          sentence,
+          sentence: unavailableSentence("asset-missing", undefined, "package"),
         },
         {
           seedId: "libredb-embedded-sample",
@@ -508,14 +519,14 @@ describe("GET /api/connections/managed", () => {
           sentence,
         },
       ]);
-      expect(admin.connections.map((c: { seedId: string }) => c.seedId)).not.toContain("sqlite-embedded-sample");
+      expect(admin.connections.map((c: { seedId: string }) => c.seedId)).not.toContain(PLANTED_SAMPLE_SEED_ID);
 
       (getSession as ReturnType<typeof mock>).mockImplementation(() => ({ role: "user", username: "user@test.com" }));
       const user = await (await GET()).json();
       expect(user.unavailableSamples.map((s: { seedId: string }) => s.seedId)).toEqual(["libredb-embedded-sample"]);
     } finally {
       resetSampleSeedStates();
-      delete process.env.SQLITE_EMBEDDED_SAMPLE_PATH;
+      delete process.env[PLANTED_SAMPLE_PATH];
       delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
       delete process.env.SEED_ASSETS_DIR;
       rmSync(dir, { recursive: true, force: true });
@@ -525,7 +536,7 @@ describe("GET /api/connections/managed", () => {
 
   it("answers asset-directory-unset in unavailableSamples for the roles each sample is offered to when SEED_ASSETS_DIR is unset", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-unset-assets-"));
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample-employees.db");
+    // The sample table's row alone: a package's declared sample is read from its artifact, never the seed assets.
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = path.join(dir, "sample.libredb");
     const savedAssets = process.env.SEED_ASSETS_DIR;
     delete process.env.SEED_ASSETS_DIR;
@@ -534,7 +545,6 @@ describe("GET /api/connections/managed", () => {
       await seedSamples();
       const admin = await (await GET()).json();
       expect(admin.unavailableSamples).toEqual([
-        { seedId: "sqlite-embedded-sample", name: "Sample (Employees)", reason: "asset-directory-unset", sentence },
         { seedId: "libredb-embedded-sample", name: "Sample (LibreDB)", reason: "asset-directory-unset", sentence },
       ]);
 
@@ -545,7 +555,6 @@ describe("GET /api/connections/managed", () => {
       ]);
     } finally {
       resetSampleSeedStates();
-      delete process.env.SQLITE_EMBEDDED_SAMPLE_PATH;
       delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
       if (savedAssets === undefined) delete process.env.SEED_ASSETS_DIR;
       else process.env.SEED_ASSETS_DIR = savedAssets;
@@ -557,11 +566,12 @@ describe("GET /api/connections/managed", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-unreadable-sample-"));
     const blocker = path.join(dir, "a-regular-file");
     writeFileSync(blocker, "");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = path.join(blocker, "sample-employees.db");
+    const planted = plantDeclaredSample(path.join(dir, "artifact"));
+    process.env[PLANTED_SAMPLE_PATH] = path.join(blocker, PLANTED_SAMPLE_FILE);
     process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
     process.env.SEED_ASSETS_DIR = path.resolve(__dirname, "../../../seed-assets");
     try {
-      await seedSamples();
+      await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
       const admin = await GET();
       expect(admin.status).toBe(200);
       const adminData = await admin.json();
@@ -576,7 +586,7 @@ describe("GET /api/connections/managed", () => {
       expect(userData.unavailableSamples).toEqual([]);
     } finally {
       resetSampleSeedStates();
-      delete process.env.SQLITE_EMBEDDED_SAMPLE_PATH;
+      delete process.env[PLANTED_SAMPLE_PATH];
       delete process.env.LIBREDB_EMBEDDED_SAMPLE;
       delete process.env.SEED_ASSETS_DIR;
       rmSync(dir, { recursive: true, force: true });

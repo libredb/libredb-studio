@@ -4,6 +4,7 @@ import { typeIdRow } from "@/lib/db/type-id";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { censusConnection } from "./census-connection";
+import { censusOf } from "./engine-census";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /**
@@ -100,7 +101,7 @@ export const FIELD_RULE_VALUES: readonly unknown[] = Object.freeze([
   "/./a",
   "/a/..",
   "/API",
-  "/rabbitmq",
+  "/broker",
   "/a/api",
   "/a/api/",
   "/apix",
@@ -163,23 +164,14 @@ export const FIELD_RULE_VALUES: readonly unknown[] = Object.freeze([
 ]);
 
 /**
- * What each engine's base adds to its census connection (tests/helpers/census-connection.ts), so the base passes its
- * own rules and, on loopback, its provider's checks: Snowflake's Account must be an account identifier and its role a
- * word, and RabbitMQ's management port is 1, the census's unconnected port, so nothing real is ever reached.
- */
-const BASE_OVERRIDES: Partial<Record<DatabaseType, Partial<Record<ConnectionField, unknown>>>> = {
-  snowflake: { host: "myorg-myaccount", role: "analyst" },
-  rabbitmq: { port: 1 },
-};
-
-/**
- * An engine's base connection: its census connection with `BASE_OVERRIDES`.
+ * An engine's base connection: its census connection with what its census states the base adds to it
+ * (`fieldRuleBaseOverrides` in tests/helpers/engine-census/index.ts, each engine's reason beside its value).
  *
  * @throws {Error} When the shared rules refuse the base itself, naming the engine and the sentence, since every entry
  * built on a refused base would then be refused for the base's field and not its own.
  */
 export function fieldRuleBase(type: DatabaseType): DatabaseConnection {
-  const base = { ...censusConnection(type), ...BASE_OVERRIDES[type] } as DatabaseConnection;
+  const base = { ...censusConnection(type), ...censusOf(type).fieldRuleBaseOverrides } as DatabaseConnection;
   const refusal = connectionFieldRefusal(typeIdRow(CONNECTION_FORM, type), base);
   if (refusal !== undefined) throw new Error(`${type}'s base connection is refused by its own field rules: ${refusal}`);
   return base;

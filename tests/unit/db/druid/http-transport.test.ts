@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { DruidHttpTransport } from "@/lib/db/providers/sql/druid/http-transport";
 import { DRUID_TRANSPORT_FAILURE, DruidTransportError } from "@/lib/db/providers/sql/druid/transport";
 import { ConnectionError, DatabaseConfigError } from "@/lib/db/errors";
+import { TunnelCertificateNameError } from "@/lib/db/http/egress-policy";
 import type { DatabaseConnection, DatabaseType } from "@/lib/db/types";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 
@@ -876,6 +877,21 @@ describe("DruidHttpTransport transport failures", () => {
     const error = await captureError(() => makeTransport().query("SELECT 1"));
 
     expect(error.message).toBe("Druid request failed: connection refused at 127.0.0.1:8888");
+    expect(error.category).toBe(DRUID_TRANSPORT_FAILURE);
+  });
+
+  // Through an SSH tunnel the certificate name check fails with a sentence naming the far end and no code.
+  test("a certificate that does not name the tunnel's far end is a TLS failure that keeps its sentence", async () => {
+    handler = () => {
+      throw new TunnelCertificateNameError("db.far.test");
+    };
+
+    const error = await captureError(() => makeTransport().query("SELECT 1"));
+
+    expect(error.failure).toBe("tls");
+    expect(error.message).toBe(
+      "Druid request failed: the server's certificate does not name db.far.test, the host the SSH tunnel forwards to (ERR_TLS_CERT_ALTNAME_INVALID)",
+    );
     expect(error.category).toBe(DRUID_TRANSPORT_FAILURE);
   });
 

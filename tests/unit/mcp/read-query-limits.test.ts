@@ -26,6 +26,10 @@ import {
 } from "@/lib/db/errors";
 import { rowBudgetRefusal } from "@/lib/db/providers/document/mongodb/agent-read";
 import { READ_QUERY_FORMS, readQueryFormsOf } from "@/lib/sql/read-query-forms";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { analyzeQuery } from "@/lib/db/utils/query-limiter";
+import { mcpStatementToolFor } from "@/lib/mcp/tools/statement-arms";
+import type { DatabaseType } from "@/lib/types";
 import {
   MSSQL_CUT_VALUE_PREFIX,
   MSSQL_SERIALISED_PREFIX,
@@ -66,6 +70,10 @@ import {
 } from "@/lib/mcp/tools/read-query-limits";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
+import { mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
+import { plantedEngineId } from "../../helpers/generator-engine";
+import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
+import { type EditableEngine, withCatalog, withHostPaging } from "../../helpers/package-catalog";
 
 const ROWS =
   "The result has more than 1000 rows, the most this server reads for one call. Add a LIMIT of 1000 or less, or remove your own LIMIT and page with offset.";
@@ -96,8 +104,6 @@ const OWN_LIMIT_MSSQL =
 describe("the texts", () => {
   test("are the design's words", () => {
     expect(inSqlPaging("postgres")).toBe("Page it in SQL: LIMIT n OFFSET m.");
-    expect(inSqlPaging("clickhouse")).toBe("Page it in SQL: LIMIT n OFFSET m.");
-    expect(inSqlPaging("libsql")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("influxdb3")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("opensearch")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("couchbase")).toBe("Page it in SQL: LIMIT n OFFSET m.");
@@ -108,7 +114,7 @@ describe("the texts", () => {
     expect(inSqlPaging("mssql")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(inSqlPaging("oracle")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(inSqlPaging("db2")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
-    expect(moreRowsThanPageableHint("sqlite")).toBe(
+    expect(moreRowsThanPageableHint("postgres")).toBe(
       "More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
     );
     expect(moreRowsThanPageableHint("elasticsearch")).toBe(
@@ -128,9 +134,9 @@ describe("the texts", () => {
       "The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE.",
     );
     expect(
-      profileRefusalText("the engine has no read-only statement path", "PostgreSQL and SQLite", "run_read_query"),
+      profileRefusalText("the engine has no read-only statement path", "PostgreSQL and DuckDB", "run_read_query"),
     ).toBe(
-      "run_read_query cannot run on this connection: the engine has no read-only statement path. It runs on PostgreSQL and SQLite.",
+      "run_read_query cannot run on this connection: the engine has no read-only statement path. It runs on PostgreSQL and DuckDB.",
     );
   });
 
@@ -163,14 +169,10 @@ describe("the texts", () => {
 });
 
 /**
- * The statements each served engine takes, among those the fence admits, as measured on 2026-10-27: SQLite 3.53.4 and
- * SQL Server 2022 refuse `TABLE`, SQL Server also refuses a bare `VALUES` and has no `EXPLAIN`, and MariaDB 11.8
- * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. ClickHouse
- * 26.7.1.1315, measured on 2026-11-01, answers a bare `VALUES` and `TABLE` with a syntax error (code 62) and runs
- * `EXPLAIN`. libSQL (sqld 0.24.33), measured on 2026-11-01 with a read-only token, runs a bare `VALUES` and `EXPLAIN`
- * (`EXPLAIN QUERY PLAN` too) and answers `TABLE` and `EXPLAIN ANALYZE` with a syntax error, as SQLite does. InfluxDB 3
- * Core 3.12.0, measured on 2026-11-01 through the agent read-only path, runs a bare `VALUES` and `EXPLAIN` (`VERBOSE`
- * too), answers `TABLE` with a parser error, and runs `EXPLAIN ANALYZE`, which the fence refuses. Elasticsearch
+ * The statements each served engine takes, among those the fence admits, as measured on 2026-10-27: SQL Server 2022
+ * refuses `TABLE` and a bare `VALUES` and has no `EXPLAIN`, and MariaDB 11.8
+ * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. InfluxDB 3 Core 3.12.0, measured on 2026-11-01 through the agent read-only path, runs a bare `VALUES`
+ * and `EXPLAIN` (`VERBOSE` too), answers `TABLE` with a parser error, and runs `EXPLAIN ANALYZE`, which the fence refuses. Elasticsearch
  * 9.1.4, measured on 2026-11-01 through the agent read-only path, runs a `SELECT` and `EXPLAIN`, parses a `WITH` but
  * reads a name it defines as an index ("Unknown index"), and refuses `VALUES`, `TABLE` and `EXPLAIN ANALYZE` in its
  * grammar. OpenSearch 3.8.0, measured on 2026-11-02 through the agent read-only path, runs a `SELECT` and pages it
@@ -191,12 +193,9 @@ describe("the texts", () => {
 describe("the accepted forms each engine's refusal names", () => {
   test.each([
     ["postgres", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
-    ["sqlite", "a SELECT (a WITH is fine), VALUES, or EXPLAIN"],
     ["duckdb", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
     ["mssql", "a SELECT (a WITH is fine)"],
     ["mysql", "a SELECT (a WITH is fine), VALUES, TABLE (MySQL, not MariaDB), or EXPLAIN without ANALYZE"],
-    ["clickhouse", "a SELECT (a WITH is fine), or EXPLAIN without ANALYZE"],
-    ["libsql", "a SELECT (a WITH is fine), VALUES, or EXPLAIN"],
     ["influxdb3", "a SELECT (a WITH is fine), VALUES, or EXPLAIN without ANALYZE"],
     [
       "elasticsearch",
@@ -216,10 +215,6 @@ describe("the accepted forms each engine's refusal names", () => {
     );
   });
 
-  test("a SQLite refusal no longer offers TABLE", () => {
-    expect(fenceRefusalText("NON_READ_STATEMENT", "sqlite")).not.toContain("TABLE");
-  });
-
   test("every engine run_read_query serves has a row", () => {
     for (const type of RUN_READ_QUERY_TYPES) expect(READ_QUERY_FORMS[type]).not.toBeNull();
   });
@@ -232,33 +227,112 @@ describe("the accepted forms each engine's refusal names", () => {
 
   test("an engine with no row is refused by name, never answered with another engine's forms", () => {
     expect(READ_QUERY_FORMS.mongodb).toBeNull();
-    expect(() => readQueryFormsOf("mongodb")).toThrow("run_read_query has no accepted-forms row for mongodb");
+    expect(() => readQueryFormsOf(servedEngineRecord("mongodb"))).toThrow(
+      "run_read_query has no read query forms for mongodb",
+    );
+  });
+});
+
+/**
+ * A package engine's words, read from its record: a planted engine whose declaration states host paging, an unpaged
+ * ending of made-up words (`KEEP <word>`), a trailing limit clause of made-up words (`HOLD FAST`) and its read query
+ * forms, whose statements are a marker generated at run time, so no bundled row can answer them.
+ */
+/** The message `read` throws, or a sentence saying it threw none. */
+function messageThrownBy(read: () => unknown): string {
+  try {
+    read();
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return "threw nothing";
+}
+
+describe("a package engine's read query forms", () => {
+  const FORMED = plantedEngineId();
+  const UNFORMED = plantedEngineId();
+  const STATEMENTS = `a SELECT, or a planted ${randomUUID()}`;
+  const declare = (engine: EditableEngine) => {
+    withHostPaging([{ source: "\\bKEEP\\s+[A-Z]+\\s*$", flags: "i" }])(engine);
+    (engine.sqlText.grammar as { trailingLimitClauses: unknown[] }).trailingLimitClauses = [
+      { source: "\\s+HOLD\\s+FAST\\s*$", flags: "i" },
+    ];
+  };
+  const formed = () => mcpPackageSqlCatalog({ id: FORMED, statements: STATEMENTS, declare });
+  const unformed = () => mcpPackageSqlCatalog({ id: UNFORMED, statements: null, declare });
+  const NOT_PAGEABLE = "This statement's result cannot be paged. Call again without offset.";
+  const TEXTS: readonly (readonly [string, (type: DatabaseType) => unknown])[] = [
+    ["pagesWithOffset", (type) => pagesWithOffset(type)],
+    ["tooLargeTextsOf", (type) => tooLargeTextsOf(type)],
+    ["inSqlPaging", (type) => inSqlPaging(type)],
+    ["moreRowsThanPageableHint", (type) => moreRowsThanPageableHint(type)],
+    ["offsetRefusalText", (type) => offsetRefusalText("SELECT n FROM t", type)],
+    ["fenceRefusalText", (type) => fenceRefusalText("NON_READ_STATEMENT", type)],
+  ];
+
+  test("a package engine's refusals and paging words are its declared row's, and an engine that declares none is not served the tool", async () => {
+    await withCatalog(formed(), () => {
+      const type = FORMED as DatabaseType;
+      expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
+        `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${STATEMENTS}.`,
+      );
+      expect(pagesWithOffset(type)).toBe(true);
+      expect(inSqlPaging(type)).toBe("Page it in SQL: LIMIT n OFFSET m.");
+      expect(moreRowsThanPageableHint(type).endsWith("Page it in SQL: LIMIT n OFFSET m.")).toBe(true);
+      expect(tooLargeTextsOf(type)).toEqual({});
+      expect(offsetRefusalText("VALUES (1)", type)).toBe(NOT_PAGEABLE);
+      expect(offsetRefusalText("EXPLAIN SELECT 1", type)).toBe(NOT_PAGEABLE);
+      expect(offsetRefusalText("SELECT n FROM t LIMIT 4", type)).toBe(OWN_LIMIT);
+      expect(offsetRefusalText("SELECT n FROM t KEEP alive", type)).toBe(
+        "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
+      );
+    });
+    await withCatalog(unformed(), () => {
+      const type = UNFORMED as DatabaseType;
+      // The premise: Studio writes its pages, and its record holds no forms.
+      expect(servedEngineRecord(type).paging).not.toBeNull();
+      expect(servedEngineRecord(type).readQueryForms).toBeNull();
+      for (const [label, text] of TEXTS) {
+        expect([label, messageThrownBy(() => text(type))]).toEqual([
+          label,
+          `run_read_query has no read query forms for ${UNFORMED}`,
+        ]);
+      }
+      expect(mcpStatementToolFor(type)).toBeNull();
+    });
+  });
+
+  test("a package engine's offset refusal reads its statement under the grammar its record holds", async () => {
+    const sql = "SELECT n FROM t LIMIT 5 HOLD FAST";
+    // The no-connection grammar reads no bound at the end of this statement.
+    expect(analyzeQuery(sql).hasLimit).toBe(false);
+    await withCatalog(formed(), () => {
+      expect(offsetRefusalText(sql, FORMED as DatabaseType)).toBe(OWN_LIMIT);
+    });
+  });
+
+  // A characterization: each text refuses such a value by name before this change, and keeps doing so when it reads
+  // the engine's record.
+  test("every text refuses a value that names no engine by name", () => {
+    for (const [label, value] of OUTSIDE_THE_UNION) {
+      for (const [name, text] of TEXTS) {
+        expect([label, name, refusalThrownBy(() => text(value as DatabaseType))]).toEqual([
+          label,
+          name,
+          refusalOf(value),
+        ]);
+      }
+    }
   });
 });
 
 describe("the offset rule", () => {
   test.each([
-    ["SELECT id FROM numbers LIMIT 10", "sqlite", OWN_LIMIT],
     ["SELECT TOP 5 id FROM numbers", "mssql", OWN_LIMIT_MSSQL],
-    ["SELECT id FROM numbers", "sqlite", "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m."],
     [
       "SELECT id FROM numbers",
       "mssql",
       "This query cannot be paged with offset. Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.",
-    ],
-    ["SELECT id FROM numbers LIMIT 5", "clickhouse", OWN_LIMIT],
-    [
-      "SELECT id FROM numbers SETTINGS max_threads = 1",
-      "clickhouse",
-      "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
-    ],
-    ["SELECT id FROM numbers ORDER BY id LIMIT 2 OFFSET 1", "libsql", OWN_LIMIT],
-    ["SELECT id FROM numbers", "libsql", "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m."],
-    ["VALUES (1), (2), (3)", "libsql", "This statement's result cannot be paged. Call again without offset."],
-    [
-      "EXPLAIN QUERY PLAN SELECT id FROM numbers",
-      "libsql",
-      "This statement's result cannot be paged. Call again without offset.",
     ],
     ["SELECT room FROM home ORDER BY time LIMIT 2 OFFSET 1", "influxdb3", OWN_LIMIT],
     ["SELECT room FROM home", "influxdb3", "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m."],
@@ -332,7 +406,6 @@ describe("the offset rule", () => {
       "couchbase",
       "This statement's result cannot be paged. Call again without offset.",
     ],
-    ["VALUES (1), (2), (3)", "sqlite", "This statement's result cannot be paged. Call again without offset."],
     ["TABLE numbers", "postgres", "This statement's result cannot be paged. Call again without offset."],
     ["EXPLAIN SELECT id FROM numbers", "duckdb", "This statement's result cannot be paged. Call again without offset."],
   ] as const)("answers %p on %s with the case that applies", (sql, type, expected) => {
@@ -518,7 +591,7 @@ describe("a failure is answered by its class", () => {
     expect(classifyReadQueryFailure(new RowBudgetRefusal(words(), "oracle"), 1_000, deadline, texts)).toEqual(
       tooLarge(texts.rows ?? ""),
     );
-    for (const type of ["postgres", "mssql", "clickhouse", "opensearch"] as const) {
+    for (const type of ["postgres", "mssql", "opensearch"] as const) {
       expect(tooLargeTextsOf(type)).toEqual({});
     }
   });
@@ -599,8 +672,8 @@ describe("raceDeadline", () => {
 
 describe("acquireWithinCall", () => {
   const soon = () => Date.now() + 1_000;
-  const listed = { id: "seed:shop", type: "sqlite" } as ManagedConnection;
-  const provider = { type: "sqlite" } as DatabaseProvider;
+  const listed = { id: "seed:shop", type: "acmeengine" } as unknown as ManagedConnection;
+  const provider = { type: "acmeengine" } as unknown as DatabaseProvider;
 
   /** A call whose context's acquisition is `acquire`, under the request signal `signal`. */
   function callWith(

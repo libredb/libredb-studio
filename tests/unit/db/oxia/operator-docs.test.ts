@@ -1,6 +1,6 @@
 /**
- * What the operator-facing files say about Oxia: the read-only seed fixture, the `dataServers` row of
- * `docs/SEED_CONNECTIONS.md`, and the control rows 3.8, 3.14 and 3.15 and the Known limits of `docs/SECURITY.md`.
+ * What the operator-facing files say about Oxia: the read-only seed fixture, and the control rows 3.8, 3.14 and 3.15
+ * and the Known limits of `docs/SECURITY.md`.
  */
 import { statementLanguageFamilyDirectory } from "../../../helpers/statement-language-family";
 import { SeedConfigSchema } from "@/lib/seed/types";
@@ -71,7 +71,7 @@ const CONTROL_3_14 =
 const CONTROL_3_15 =
   "On an Oxia connection, the client can call only `GetShardAssignments`, `Read`, `List`, `RangeScan` and the health check, every key under `__oxia/` is refused before any call, internal keys are never requested, and the admin port is never dialled";
 
-describe("the seed fixture, SEED_CONNECTIONS.md and SECURITY.md on Oxia", () => {
+describe("the seed fixture and SECURITY.md on Oxia", () => {
   test("the read-only seed fixture loads, and the same seed with mcp is refused", () => {
     const file = parseYaml(read(SEED_FIXTURE)) as { connections: Record<string, unknown>[] };
     const parsed = SeedConfigSchema.safeParse(file);
@@ -90,12 +90,6 @@ describe("the seed fixture, SEED_CONNECTIONS.md and SECURITY.md on Oxia", () => 
     );
   });
 
-  test("SEED_CONNECTIONS.md has the dataServers row", () => {
-    const row = rowOf(read("docs/SEED_CONNECTIONS.md"), "`connections[].dataServers`");
-    expect(row).toBeDefined();
-    for (const words of ["Oxia only", "resolved", "Not a secret"]) expect(row).toContain(words);
-  });
-
   test("SECURITY.md rows 3.14 and 3.15 are Oxia's leader and call controls, with their files", () => {
     const expected = [
       {
@@ -104,7 +98,7 @@ describe("the seed fixture, SEED_CONNECTIONS.md and SECURITY.md on Oxia", () => 
         enforcedIn: [
           `${PROVIDER_DIRECTORY}/connection-options.ts`,
           `${PROVIDER_DIRECTORY}/grpc-client.ts`,
-          "src/lib/db/grpc/credentials.ts",
+          "packages/provider-sdk/src/grpc/credentials.ts",
         ],
         verifiedBy: [
           "tests/unit/db/oxia/connection-options.test.ts",
@@ -153,7 +147,7 @@ describe("the seed fixture, SEED_CONNECTIONS.md and SECURITY.md on Oxia", () => 
 
   test("SECURITY.md's Known limits give Oxia's two facts", () => {
     expect(knownLimit("**The HTTP destination guard is opt-in and address-based.**")).toContain(
-      "Oxia is reached over gRPC, as Milvus is, and is outside this guard: grpc-js resolves names itself, so an address check would be believed and not hold; a pinned gRPC guard is a backlog entry (D212).",
+      "Each leader an Oxia server lists is checked the same way before its channel dials.",
     );
     expect(knownLimit("**Oxia has no authorization.**")).toBe(
       "- **Oxia has no authorization.** A token that authenticates reads and writes every namespace, so Studio's read-only mode is a property of what Studio sends (it has no write call at all, row 3.15), never of the token. A standalone server has no authentication. An advertised leader decides where reads go, which row 3.14 bounds, and a Data servers entry is the operator's statement that the token may go there.",

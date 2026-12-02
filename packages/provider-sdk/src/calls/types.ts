@@ -28,10 +28,14 @@ import type {
   MonitoringPanels,
   ObjectsCalls,
   ProviderManifest,
+  TestConnectionCalls,
   TlsMode,
 } from "../manifest/manifest-types.generated";
 import type { SessionState } from "../errors";
+import type { SocketEgress } from "./egress";
 import type { EnvReader } from "./env";
+import type { ProviderFunctions } from "./functions";
+import type { SparseEncoding, VectorDType, VectorKind } from "../vector/types";
 
 /** The provider contract this SDK's calls serve, the one the manifest schema names. */
 export const PROVIDER_CONTRACT = "0.1" satisfies ProviderManifest["contract"];
@@ -58,9 +62,14 @@ export type TransactionAction = (typeof TRANSACTION_ACTIONS)[number];
 
 /**
  * The optional object facets, the keys of `$defs/objectsCalls`, in schema order. Each is the path to its function under
- * the implementation's `objects`, and the manifest's `calls.objects` declares each as offered or not.
+ * the implementation's `objects`, and the manifest's `calls.objects` declares each as offered or not; `keyScan`, added
+ * after M-8's amendment, may be left out, which reads as not offered.
  */
-export const OBJECTS_FACETS = Object.freeze(["tree", "source"] as const) satisfies readonly (keyof ObjectsCalls)[];
+export const OBJECTS_FACETS = Object.freeze([
+  "tree",
+  "source",
+  "keyScan",
+] as const) satisfies readonly (keyof ObjectsCalls)[];
 
 export type ObjectsFacet = (typeof OBJECTS_FACETS)[number];
 
@@ -111,6 +120,17 @@ export const MONITORING_FACETS = Object.freeze([
 export type MonitoringFacet = (typeof MONITORING_FACETS)[number];
 
 /**
+ * The Test Connection facets, the keys of `$defs/testConnectionCalls`, in schema order. Each is the path to its function
+ * under the implementation's `testConnection`, and the manifest's `calls.testConnection` declares each as offered or
+ * not; the segment, added after M-8's amendment, may be left out, which reads as no facet offered.
+ */
+export const TEST_CONNECTION_FACETS = Object.freeze([
+  "check",
+] as const) satisfies readonly (keyof TestConnectionCalls)[];
+
+export type TestConnectionFacet = (typeof TEST_CONNECTION_FACETS)[number];
+
+/**
  * The call that serves each agent reading, `$defs/agentReading`, in schema order: the monitoring panel of
  * `$defs/monitoringPanels` whose `monitoring.panel` call reads it, or null for `health`, which the mandatory health
  * call serves. An engine's reading is admitted where that call is offered (clause C-4).
@@ -151,6 +171,43 @@ export interface CallContext {
   readonly signal: AbortSignal;
   /** The package's declared environment, read through the host. */
   readonly env: EnvReader;
+  /**
+   * The host's socket egress service, through which the package resolves each host it dials. Studio's host passes it
+   * on every call; a context without it is one another host or a test built, and the package dials nothing under it.
+   */
+  readonly socketEgress?: SocketEgress;
+  /**
+   * The billed-read allowance of the agent run, or of the single call, the read-only execute belongs to. Studio's host
+   * passes it only on a read-only execute whose caller carries one; every other context carries none.
+   */
+  readonly readAllowance?: ReadAllowance;
+
+  /**
+   * The version of Studio the call runs in, as its build reports it, data like the deadline. Studio's host passes it on
+   * every call when its build reports a version; a context without it is one another host or a test built, or one of a
+   * build that reports no version, and the package then names no version.
+   */
+  readonly studioVersion?: string;
+}
+
+/**
+ * The host's billed-read allowance service (`CallContext.readAllowance`): the ledger of what one agent run, or one call
+ * that has no run, may spend on an engine that bills every read. The unit is the engine's billed read.
+ *
+ * A package charges BEFORE it sends a request, with what the request may cost at most, so a read past the allowance is
+ * refused without being sent. `charge` is synchronous, so a package keeps its own check of `spent()` and its charge in
+ * one synchronous block, which no other statement of the run can split.
+ */
+export interface ReadAllowance {
+  /** The billed reads spent so far, what the run spent before this call included. */
+  spent(): number;
+  /**
+   * Spends `units` billed reads, or refuses the whole charge and spends nothing. The refusal it throws is the host's,
+   * which the package passes on unchanged, so Studio answers it as its own; a package never constructs one.
+   *
+   * @throws {RangeError} When `units` is no positive whole number, the package's own defect.
+   */
+  charge(units: number): void;
 }
 
 /**
@@ -205,14 +262,26 @@ export interface AdmittedHostPaths {
 /** One value of a connection field, as the connection holds it. */
 export type ConnectionFieldValue = string | number | boolean | readonly string[];
 
-/** The connection's values, keyed by the contract's field names; a field the connection does not set is absent. */
-export type ConnectionFieldValues = { readonly [Field in FieldName]?: ConnectionFieldValue };
+/** The values of the contract's connection fields, keyed by field name; a field the connection does not set is absent. */
+export type ContractFieldValues = { readonly [Field in FieldName]?: ConnectionFieldValue };
+
+/**
+ * The connection's values, keyed by the contract's field names and by the name of each field the engine declares for
+ * itself (`connection.declaredFields` of its manifest); a field the connection does not set is absent.
+ */
+export type ConnectionFieldValues = ContractFieldValues & {
+  readonly [declaredField: string]: ConnectionFieldValue | undefined;
+};
 
 /** What the host decided the session may do. */
 export interface OpenPolicy {
   /** Open the session under an execution profile's read-only boundary. */
   readonly readOnly: boolean;
-  /** Whether the session will be sent statements under that boundary, so a provider that proves it at open does. */
+  /**
+   * Whether the session will be sent the statements a model or a caller wrote under that boundary, so a provider that
+   * proves it at open does. A session opened with `readOnly` and not this is sent no statement but one the engine's own
+   * SQL dialect composed (clause M-69).
+   */
   readonly sendsStatements: boolean;
   /** Whether a statement may reach files and the network beyond the database's own. */
   readonly allowExternalFileAccess: boolean;
@@ -245,7 +314,10 @@ export interface OpenContext extends CallContext {
   readonly connection: ConnectionFieldValues;
   /** Where the tunnel core opened forwards to; present only when the session runs through one. */
   readonly tunnelFarEnd?: TunnelFarEnd;
-  /** The route of the connection's SSH tunnel, its switch, bastion and user length-framed; present when it has one. */
+  /**
+   * The route of the connection's SSH tunnel, its switch, bastion and user length-framed; present only where a host
+   * states it hands it, and never handed by Studio's host, where a package keys nothing on the route.
+   */
   readonly tunnelRoute?: string;
   /**
    * The file a local-file engine opens, as core admitted it: an absolute path, or `:memory:`. The provider opens it and
@@ -254,6 +326,11 @@ export interface OpenContext extends CallContext {
   readonly admittedFile?: string;
   /** The files the connection's host path fields name, as core admitted them. */
   readonly admittedHostPaths?: AdmittedHostPaths;
+  /**
+   * The absolute root of the state directory the package's manifest states (`runtime.stateDirectory`), as the host
+   * resolved it at this open. The host creates nothing there; absent where the manifest states none.
+   */
+  readonly stateDirectory?: string;
   readonly tls?: TlsSettings;
   readonly egress: EgressDecision;
   readonly trust: TrustMaterial;
@@ -279,7 +356,8 @@ export type EngineMaintenance = Pick<Facets, "maintenance" | "maintenanceSpecs">
  * What a session answers narrower than its manifest's `calls`: a closed object at the paths of `calls`, every key
  * optional, every value a subset of the declared one. A key left out keeps the declared value. A later surface adds its
  * own top-level key: `maintenance` holds the placements the session's server accepts, one item for each operation the
- * provider measured, which only withdraw what the session's engine declares.
+ * provider measured, which only withdraw what the session's engine declares, and `runsStatements` states where the
+ * session's statements run.
  */
 export interface Refinement {
   readonly calls?: {
@@ -292,6 +370,7 @@ export interface Refinement {
     readonly objects?: {
       readonly tree?: FacetOffer;
       readonly source?: FacetOffer;
+      readonly keyScan?: FacetOffer;
     };
     readonly maintenance?: {
       readonly run?: FacetOffer;
@@ -303,12 +382,20 @@ export interface Refinement {
     };
   };
   readonly maintenance?: readonly MaintenanceAccepted[];
+  /**
+   * That the session's statements run on the host's own thread, so the host answers no other request while one of them
+   * runs; `"on-host-thread"` is the member's one value, and a session whose statements run elsewhere leaves the member
+   * out. It withdraws no call and offers none: a session that cannot cancel a statement also withdraws
+   * `calls.console.cancel`. The host answers it to the editor, which then offers no control that waits on a running
+   * statement.
+   */
+  readonly runsStatements?: "on-host-thread";
 }
 
 /**
  * What `open` answers: the session handle, which the host never reads, the server's version where it reports one, a
- * refinement where the session answers less than the manifest declares, and the engine principal the session acts as
- * where the provider can name one.
+ * refinement where the session answers less than the manifest declares, the engine principal the session acts as
+ * where the provider can name one, and the cautions that apply to the connection where its engine declares any.
  */
 export interface OpenAnswer<Handle> {
   readonly handle: Handle;
@@ -319,6 +406,20 @@ export interface OpenAnswer<Handle> {
    * row names.
    */
   readonly engineUser?: string;
+  /**
+   * The cautions of the engine's declaration that apply to the connection, each named by its id with the counts its
+   * declaration states, in the order Studio shows them (docs/providers/CONTRACT.md, clauses M-93 and C-120). Only Test
+   * Connection reads them, showing each declared sentence with its counts; an open for any other caller may answer them,
+   * and nothing reads them there.
+   */
+  readonly cautions?: readonly OpenCaution[];
+}
+
+/** One caution an open names: the id of a caution its engine declares, and a count for each value that caution states. */
+export interface OpenCaution {
+  readonly id: string;
+  /** Each value the caution declares, by its name: an integer from 0 to 2^31 - 1; absent where it declares none. */
+  readonly values?: Readonly<Record<string, number>>;
 }
 
 /** The page the host asks for, its bound resolved by the host: a limit and an offset, or every row. */
@@ -333,7 +434,8 @@ export interface ReadBudget {
 /**
  * A read-only execute (clause C-78): the statement runs on the session's read-only boundary, its answer within the
  * budget's rows and bytes or refused, never truncated, in the mode asked for. Its time is the call's deadline, so it
- * carries none of its own.
+ * carries none of its own, and the billed-read allowance of the run it belongs to rides on the call's context
+ * (`CallContext.readAllowance`), never in the request.
  */
 export interface ReadOnlyExecute {
   readonly budget: ReadBudget;
@@ -372,12 +474,22 @@ export interface Warning {
   readonly severity?: string;
 }
 
-/** A column that holds vectors: their kind, element type, dimension and, for a sparse column, its cell encoding. */
+/**
+ * A column that holds vectors: their kind, element type, dimension and, for a sparse column, its cell encoding. The
+ * host reads it as a closed record (`checkExecuteAnswer`) and refuses an answer whose shape is outside these types or
+ * breaks the pairing `sparseEncoding` states, and the results grid draws a cell as a vector only under its column's
+ * shape.
+ */
 export interface VectorColumnShape {
-  readonly kind: "dense" | "sparse" | "multi";
-  readonly dtype: "float32" | "float64" | "float16" | "bfloat16" | "int8" | "uint8" | "binary";
+  readonly kind: VectorKind;
+  readonly dtype: VectorDType;
+  /**
+   * Elements per vector, bits for a binary vector, and the size of one row for a multivector; null for a sparse
+   * column and where the engine declares no dimension. A count otherwise: a non-negative safe integer.
+   */
   readonly dimension: number | null;
-  readonly sparseEncoding?: "index-map" | "indices-values";
+  /** How a sparse cell is encoded: set on every sparse column and on no other. */
+  readonly sparseEncoding?: SparseEncoding;
 }
 
 /** One column of a result: its name, unique in its result, its type as the engine spells it, and its vector shape. */
@@ -715,12 +827,46 @@ export interface SourceRequest {
 }
 
 /**
+ * One page of a walk of the engine's key space, under the shape the engine's object model states (`keyScan`): from
+ * `cursor`, in the shape's spelling (`"0"` starts a walk), at most `count` keys, from 1 to the shape's `maxCount`, and,
+ * where `pattern` is sent, only keys that begin with it, under the shape's prefix pattern. An absent pattern walks
+ * every key.
+ */
+export interface KeyScanRequest {
+  readonly cursor: string;
+  readonly pattern?: string;
+  readonly count: number;
+}
+
+/**
+ * What one page of a key scan answers: the keys it read, each once, at most the request's count and each beginning
+ * with its pattern; the cursor of the next page in the shape's spelling, `"0"` where the walk reached its end; a short
+ * descriptor of a key, by key, where the engine has one; the walk's total in the shape's `totalScope`, 0 under `none`;
+ * where the page read keys it left out, how many and why; and, where the engine cannot establish that the read is
+ * complete, what it can say about it: `incomplete` where it can prove the read short and `unknown` otherwise, why the
+ * read stopped, and each loss it can prove, every one a sentence.
+ */
+export interface KeyScanAnswer {
+  readonly keys: readonly string[];
+  readonly cursor: string;
+  readonly types: Readonly<Record<string, string>>;
+  readonly total: number;
+  readonly skipped?: { readonly count: number; readonly reason: string };
+  readonly readOutcome?: {
+    readonly scope: "incomplete" | "unknown";
+    readonly endReason: string;
+    readonly provenLoss?: readonly string[];
+  };
+}
+
+/**
  * The object facets. Each is implemented exactly when the manifest's `calls.objects` offers it. Written as methods so
  * an implementation over its own handle type is a `ProviderImpl<unknown>` too.
  */
 export interface ObjectsImpl<Handle> {
   tree?(handle: Handle, request: TreeRequest, ctx: CallContext): Promise<TreeAnswer>;
   source?(handle: Handle, request: SourceRequest, ctx: CallContext): Promise<ObjectSourceDocument>;
+  keyScan?(handle: Handle, request: KeyScanRequest, ctx: CallContext): Promise<KeyScanAnswer>;
 }
 
 /**
@@ -1019,6 +1165,53 @@ export interface HealthInfo {
   readonly activeSessions: readonly ActiveSession[];
 }
 
+/**
+ * One caution a Test Connection check answers: `text`, the caution in the package's own words, and `id`, where the
+ * package names the caution, a stable name in a declared caution id's form, which Studio logs and never shows.
+ */
+export interface CheckCaution {
+  readonly text: string;
+  readonly id?: string;
+}
+
+/** What a Test Connection check answers: the cautions it found, in the order Studio shows them, none where it found none. */
+export interface TestConnectionCheckAnswer {
+  readonly cautions: readonly CheckCaution[];
+}
+
+/**
+ * The Test Connection facets. Each is implemented exactly when the manifest's `calls.testConnection` offers it. Written
+ * as methods so an implementation over its own handle type is a `ProviderImpl<unknown>` too.
+ */
+export interface TestConnectionImpl<Handle> {
+  /**
+   * The cautions a user's Test Connection shows beside a successful open.
+   *
+   * Studio calls it only for a user's Test Connection (the connection dialog's Test and Save, and a library host's
+   * `testConnectionWarnings`), once per test, on the handle the test's `open` answered, after that open and before its
+   * `health`; never on any other path, so a check may send what no other call should. It answers cautions, never an
+   * error: a throw, an answer past `ctx.deadline` and an answer outside the form are the package's defect, which Studio
+   * logs and shows as its own caution that a check did not finish, with no text of the package's.
+   *
+   * `ctx.deadline` is at most `TEST_CONNECTION_CHECK_BUDGET_MS` ahead, and `ctx.signal` aborts at it: a check bounds its
+   * own probes inside it and answers what it found, naming in a caution what it did not reach, and stops when the
+   * signal aborts, since Studio then reads the session's health and closes it.
+   *
+   * A check sends only to the endpoints its open reached, under the session's TLS and through `ctx.socketEgress`, with
+   * what its open kept in the handle, and changes nothing a user could observe once it returns: a server session it
+   * creates it releases, and it may send a request the open did not, such as one without the credential, to learn what
+   * the server allows.
+   *
+   * Each caution is the package's own sentence, never a caught error's or a library's text, at most
+   * `CHECK_CAUTION_TEXT_MAX` UTF-16 code units, with no control character, line or paragraph separator, bidi control or
+   * direction mark, so a name of the server's objects it carries is written escaped; at most `CHECK_CAUTIONS_MAX` of
+   * them. Its words depend only on what the server reports, in a fixed order, since the dialog's second Save stops again
+   * on a caution that changed. Where the engine's record grants the package its own words, Studio shows each text
+   * through core's scrub; where it does not, Studio shows one sentence naming their count and logs each.
+   */
+  check?(handle: Handle, ctx: CallContext): Promise<TestConnectionCheckAnswer>;
+}
+
 /** A package's implementation: the functions the host calls, keyed by the path of each call's name. */
 export interface ProviderImpl<Handle> {
   open(ctx: OpenContext): Promise<OpenAnswer<Handle>>;
@@ -1032,6 +1225,8 @@ export interface ProviderImpl<Handle> {
   readonly maintenance?: MaintenanceImpl<Handle>;
   /** The monitoring facets; may be absent, or an empty record, when the implementation offers none. */
   readonly monitoring?: MonitoringImpl<Handle>;
+  /** The Test Connection facets; may be absent, or an empty record, when the implementation offers none. */
+  readonly testConnection?: TestConnectionImpl<Handle>;
 }
 
 /**
@@ -1043,4 +1238,9 @@ export interface ProviderModule {
   /** A deep-frozen copy of the manifest the package passed; the schema admits it at the loader, not here. */
   readonly manifest: unknown;
   readonly impl: ProviderImpl<unknown>;
+  /**
+   * The package's function table, by engine id and then by name, present exactly where the package exports functions
+   * its manifest names at the table's slots (`FUNCTION_TABLE_SLOTS`, clause M-32).
+   */
+  readonly functions?: ProviderFunctions;
 }

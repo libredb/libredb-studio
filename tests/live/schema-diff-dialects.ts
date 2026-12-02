@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import mssql from "mssql";
 import oracledb from "oracledb";
-import { generateMigrationSQL } from "../../src/lib/schema-diff/migration-generator";
+import { generateMigrationSQL } from "../helpers/bundled-migration";
 import type { SchemaDiff, TableDiff } from "../../src/lib/schema-diff/types";
 import { splitStatements } from "../../src/lib/sql/statement-splitter";
 import { resolveSqlGrammar } from "../../src/lib/sql/grammar";

@@ -19,10 +19,9 @@
  * end run in a real browser caught it again.
  */
 
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { resolveSqlGrammar, type SqlGrammar } from "@/lib/sql/grammar";
 import { splitStatements } from "@/lib/sql/statement-splitter";
 import { type FenceTags, fenceTagEngine, isQueryFenceTag } from "@/lib/sql/fence-tags";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * The convention that makes a toolless mode's two legitimate endings mechanically
@@ -118,12 +117,11 @@ type FencedBlock = { readonly tag: string | undefined; readonly sql: string };
 
 /**
  * The connection a plan run drafted for, as the draft reader reads it: `engine`, the id a fence tag naming another
- * engine contradicts, and `dialect`, whose grammar ends an unfenced statement (undefined for an engine whose record
- * offers no legacy provider, which reads under the compatibility grammar).
+ * engine contradicts, and `grammar`, the grammar its record reads statements under, which ends an unfenced statement.
  */
 export interface PlanDraftConnection {
   readonly engine: string;
-  readonly dialect: DatabaseType | undefined;
+  readonly grammar: SqlGrammar;
 }
 
 /**
@@ -182,8 +180,8 @@ function fencedBlock(
  * composition the rail reads too, so a provider package's id and aliases name its engine
  * here as they do there. A block whose tag names an engine other than `connection.engine`
  * is not this run's deliverable; with no `connection` no tag contradicts the draft, and an
- * unfenced statement ends under `connection.dialect`'s grammar, the compatibility grammar
- * when there is none.
+ * unfenced statement ends under `connection.grammar`, the compatibility grammar when there
+ * is no `connection`.
  *
  * Fail-closed on an unrecognised tag, exactly as the rail is: a run whose only block is
  * a `bash` script drafted no statement, and the verdict reads that as the shortfall it
@@ -209,7 +207,7 @@ export function readPlanStatement(
   // only AFTER the fenced and refusal paths, which keeps every existing precedence
   // untouched: a fenced block still wins among several, and a refusal still wins over an
   // illustration the run declined to stand behind.
-  const unfenced = unfencedStatement(plain, connection?.dialect);
+  const unfenced = unfencedStatement(plain, connection === undefined ? resolveSqlGrammar() : connection.grammar);
   return unfenced === null ? { kind: "absent" } : { kind: "statement", sql: unfenced, tag: undefined };
 }
 
@@ -329,9 +327,9 @@ function closingProse(text: string): {
  * tracks string literals, comments and dollar-quoting, so `SELECT 'a;b' AS pair;` is one
  * statement and not two. Whitespace knows none of that.
  *
- * Under THIS CONNECTION'S dialect, which this reader already holds and used to pass only
- * to `fencedBlock`. Where a statement ends is exactly the question `grammar.ts` answers
- * per engine, and the answers differ on shipped ones: `//` is a line comment in CQL and
+ * Under THIS CONNECTION'S grammar, the one its engine's record reads statements under,
+ * a provider package's engine's included. Where a statement ends is exactly the question
+ * the grammar record answers per engine, and the answers differ on shipped ones: `//` is a line comment in CQL and
  * ClickHouse and an operator name or a syntax error everywhere else, so a draft whose
  * comment carried a `;` was cut at that `;` and the run recorded HALF its statement -
  * scored as a shortfall against a model that wrote a good one. The grammar record is a
@@ -347,7 +345,7 @@ function closingProse(text: string): {
  * engine, and the recorder stamps the connection's own dialect the way it does for an
  * untagged fence.
  */
-function unfencedStatement(lines: readonly string[], dialect: DatabaseType | undefined): string | null {
+function unfencedStatement(lines: readonly string[], grammar: SqlGrammar): string | null {
   const start = lines.findIndex((line) => STATEMENT_OPENER.test(line));
   if (start === -1) return null;
   const body: string[] = [];
@@ -366,7 +364,7 @@ function unfencedStatement(lines: readonly string[], dialect: DatabaseType | und
     A second statement on the SAME line has no line to cut at, so the splitter's text is the only
     answer left there; it costs that rare draft its semicolon and nothing else.
   */
-  const [first, second] = splitStatements(candidate, resolveSqlGrammar(dialect));
+  const [first, second] = splitStatements(candidate, grammar);
   const sql =
     second === undefined
       ? candidate

@@ -96,8 +96,9 @@ jobs:
         run: bun run security:check
 
       - name: Isolation ratchet counters (report only)
-        # Prints every counter of provider knowledge in core, so a milestone
-        # review reads them from this log. The gate is
+        # Prints every counter of provider knowledge in core, and the open
+        # gaps of the parity ledger, so a milestone review reads them from
+        # this log. The gate is
         # tests/unit/isolation-ratchet.test.ts inside bun run test, whose
         # output the runner prints only when it fails.
         run: bun scripts/isolation-ratchet.ts
@@ -308,7 +309,8 @@ jobs:
 
       # Production runs the Node release the Dockerfile's runner stage names, and the byte transport's refusal of a
       # link-local DNS answer with DB_HTTP_BLOCK_PRIVATE_HOSTS off rests on that runtime's Agent using the transport's
-      # own lookup, so the transport's runtime cases run once more on exactly that release, and so do the RabbitMQ AMQP
+      # own lookup, so the transport's runtime cases run once more on exactly that release, and so do the SDK request's,
+      # whose proxy rule rests on that release's own Agent reading no proxy variable, and the RabbitMQ AMQP
       # dial's and the MQTT dial's, whose egress rests on the same runtime's lookup handling, the S3 client wire cases,
       # the Snowflake key cases, whose missing and wrong passphrase codes come from that release's OpenSSL, and the
       # Redis driver cases, whose deepest readable reply depends on that release's stack and whose TLS errors come
@@ -347,12 +349,12 @@ jobs:
         with:
           node-version: ${{ steps.image-node.outputs.version }}
 
-      - name: Run the transport runtime cases, the S3 client wire cases, the RabbitMQ and MQTT dial cases, the Snowflake key cases, the Redis driver cases, the shutdown drain's channel cases, the provider built-in names and the lock command's scanner on the image's Node
+      - name: Run the transport runtime cases, the SDK request's runtime cases, the S3 client wire cases, the RabbitMQ and MQTT dial cases, the Snowflake key cases, the Redis driver cases, the shutdown drain's channel cases, the provider built-in names and the lock command's scanner on the image's Node
         env:
           IMAGE_NODE: ${{ steps.image-node.outputs.version }}
         run: |
           test "$(node --version)" = "v$IMAGE_NODE"
-          NODE_TRANSPORT_NODES="$(command -v node)" bun tests/run-tests.ts tests/unit/db/http/node-transport-runtimes.test.ts tests/unit/db/s3/client-wire.test.ts tests/unit/db/rabbitmq/dial-runtimes.test.ts tests/unit/db/mqtt/dial-runtimes.test.ts tests/unit/db/snowflake/key-runtimes.test.ts tests/integration/db/redis-driver.test.ts tests/unit/lib/shutdown-drain-runtimes.test.ts tests/unit/lib/provider-host/node-builtins-runtimes.test.ts tests/unit/scripts/providers-lock.test.ts
+          NODE_TRANSPORT_NODES="$(command -v node)" bun tests/run-tests.ts tests/unit/db/http/node-transport-runtimes.test.ts packages/provider-sdk/tests/net/request-runtimes.test.ts tests/unit/db/s3/client-wire.test.ts tests/unit/db/rabbitmq/dial-runtimes.test.ts packages/provider-mqtt/tests/unit/dial-runtimes.test.ts tests/unit/db/snowflake/key-runtimes.test.ts tests/integration/db/redis-driver.test.ts tests/unit/lib/shutdown-drain-runtimes.test.ts tests/unit/lib/provider-host/node-builtins-runtimes.test.ts tests/unit/scripts/providers-lock.test.ts
 
       - name: Upload coverage artifact
         # always(): keep the lcov available for debugging when coverage:check
@@ -970,11 +972,24 @@ jobs:
 
       - name: Sparkplug B live check
         run: |
+          # Sparkplug B is served from its provider package, so its live check drives a Studio server over HTTP
+          # against the pinned broker and the fixture's own publisher, importing nothing of Studio
+          # (packages/provider-sparkplug/tests/live/sparkplug-live.ts). The server starts from the build the
+          # "Run functional smoke" step left in .next, through the launcher `bun start` runs, which packs the bundled
+          # providers; it runs on Node, the runtime the server ships on, so no second runtime leg is needed.
+          if [ ! -f .next/BUILD_ID ]; then
+            echo "NOT MEASURED: .next/BUILD_ID is missing, so the functional smoke step left no Studio build to serve the package."
+            exit 1
+          fi
+          fixture="$PWD/packages/provider-sparkplug/tests/fixtures/docker"
+          # The broker is started from a digest, and the digest is exported so the live check holds it equal to the
+          # one the fixture's compose file pins.
           image="eclipse-mosquitto:2.0.22@sha256:199ea8ef2e35ec2b1b37e59cfd1dbae538ed4dfa4a2251a121a52215a6248a21"
           export SPARKPLUG_LIVE_DIGEST="${image#*@}"
-          trap 'docker rm -f libredb-ci-sparkplug libredb-ci-sparkplug-publisher > /dev/null 2>&1' EXIT
+          server=""
+          trap '[ -z "$server" ] || kill "$server" 2> /dev/null; docker rm -f libredb-ci-sparkplug libredb-ci-sparkplug-publisher > /dev/null 2>&1' EXIT
           docker run -d --name libredb-ci-sparkplug \
-            -v "$PWD/docker/sparkplug/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" \
+            -v "$fixture/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" \
             -p 127.0.0.1:1884:1883 "$image"
 
           # First readiness check: the broker answers about itself.
@@ -995,7 +1010,7 @@ jobs:
           fi
 
           docker run -d --name libredb-ci-sparkplug-publisher --network host \
-            -v "$PWD/docker/sparkplug:/publisher:ro" \
+            -v "$fixture:/publisher:ro" \
             python:3.14-slim@sha256:0741d101873c12ab927e6f8653feb8862b9bd58771177acb1b885b95141f91b4 \
             python3 /publisher/publisher.py --host 127.0.0.1 --port 1884
 
@@ -1018,12 +1033,39 @@ jobs:
             exit 1
           fi
 
+          # The server's credentials are made for this run and never leave it.
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export ADMIN_EMAIL=admin@libredb.org
+          admin_secret="$(openssl rand -hex 16)"
+          export ADMIN_PASSWORD="$admin_secret"
+          export USER_EMAIL=user@libredb.org
+          export USER_PASSWORD="$(openssl rand -hex 16)"
+          PORT=3030 node scripts/next-with-seed-assets.mjs start > "$RUNNER_TEMP/sparkplug-studio.log" 2>&1 &
+          server=$!
+          up=""
+          end=$((SECONDS + 120))
+          while [ "$SECONDS" -lt "$end" ]; do
+            if curl -fsS -o /dev/null http://127.0.0.1:3030/api/health; then
+              up=yes
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$up" ]; then
+            echo "NOT MEASURED: Studio did not answer /api/health on 127.0.0.1:3030 within 120 s, so the live check never ran."
+            tail -n 50 "$RUNNER_TEMP/sparkplug-studio.log"
+            exit 1
+          fi
+
           # --strict, because a SKIP keeps the exit code at 0: if the digest export above were ever
           # dropped, the digest item would skip, this step would stay green and nothing would have
           # checked which broker the run measured. In CI an item that cannot run is a failure.
-          bun tests/live/sparkplug-live-check.ts --strict
-          bun build tests/live/sparkplug-live-check.ts --target=node --outfile "$RUNNER_TEMP/sparkplug-live.mjs"
-          node "$RUNNER_TEMP/sparkplug-live.mjs" --strict
+          LIBREDB_LIVE_BASE_URL=http://127.0.0.1:3030 \
+          LIBREDB_LIVE_ADMIN_EMAIL="$ADMIN_EMAIL" \
+          LIBREDB_LIVE_ADMIN_PASSWORD="$admin_secret" \
+          LIBREDB_LIVE_SPARKPLUG_HOST=127.0.0.1 \
+          LIBREDB_LIVE_SPARKPLUG_PORT=1884 \
+            bun packages/provider-sparkplug/tests/live/sparkplug-live.ts --strict
 
       - name: SNMP live check
         run: |
@@ -1294,6 +1336,10 @@ jobs:
           path: dist-payload
 
       - name: Run engine smoke (${{ matrix.tier }})
+        env:
+          # The owner's boot budget (OQ-3): 90% of the chart's resources.requests.memory
+          # (256Mi = 262144 KiB), rounded down; scripts/lib/read-idle-memory.sh compares it.
+          BOOT_BUDGET_KIB: "235929"
         run: bash scripts/engine-smoke.sh dist-payload/libredb-studio-standalone-*.tar.gz ${{ matrix.tier }}
 
   # SIGTERM and SIGINT sent to the built standalone server, with and without

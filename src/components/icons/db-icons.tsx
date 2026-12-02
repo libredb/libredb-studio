@@ -47,32 +47,6 @@ export const MySQLIcon: React.FC<IconProps> = ({ className, ...props }) => (
   </svg>
 );
 
-/** SQLite feather/document logo (simplified) */
-export const SQLiteIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
-    <polyline points="14 2 14 8 20 8" />
-    <path d="M9 13h6" />
-    <path d="M9 17h3" />
-    <circle cx="12" cy="11" r="0" />
-    <path
-      d="M8 10c1-2 3-3 4.5-2.5S14 10 13.5 12 11 15 9.5 14.5 7 12 8 10z"
-      fill="currentColor"
-      opacity="0.15"
-      stroke="none"
-    />
-  </svg>
-);
-
 /** MongoDB leaf logo */
 export const MongoDBIcon: React.FC<IconProps> = ({ className, ...props }) => (
   <svg
@@ -167,31 +141,6 @@ export const CouchbaseIcon: React.FC<IconProps> = ({ className, ...props }) => (
     <path d="M4 7h16l-1.5 12a2 2 0 01-2 1.8H7.5a2 2 0 01-2-1.8L4 7z" />
     <path d="M7.5 11h9" />
     <path d="M7.5 15h9" />
-  </svg>
-);
-
-/**
- * ClickHouse bar-chart mark: a horizontal rule over five columns, the last one
- * half height. That short column is the distinguishing feature of the brand mark,
- * so it is not simplified away.
- */
-export const ClickHouseIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <path d="M4 4h16" />
-    <path d="M4 8v12" />
-    <path d="M8 8v12" />
-    <path d="M12 8v12" />
-    <path d="M16 8v12" />
-    <path d="M20 8v6" />
   </svg>
 );
 
@@ -361,43 +310,13 @@ export const CassandraIcon: React.FC<IconProps> = ({ className, ...props }) => (
 );
 
 /**
- * libSQL: SQLite's file, reached across a network.
- *
- * Deliberately not a copy of either project's logo. What distinguishes this engine
- * from the SQLite icon above is the whole point of the id - the same store, with a
- * server in front of it - so the mark is the document outline that icon uses with a
- * connecting arc and an endpoint drawn to it. Single stroke at weight 1.5, like
- * every other mark here, and it still reads at 14px.
- */
-export const LibSQLIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <path d="M13 3H7.5A1.5 1.5 0 006 4.5v15A1.5 1.5 0 007.5 21H14" />
-    <polyline points="13 3 13 8 18 8" />
-    <path d="M9 12h4" />
-    <path d="M9 16h2.5" />
-    <path d="M17 12a4 4 0 010 8" />
-    <circle cx="19.5" cy="16" r="1.2" fill="currentColor" stroke="none" />
-  </svg>
-);
-
-/**
  * DuckDB: an analytical store the app opens as a local file.
  *
  * Not a copy of the project's logo, which is a filled duck head in its own brand
  * yellow. This is the house idiom instead - one stroke at weight 1.5 - and what it
  * draws is the two halves of the id rather than the brand: a duck's head and bill
  * above a database cylinder, because the engine is a database FILE this process
- * opens and not a server it dials. The cylinder is what tells it apart from the
- * SQLite document outline above; the head is what tells it apart from every other
+ * opens and not a server it dials. The head is what tells it apart from every other
  * cylinder on the page. It still reads at 14px, where the eye is the only fill.
  */
 export const DuckDBIcon: React.FC<IconProps> = ({ className, ...props }) => (
@@ -779,28 +698,6 @@ export const RabbitMQIcon: React.FC<IconProps> = ({ className, ...props }) => (
 );
 
 /**
- * MQTT: a mark drawn for Studio, never a product's logo: a node with the arcs of a broadcast rising from it,
- * which is what a broker does in the plainest terms. Stroked on the house 24-unit grid like the others.
- */
-export const MqttIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <circle cx="6" cy="18" r="1.5" />
-    <path d="M6 13.5a4.5 4.5 0 0 1 4.5 4.5" />
-    <path d="M6 9a9 9 0 0 1 9 9" />
-    <path d="M6 4.5A13.5 13.5 0 0 1 19.5 18" />
-  </svg>
-);
-
-/**
  * Firestore: a mark drawn for Studio, never the Firebase or Google Cloud logo: a document with a second one behind it,
  * the collection-of-documents shape in the plainest terms. Stroked on the house 24-unit grid like the others.
  */
@@ -1018,37 +915,5 @@ export const SnmpIcon: React.FC<IconProps> = ({ className, ...props }) => (
     <circle cx="13.5" cy="17" r="1.6" fill="currentColor" />
     <rect x="17.5" y="3" width="4" height="5.5" rx="1" />
     <path d="M19.5 8.5 V11 H13.5" />
-  </svg>
-);
-
-/**
- * A mark drawn for Studio, never the Eclipse Foundation's logo or any vendor's asset, and
- * deliberately NOT a spark: the published mark for Sparkplug is a lightning form, so borrowing that
- * shape would be borrowing the mark itself.
- *
- * What the mark says instead is the thing that makes this engine different from plain MQTT: an edge
- * node publishes a BIRTH CERTIFICATE that defines what it will later send, so the mark is a node
- * carrying a small tag, with the two it defines hanging under it. The tag is the schema; the two
- * below are what the tag names.
- */
-export const SparkplugIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <circle cx="12" cy="6" r="2.5" />
-    <rect x="15" y="3.5" width="5.5" height="5" rx="1" />
-    <path d="M12 8.5 V13" />
-    <path d="M7 13 H17" />
-    <path d="M7 13 V16" />
-    <path d="M17 13 V16" />
-    <circle cx="7" cy="18.5" r="2" />
-    <circle cx="17" cy="18.5" r="2" />
   </svg>
 );

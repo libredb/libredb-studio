@@ -18,7 +18,8 @@ import {
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { maintenancePreviewCall, maintenanceRunCall } from "@/lib/provider-host/core/maintenance";
 import { healthCall, panelCall, poolStatsCall } from "@/lib/provider-host/core/monitoring";
-import { sourceCall, treeCall } from "@/lib/provider-host/core/objects";
+import { keyScanCall, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
+import { testConnectionCheckCall } from "@/lib/provider-host/core/test-connection";
 
 /** Lets every callback already queued run: one turn of the event loop, never a timer an assertion waits on. */
 const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -74,7 +75,7 @@ function pageOf(record: ExecuteRecord): PageRecord {
 }
 
 describe("the host core instance", () => {
-  test("the host core holds the console calls on a page budget of its own, the tree and source calls, the maintenance calls, the monitoring calls and the health call, frozen, and nothing else", () => {
+  test("the host core holds the console calls on a page budget of its own, the tree, source and key scan calls, the maintenance calls, the monitoring calls and the health call, frozen, and nothing else", () => {
     const core = createHostCore();
 
     expect(Object.keys(core).sort()).toEqual([
@@ -82,22 +83,26 @@ describe("the host core instance", () => {
       "endScopeCall",
       "executeCall",
       "healthCall",
+      "keyScanCall",
       "maintenancePreviewCall",
       "maintenanceRunCall",
       "panelCall",
       "poolStatsCall",
       "sourceCall",
+      "testConnectionCheckCall",
       "transactionCall",
       "treeCall",
     ]);
     expect(core.cancelCall).toBe(cancelCall);
     expect(core.treeCall).toBe(treeCall);
     expect(core.sourceCall).toBe(sourceCall);
+    expect(core.keyScanCall).toBe(keyScanCall);
     expect(core.maintenanceRunCall).toBe(maintenanceRunCall);
     expect(core.maintenancePreviewCall).toBe(maintenancePreviewCall);
     expect(core.panelCall).toBe(panelCall);
     expect(core.poolStatsCall).toBe(poolStatsCall);
     expect(core.healthCall).toBe(healthCall);
+    expect(core.testConnectionCheckCall).toBe(testConnectionCheckCall);
     expect(core.endScopeCall).toBe(endScopeCall);
     expect(core.transactionCall).toBe(transactionCall);
     expect(typeof core.executeCall).toBe("function");

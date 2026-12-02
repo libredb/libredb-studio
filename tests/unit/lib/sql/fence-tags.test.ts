@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { fenceTagEngine, isQueryFenceTag } from "@/lib/sql/fence-tags";
-import type { DatabaseType } from "@/lib/types";
 import { BUNDLED_FENCE_TAGS } from "../../../helpers/bundled-fence-tags";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 /**
  * The two questions a fence's info string answers, and why they are two (#396 review).
@@ -16,35 +16,9 @@ import { BUNDLED_FENCE_TAGS } from "../../../helpers/bundled-fence-tags";
 
 describe("fenceTagEngine", () => {
   test("a canonical type-id names its own engine", () => {
-    const engines = [
-      "postgres",
-      "mysql",
-      "sqlite",
-      "mongodb",
-      "redis",
-      "oracle",
-      "db2",
-      "mssql",
-      "libredb",
-      "couchbase",
-      "clickhouse",
-      "druid",
-      "trino",
-      "cassandra",
-      "duckdb",
-      "prometheus",
-      "etcd",
-      "neo4j",
-      "milvus",
-      "qdrant",
-      "influxdb",
-      "influxdb3",
-      "oxia",
-      "databend",
-      "s3",
-      "firestore",
-      "spark",
-    ] satisfies DatabaseType[];
+    // Every legacy engine's id, read from the declarations the bundled fence tags are projected from.
+    const engines = legacyEngineIds();
+    expect(engines.length).toBeGreaterThan(0);
 
     for (const engine of engines) expect(fenceTagEngine(engine, BUNDLED_FENCE_TAGS)).toBe(engine);
   });
@@ -59,12 +33,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("oxiacli", BUNDLED_FENCE_TAGS)).toBe("oxia");
     expect(isQueryFenceTag("oxiacli", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("oxia", BUNDLED_FENCE_TAGS)).toBe("oxia");
-  });
-
-  test("rabbitread names rabbitmq, the agent's name for the only read request language RabbitMQ runs", () => {
-    expect(fenceTagEngine("rabbitread", BUNDLED_FENCE_TAGS)).toBe("rabbitmq");
-    expect(isQueryFenceTag("rabbitread", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("rabbitmq", BUNDLED_FENCE_TAGS)).toBe("rabbitmq");
   });
 
   test("s3api names s3, the agent's name for the only metadata read command language S3 runs", () => {
@@ -91,39 +59,16 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("mtconnect", BUNDLED_FENCE_TAGS)).toBe("mtconnect");
   });
 
-  test("sparkplugread names sparkplug, the agent's name for the Sparkplug read request language", () => {
-    expect(fenceTagEngine("sparkplugread", BUNDLED_FENCE_TAGS)).toBe("sparkplug");
-    expect(isQueryFenceTag("sparkplugread", BUNDLED_FENCE_TAGS)).toBe(true);
-  });
-
-  test("mqttread names mqtt, the agent's name for the MQTT read request language", () => {
-    expect(fenceTagEngine("mqttread", BUNDLED_FENCE_TAGS)).toBe("mqtt");
-    expect(isQueryFenceTag("mqttread", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("mqtt", BUNDLED_FENCE_TAGS)).toBe("mqtt");
-  });
-
   test("promql names prometheus, the agent's name for the PromQL language Prometheus runs", () => {
     expect(fenceTagEngine("promql", BUNDLED_FENCE_TAGS)).toBe("prometheus");
     expect(isQueryFenceTag("promql", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("prometheus", BUNDLED_FENCE_TAGS)).toBe("prometheus");
   });
 
-  test("modbusread names modbus, the agent's name for the only read request language Modbus runs", () => {
-    expect(fenceTagEngine("modbusread", BUNDLED_FENCE_TAGS)).toBe("modbus");
-    expect(isQueryFenceTag("modbusread", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("modbus", BUNDLED_FENCE_TAGS)).toBe("modbus");
-  });
-
   test("netconfrpc names netconf, the agent's name for the only read request language NETCONF runs", () => {
     expect(fenceTagEngine("netconfrpc", BUNDLED_FENCE_TAGS)).toBe("netconf");
     expect(isQueryFenceTag("netconfrpc", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("netconf", BUNDLED_FENCE_TAGS)).toBe("netconf");
-  });
-
-  test("snmpget names snmp, the agent's name for the only read command language SNMP runs", () => {
-    expect(fenceTagEngine("snmpget", BUNDLED_FENCE_TAGS)).toBe("snmp");
-    expect(isQueryFenceTag("snmpget", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("snmp", BUNDLED_FENCE_TAGS)).toBe("snmp");
   });
 
   test("etcdctl names etcd, the agent's name for the only command language etcd runs", () => {
@@ -155,15 +100,11 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("postgresql", BUNDLED_FENCE_TAGS)).toBe("postgres");
     expect(fenceTagEngine("pgsql", BUNDLED_FENCE_TAGS)).toBe("postgres");
     expect(fenceTagEngine("mariadb", BUNDLED_FENCE_TAGS)).toBe("mysql");
-    expect(fenceTagEngine("sqlite3", BUNDLED_FENCE_TAGS)).toBe("sqlite");
     expect(fenceTagEngine("plsql", BUNDLED_FENCE_TAGS)).toBe("oracle");
     expect(fenceTagEngine("tsql", BUNDLED_FENCE_TAGS)).toBe("mssql");
     expect(fenceTagEngine("sqlserver", BUNDLED_FENCE_TAGS)).toBe("mssql");
     expect(fenceTagEngine("mongo", BUNDLED_FENCE_TAGS)).toBe("mongodb");
     expect(fenceTagEngine("n1ql", BUNDLED_FENCE_TAGS)).toBe("couchbase");
-    // The product name a model is likelier to write than the protocol's: a block
-    // tagged `turso` holds a statement for a libSQL connection.
-    expect(fenceTagEngine("turso", BUNDLED_FENCE_TAGS)).toBe("libsql");
   });
 
   test("no alias is registered for duckdb, because every candidate names something else", () => {
@@ -223,12 +164,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("neo4j", BUNDLED_FENCE_TAGS)).toBe("neo4j");
   });
 
-  test("milvus has no alias: json, http and rest name other things, so none of them names Milvus (vector-family spec 5.7)", () => {
-    for (const tag of ["json", "http", "rest"]) expect(fenceTagEngine(tag, BUNDLED_FENCE_TAGS)).not.toBe("milvus");
-    expect(fenceTagEngine("milvus", BUNDLED_FENCE_TAGS)).toBe("milvus");
-    expect(isQueryFenceTag("milvus", BUNDLED_FENCE_TAGS)).toBe(true);
-  });
-
   test("qdrant has no alias: json, http and rest name other things, so none of them names Qdrant (vector-family spec 6.7)", () => {
     for (const tag of ["json", "http", "rest"]) expect(fenceTagEngine(tag, BUNDLED_FENCE_TAGS)).not.toBe("qdrant");
     expect(fenceTagEngine("qdrant", BUNDLED_FENCE_TAGS)).toBe("qdrant");
@@ -249,22 +184,10 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
   });
 
-  test("weaviateapi names weaviate, the agent's name for the only request language weaviate runs", () => {
-    expect(fenceTagEngine("weaviateapi", BUNDLED_FENCE_TAGS)).toBe("weaviate");
-    expect(isQueryFenceTag("weaviateapi", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("weaviate", BUNDLED_FENCE_TAGS)).toBe("weaviate");
-  });
-
   test("rediscli names redis, the agent's name for the only command language redis runs", () => {
     expect(fenceTagEngine("rediscli", BUNDLED_FENCE_TAGS)).toBe("redis");
     expect(isQueryFenceTag("rediscli", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("redis", BUNDLED_FENCE_TAGS)).toBe("redis");
-  });
-
-  test("milvusrpc names milvus, the agent's name for the only request language milvus runs", () => {
-    expect(fenceTagEngine("milvusrpc", BUNDLED_FENCE_TAGS)).toBe("milvus");
-    expect(isQueryFenceTag("milvusrpc", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("milvus", BUNDLED_FENCE_TAGS)).toBe("milvus");
   });
 
   test("qdrantapi names qdrant, the agent's name for the only request language qdrant runs", () => {
@@ -295,8 +218,8 @@ describe("fenceTagEngine", () => {
   });
 
   test("promql is a language tag that still names one engine, because one type-id runs PromQL", () => {
-    // An alias names the type-id a block's text runs on, not a product: `mariadb` names `mysql`
-    // and `turso` names `libsql`. Every PromQL server this product reaches, VictoriaMetrics
+    // An alias names the type-id a block's text runs on, not a product: `mariadb` names `mysql`.
+    // Every PromQL server this product reaches, VictoriaMetrics
     // included, connects through `prometheus` (#1085), so a ```promql block on any other
     // connection was written for another engine. Naming none would let it pass there as the run's
     // deliverable, the `mysql`-on-PostgreSQL case `fenceTagEngine` exists to catch.

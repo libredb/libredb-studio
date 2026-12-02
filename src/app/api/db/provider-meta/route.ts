@@ -8,6 +8,7 @@ import { declaredSessionModel, legacyConnection, legacyProviderType, servedPacka
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { editorExecutionContext } from "@/lib/api/execution-context";
+import { cachedSessionRunControls } from "@/lib/api/session-run-controls";
 
 export const dynamic = "force-dynamic";
 
@@ -21,10 +22,17 @@ export const dynamic = "force-dynamic";
  * capabilities and labels. Any other, a provider package's engine, answers its record's body instead,
  * `{ engine: { id, displayName }, objectModel, capabilities }`: the object model its declared session states, null
  * where it states none (`declaredSessionModel`), and the capabilities `recordCapabilities` composes from its record,
- * that model and its session's declared calls: its cancel, transaction and object tree offers as those calls state
- * them, and every other member its record does not state at the value under which its reader offers nothing, with no
- * labels (docs/providers/CONTRACT.md, clause C-107). That body is read without opening a session, after
- * core's open check refuses by name, not-sent, a connection it could never open. The browser reads a package's engine,
+ * that model and its session's declared calls and maintenance: its cancel, transaction and object tree offers and its
+ * maintenance controls as the session states them, Format withheld from an SQL engine whose SQL text the browser is
+ * not served, and every other member its record does not state at the value its absence reads as, with the
+ * labels its presentation declares and none where it declares none (docs/providers/CONTRACT.md, clauses C-107 and
+ * C-119): a `labels` member only where the record's presentation states labels. That body is read without opening a session, after
+ * core's open check refuses by name, not-sent, a connection it could never open.
+ * Where the editor cache already holds the connection's editor session under the caller's own key, the body answers
+ * that session's run controls over the declared ones (`cachedSessionRunControls`), its cancel offer and its blocking
+ * claim, and states `runControls: "session"`; otherwise the declared calls answer and it states `runControls:
+ * "declared"`, so the browser knows whether to ask again once a run opened the session. A legacy engine's body states
+ * no `runControls`. The browser reads a package's engine,
  * its client facts and the grants it reads, from `GET /api/engines` (src/app/api/engines/route.ts), not from this body.
  */
 export async function POST(req: NextRequest) {
@@ -58,12 +66,17 @@ export async function POST(req: NextRequest) {
     if (!engine.offers.connectionDeclarations) {
       // Core's checks of any open, to their declarations step: a connection core could never open is refused by name
       // before anything of the engine is answered, as a legacy record's declarations read refuses it.
-      assertOpenable(engine, named, editorExecutionContext(guard.session, named), "declarations");
+      const execution = editorExecutionContext(guard.session, named);
+      assertOpenable(engine, named, execution, "declarations");
       const objectModel = declaredSessionModel(engine);
+      const labels = engine.presentation?.labels;
+      const controls = await cachedSessionRunControls(named, execution);
       return NextResponse.json({
         engine: { id: engine.id, displayName: engine.displayName },
         objectModel,
-        capabilities: recordCapabilities(engine, objectModel, servedPackage(engine).session.calls),
+        capabilities: { ...recordCapabilities(engine, objectModel, servedPackage(engine).session), ...controls },
+        runControls: controls === null ? "declared" : "session",
+        ...(labels === undefined ? {} : { labels }),
       });
     }
     const connection = legacyConnection(engine, named);

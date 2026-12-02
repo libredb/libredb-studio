@@ -51,9 +51,10 @@ const READ_ONLY_STATEMENT = join("src", "lib", "db", "operations", "read-only-st
 const LEGACY_BRIDGE = join("src", "lib", "provider-host", "legacy-bridge.ts");
 /**
  * The one core place that constructs a provider's class on a package's behalf: the answer of a kind a provider package
- * raised as data (docs/providers/CONTRACT.md, clause E-9), since a package cannot construct Studio's classes.
+ * raised as data (docs/providers/CONTRACT.md, clause E-9), since the SDK gives a package none of Studio's classes.
  */
 const PACKAGE_KIND_ANSWER = `${join("src", "lib", "api", "package-errors.ts")}: kindErrorBuilder`;
+const PACKAGE_READ_ALLOWANCE_ANSWER = `${join("src", "lib", "provider-host", "package-read-allowance.ts")}: recordedReadAllowanceRefusal`;
 
 function sourceFiles(directory: string): string[] {
   const found: string[] = [];
@@ -361,20 +362,25 @@ describe("who wrote a refusal", () => {
     }
   });
 
-  test("outside provider code only the read allowance and the answer of a package's raised kind construct a RefusedBeforeSendError, and only that answer an OffsetUnsupportedError", () => {
+  test("outside provider code only the read allowance, the host's answer of a refusal it handed a package and the answer of a package's raised kind construct a RefusedBeforeSendError, and only that answer an OffsetUnsupportedError", () => {
     expect(constructed("RefusedBeforeSendError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
+    // The host's answer rebuilds the ledger's own refusal from its record, in the sentence the ledger raised.
     expect(
-      constructed("ReadAllowanceExceededError", (file) => !file.provider).every((finding) =>
-        finding.startsWith(`${READ_ALLOWANCE}: `),
+      constructed("ReadAllowanceExceededError", (file) => !file.provider).every(
+        (finding) => finding.startsWith(`${READ_ALLOWANCE}: `) || finding === PACKAGE_READ_ALLOWANCE_ANSWER,
       ),
     ).toBe(true);
+    expect(constructed("ReadAllowanceExceededError", (file) => !file.provider)).toContain(
+      PACKAGE_READ_ALLOWANCE_ANSWER,
+    );
     expect(constructed("ReadAllowanceExceededError", (file) => !file.provider).length).toBeGreaterThan(0);
     expect(constructed("OffsetUnsupportedError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
   });
 
-  test("only the legacy bridge's read-only paging and the accessor's refusal of a package session's offset construct a StudioOffsetRefusal, and no provider module does", () => {
+  test("only the legacy bridge's read-only paging, the accessor's refusal of a package session's offset and the host's page writer's refusal of an offset on a statement it did not bound construct a StudioOffsetRefusal, and no provider module does", () => {
     expect(constructed("StudioOffsetRefusal", (file) => file.provider)).toEqual([]);
     expect(constructed("StudioOffsetRefusal", () => true).sort()).toEqual([
+      `${join("src", "lib", "db", "host-paging.ts")}: unwrittenOffsetRefusal`,
       `${providerHost("access.ts")}: notOfferedError`,
       `${LEGACY_BRIDGE}: pagedReadOnlyStatement`,
     ]);
@@ -417,8 +423,9 @@ describe("who wrote a refusal", () => {
     const agentLayer = (file: { file: string }) => file.file.startsWith(join("src", "lib", "agent") + sep);
     expect(constructed("TimeoutError", agentLayer)).toEqual([]);
     expect(constructed("StudioTimeoutRefusal", agentLayer)).toEqual([
-      // The statistics read's own time limit, built by the `timeRefusal` of the grant the `invoke` of
-      // `readStatisticsForGrounding` hands `runComposedStatement`.
+      // The statistics read's own time limit, built by the `timeRefusal` of the grant its legacy arm hands
+      // `runComposedStatement` and its package arm hands `runComposedSessionStatement`.
+      `${join("src", "lib", "agent", "tools.ts")}: timeRefusal`,
       `${join("src", "lib", "agent", "tools.ts")}: timeRefusal`,
     ]);
   });
@@ -480,6 +487,7 @@ const testConnectionCore = join("src", "lib", "api", "test-connection.ts");
 const routeEvents = join("src", "lib", "query-events", "route-events.ts");
 const childHandlers = join("vscode-extension", "src", "backend", "handlers.ts");
 const factory = join("src", "lib", "db", "factory.ts");
+const sessionBacked = join("src", "lib", "provider-host", "session-backed-provider.ts");
 
 /** Every crossing of provider text on the covered paths, and the core function each calls: one row per call. */
 const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: string])[] = [
@@ -525,6 +533,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   // words (`providerSentence`, `packageFailureAnswer` in src/lib/api/package-errors.ts, each through core's scrub).
   [mcp("tools", "inspect-schema.ts"), "inspectTable", "providerSentence"],
   [mcp("tools", "inspect-schema.ts"), "packageAnswer", "packageFailureAnswer"],
+  [mcp("tools", "inspect-schema.ts"), "packageAnswer", "providerTextError"],
   [dbRoute("query"), "POST", "connectionTextScrub"],
   [dbRoute("multi-query"), "POST", "connectionTextScrub"],
   [dbRoute("multi-query"), "runStatement", "withScrubbedWarnings"],
@@ -538,6 +547,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [testConnectionCore, "test", "scrubProviderWarnings"],
   [testConnectionCore, "healthFailureSentence", "withheldProviderError"],
   [testConnectionCore, "testConnectionCautions", "withholdProviderError"],
+  [testConnectionCore, "packageCheckCautions", "withholdProviderError"],
   [editorQuery, "editorPageBody", "withScrubbedWarnings"],
   // A provider package's warnings reach the client by its record's grant of its own words, a statement's page and a
   // unit of the editor's script alike: through core's scrub, or only as Studio's count sentence, each logged through
@@ -554,7 +564,6 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [readOnlyExecute, "readOnlySessionPage", "packageWarnings"],
   [routeEvents, "failure", "connectionTextScrub"],
   [routeEvents, "failure", "withheldProviderError"],
-  [recordedRun, "runRecorded", "providerTextScrub"],
   [recordedRun, "runRecorded", "withheldProviderError"],
   [dbRoute("cancel"), "POST", "connectionTextScrub"],
   [dbRoute("health"), "POST", "connectionTextScrub"],
@@ -591,9 +600,24 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [childHandlers, "describeObject", "scrubObjectDetail"],
   [childHandlers, "toResponseError", "withheldProviderError"],
   [childHandlers, "toResponseError", "withWithheldText"],
+  // The published library's session-backed provider answers each sentence a package writes in an answer as the route of
+  // that call answers it, under the record's grant of its words, each through core's scrub of the connection.
+  [sessionBacked, "countObjects", "scrubKindCounts"],
+  [sessionBacked, "describeObject", "scrubObjectDetail"],
+  [sessionBacked, "describeObjects", "scrubObjectDetail"],
+  [sessionBacked, "describeObjects", "providerSentence"],
+  [sessionBacked, "readObjectSource", "scrubSourceDocument"],
+  [sessionBacked, "scanKeysPage", "scrubKeyScanPage"],
+  [sessionBacked, "getMonitoringData", "scrubMonitoringData"],
+  [sessionBacked, "getOverview", "providerSentence"],
+  [sessionBacked, "getPerformanceMetrics", "providerSentence"],
+  [sessionBacked, "runMaintenance", "scrubMaintenanceResult"],
+  [sessionBacked, "previewMaintenance", "scrubMaintenancePreview"],
+  [sessionBacked, "testConnectionWarnings", "scrubProviderWarnings"],
   [factory, "releaseTunnelOfUnopenedProvider", "withholdProviderError"],
   [factory, "withOneShotTunnel", "providerTextScrub"],
-  [factory, "withOneShotTunnel", "withholdProviderError"],
+  [factory, "withEngineOneShotTunnel", "withholdProviderError"],
+  [factory, "openCachedSession", "connectionTextScrub"],
   [factory, "teardownProvider", "withholdProviderError"],
   [factory, "keepsRunInFlight", "withholdProviderError"],
   [factory, "evictIdleEntries", "withholdProviderError"],
@@ -654,6 +678,8 @@ const PACKAGE_IMPORT_FAILURE =
  * provider's text, is one a crossing already scrubbed, or is one no connection's credential can be in.
  */
 const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
+  [`${providerHost("package-functions.ts")}: logFailure: logger.error(named)`]:
+    "Studio's own names of a package function's failure, its request reader's among them: its engine, its slot and Studio's word for how it failed",
   [`${agent("model-tuning", "index.ts")}: readOperatorDocument: error.message`]: "an operator document's parse error",
   [`${agent("capability-probe.ts")}: observeProbe: part.warnings`]: "the model SDK's warnings on a probe",
   [`${agent("inventory-objects.ts")}: unlistedInventoryReason: kinds[0].unavailable`]: SNAPSHOT_SENTENCE,
@@ -723,6 +749,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "the audit sink's own failure",
   [`${join("src", "app", "api", "mcp", "route.ts")}: admit: logger.error(undefined)`]: "a fixed log line with no error",
   [`${dbRoute("multi-query")}: carriedChannels: source.warnings`]: "a statement result runStatement scrubbed",
+  [`${dbRoute("objects", "request")}: POST: error.message`]:
+    "Studio's own sentence: a package's declined request (PACKAGE_REQUEST_DECLINED_SENTENCE) or PackageFunctionError's, which quotes nothing the package's function wrote",
   [`${dbRoute("disconnect")}: POST: createErrorResponse(error)`]:
     "a seed resolution or unknown-provider refusal, Studio's own; removeProvider logs a provider's disconnect failure itself and never throws it",
   [`${dbRoute("disconnect")}: POST: logger.error(error)`]:
@@ -732,6 +760,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${join("src", "lib", "query-events", "sink.ts")}: recordQueryEvent: logger.error(error)`]:
     "the query event builder's own refusal of an input",
   [`${childHandlers}: runTarget: error.message`]: "the run target rule's RangeError, Studio's",
+  [`${childHandlers}: packageStatementOf: error.message`]:
+    "Studio's own sentence for a package's declined request (PACKAGE_REQUEST_DECLINED_SENTENCE), read only off a GeneratorRefusedError",
   [`${agent("tools.ts")}: walkObjectInventory: tree.countObjects`]:
     "the grounding's counts, read through the host core's tree call, whose sentences walkObjectInventory reads under the record's grant of its words with providerSentence",
   [`${agent("tools.ts")}: walkObjectInventory: tree.describeObjects`]:
@@ -744,8 +774,16 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${mcp("availability.ts")}: mcpConnectionUnavailable: refusal.message`]: ENGINE_CATALOG_REFUSAL,
   [`${providerHost("boot.ts")}: refusedOf: refusal.name`]:
     "a refused package's name, the identifier the providers lock and admission record it by (C-96), never an error's name",
-  [`${providerHost("boot.ts")}: logRefusal: logger.error(cause)`]: PACKAGE_IMPORT_FAILURE,
-  [`${providerHost("boot.ts")}: logLateSettle: logger.error(settle.cause)`]: PACKAGE_IMPORT_FAILURE,
+  [`${providerHost("composed-admission.ts")}: refusedOf: refusal.name`]:
+    "a refused package's name, the identifier the library's build composed it by, never an error's name",
+  [`${providerHost("admission-log.ts")}: logRefusal: logger.error(cause)`]: PACKAGE_IMPORT_FAILURE,
+  [`${providerHost("admission-log.ts")}: logLateSettle: logger.error(settle.cause)`]: PACKAGE_IMPORT_FAILURE,
+  [`${providerHost("manifest-grants.ts")}: withManifestGrants: error.message`]:
+    "the grant register's refusal of a first-party manifest's grant, Studio's lines naming each rule and pointer and no value, read before any connection exists",
+  [`${providerHost("socket-egress-refusals.ts")}: recordSocketEgressRefusal: refusal.message`]:
+    "core's own egress refusal sentence, read when core's socket egress service raises it, before any package holds the object",
+  [`${providerHost("package-read-allowance.ts")}: recordReadAllowanceRefusal: refusal.message`]:
+    "core's own read allowance sentence, read when core's ledger raises it for a package's charge, before any package holds the object",
 };
 
 /**

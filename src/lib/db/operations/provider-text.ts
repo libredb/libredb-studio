@@ -54,6 +54,7 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
 import { typeIdRow } from "@/lib/db/type-id";
 import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { type SecretFieldRecord, secretFieldValues } from "@/lib/storage/secret-fields";
 import type {
   KeyScanPage,
@@ -122,7 +123,7 @@ export function connectionTextScrub(
   reach: ScrubbedProviders,
 ): ProviderTextScrub {
   const values: string[] = [];
-  for (const [path, value] of Object.entries(secretFieldValues(connection))) {
+  for (const [path, value] of Object.entries(secretFieldValues(connection, storedFieldClasses(connection.type)))) {
     if (!providerReceives(connection, path, reach)) continue;
     values.push(value);
   }
@@ -321,27 +322,29 @@ export function scrubMaintenancePreview(words: ProviderWords, preview: Maintenan
 }
 
 /**
- * A key page with its `skipped.reason`, `readOutcome.endReason` and each `readOutcome.provenLoss` entry scrubbed, the
- * provider's own words. Keys, types, prefixes, the cursor, the total, the skipped count and the scope are kept, and a
- * page with neither `skipped` nor `readOutcome` is answered as given.
+ * A key page with its `skipped.reason`, `readOutcome.endReason` and each `readOutcome.provenLoss` entry read under
+ * `words` (`providerSentence`), the provider's own words: through core's scrub where the record grants the engine its
+ * words, as every legacy record does, and as Studio's sentence, each logged once, where it does not. Keys, types,
+ * prefixes, the cursor, the total, the skipped count and the scope are data and kept, and a page with neither
+ * `skipped` nor `readOutcome` is answered as given.
  */
-export function scrubKeyScanPage(scrub: ProviderTextScrub, page: KeyScanPage): KeyScanPage {
+export function scrubKeyScanPage(words: ProviderWords, page: KeyScanPage): KeyScanPage {
   const { skipped, readOutcome } = page;
   if (skipped === undefined && readOutcome === undefined) return page;
   return {
     ...page,
     ...(skipped === undefined
       ? {}
-      : { skipped: { count: skipped.count, reason: scrubProviderText(scrub, skipped.reason) } }),
+      : { skipped: { count: skipped.count, reason: providerSentence(words, skipped.reason) } }),
     ...(readOutcome === undefined
       ? {}
       : {
           readOutcome: {
             scope: readOutcome.scope,
-            endReason: scrubProviderText(scrub, readOutcome.endReason),
+            endReason: providerSentence(words, readOutcome.endReason),
             ...(readOutcome.provenLoss === undefined
               ? {}
-              : { provenLoss: readOutcome.provenLoss.map((loss) => scrubProviderText(scrub, loss)) }),
+              : { provenLoss: readOutcome.provenLoss.map((loss) => providerSentence(words, loss)) }),
           },
         }),
   };

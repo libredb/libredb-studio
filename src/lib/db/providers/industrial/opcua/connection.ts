@@ -38,9 +38,9 @@ export interface OpcuaConnectionOptions {
   /** The pinned server certificate's SHA-256 thumbprint, 64 lowercase hex (O-S2). */
   readonly pinnedThumbprint?: string;
   /**
-   * Where the client's own key pair and trust store live (O-S4): the root Studio's provider factory decided
-   * (`opcuaPkiRoot` in `src/lib/db/provider-files.ts`) and handed the provider. Absent on a provider built without the
-   * factory, whose session is refused by name (`openReadOnlySession`).
+   * Where the client's own key pair and trust store live (O-S4): the root core resolved from the state directory this
+   * engine declares (`stateDirectoryRoot` in `src/lib/db/provider-files.ts`) and handed the provider. Absent on a
+   * provider built without the factory, whose session is refused by name (`openReadOnlySession`).
    */
   readonly pkiRoot?: string;
   /** The client certificate and private key Studio's provider factory admitted: absolute paths on Studio's host. */

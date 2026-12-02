@@ -1,20 +1,26 @@
 /**
  * The server's composition of what the browser reads of the served engines (src/lib/catalog/served-client-catalog.ts):
- * the client catalog `GET /api/engines` answers, composed once per installed catalog from the served records, and the
- * facts the login page draws, composed from the same records. A read while boot composes the catalog, or after a boot
+ * the client catalog `GET /api/engines` answers, composed once per installed catalog from the served records, each entry
+ * stating whether its package declares a catalog capture where the server composes one, and the facts the login page
+ * draws, composed from the same records. A read while boot composes the catalog, or after a boot
  * that did not finish, is refused by name, never answered from the bundled set.
  *
  * Every package here is built in memory (tests/helpers/package-catalog.ts), its ids neutral; each case forgets the
  * catalog it installs.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
+import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import { servedClientPacks } from "@/lib/agent/languages/server";
-import type { ClientAgentRail } from "@/lib/catalog/client-catalog";
+import { type ClientAgentRail, readClientCatalog } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
+import { loginShowcaseOf, readShowcaseOrder, SHOWCASE_ORDER_FILE } from "@/lib/catalog/login-showcase";
 import {
   ClientCatalogBootUnfinishedError,
   ClientCatalogOrderError,
@@ -30,21 +36,41 @@ import {
   endServerCatalogBootUnfinished,
   forgetServerCatalog,
   installServerCatalog,
+  type EngineRecord,
   servedEngines,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
-import { admittedFor, admittedManifest, packageRow, withEngineRecord } from "../../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  packageRow,
+  plantedPresentation,
+  presenting,
+  withCatalog,
+  withDeclaredFields,
+  withDeclaredRelative,
+  withEngineRecord,
+} from "../../../helpers/package-catalog";
+import { agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
+import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+
+/** The showcase order the distribution states. */
+const SHOWCASE_ORDER = readShowcaseOrder(
+  JSON.parse(readFileSync(path.join(import.meta.dir, "..", "..", "..", "..", SHOWCASE_ORDER_FILE), "utf8")),
+);
 
 /** The grants of an engine the browser reads, each Studio's grant from the engine's record. */
 const CLIENT_GRANT_KEYS = [
   "agentExecution",
   "agentReadings",
   "confirmExemptForms",
+  "connectionFieldClasses",
   "decidesAlone",
   "maskingExemptColumns",
   "readsSqlText",
@@ -90,16 +116,34 @@ describe("served client catalog", () => {
       rails.set(record.id, rail);
       return record.id === first ? null : rail;
     };
-    const catalog = clientCatalogOf(crafted.engines, crafted.unavailable, gateHoldsGrammar, railOf);
+    const catalog = clientCatalogOf(crafted.engines, crafted.unavailable, railOf);
     expect(catalog.engines.map(({ id }) => id)).toEqual([...crafted.engines.keys()]);
     for (const engine of catalog.engines) {
       const record = crafted.engines.get(engine.id);
       if (record === undefined) throw new Error(`no record of ${engine.id}`);
-      expect(Object.keys(engine).sort()).toEqual(["agentRail", "client", "grants", "id"]);
+      expect(Object.keys(engine).sort()).toEqual([
+        "agentRail",
+        "client",
+        "declaredCatalogCapture",
+        "grants",
+        "id",
+        "presentation",
+        "relatives",
+        "sqlText",
+      ]);
+      // The SQL text the record states, by reference, served only where the record's grant says a row reviewed it.
+      if (record.grants.reviewedGrammar && record.sqlText !== null) {
+        expect(engine.sqlText?.declared).toBe(record.sqlText);
+        expect(engine.sqlText?.explainReading).toBe(record.explainReading);
+      } else {
+        expect([engine.id, engine.sqlText]).toEqual([engine.id, null]);
+      }
       const rail = engine.id === first ? null : rails.get(engine.id);
       expect(rail).not.toBeUndefined();
       expect(engine.agentRail).toBe(rail as ClientAgentRail | null);
       expect(engine.client).toBe(record.client);
+      expect(engine.relatives).toBe(record.relatives);
+      expect(engine.presentation).toBe(record.presentation);
       expect(Object.keys(engine.grants).sort()).toEqual(CLIENT_GRANT_KEYS);
       for (const key of CLIENT_GRANT_KEYS) {
         expect<unknown[]>([engine.id, key, engine.grants[key as keyof typeof engine.grants]]).toEqual([
@@ -126,12 +170,44 @@ describe("served client catalog", () => {
     ]);
   });
 
+  test("an entry states its package's declared capture exactly where the server's dialect composes one", async () => {
+    const capture = { kinds: ["columns"] as const, kindWords: [], build: () => new Map() };
+    const plants = [
+      plantedSqlOverlay({ capture }),
+      plantedSqlOverlay({ capture, grantsLanguage: false }),
+      plantedSqlOverlay(),
+    ];
+    for (const planted of plants) {
+      const catalog = clientCatalogOf(
+        planted.catalog.engines,
+        planted.catalog.unavailable,
+        agentRailOfRecords(planted.catalog.engines),
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one installed catalog at a time.
+      await withCatalog(planted.catalog, () => {
+        for (const entry of catalog.engines) {
+          const composed = engineServerDialect(entry.id).catalogCapture !== "unsupported";
+          const bundled = planted.catalog.engines.get(entry.id)?.source.package === null;
+          // A bundled engine's capture is its row of the client registry, so its entry states none.
+          expect([entry.id, entry.declaredCatalogCapture]).toEqual([entry.id, bundled ? false : composed]);
+        }
+      });
+    }
+    const declaring = plants.map(
+      (planted) =>
+        clientCatalogOf(planted.catalog.engines, planted.catalog.unavailable, () => null).engines.find(
+          ({ id }) => id === planted.id,
+        )?.declaredCatalogCapture,
+    );
+    expect(declaring).toEqual([true, false, false]);
+  });
+
   test("the client catalog composes each engine's rail words from the server's registry of client facets", () => {
     const bounds = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
     // The published catalog, whose listed packages state languages as data, so the census reads composed rail words.
     installServerCatalog(publishedServerCatalog());
     const { catalog } = servedClientCatalog();
-    const packs = servedClientPacks() as Readonly<Record<string, (typeof MODULE_CLIENT_PACKS)["sql"]>>;
+    const packs = servedClientPacks() as Readonly<Record<string, AgentLanguageClientPack>>;
     const declared = catalog.engines.filter(({ grants }) => {
       const granted = grants.statementLanguage;
       return granted !== null && !Object.hasOwn(MODULE_CLIENT_PACKS, granted);
@@ -140,7 +216,15 @@ describe("served client catalog", () => {
     expect(declared.length).toBeGreaterThan(0);
     for (const engine of catalog.engines) {
       const granted = engine.grants.statementLanguage;
-      const expected = declared.includes(engine) ? { reads: packs[granted as string]?.posture.reads(bounds) } : null;
+      // The rail carries the plan words too where the language states its own, as MQTT's mqttread does.
+      const posture = packs[granted as string]?.posture;
+      const plan = posture?.plan?.();
+      const expected = declared.includes(engine)
+        ? {
+            reads: posture?.reads(bounds),
+            ...(plan === undefined ? {} : { plan: { qualifier: plan.qualifier, title: plan.title, body: plan.body } }),
+          }
+        : null;
       expect([engine.id, engine.agentRail]).toEqual([engine.id, expected as never]);
     }
   });
@@ -194,46 +278,141 @@ describe("served client catalog", () => {
     expect([order.name, unfinished.name]).toEqual(["ClientCatalogOrderError", "ClientCatalogBootUnfinishedError"]);
   });
 
-  test("an engine whose grammar the browser's gate holds none for is served no exempt form, whatever its record grants", () => {
+  test("a package engine's declared grammar facts are served only where its record reviews them", () => {
     const form = Object.freeze(["ALTER", "SESSION", "SET"]);
-    const manifest = admittedManifest("acmecatforms", (engine) => {
+    const withForm = (engine: EditableEngine) => {
       const grammar = (engine.sqlText as Record<string, Record<string, unknown>>).grammar as Record<string, unknown>;
       grammar.confirmExemptForms = [[...form]];
+    };
+    const reviewedManifest = admittedManifest("acmecatforms", withForm);
+    const unreviewedManifest = admittedManifest("acmecatformsnorow", withForm);
+    const silentManifest = admittedManifest("acmecatnosqltext", (engine) => {
+      const members = engine as Record<string, unknown>;
+      members.sqlText = null;
+      members.sqlWriting = null;
+      members.migrationDdl = null;
     });
-    const sqlText = manifest.engines[0]?.sqlText;
+    const sqlText = reviewedManifest.engines[0]?.sqlText;
     if (sqlText === null || sqlText === undefined) throw new Error("the fixture manifest states no SQL text");
-    const pkg = admittedFor("acme-cat-forms", manifest);
+    const reviewed = admittedFor("acme-cat-forms", reviewedManifest);
+    const unreviewed = admittedFor("acme-cat-forms-norow", unreviewedManifest);
+    const silent = admittedFor("acme-cat-nosqltext", silentManifest);
     const register = parseGrantRegister(
       [
-        packageRow(pkg, "acmecatforms", {
+        packageRow(reviewed, "acmecatforms", {
           grammarSha256: grammarSha256(sqlText.grammar),
           confirmExemptForms: Object.freeze([form]),
         }),
       ],
       LEGACY_ENGINE_IDS,
     );
-    installServerCatalog(composeServerCatalog([pkg], [], register));
-    // Vacuity: the record holds the reviewed grammar and grants the form, and Studio's grammar table holds none for it.
-    const record = servedEngines().get("acmecatforms");
-    expect([record?.grants.reviewedGrammar, record?.grants.confirmExemptForms]).toEqual([true, [form]]);
-    expect(gateHoldsGrammar("acmecatforms")).toBe(false);
+    installServerCatalog(composeServerCatalog([reviewed, unreviewed, silent], [], register));
     const { catalog } = servedClientCatalog();
-    const entry = catalog.engines.find(({ id }) => id === "acmecatforms");
-    // The grammar review stands as granted; the forms, which no browser module reads for it, are not served.
-    expect([entry?.grants.reviewedGrammar, entry?.grants.confirmExemptForms]).toEqual([true, []]);
-    // Every bundled engine is served its record's grant, and at least one grants a form.
-    const bundled = catalog.engines.filter(({ id }) => LEGACY_ENGINES.has(id));
-    expect(bundled.length).toBe(LEGACY_ENGINES.size);
-    for (const { id, grants } of bundled) {
-      const legacy = LEGACY_ENGINES.get(id);
-      if (legacy === undefined) throw new Error(`the legacy adapter serves no ${id}`);
-      expect<unknown[]>([id, gateHoldsGrammar(id), grants.confirmExemptForms]).toEqual([
+    const entryOf = (id: string) => {
+      const entry = catalog.engines.find((engine) => engine.id === id);
+      if (entry === undefined) throw new Error(`the client catalog serves no ${id}`);
+      return entry;
+    };
+    const recordOf = (id: string) => {
+      const record = servedEngines().get(id);
+      if (record === undefined) throw new Error(`the server catalog serves no ${id}`);
+      return record;
+    };
+
+    // Every bundled engine: its record's SQL text, read under its declared explain value.
+    for (const id of LEGACY_ENGINES.keys()) {
+      const entry = entryOf(id);
+      expect([id, entry.sqlText?.declared === recordOf(id).sqlText, entry.sqlText?.explainReading]).toEqual([
         id,
         true,
-        legacy.grants.confirmExemptForms,
+        "declared",
       ]);
+      expect([id, entry.grants.confirmExemptForms]).toEqual([id, recordOf(id).grants.confirmExemptForms]);
     }
-    expect(bundled.some(({ grants }) => grants.confirmExemptForms.length > 0)).toBe(true);
+    expect(catalog.engines.some(({ grants }) => grants.confirmExemptForms.length > 0)).toBe(true);
+
+    // Reviewed: served with both explain values, its exempt forms as granted, exactly these members.
+    const served = entryOf("acmecatforms");
+    expect(Object.keys(served.sqlText ?? {}).sort()).toEqual(["declared", "explainReading"]);
+    expect(Object.keys(served.sqlText?.declared ?? {}).sort()).toEqual([
+      "completion",
+      "grammar",
+      "readsSqlText",
+      "updateTarget",
+    ]);
+    expect(served.sqlText?.declared).toBe(recordOf("acmecatforms").sqlText as NonNullable<EngineRecord["sqlText"]>);
+    expect(served.sqlText?.declared.grammar).toBe(sqlText.grammar);
+    expect(served.sqlText?.explainReading).toBe("either");
+    expect([served.grants.reviewedGrammar, served.grants.confirmExemptForms]).toEqual([true, [form]]);
+
+    // No row: the record states the SQL text, and the browser is served none of it and no exempt form.
+    const norow = entryOf("acmecatformsnorow");
+    expect(recordOf("acmecatformsnorow").sqlText).not.toBeNull();
+    expect([norow.sqlText, norow.grants.reviewedGrammar, norow.grants.confirmExemptForms]).toEqual([null, false, []]);
+
+    // No SQL text stated: none on the record and none served.
+    expect([recordOf("acmecatnosqltext").sqlText, entryOf("acmecatnosqltext").sqlText]).toEqual([null, null]);
+  });
+
+  test("a package manifest's grants reach no client: its served entry carries only Studio's client grants", () => {
+    const marker = randomUUID();
+    const manifest = admittedManifest("acmecatgranted", (engine) => {
+      const { grants } = packageRow({ name: "acme-cat-granted", version: "1.0.0", digest: "" }, "acmecatgranted", {
+        agentExecution: true,
+      });
+      (engine as Record<string, unknown>).grants = { grants, reasons: { agentExecution: marker } };
+    });
+    const pkg = admittedFor("acme-cat-granted", manifest);
+    const register = STUDIO_GRANT_REGISTER.withPackageRows(manifestGrantRows(pkg, manifest));
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+    const { catalog } = servedClientCatalog();
+    const entry = catalog.engines.find(({ id }) => id === "acmecatgranted");
+    // Vacuity: the manifest's grant reached the record the client catalog is composed from.
+    expect(entry?.grants.agentExecution).toBe(true);
+    expect(Object.keys(entry?.grants ?? {}).sort()).toEqual(CLIENT_GRANT_KEYS);
+    const text = JSON.stringify(catalog);
+    // A migration DDL's reasons are its declared refusal sentences, served with it; no other member is a reasons list.
+    const unserved = structuredClone(catalog);
+    for (const engine of unserved.engines) delete (engine.client as { migrationDdl?: unknown }).migrationDdl;
+    const withoutMigrationDdl = JSON.stringify(unserved);
+    expect(text.includes('"migrationDdl"')).toBe(true);
+    expect([text.includes(marker), withoutMigrationDdl.includes('"reasons"')]).toEqual([false, false]);
+  });
+
+  test("the client catalog serves each declared field's granted class beside the engine's other grants", () => {
+    const manifest = admittedManifest(
+      "acmecatfields",
+      withDeclaredFields([
+        { name: "plannedRoute", class: "identity", cacheKey: false },
+        { name: "shownNote", class: "public", cacheKey: false },
+        { name: "ungrantedNote", class: "public", cacheKey: false },
+        { name: "tenantPhrase", class: "secret", cacheKey: true },
+      ]),
+    );
+    const pkg = admittedFor("acme-cat-fields", manifest);
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmecatfields", {
+        connectionFieldClasses: [
+          { field: "plannedRoute", class: "identity" },
+          { field: "shownNote", class: "public" },
+        ],
+      }),
+    ]);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+    const { catalog } = servedClientCatalog();
+    // The body the browser parses: a JSON round trip, read as the store reads it.
+    const read = readClientCatalog(JSON.parse(JSON.stringify(catalog)));
+    const entry = read.engines.find(({ id }) => id === "acmecatfields");
+
+    expect(entry?.grants.connectionFieldClasses).toEqual([
+      { field: "plannedRoute", class: "identity" },
+      { field: "shownNote", class: "public" },
+      { field: "ungrantedNote", class: "secret" },
+      { field: "tenantPhrase", class: "secret" },
+    ]);
+    for (const engine of read.engines.filter(({ id }) => id !== "acmecatfields")) {
+      expect([engine.id, engine.grants.connectionFieldClasses]).toEqual([engine.id, []]);
+    }
   });
 
   test("the login facts count the served engines agent mode executes on and the external engines, a package's included", () => {
@@ -243,6 +422,7 @@ describe("served client catalog", () => {
       databaseEngines: EXTERNAL_DATABASE_TYPES.length,
       agentExecutionEngines: legacyRegisterEngines("agentExecution").length,
       wireCompatibleNames: WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
+      showcase: loginShowcaseOf(servedEngines().values(), SHOWCASE_ORDER),
     });
     expect(bundled.databaseEngines).toBeGreaterThan(0);
     expect(bundled.agentExecutionEngines).toBeGreaterThan(0);
@@ -258,6 +438,53 @@ describe("served client catalog", () => {
       databaseEngines: bundled.databaseEngines + 1,
       agentExecutionEngines: bundled.agentExecutionEngines + 1,
       wireCompatibleNames: bundled.wireCompatibleNames,
+      showcase: loginShowcaseOf(servedEngines().values(), SHOWCASE_ORDER),
     });
+  });
+
+  test("a package engine's declared presentation is served as declared, and an engine that declares none is served null", () => {
+    const presentation = plantedPresentation();
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor("acme-cat-pres", admittedManifest("acmecatpres", presenting(presentation))),
+          admittedFor("acme-cat-bare", admittedManifest("acmecatbare")),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    // The body GET /api/engines answers, parsed as the browser parses it.
+    const served = JSON.parse(servedClientCatalog().text) as ReturnType<typeof servedClientCatalog>["catalog"];
+    const presentationOf = (id: string) => served.engines.find((engine) => engine.id === id)?.presentation;
+
+    expect(presentationOf("acmecatpres")).toEqual(presentation);
+    expect(presentationOf("acmecatbare")).toBeNull();
+    for (const id of LEGACY_ENGINE_IDS) expect([id, presentationOf(id)]).toEqual([id, null]);
+  });
+
+  test("the login facts name the bundled relatives, then each served engine's declared relatives in catalog order", () => {
+    const bundledNames = WIRE_COMPATIBLE_ENGINES.map(({ name }) => name);
+    const relativeOf = (id: string, product: string) =>
+      admittedFor(
+        `acme-cat-${id}`,
+        admittedManifest(id, undefined, [], (manifest) =>
+          withDeclaredRelative(manifest, id, { product, tested: ["1.0"], notes: ["A declared note."] }),
+        ),
+      );
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          relativeOf("acmecatrelone", "Acme Relative One"),
+          admittedFor("acme-cat-plain", admittedManifest("acmecatplain")),
+          relativeOf("acmecatreltwo", "Acme Relative Two"),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const facts = loginCatalogFacts();
+    expect(facts.wireCompatibleNames).toEqual([...bundledNames, "Acme Relative One", "Acme Relative Two"]);
+    expect(Object.isFrozen(facts.wireCompatibleNames)).toBe(true);
   });
 });

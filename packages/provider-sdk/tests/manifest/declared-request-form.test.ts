@@ -7,8 +7,11 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
-  type AgentRequestForm,
+  type AgentRequestName,
+  type AgentRequestObjectForm,
   type AgentRequestRefusal,
+  type AgentRequestRefusedNames,
+  type AgentRequestTextForm,
   admitDeclaredRequest,
   declaredRequestIdentity,
 } from "@libredb/provider-sdk/manifest";
@@ -24,7 +27,7 @@ const refusal = (step: string): AgentRequestRefusal => ({
  * a `names` read that refuses `limit` and checks `name`, a name of 1 to 8 lowercase letters that refuses `sys` and
  * every name opening with `tmp`.
  */
-const FORM: AgentRequestForm = {
+const FORM: AgentRequestObjectForm = {
   kind: "json-object",
   maxCharacters: 64,
   refusals: {
@@ -97,5 +100,79 @@ describe("the SDK's admission of a declared request form", () => {
     expect(declaredRequestIdentity(FORM, '{ "limit": 5.0, "read": "items" }')).toBe('{"read":"items","limit":5}');
     expect(declaredRequestIdentity(FORM, '{"read":"items"}')).toBe('{"read":"items","limit":10}');
     expect(declaredRequestIdentity(FORM, '{"read":"rows"}')).toBeNull();
+  });
+
+  test("a text form answers its bound and a blank text and admits any other text to its reader", () => {
+    const form: AgentRequestTextForm = {
+      kind: "text",
+      maxCharacters: 16,
+      refusals: { tooLong: refusal("tooLong"), empty: refusal("empty") },
+      reader: "readText",
+      readerRefusals: { failed: refusal("failed"), answered: [] },
+    };
+    const refusedAt = (step: string) => ({ code: refusal(step).code, message: refusal(step).sentence });
+
+    expect(admitDeclaredRequest(form, "g".repeat(17))).toEqual(refusedAt("tooLong"));
+    expect(admitDeclaredRequest(form, " \n\t ")).toEqual(refusedAt("empty"));
+    expect(admitDeclaredRequest(form, "")).toEqual(refusedAt("empty"));
+    // Any other text is the reader's to read: not JSON, a JSON object, a repeated key and a text at the bound alike.
+    for (const text of ["g".repeat(16), "get sysName", "{not json", '{"a":1,"a":2}', "[1]", "\u0000"]) {
+      expect({ text, answer: admitDeclaredRequest(form, text) }).toEqual({ text, answer: null });
+    }
+  });
+
+  test("a refused group refuses a name containing one of its texts anywhere, after its names and prefixes", () => {
+    /** A form with no selector whose one common check reads `topic`, printable ASCII of 1 to 16 characters, under `refused`. */
+    const topicForm = (refused: AgentRequestRefusedNames[]): AgentRequestObjectForm => {
+      const rule: AgentRequestName = {
+        kind: "name",
+        characters: [{ from: "!", to: "~" }],
+        minLength: 1,
+        maxLength: 16,
+        refused,
+        refusal: refusal("topic"),
+      };
+      return {
+        ...FORM,
+        keys: ["topic"],
+        selector: null,
+        common: [{ key: "topic", absent: refusal("topicAbsent"), rule }],
+        reads: [],
+      };
+    };
+    const form = topicForm([
+      { names: [], prefixes: ["$"], refusal: refusal("dollar") },
+      { names: [], prefixes: [], contains: ["+", "#"], refusal: refusal("wildcard") },
+    ]);
+    const request = (topic: string) => JSON.stringify({ topic });
+    const refusedAt = (step: string) => ({ code: refusal(step).code, message: refusal(step).sentence });
+    const cases: [string, string | null][] = [
+      ["a+b", "wildcard"],
+      // The groups are read in order, so a name both groups refuse answers the first.
+      ["$a+", "dollar"],
+      ["+", "wildcard"],
+      ["a#", "wildcard"],
+      ["#a", "wildcard"],
+      // A character the ranges refuse answers the rule's own refusal before any group is read.
+      ["a +", "topic"],
+      ["ab", null],
+      ["a$", null],
+    ];
+    for (const [topic, step] of cases) {
+      const answer = admitDeclaredRequest(form, request(topic));
+      expect({ topic, answer }).toEqual({ topic, answer: step === null ? null : refusedAt(step) });
+    }
+    // A request a contained text refuses is no read, so it has no repair identity.
+    expect(declaredRequestIdentity(form, request("a+b"))).toBeNull();
+    expect(declaredRequestIdentity(form, request("ab"))).toBe('{"topic":"ab"}');
+    // An empty contains list refuses what an absent one does: nothing.
+    const none = topicForm([{ names: [], prefixes: ["$"], refusal: refusal("dollar") }]);
+    const empty = topicForm([{ names: [], prefixes: ["$"], contains: [], refusal: refusal("dollar") }]);
+    for (const [topic] of cases) {
+      expect({ topic, answer: admitDeclaredRequest(empty, request(topic)) }).toEqual({
+        topic,
+        answer: admitDeclaredRequest(none, request(topic)),
+      });
+    }
   });
 });

@@ -10,6 +10,7 @@ import {
 import type { SplitStatement } from "@/lib/sql/statement-splitter";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+import { plantedSqlGrammar, TRIGGER_BODY_SCRIPT } from "../../helpers/planted-sql-grammar";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -404,7 +405,7 @@ describe("reads spans under the caller's dialect", () => {
     const sql = "SELECT 1 AS [a;b]";
 
     expect(sqlsOf(splitStatements(sql, resolveSqlGrammar("mssql")))).toEqual([sql]);
-    expect(sqlsOf(splitStatements(sql, resolveSqlGrammar("sqlite")))).toEqual([sql]);
+    expect(sqlsOf(splitStatements(sql, plantedSqlGrammar()))).toEqual([sql]);
   });
 
   test("a ';' inside a PostgreSQL subscript key does not split", () => {
@@ -518,19 +519,18 @@ describe("reads spans under the caller's dialect", () => {
 
 describe("splitStatements: a `//` comment hides the boundary where the dialect has one", () => {
   const CASSANDRA = resolveSqlGrammar("cassandra");
-  const CLICKHOUSE = resolveSqlGrammar("clickhouse");
   const POSTGRES = resolveSqlGrammar("postgres");
 
-  test.each<[string, ReturnType<typeof resolveSqlGrammar>]>([
-    ["cassandra", CASSANDRA],
-    ["clickhouse", CLICKHOUSE],
-  ])("no bare DROP is manufactured on %s", (_label, grammar) => {
-    const buffer = "SELECT id FROM probe.customers // note; DROP TABLE probe.customers";
-    const result = splitStatements(buffer, grammar);
+  test.each<[string, ReturnType<typeof resolveSqlGrammar>]>([["cassandra", CASSANDRA]])(
+    "no bare DROP is manufactured on %s",
+    (_label, grammar) => {
+      const buffer = "SELECT id FROM probe.customers // note; DROP TABLE probe.customers";
+      const result = splitStatements(buffer, grammar);
 
-    expect(sqlsOf(result)).toEqual([buffer]);
-    expect(isMultiStatement(buffer, grammar)).toBe(false);
-  });
+      expect(sqlsOf(result)).toEqual([buffer]);
+      expect(isMultiStatement(buffer, grammar)).toBe(false);
+    },
+  );
 
   // The other direction, and it is the reason this is a per-dialect fact rather
   // than a widened reading: `//` is an OPERATOR NAME in PostgreSQL (measured on 18,
@@ -826,15 +826,16 @@ describe("splitStatements: Oracle PL/SQL units", () => {
   });
 });
 
-describe("splitStatements: SQLite and libSQL trigger bodies", () => {
-  const SQLITE = resolveSqlGrammar("sqlite");
+describe("splitStatements: trigger bodies", () => {
+  const TRIGGERS = plantedSqlGrammar((facts) => {
+    facts.script = TRIGGER_BODY_SCRIPT;
+  });
 
   test("a trigger is one statement, its END closing it", () => {
     const trigger =
       "CREATE TRIGGER trg_emp AFTER INSERT ON emp BEGIN UPDATE emp SET name = upper(NEW.name) WHERE id = NEW.id; END";
 
-    expect(sqlsOf(splitStatements(`${trigger};`, SQLITE))).toEqual([trigger]);
-    expect(splitStatements(`${trigger};`, resolveSqlGrammar("libsql"))).toHaveLength(1);
+    expect(sqlsOf(splitStatements(`${trigger};`, TRIGGERS))).toEqual([trigger]);
   });
 
   test("a CASE inside the body is not the body's END, and the rest of the script still splits", () => {
@@ -847,7 +848,7 @@ describe("splitStatements: SQLite and libSQL trigger bodies", () => {
     ].join("\n");
     const script = `CREATE TABLE log (id INTEGER);\n${trigger};\nINSERT INTO emp VALUES (2, 'b');`;
 
-    expect(sqlsOf(splitStatements(script, SQLITE))).toEqual([
+    expect(sqlsOf(splitStatements(script, TRIGGERS))).toEqual([
       "CREATE TABLE log (id INTEGER)",
       trigger,
       "INSERT INTO emp VALUES (2, 'b')",
@@ -857,11 +858,11 @@ describe("splitStatements: SQLite and libSQL trigger bodies", () => {
   test("a qualified `end` is a column, not the body's END", () => {
     const trigger = "CREATE TRIGGER tr AFTER INSERT ON t BEGIN UPDATE t SET a = NEW.end; DELETE FROM u; END";
 
-    expect(sqlsOf(splitStatements(`${trigger}; SELECT 1`, SQLITE))).toEqual([trigger, "SELECT 1"]);
+    expect(sqlsOf(splitStatements(`${trigger}; SELECT 1`, TRIGGERS))).toEqual([trigger, "SELECT 1"]);
   });
 
   test("BEGIN is a transaction there, not a block", () => {
-    expect(sqlsOf(splitStatements("BEGIN; INSERT INTO t VALUES (1); COMMIT;", SQLITE))).toEqual([
+    expect(sqlsOf(splitStatements("BEGIN; INSERT INTO t VALUES (1); COMMIT;", TRIGGERS))).toEqual([
       "BEGIN",
       "INSERT INTO t VALUES (1)",
       "COMMIT",
@@ -869,7 +870,7 @@ describe("splitStatements: SQLite and libSQL trigger bodies", () => {
   });
 
   test("a CREATE that is not a trigger is plain", () => {
-    expect(splitStatements("CREATE TEMPORARY TABLE t (a); CREATE VIEW v AS SELECT 1;", SQLITE)).toHaveLength(2);
+    expect(splitStatements("CREATE TEMPORARY TABLE t (a); CREATE VIEW v AS SELECT 1;", TRIGGERS)).toHaveLength(2);
   });
 });
 

@@ -15,6 +15,7 @@ import {
   type CallContext,
   envReader,
   type ObjectSourceDocument,
+  type SocketEgress,
   SOURCE_CHARACTER_LIMIT,
   type SourceRequest,
 } from "@libredb/provider-sdk/calls";
@@ -110,6 +111,7 @@ function targetOf(
   const marks: (string | CallEnd)[] = [];
   const reached = Promise.withResolvers<void>();
   const env = envReader([], () => undefined);
+  const socketEgress: SocketEgress = { lookup: () => () => undefined };
   const target: SessionTarget<ObjectsSession> = {
     session: {
       calls: callsOf(),
@@ -121,6 +123,7 @@ function targetOf(
       },
     },
     env,
+    socketEgress,
     timeout: () => timeout,
     started: () => {
       marks.push("started");
@@ -129,7 +132,7 @@ function targetOf(
       marks.push(record);
     },
   };
-  return { target, reads, marks, env, reached: reached.promise };
+  return { target, reads, marks, env, socketEgress, reached: reached.promise };
 }
 
 /** What `run` threw; a run that does not throw fails the case. */
@@ -207,6 +210,7 @@ describe("objectSource", () => {
     expect(seen[0]?.request.path).not.toBe(path);
     expect(Object.isFrozen(path)).toBe(false);
     expect(seen[0]?.ctx.env).toBe(fx.env);
+    expect(seen[0]?.ctx.socketEgress).toBe(fx.socketEgress);
     expect(fx.marks).toEqual(["started", expect.objectContaining({ kind: "answered" })]);
 
     // The deadline is the read's own: the clock at its start, plus the target's timeout and the slack.

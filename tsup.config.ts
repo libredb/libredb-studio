@@ -1,4 +1,5 @@
-import { defineConfig } from "tsup";
+import { defineConfig, type Options } from "tsup";
+import fs from "fs";
 import path from "path";
 import ts from "typescript";
 import { workspacePackageNames, workspacePackageSourcePaths } from "./scripts/workspace-packages.mjs";
@@ -30,6 +31,56 @@ const DECLARATION_PATHS = {
   ...ROOT_TSCONFIG.config.compilerOptions.paths,
   ...workspacePackageSourcePaths(__dirname),
 };
+
+/** The library's stage directory, which `bun scripts/library-providers.ts stage` writes before tsup runs. */
+const STAGING_DIRECTORY = path.join(__dirname, ".lib-build");
+
+/** An esbuild plugin, as tsup's `esbuildPlugins` takes it. */
+type EsbuildPlugin = NonNullable<Options["esbuildPlugins"]>[number];
+
+/**
+ * The library build's own inputs, the modules the stage step wrote into `staging`, resolved before the `@/` alias:
+ * - `@/workspace/library-package-engines` is `library-package-engines.mjs`, the engines of the provider packages the
+ *   build carries as data, composed at build time, so the browser catalog lists them
+ *   (src/workspace/library-catalog.ts);
+ * - `@/lib/provider-host/library-bundled-packages` is `library-bundled-packages.mjs`, the packages the stage step
+ *   admitted, each with a literal import of its entry, `./providers/<name>/<version>/<entry>`, which the providers
+ *   entry's admission reads (src/lib/provider-host/library-admission.ts);
+ * - a `./providers/` specifier stays external only when that composed module imports it, as written: tsup writes the
+ *   module's chunk at the root of dist, beside the `providers/` directory the place step copies there, so each format
+ *   imports the package's entry from the dist; no other module can make the build carry an import of a file under
+ *   `dist/providers/`.
+ * A missing staged module fails the build by name.
+ */
+export function libraryBuildInputs(staging: string): EsbuildPlugin {
+  const resolved = (file: string) => {
+    const staged = path.join(staging, file);
+    return () =>
+      fs.existsSync(staged)
+        ? { path: staged }
+        : {
+            errors: [
+              {
+                text: `${staged} is missing: run \`bun scripts/library-providers.ts stage\` before tsup, as \`bun run build:lib\` does`,
+              },
+            ],
+          };
+  };
+  const composedModule = path.join(staging, "library-bundled-packages.mjs");
+  return {
+    name: "library-build-inputs",
+    setup(build) {
+      build.onResolve({ filter: /^@\/workspace\/library-package-engines$/ }, resolved("library-package-engines.mjs"));
+      build.onResolve(
+        { filter: /^@\/lib\/provider-host\/library-bundled-packages$/ },
+        resolved("library-bundled-packages.mjs"),
+      );
+      build.onResolve({ filter: /^\.\/providers\// }, (args) =>
+        args.importer === composedModule ? { path: args.path, external: true } : undefined,
+      );
+    },
+  };
+}
 
 export default defineConfig({
   entry: {
@@ -67,8 +118,6 @@ export default defineConfig({
     "pg",
     "mysql2",
     "better-sqlite3",
-    "bun:sqlite", // Bun-runtime builtin (SQLite DB provider driver under Bun)
-    "node:sqlite", // Node-runtime builtin (SQLite DB provider driver under Node)
     "oracledb",
     "mssql",
     // The DuckDB driver ends in a native `require('.../duckdb.node')`; both the
@@ -139,6 +188,7 @@ export default defineConfig({
     "apache-arrow",
   ],
   esbuildPlugins: [
+    libraryBuildInputs(STAGING_DIRECTORY),
     {
       name: "resolve-at-alias",
       setup(build) {

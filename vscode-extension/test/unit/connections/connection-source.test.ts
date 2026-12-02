@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
 import { BackendError } from "../../../src/host/backend-client";
 import {
   CredentialsNotGivenError,
@@ -8,7 +12,14 @@ import {
   REASK_PROMPT,
 } from "../../../src/host/connections/connection-source";
 import { UnknownConnectionError } from "../../../src/host/connections/connection-store";
-import type { ProfileEntry } from "../../../src/host/connections/profile";
+import { classesOf, type ProfileEntry, toEntry } from "../../../src/host/connections/profile";
+import type { EngineCatalog, WireConnection } from "../../../src/protocol";
+import {
+  DECLARED_FIELD_GRANTS,
+  declaresFields,
+  PACKAGE_ENGINE,
+  plantedPackageCatalog,
+} from "../../fakes/package-catalog";
 import { PG, wirePg } from "../../fakes/profiles";
 import { answerInputBoxes, answerMessages, shownInputBoxes, shownMessages, window } from "../../fakes/vscode";
 import { TEST_PASSWORD } from "../../fakes/credentials";
@@ -19,6 +30,30 @@ const RETYPED_PASSWORD = ["n3w", "2"].join("-");
 const NO_SECRETS: ProfileEntry = { ...PG, id: "nosecret1", name: "open" };
 delete NO_SECRETS.secretFields;
 const AUTH = 'password authentication failed for user "app"';
+
+/** The planted engine that declares fields of its own, its register row granting `DECLARED_FIELD_GRANTS`. */
+const DECLARING = engineForm(
+  plantedPackageCatalog(declaresFields, DECLARED_FIELD_GRANTS).engines.get(PACKAGE_ENGINE) as EngineRecord,
+);
+/** The catalogue the source reads: PostgreSQL's legacy record and the declaring engine. */
+const CATALOG: EngineCatalog = {
+  engines: [...engineCatalog(LEGACY_ENGINES, ["postgres"]).engines, DECLARING],
+  pasteFormats: "postgres://",
+};
+/** A connection of the declaring engine, its declared secrets generated at run time. */
+const DECLARING_WIRE = {
+  id: "acme1",
+  name: "tenant",
+  type: PACKAGE_ENGINE,
+  host: "acme.example",
+  tenantRegion: "eu",
+  tenantPhrase: randomUUID(),
+  viewNote: "a note",
+  planNote: randomUUID(),
+  createdAt: "2026-12-02T09:00:00.000Z",
+} as WireConnection;
+/** Its profile and secrets, split under the engine's granted classes. */
+const DECLARING_SAVED = toEntry(DECLARING_WIRE, classesOf(DECLARING));
 const DECLINED = "No credentials were given for shop, so it stays not connected.";
 
 /** The store's four calls the source makes, over PG and an entry with no secret, with each store recorded. */
@@ -26,12 +61,15 @@ class FakeStore {
   readonly entries = new Map<string, ProfileEntry>([
     [PG.id, PG],
     [NO_SECRETS.id, NO_SECRETS],
+    [DECLARING_SAVED.entry.id, DECLARING_SAVED.entry],
   ]);
   /** What revision() answers, for any id. */
   current = 0;
   /** What readSecrets() answers. */
   secrets: { values: Record<string, string>; missing: string[] } = { values: { password: TEST_PASSWORD }, missing: [] };
   readonly stored: [string, Readonly<Record<string, string>>][] = [];
+  /** How many times readSecrets() was called. */
+  reads = 0;
 
   get(id: string): ProfileEntry | undefined {
     return this.entries.get(id);
@@ -42,6 +80,7 @@ class FakeStore {
   }
 
   async readSecrets(): Promise<{ values: Record<string, string>; missing: string[] }> {
+    this.reads += 1;
     return this.secrets;
   }
 
@@ -52,7 +91,10 @@ class FakeStore {
 
 function setup(isTrusted = true) {
   const store = new FakeStore();
-  return { store, source: new ProfileConnectionSource({ store, window, workspace: { isTrusted } }) };
+  return {
+    store,
+    source: new ProfileConnectionSource({ store, catalog: async () => CATALOG, window, workspace: { isTrusted } }),
+  };
 }
 
 /** The error a call rejected with; fails when it resolved. */
@@ -129,6 +171,47 @@ describe("ProfileConnectionSource", () => {
       const error = await rejection(source.read("gone"));
       assert.ok(error instanceof UnknownConnectionError);
       assert.equal(error.message, "The connection gone is no longer in libredb.connections.");
+    });
+
+    it("joins a declared secret at its path and titles its box with the engine's label for it", async () => {
+      const { store, source } = setup();
+      const { entry, secrets } = DECLARING_SAVED;
+      store.secrets = { values: { planNote: secrets.planNote }, missing: ["tenantPhrase"] };
+      answerInputBoxes(() => secrets.tenantPhrase);
+      const sourced = await source.read(entry.id);
+      assert.deepEqual(shownInputBoxes, [
+        { title: "tenant: Tenant phrase", prompt: MISSING_SECRET_PROMPT, password: true, ignoreFocusOut: true },
+      ]);
+      assert.deepEqual(sourced.params.connection, DECLARING_WIRE);
+      await sourced.opened();
+      assert.deepEqual(store.stored, [[entry.id, { tenantPhrase: secrets.tenantPhrase }]]);
+    });
+
+    it("refuses a profile its engine's classes refuse before it reads or asks for any secret", async () => {
+      const { store, source } = setup();
+      const held = { ...DECLARING_SAVED.entry, tenantPhrase: randomUUID() } as ProfileEntry;
+      store.entries.set(held.id, held);
+      store.secrets = { values: {}, missing: ["tenantPhrase"] };
+      const error = await rejection(source.read(held.id));
+      assert.ok(error instanceof Error);
+      assert.equal(
+        error.message,
+        "Remove tenantPhrase from this connection in your user settings: LibreDB keeps secrets in VS Code's secret storage and asks for them when it connects.",
+      );
+      assert.equal(store.reads, 0);
+      assert.deepEqual(shownInputBoxes, []);
+    });
+
+    it("refuses a profile whose type the current answer does not list, by the type's sentence", async () => {
+      const { store, source } = setup();
+      store.entries.set("other1", { ...PG, id: "other1", type: "acmegone" });
+      const error = await rejection(source.read("other1"));
+      assert.ok(error instanceof Error);
+      assert.equal(
+        error.message,
+        'No provider for the connection type "acmegone" is installed in this LibreDB Studio.',
+      );
+      assert.equal(store.reads, 0);
     });
   });
 
@@ -209,6 +292,34 @@ describe("ProfileConnectionSource", () => {
       const { source } = setup();
       const error = await rejection(source.reask("gone", new BackendError(401, "AUTH_ERROR", AUTH)));
       assert.ok(error instanceof UnknownConnectionError);
+    });
+
+    it("asks a declared secret again by its engine's label and joins it at its path", async () => {
+      const { source } = setup();
+      const { entry, secrets } = DECLARING_SAVED;
+      answerMessages(() => ENTER_CREDENTIALS);
+      answerInputBoxes((options) =>
+        options.title === "tenant: Tenant phrase" ? secrets.tenantPhrase : secrets.planNote,
+      );
+      const sourced = await source.reask(entry.id, new BackendError(401, "AUTH_ERROR", AUTH));
+      assert.deepEqual(
+        shownInputBoxes.map(({ title }) => title),
+        ["tenant: Tenant phrase", "tenant: Plan note"],
+      );
+      assert.deepEqual(sourced?.params.connection, DECLARING_WIRE);
+    });
+
+    it("refuses, before the dialog, a profile its engine's classes refuse", async () => {
+      const { store, source } = setup();
+      const listed = { ...DECLARING_SAVED.entry, secretFields: ["tenantPhrase", "viewNote"] };
+      store.entries.set(listed.id, listed);
+      const error = await rejection(source.reask(listed.id, new BackendError(401, "AUTH_ERROR", AUTH)));
+      assert.ok(error instanceof Error);
+      assert.equal(
+        error.message,
+        "The connection tenant lists viewNote in secretFields, which Acme Form does not store as a secret: remove the connection and add it again.",
+      );
+      assert.deepEqual(shownMessages, []);
     });
   });
 });

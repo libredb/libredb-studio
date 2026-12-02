@@ -6,6 +6,7 @@ import { chatToolCallStream } from "../isolated/fixtures/agent-transport";
 import { QueryError } from "@/lib/db/errors";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { admitEvalPackageEngine, forgetEvalPackageEngine } from "../isolated/fixtures/agent-eval-package";
 
 /**
  * The `operations` template, driven end to end, including on an engine whose grants hold no agent
@@ -23,15 +24,22 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
 const runs: EvalRun[] = [];
 // The readings run through the host core's monitoring calls, so the file installs one for its runs.
-beforeAll(() => installHostCore(createHostCore(), "test"));
-afterAll(forgetHostCore);
+// The package engine is admitted once for the file, beside it.
+beforeAll(async () => {
+  installHostCore(createHostCore(), "test");
+  await admitEvalPackageEngine();
+});
+afterAll(async () => {
+  await forgetEvalPackageEngine();
+  forgetHostCore();
+});
 
 let consoleSpy: ReturnType<typeof spyOn<Console, "log">>;
 
 beforeEach(() => {
   consoleSpy = spyOn(console, "log").mockImplementation(() => {});
   // Every run below opens on the same connection id, and an operations run both fills
-  // the process-held inventory and reads it (#411). Without this the SQLite run would
+  // the process-held inventory and reads it (#411). Without this the package run would
   // be handed the PostgreSQL run's tables, and the grounding assertions would be about
   // the previous test rather than about this one.
   forgetHeldSnapshots();
@@ -71,14 +79,14 @@ const reads = (kind: string, extra: Record<string, unknown> = {}) =>
 const operationsArc = [reads("sessions"), reportOn("One session has been blocked on a lock for over four minutes.")];
 
 /**
- * The arc on `engine`, its reading one the engine's provider serves: SQLite's session offers no sessions panel, so its
- * arc reads storage, whose panel it offers.
+ * The arc on `engine`, its reading one the engine's provider serves: the package engine offers the storage reading
+ * alone (`agentReadings`), so its arc reads storage.
  */
 const arcOn = (engine: EvalEngine) =>
-  engine === "sqlite" ? [reads("storage"), reportOn("The database file is ninety-one percent full.")] : operationsArc;
+  engine === "package" ? [reads("storage"), reportOn("The database file is ninety-one percent full.")] : operationsArc;
 
 describe("the operations arc, on every engine including one agent mode otherwise refuses", () => {
-  for (const engine of ["postgres", "sqlite", "mysql"] as const) {
+  for (const engine of ["postgres", "package", "mysql"] as const) {
     test(`${engine}: takes a reading, settles it as an artifact, and answers`, async () => {
       const run = await open(engine);
 
@@ -140,7 +148,7 @@ describe("the operations arc, on every engine including one agent mode otherwise
  * self-description this repository keeps finding.
  */
 describe("an operations run is grounded in the objects its readings will name (#411)", () => {
-  for (const engine of ["postgres", "sqlite"] as const) {
+  for (const engine of ["postgres", "package"] as const) {
     test(`${engine}: agent mode is handed a fenced inventory of names and indexes, and no relations graph`, async () => {
       const run = await open(engine);
 
@@ -161,7 +169,7 @@ describe("an operations run is grounded in the objects its readings will name (#
       // its own fenced block with its own label, and the columns would arrive through
       // `renderTable`, whose separator is `; indexes:` where this renderer writes
       // `: indexes `. Asserted on the separator rather than on a type name: `INTEGER`
-      // arrives uppercase from SQLite's own DDL, so `not.toContain("integer")` pinned
+      // arrives uppercase from the package's stated column rows, so `not.toContain("integer")` pinned
       // nothing on half the engines (review, #411).
       expect(first).not.toContain("schema relations");
       expect(first).not.toContain("; indexes:");
@@ -246,7 +254,7 @@ describe("an operations run is grounded in the objects its readings will name (#
 
   for (const mode of ["agent", "planning"] as const) {
     test(`mysql: a ${mode} run this server cannot ground is told so, and is not told it has an inventory`, async () => {
-      // PostgreSQL and SQLite supply a `catalogCapture`; since #414 every other dialect
+      // PostgreSQL and the package engine supply a `catalogCapture`; since #414 every other dialect
       // asks its PROVIDER for the same inventory instead of refusing on the dialect.
       // This preset's provider carries only the curated readings — exactly as it did
       // before, and exactly as an engine whose provider cannot describe itself would

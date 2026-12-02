@@ -153,15 +153,22 @@ interface SeedConnection {
   readonly readToUnknownKey?: true;
 }
 
-/** One row of each fate admission can give a row: admitted with both levels, read only, and five skips. */
+/**
+ * One row of each fate admission can give a row: admitted with both levels, read only, and six skips. The file engine
+ * row names duckdb, a legacy engine whose record grants `opensLocalFile`; SQLite is a provider package engine since
+ * its switch, which governance admits as no engine (parity row sqlite/governance in
+ * tests/unit/isolation-parity-ledger.json), so its row is skipped as PROVIDER_UNKNOWN like a type id no provider
+ * serves.
+ */
 const CONNECTIONS: readonly SeedConnection[] = [
   { id: "live-both", write: true },
   { id: "live-read-only", write: "foreign" },
   { id: "live-unknown-key", readToUnknownKey: true },
   { id: "live-secret-in-definition", definition: { ...DEFINITION, password: "example-only-inline-password" } },
   { id: "live-server-level", definition: { host: "orders.db.example.internal", port: 5432 } },
-  { id: "live-file-engine", engine: "sqlite", definition: { database: "/data/orders.db" } },
+  { id: "live-file-engine", engine: "duckdb", definition: { database: "/data/orders.duckdb" } },
   { id: "live-no-provider", engine: "acmefoo" },
+  { id: "live-package-engine", engine: "sqlite", definition: { database: "/data/orders.db" } },
 ];
 
 const GRANTS = [
@@ -333,6 +340,8 @@ const CASES: readonly LiveCase[] = [
           [{ kind: "connection", id: "live-server-level", path: "database", code: "SERVER_LEVEL_NOT_ALLOWED" }, null],
           [{ kind: "connection", id: "live-file-engine", code: "ENGINE_UNSUPPORTED" }, null],
           [{ kind: "connection", id: "live-no-provider", code: "PROVIDER_UNKNOWN" }, null],
+          // Parity row sqlite/governance: governance mode admits no provider package engine.
+          [{ kind: "connection", id: "live-package-engine", code: "PROVIDER_UNKNOWN" }, null],
         ],
         "skipped rows",
       );

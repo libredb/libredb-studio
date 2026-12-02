@@ -77,6 +77,7 @@ import {
   type SlowQueryStats,
   type StorageStats,
   type TableStats,
+  type LegacyProviderBuild,
 } from "../../../types";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
 import {
@@ -160,7 +161,7 @@ import {
   objectSourceSql,
   seedZeroCounts,
 } from "./objects";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import { readCount, toQueryResult } from "./values";
 import { unicodeSpaceRefusal } from "./statement-shape";
 import { createMissingDirectories } from "@/lib/db/utils/create-directory";
@@ -1493,3 +1494,11 @@ export class DuckDBProvider extends SQLBaseProvider {
     return { success: result.success, executionTime, message: result.message };
   }
 }
+
+/**
+ * The `duckdb` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `DuckDBProvider`,
+ * unconnected.
+ */
+export const DUCKDB_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new DuckDBProvider(connection, options, context);

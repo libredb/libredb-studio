@@ -6,6 +6,8 @@ import type * as vscode from "vscode";
 import { setImmediate } from "node:timers/promises";
 import { PassThrough } from "node:stream";
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { engineCatalog } from "../../src/backend/engine-catalog";
 import type { BackendCrash, BackendSupervisor } from "../../src/host/backend-supervisor";
 import { activate, deactivate } from "../../src/host/extension";
 import { ResultsViewProvider } from "../../src/host/results/results-view-provider";
@@ -348,7 +350,7 @@ describe("activate's editors", () => {
 });
 
 const INITIALIZED: InitializeResult = {
-  protocolVersion: 3,
+  protocolVersion: 5,
   runtime: { node: "24.21.0", electron: "43.7.7", modules: "148", platform: "linux", arch: "x64" },
   enabledProviders: ["postgres", "mssql", "mysql", "mongodb"],
 };
@@ -363,8 +365,9 @@ const PAGE: QueryPage = {
 };
 
 /**
- * Gives the supervisor activate created a child on the far side of an in-memory pair that answers connection/open with
- * ZERO_LEVELS, query/target with the whole text and query/run with PAGE; answers every query/run's params, in order.
+ * Gives the supervisor activate created a child on the far side of an in-memory pair that answers engines/list with the
+ * enabled legacy engines, which an open reads its profile's engine from, connection/open with ZERO_LEVELS, query/target
+ * with the whole text and query/run with PAGE; answers every query/run's params, in order.
  */
 function serveBackend(): RunQueryParams[] {
   const up = new PassThrough();
@@ -372,6 +375,7 @@ function serveBackend(): RunQueryParams[] {
   const host = createMessageConnection(new StreamMessageReader(down), new StreamMessageWriter(up));
   const child = createMessageConnection(new StreamMessageReader(up), new StreamMessageWriter(down));
   const runs: RunQueryParams[] = [];
+  child.onRequest(METHODS.listEngines, () => engineCatalog(LEGACY_ENGINES, INITIALIZED.enabledProviders ?? null));
   child.onRequest(METHODS.openConnection, () => ({ description: ZERO_LEVELS }));
   child.onRequest(METHODS.runTarget, (params: RunTargetParams) => ({ statement: params.text, confirmation: null }));
   child.onRequest(METHODS.runQuery, (params: RunQueryParams) => {

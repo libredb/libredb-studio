@@ -40,11 +40,13 @@ function fieldRefusal(engine: EngineRecord, field: string, expected: string): Da
  * Decide a connection's SSH tunnel (FND-2 slice 5, docs/SECURITY.md control 3.46): the one place Studio decides
  * whether a tunnel is absent, refused or to be opened, so no provider decides any of it.
  *
- * WHERE IT RUNS. In `getOrCreateProvider`, `acquireExecutionProfileProvider` and `withOneShotTunnel` (`./factory`),
- * ahead of the cache key and of `createSSHTunnel`, each of which then dials exactly when this answers `open: true`,
- * with the tunnel, host and port it answers; and in the one ordered open check (`assertOpenable` in `./open-check`),
- * for a record that offers a tunnel, which `createDatabaseProvider` and `readProviderDeclarations` run before any
- * provider is built.
+ * WHERE IT RUNS. In `getOrCreateProvider`, `acquireExecutionProfileProvider`, a provider package's cached sessions
+ * (`openPackageEntry`) and the one-shot tunnel scope (`withEngineOneShotTunnel`, which `withOneShotTunnel` runs for a
+ * legacy engine) in `./factory`, ahead of the cache key and of `createSSHTunnel`, each of which then dials exactly when
+ * this answers `open: true`, with the tunnel, host and port it answers; and in the one ordered open check
+ * (`assertOpenable` and `assertOpenableBeforeTunnel` in `./open-check`), for a record that offers a tunnel, which
+ * `createDatabaseProvider`, `readProviderDeclarations` and every package open run before any provider or session is
+ * built.
  *
  * IN THIS ORDER, each refusal a `DatabaseConfigError` that names the field or the engine and never a value:
  *

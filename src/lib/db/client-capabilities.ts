@@ -6,29 +6,45 @@
  * - `clientCapabilities`, a built provider's own capabilities, for an engine whose record offers connection
  *   declarations (a legacy engine's);
  * - `recordCapabilities`, composed from an engine's record, its session's declared object model and its session's
- *   declared calls, for an engine that has no provider to build: `POST /api/db/provider-meta` answers it for a provider package's engine, read without
- *   opening a session. A package states its capabilities as declarations Studio admits, never as a built provider's
- *   answer, so the composition reads only those and Studio's grants. It never tells a legacy record from a package's,
- *   and tests/unit/db/record-capabilities.test.ts holds it, applied to each legacy record, its provider's declared
- *   model and its bridged session's calls, equal to provider-meta's answer for that engine on every member it composes.
+ *   declared calls and maintenance, for an engine that has no provider to build: `POST /api/db/provider-meta` answers
+ *   it for a provider package's engine, read without opening a session. A package states its capabilities as
+ *   declarations Studio admits, never as a built provider's answer, so the composition reads only those and Studio's
+ *   grants; where the connection's editor session is open, provider-meta spreads that session's own run controls
+ *   (`sessionRunControls`) over it, as the published library's session-backed provider does over the session it holds. It never tells a legacy record from a package's, and tests/unit/db/record-capabilities.test.ts holds it,
+ *   applied to each legacy record, its provider's declared model and its bridged session's calls and maintenance, equal
+ *   to provider-meta's answer for that engine on every member it composes from the session or the record's editor
+ *   facts.
  *
  * The held-name guards below are Studio's one set for a declared query language and explain format read outside
- * admission; the agent's view of a package engine (src/lib/agent/engine-view.ts) reads them too. A declared query
+ * admission; the agent's view of a package engine (src/lib/agent/engine-view.ts) reads the query language's, and
+ * takes its explain answer from `recordCapabilities` itself. A declared query
  * dialect is the engine's own name (docs/providers/CONTRACT.md, clause M-50), answered as the text it states.
  */
 import type {
   AgentWalkScope,
-  Calls,
   ContainerLevel,
+  KeyScanShape as DeclaredKeyScanShape,
   KindRowAction as DeclaredRowAction,
   ObjectKind,
   ObjectModel,
+  WritingForms,
 } from "@libredb/provider-sdk/manifest";
+import { servesSqlText } from "@/lib/catalog/client-catalog-of";
+import { studioMaintenance } from "@/lib/db/engine-facets/maintenance";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { quoteTypeId } from "@/lib/db/type-id";
 import { EXPLAIN_FORMATS } from "@/lib/explain";
 import { type EngineRecord, servedEngineRecord } from "./server-catalog";
-import type { ContainerLevels, ContainerLevelSpec, KindRowAction, ObjectKindSpec, ProviderCapabilities } from "./types";
+import type {
+  ContainerLevels,
+  ContainerLevelSpec,
+  KeyScanCapability,
+  KindRowAction,
+  ObjectKindSpec,
+  ProviderCapabilities,
+} from "./types";
+import type { ConsoleSession } from "@/lib/provider-host/core/console";
+import type { DeclaredSession } from "@/lib/provider-host/core/contract-session";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -55,8 +71,8 @@ export function clientCapabilities(type: DatabaseType, capabilities: ProviderCap
 }
 
 /**
- * The schema refresh pattern of an engine whose record states no refresh rule: a pattern that matches no text, so Studio
- * refreshes no tree on a statement of it (`shouldRefreshSchema` in src/lib/query-generators.ts).
+ * The schema refresh pattern of an engine whose record states no refresh pattern: a pattern that matches no text, so
+ * Studio refreshes no tree on a statement of it (`shouldRefreshSchema` in src/lib/query-generators.ts).
  */
 const NO_SCHEMA_REFRESH_PATTERN = "(?!)";
 
@@ -65,30 +81,21 @@ const NO_SCHEMA_REFRESH_PATTERN = "(?!)";
  * not state:
  *
  * - `supportsExternalQueryLimiting`: false, so Studio sends no external limit.
- * - `supportsMaintenance`: false, which `offersSessionTermination` and `maintenanceControl` read as no maintenance.
- * - `maintenanceOperations`: an empty list, no operation offered.
  * - `supportsConnectionString`: false, no connection string offered.
  * - `defaultPort`: null, no port stated.
- * - `schemaRefreshPattern`: `NO_SCHEMA_REFRESH_PATTERN`, no tree refreshed on a statement.
- * - `supportsColumnProfiling`: false, since its absence keeps the language's rule; false withholds the profiler.
- * - `supportsSqlFormat`: false, since its absence lets the tab's language decide; false withholds Format.
  */
 const NOT_OFFERED = Object.freeze({
   supportsExternalQueryLimiting: false,
-  supportsMaintenance: false,
-  maintenanceOperations: Object.freeze([]),
   supportsConnectionString: false,
   defaultPort: null,
-  schemaRefreshPattern: NO_SCHEMA_REFRESH_PATTERN,
-  supportsColumnProfiling: false,
-  supportsSqlFormat: false,
 } as const);
 
 /**
  * The capabilities of `engine`, a served record, composed from the record, `model`, the object model a session of the
- * engine declares (null where it declares none), and `calls`, the calls a session of the engine is declared to answer:
- * provider-meta passes `declaredSessionModel(engine)`, the model its body's `objectModel` answers, so the body states
- * one model in two forms, and `servedPackage(engine).session.calls`, the calls the host core checks each call against.
+ * engine declares (null where it declares none), and `session`, the calls and the maintenance a session of the engine
+ * is declared to answer: provider-meta passes `declaredSessionModel(engine)`, the model its body's `objectModel`
+ * answers, so the body states one model in two forms, and `servedPackage(engine).session`, the declared session the
+ * host core checks each call against.
  *
  * - `queryLanguage`, `queryDialect` and `explainFormat`: the record's editor facts (`client.editor`), the query
  *   language and the explain format held to Studio's tables and the dialect the record's own name, absent where the
@@ -100,16 +107,46 @@ const NOT_OFFERED = Object.freeze({
  *   form, each member written where the model states a value other than the one its absence reads as (an empty list,
  *   false, null, `exact`), and left out otherwise; within a level, a kind, a row action and the walk scope the same,
  *   member by member, so `declaredObjectModel` (src/lib/provider-host/legacy-object-model.ts) reads it back as `model`.
+ * - `keyScan`: the model's key scan shape (`capabilityKeyScan`), absent where the model states none, null or absent.
+ *   It is a model member the legacy projection does not read back: a legacy walk's shape is its provider's, and a
+ *   legacy record's walk stays on its provider.
+ * - `declaresForeignKeys`: the model's claim (clause M-89), absent where it states none, which keeps the weaker claim
+ *   that no foreign key could be read. The legacy projection does not read it back either: a legacy engine's claim is
+ *   its provider's.
  * - The session's declared calls: `supportsQueryCancel` and `supportsTransactions` as booleans, true exactly where
  *   `console.cancel` and `console.transaction` are offered, and `supportsObjectTree` false where `objects.tree` is not
- *   offered, absent where it is. Each is the pre-connect answer, as provider-meta answers every engine; a refinement
- *   that narrows a call once the session opens is answered by the route that refuses the call (C-30, C-111). The model
+ *   offered, absent where it is. Each is the pre-connect answer, as provider-meta answers every engine before an open;
+ *   a refinement that narrows a call once the session opens is answered by the route that refuses the call (C-30,
+ *   C-111), and its cancel offer also by `sessionRunControls` once the editor's session is open. The model
  *   members are composed whatever the tree offer, since the body states one model.
+ * - `supportsMaintenance`, `maintenanceOperations` and `maintenanceOperationSpecs`: the session's declared maintenance
+ *   in Studio's form (`studioMaintenance` in src/lib/db/engine-facets/maintenance.ts), the form the maintenance routes
+ *   check an opened session's against, so the controls offered before an open and the operations accepted after it
+ *   are one reading: the declared operations where the session offers `maintenance.run`, none where it does not, and
+ *   the specifications left out where none is stated. A refinement that narrows them once the session opens is
+ *   answered by the monitoring payload and the route that refuses the operation.
+ * - `supportsSqlFormat`: false exactly where the record's query language is SQL and the browser is served none of its
+ *   SQL text (`servesSqlText` in src/lib/catalog/client-catalog-of.ts), since the editor names the formatter's
+ *   language from that text, and absent otherwise, so the tab's language decides: a reviewed SQL engine formats with
+ *   its grammar's formatter language, and a JSON engine with the JSON formatter.
+ * - `createTable`, `supportsInlineRowEdit` and `supportsTestDataGeneration`: the forms the record's SQL writing states
+ *   (`client.sqlWriting.forms`, docs/providers/CONTRACT.md, clause S-26), the Create Table form in Studio's form and
+ *   the two offers as booleans (`writingFormMembers`); absent where the record states no forms or no SQL writing, which
+ *   their readers read as no Create action, no inline edit and no test data. A legacy record states none: provider-meta
+ *   answers a legacy engine its provider's own.
+ * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`, clause M-96), or
+ *   `NO_SCHEMA_REFRESH_PATTERN` where it states none, so no tree is refreshed on a statement.
+ * - `supportsResultPagination`: true exactly where the record states the paging Studio writes (`EngineRecord.paging`,
+ *   docs/providers/CONTRACT.md, clause S-25), so the grid offers Load More for a page Studio bounded, and absent
+ *   otherwise. A legacy record states none: provider-meta answers a legacy engine its provider's own capabilities.
+ * - `supportsColumnProfiling`: absent exactly where the record offers the column profile (`offers.columnProfile`), so
+ *   the menus' gate keeps the language's rule (`offersColumnProfiling` in ./types), and false otherwise, which
+ *   withholds the profiler, so the menus and the route's refusal are one reading for an engine of any language. A
+ *   legacy record offers it, so the member is absent; provider-meta answers a legacy engine its provider's own.
  * - `NOT_OFFERED`'s members at its values.
- * - Every other member absent, which its reader reads as not offered: no Create action, inline edit, test data, Load
- *   More, blocking claim, implicit commit, key browser, metadata-only reading, agent reading, catalog
- *   session or maintenance specification; `declaresForeignKeys` absent keeps the weaker claim. The record's grants, not
- *   this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
+ * - Every other member absent, which its reader reads as not offered: no blocking claim (an opened session's own is
+ *   `sessionRunControls`'), implicit commit,
+ *   metadata-only reading, agent reading or catalog session. The record's grants, not this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
  *   and none of an engine's SQL writing facts is stated here: the browser reads them from its catalog entry
  *   (`sqlWritingOf` in src/lib/db/sql-writing/index.ts).
  *
@@ -118,26 +155,30 @@ const NOT_OFFERED = Object.freeze({
  * equals its own JSON round trip.
  *
  * @throws {Error} A host defect, naming the engine and the value: when its query language or explain format is one
- * Studio holds no table entry for, or when `model` states more container levels than the tree draws, each of which
- * admission refuses.
+ * Studio holds no table entry for, when its Create Table form lists no column type, or when `model` states more
+ * container levels than the tree draws, each of which admission refuses.
  */
 export function recordCapabilities(
   engine: EngineRecord,
   model: ObjectModel | null,
-  calls: Calls,
+  session: Pick<DeclaredSession, "calls" | "maintenance">,
 ): ProviderCapabilities {
+  const { calls } = session;
   const { editor } = engine.client;
-  const explainFormat = heldExplainFormat(engine, editor.explainFormat);
-  const supportsExplain = engine.offers.explain && explainFormat !== undefined;
   const exemption = engine.grants.maskingExemptColumns;
+  const queryLanguage = heldQueryLanguage(engine, editor.queryLanguage);
   return Object.freeze({
-    queryLanguage: heldQueryLanguage(engine, editor.queryLanguage),
+    queryLanguage,
     ...dialectMember(editor.queryDialect),
-    supportsExplain,
-    ...(supportsExplain ? { explainFormat } : {}),
+    ...recordExplainSupport(engine),
     ...(exemption === null ? {} : { maskingExemptColumns: exemption }),
+    ...(engine.paging === null ? {} : { supportsResultPagination: true }),
     ...NOT_OFFERED,
-    maintenanceOperations: [...NOT_OFFERED.maintenanceOperations],
+    ...(engine.offers.columnProfile ? {} : { supportsColumnProfiling: false as const }),
+    schemaRefreshPattern: engine.schemaRefreshPattern ?? NO_SCHEMA_REFRESH_PATTERN,
+    ...writingFormMembers(engine, engine.client.sqlWriting?.forms),
+    ...(queryLanguage === "sql" && !servesSqlText(engine) ? { supportsSqlFormat: false } : {}),
+    ...maintenanceMembers(session),
     supportsQueryCancel: calls.console.cancel === "offered",
     supportsTransactions: calls.console.transaction === "offered",
     ...(calls.objects.tree === "offered" ? {} : { supportsObjectTree: false as const }),
@@ -145,9 +186,111 @@ export function recordCapabilities(
   });
 }
 
+/**
+ * The run controls of `session`, an opened session: `supportsQueryCancel` true exactly where its calls offer
+ * `console.cancel`, and `blocksServerWhileRunning` true where its open stated that its statements run on the host's
+ * own thread (`runsStatementsOnHostThread`), left out otherwise, which reads as no blocking claim. These are the two
+ * members the editor's Cancel control reads (`cancelControlMode` in src/components/studio/QueryToolbar.tsx); its
+ * callers spread them over `recordCapabilities`, which answers the declared calls before any open. It reads no record
+ * and branches on no engine, and its answer equals its own JSON round trip.
+ */
+export function sessionRunControls(
+  session: Pick<ConsoleSession, "calls" | "runsStatementsOnHostThread">,
+): Pick<ProviderCapabilities, "supportsQueryCancel" | "blocksServerWhileRunning"> {
+  return Object.freeze({
+    supportsQueryCancel: session.calls.console.cancel === "offered",
+    ...(session.runsStatementsOnHostThread === true && { blocksServerWhileRunning: true }),
+  });
+}
+
+/**
+ * The maintenance members of `session`'s declared maintenance in Studio's form (`studioMaintenance`), the
+ * specifications left out where it states none; see `recordCapabilities`.
+ */
+function maintenanceMembers(
+  session: Pick<DeclaredSession, "calls" | "maintenance">,
+): Pick<ProviderCapabilities, "supportsMaintenance" | "maintenanceOperations" | "maintenanceOperationSpecs"> {
+  const { supportsMaintenance, maintenanceOperations, maintenanceOperationSpecs } = studioMaintenance(session);
+  return {
+    supportsMaintenance,
+    maintenanceOperations,
+    ...(Object.keys(maintenanceOperationSpecs ?? {}).length === 0 ? {} : { maintenanceOperationSpecs }),
+  };
+}
+
+/**
+ * The members `forms`, the forms an engine's SQL writing states, answers: the Create Table form in Studio's form
+ * (`CreateTableSpec`), its auto-increment key left out where the form states none and `sequence` written only where
+ * true, and the inline row edit and test data offers as booleans; none where the engine states no forms, or no SQL
+ * writing; see `recordCapabilities`.
+ *
+ * @throws {Error} A host defect, naming the engine, when a stated Create Table form lists no column type, which
+ * admission refuses.
+ */
+function writingFormMembers(
+  engine: EngineRecord,
+  forms: WritingForms | undefined,
+): Pick<ProviderCapabilities, "createTable" | "supportsInlineRowEdit" | "supportsTestDataGeneration"> {
+  if (forms === undefined) return {};
+  return {
+    ...(forms.createTable === null ? {} : { createTable: createTableSpec(engine, forms.createTable) }),
+    supportsInlineRowEdit: forms.inlineRowEdit === "offered",
+    supportsTestDataGeneration: forms.testData === "offered",
+  };
+}
+
+/**
+ * `form`, a Create Table form `engine` states, in Studio's form; see `writingFormMembers`.
+ *
+ * @throws {Error} A host defect, naming the engine, when `form` lists no column type, which admission refuses.
+ */
+function createTableSpec(
+  engine: EngineRecord,
+  form: NonNullable<WritingForms["createTable"]>,
+): NonNullable<ProviderCapabilities["createTable"]> {
+  const [first, ...rest] = form.types;
+  if (first === undefined) {
+    throw new Error(
+      `The engine ${quoteTypeId(engine.id)} declares a Create Table form listing no column type, which admission refuses: a host defect.`,
+    );
+  }
+  return Object.freeze({
+    ...(form.autoIncrement === null
+      ? {}
+      : {
+          autoIncrement: Object.freeze({
+            clause: form.autoIncrement.clause,
+            ...(form.autoIncrement.sequence ? { sequence: true as const } : {}),
+          }),
+        }),
+    columnConstraints: form.columnConstraints,
+    keyType: form.keyType,
+    types: Object.freeze([first, ...rest] as const),
+  });
+}
+
+/**
+ * The plan `engine`'s record supports: `supportsExplain` true, with the explain format its editor facts state, exactly
+ * where the record offers a plan (`offers.explain`) and states a format; `supportsExplain` false and no format
+ * otherwise. `recordCapabilities` answers it to provider-meta, and a provider package's console target answers it to
+ * the query route (`entryConsoleTarget` in src/lib/api/session-target.ts), so the format the route builds a plan in is
+ * the one provider-meta named.
+ *
+ * @throws {Error} A host defect, naming the engine and the format, when Studio holds no explain strategy for the format
+ * its record states, which admission refuses.
+ */
+export function recordExplainSupport(
+  engine: EngineRecord,
+): Pick<ProviderCapabilities, "supportsExplain" | "explainFormat"> {
+  const explainFormat = heldExplainFormat(engine, engine.client.editor.explainFormat);
+  const supportsExplain = engine.offers.explain && explainFormat !== undefined;
+  return supportsExplain ? { supportsExplain, explainFormat } : { supportsExplain };
+}
+
 /** The model members of `model` in the capability form; see `recordCapabilities`. */
 function capabilityModel(engine: EngineRecord, model: ObjectModel): Partial<ProviderCapabilities> {
   const { containerPathShapes } = model;
+  const keyScan = model.keyScan ?? null;
   return {
     ...(model.containerLevels.length === 0 ? {} : { containerLevels: capabilityLevels(engine, model.containerLevels) }),
     ...(containerPathShapes === "exact" ? {} : { containerPathShapes }),
@@ -166,7 +309,25 @@ function capabilityModel(engine: EngineRecord, model: ObjectModel): Partial<Prov
     ...(model.maskedNameKinds.length === 0
       ? {}
       : { machineRedaction: Object.freeze({ maskedNameKinds: Object.freeze([...model.maskedNameKinds]) }) }),
+    ...(keyScan === null ? {} : { keyScan: capabilityKeyScan(keyScan) }),
+    ...(model.declaresForeignKeys === undefined ? {} : { declaresForeignKeys: model.declaresForeignKeys }),
   };
+}
+
+/**
+ * `shape`, an engine's declared key scan shape (clause C-117), in Studio's form: a new frozen `KeyScanCapability` with
+ * every member the shape states, so `keyScanShape` (./types) reads no default for it. The key scan route reads a
+ * package's walk through it too, so the browser's shape and the route's checks are one reading.
+ */
+export function capabilityKeyScan(shape: DeclaredKeyScanShape): KeyScanCapability {
+  return Object.freeze({
+    defaultCount: shape.defaultCount,
+    maxCount: shape.maxCount,
+    separator: shape.separator,
+    cursor: shape.cursor,
+    pattern: shape.pattern,
+    totalScope: shape.totalScope,
+  });
 }
 
 /**
@@ -269,7 +430,7 @@ function dialectMember(dialect: string | null): Pick<ProviderCapabilities, "quer
  *
  * @throws {Error} A host defect, naming the engine and the format, when Studio holds no explain strategy for it.
  */
-export function heldExplainFormat(engine: EngineRecord, format: string | null): ProviderCapabilities["explainFormat"] {
+function heldExplainFormat(engine: EngineRecord, format: string | null): ProviderCapabilities["explainFormat"] {
   if (format === null) return undefined;
   const held = EXPLAIN_FORMATS.find((candidate) => candidate === format);
   if (held !== undefined) return held;

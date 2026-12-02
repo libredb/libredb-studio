@@ -12,19 +12,36 @@ import { resetStorageEncryptionKey, sealSecret } from "@/lib/storage/encryption"
 import { accountBinding, connectionBinding } from "@/lib/storage/envelope-binding";
 import {
   type AccountUpdateOptions,
+  ConnectionWriteRefused,
   PasskeySignInConflict,
+  type SealableStorageProvider,
   type ServerStorageProvider,
   type StoredAccount,
 } from "@/lib/storage/types";
 import { verifyTotp } from "@/lib/totp";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { admittedFor, admittedManifest, packageRow, withDeclaredFields } from "../../../helpers/package-catalog";
 import type { DatabaseConnection } from "@/lib/types";
 import { MemoryStorageProvider } from "../../../helpers/memory-storage-provider";
 import { sealVersionOne } from "../../../helpers/storage-envelope-v1";
 
 /** Mechanics: delegation, collection narrowing, the envelope state, and the single warning line. */
 
-function stubProvider(overrides: Partial<ServerStorageProvider> = {}) {
+/**
+ * A store whose every method is a mock. `mergeOverStoredConnections` hands its callback no stored list and records what
+ * the callback returns in `writtenConnections`, which is what the store would write.
+ */
+function stubProvider(overrides: Partial<SealableStorageProvider> = {}) {
+  const writtenConnections: DatabaseConnection[][] = [];
   return {
+    writtenConnections,
+    mergeOverStoredConnections: mock(
+      async (_userId: string, _data: unknown, connections: (stored: string | null) => DatabaseConnection[]) => {
+        writtenConnections.push(connections(null));
+      },
+    ),
     initialize: mock(async () => {}),
     readEnvelopeState: mock(async () => "v1-retired"),
     rewriteStoredCredentials: mock(async () => ({ kind: "already-retired" })),
@@ -35,7 +52,8 @@ function stubProvider(overrides: Partial<ServerStorageProvider> = {}) {
     setCollection: mock(async () => {}),
     mergeData: mock(async () => {}),
     ...overrides,
-  } as unknown as ServerStorageProvider & Record<string, ReturnType<typeof mock>>;
+  } as unknown as SealableStorageProvider &
+    Record<string, ReturnType<typeof mock>> & { writtenConnections: DatabaseConnection[][] };
 }
 
 // Valid base32 test secrets, never credentials anywhere.
@@ -63,7 +81,7 @@ function ownWarnings(warn: ReturnType<typeof spyOn<typeof logger, "warn">>): str
 }
 
 /** The decorator over `inner`, initialized, as getStorageProvider hands it out. */
-async function ready(inner: ServerStorageProvider): Promise<ServerStorageProvider> {
+async function ready(inner: SealableStorageProvider): Promise<ServerStorageProvider> {
   const provider = withCredentialEncryption(inner);
   await provider.initialize();
   return provider;
@@ -71,7 +89,7 @@ async function ready(inner: ServerStorageProvider): Promise<ServerStorageProvide
 
 /** `connection`'s password sealed for the place `owner` stores it, as the store holds it. */
 function sealedFor(owner: string, record: DatabaseConnection, secret: string): string {
-  return sealSecret(secret, connectionBinding(owner, record).field("password"));
+  return sealSecret(secret, connectionBinding(owner, record, null).field("password"));
 }
 
 const snapshot: Record<string, string | undefined> = {};
@@ -165,8 +183,7 @@ describe("a connection whose type names no provider", () => {
     const provider = withCredentialEncryption(inner);
 
     await provider.setCollection("u", "connections", [unknown, untyped as unknown as DatabaseConnection]);
-    const setCollection = inner.setCollection as unknown as ReturnType<typeof mock>;
-    const written = (setCollection.mock.calls[0] as unknown[])[2] as Record<string, unknown>[];
+    const written = inner.writtenConnections[0] as unknown as Record<string, unknown>[];
     expect(written.map((record) => record.type)).toEqual(["acmefoo", undefined]);
     expect("type" in written[1]).toBe(false);
     expect(written[0].password).not.toBe("s3cret");
@@ -174,6 +191,106 @@ describe("a connection whose type names no provider", () => {
     const reader = await ready(stubProvider({ getCollection: mock(async () => written) as never }));
     const opened = (await reader.getCollection("u", "connections")) as unknown;
     expect(JSON.parse(JSON.stringify(opened))).toEqual(JSON.parse(JSON.stringify([unknown, untyped])));
+  });
+});
+
+describe("the classes of each connection's engine", () => {
+  afterEach(() => forgetServerCatalog());
+
+  test("the store reads each record's classes from its engine and names a record of an unserved engine once", async () => {
+    const pkg = admittedFor(
+      "acme-storeclasses",
+      admittedManifest(
+        "acmestoreclasses",
+        withDeclaredFields([{ name: "plannedRoute", class: "identity", cacheKey: false }]),
+      ),
+    );
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmestoreclasses", { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] }),
+    ]);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+    const route = `route-${randomUUID()}`;
+    const record = { ...connection, id: "d1", type: "acmestoreclasses", plannedRoute: route, strayText: randomUUID() };
+    const store = new MemoryStorageProvider();
+    const provider = await ready(store);
+
+    // Written: the granted identity field readable, the stray text sealed, each under the engine's classes.
+    await provider.setCollection("u", "connections", [record as unknown as DatabaseConnection]);
+    const [written] = JSON.parse(store.row("u", "connections") ?? "[]") as Record<string, unknown>[];
+    expect(written?.plannedRoute).toBe(route);
+    expect(String(written?.strayText).startsWith("v2:")).toBe(true);
+    expect(JSON.parse(JSON.stringify(await provider.getCollection("u", "connections")))).toEqual(
+      JSON.parse(JSON.stringify([record])),
+    );
+
+    // Its engine no longer served: handed back as stored, and named in one line with its advice.
+    forgetServerCatalog();
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const read = await provider.getAllData("u");
+      expect(JSON.parse(JSON.stringify(read.connections))).toEqual([written]);
+      const calls = ownWarnings(warn);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain("d1 plannedRoute (engine-unserved), d1 strayText (engine-unserved)");
+      expect(calls[0]).toContain(
+        "A value marked engine-unserved is a field of a connection whose engine this server does not serve",
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a write of a record of an unserved engine is checked against the list as stored, read in the same store operation", async () => {
+    const pkg = admittedFor(
+      "acme-storeclasses",
+      admittedManifest(
+        "acmestoreclasses",
+        withDeclaredFields([
+          { name: "plannedRoute", class: "identity", cacheKey: false },
+          { name: "tenantToken", class: "secret", cacheKey: true },
+        ]),
+      ),
+    );
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmestoreclasses", { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] }),
+    ]);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+    const record = {
+      ...connection,
+      id: "d2",
+      type: "acmestoreclasses",
+      plannedRoute: `route-${randomUUID()}`,
+      tenantToken: randomUUID(),
+    };
+    const store = new MemoryStorageProvider();
+    const provider = await ready(store);
+    await provider.setCollection("u", "connections", [record as unknown as DatabaseConnection]);
+    forgetServerCatalog();
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const read = (await provider.getCollection("u", "connections")) as (DatabaseConnection &
+        Record<string, unknown>)[];
+      const before = store.row("u", "connections");
+      const overStored = spyOn(store, "mergeOverStoredConnections");
+
+      // Written back as read: the store already holds each plaintext value of it.
+      await provider.setCollection("u", "connections", read);
+      expect(store.row("u", "connections")).toBe(before);
+
+      // A new plaintext value in a field its engine declares secret, and a new key holding plaintext: refused, nothing
+      // written, through either write.
+      const changed = [{ ...read[0], tenantToken: randomUUID() }] as unknown as DatabaseConnection[];
+      await expect(provider.setCollection("u", "connections", changed)).rejects.toBeInstanceOf(ConnectionWriteRefused);
+      const added = [{ ...read[0], accessToken: randomUUID() }] as unknown as DatabaseConnection[];
+      await expect(provider.mergeData("u", { connections: added, history: [] })).rejects.toBeInstanceOf(
+        ConnectionWriteRefused,
+      );
+      expect(store.row("u", "connections")).toBe(before);
+      expect(store.row("u", "history")).toBeUndefined();
+      expect(overStored).toHaveBeenCalledTimes(3);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

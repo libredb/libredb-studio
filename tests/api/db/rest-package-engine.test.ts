@@ -6,8 +6,9 @@
  * first; a session that does not offer the cancel answers the route's one refusal for every engine, calling nothing; a
  * package's open failure, its cancel's failure and a malformed cancel answer answer the one answer, logged once; and a
  * disconnect closes every cache entry the record's key names, and no other; a script of the multi-query route runs
- * each unit on the package's session and ends its scope through the package's `console.endScope`; under governance
- * each user's cancel and disconnect reach only that user's own session.
+ * each unit on the package's session and ends its scope through the package's `console.endScope`; an engine whose
+ * execute serves only the read-only statement session is refused every transaction action and script before any open;
+ * under governance each user's cancel and disconnect reach only that user's own session.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked.
@@ -31,6 +32,7 @@ import { parseResponseJSON } from "../../helpers/mock-next";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { ACME_LANGUAGE_DATA, withStatementLanguageData } from "../../helpers/package-catalog";
+import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { admittedConnection, grantedSnapshot, WRITE_CREDENTIAL } from "../../helpers/governance/granted-snapshot";
 
 /** The session every request is read as: an admin, or a governed user a governance case sets. */
@@ -79,6 +81,13 @@ const BOUNDED_SQL = "acmerestboundedsql";
  */
 const SCRIPTED = "acmerestscripted";
 const NOTEXT = "acmerestnotext";
+/**
+ * Packages whose execute honours readOnly and serves only the read-only statement session: one whose engine states SQL
+ * text and offers the transaction, and one whose engine states none, the shape of an engine read through agent mode
+ * and MCP only.
+ */
+const READ_ONLY_SQL = "acmerestrosql";
+const READ_ONLY_NOSQL = "acmerestronosql";
 const providers = scratchDirectory("studio-package-engine-rest-");
 
 /** A tree with one container level and one kind of objects with columns: names no engine of Studio's. */
@@ -166,6 +175,26 @@ beforeAll(async () => {
             ...ACME_LANGUAGE_DATA,
             confirmation: { ...ACME_LANGUAGE_DATA.confirmation, maxTextBytes: null },
           });
+          const members = engine as Record<string, unknown>;
+          members.sqlText = null;
+          members.sqlWriting = null;
+          members.migrationDdl = null;
+        },
+      },
+      {
+        name: "acme-rest-ro-sql",
+        engine: READ_ONLY_SQL,
+        offered: ["console.transaction"],
+        honours: ["readOnly"],
+        sessions: ["readOnly"],
+      },
+      {
+        name: "acme-rest-ro-nosql",
+        engine: READ_ONLY_NOSQL,
+        honours: ["readOnly"],
+        sessions: ["readOnly"],
+        edit: (engine) => {
+          withStatementLanguageData(engine);
           const members = engine as Record<string, unknown>;
           members.sqlText = null;
           members.sqlWriting = null;
@@ -282,6 +311,10 @@ function hooksFor(
 
 /** The names of the calls `seen` recorded. */
 const names = (seen: Seen) => seen.calls.map(({ name }) => name);
+
+/** The refusal of an editor statement on an engine whose execute serves only the read-only statement session. */
+const EDITOR_STATEMENT_REFUSAL =
+  "This connection's engine runs no editor statement in this LibreDB Studio: its provider package's execute serves only the read-only statement session agent mode and MCP read through, so Studio opened nothing.";
 
 /** The calls `seen` recorded of `name`. */
 const callsNamed = (seen: Seen, name: string) => seen.calls.filter((call) => call.name === name);
@@ -710,6 +743,25 @@ describe("the transaction route on a provider package's engine", () => {
     });
   });
 
+  test("the transaction route refuses every action on an engine whose execute serves only the read-only session, by name, not-sent, before any open", async () => {
+    const seen = hooksFor(READ_ONLY_SQL);
+    const connection = connectionOf(READ_ONLY_SQL);
+    for (const action of ["begin", "query", "commit", "rollback", "status"]) {
+      expect([action, await post("transaction", { connection, action, sql: "SELECT 1" })]).toEqual([
+        action,
+        {
+          status: 400,
+          body: expect.objectContaining({
+            error: EDITOR_STATEMENT_REFUSAL,
+            code: "FACET_NOT_OFFERED",
+            outcome: "not-sent",
+          }),
+        },
+      ]);
+    }
+    expect(names(seen)).toEqual([]);
+  });
+
   test("the transaction route holds a package engine's query action to its record's console text bound after the facet check, 413 before any call on its session", async () => {
     const connection = connectionOf(NOSQL);
     const seen = hooksFor(NOSQL);
@@ -901,6 +953,21 @@ describe("the multi-query route on a provider package's engine", () => {
     expect([names(notext), names(bounded), names(boundedSql), names(rest)]).toEqual([[], [], [], []]);
   });
 
+  test("the multi-query route refuses a script on an engine whose execute serves only the read-only session, by name, not-sent, before any open", async () => {
+    const sql = hooksFor(READ_ONLY_SQL);
+    const nosql = hooksFor(READ_ONLY_NOSQL);
+    expect(await post("multi-query", { connection: connectionOf(READ_ONLY_SQL), sql: "SELECT 1; SELECT 2" })).toEqual(
+      notOffered(EDITOR_STATEMENT_REFUSAL),
+    );
+    // An engine stating no SQL text is refused by that first, as every such engine is.
+    expect(await post("multi-query", { connection: connectionOf(READ_ONLY_NOSQL), sql: "a; b" })).toEqual(
+      notOffered(
+        "This connection's engine states no SQL text, so Studio has no script to split into statements and ran nothing.",
+      ),
+    );
+    expect([names(sql), names(nosql)]).toEqual([[], []]);
+  });
+
   test("the multi-query route answers a package's open failure as not-sent, a unit's failure by its grant inside the script's answer, logged once, and a malformed end of scope answer as the package's defect", async () => {
     const lines = loggedLines();
     for (const engine of [REST, WORDS]) {
@@ -1054,13 +1121,11 @@ describe("the record readers on a provider package's engine", () => {
   });
   const NO_PROFILE =
     "This connection's engine offers no column profile in this LibreDB Studio, so Studio opened nothing.";
-  const NO_DECLARATIONS =
-    "Statement analysis reads the engine's statement terminator and editor language from a provider Studio builds without connecting, which this connection's engine does not offer in this LibreDB Studio, so Studio analysed nothing.";
   const NO_SQL_TEXT =
     "This connection's engine states no SQL text, so Studio has no statement to analyse and analysed nothing.";
   const ANALYSIS = { text: "SELECT 1", selection: { start: 0, end: 0 }, cursor: 0 };
 
-  test("the profile route and the statement analysis refuse a package engine by the record's offer, by name", async () => {
+  test("the profile route refuses a package engine by the record's offer, and the statement analysis an engine that states no SQL text, by name", async () => {
     const seen = hooksFor(REST);
     const nosql = hooksFor(NOSQL);
     const connection = connectionOf(REST);
@@ -1074,8 +1139,8 @@ describe("the record readers on a provider package's engine", () => {
       body: { error: "tablePath is required: the object address, one segment per element" },
     });
 
-    // An engine that states SQL text is refused by the declarations it cannot offer, one that states none by that.
-    expect(await post("statement/analyze", { connection, ...ANALYSIS })).toEqual(notOffered(NO_DECLARATIONS));
+    // An engine that states no SQL text is refused by that; one that states it is answered from its record
+    // (tests/api/db/statement-analyze-package-engine.test.ts).
     expect(await post("statement/analyze", { connection: connectionOf(NOSQL), ...ANALYSIS })).toEqual(
       notOffered(NO_SQL_TEXT),
     );
@@ -1114,6 +1179,7 @@ describe("the record readers on a provider package's engine", () => {
       body: {
         engine: { id: MODELLED, displayName: expect.any(String) },
         objectModel: DECLARED_MODEL,
+        runControls: "declared",
         capabilities: {
           ...notOffered,
           // Its session offers the object tree and neither cancel nor transactions.
@@ -1129,6 +1195,7 @@ describe("the record readers on a provider package's engine", () => {
       body: {
         engine: { id: REST, displayName: expect.any(String) },
         objectModel: null,
+        runControls: "declared",
         // Its session offers cancel and transactions, and no object tree.
         capabilities: {
           ...notOffered,
@@ -1142,12 +1209,80 @@ describe("the record readers on a provider package's engine", () => {
     expect([names(seen), names(plain), factory.getProviderCacheStats().size]).toEqual([[], [], before]);
   });
 
+  test("a package session that withdrew cancel and stated the blocking claim is answered as such once it is open, and before any open the declared calls answer", async () => {
+    const lines = loggedLines();
+    /** Hooks whose open answers `refine` beside a fresh handle. */
+    const opening = (refine?: Record<string, unknown>) =>
+      hooksFor(REST, {
+        open: () => Promise.resolve({ handle: { session: randomUUID() }, ...(refine === undefined ? {} : { refine }) }),
+      });
+    const withdrawn = { calls: { console: { cancel: "not-offered" } } };
+    /** The run controls provider-meta answers for `connection`: its source and the two members, present or absent. */
+    const controls = async (connection: Record<string, unknown>) => {
+      const { status, body } = await post("provider-meta", { connection });
+      const { runControls, capabilities } = body as {
+        runControls: unknown;
+        capabilities: Record<string, unknown>;
+      };
+      return [status, runControls, capabilities.supportsQueryCancel, capabilities.blocksServerWhileRunning];
+    };
+
+    try {
+      // Before any open the declared calls answer: the record offers cancel and states no blocking claim.
+      const blocking = connectionOf(REST);
+      const seen = opening({ ...withdrawn, runsStatements: "on-host-thread" });
+      expect(await controls(blocking)).toEqual([200, "declared", true, undefined]);
+      expect(names(seen)).toEqual([]);
+
+      // Once a query opened the editor's session, its own answer: no cancel, and the claim; nothing more is opened.
+      expect((await post("query", { connection: blocking, sql: "SELECT 1" })).status).toBe(200);
+      const cached = factory.getProviderCacheStats().size;
+      expect(await controls(blocking)).toEqual([200, "session", false, true]);
+      expect(names(seen)).toEqual(["open", "execute"]);
+      expect(factory.getProviderCacheStats().size).toBe(cached);
+
+      // The cancel route answers the withdrawn session its one refusal, calling nothing.
+      expect(await post("cancel", { connection: blocking, queryId: randomUUID() })).toEqual({
+        status: 400,
+        body: { error: "Query cancellation is not supported for this database type", cancelled: false },
+      });
+      expect(names(seen)).toEqual(["open", "execute"]);
+
+      // A session whose open states neither keeps the declared offer; one that withdraws cancel alone states no claim.
+      for (const [refine, cancel] of [
+        [undefined, true],
+        [withdrawn, false],
+      ] as const) {
+        const connection = connectionOf(REST);
+        opening(refine);
+        expect((await post("query", { connection, sql: "SELECT 1" })).status).toBe(200);
+        expect(await controls(connection)).toEqual([200, "session", cancel, undefined]);
+      }
+
+      // A disconnect closes the session, and the declared calls answer again.
+      expect((await post("disconnect", { connection: blocking })).status).toBe(200);
+      expect(await controls(blocking)).toEqual([200, "declared", true, undefined]);
+
+      // A claim outside the form is the open's defect: nothing is sent or cached, and its value is in no answer.
+      const planted = `planted-${randomUUID()}`;
+      const defective = connectionOf(REST);
+      opening({ runsStatements: planted });
+      const refused = await post("query", { connection: defective, sql: "SELECT 1" });
+      const body = refused.body as Record<string, unknown>;
+      expect([refused.status, body.code, body.outcome]).toEqual([503, "CONNECTION_ERROR", "not-sent"]);
+      expect(await controls(defective)).toEqual([200, "declared", true, undefined]);
+      expect(JSON.stringify([refused.body, lines()])).not.toContain(planted);
+    } finally {
+      hooksFor(REST);
+    }
+  });
+
   test("provider-meta refuses a package engine's connection that core's open check refuses, by name, before anything is answered", async () => {
     const seen = hooksFor(REST);
     const cases: [Record<string, unknown>, string][] = [
       [
         { sshTunnel: { enabled: true, host: "b", port: 22, username: "u", authMethod: "password" } },
-        "This LibreDB Studio opens no SSH tunnel for an engine of a provider package, so it does not open this connection. Turn the tunnel off.",
+        UNGRANTED_SSH_TUNNEL_SENTENCE,
       ],
       [
         { readOnly: true },

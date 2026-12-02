@@ -11,8 +11,8 @@
  * hook's edit gate, the embedded workspace's connection adapter, the published `QueryEditor` and `TestDataGenerator`,
  * the safety dialog and the confirmation gate's readers decide with the browser's engine catalog store instead,
  * `engineRefusal`, `connectionEngineRefusal` and `servedEngine` in src/lib/catalog/client-catalog.ts, and the query
- * generators read an engine's catalog entry, never a type); so do the five contract registry lookups (through
- * `typeIdRow`) and the migration's dialect header, and the published `ResultsGrid`, the component that reads a
+ * generators and the schema diff's migration read an engine's catalog entry, never a type); so do the four contract
+ * registry lookups (through `typeIdRow`), and the published `ResultsGrid`, the component that reads a
  * per-engine fact with a type a host hands it. The capability tables are read through `typeIdRow` as well:
  * `CONNECTION_FORM` by `offersSslPanel`, and the destructive vocabulary by `codeStatementLanguageRow`, which the legacy
  * records compose with. The read-only marker, the connection form hook and the connection dialog read Studio's grants
@@ -22,8 +22,9 @@
  * `catalogChoice`, the provider's fields, the file and host path admissions, the session capacity class and the seed
  * schema's grant refusals read none of these tables: they read the grants of the engine's record (`EngineRecord` in
  * ./server-catalog), which they look up through `legacyProviderEngine` or `servedEngineRecord`, and which refuse a
- * value naming no engine with this module's sentence. `readQueryFormsOf`, `providerAuthor` and the VS Code backend's
- * paste label read their table through `typeIdRow` too. Other reads are by a value the compiler holds to
+ * value naming no engine with this module's sentence, and `run_read_query`'s words read the read query forms of that
+ * record (`readQueryFormsOf` in src/lib/sql/read-query-forms.ts) the same way. `providerAuthor` reads its table through
+ * `typeIdRow` too. Other reads are by a value the compiler holds to
  * `BundledEngineId`, or by bare index of other per-engine tables, so a new per-engine lookup is not covered by this
  * module unless it calls it.
  *

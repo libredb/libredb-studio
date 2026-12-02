@@ -22,6 +22,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildConnectionPayload, connectionResolutionKey } from "@/hooks/use-connection-payload";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { declaredFieldNames } from "@/lib/catalog/client-catalog";
 import { appFetch } from "@/lib/config/base-path";
 import {
   applicableKinds,
@@ -615,7 +617,8 @@ export function useTreeNodes(
   // An edit keeps the id, so the key also carries every field that decides which database a read
   // reaches and as whom: a new principal sees other databases and objects (#1443), and emptying
   // the database turns a saved connection into a server-level one (#1530). A rename does not.
-  const connectionId = `${connection.id}\u0000${connectionResolutionKey(connection)}`;
+  const engineCatalog = useEngineCatalog();
+  const connectionId = `${connection.id}\u0000${connectionResolutionKey(connection, declaredFieldNames(engineCatalog, connection.type))}`;
   const [stored, setStored] = useState<TreeCache>(() => emptyCache(connectionId));
   const connectionRef = useRef(connectionId);
   const inFlight = useRef(new Set<string>());

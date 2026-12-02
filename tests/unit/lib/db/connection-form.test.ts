@@ -385,12 +385,12 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     const naming = { ...fixture, connection: { ...fixture.connection, hostHint: "hostHint" } };
     const fixtureForm = projectConnectionForms([naming]).acmefoo as ConnectionFormEntry;
 
-    expect(() => composeConnectionForm("acmefoo" as BundledEngineId, fixtureForm, CONNECTION_FORM_FUNCTIONS)).toThrow(
-      'acmefoo names the function "hostHint", which Studio holds no function for.',
-    );
+    expect(() =>
+      composeConnectionForm("acmefoo" as BundledEngineId, fixtureForm, CONNECTION_FORM_FUNCTIONS, []),
+    ).toThrow('acmefoo names the function "hostHint", which Studio holds no function for.');
     // The fixture as committed names none, so it composes.
     const plain = projectConnectionForms([fixture]).acmefoo as ConnectionFormEntry;
-    expect(composeConnectionForm("acmefoo" as BundledEngineId, plain, CONNECTION_FORM_FUNCTIONS).label).toBe(
+    expect(composeConnectionForm("acmefoo" as BundledEngineId, plain, CONNECTION_FORM_FUNCTIONS, []).label).toBe(
       "Acme Foo",
     );
 
@@ -400,21 +400,37 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
       ...snowflake,
       fieldRules: snowflake.fieldRules.map((rule) => (rule.check === null ? rule : { ...rule, check: "hostCheckV2" })),
     };
-    expect(() => composeConnectionForm("snowflake", renamed, CONNECTION_FORM_FUNCTIONS)).toThrow(
+    expect(() => composeConnectionForm("snowflake", renamed, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
       'snowflake names the function "hostCheckV2", which Studio holds no function for.',
     );
     // An engine whose table holds nothing at all names the engine and the name.
     const empty: ConnectionFormFunctions = { checks: {}, hostHints: {}, hostIdentities: {}, importers: {} };
-    expect(() => composeConnectionForm("kubernetes", formOf("kubernetes"), empty)).toThrow(
+    expect(() => composeConnectionForm("kubernetes", formOf("kubernetes"), empty, [])).toThrow(
       'kubernetes names the function "importer", which Studio holds no function for.',
     );
-    expect(() => composeConnectionForm("snowflake", snowflake, empty)).toThrow(
+    expect(() => composeConnectionForm("snowflake", snowflake, empty, [])).toThrow(
       'snowflake names the function "hostCheck", which Studio holds no function for.',
     );
     // A table holding only what the declarations name composes every engine.
     for (const type of EVERY_TYPE) {
-      expect(() => composeConnectionForm(type, formOf(type), CONNECTION_FORM_FUNCTIONS)).not.toThrow();
+      expect(() => composeConnectionForm(type, formOf(type), CONNECTION_FORM_FUNCTIONS, [])).not.toThrow();
     }
+  });
+
+  test("a bundled engine's static form takes its declared names and holds no descriptor or class of them", () => {
+    const postgres = formOf("postgres");
+    const labelled: ConnectionFormEntry = {
+      ...postgres,
+      dialog: { ...postgres.dialog, labels: [...postgres.dialog.labels, { field: "brokerLane", text: "Broker lane" }] },
+    };
+    // A label naming a field the engine does not declare is refused as a field the dialog does not draw.
+    expect(() => composeConnectionForm("postgres", labelled, CONNECTION_FORM_FUNCTIONS, [])).toThrow("brokerLane");
+    // Declared, it composes: the label reaches the form, and no descriptor and no class of the field does, since the
+    // static entry reaches the browser and holds no grant.
+    const spec = composeConnectionForm("postgres", labelled, CONNECTION_FORM_FUNCTIONS, ["brokerLane"]);
+    expect(spec.fieldLabels?.brokerLane).toBe("Broker lane");
+    expect(Object.hasOwn(spec, "declaredFields")).toBe(false);
+    expect(Object.hasOwn(spec, "fieldClasses")).toBe(false);
   });
 
   test("a composed form offers the SSL / TLS panel exactly where its engine lists any TLS mode, one or several", () => {
@@ -422,7 +438,7 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     const panelOf = (modes: readonly TlsMode[]) => {
       const listing = { ...fixture, connection: { ...fixture.connection, tls: { modes } } };
       const entry = projectConnectionForms([listing]).acmefoo as ConnectionFormEntry;
-      return composeConnectionForm("acmefoo" as BundledEngineId, entry, CONNECTION_FORM_FUNCTIONS).showSslPanel;
+      return composeConnectionForm("acmefoo" as BundledEngineId, entry, CONNECTION_FORM_FUNCTIONS, []).showSslPanel;
     };
 
     expect(panelOf([])).toBe(false);
@@ -455,7 +471,7 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
       ["kubernetes", { ...kubernetes, import: { label: "Import kubeconfig", importer: "hostCheck" } }, "hostCheck"],
       ["kubernetes", { ...kubernetes, hostHint: "importer" }, "importer"],
     ] as const satisfies readonly (readonly [DatabaseType, ConnectionFormEntry, string])[]) {
-      expect(() => composeConnectionForm(type, entry, CONNECTION_FORM_FUNCTIONS)).toThrow(
+      expect(() => composeConnectionForm(type, entry, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
         `${type} names the function "${name}", which Studio holds no function for.`,
       );
     }
@@ -483,7 +499,7 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     ];
 
     for (const entry of entries) {
-      expect(() => composeConnectionForm("opcua", entry, CONNECTION_FORM_FUNCTIONS)).toThrow(
+      expect(() => composeConnectionForm("opcua", entry, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
         "opcua declares a connection form entry for clientCertificatePath, which Studio's connection dialog does not draw.",
       );
     }

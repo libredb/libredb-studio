@@ -427,7 +427,7 @@ describe("the connection's refusals happen before a socket exists", () => {
 
   /**
    * NO VARIABLE IS STUDIO'S OWN DATA DIRECTORY, not a refusal, and a RELATIVE variable is refused: both are core's
-   * answers since FND-2 slice 3 (`opcuaPkiRoot` in `src/lib/db/provider-files.ts`, held by
+   * answers since FND-2 slice 3 (`stateDirectoryRoot` in `src/lib/db/provider-files.ts`, held by
    * `tests/unit/lib/db/provider-files.test.ts` and by the factory test below). The provider's half stays here: the root
    * it was built with is all it carries, and an opener that needs no directory, as this recording does, connects
    * without one.

@@ -6,6 +6,7 @@
  * register's legacy rows, so the oracle is the register, never the grant reader.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { parseGrantRegister } from "@libredb/grant-register";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
@@ -15,6 +16,7 @@ import {
   forgetServerCatalog,
   type EngineRecord,
   installServerCatalog,
+  servedEngineRecord,
   servedEngines,
   serverCatalogInstalled,
 } from "@/lib/db/server-catalog";
@@ -33,7 +35,12 @@ import {
 } from "@/lib/mcp/tools/statement-arms";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { DatabaseType } from "@/lib/types";
-import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
+import {
+  mcpPackageLanguageCatalog,
+  mcpPackageSqlCatalog,
+  type McpPackageSqlOptions,
+} from "../../helpers/agent-package-catalog";
+import { plantedEngineId } from "../../helpers/generator-engine";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
 import {
@@ -183,7 +190,7 @@ describe("mcpStatementEngines", () => {
   });
 
   test("an engine MCP is not offered for is not served, whatever its MCP read row says", () => {
-    expect(servedIds("sql", withRow("exposable", "sqlite", false))).not.toContain("sqlite");
+    expect(servedIds("sql", withRow("exposable", "mssql", false))).not.toContain("mssql");
   });
 
   test("an engine agent mode does not execute on is not served, whatever its rows say", () => {
@@ -192,13 +199,13 @@ describe("mcpStatementEngines", () => {
 
   test("the gate reads the engine record's grants: an engine whose record grants exposure is served, and one whose record does not is not", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(servedIds("sql")).toContain("sqlite");
+    expect(servedIds("sql")).toContain("mssql");
     expect(servedIds("sql")).toContain("duckdb");
 
-    const catalog = craftedCatalog({ sqlite: { exposable: false }, duckdb: { statementRead: false } });
+    const catalog = craftedCatalog({ mssql: { exposable: false }, duckdb: { statementRead: false } });
     await withCatalog(catalog, () => {
       const served = servedIds("sql");
-      expect(served).not.toContain("sqlite");
+      expect(served).not.toContain("mssql");
       expect(served).not.toContain("duckdb");
       // Vacuity: an engine the crafted catalog leaves as it is is still served.
       expect(served).toContain("postgres");
@@ -209,14 +216,15 @@ describe("mcpStatementEngines", () => {
   test("the served set is composed from the installed catalog, not at module load", async () => {
     // The MCP modules loaded above, with nothing installed: the bundled set.
     const bundled = mcpStatementSurface();
-    expect(typesOf(bundled.arms.sql)).toContain("sqlite");
-    expect(mcpStatementToolFor("sqlite")).toBe("run_read_query");
-    expect(bundled.arms.sql?.description).toContain("SQLite");
-    await withCatalog(craftedCatalog({ sqlite: { exposable: false } }), () => {
+    const name = servedEngineRecord("mssql").displayName;
+    expect(typesOf(bundled.arms.sql)).toContain("mssql");
+    expect(mcpStatementToolFor("mssql")).toBe("run_read_query");
+    expect(bundled.arms.sql?.description).toContain(name);
+    await withCatalog(craftedCatalog({ mssql: { exposable: false } }), () => {
       const installed = mcpStatementSurface();
-      expect(typesOf(installed.arms.sql)).not.toContain("sqlite");
-      expect(mcpStatementToolFor("sqlite")).toBeNull();
-      expect(installed.arms.sql?.description).not.toContain("SQLite");
+      expect(typesOf(installed.arms.sql)).not.toContain("mssql");
+      expect(mcpStatementToolFor("mssql")).toBeNull();
+      expect(installed.arms.sql?.description).not.toContain(name);
       // Vacuity: an engine the crafted catalog leaves as it is is still served.
       expect(typesOf(installed.arms.sql)).toContain("postgres");
       expect(installed.arms.sql?.description).toContain("PostgreSQL");
@@ -225,7 +233,7 @@ describe("mcpStatementEngines", () => {
     });
     // Forgotten, as a new process would: the bundled set again, the one composed before.
     expect(mcpStatementSurface()).toBe(bundled);
-    expect(typesOf(mcpStatementSurface().arms.sql)).toContain("sqlite");
+    expect(typesOf(mcpStatementSurface().arms.sql)).toContain("mssql");
   });
 
   test("reading the served set before the catalog's install is a named host defect", () => {
@@ -318,21 +326,23 @@ describe("mcpStatementEngines", () => {
   });
 
   test("the served set reads the record's execution profile offer, not its source", async () => {
-    const catalog = withEngineRecord(craftedCatalog({}), "sqlite", (engine) => ({
+    // A record that offers neither execution profiles nor a read-only statement session: the SQL arm also serves a
+    // record that holds read query forms through its read-only statement session, so the record withdraws both.
+    const catalog = withEngineRecord(craftedCatalog({}), "mssql", (engine) => ({
       ...engine,
-      offers: Object.freeze({ ...engine.offers, executionProfiles: false }),
+      offers: Object.freeze({ ...engine.offers, executionProfiles: false, readOnlyStatements: false }),
     }));
     await withCatalog(catalog, () => {
-      expect(servedEngines().get("sqlite")?.source.package).toBeNull();
-      expect(servedIds("sql")).not.toContain("sqlite");
-      expect(typesOf(mcpStatementSurface().arms.sql)).not.toContain("sqlite");
-      expect(mcpStatementToolFor("sqlite")).toBeNull();
+      expect(servedEngines().get("mssql")?.source.package).toBeNull();
+      expect(servedIds("sql")).not.toContain("mssql");
+      expect(typesOf(mcpStatementSurface().arms.sql)).not.toContain("mssql");
+      expect(mcpStatementToolFor("mssql")).toBeNull();
       // Vacuity: a legacy record that keeps the offer is served.
       expect(servedIds("sql")).toContain("postgres");
     });
   });
 
-  test("a package engine a row grants every MCP statement claim is served by no statement tool while its record offers no execution profile", async () => {
+  test("a package engine a row grants every MCP statement claim is served by no statement tool while it states no read query forms", async () => {
     for (const honours of [[], ["readOnly"]]) {
       // oxlint-disable-next-line no-await-in-loop -- each variant installs the one server catalog, one after the other
       await sqlPackageServedByNoTool(honours);
@@ -340,9 +350,9 @@ describe("mcpStatementEngines", () => {
   });
 
   /**
-   * A package engine granted `sql`, every MCP statement claim and agent execution, whose package honours `honours`: no
-   * statement tool serves it, since run_read_query serves only an engine whose record offers execution profiles,
-   * whether or not its package takes a read-only execute.
+   * A package engine granted `sql`, every MCP statement claim and agent execution, whose package honours `honours` and
+   * whose declaration states no read query forms: no statement tool serves it, since run_read_query serves a package's
+   * engine only where its record holds read query forms, whether or not its package takes a read-only execute.
    */
   async function sqlPackageServedByNoTool(honours: readonly string[]): Promise<void> {
     const pkg = admittedFor("acme-served", admittedManifest("acmeserved", withLoosestClaims, honours));
@@ -371,6 +381,7 @@ describe("mcpStatementEngines", () => {
       });
       expect(engine?.offers.executionProfiles).toBe(false);
       expect(engine?.offers.readOnlyStatements).toBe(honours.includes("readOnly"));
+      expect(engine?.readQueryForms).toBeNull();
       for (const language of LANGUAGES) expect(servedIds(language)).not.toContain("acmeserved");
       for (const arm of Object.values(mcpStatementSurface().arms)) expect(typesOf(arm)).not.toContain("acmeserved");
       expect(mcpStatementToolFor("acmeserved" as DatabaseType)).toBeNull();
@@ -379,6 +390,58 @@ describe("mcpStatementEngines", () => {
     });
     expect(serverCatalogInstalled()).toBe(false);
   }
+
+  test("each condition the SQL arm reads of a package's record, failed alone, leaves it served by no statement tool", async () => {
+    const id = plantedEngineId();
+    const plant: McpPackageSqlOptions = { id, statements: `a SELECT, or a planted ${randomUUID()}` };
+    const sqlServed = (exposure?: McpExposure) => servedIds("sql", exposure).includes(id);
+    // The premise: every condition holds, and the SQL arm serves it.
+    await withCatalog(mcpPackageSqlCatalog(plant), () => {
+      expect(sqlServed()).toBe(true);
+      expect(mcpStatementToolFor(id as DatabaseType)).toBe("run_read_query");
+      // Another granted language: the SQL arm reads the grant, so it is not served there.
+      const otherLanguage: McpExposure = (engine) =>
+        engine.id === id ? { ...engine.grants, statementLanguage: "mongo" } : engine.grants;
+      expect(sqlServed(otherLanguage)).toBe(false);
+    });
+
+    const variants: ReadonlyArray<readonly [string, McpPackageSqlOptions]> = [
+      ["no read query forms stated", { ...plant, statements: null }],
+      ["forms under a grammar no register row reviewed", { ...plant, row: { grammarSha256: null } }],
+      ["a package that takes no read-only execute", { ...plant, honours: [] }],
+      ["a row requiring read roots", { ...plant, row: { readRootsRequired: true } }],
+      ["statementRead not granted", { ...plant, row: { statementRead: false } }],
+      ["exposable not granted", { ...plant, row: { exposable: false } }],
+      ["agentExecution not granted", { ...plant, row: { agentExecution: false } }],
+    ];
+    for (const [label, variant] of variants) {
+      // oxlint-disable-next-line no-await-in-loop -- each variant installs the one server catalog, one after the other
+      await withCatalog(mcpPackageSqlCatalog(variant), () => {
+        expect([label, sqlServed()]).toEqual([label, false]);
+        expect([label, mcpStatementToolFor(id as DatabaseType)]).toEqual([label, null]);
+        for (const arm of Object.values(mcpStatementSurface().arms)) {
+          expect([label, typesOf(arm).includes(id)]).toEqual([label, false]);
+        }
+      });
+    }
+
+    // A row requiring an agent credential is served, as a legacy record granted the same claims is.
+    const credentialed: McpPackageSqlOptions = {
+      ...plant,
+      declare: (engine) => {
+        engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
+      },
+      row: {
+        agentCredentialRequired: true,
+        agentCredentialForm: null,
+        agentCredential: { form: "pair", supersededBy: [] },
+      },
+    };
+    await withCatalog(mcpPackageSqlCatalog(credentialed), () => {
+      expect(servedEngines().get(id)?.grants.agentCredentialRequired).toBe(true);
+      expect(sqlServed()).toBe(true);
+    });
+  });
 
   test("a package engine granted exposure by its row is served", async () => {
     const data = acmereadData("acmemcpservedql", "run_acmemcpserved_read");
@@ -401,29 +464,32 @@ describe("mcpStatementEngines", () => {
     });
     expect(serverCatalogInstalled()).toBe(false);
 
-    // Each condition the served set reads of a package's record, failed alone, leaves it served by no tool.
+    // A row requiring an agent credential is served as a legacy record granted the same claims is: its connection takes
+    // one in the form its row grants (the row's null reads as pair), which a package's read-only sessions open as, so
+    // its record stays exposable and its language's tool names it.
+    const credentialed: Parameters<typeof mcpPackageLanguageCatalog>[0] = {
+      ...plant,
+      declare: (engine) => {
+        engine.policy = { ...engine.policy, agentCredentialForm: "pair" };
+        engine.connection = { ...engine.connection, agentCredential: { form: "pair", supersededBy: [] } };
+        engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
+      },
+      row: {
+        agentCredentialRequired: true,
+        agentCredentialForm: null,
+        agentCredential: { form: "pair", supersededBy: [] },
+      },
+    };
+    await withCatalog(mcpPackageLanguageCatalog(credentialed), () => {
+      expect(servedEngines().get(plant.id)?.grants).toMatchObject({ exposable: true, agentCredentialRequired: true });
+      expect(servedIds(language)).toEqual([plant.id]);
+      expect<string | null>(mcpStatementToolFor(plant.id as DatabaseType)).toBe(data.agent?.mcp?.tool as string);
+    });
+
+    // Each other condition the served set reads of a package's record, failed alone, leaves it served by no tool.
     const variants: ReadonlyArray<readonly [string, Parameters<typeof mcpPackageLanguageCatalog>[0]]> = [
       ["a package that takes no read-only execute", { ...plant, honours: [] }],
       ["a row requiring read roots", { ...plant, row: { readRootsRequired: true } }],
-      ["a row granting one session", { ...plant, row: { servesOneSession: "One session per connection." } }],
-      // Its connection takes an agent credential in the form its row grants (the row's null reads as pair), so its
-      // record stays exposable.
-      [
-        "a row requiring an agent credential",
-        {
-          ...plant,
-          declare: (engine) => {
-            engine.policy = { ...engine.policy, agentCredentialForm: "pair" };
-            engine.connection = { ...engine.connection, agentCredential: { form: "pair", supersededBy: [] } };
-            engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
-          },
-          row: {
-            agentCredentialRequired: true,
-            agentCredentialForm: null,
-            agentCredential: { form: "pair", supersededBy: [] },
-          },
-        },
-      ],
     ];
     for (const [label, variant] of variants) {
       // oxlint-disable-next-line no-await-in-loop -- each variant installs the one server catalog, one after the other
@@ -436,12 +502,45 @@ describe("mcpStatementEngines", () => {
             exposable: true,
             statementRead: true,
             statementLanguage: data.name,
-            ...(label === "a row requiring an agent credential" && { agentCredentialRequired: true }),
           }),
         ]);
         expect([label, servedIds(language)]).toEqual([label, []]);
         expect([label, mcpStatementToolFor(plant.id as DatabaseType)]).toEqual([label, null]);
       });
     }
+  });
+
+  test("a package engine whose row grants one session is served by its language's tool, as every legacy one-session engine granted the same claims is", async () => {
+    // The legacy answer, read engine-neutrally: every legacy record whose connections serve one session is served by
+    // its language's tool wherever its four MCP grants let it through, since its statements go through a provider of
+    // their own, beside the editor's.
+    const oneSession = [...servedEngines().values()].filter((engine) => engine.grants.servesOneSession !== null);
+    const granted = oneSession.filter(
+      (engine) =>
+        engine.grants.agentExecution &&
+        engine.grants.exposable &&
+        engine.grants.statementRead &&
+        engine.grants.statementLanguage !== null,
+    );
+    // Vacuity: some legacy one-session engine is granted every claim.
+    expect(granted.length).toBeGreaterThan(0);
+    for (const engine of granted) {
+      const language = engine.grants.statementLanguage as AgentStatementLanguageId;
+      expect([engine.id, servedIds(language).includes(engine.id)]).toEqual([engine.id, true]);
+    }
+
+    // A package engine granted the same claims and one session is served alike, through its read-only statement
+    // session, which opens beside its editor's.
+    const data = acmereadData("acmemcponeql", "run_acmemcpone_read");
+    const plant = { id: "acmemcpone", data, row: { servesOneSession: "One session per connection." } } as const;
+    const language = data.name as AgentStatementLanguageId;
+    await withCatalog(mcpPackageLanguageCatalog(plant), () => {
+      const engine = servedEngines().get(plant.id);
+      expect(engine?.grants.servesOneSession).toBe("One session per connection.");
+      expect(servedIds(language)).toEqual([plant.id]);
+      expect(typesOf(mcpStatementSurface().arms[language])).toEqual([plant.id]);
+      expect<string | null | undefined>(mcpStatementToolFor(plant.id as DatabaseType)).toBe(data.agent?.mcp?.tool);
+    });
+    expect(serverCatalogInstalled()).toBe(false);
   });
 });

@@ -18,7 +18,6 @@ import {
   LoaderCircle,
   X,
 } from "lucide-react";
-import type { DatabaseType } from "@/lib/types";
 import { rowWritableObjects, type DetailedObject } from "@/lib/db/detailed-object";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -26,7 +25,8 @@ import { declaredKinds } from "@/lib/db/object-kinds";
 import { type GeneratorEngine, quoteIdentifier, quoteObjectPath } from "@/lib/query-generators";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
-import { quoteLiteral } from "@/lib/sql/values";
+import { type SqlWritingEngine, sqlWritingOf } from "@/lib/db/sql-writing";
+import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import type { CsvDelimiter } from "@/lib/export/csv";
 
 interface DataImportModalProps {
@@ -145,17 +145,25 @@ export function inferSqlType(values: string[]): string {
 }
 
 /**
- * Quote an imported cell as a SQL literal for the dialect the import will run on.
+ * Quote an imported cell as a SQL literal under the SQL writing of the engine the import will run on, the row its
+ * catalog entry composes (`sqlWritingOf`). The writing has no default: a caller names the one it means.
  *
  * These statements are handed to `onImport`, which executes them, so a cell of the
  * uploaded file becomes SQL. Doubling the quote is enough only where a backslash
  * is data: on a backslash-escaping dialect a cell ending in one would escape the
  * closing quote and have the rest of the row read as statement text (#290).
  */
-export function escapeSQL(value: string, dialect?: DatabaseType): string {
+export function escapeSQL(value: string, writing: SqlWritingSpec): string {
   if (value === "" || value === "null" || value === "NULL") return "NULL";
-  return quoteLiteral(value, dialect);
+  return writing.escapeLiteral(value);
 }
+
+/**
+ * Why an import is refused on an engine whose catalog entry states no SQL writing: Studio cannot spell a literal for
+ * it, so it writes no statement.
+ */
+export const IMPORT_NO_SQL_WRITING =
+  "Studio writes no import statement for this engine: its provider states no SQL writing.";
 
 /**
  * What an import is pointed at, and the two are different KINDS of thing (#789, Task 36).
@@ -251,11 +259,22 @@ export function importRefusal(capabilities: ProviderCapabilities | undefined): s
   return IMPORT_NO_TARGET;
 }
 
+/**
+ * Why the dialog refuses the import up front, or null: no target (`importRefusal`), or no SQL writing to spell a cell
+ * with (`IMPORT_NO_SQL_WRITING`), the two refusals `generateImportSQL` raises before any statement is written.
+ */
+function dialogRefusal(
+  engine: SqlWritingEngine | undefined,
+  capabilities: ProviderCapabilities | undefined,
+): string | null {
+  return importRefusal(capabilities) ?? (sqlWritingOf(engine) === null ? IMPORT_NO_SQL_WRITING : null);
+}
+
 export function generateImportSQL(
   parsedData: ParsedData | null,
   target: ImportTarget | null,
   columnMapping: Record<string, string>,
-  engine?: GeneratorEngine,
+  engine?: GeneratorEngine & SqlWritingEngine,
   capabilities?: ProviderCapabilities,
 ): string {
   if (!parsedData) return "";
@@ -264,13 +283,15 @@ export function generateImportSQL(
   // an engine declared it does not take.
   const refusal = importRefusal(capabilities);
   if (refusal !== null) throw new Error(refusal);
+  // The cells' literals are written under the engine's SQL writing from its catalog entry; an entry that states none
+  // gets no statement at all.
+  const writing = sqlWritingOf(engine);
+  if (writing === null) throw new Error(IMPORT_NO_SQL_WRITING);
   if (target.kind === "new" && !offersNewTableImport(capabilities)) {
     throw new Error("This connection's engine declares no create-table, so an import cannot create its target table.");
   }
 
   const tableName = targetIdentifier(target, engine, capabilities);
-  // The cells' literals are still written by the engine's type id: its SQL writing is not yet read from its entry.
-  const dialect = engine?.id as DatabaseType | undefined;
   const createNewTable = target.kind === "new";
 
   const statements: string[] = [];
@@ -317,7 +338,7 @@ export function generateImportSQL(
         if (sqlType === "NUMERIC" && NUMERIC_VALUE.test(val)) return val;
         // A value the engine will refuse for its column is better than one it
         // reads as SQL: the type error names the row, and nothing executes.
-        return escapeSQL(val, dialect);
+        return escapeSQL(val, writing);
       });
       return `  (${values.join(", ")})`;
     });
@@ -364,7 +385,8 @@ export function DataImportModal({
   // A view has columns and is a relation, and an INSERT into it is meaningless on most
   // engines, so only the provider's own per-kind declaration can tell the two apart (#789).
   const targets = useMemo(() => rowWritableObjects(tables, capabilities), [tables, capabilities]);
-  const refusal = importRefusal(capabilities);
+  // Read from the served engine and its declaration, memoized on both as `targets` is above.
+  const refusal = useMemo(() => dialogRefusal(engine, capabilities), [engine, capabilities]);
   const newTableOffered = offersNewTableImport(capabilities);
 
   const resetState = useCallback(() => {

@@ -14,9 +14,12 @@
  * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it, and holds that no provider module reaches this one.
  *
  * Each directory is taken once per process (`providersDirectory`, `bundledProvidersDirectory`): at boot on a standalone server, right after Studio's
- * storage location (`src/instrumentation.ts`), and at the first reservation check where no boot runs (the published
- * package, the VS Code backend). The value is trimmed; unset, empty or blank is no providers directory; a relative
- * value is resolved against the working directory at that moment, so an operator sets an absolute one (a standalone
+ * storage location (`src/instrumentation.ts`); in the VS Code backend, the bundled one at its boot
+ * (`admitBundledProvidersAtBoot` in ./boot) and the operator's, which that boot never reads, at the first reservation
+ * check; and in the published package, each at the first reservation check, where neither is set: the published
+ * library reads no providers directory, since it admits the packages its build composed (./library-admission). The
+ * value is trimmed;
+ * unset, empty or blank is no providers directory; a relative value is resolved against the working directory at that moment, so an operator sets an absolute one (a standalone
  * Next.js server changes into its own directory before it boots). The outcome lives on `globalThis` under a registered
  * symbol, not in a module-level variable, because Next.js bundles the instrumentation apart from the route handlers, so
  * one server process holds this module twice (`src/lib/data-dir.ts` keeps the storage location the same way).
@@ -24,9 +27,8 @@
  * Each directory, everything in it and its lock are reserved: no connection's database file or host path may name them
  * (`providersDirectoryCheck`, read by `src/lib/db/provider-files.ts`), as Studio's own storage files are reserved.
  */
-import * as fs from "node:fs";
 import * as path from "node:path";
-import { canonicalPath, foldPathKey } from "@/lib/data-dir";
+import { canonicalPath, directoryTreeCheck, foldPathKey, identityOf, sameFile } from "@/lib/data-dir";
 import { logger } from "@/lib/logger";
 import { LOCK_FILE_NAME } from "./providers-lock-format";
 
@@ -92,44 +94,27 @@ export function bundledProvidersDirectory(): string | null {
 }
 
 /**
- * Test seam: forgets this process's providers directory and bundled providers directory, so the next read of each takes
- * it as a new process would.
+ * Test seam: forgets this process's providers directory and bundled providers directory, so the next read of each
+ * takes it as a new process would.
  */
 export function forgetProvidersDirectory(): void {
   delete (globalThis as DirectoryHolder)[DIRECTORY_KEY];
   delete (globalThis as DirectoryHolder)[BUNDLED_DIRECTORY_KEY];
 }
 
-/** The codes that mean "nothing at this path": Bun raises ENOTDIR for a path below a file where Node answers none. */
-const NO_ENTRY: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
-
 /**
- * The device and inode of the file at `file`, following links, as bigint stats, since a Number loses an NTFS or ReFS
- * file id above 2^53; undefined when nothing is there. Any other error is thrown.
- */
-function identityOf(file: string): fs.BigIntStats | undefined {
-  try {
-    return fs.statSync(file, { bigint: true });
-  } catch (error) {
-    if (NO_ENTRY.has((error as NodeJS.ErrnoException).code ?? "")) return undefined;
-    throw error;
-  }
-}
-
-/** Whether two identities are one file. */
-function sameFile(a: fs.BigIntStats | undefined, b: fs.BigIntStats | undefined): boolean {
-  return a !== undefined && b !== undefined && a.dev === b.dev && a.ino === b.ino;
-}
-
-/**
- * The check of a connection's path against the providers directory and the bundled providers directory: with neither
- * set, nothing is reserved. Otherwise `candidate`, resolved against the working directory and canonicalized
- * (`canonicalize`, `canonicalPath` by default), is reserved when, for either directory set:
+ * The check of a connection's path against the providers directory and the bundled providers directory: with neither,
+ * nothing is reserved. Otherwise `candidate`, resolved
+ * against the working directory and canonicalized (`canonicalize`, `canonicalPath` by default), is reserved when, for
+ * any of them:
  *
  * - its folded key (`foldPathKey`: letter case and Unicode normalization folded) is the lock's, as configured or as its
  *   real path, or is the directory's or lies inside it, as configured or as its real path; or
  * - it exists and is the lock's file (device and inode), so a hard link to the lock elsewhere is reserved too; or
  * - it, or one of its existing ancestors, is the providers directory's file (device and inode).
+ *
+ * The directory's two rules are the shared directory tree check (`directoryTreeCheck` in `@/lib/data-dir`), read
+ * around the lock's identity in the order above.
  *
  * The identity of an ancestor reserves a spelling the folded key cannot see: Node's JavaScript real-path read keeps the
  * given spelling of a component that is not a link, so on Windows a short 8.3 name of the directory, and anywhere a bind
@@ -152,25 +137,13 @@ export function providersDirectoryCheck(
 function directoryCheck(directory: string, canonicalize: (file: string) => string): (candidate: string) => boolean {
   const lock = path.join(directory, LOCK_FILE_NAME);
   const lockKeys = new Set([lock, canonicalize(lock)].map((key) => foldPathKey(key)));
-  const directoryKeys = [...new Set([directory, canonicalize(directory)].map((key) => foldPathKey(key)))];
-  const directoryIdentity = identityOf(directory);
+  const tree = directoryTreeCheck(directory, canonicalize);
   const lockIdentity = identityOf(lock);
   return (candidate) => {
     const resolved = canonicalize(path.resolve(candidate));
-    const key = foldPathKey(resolved);
-    if (lockKeys.has(key)) return true;
-    if (
-      directoryKeys.some(
-        (root) => key === root || key.startsWith(root.endsWith(path.sep) ? root : `${root}${path.sep}`),
-      )
-    ) {
-      return true;
-    }
+    if (lockKeys.has(foldPathKey(resolved))) return true;
+    if (tree.byKey(resolved)) return true;
     if (sameFile(identityOf(resolved), lockIdentity)) return true;
-    if (directoryIdentity === undefined) return false;
-    for (let up = resolved; ; up = path.dirname(up)) {
-      if (sameFile(identityOf(up), directoryIdentity)) return true;
-      if (path.dirname(up) === up) return false;
-    }
+    return tree.byIdentity(resolved);
   };
 }

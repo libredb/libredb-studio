@@ -10,7 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { clientIdentitySource } from "@/lib/db/providers/industrial/opcua/pki";
 
-// The PKI root itself is core's decision since FND-2 slice 3: `opcuaPkiRoot` in `src/lib/db/provider-files.ts`, held by
+// The PKI root itself is core's decision since FND-2 slice 3: `stateDirectoryRoot` in `src/lib/db/provider-files.ts`, held by
 // `tests/unit/lib/db/provider-files.test.ts` (the variable, the default under Studio's data directory, the refusal of a
 // relative value).
 

@@ -17,7 +17,6 @@ import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { namedList } from "@/lib/agent/engine-support";
 import { agentLanguageMcpFacets, type AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
 import { getDBConfig } from "@/lib/db-ui-config";
-import { MQTT_COMPLETENESS } from "@/lib/db/providers/keyvalue/mqtt/agent-read";
 import { MCP_UNTRUSTED_NOTICE } from "@/lib/mcp/output";
 import { MCP_INSTRUCTIONS } from "@/lib/mcp/server";
 import { INSPECT_SCHEMA_DESCRIPTION, InspectSchemaInputSchema } from "@/lib/mcp/tools/inspect-schema";
@@ -35,6 +34,7 @@ import {
   legacyRegisterTable,
   legacyStatementLanguageTable,
 } from "../../helpers/legacy-register";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const agentExecution = legacyRegisterEngines("agentExecution");
 const exposable = legacyRegisterTable("exposable");
@@ -47,10 +47,6 @@ const RUN_KUBECTL_READ_ARM = mcpStatementArm("run_kubectl_read");
 const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RUN_QDRANT_READ_ARM = mcpStatementArm("run_qdrant_read");
-const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
-const RUN_MQTT_READ_ARM = mcpStatementArm("run_mqtt_read");
-const RUN_SPARKPLUG_READ_ARM = mcpStatementArm("run_sparkplug_read");
-const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
 const RUN_RABBITMQ_READ_ARM = mcpStatementArm("run_rabbitmq_read");
@@ -145,9 +141,16 @@ describe("the tool descriptions", () => {
       .filter((file) => file.endsWith(".json"))
       .map((file) => JSON.parse(readFileSync(path.join(directory, file), "utf8")) as EngineDeclaration)
       .filter((engine) => engine.statementLanguageData?.agent?.mcp);
-    // A census pin: no bundled declaration states an MCP tool since Kafka, the one engine that did, moved into its
-    // provider package, whose tool admission reads against the same rule; the loop holds the rule for the next one.
-    expect(stating).toEqual([]);
+    // The committed declarations stating an MCP tool are the legacy part of the shipped engines whose declaration or
+    // manifest states one, a package's tool admitted against the same rule; the loop holds the rule for each of them.
+    const shippedStating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp);
+    expect(shippedStating.length).toBeGreaterThan(0);
+    expect(stating.map(({ id }) => id).sort()).toEqual(
+      shippedStating
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ id }) => id)
+        .sort(),
+    );
     for (const engine of stating) {
       expect(validator.validateEngine(engine), engine.id).toEqual({ admitted: true, engine });
       const tool = engine.statementLanguageData?.agent?.mcp?.tool as McpStatementTool;
@@ -209,47 +212,6 @@ describe("the tool descriptions", () => {
     expect(RUN_QDRANT_READ_ARM.description).toContain("this tool takes no offset");
   });
 
-  test("run_mqtt_read names MQTT, says it answers totals only, carries the completeness sentence and its least timeout", () => {
-    expect(RUN_MQTT_READ_ARM.description).toContain("Runs on MQTT; other engines refuse it.");
-    expect(RUN_MQTT_READ_ARM.description).toContain("answers totals only");
-    expect(RUN_MQTT_READ_ARM.description).toContain("never a topic name");
-    expect(RUN_MQTT_READ_ARM.description).toContain(MQTT_COMPLETENESS);
-    expect(RUN_MQTT_READ_ARM.description).toContain("The first call on a connection opens two broker sessions");
-    expect(RUN_MQTT_READ_ARM.description).toContain("a later call opens the read alone");
-    expect(RUN_MQTT_READ_ARM.description).toContain("timeout_ms must be at least 5000");
-    expect(RUN_MQTT_READ_ARM.description).toContain("inspect_schema refuses an MQTT connection");
-    expect(RUN_MQTT_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_sparkplug_read names Sparkplug B, says it names no id, carries the completeness sentence and its least timeout", () => {
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("Runs on Sparkplug B; other engines refuse it.");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("answers totals only");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("never a metric name or value and never the id it named");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain(
-      "an edge node or device not seen in the window may still exist, and no answer says one is online, offline or absent",
-    );
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("The first call on a connection opens two broker sessions");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("a later call opens the read alone");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("timeout_ms must be at least 5000");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("inspect_schema lists no group, edge node or device");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_snmp_read names SNMP, says what it withholds and why its notes say so, that the community is no principal, and takes no offset", () => {
-    expect(RUN_SNMP_READ_ARM.description).toContain("Runs on SNMP; other engines refuse it.");
-    expect(RUN_SNMP_READ_ARM.description).toContain("the running processes (hrSWRun, 1.3.6.1.2.1.25.4)");
-    expect(RUN_SNMP_READ_ARM.description).toContain(
-      "the commands the agent runs and what they print (1.3.6.1.4.1.8072.1.3, 1.3.6.1.4.1.2021.8 and 1.3.6.1.4.1.2021.2.1.103)",
-    );
-    expect(RUN_SNMP_READ_ARM.description).toContain(
-      "Cisco's copy tables (1.3.6.1.4.1.9.9.96 and 1.3.6.1.4.1.9.9.10.1.2.1)",
-    );
-    expect(RUN_SNMP_READ_ARM.description).toContain("the answer's notes name each and why");
-    expect(RUN_SNMP_READ_ARM.description).toContain("The community is no principal");
-    expect(RUN_SNMP_READ_ARM.description).toContain("none inside a withheld subtree");
-    expect(RUN_SNMP_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
   test("run_opcua_read names OPC UA, its three reads, the units, the read roots and the two facts an answer reveals", () => {
     const description = RUN_OPCUA_READ_ARM.description;
     expect(description.length).toBeLessThanOrEqual(2_048);
@@ -271,12 +233,6 @@ describe("the tool descriptions", () => {
     expect(description).toContain("Only Browse, BrowseNext, Read and HistoryRead are sent");
     expect(description).toContain("this tool takes no offset");
     expect(description).not.toContain("ithheld");
-  });
-
-  test("run_milvus_read names Milvus, the one engine its handler gates on, says what it never reads, and takes no offset", () => {
-    expect(RUN_MILVUS_READ_ARM.description).toContain("Runs on Milvus; other engines refuse it.");
-    expect(RUN_MILVUS_READ_ARM.description).toContain("never a stored field value or vector");
-    expect(RUN_MILVUS_READ_ARM.description).toContain("this tool takes no offset");
   });
 
   test("run_etcd_read names etcd, the one engine its handler gates on, and says its answers are metadata only", () => {

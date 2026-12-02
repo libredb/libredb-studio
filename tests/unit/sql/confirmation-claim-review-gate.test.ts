@@ -9,8 +9,9 @@
  * SQL text the grammar is composed from: an exempt form is Trino's real entry with `DELETE FROM` added to its
  * `confirmExemptForms`, and a text-not-SQL claim is Druid's real entry with `readsSqlText: false`. Databend's entry
  * requests `DELETE FROM` too. The register is planted through its reader (tests/helpers/planted-legacy-register.ts):
- * SQLite's row reviews no grammar, Databend's row grants `DELETE FROM`, and ClickHouse's row lists it though its
- * declaration does not request it. Both modules are mocked before anything that reaches the grammar registry or the
+ * SQL Server's row reviews no grammar, and Databend's row grants `DELETE FROM`. A row that lists the form though the
+ * engine's grammar does not request it is a planted package engine's, composed beside the bundled ones with its own
+ * register row (`rowListedEngine`). Both modules are mocked before anything that reaches the grammar registry or the
  * grant reader is imported, because `SQL_GRAMMAR` and the legacy grants are composed from them when they load. So this
  * file imports only `bun:test` statically.
  */
@@ -36,9 +37,8 @@ const realRegister = { ...(await import("@libredb/grant-register")) };
 mock.module("@libredb/grant-register", () => ({
   ...realRegister,
   readGrantRegister: plantedRegisterReader(realRegister, {
-    sqlite: { grammarSha256: null },
+    mssql: { grammarSha256: null },
     databend: { confirmExemptForms: [["DELETE", "FROM"]] },
-    clickhouse: { confirmExemptForms: [["DELETE", "FROM"]] },
   }),
 }));
 
@@ -46,11 +46,51 @@ const gate = await import("@/lib/sql/dangerous-query");
 const { hasUnreadableRun, isDangerousQuery, readingOfType } = await import("../../helpers/browser-gate-by-type");
 const editorGate = await import("@/components/QuerySafetyDialog");
 const { analyzeStatement, confirmationVerdict } = await import("@/lib/editor/statement-analysis");
+const { editorLanguageOf } = await import("@/lib/editor/tab-language");
 const { createDatabaseProvider } = await import("@/lib/db/factory");
 const { legacyEngineGrants } = await import("@/lib/db/claim-grants");
 const { resolveSqlGrammar } = await import("@/lib/sql/grammar");
-const { CENSUS_CONNECTION } = await import("../../helpers/census-connection");
+const { censusConnection } = await import("../../helpers/census-connection");
 const { installStandInVocabulary, STAND_IN_TYPE } = await import("../../helpers/stand-in-vocabulary");
+const { randomUUID } = await import("node:crypto");
+const { clientCatalogOf } = await import("@/lib/catalog/client-catalog-of");
+const { canonicalJsonText } = await import("@/lib/db/canonical-json");
+const { grammarSha256 } = await import("@/lib/db/grammar-digest");
+const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose");
+const { LEGACY_ENGINE_IDS } = await import("@/lib/provider-host/legacy-adapter/identity");
+const { agentRailOfRecords } = await import("../../helpers/bundled-agent-registry");
+const { plantedEngineId } = await import("../../helpers/generator-engine");
+const { admittedFor, admittedManifest, generatedDigest, packageRow } = await import("../../helpers/package-catalog");
+type ClientCatalog = import("@/lib/catalog/client-catalog").ClientCatalog;
+
+/**
+ * A planted SQL package engine whose grammar requests the exempt forms `requested` and whose register row lists the
+ * forms `listed`: its record in the composed server catalog, and its entry in the browser's copy of that catalog.
+ */
+function rowListedEngine(requested: string[][], listed: string[][]) {
+  const id = plantedEngineId();
+  const manifest = admittedManifest(id, (engine) => {
+    (engine.sqlText.grammar as Record<string, unknown>).confirmExemptForms = requested;
+  });
+  const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
+    version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
+    digest: generatedDigest(),
+  });
+  const sqlText = manifest.engines[0]?.sqlText;
+  if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
+  const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar), confirmExemptForms: listed });
+  const server = composeServerCatalog([pkg], [], realRegister.parseGrantRegister([row], LEGACY_ENGINE_IDS));
+  const catalog: ClientCatalog = JSON.parse(
+    canonicalJsonText(
+      clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
+      "planted SQL engine catalog",
+    ),
+  );
+  const record = server.engines.get(id);
+  const engine = catalog.engines.find((candidate) => candidate.id === id);
+  if (record === undefined || engine === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return { record, engine };
+}
 
 let remove: (() => void) | undefined;
 afterEach(() => {
@@ -60,32 +100,32 @@ afterEach(() => {
 
 describe("a grammar its register row did not review", () => {
   test("a grammar Studio did not review asks about every statement", () => {
-    expect(legacyEngineGrants("sqlite").reviewedGrammar).toBe(false);
-    expect(legacyEngineGrants("libsql").reviewedGrammar).toBe(true);
-    expect(isDangerousQuery("SELECT 1", "sqlite")).toBe(true);
-    expect(isDangerousQuery("", "sqlite")).toBe(true);
+    expect(legacyEngineGrants("mssql").reviewedGrammar).toBe(false);
+    expect(isDangerousQuery("SELECT 1", "mssql")).toBe(true);
+    expect(isDangerousQuery("", "mssql")).toBe(true);
     // Nothing of the text is read, so no run is reported unreadable.
-    expect(hasUnreadableRun("SELECT 'x", "sqlite")).toBe(false);
-    expect(confirmationVerdict("SELECT 1", readingOfType("sqlite"), "census")).toEqual({
+    expect(hasUnreadableRun("SELECT 'x", "mssql")).toBe(false);
+    expect(confirmationVerdict("SELECT 1", readingOfType("mssql"), "census")).toEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: null,
     });
     // Every other engine's reads still run.
-    expect(isDangerousQuery("SELECT 1", "libsql")).toBe(false);
     expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
   });
 });
 
 describe("a form its register row grants", () => {
   test("a form the engine's register row grants is exempt, and a form only its row lists asks", () => {
-    // The vacuity check: Databend's declared grammar holds the form, and both rows list it.
+    // The vacuity check: Databend's declared grammar holds the form, and its row lists it.
     expect(resolveSqlGrammar("databend").confirmExemptForms).toEqual([["DELETE", "FROM"]]);
-    expect(resolveSqlGrammar("clickhouse").confirmExemptForms ?? []).toEqual([]);
     expect(legacyEngineGrants("databend").confirmExemptForms).toEqual([["DELETE", "FROM"]]);
-    expect(legacyEngineGrants("clickhouse").confirmExemptForms).toEqual([]);
     expect(isDangerousQuery("DELETE FROM t", "databend")).toBe(false);
-    expect(isDangerousQuery("DELETE FROM t", "clickhouse")).toBe(true);
+    // A package engine's row lists the form, and its grammar does not request it.
+    const listedOnly = rowListedEngine([], [["DELETE", "FROM"]]);
+    expect(listedOnly.record.statementGrammar?.confirmExemptForms ?? []).toEqual([]);
+    expect(listedOnly.record.grants.confirmExemptForms).toEqual([]);
+    expect(gate.isDangerousQuery("DELETE FROM t", listedOnly.engine)).toBe(true);
   });
 });
 
@@ -161,7 +201,7 @@ describe("the readers of the verdict", () => {
   });
 
   test("confirmationVerdict and analyzeStatement confirm each planted claim", async () => {
-    const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION.trino)).getCapabilities();
+    const capabilities = (await createDatabaseProvider(censusConnection("trino"))).getCapabilities();
     const analyze = (text: string) =>
       analyzeStatement({
         text,
@@ -169,6 +209,7 @@ describe("the readers of the verdict", () => {
         cursor: 0,
         reading: readingOfType("trino"),
         capabilities,
+        editorLanguage: editorLanguageOf(capabilities),
         connectionName: "census",
       });
     const confirm = { decision: "confirm" as const, unreadable: false, typedConfirmation: null };

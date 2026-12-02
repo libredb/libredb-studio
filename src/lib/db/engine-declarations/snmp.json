@@ -9,6 +9,7 @@
       "password",
       "allowInsecureAuth"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 161
     },

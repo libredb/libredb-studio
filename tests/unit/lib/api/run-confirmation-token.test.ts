@@ -42,6 +42,7 @@ function binding(): RunConfirmationBinding {
   return {
     issuer: runConfirmationIssuerForSession(session()),
     connection: connection(),
+    fingerprintFields: [],
     catalog: undefined,
     route: "query",
     statement: "DELETE FROM t",
@@ -356,7 +357,7 @@ describe("the run confirmation token (FND-5)", () => {
     const offered: RunConfirmationBinding = { ...binding(), connection: target };
     const claims = claimsOf(await minted(offered));
     const frame = (value: string) => `${value.length}:${value}`;
-    const server = await connectionFingerprint(target);
+    const server = await connectionFingerprint(target, []);
     const unkeyed = {
       sid: await sha256Hex(frame("alice") + frame("user") + frame("1700000000")),
       cid: await sha256Hex(frame(server) + frame("catalog:none")),

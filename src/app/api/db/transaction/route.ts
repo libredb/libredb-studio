@@ -464,8 +464,9 @@ export async function POST(req: NextRequest) {
       }
       checked = { sql, params: bound.params };
     }
-    // The route reads a `catalog` for every action and an unbounded page for a query's statement; neither an explain
-    // nor a key-space `database` is a field of it.
+    // Every action is an editor statement, refused on an engine whose record offers none; the route reads a `catalog`
+    // for every action and an unbounded page for a query's statement; neither an explain nor a key-space `database` is
+    // a field of it.
     assertEditorFieldsOffered(engine, {
       body,
       explain: false,

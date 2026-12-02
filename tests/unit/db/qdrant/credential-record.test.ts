@@ -232,7 +232,7 @@ describe("load: the seed file refuses what it shows (vector-family spec 3.12)", 
   test("a ${ENV} reference that resolves to nothing is refused after resolution, by the provider, with zero client calls", async () => {
     process.env.QDRANT_SEED_KEY = "";
     const parsed = SeedConnectionSchema.parse({ ...seed, password: "${QDRANT_SEED_KEY}" });
-    const resolved = resolveConnectionCredentials(parsed);
+    const resolved = resolveConnectionCredentials(parsed, []);
     expect(readOnlySeedRefusal("qdrant", resolved)).toBe(NO_SECRET_SENTENCE);
     const { createClient } = openServer();
     const provider = new QdrantProvider(

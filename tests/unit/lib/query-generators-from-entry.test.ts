@@ -20,7 +20,9 @@ import {
   composeSqlEngineGenerators,
   DIALECT_GENERATORS_REFUSED_SENTENCE,
   GeneratorRefusedError,
+  dialectGeneratorRefusal,
   LANGUAGE_GENERATORS,
+  requestWrittenOnServer,
   SQL_GENERATOR_FUNCTIONS,
   SQL_GENERATORS_REFUSED_SENTENCE,
   sqlFormsOf,
@@ -40,7 +42,7 @@ import {
 } from "@/lib/query-generators";
 import type { ColumnSchema } from "@/lib/types";
 import { bundledGeneratorCatalog, plantedSqlEngines } from "../../helpers/generator-engine";
-import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
+import { PLANTED_REQUEST_FUNCTIONS, plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
@@ -132,6 +134,43 @@ describe("the generators read the engine's catalog entry", () => {
     }
     // Its row offers no count, so the count is withheld before any generator is read.
     expect(generateCountQuery(["orders"], engine, capabilities)).toBeNull();
+  });
+
+  test("a row naming request functions is written on the server, and the browser's writers refuse it as a caller defect", () => {
+    const { engine, capabilities } = plantedEditorEngine({ requests: { table: () => "walk", select: () => "walk" } });
+    const row = engine.client.editor.dialect;
+    expect(row?.generators).toBeNull();
+    expect(row?.requestFunctions).toEqual(PLANTED_REQUEST_FUNCTIONS);
+    expect(requestWrittenOnServer(engine)).toBe(true);
+    expect(dialectGeneratorRefusal(engine)).toBeNull();
+    expect(generatorRefusalFor(engine, capabilities)).toBeNull();
+    const calls: readonly (readonly [string, () => unknown])[] = [
+      ["generateTableQuery", () => generateTableQuery(["orders"], engine, capabilities)],
+      ["generateSelectQuery", () => generateSelectQuery(["orders"], [ID], engine, capabilities)],
+    ];
+    for (const [name, call] of calls) {
+      const error = raisedBy(call);
+      expect([name, error instanceof Error, error instanceof GeneratorRefusedError]).toEqual([name, true, false]);
+      expect([name, (error as Error).message]).toEqual([
+        name,
+        `The query dialect ${JSON.stringify(engine.client.editor.queryDialect)} is written by its provider package on Studio's server: ask requestWrittenOnServer first.`,
+      ]);
+    }
+    // Its row offers no count, so the count is withheld before any generator is read.
+    expect(generateCountQuery(["orders"], engine, capabilities)).toBeNull();
+    // Every other engine is written in the browser: a template row, a row with neither, and no dialect at all.
+    expect(requestWrittenOnServer(plantedEditorEngine().engine)).toBe(false);
+    expect(requestWrittenOnServer(plantedEditorEngine({ templates: false }).engine)).toBe(false);
+    expect(requestWrittenOnServer(undefined)).toBe(false);
+  });
+
+  test("every bundled dialect row states no request functions", () => {
+    for (const [dialect, row] of Object.entries(BUNDLED_QUERY_DIALECTS)) {
+      expect({ dialect, states: Object.hasOwn(row, "requestFunctions") }).toEqual({ dialect, states: false });
+    }
+    for (const engine of bundledGeneratorCatalog().engines) {
+      expect({ id: engine.id, server: requestWrittenOnServer(engine) }).toEqual({ id: engine.id, server: false });
+    }
   });
 
   test("an entry with no generator offers none, by name", () => {

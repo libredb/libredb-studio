@@ -115,6 +115,15 @@ describe("sandboxRefusal", () => {
     expect(onPostgres("END;")).toContain("cannot run END");
   });
 
+  test("with no grammar every statement is refused, naming why", () => {
+    const sentence =
+      "SANDBOX cannot run a statement of this engine: Studio reads its statements with no grammar, so it cannot tell whether one ends the transaction SANDBOX rolls back. Turn SANDBOX off to run it.";
+    for (const sql of ["SELECT 1", "COMMIT", "", "UPDATE t SET a = 1; SELECT 2"]) {
+      expect([sql, sandboxRefusal(sql, null, undefined, undefined)]).toEqual([sql, sentence]);
+      expect([sql, sandboxRefusal(sql, null, ["CREATE"], [])]).toEqual([sql, sentence]);
+    }
+  });
+
   test("an empty text has nothing to refuse", () => {
     expect(onMysql("  ")).toBeUndefined();
   });

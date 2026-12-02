@@ -2,31 +2,34 @@ import {
   findOpenSingleWriterProvider,
   isSingleWriterFileOpen,
   openEngineOnce,
-  withOneShotTunnel,
+  withEngineOneShotTunnel,
 } from "@/lib/db/factory";
-import { deadlineSignal } from "@libredb/provider-sdk/calls";
+import {
+  type CheckCaution,
+  cautionText,
+  checkTestConnectionFacet,
+  deadlineSignal,
+  TEST_CONNECTION_CHECK_BUDGET_MS,
+} from "@libredb/provider-sdk/calls";
+import { callStudioVersion } from "@/lib/app-version";
 import { contextOn } from "@/lib/api/editor-query";
-import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors";
+import { isPackageFailure, logPackageDefect, packageFailureAnswer } from "@/lib/api/package-errors";
 import { type HealthWithin, readSessionHealthWithin } from "@/lib/api/provider-monitoring";
 import { providerMonitoringTarget } from "@/lib/api/session-target";
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { ConnectionError, connectPhase, DatabaseConfigError, markNotSent, waitedSeconds } from "@/lib/db/errors";
 import { teardownContractSession } from "@/lib/provider-host/core/contract-session";
-import { type OpenedEngine, openedProvider } from "@/lib/provider-host/open-engine";
+import type { OpenedEngine, OpenedPackageSession } from "@/lib/provider-host/open-engine";
 import {
   connectionTextScrub,
   type ProviderTextScrub,
+  scrubProviderText,
   scrubProviderWarnings,
   withheldProviderError,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
-import {
-  type EngineConnection,
-  type EngineRecord,
-  legacyConnection,
-  legacyProviderType,
-} from "@/lib/db/server-catalog";
+import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
 import type { DatabaseProvider, EditorExecutionContext } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { hostCore } from "@/lib/provider-host/instance";
@@ -46,6 +49,10 @@ import type { QueryWarning } from "@/lib/types";
  * from who serves the engine. Both refuse first what the connection dialog refuses, through the same
  * field rule module (`connectionFieldRefusal` in src/lib/db/connection-field-rules.ts) over the
  * record's field rules.
+ *
+ * A provider package's engine answers its cautions from two places, both read only here and in the published library's
+ * session-backed provider: the declared cautions its open named (`packageCautions`), and the cautions its package's
+ * Test Connection check answers (`packageCheckCautions`), a call Studio makes on no other path.
  */
 
 /** The caution shown in place of a provider's Test Connection checks that rejected. */
@@ -95,6 +102,132 @@ async function testConnectionCautions(
 }
 
 /**
+ * The cautions a provider package's open answered on `opened`, the session this test opened (docs/providers/CONTRACT.md,
+ * clause C-120): none where it answered none; each named caution's declared sentence with its counts (`cautionText`),
+ * in the order the open named them; and, for a list the host core refused at open, the package's defect logged once
+ * naming each rule (`logPackageDefect`) and Studio's caution that a check did not finish in its place, as for a
+ * legacy provider's test-only checks that rejected. The caller passes them through core's scrub as every caution. The
+ * published library's session-backed provider answers its `testConnectionWarnings` with them too, before the cautions of
+ * the package's Test Connection check (`packageCheckCautions`; src/lib/provider-host/session-backed-provider.ts).
+ */
+export function packageCautions(opened: OpenedPackageSession, scrub: ProviderTextScrub, route: string): QueryWarning[] {
+  const checked = opened.cautions;
+  if (checked === undefined) return [];
+  if (checked.kind === "named") return checked.named.map((named) => ({ message: cautionText(named) }));
+  logPackageDefect("open", checked.refusals, scrub, route);
+  return [{ message: CHECKS_DID_NOT_FINISH }];
+}
+
+/** The sentence Studio shows in place of the cautions of a check whose engine's record grants it no words of its own. */
+function withheldCautionsSentence(count: number): string {
+  return count === 1
+    ? "The provider package's Test Connection check gave 1 caution; the server's log holds its words."
+    : `The provider package's Test Connection check gave ${count} cautions; the server's log holds their words.`;
+}
+
+/**
+ * The warnings a client receives for `cautions`, what a package's Test Connection check answered, by how `engine`'s
+ * record grants the package its own words (`grants.ownWords`): each caution's text where they are `"scrubbed"`, which
+ * the caller passes through core's scrub as every caution; and where they are `"code-only"`, Studio's one sentence
+ * naming their count, each caution logged once at warn level with its id and its text through core's scrub. None for
+ * none.
+ */
+function checkCautionsByGrant(
+  cautions: readonly CheckCaution[],
+  engine: EngineRecord,
+  scrub: ProviderTextScrub,
+  route: string,
+): QueryWarning[] {
+  if (engine.grants.ownWords === "scrubbed") return cautions.map((caution) => ({ message: caution.text }));
+  for (const caution of cautions) {
+    logger.warn("A provider package's Test Connection check gave a caution", {
+      route,
+      engine: engine.id,
+      ...(caution.id !== undefined && { id: caution.id }),
+      caution: scrubProviderText(scrub, caution.text),
+    });
+  }
+  return cautions.length === 0 ? [] : [{ message: withheldCautionsSentence(cautions.length) }];
+}
+
+/**
+ * The cautions of the Test Connection check of `opened`'s package, `engine`'s, where its session offers one, and none
+ * where it offers none: called once, after the open and on its session, before the health read. Its context carries
+ * the members of every call on the session (`contextOn`: the package's environment and the session's socket egress
+ * service), its deadline the earlier of `budgetMs` from the call, `TEST_CONNECTION_CHECK_BUDGET_MS` unless a test
+ * passes another, and `outer.deadline`, the deadline of the wait the caller already holds, whose signal its signal
+ * follows; a library caller holds none.
+ *
+ * The answer, by how the engine's record grants the package its own words (`checkCautionsByGrant`): the check's
+ * cautions in the order it answered them. Its contract is cautions, never an error, so every other outcome is the
+ * package's defect or Studio's, and the test stays a success: one Studio caution that a check did not finish
+ * (`CHECKS_DID_NOT_FINISH`), never a text of the package's, and one error line naming the route, the engine and the
+ * kind: `timed-out` for a check its own bound stopped, `threw` for a throw, its words through core's scrub
+ * (`withholdProviderError`) and its author named, and `malformed` for an answer the host core refused, logged as the
+ * package's defect naming each rule (`logPackageDefect`). A stop or a refusal because `outer`'s signal aborted answers
+ * none, since the caller then answers its own deadline error. A check that fails after Studio stopped waiting is logged
+ * by kind and code, never its text.
+ */
+export async function packageCheckCautions(
+  opened: OpenedPackageSession,
+  engine: EngineRecord,
+  scrub: ProviderTextScrub,
+  route: string,
+  outer?: { readonly deadline: number; readonly signal: AbortSignal },
+  budgetMs: number = TEST_CONNECTION_CHECK_BUDGET_MS,
+): Promise<QueryWarning[]> {
+  const { session } = opened;
+  if (checkTestConnectionFacet(session.calls, "check").length > 0) return [];
+  // Taken before the call, so a host core not yet installed throws here by name.
+  const core = hostCore();
+  const deadline = Math.min(Date.now() + budgetMs, outer?.deadline ?? Number.POSITIVE_INFINITY);
+  const ctx = contextOn(deadline, deadlineSignal(deadline, outer?.signal), opened.env, opened.socketEgress);
+  let record: Awaited<ReturnType<typeof core.testConnectionCheckCall>>;
+  try {
+    record = await core.testConnectionCheckCall(session, ctx, {
+      late: (error) =>
+        logger.warn("A provider package's Test Connection check failed after Studio stopped waiting", {
+          route,
+          engine: engine.id,
+          kind: errorKind(error),
+          code: errorCode(error),
+        }),
+    });
+  } catch (error) {
+    if (outer?.signal.aborted) return [];
+    logger.error("A provider package's Test Connection check did not finish", withholdProviderError(scrub, error), {
+      route,
+      engine: engine.id,
+      kind: "threw",
+      author: isPackageFailure(engine, error) ? "package" : "studio",
+    });
+    return [{ message: CHECKS_DID_NOT_FINISH }];
+  }
+  if (record.kind === "answered") return checkCautionsByGrant(record.cautions, engine, scrub, route);
+  if (outer?.signal.aborted) return [];
+  if (record.kind === "refused" && record.called) {
+    logPackageDefect("Test Connection check", record.refusals, scrub, route, { engine: engine.id, kind: "malformed" });
+    return [{ message: CHECKS_DID_NOT_FINISH }];
+  }
+  logger.error("A provider package's Test Connection check did not finish", undefined, {
+    route,
+    engine: engine.id,
+    kind: "timed-out",
+  });
+  return [{ message: CHECKS_DID_NOT_FINISH }];
+}
+
+/**
+ * `warnings` with Studio's caution that a check did not finish shown once: the open's cautions and the package's check
+ * each answer it for a failure of their own, and one sentence tells the user what both would. The published library's
+ * session-backed provider answers its `testConnectionWarnings` through it too.
+ */
+export function studioCautionOnce(warnings: readonly QueryWarning[]): QueryWarning[] {
+  const first = warnings.findIndex((warning) => warning.message === CHECKS_DID_NOT_FINISH);
+  return warnings.filter((warning, index) => warning.message !== CHECKS_DID_NOT_FINISH || index === first);
+}
+
+/**
  * Settles as `work` does, or rejects with `expired()` when `deadline` aborts first; `work` keeps its handlers, so a
  * late rejection is never a detached one.
  */
@@ -117,7 +250,7 @@ function testDeadlineSentence(budgetMs: number): string {
  * logs a package's failure once, read by how the engine's own words reach the client (`grants.ownWords`). Where they
  * are `"scrubbed"` its message passes core's scrub; where they are `"code-only"` a package's failure answers Studio's
  * sentence, naming its code or the rules of an answer the core refused, and any other failure, Studio's own, is raised
- * as itself.
+ * as `packageFailureAnswer` answered it.
  */
 function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: ProviderTextScrub, route: string): string {
   const answered = packageFailureAnswer(engine, "health", error, scrub, route);
@@ -125,7 +258,7 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
     const withheld = withheldProviderError(scrub, answered);
     return withheld?.message ?? (answered instanceof Error ? answered.message : String(answered));
   }
-  if (!isPackageFailure(engine, error)) throw error;
+  if (!isPackageFailure(engine, error)) throw answered;
   return (answered as Error).message;
 }
 
@@ -148,15 +281,21 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  * The whole test, the tunnel, the open, the connect, the test-only checks, the health read and the close of a
  * package's session, answers within its engine's connect budget from `now` (`packageConnectBudget`,
  * src/lib/provider-host/open-context.ts; clause C-56). Every step that differs between engines reads the record:
- * - the SSH tunnel, where the record offers one (`offers.sshTunnel`): the test runs inside a one-shot tunnel scope
- *   (`withOneShotTunnel` in src/lib/db/factory.ts), else on the connection itself;
+ * - the SSH tunnel, where the record offers one (`offers.sshTunnel`), a legacy engine's or a granted package
+ *   engine's: the test runs inside a one-shot tunnel scope (`withEngineOneShotTunnel` in src/lib/db/factory.ts), else
+ *   on the connection itself;
  * - the borrow of a handle already holding the connection's file, where the record grants a single-writer file
  *   (`grants.singleWriterFile`);
  * - the open, through the factory's one-shot open of any record (`openEngineOnce`), which runs the one ordered open
  *   check before the open, and, where the record offers an SSH tunnel, inside the one-shot tunnel scope after the
  *   tunnel opens: a legacy provider built and not connected, which this connects, or a provider package's connected
  *   session;
- * - the connect warnings and test-only cautions, where the record offers them (`offers.testCautions`);
+ * - the cautions, where the record offers them (`offers.testCautions`), read only from what this test opened, never
+ *   from a borrowed handle: a legacy provider's connect warnings and test-only cautions, or the declared cautions a
+ *   package's open named (`packageCautions`; docs/providers/CONTRACT.md, clause C-120) followed by the cautions of its
+ *   package's Test Connection check (`packageCheckCautions`), called once on the session this test opened, before the
+ *   health read, under the earlier of `checkBudgetMs` and the test's deadline, Studio's caution that a check did not
+ *   finish shown once whichever of them failed;
  * - a failure of the open: answered by `packageFailureAnswer` (./package-errors), a package's as a not-sent error of
  *   the kind it raised (docs/providers/CONTRACT.md, clause E-9) or else a not-sent connection error, in its own words
  *   through core's scrub where its record grants them (`grants.ownWords` `"scrubbed"`) and in Studio's sentence
@@ -192,6 +331,7 @@ export async function testConnection(
   route: string,
   failure: { logged: boolean },
   now: number = Date.now(),
+  checkBudgetMs: number = TEST_CONNECTION_CHECK_BUDGET_MS,
 ): Promise<TestConnectionAnswer> {
   const type = legacyProviderType(engine);
   const scrub = connectionTextScrub(connection, type, "any");
@@ -255,6 +395,19 @@ export async function testConnection(
       await opened.provider.disconnect();
     };
     try {
+      /*
+        The cautions, read only from what this test opened: a borrowed handle is the editor's live
+        session, not the connection under test. Only where the record offers them (`offers.testCautions`).
+        A connect can succeed onto something other than what was asked for, and the
+        server's own caution is the only sign: Materialize opens a session on a database
+        that does not exist and says so in a startup NOTICE (#1401). Carried on both
+        answers below, so a plain "Connection successful" no longer hides it.
+        Then the probes a provider runs only for this click (Test Connection or the dialog's
+        Save, which posts to the route too), after connectWarnings()'s cautions. A package's open
+        named its declared cautions instead, read from the session it answered (`packageCautions`),
+        and its package's Test Connection check answers the rest (`packageCheckCautions`).
+      */
+      let cautions: QueryWarning[] = [];
       let held: OpenedEngine;
       if (borrowed) {
         held = { form: "provider", provider: borrowed };
@@ -285,24 +438,26 @@ export async function testConnection(
           // A deadline met here is a ConnectionError naming the wait (connectPhase), never the query sentence.
           connecting = connectPhase(() => opened.connect());
           await within(connecting);
+          if (engine.offers.testCautions) {
+            cautions = scrubProviderWarnings(scrub, [
+              ...(opened.connectWarnings?.() ?? []),
+              ...(await within(testConnectionCautions(opened, route, scrub))),
+            ]);
+          }
+        } else if (engine.offers.testCautions) {
+          const named = packageCautions(held, scrub, route);
+          const checked = await packageCheckCautions(
+            held,
+            engine,
+            scrub,
+            route,
+            { deadline: now + budget, signal: deadline },
+            checkBudgetMs,
+          );
+          // A deadline that passed during the check is the test's answer, never a caution.
+          if (deadline.aborted) throw expired();
+          cautions = scrubProviderWarnings(scrub, studioCautionOnce([...named, ...checked]));
         }
-      }
-
-      // A connect can succeed onto something other than what was asked for, and the
-      // server's own caution is the only sign: Materialize opens a session on a database
-      // that does not exist and says so in a startup NOTICE (#1401). Carried on both
-      // answers below, so a plain "Connection successful" no longer hides it.
-      // Then the probes a provider runs only for this click (Test Connection or the dialog's
-      // Save, which posts to the route too), after connectWarnings()'s cautions.
-      // Only on a provider this test opened: a borrowed handle is the editor's live session,
-      // not the connection under test. Only where the record offers them (`offers.testCautions`).
-      let cautions: QueryWarning[] = [];
-      if (engine.offers.testCautions) {
-        const provider = openedProvider(held);
-        cautions = scrubProviderWarnings(scrub, [
-          ...(provider.connectWarnings?.() ?? []),
-          ...(borrowed ? [] : await within(testConnectionCautions(provider, route, scrub))),
-        ]);
       }
       const warnings = cautions.length > 0 ? { warnings: cautions } : {};
 
@@ -327,8 +482,13 @@ export async function testConnection(
       // Started outside the `try` below: a host core not yet installed throws here by name, never a degraded success,
       // and before any session is built.
       const core = hostCore();
-      const { session, env } = held.form === "provider" ? providerMonitoringTarget(held.provider) : held;
-      const reading = readSessionHealthWithin(core, session, contextOn(now + budget, deadline, env), route);
+      const { session, env, socketEgress } = held.form === "provider" ? providerMonitoringTarget(held.provider) : held;
+      const reading = readSessionHealthWithin(
+        core,
+        session,
+        contextOn(now + budget, deadline, env, socketEgress),
+        route,
+      );
       let health: HealthWithin;
       try {
         health = await reading;
@@ -370,7 +530,12 @@ export async function testConnection(
         if (deadline.aborted) void connecting.then(close, close);
         else await close();
       } else if (opened?.form === "session") {
-        const outcome = await teardownContractSession(opened.session, opened.env);
+        const outcome = await teardownContractSession(
+          opened.session,
+          opened.env,
+          opened.socketEgress,
+          callStudioVersion(),
+        );
         if (outcome.close !== "done") {
           logger.warn("Test Connection's session of a provider package did not close", {
             route,
@@ -384,12 +549,10 @@ export async function testConnection(
       }
     }
   };
-  // Through the tunnel, never around it (#457), where the record offers one: `withOneShotTunnel` owns the tunnel's
-  // whole lifetime because nothing here is cached, so no eviction would ever close a pooled one - and every failed
-  // test click would strand it.
-  const tested = engine.offers.sshTunnel
-    ? withOneShotTunnel(legacyConnection(engine, connection), test)
-    : test(connection);
+  // Through the tunnel, never around it (#457), where the record offers one, a legacy engine's or a granted package
+  // engine's: `withEngineOneShotTunnel` owns the tunnel's whole lifetime because nothing here is cached, so no eviction
+  // would ever close a pooled one - and every failed test click would strand it.
+  const tested = engine.offers.sshTunnel ? withEngineOneShotTunnel(connection, engine, scrub, test) : test(connection);
   // The tunnel's own open is inside the deadline too: the answer does not wait for a tunnel still opening.
   return await within(tested);
 }

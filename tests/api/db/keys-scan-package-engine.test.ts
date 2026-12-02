@@ -1,0 +1,446 @@
+/**
+ * `POST /api/db/keys/scan` on an engine an admitted provider package serves, through the real `resolveServedConnection`,
+ * the provider factory's real editor cache, the real host core and the real key scan facade (docs/providers/CONTRACT.md,
+ * clauses C-107, C-111, C-112 and C-117): a package that offers `objects.keyScan` is walked on the record's editor
+ * session, its request held before the call by the checks a legacy walk of its declared shape meets, in the legacy
+ * route's sentences, and its page by the host core's `checkKeyScanAnswer`; the page's skipped reason and read outcome
+ * sentences reach the client as the record grants the engine its words, and so does the package's own error; each page
+ * is recorded as one key-scan query event; a package that offers no key scan is refused by the record's offer before
+ * any open, and a session whose open withdrew the facet by the session's offer.
+ *
+ * The packages are written into a scratch providers directory and admitted by Studio's boot admission
+ * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets, and every planted value is
+ * generated at run time. Only `@/lib/auth` is mocked; the query event sink's `recordQueryEvent` is spied on where a case
+ * reads the events, since outside governance the real one records nothing. Paths are built with `path.join` by the
+ * fixture, no file mode, link or line ending is read, and nothing awaits a timer, so every platform reaches the same
+ * step.
+ */
+// oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import {
+  type CallContext,
+  type CallRefusal,
+  callRefusalSentence,
+  type KeyScanRequest,
+  type OpenContext,
+} from "@libredb/provider-sdk/calls";
+import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
+import { clearRateLimitState } from "@/lib/api/rate-limit";
+import {
+  PACKAGE_SENTENCE_WITHHELD,
+  PROVIDER_TEXT_WITHHELD,
+  withheldErrorMessage,
+} from "@/lib/db/operations/provider-text";
+import { logger } from "@/lib/logger";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { installHostCore } from "@/lib/provider-host/instance";
+import * as querySink from "@/lib/query-events/sink";
+import type { QueryEventInput } from "@/lib/query-events/types";
+import { parseResponseJSON } from "../../helpers/mock-next";
+import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
+import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+
+const realAuth = await import("@/lib/auth");
+mock.module("@/lib/auth", () => ({
+  ...realAuth,
+  getSession: mock(async () => ({ role: "admin", username: "admin", iat: 1_700_000_000 })),
+  readSession: mock(async () => ({
+    kind: "authenticated",
+    session: { role: "admin", username: "admin", iat: 1_700_000_000 },
+  })),
+}));
+
+const route = await import("@/app/api/db/keys/scan/route");
+const factory = await import("@/lib/db/factory");
+
+/** A walk of pages of up to 50 keys under a `/` separator, a decimal cursor, a prefix pattern and no total. */
+const SHAPE = Object.freeze({
+  defaultCount: 20,
+  maxCount: 50,
+  separator: "/",
+  cursor: "decimal",
+  pattern: "prefix",
+  totalScope: "none",
+} as const);
+
+/** No container level and one kind only the key browser enumerates: names no engine of Studio's. */
+const WALK_MODEL: ObjectModel = {
+  containerLevels: [],
+  containerPathShapes: "exact",
+  containerNameSpelling: null,
+  objectKinds: [
+    {
+      id: "entry",
+      role: "config",
+      label: "Entry",
+      labelPlural: "Entries",
+      hasSource: false,
+      sourceLanguage: null,
+      hasColumns: false,
+      acceptsSourceEdits: false,
+      childKinds: [],
+      attachedTo: null,
+      acceptsRowWrites: false,
+      enumeratedBy: "key-browser",
+      countIsListing: false,
+      machineNames: null,
+      group: null,
+    },
+  ],
+  rowActions: [],
+  containersNameKinds: false,
+  tablesNeedContainer: false,
+  tablesAreDerivedGroupings: false,
+  agentWalkScope: null,
+  schemaDiffScope: null,
+  maskedNameKinds: [],
+  keyScan: SHAPE,
+};
+
+/** A package offering the key scan, granted no words; one granted its words; one offering only the tree. */
+const WALK = "acmewalkroute";
+const WORDS = "acmewalkwords";
+const TREE = "acmewalktree";
+const walking = {
+  offered: ["objects.keyScan"],
+  edit: (engine: Record<string, unknown>) => (engine.objects = structuredClone(WALK_MODEL) as never),
+};
+const providers = scratchDirectory("studio-keys-scan-package-");
+
+beforeAll(async () => {
+  installHostCore(createHostCore(), "test");
+  await admitSessionPackages(
+    providers,
+    [
+      { name: "acme-walk-route", engine: WALK, ...walking },
+      { name: "acme-walk-words", engine: WORDS, ...walking },
+      {
+        name: "acme-walk-tree",
+        engine: TREE,
+        offered: ["objects.tree"],
+        edit: (engine: Record<string, unknown>) => {
+          const { keyScan: _shape, ...model } = structuredClone(WALK_MODEL);
+          engine.objects = model as never;
+        },
+      },
+    ],
+    { [WORDS]: { ownWords: "scrubbed" } },
+  );
+});
+afterAll(async () => {
+  await factory.clearProviderCache();
+  removeScratch(providers);
+});
+
+/** The status a code-only package's open failure is answered with, as the tree routes answer it. */
+const STATUS_OF_OPEN_FAILURE = 503;
+
+/** What one package's hooks saw, by call name. */
+interface Seen {
+  readonly calls: { name: string; args: unknown[] }[];
+}
+
+/** A page of two keys under `prefix`, with a descriptor of one. */
+function pageOf(prefix: string): Record<string, unknown> {
+  return { keys: [`${prefix}a`, `${prefix}b`], cursor: "0", types: { [`${prefix}a`]: "retained" }, total: 0 };
+}
+
+/** Hooks for `engine`'s package that open a fresh handle, close, and answer each key scan with `keyScan`. */
+function hooksFor(
+  engine: string,
+  options: { open?: () => Promise<unknown>; keyScan?: (request: KeyScanRequest) => Promise<unknown> } = {},
+): Seen {
+  const seen: Seen = { calls: [] };
+  const push =
+    (name: string, answer: (...args: unknown[]) => unknown) =>
+    (...args: unknown[]) => {
+      seen.calls.push({ name, args });
+      return answer(...args);
+    };
+  setHooks(engine, {
+    open: push("open", options.open ?? (() => Promise.resolve({ handle: { session: randomUUID() } }))),
+    close: push("close", () => Promise.resolve()),
+    keyScan: push("keyScan", (_handle, request) =>
+      (options.keyScan ?? ((asked: KeyScanRequest) => Promise.resolve(pageOf(asked.pattern ?? ""))))(
+        request as KeyScanRequest,
+      ),
+    ),
+  });
+  return seen;
+}
+
+/** The names of the calls `seen` recorded. */
+const names = (seen: Seen) => seen.calls.map(({ name }) => name);
+
+/** The key scan requests `seen` recorded. */
+const asked = (seen: Seen) =>
+  seen.calls.filter(({ name }) => name === "keyScan").map(({ args }) => args[1] as KeyScanRequest);
+
+/** A connection of `engine` with its own id and a generated secret. */
+function connectionOf(engine: string): Record<string, unknown> {
+  return { id: `conn-${randomUUID()}`, name: "Walk", type: engine, host: "walk.local", password: randomUUID() };
+}
+
+/** The status and body the route answers for `body`. */
+async function post(body: Record<string, unknown>): Promise<{ status: number; body: unknown }> {
+  clearRateLimitState();
+  const response = await route.POST(
+    new Request("http://localhost:3000/api/db/keys/scan", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }) as never,
+  );
+  return { status: response.status, body: await parseResponseJSON<unknown>(response) };
+}
+
+describe("POST /api/db/keys/scan on a provider package's engine", () => {
+  test("a package engine that offers the key scan is walked, and one that does not is refused before any open", async () => {
+    const connection = connectionOf(WALK);
+    const seen = hooksFor(WALK);
+    const prefix = `${randomUUID()}/`;
+
+    // The page is answered as given, keys, descriptors, cursor and total, on the editor session opened once.
+    expect(await post({ connection, pattern: prefix, count: 2 })).toEqual({ status: 200, body: pageOf(prefix) });
+    expect(await post({ connection, cursor: "7" })).toEqual({ status: 200, body: pageOf("") });
+    expect(names(seen).filter((name) => name === "open")).toEqual(["open"]);
+    // The request reaches the package as the walk's fields alone: an absent count reads the shape's default.
+    expect(asked(seen)).toEqual([
+      { cursor: "0", pattern: prefix, count: 2 },
+      { cursor: "7", count: SHAPE.defaultCount },
+    ]);
+    // Each walk carries the socket egress service core handed the session's open.
+    const [openCtx] = seen.calls.filter(({ name }) => name === "open").map(({ args }) => args[0] as OpenContext);
+    const service = openCtx?.socketEgress;
+    expect(service).toBeDefined();
+    const walked = seen.calls.filter(({ name }) => name === "keyScan").map(({ args }) => args[2] as CallContext);
+    expect(walked.map((ctx) => ctx.socketEgress)).toEqual([service, service]);
+    // The walk runs on the editor's session, which the editor cache holds.
+    expect(factory.getProviderCacheStats().connections).toContain(connection.id as string);
+
+    // An open failure is answered not-sent.
+    const failing = connectionOf(WALK);
+    hooksFor(WALK, { open: () => Promise.reject(new Error(randomUUID())) });
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const refused = await post({ connection: failing });
+      expect(refused.body).toMatchObject({ outcome: "not-sent" });
+      expect((refused.body as { error: string }).error).toMatch(
+        /^The provider package's open failed \(.+\); the server's log holds its words\.$/,
+      );
+      expect(refused.status).toBe(STATUS_OF_OPEN_FAILURE);
+    } finally {
+      error.mockRestore();
+    }
+
+    // A package that offers no key scan is refused by its record's offer before any open, in today's sentence.
+    const tree = hooksFor(TREE);
+    expect(await post({ connection: connectionOf(TREE), pattern: prefix })).toEqual({
+      status: 400,
+      body: expect.objectContaining({
+        error: "This connection's engine offers no key scan in this LibreDB Studio, so Studio opened nothing.",
+        code: "FACET_NOT_OFFERED",
+        outcome: "not-sent",
+      }),
+    });
+    expect(names(tree)).toEqual([]);
+
+    // A session whose open withdrew the facet is refused by the session's offer after the open, never as a 500.
+    const withdrawn = connectionOf(WALK);
+    const narrowed = hooksFor(WALK, {
+      open: () =>
+        Promise.resolve({
+          handle: { session: randomUUID() },
+          refine: { calls: { objects: { keyScan: "not-offered" } } },
+        }),
+    });
+    const answer = await post({ connection: withdrawn, pattern: prefix });
+    expect(answer.status).toBe(400);
+    expect(answer.body).toMatchObject({ code: "FACET_NOT_OFFERED", outcome: "not-sent" });
+    expect(names(narrowed)).toEqual(["open"]);
+  });
+
+  test("a package walk's request is refused before the call by the checks a legacy walk of its shape meets", async () => {
+    const connection = connectionOf(WALK);
+    const seen = hooksFor(WALK);
+    const refusals: [Record<string, unknown>, string][] = [
+      [
+        { count: SHAPE.maxCount + 1 },
+        `"count" must be at most ${SHAPE.maxCount}, which is the batch size this engine declares`,
+      ],
+      [{ count: 0 }, '"count" must be a positive integer'],
+      [{ cursor: "x1" }, '"cursor" must be a decimal cursor the previous page answered with'],
+      [{ pattern: "" }, '"pattern" must be a non-empty string'],
+      [
+        { database: 1 },
+        `${WALK} walks one key space and declares no database level: "database" names the numbered database to walk, and this engine has none to name`,
+      ],
+      [
+        { level: true },
+        `${WALK} declares no folder listing: its walk pages keys only, so "level" has nothing to ask for`,
+      ],
+    ];
+    for (const [body, sentence] of refusals) {
+      expect([body, await post({ connection, ...body })]).toEqual([body, { status: 400, body: { error: sentence } }]);
+    }
+    // The session is opened at most once, and the package's hook is never called.
+    expect(names(seen)).toEqual(["open"]);
+  });
+
+  test("a package's page is checked, and its sentences reach the client as its record grants them", async () => {
+    const prefix = `${randomUUID()}/`;
+    const reason = `skipped ${randomUUID()}`;
+    const endReason = `ended ${randomUUID()}`;
+    const loss = `lost ${randomUUID()}`;
+    const sentenced = (secret: string) => ({
+      ...pageOf(prefix),
+      skipped: { count: 3, reason },
+      readOutcome: { scope: "incomplete", endReason: `${endReason} ${secret}`, provenLoss: [loss] },
+    });
+
+    // A code-only package's sentences are Studio's sentence, each logged once; keys, counts and the scope are kept.
+    const codeOnly = connectionOf(WALK);
+    hooksFor(WALK, { keyScan: async () => sentenced(randomUUID()) });
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    let withheld: { status: number; body: unknown };
+    try {
+      withheld = await post({ connection: codeOnly, pattern: prefix });
+      expect(
+        warn.mock.calls.filter(([message]) => message === "A provider package's answer gave a reason"),
+      ).toHaveLength(3);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(withheld).toEqual({
+      status: 200,
+      body: {
+        ...pageOf(prefix),
+        skipped: { count: 3, reason: PACKAGE_SENTENCE_WITHHELD },
+        readOutcome: {
+          scope: "incomplete",
+          endReason: PACKAGE_SENTENCE_WITHHELD,
+          provenLoss: [PACKAGE_SENTENCE_WITHHELD],
+        },
+      },
+    });
+
+    // A granted package's sentences pass through core's scrub, which withholds one holding the connection's password.
+    const granted = connectionOf(WORDS);
+    hooksFor(WORDS, { keyScan: async () => sentenced(granted.password as string) });
+    const scrubbed = await post({ connection: granted, pattern: prefix });
+    expect(scrubbed).toEqual({
+      status: 200,
+      body: {
+        ...pageOf(prefix),
+        skipped: { count: 3, reason },
+        readOutcome: { scope: "incomplete", endReason: PROVIDER_TEXT_WITHHELD, provenLoss: [loss] },
+      },
+    });
+    expect(JSON.stringify(scrubbed.body)).not.toContain(granted.password as string);
+
+    // A page past the answer check is the package's defect, its rule named, its pointer only under a words grant,
+    // logged once.
+    const refusal: CallRefusal = { rule: "key-scan-answer-unreadable", pointer: "/cursor" };
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const engine of [WALK, WORDS]) {
+        error.mockClear();
+        hooksFor(engine, { keyScan: async () => ({ ...pageOf(prefix), cursor: "x" }) });
+        const defect = await post({ connection: connectionOf(engine), pattern: prefix });
+        expect([engine, defect.status]).toEqual([engine, 500]);
+        expect((defect.body as { error: string }).error).toBe(
+          engine === WORDS
+            ? `${PACKAGE_DEFECT_PREFIX} ${callRefusalSentence(refusal)}`
+            : `${PACKAGE_DEFECT_PREFIX} it broke the rule key-scan-answer-unreadable; the server's log names where.`,
+        );
+        const defects = error.mock.calls.filter(([line]) => line === "A provider package's key scan failed");
+        expect(defects).toHaveLength(1);
+        expect(error).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a package's own key scan error is answered as Studio's sentence naming its code where no row grants its words, through core's scrub where one does, and logged once", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const engine of [WALK, WORDS]) {
+        error.mockClear();
+        const connection = connectionOf(engine);
+        const own = `the walk broke ${randomUUID()}`;
+        hooksFor(engine, { keyScan: () => Promise.reject(new Error(own)) });
+        const failed = await post({ connection });
+        expect([engine, failed.status]).toEqual([engine, 500]);
+        const answered = (failed.body as { error: string }).error;
+        if (engine === WORDS) expect(answered).toBe(own);
+        else {
+          expect(answered).toMatch(
+            /^The provider package's key scan failed \(.+\); the server's log holds its words\.$/,
+          );
+          expect(answered).not.toContain(own);
+        }
+        expect(error.mock.calls.map(([line]) => line)).toEqual(["A provider package's key scan failed"]);
+
+        // Words holding the connection's credential are withheld by core's scrub even where the record grants them.
+        const holding = `the walk broke for ${connection.password as string}`;
+        hooksFor(engine, { keyScan: () => Promise.reject(new Error(holding)) });
+        const scrubbed = await post({ connection });
+        expect([engine, scrubbed.status]).toEqual([engine, 500]);
+        expect(JSON.stringify(scrubbed.body)).not.toContain(connection.password as string);
+      }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("each package page is recorded as one key-scan query event with the keys it answered as its row count, and a failure's credential is withheld from its event", async () => {
+    const events = spyOn(querySink, "recordQueryEvent").mockImplementation(() => undefined);
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const recorded = () => events.mock.calls.map(([input]) => input as QueryEventInput);
+    try {
+      const connection = connectionOf(WALK);
+      const prefix = `${randomUUID()}/`;
+      hooksFor(WALK, {
+        keyScan: (request) =>
+          Promise.resolve(
+            request.cursor === "0" ? pageOf(prefix) : { keys: [`${prefix}z`], cursor: "0", types: {}, total: 0 },
+          ),
+      });
+      expect((await post({ connection, pattern: prefix, count: 2 })).status).toBe(200);
+      expect((await post({ connection, cursor: "2", pattern: prefix, count: 2 })).status).toBe(200);
+      expect(recorded()).toEqual([
+        expect.objectContaining({
+          source: "key-scan",
+          connection: { id: connection.id, name: connection.name, engine: WALK, accessLevel: null },
+          statement: `SCAN 0 MATCH ${prefix} COUNT 2`,
+          statementType: "OTHER",
+          status: "success",
+          rowCount: 2,
+        }),
+        expect.objectContaining({
+          source: "key-scan",
+          statement: `SCAN 2 MATCH ${prefix} COUNT 2`,
+          status: "success",
+          rowCount: 1,
+        }),
+      ]);
+
+      // A failure whose words hold the connection's credential is recorded with the withheld sentence, never the words.
+      events.mockClear();
+      hooksFor(WALK, {
+        keyScan: () => Promise.reject(new Error(`the walk broke for ${connection.password as string}`)),
+      });
+      expect((await post({ connection })).status).toBe(500);
+      expect(recorded()).toEqual([
+        expect.objectContaining({ source: "key-scan", status: "error", errorMessage: withheldErrorMessage("Error") }),
+      ]);
+      expect(JSON.stringify(recorded())).not.toContain(connection.password as string);
+    } finally {
+      events.mockRestore();
+      error.mockRestore();
+    }
+  });
+});

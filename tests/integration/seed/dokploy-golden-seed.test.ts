@@ -13,15 +13,21 @@
  * engine authenticates with. Credentials are literal on purpose, because a platform that rewrites
  * the file whenever a database changes cannot use `${ENV}` references, which are fixed for the
  * life of the container.
+ *
+ * libSQL is served by its provider package, so every case reads the file with the published server catalog installed
+ * (`publishedServerCatalog`: the bundled engines plus the packages the distribution bundles), as a served Studio boot
+ * installs it before it reads any seed file.
  */
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { getManagedConnections, resetCache } from "@/lib/seed";
 import { resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { SeedConfigSchema, type ManagedConnection } from "@/lib/seed/types";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
 const FIXTURE = path.resolve(import.meta.dir, "../../fixtures/dokploy-golden-seed.json");
 const FIXTURE_SHA256 = "f50ecd19298a8abc460801d70b4efbbdfda9633ae84da650780b7ce14a759c31";
@@ -36,6 +42,14 @@ const SEED_IDS = [
   "dokploy-postgres-f298d8acf10d",
   "dokploy-mariadb-474206101a77",
 ];
+
+beforeAll(() => {
+  installServerCatalog(publishedServerCatalog());
+});
+
+afterAll(() => {
+  forgetServerCatalog();
+});
 
 /** The fields that decide where a connection goes and as whom, with an absent field kept as undefined. */
 function addressOf(conn: ManagedConnection | undefined) {

@@ -99,10 +99,11 @@ export interface ObjectTree extends ContainerSource {
   countObjects(container: readonly string[]): Promise<Readonly<Record<string, KindCount>>>;
   listObjects(container: readonly string[], kind: string): Promise<readonly DatabaseObject[]>;
   describeObject(path: readonly string[], kind: string): Promise<ObjectDetail>;
+  /** Every object's description of `kind` in `container`, at most `limit` of them where it is given. */
   describeObjects(
     container: readonly string[],
     kind: string,
-    limit: number,
+    limit?: number,
     options?: { readonly defaultSql: true },
   ): Promise<ObjectDetailBatch>;
 }
@@ -156,14 +157,14 @@ function treeReads(read: TreeRead) {
     describeObjects: (
       container: readonly string[],
       kind: string,
-      limit: number,
+      limit?: number,
       options?: { readonly defaultSql: true },
     ): Promise<ObjectDetailBatch> =>
       read({
         action: "describeMany",
         container: [...container],
         kind,
-        limit,
+        ...(limit === undefined ? {} : { limit }),
         ...(options?.defaultSql === true ? { defaultSql: true as const } : {}),
       }),
   };
@@ -229,7 +230,7 @@ export function objectTree(
   async function read<R extends TreeRequest>(request: R): Promise<TreeAnswerOf<R["action"]>> {
     const core = hostCore();
     const view: CallerView = { caller, deadlineSentence: sentenceOf(request.action) };
-    const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env);
+    const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress);
     const record = await markedTreeCall(core, target, request, ctx, route);
     if (record.kind === "refused") throw refusalError(record, view);
     if (record.kind === "stopped") throw stopError(record.reason, view);
@@ -267,7 +268,13 @@ function sessionReads(
   end: TreeEnd,
 ): TreeRead {
   return async (request) => {
-    const record = await markedTreeCall(core, target, request, contextOn(deadline, signal, target.env), route);
+    const record = await markedTreeCall(
+      core,
+      target,
+      request,
+      contextOn(deadline, signal, target.env, target.socketEgress),
+      route,
+    );
     if (record.kind !== "answered") throw end(record);
     return record.answer;
   };

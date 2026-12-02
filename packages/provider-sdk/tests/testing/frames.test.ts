@@ -41,6 +41,7 @@ function openContext(change: (draft: Json) => void = () => {}): Json {
     tunnelRoute: marker(),
     admittedFile: ":memory:",
     admittedHostPaths: { clientCertificatePath: `/${marker()}`, clientPrivateKeyPath: `/${marker()}` },
+    stateDirectory: `/${marker()}`,
     tls: { mode: "verify-full", caCert: marker(), clientCert: marker(), clientKey: marker(), rejectUnauthorized: true },
     egress: { blocksPrivateHosts: true, source: "default" },
     trust: { certificates: [marker()] },
@@ -306,7 +307,16 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
       "open",
       "context",
       openContext((c) => {
-        for (const key of ["seedId", "tunnelFarEnd", "tunnelRoute", "admittedFile", "admittedHostPaths", "tls", "pool"])
+        for (const key of [
+          "seedId",
+          "tunnelFarEnd",
+          "tunnelRoute",
+          "admittedFile",
+          "admittedHostPaths",
+          "stateDirectory",
+          "tls",
+          "pool",
+        ])
           delete c[key];
         delete c.timezone;
         c.connection = {};
@@ -419,6 +429,20 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
     ["objects.source", "context", { deadline: 1 }],
     ["objects.source", "request", { path: [marker(), ""], kind: "routine" }],
     ["objects.source", "answer", { path: [marker()], kind: "routine", parts: sourceParts() }],
+    ["objects.keyScan", "context", { deadline: 1 }],
+    ["objects.keyScan", "request", { cursor: "0", pattern: marker(), count: 10 }],
+    [
+      "objects.keyScan",
+      "answer",
+      {
+        keys: [marker()],
+        cursor: "0",
+        types: { [marker()]: "retained" },
+        total: 0,
+        skipped: { count: 1, reason: marker() },
+        readOutcome: { scope: "unknown", endReason: marker(), provenLoss: [marker()] },
+      },
+    ],
     ["maintenance.run", "context", { deadline: 1 }],
     ["maintenance.run", "request", { operation: "vacuum", target: marker(), container: marker() }],
     ["maintenance.run", "request", { operation: "kill", target: "4711" }],
@@ -446,6 +470,9 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
     ["monitoring.poolStats", "context", { deadline: 1 }],
     ["monitoring.poolStats", "answer", { total: 5, idle: 2, active: 3, waiting: 0, max: 10 }],
     ["monitoring.poolStats", "answer", { total: 0, idle: 0, active: 0, waiting: 0 }],
+    ["testConnection.check", "context", { deadline: 1 }],
+    ["testConnection.check", "answer", { cautions: [] }],
+    ["testConnection.check", "answer", { cautions: [{ text: marker() }, { id: "named-object", text: marker() }] }],
     ["result.next", "request", { maxRows: 100, maxBytes: 1_048_576 }],
     [
       "result.next",
@@ -537,6 +564,9 @@ describe("readFrame", () => {
       "objects.source context",
       "objects.source request",
       "objects.source answer",
+      "objects.keyScan context",
+      "objects.keyScan request",
+      "objects.keyScan answer",
       "maintenance.run context",
       "maintenance.run request",
       "maintenance.run answer",
@@ -548,6 +578,8 @@ describe("readFrame", () => {
       "monitoring.panel answer",
       "monitoring.poolStats context",
       "monitoring.poolStats answer",
+      "testConnection.check context",
+      "testConnection.check answer",
       "result.next request",
       "result.next answer",
     ]);
@@ -630,6 +662,9 @@ describe("readFrame", () => {
     ]);
     expect(readFrame("monitoring.poolStats", "answer", { total: 0, idle: 0, active: 0, waiting: 0, min: 0 })).toEqual([
       refusal("frame-key-unknown", "monitoring.poolStats", "answer", "/min", "min"),
+    ]);
+    expect(readFrame("testConnection.check", "answer", { cautions: [{ text: marker(), level: 1 }] })).toEqual([
+      refusal("frame-key-unknown", "testConnection.check", "answer", "/cautions/0/level", "level"),
     ]);
     expect(
       readFrame("health", "answer", {
@@ -1336,7 +1371,7 @@ describe("readFrame", () => {
     ]);
   });
 
-  test("a connection's keys are the contract's field names and each value a connection field value", () => {
+  test("a connection's keys are the contract's field names or a declared field's name, and each value a connection field value", () => {
     const fieldNames = SCHEMA.$defs.fieldName?.enum ?? [];
     const connection = (value: Json) =>
       readFrame(
@@ -1346,13 +1381,15 @@ describe("readFrame", () => {
       );
     const unreadable = (pointer: string) => refusal("frame-value-unreadable", "open", "context", pointer);
 
-    expect(fieldNames).toHaveLength(35);
+    expect(fieldNames).toHaveLength(34);
     expect(connection(Object.fromEntries(fieldNames.map((name) => [name, marker()])))).toEqual([]);
     expect(connection({ host: marker(), port: 1, allowInsecureAuth: true, namespaces: [marker(), marker()] })).toEqual(
       [],
     );
-    expect(connection({ notAField: marker() })).toEqual([
-      refusal("frame-key-unknown", "open", "context", "/connection/notAField", "notAField"),
+    // A name of the declared field form is a field the engine declares for itself; a key of no field form is refused.
+    expect(connection({ notAField: marker() })).toEqual([]);
+    expect(connection({ not_a_field: marker() })).toEqual([
+      refusal("frame-key-unknown", "open", "context", "/connection/not_a_field", "not_a_field"),
     ]);
     expect(connection({ host: null, port: { value: 1 }, namespaces: [1], database: [[marker()]] })).toEqual([
       unreadable("/connection/host"),
@@ -1383,6 +1420,31 @@ describe("readFrame", () => {
 
     expect(refusals.length).toBe(8);
     for (const value of planted) expect(text).not.toContain(value);
+  });
+});
+
+describe("the open context's connection values", () => {
+  test("a field the engine declares for itself is read as a connection value, and a key of another form is refused", () => {
+    const declared = openContext((draft) => {
+      draft.connection.plannedRoute = marker();
+      draft.connection.routeHops = 3;
+    });
+    const wrongValue = openContext((draft) => (draft.connection.plannedRoute = { nested: marker() }));
+    const otherForm = openContext((draft) => (draft.connection.Planned_route = marker()));
+
+    expect(read("open", "context", declared)).toEqual([]);
+    expect(read("open", "context", wrongValue)).toEqual([
+      { rule: "frame-value-unreadable", call: "open", part: "context", pointer: "/connection/plannedRoute" },
+    ]);
+    expect(read("open", "context", otherForm)).toEqual([
+      {
+        rule: "frame-key-unknown",
+        call: "open",
+        part: "context",
+        pointer: "/connection/Planned_route",
+        name: "Planned_route",
+      },
+    ]);
   });
 });
 

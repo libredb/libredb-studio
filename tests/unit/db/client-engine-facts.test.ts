@@ -28,6 +28,7 @@ import {
   QUERY_LANGUAGE_TAB_TYPES,
 } from "@/lib/db/engine-catalog/projection";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
@@ -45,6 +46,7 @@ import {
   withFieldRules,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 /** The top-level members of an engine's client facts. */
 const CLIENT_KEYS = [
@@ -54,6 +56,7 @@ const CLIENT_KEYS = [
   "editor",
   "languageConfirmation",
   "location",
+  "migrationDdl",
   "monitoring",
   "objectModel",
   "sqlGenerators",
@@ -64,6 +67,7 @@ const CLIENT_KEYS = [
 const CONNECTION_KEYS = [
   "connectionStringAccepted",
   "credentialWarnings",
+  "declaredFields",
   "dialogOffersUri",
   "fields",
   "form",
@@ -209,7 +213,6 @@ function unfrozen(value: unknown): string[] {
 const FORBIDDEN_CONTAINER_KEYS = [
   "sqlText",
   "grammar",
-  "migrationDdl",
   "policy",
   "mcp",
   "safeguards",
@@ -247,10 +250,14 @@ describe("client engine facts", () => {
     expect(clients.some(({ editor }) => editor.explainFormat === null)).toBe(true);
     expect(clients.some(({ editor }) => editor.explainFormat !== null)).toBe(true);
     expect(clients.some(({ editor }) => editor.fenceAliases.length > 0)).toBe(true);
-    expect(clients.some(({ editor }) => editor.executionUi.consentDeadline !== null)).toBe(true);
-    // No legacy record states a language confirmation since Kafka, the one engine whose declaration did, moved into its
-    // provider package; a package record's confirmation part is read in the test after this one.
-    expect(clients.some(({ languageConfirmation }) => languageConfirmation !== null)).toBe(false);
+    // A legacy record states a language confirmation exactly where its declaration states statement language data: the
+    // legacy part of the shipped engines that state it. A package record's confirmation part is read in the test after
+    // this one.
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(stating.length).toBeGreaterThan(0);
+    expect(
+      [...LEGACY_ENGINES].filter(([, { client }]) => client.languageConfirmation !== null).map(([id]) => id),
+    ).toEqual(stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id));
     expect(clients.some(({ connection }) => connection.credentialWarnings.length > 0)).toBe(true);
     const offered = clients.map(({ monitoring }) => Object.values(monitoring).filter((state) => state === "offered"));
     const panelCount = Object.keys(clients[0].monitoring).length;
@@ -331,6 +338,34 @@ describe("client engine facts", () => {
     expect(recordOf(catalog, "acmeclientnosql").client.sqlWriting).toBeNull();
   });
 
+  test("each engine's client facts hold its declared migration DDL, a function as its name and a declined change as its line", () => {
+    for (const [id, record] of LEGACY_ENGINES) {
+      expect(record.client.migrationDdl).toBe(BUNDLED_MIGRATION_DDL[id as keyof typeof BUNDLED_MIGRATION_DDL]);
+    }
+    const decline = { decline: `-- Acme: Cannot alter column "{name}". ${randomUUID()}` };
+    const declining = admittedManifest("acmeclientddl", (engine) => {
+      const ddl = (engine as Record<string, Record<string, unknown>>).migrationDdl;
+      ddl.modifyColumn = decline;
+      ddl.createTable = {
+        kind: "written",
+        primaryKey: "createTablePrimaryKeyStandard",
+        foreignKey: "createTableForeignKeyInside",
+      };
+    });
+    const { catalog, manifests } = plantedCatalog(plantedTexts(), acmereadData("acmeclientql"));
+    const composed = composeServerCatalog([admittedFor("acme-client-ddl", declining)], [], STUDIO_GRANT_REGISTER);
+    const served = recordOf(composed, "acmeclientddl").client.migrationDdl;
+    expect(served).toStrictEqual(declining.engines[0].migrationDdl);
+    expect(served?.tableDdl === "written" && served.modifyColumn).toEqual(decline);
+    expect(served?.tableDdl === "written" && served.columnDef).toBe("columnDefStandard");
+    expect(served).not.toBe(declining.engines[0].migrationDdl);
+    expect(unfrozen(served)).toEqual([]);
+    expect(recordOf(catalog, "acmeclientplain").client.migrationDdl).toStrictEqual(
+      manifests.plain.engines[0].migrationDdl,
+    );
+    expect(recordOf(catalog, "acmeclientnosql").client.migrationDdl).toBeNull();
+  });
+
   test("an engine's served monitoring panels are the panels its session reads: a legacy engine's facets row, a package's declared panels", () => {
     for (const [id, record] of LEGACY_ENGINES) {
       expect([id, record.client.monitoring]).toEqual([id, ENGINE_FACETS[id as keyof typeof ENGINE_FACETS].monitoring]);
@@ -362,9 +397,15 @@ describe("client engine facts", () => {
       declared === null ? [] : sentencesOf(declared.agent),
     );
     const sentences = [...planted, ...bundled];
-    // Vacuity: the planted language states agent sentences. No bundled declaration states a language as data since
-    // Kafka, the one engine that did, moved into its provider package.
-    expect(bundled).toEqual([]);
+    // Vacuity: the planted language states agent sentences, and so do the shipped engines' declarations and manifests;
+    // the bundled projection holds exactly the legacy engines' part of them.
+    const shipped = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData === null
+        ? []
+        : sentencesOf(declaration.statementLanguageData.agent).map((sentence) => ({ layout, sentence })),
+    );
+    expect(shipped.length).toBeGreaterThan(0);
+    expect(bundled).toEqual(shipped.filter(({ layout }) => layout === "legacy").map(({ sentence }) => sentence));
     expect(planted.length).toBeGreaterThan(0);
     expect(catalog.engines.size).toBe(LEGACY_ENGINES.size + 3);
     for (const [id, { client }] of catalog.engines) {
@@ -401,6 +442,7 @@ describe("client engine facts", () => {
       catalog: projectCatalog(declarations)[id],
       form: projectConnectionForms(declarations)[id],
       fields: tables.fields[id],
+      declaredFields: [],
       refused: tables.refused[id],
       credentialWarnings: [],
       connectionStringAccepted: tables.connectionStringAccepted[id],
@@ -412,6 +454,7 @@ describe("client engine facts", () => {
       queryEditor,
       sqlGenerators: null,
       sqlWriting: null,
+      migrationDdl: null,
       statementLanguageData: null,
       monitoring: declaration.facets.monitoring,
       objectModel: null,

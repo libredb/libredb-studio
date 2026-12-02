@@ -44,8 +44,10 @@ import {
   type ObjectKindSpec,
   type ObjectSourceDocument,
   type ObjectSourcePart,
+  type LegacyProviderBuild,
 } from "../../../types";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
+import { nodeTlsIdentityOptions, tlsIdentityOf } from "@/lib/db/http/node-transport";
 import {
   assertContainerPathShape,
   assertObjectPathShape,
@@ -57,7 +59,7 @@ import {
   type ContainerPathShapeEngine,
   type ObjectPathShapeEngine,
 } from "@/lib/db/object-kinds";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   DatabaseConfigError,
   ConnectionError,
@@ -81,6 +83,7 @@ import {
 import { assertReadOnlyBudget } from "@/lib/db/read-only-budget";
 import { AGENT_VERIFY_MAX_TIME_MS, agentHostsOf, verifyAgentProfile } from "./agent-boundary";
 import { parseExtendedJson, reviveEnvelope } from "./extended-json";
+import { TUNNEL_FAR_END, type WithTunnelFarEnd } from "@/lib/types";
 import { readMongoCommand } from "./envelope";
 import { bsonTypeOf, serializeMongoDocument, uuidText } from "./values";
 import type {
@@ -411,6 +414,14 @@ const MONGODB_RESERVED_DATABASES: readonly string[] = Object.freeze(["admin", "c
  * bound and not the selection loop's.
  */
 const MONGODB_SERVER_SELECTION_TIMEOUT_MS = 30_000;
+
+/**
+ * Why a connection that holds a connection string is refused through an SSH tunnel: the string names the server's
+ * address, which the driver would dial past the tunnel, while the tunnel forwards to Host and Port.
+ */
+const CONNECTION_STRING_BESIDE_TUNNEL =
+  "This connection names its server twice: in Host and Port, which the SSH tunnel forwards to, and in its " +
+  "connection string, which would be dialled past the tunnel. Remove the connection string, or turn the tunnel off.";
 
 /**
  * The `listDatabases` command, as one frozen document so the count and the listing of
@@ -907,6 +918,12 @@ export class MongoDBProvider extends BaseDatabaseProvider {
       return;
     }
 
+    // The driver dials the hosts a connection string names, so beside an SSH tunnel it would reach the server past the
+    // tunnel: refused here, before any socket opens. Core sets the far end only when it opened the tunnel.
+    if (this.config.connectionString && (this.config as typeof this.config & WithTunnelFarEnd)[TUNNEL_FAR_END]) {
+      throw new DatabaseConfigError(CONNECTION_STRING_BESIDE_TUNNEL, "mongodb");
+    }
+
     // The refusal the driver's monitoring saw, kept from the heartbeat events the
     // client relays. When the request's deadline closes the client underneath a
     // connect that is still selecting, the wait queue is drained with
@@ -1065,6 +1082,12 @@ export class MongoDBProvider extends BaseDatabaseProvider {
    * URI is returned verbatim so a `tls=` cannot be appended to it, but the options
    * object is a second channel the driver reads, and the dialog shows the SSL panel in
    * connection-string mode too.
+   *
+   * Through an SSH tunnel, the options also carry the server name and the check of the server's
+   * certificate for the tunnel's far end (`tlsIdentityOf`), since the URI names the local forward
+   * core wrote into `host` and the driver checks each server against the host it dials. Directly,
+   * neither: the driver checks each replica set member against the name it dials, and one name
+   * bound for every connection would refuse every member but one.
    */
   private buildTLSOptions(): MongoClientOptions {
     const ssl = this.config.ssl;
@@ -1080,7 +1103,11 @@ export class MongoDBProvider extends BaseDatabaseProvider {
     if (ssl.caCert) options.ca = ssl.caCert;
     if (ssl.clientCert) options.cert = ssl.clientCert;
     if (ssl.clientKey) options.key = ssl.clientKey;
-    return options;
+    const identity = tlsIdentityOf(
+      this.config as typeof this.config & WithTunnelFarEnd,
+      this.config.host || "localhost",
+    );
+    return identity.throughTunnel ? { ...options, ...nodeTlsIdentityOptions(identity.name) } : options;
   }
 
   private buildConnectionString(): string {
@@ -2708,3 +2735,12 @@ export class MongoDBProvider extends BaseDatabaseProvider {
     return `${Math.floor(ms / 3600000)}h ${Math.floor((ms % 3600000) / 60000)}m`;
   }
 }
+
+/**
+ * The `mongodb` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `MongoDBProvider`,
+ * unconnected. The execution context reaches the MongoDB constructor like the SQL engines' and Kubernetes': its
+ * `readOnly` and `sendsStatements` together are what the connect-time verification keys on (issue #1614).
+ */
+export const MONGODB_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new MongoDBProvider(connection, options, context);

@@ -22,6 +22,8 @@ import {
   seedOnlyRefusal,
 } from "@/lib/db/connection-fields";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const MODULE = join(ROOT, "src/lib/db/connection-fields.ts");
@@ -109,9 +111,16 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
     expect(CONNECTION_FIELDS.libredb).toEqual(["database"]);
   });
 
-  test("only Elasticsearch, Modbus, NETCONF and OPC UA declare seed-only fields", () => {
+  test("exactly the engines whose census states seed-only fields declare them", () => {
     const declared = (Object.keys(SEED_ONLY_FIELDS) as BundledEngineId[]).filter((id) => SEED_ONLY_FIELDS[id] !== null);
-    expect(declared.sort()).toEqual(["elasticsearch", "modbus", "netconf", "opcua"]);
+    const stated = legacyEngineIds().filter((id) => censusOf(id).seedOnlyRefusals !== null);
+    expect(declared.sort()).toEqual([...stated].sort());
+    for (const id of declared) {
+      expect({ id, fields: [...(SEED_ONLY_FIELDS[id]?.fields ?? [])].map(String).sort() }).toEqual({
+        id,
+        fields: Object.keys(censusOf(id).seedOnlyRefusals ?? {}).sort(),
+      });
+    }
   });
 
   test("a seed-only field is in no other engine's connection fields, so no engine's seed is refused for its own box", () => {
@@ -171,16 +180,12 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
     const refusing = (EVERY_TYPE as BundledEngineId[])
       .filter((id) => Object.keys(REFUSED_CONNECTION_FIELDS[id]).length > 0)
       .map((id) => [id, Object.keys(REFUSED_CONNECTION_FIELDS[id])]);
-    expect(Object.fromEntries(refusing)).toEqual({
-      influxdb3: ["user"],
-      kubernetes: ["user"],
-      opensearch: ["apiKeyId", "apiKeySecret"],
-      oxia: ["user"],
-      qdrant: ["user"],
-      rabbitmq: ["database", "namespaces", "tlsServerName"],
-      spark: ["user"],
-      weaviate: ["user"],
+    const stated = legacyEngineIds().flatMap((id) => {
+      const refused = censusOf(id).refusedConnectionFields;
+      return refused === null ? [] : [[id, Object.keys(refused)]];
     });
+    expect(stated.length).toBeGreaterThan(0);
+    expect(Object.fromEntries(refusing)).toEqual(Object.fromEntries(stated));
     for (const id of EVERY_TYPE as BundledEngineId[]) {
       for (const [field, sentence] of Object.entries(REFUSED_CONNECTION_FIELDS[id])) {
         expect({ id, field, sentence: typeof sentence }).toEqual({ id, field, sentence: "string" });

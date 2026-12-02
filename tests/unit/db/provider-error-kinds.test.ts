@@ -10,8 +10,11 @@
  * connection or session through `checkoutPhase` in src/lib/db/errors.ts, which writes it on what the checkout raised.
  *
  * One core kind reaches a caller through a provider: `read-allowance-exceeded`, raised by the read allowance core hands
- * a provider when the provider charges it. The provider code that calls a `charge` method is recorded here, so a new
- * charge is a reviewed change to this file.
+ * a provider when the provider charges it, a legacy provider in its budget and a provider package on its call context
+ * (`ctx.readAllowance`). The provider code that calls a `charge` method is recorded here, a package's by file and
+ * declaration like a legacy one's, so a new charge is a reviewed change to this file. A call on a `const` bound to an
+ * instance of a class the same file declares with its own `charge` method is that file's bookkeeping, not the
+ * allowance, and is passed by name, never by receiver word.
  *
  * The scans read the TypeScript syntax tree, so a comment naming a class is never a finding, and a finding names its
  * file and innermost named declaration, never a line. Only the files whose text names what a scan looks for are parsed.
@@ -139,21 +142,84 @@ function constructionsOf(files: readonly SourceText[], classes: readonly string[
   return found;
 }
 
-/** Every call in `files` to a method named `charge`: `x.charge(...)`, by the callee's text. */
+/** The classes `source` declares at its top level with a method named `charge`, by name. */
+function ownChargeClasses(source: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  for (const statement of source.statements) {
+    if (
+      ts.isClassDeclaration(statement) &&
+      statement.name !== undefined &&
+      statement.members.some(
+        (member) => ts.isMethodDeclaration(member) && ts.isIdentifier(member.name) && member.name.text === "charge",
+      )
+    ) {
+      names.add(statement.name.text);
+    }
+  }
+  return names;
+}
+
+/** The declaration of `name` that a reference at `node` reads: the nearest enclosing block, function or file holding it. */
+function bindingOf(node: ts.Node, name: string): ts.Node | undefined {
+  for (let scope: ts.Node | undefined = node.parent; scope !== undefined; scope = scope.parent) {
+    if (ts.isFunctionLike(scope)) {
+      const parameter = scope.parameters.find((item) => ts.isIdentifier(item.name) && item.name.text === name);
+      if (parameter !== undefined) return parameter;
+    }
+    if (ts.isBlock(scope) || ts.isSourceFile(scope)) {
+      for (const statement of scope.statements) {
+        if (!ts.isVariableStatement(statement)) continue;
+        const declaration = statement.declarationList.declarations.find(
+          (item) => ts.isIdentifier(item.name) && item.name.text === name,
+        );
+        if (declaration !== undefined) return declaration;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether a `charge` call's receiver is a `const` its own scope binds to `new C(...)`, where `C` is a class the same file
+ * declares with a `charge` method: that call charges the file's own bookkeeping, never the read allowance core hands a
+ * provider. Anything else, an alias of an allowance, a class imported from another file or an inline `new C()`
+ * included, is reported.
+ */
+function chargesOwnClass(receiver: ts.Expression, own: ReadonlySet<string>): boolean {
+  if (!ts.isIdentifier(receiver)) return false;
+  const declaration = bindingOf(receiver, receiver.text);
+  if (declaration === undefined || !ts.isVariableDeclaration(declaration)) return false;
+  if ((declaration.parent.flags & ts.NodeFlags.Const) === 0) return false;
+  const initializer = declaration.initializer;
+  return (
+    initializer !== undefined &&
+    ts.isNewExpression(initializer) &&
+    ts.isIdentifier(initializer.expression) &&
+    own.has(initializer.expression.text)
+  );
+}
+
+/**
+ * Every call in `files` to a method named `charge`: `x.charge(...)`, by the callee's text, except a call on a class the
+ * same file declares and binds (`chargesOwnClass`).
+ */
 function chargeCalls(files: readonly SourceText[]): Finding[] {
   const found: Finding[] = [];
   for (const file of files) {
+    const source = parse(file);
+    const own = ownChargeClasses(source);
     const visit = (node: ts.Node): void => {
       if (
         ts.isCallExpression(node) &&
         ts.isPropertyAccessExpression(node.expression) &&
-        node.expression.name.text === "charge"
+        node.expression.name.text === "charge" &&
+        !chargesOwnClass(node.expression.expression, own)
       ) {
         found.push({ file: file.path, declaration: enclosingDeclaration(node), what: node.expression.getText() });
       }
       ts.forEachChild(node, visit);
     };
-    visit(parse(file));
+    visit(source);
   }
   return found;
 }
@@ -266,8 +332,12 @@ describe("the one core kind a provider passes on", () => {
         path: "packages/provider-planted/src/read.ts",
         text: [
           "// budget.readAllowance.charge(1, 'a read') is named here only in a comment.",
-          "export function read(budget: { readAllowance: { charge(units: number, label: string): void } }): void {",
+          "export function read(",
+          "  budget: { readAllowance: { charge(units: number, label: string): void } },",
+          "  ctx: { readAllowance: { charge(units: number): void } },",
+          "): void {",
           '  budget.readAllowance.charge(1, "a read");',
+          "  ctx.readAllowance.charge(2);",
           "  const charge = budget.readAllowance.charge;",
           "  void charge;",
           "}",
@@ -277,6 +347,53 @@ describe("the one core kind a provider passes on", () => {
 
     expect(chargeCalls(planted)).toEqual([
       { file: "packages/provider-planted/src/read.ts", declaration: "read", what: "budget.readAllowance.charge" },
+      { file: "packages/provider-planted/src/read.ts", declaration: "read", what: "ctx.readAllowance.charge" },
+    ]);
+  });
+
+  test("the charge scan passes a call on a class its own file declares, and reports an alias of an allowance and a class from another file", () => {
+    const planted: SourceText[] = [
+      {
+        path: "packages/provider-planted/src/grammar.ts",
+        text: [
+          'import { Meter } from "./meter";',
+          "class Tally {",
+          "  charge(units: number): boolean { return units > 0; }",
+          "}",
+          "class Plain {}",
+          "export function own(): void {",
+          "  const tally = new Tally();",
+          "  tally.charge(1);",
+          "}",
+          "export function alias(ctx: { readAllowance: { charge(units: number): void } }): void {",
+          "  const allowance = ctx.readAllowance;",
+          "  allowance.charge(1);",
+          "}",
+          "export function imported(): void {",
+          "  const meter = new Meter();",
+          "  meter.charge(1);",
+          "  new Meter().charge(2);",
+          "  new Tally().charge(3);",
+          "}",
+          "export function noMethod(): void {",
+          "  const plain = new Plain() as unknown as { charge(units: number): void };",
+          "  plain.charge(1);",
+          "}",
+          "export function shadowed(ctx: { readAllowance: { charge(units: number): void } }): void {",
+          "  const tally = ctx.readAllowance;",
+          "  tally.charge(1);",
+          "}",
+        ].join("\n"),
+      },
+    ];
+
+    expect(chargeCalls(planted)).toEqual([
+      { file: "packages/provider-planted/src/grammar.ts", declaration: "alias", what: "allowance.charge" },
+      { file: "packages/provider-planted/src/grammar.ts", declaration: "imported", what: "meter.charge" },
+      { file: "packages/provider-planted/src/grammar.ts", declaration: "imported", what: "new Meter().charge" },
+      { file: "packages/provider-planted/src/grammar.ts", declaration: "imported", what: "new Tally().charge" },
+      { file: "packages/provider-planted/src/grammar.ts", declaration: "noMethod", what: "plain.charge" },
+      { file: "packages/provider-planted/src/grammar.ts", declaration: "shadowed", what: "tally.charge" },
     ]);
   });
 });

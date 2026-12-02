@@ -24,6 +24,7 @@ import { AGENT_DRIVE_HEADER, mintAgentDriveToken } from "@/lib/agent/drive-token
 import * as realModelAdapter from "@/lib/agent/model-adapter";
 import * as realRunStore from "@/lib/agent/run-store";
 import { runHeaderRefusal } from "@/lib/agent/run-ledger-ids";
+import { servedClientPacks } from "@/lib/agent/languages/server";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
@@ -77,6 +78,18 @@ const handoverRoute = await import("@/app/api/agent/runs/[runId]/handover/route"
 const driveRoute = await import("@/app/api/agent/drive/route");
 
 const store = new realRunStore.AgentRunStore({ world });
+
+/**
+ * A statement language this Studio serves whose pack offers no data-analysis workflow, read at run time from the served
+ * packs: what a "workflow" run's header names, so the run's workflow is the field refused and not its language.
+ *
+ * @throws {Error} When every served pack offers the data-analysis workflow.
+ */
+function languageWithoutDataAnalysis(): string {
+  const found = Object.entries(servedClientPacks()).find(([, pack]) => !Object.hasOwn(pack.variants, "data-analysis"));
+  if (found === undefined) throw new Error("no served statement language lacks the data-analysis workflow");
+  return found[0];
+}
 const ACTOR = { sessionId: OWNER, role: "user" } as const;
 
 const event = (fields: Record<string, unknown>): AgentRunEvent => fields as unknown as AgentRunEvent;
@@ -225,7 +238,7 @@ describe("a run whose ledger names an id this Studio does not have", () => {
         id === "cobol"
           ? { statementLanguage: "cobol" }
           : id === "workflow"
-            ? { statementLanguage: "rediscli" }
+            ? { statementLanguage: languageWithoutDataAnalysis() }
             : { verifier: "agent-nonexistent.1" };
       const workflowType = id === "verifier" ? "investigation" : "data-analysis";
       await open(runId, header, workflowType);

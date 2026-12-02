@@ -3,7 +3,7 @@
  * read (docs/providers/CONTRACT.md, clause C-112); it reads what a tree call answered against its action's form the
  * same way (clause C-62), what a source call answered against the SDK's closed source document (clause C-115), and
  * what a monitoring panel, pool statistics, health, maintenance run or maintenance preview call answered against its SDK
- * type (clause C-112).
+ * type (clause C-112), and what a key scan answered against its request and the engine's key scan shape (clause C-117).
  *
  * Each case hands one of the answer checks one answer and asserts the exact refusal list: a pointer
  * into the answer, the key where the answer has one it cannot have, and never a value of the answer. A getter is planted
@@ -23,18 +23,23 @@ import {
   checkEndScopeAnswer,
   checkExecuteAnswer,
   checkHealthAnswer,
+  checkKeyScanAnswer,
   checkMaintenancePreviewAnswer,
   checkMaintenanceRunAnswer,
   checkPanelAnswer,
   checkPoolStatsAnswer,
   checkSourceAnswer,
   checkTreeAnswer,
+  type KeyScanAnswer,
+  type KeyScanRequest,
   type MonitoringPanelRequest,
+  PAGE_MAX_BYTES,
   SOURCE_CHARACTER_LIMIT,
   SOURCE_PART_LIMIT,
   type SourceRequest,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
+import type { KeyScanShape } from "@libredb/provider-sdk/manifest";
 
 const marker = (): string => randomUUID();
 
@@ -268,6 +273,140 @@ describe("checkExecuteAnswer", () => {
       unreadable("/warnings/0/constructor", "constructor"),
     ]);
 
+    expect(reads.count).toBe(0);
+  });
+
+  test("a column's vector shape is read as a closed record of the SDK's type, and refused by pointer otherwise", () => {
+    const reads = { count: 0 };
+    const at = (index: number, member?: string): string =>
+      member === undefined ? `/results/0/columns/${index}/vector` : `/results/0/columns/${index}/vector/${member}`;
+    const refusalsOf = (...vectors: unknown[]): readonly CallRefusal[] =>
+      executeRefusals(
+        answerOf({ results: [sourceOf(vectors.map((vector, index) => ({ name: `c${index}`, vector })))] }),
+      );
+
+    // Vacuity: every kind, every element type, a null or counted dimension, and each sparse encoding pass; a column
+    // with no vector, or an own vector with no value, reads as having none.
+    expect(
+      executeRefusals(
+        answerOf({
+          results: [
+            sourceOf([
+              { name: "a" },
+              { name: "b", vector: undefined },
+              { name: "c", type: marker(), vector: { kind: "dense", dtype: "float32", dimension: 4 } },
+              { name: "d", vector: { kind: "sparse", dtype: "float32", dimension: null, sparseEncoding: "index-map" } },
+              { name: "e", vector: { kind: "sparse", dtype: "uint8", dimension: 0, sparseEncoding: "indices-values" } },
+              { name: "f", vector: { kind: "multi", dtype: "bfloat16", dimension: 2 ** 53 - 1 } },
+            ]),
+          ],
+        }),
+      ),
+    ).toEqual([]);
+    for (const dtype of ["float32", "float64", "float16", "bfloat16", "int8", "uint8", "binary"]) {
+      expect(refusalsOf({ kind: "dense", dtype, dimension: 1 })).toEqual([]);
+    }
+    expect(refusalsOf(Object.assign(Object.create(null), { kind: "dense", dtype: "int8", dimension: 1 }))).toEqual([]);
+
+    // A vector that is no plain record, or behind an accessor, is refused at the vector, its getter never called.
+    for (const vector of [null, marker(), 1, [], new (class Shape {})()]) {
+      expect(refusalsOf(vector)).toEqual([unreadable(at(0))]);
+    }
+    expect(
+      executeRefusals(answerOf({ results: [sourceOf([withAccessor({ name: "a" }, "vector", reads, {})])] })),
+    ).toEqual([unreadable(at(0))]);
+
+    // A vector a column inherits, as a getter or a data value anywhere on its prototype chain, is refused at the
+    // vector, its getter never called: a reader of `column.vector` would find it, and it was never read as a shape.
+    const inheritedGetter = new (class Column {
+      name = "a";
+      get vector(): unknown {
+        reads.count += 1;
+        return { kind: marker(), dtype: { nested: marker() }, dimension: marker() };
+      }
+    })();
+    const inheritedData = Object.create(Object.create({ vector: { kind: marker() } }), {
+      name: { value: "a", enumerable: true },
+    });
+    for (const column of [inheritedGetter, inheritedData]) {
+      expect(executeRefusals(answerOf({ results: [sourceOf([column])] }))).toEqual([unreadable(at(0))]);
+    }
+
+    // A key outside the four is named; a member missing, an accessor or outside its vocabulary is refused at its pointer.
+    const extra = marker();
+    expect(refusalsOf({ kind: "dense", dtype: "float32", dimension: 4, [extra]: marker() })).toEqual([
+      unreadable(at(0, extra), extra),
+    ]);
+    expect(refusalsOf({ dtype: "float32", dimension: 4 })).toEqual([unreadable(at(0, "kind"))]);
+    expect(refusalsOf({ kind: "dense", dimension: 4 })).toEqual([unreadable(at(0, "dtype"))]);
+    expect(refusalsOf({ kind: "dense", dtype: "float32" })).toEqual([unreadable(at(0, "dimension"))]);
+    expect(refusalsOf(withAccessor({ dtype: "float32", dimension: 4 }, "kind", reads, "dense"))).toEqual([
+      unreadable(at(0, "kind")),
+    ]);
+    for (const kind of [marker(), "Dense", 1, null, undefined]) {
+      expect(refusalsOf({ kind, dtype: "float32", dimension: 4 })).toEqual([unreadable(at(0, "kind"))]);
+    }
+    for (const dtype of [marker(), "float", 1, null]) {
+      expect(refusalsOf({ kind: "dense", dtype, dimension: 4 })).toEqual([unreadable(at(0, "dtype"))]);
+    }
+    for (const dimension of [1.5, -1, Number.NaN, "4", 2 ** 53, undefined]) {
+      expect(refusalsOf({ kind: "dense", dtype: "float32", dimension })).toEqual([unreadable(at(0, "dimension"))]);
+    }
+    for (const sparseEncoding of [marker(), "index_map", 1, null]) {
+      expect(refusalsOf({ kind: "sparse", dtype: "float32", dimension: null, sparseEncoding })).toEqual([
+        unreadable(at(0, "sparseEncoding")),
+      ]);
+    }
+
+    // A sparse column states its encoding, and a dense or multi column states none.
+    expect(
+      refusalsOf(
+        { kind: "sparse", dtype: "float32", dimension: null },
+        { kind: "sparse", dtype: "float32", dimension: null, sparseEncoding: undefined },
+        { kind: "dense", dtype: "float32", dimension: 4, sparseEncoding: "index-map" },
+        { kind: "multi", dtype: "float32", dimension: 2, sparseEncoding: "indices-values" },
+      ),
+    ).toEqual([
+      unreadable(at(0, "sparseEncoding")),
+      unreadable(at(1, "sparseEncoding")),
+      unreadable(at(2, "sparseEncoding")),
+      unreadable(at(3, "sparseEncoding")),
+    ]);
+
+    // A column whose name is refused is not read further; a reading that throws is refused at the pointer being read.
+    expect(
+      executeRefusals(
+        answerOf({
+          results: [
+            sourceOf([
+              { name: "", vector: marker() },
+              { name: "b", vector: revoked() },
+            ]),
+          ],
+        }),
+      ),
+    ).toEqual([unreadable("/results/0/columns/0/name"), unreadable(at(1))]);
+    const throwing = new Proxy(
+      { name: "a", vector: {} },
+      {
+        getOwnPropertyDescriptor: (target, key) =>
+          key === "vector" ? thrower() : Reflect.getOwnPropertyDescriptor(target, key),
+      },
+    );
+    expect(executeRefusals(answerOf({ results: [sourceOf([throwing])] }))).toEqual([unreadable(at(0))]);
+    const kindThrows = new Proxy(
+      { kind: "dense", dtype: "float32", dimension: 4 },
+      {
+        getOwnPropertyDescriptor: (target, key) =>
+          key === "kind" ? thrower() : Reflect.getOwnPropertyDescriptor(target, key),
+      },
+    );
+    expect(refusalsOf(kindThrows)).toEqual([unreadable(at(0, "kind"))]);
+
+    // No refusal carries a value.
+    const planted = marker();
+    const sentences = refusalsOf({ kind: planted, dtype: planted, dimension: planted }).map(callRefusalSentence);
+    expect(sentences.join(" ")).not.toContain(planted);
     expect(reads.count).toBe(0);
   });
 
@@ -1903,5 +2042,125 @@ describe("checkCancelAnswer and checkEndScopeAnswer", () => {
     expect(refusalsOf(checkEndScopeAnswer(revoked()))).toEqual([endScopeUnreadable("")]);
     expect(Object.keys(checkCancelAnswer(noThrow()))).toEqual(["kind", "refusals"]);
     expect(Object.keys(checkEndScopeAnswer(noThrow()))).toEqual(["kind", "refusals"]);
+  });
+});
+
+describe("checkKeyScanAnswer", () => {
+  /** A walk of pages of up to 10,000 keys under a `/` separator, a decimal cursor, a prefix pattern and no total. */
+  const SHAPE: KeyScanShape = {
+    defaultCount: 1_000,
+    maxCount: 10_000,
+    separator: "/",
+    cursor: "decimal",
+    pattern: "prefix",
+    totalScope: "none",
+  };
+  const REQUEST: KeyScanRequest = { cursor: "0", pattern: "plant/", count: 3 };
+  /** A page of that walk: two keys under the prefix, a descriptor of each, and what it skipped and could not prove. */
+  const page = (): Record<string, unknown> => ({
+    keys: ["plant/a", "plant/b"],
+    cursor: "0",
+    types: { "plant/a": "retained", "plant/b": "4,294,967,295s left" },
+    total: 0,
+    skipped: { count: 2, reason: "Two keys did not fit the page." },
+    readOutcome: { scope: "unknown", endReason: "The read stopped at its budget.", provenLoss: ["One was lost."] },
+  });
+  const refusalsOf = (answer: unknown, request: KeyScanRequest = REQUEST): readonly CallRefusal[] => {
+    const check = checkKeyScanAnswer(request, SHAPE, answer);
+    return check.kind === "refused" ? check.refusals : [];
+  };
+  const at = (pointer: string, name?: string): CallRefusal =>
+    name === undefined
+      ? { rule: "key-scan-answer-unreadable", pointer }
+      : { rule: "key-scan-answer-unreadable", pointer, name };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a page each case bends into a shape the check refuses.
+  const changed = (change: (answer: Record<string, any>) => void): Record<string, unknown> => {
+    const answer = page();
+    change(answer);
+    return answer;
+  };
+
+  test("a key scan page is checked against its declared shape", () => {
+    const answer = page();
+    const check = checkKeyScanAnswer(REQUEST, SHAPE, answer);
+    expect(check.kind).toBe("read");
+    expect(check.kind === "read" ? check.answer : undefined).toBe(answer as unknown as KeyScanAnswer);
+    expect(refusalsOf({ keys: [], cursor: "0", types: {}, total: 0 }, { cursor: "0", count: 1 })).toEqual([]);
+
+    // Keys: at most the request's count, distinct, filled, well-formed, each under the request's pattern.
+    expect(refusalsOf(changed((a) => a.keys.push("plant/c", "plant/d")))).toEqual([at("/keys")]);
+    expect(refusalsOf(changed((a) => (a.keys = ["plant/a", "plant/a"])))).toEqual([at("/keys/1")]);
+    expect(
+      refusalsOf(
+        changed((a) => (a.keys = ["plant/a", ""])),
+        { cursor: "0", count: 3 },
+      ),
+    ).toEqual([at("/keys/1")]);
+    expect(refusalsOf(changed((a) => (a.keys = ["plant/a", "plant/\uD800"])))).toEqual([at("/keys/1")]);
+    expect(refusalsOf(changed((a) => (a.keys = ["plant/a", "other/b"])))).toEqual([at("/keys/1")]);
+    expect(refusalsOf(changed((a) => (a.keys = ["plant/a", 7])))).toEqual([at("/keys/1")]);
+    // Types: a record keyed by answered keys, each a short descriptor with no control character, refused at the
+    // record and never at a key, since a key is the engine's data.
+    expect(refusalsOf(changed((a) => (a.types["plant/z"] = "live")))).toEqual([at("/types")]);
+    expect(refusalsOf(changed((a) => (a.types["plant/a"] = "x".repeat(65))))).toEqual([at("/types")]);
+    expect(refusalsOf(changed((a) => (a.types["plant/a"] = "x".repeat(64))))).toEqual([]);
+    expect(refusalsOf(changed((a) => (a.types["plant/a"] = "bell\u0007")))).toEqual([at("/types")]);
+    expect(refusalsOf(changed((a) => (a.types["plant/a"] = "")))).toEqual([at("/types")]);
+    expect(
+      refusalsOf(changed((a) => Object.defineProperty(a.types, "plant/b", { enumerable: true, get: () => "live" }))),
+    ).toEqual([at("/types")]);
+    // The cursor in the shape's spelling, and no total under totalScope none.
+    expect(refusalsOf(changed((a) => (a.cursor = "x")))).toEqual([at("/cursor")]);
+    expect(refusalsOf(changed((a) => (a.total = 3)))).toEqual([at("/total")]);
+    // What it skipped and could not prove: a positive count, filled sentences, a scope that never claims complete.
+    expect(refusalsOf(changed((a) => (a.skipped.count = 0)))).toEqual([at("/skipped/count")]);
+    expect(refusalsOf(changed((a) => (a.skipped.reason = " ")))).toEqual([at("/skipped/reason")]);
+    expect(refusalsOf(changed((a) => (a.readOutcome.endReason = "")))).toEqual([at("/readOutcome/endReason")]);
+    expect(refusalsOf(changed((a) => (a.readOutcome.scope = "complete")))).toEqual([at("/readOutcome/scope")]);
+    expect(refusalsOf(changed((a) => (a.readOutcome.provenLoss = [""])))).toEqual([at("/readOutcome/provenLoss/0")]);
+    expect(refusalsOf(changed((a) => delete a.readOutcome.provenLoss))).toEqual([]);
+    // A list past its bound is refused at the list before any item is read.
+    const reads = { count: 0 };
+    expect(
+      refusalsOf(changed((a) => (a.readOutcome.provenLoss = longList(ANSWER_LIST_MAX.provenLoss + 1, reads)))),
+    ).toEqual([at("/readOutcome/provenLoss")]);
+    expect(reads.count).toBe(0);
+    // A level page's prefixes and a cluster's flag are members a page of this shape cannot have.
+    expect(refusalsOf(changed((a) => (a.prefixes = ["plant/x/"])))).toEqual([at("/prefixes", "prefixes")]);
+    expect(refusalsOf(changed((a) => (a.clustered = false)))).toEqual([at("/clustered", "clustered")]);
+    // A getter is refused and never called; a reading that throws is refused, never thrown.
+    let calls = 0;
+    const withGetter = page();
+    Object.defineProperty(withGetter, "cursor", { enumerable: true, get: () => ((calls += 1), "0") });
+    expect(refusalsOf(withGetter)).toEqual([at("/cursor")]);
+    expect(calls).toBe(0);
+    expect(refusalsOf(revoked())).toEqual([at("")]);
+    expect(refusalsOf(changed((a) => (a.types = revoked())))).toEqual([at("/types")]);
+    // The page's text, keys, descriptors and sentences together, at most PAGE_MAX_BYTES of UTF-8.
+    const filler = "x".repeat(SOURCE_CHARACTER_LIMIT);
+    const big = Array.from({ length: Math.ceil(PAGE_MAX_BYTES / filler.length) }, () => filler);
+    expect(
+      refusalsOf(
+        changed((a) => (a.readOutcome.provenLoss = big)),
+        { cursor: "0", count: 3 },
+      ).map((r) => r.pointer),
+    ).toEqual([""]);
+    // No refusal carries a value of the page.
+    const secret = marker();
+    const refused = refusalsOf(
+      changed((a) => {
+        a.keys = [`plant/${secret}`, `plant/${secret}`];
+        a.cursor = secret;
+        a.types["plant/a"] = `${secret}\u0007`;
+      }),
+    );
+    expect(refused.map((r) => r.pointer)).toEqual(["/keys/1", "/cursor", "/types"]);
+    expect(JSON.stringify(refused) + new CallRefusalError(refused).message).not.toContain(secret);
+    expect(callRefusalSentence(at("/cursor"))).toBe(
+      'The key scan page value at "/cursor" is missing, an accessor, or not what the provider contract allows there for the request and the engine\'s key scan shape, so Studio did not read it.',
+    );
+    expect(callRefusalSentence(at("/prefixes", "prefixes"))).toBe(
+      'The key scan page has the key "prefixes" at "/prefixes", which the provider contract does not define there, so Studio did not read it.',
+    );
   });
 });

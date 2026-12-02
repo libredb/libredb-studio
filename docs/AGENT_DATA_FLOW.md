@@ -292,13 +292,13 @@ SQLite the server composes a catalog statement per kind and executes it read-onl
 forty-one it invokes `db.schema.read`, which walks the connection's own OBJECT SURFACE, the same
 `listContainers`, `countObjects`, `listObjects` and `describeObjects` the sidebar walks when it lists
 your objects, and composes no statement at all.
-Each of those reads is a host core tree call, as the sidebar's are, under the one deadline the walk's call was granted ([`docs/providers/CONTRACT.md`](./providers/CONTRACT.md), clause C-80).
+Each of those reads is a host core tree call, as the sidebar's are, under the one deadline the walk's call was granted (the provider contract, clause C-80, parked outside the repository during the provider plugins program).
 **Forty-one counts type-ids the factory can build, not engines a user would name**: the engine catalog holds
 forty-three, two of them supply a `catalogCapture`, and the remainder is what this second reading covers.
 Every other count said about grounding in these docs counts the same thing. libSQL is one of the
 forty-one and not one of the two: it speaks SQLite's dialect, but the read-only catalog path
 a `catalogCapture` takes needs a database-native read-only profile, and `PRAGMA query_only` is refused
-by a libSQL server (see [`providers/libsql.md`](./providers/libsql.md)). Two things it does
+by a libSQL server (see [`packages/provider-libsql/docs/libsql.md`](../packages/provider-libsql/docs/libsql.md)). Two things it does
 NOT count. The wire-compatible engines of
 [`docs/providers/README.md`](./providers/README.md) are not extra members — TiDB is grounded because it
 arrives as `mysql`, and it is that type-id that is counted. And two of the forty-one, the embedded

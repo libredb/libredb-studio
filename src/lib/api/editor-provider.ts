@@ -19,7 +19,9 @@ import {
 } from "@/lib/db/server-catalog";
 import type { DatabaseProvider } from "@/lib/db/types";
 import {
+  type ComposedStatementsTarget,
   type ConsoleTarget,
+  entryComposedStatementsTarget,
   entryConsoleTarget,
   entryMonitoringTarget,
   entryReadOnlyTarget,
@@ -48,7 +50,8 @@ import type { DatabaseConnection } from "@/lib/types";
  *
  * The one place a route decides this, so no route opens a provider under another posture or skips
  * the catalog check; `editorTarget` below opens the same way for any record the server serves, and is how
- * `POST /api/db/query`, `POST /api/db/multi-query` and `POST /api/db/transaction` open every engine, as
+ * `POST /api/db/query`, `POST /api/db/multi-query`, `POST /api/db/transaction` and `POST /api/db/profile` open every
+ * engine, as
  * `metadataTreeTarget` decides the object tree's session of any record, `editorSourceTarget` the object source read's,
  * `metadataMonitoringTarget` and `editorMonitoringTarget` the monitoring reads' sessions of any record, and
  * `editorMaintenanceOpening` and `metadataMaintenanceOpening` the maintenance requests' sessions of any record, the
@@ -79,12 +82,14 @@ export async function editorProvider(
  * it: its declared environment, each call counted on the entry, and the connection's own statement timeout. `wait` is
  * the request's own wait for the open (`openWithinBudget` in src/lib/api/editor-query.ts), handed to the factory as it
  * is.
- * `POST /api/db/query`, `POST /api/db/multi-query` and `POST /api/db/transaction` open every engine through it.
+ * `POST /api/db/query`, `POST /api/db/multi-query`, `POST /api/db/transaction` and `POST /api/db/profile` open every
+ * engine through it.
  *
  * @throws {HostDefectError} Studio's own defect, when a provider package's session is handed a catalog: the query,
- *   multi-query and transaction routes refuse a catalog for an engine whose record offers none before any open. Its one
- *   refusal is the request's `catalog` field not honoured, a rule whose author is Studio (`isStudioFailure` in
- *   src/lib/api/package-errors.ts), so the route answers it as Studio's own internal error, never as the package's.
+ *   multi-query, transaction and profile routes refuse a catalog for an engine whose record offers none before any
+ *   open. Its one refusal is the request's `catalog` field not honoured, a rule whose author is Studio
+ *   (`isStudioFailure` in src/lib/api/package-errors.ts), so the route answers it as Studio's own internal error, never
+ *   as the package's.
  */
 export async function editorTarget(
   session: { role: string; idpSubject?: string },
@@ -103,10 +108,11 @@ export async function editorTarget(
 /**
  * Refuses `catalog` handed with a provider package's session, which serves no catalog session, as Studio's own defect:
  * every caller refuses a catalog for an engine whose record offers none before any open (`assertCatalogOffered`, which
- * `assertEditorFieldsOffered` reads on the query, multi-query and transaction routes), so a catalog reaches a package's
- * session only through a record that offers one, which no package's record does. Its one refusal is the request's
- * `catalog` field not honoured, a rule whose author is Studio (`isStudioFailure` in src/lib/api/package-errors.ts), so
- * a route answers it as Studio's own internal error, never as the package's, and never ignores the catalog.
+ * `assertEditorFieldsOffered` reads on the query, multi-query, transaction and profile routes), so a catalog reaches a
+ * package's session only through a record that offers one, which no package's record does. Its one refusal is the
+ * request's `catalog` field not honoured, a rule whose author is Studio (`isStudioFailure` in
+ * src/lib/api/package-errors.ts), so a route answers it as Studio's own internal error, never as the package's, and
+ * never ignores the catalog.
  *
  * @throws {HostDefectError} When `catalog` is named.
  */
@@ -162,8 +168,9 @@ export async function metadataTreeTarget(
  * through the package under the read-only statement policy and the session's editor posture as `editorProvider` opens
  * the editor's provider, with the same owner, refused by name before any open for every engine the factory opens none
  * for. It answers the read-only execute's target of that session (`entryReadOnlyTarget` in ./session-target), with
- * core's scrub of the connection over every field the package receives, since the session opens with the connection's
- * own credential, and the tree target of the same entry (`entryTreeTarget`), so a run grounds and sends its statements
+ * core's scrub of every secret of the connection, the connection's own password beside the agent's, a superset of what
+ * the session receives: the seed's agent credential where the seed states one and the connection's own otherwise
+ * (`agentSessionConnection` in src/lib/db/factory.ts), and the tree target of the same entry (`entryTreeTarget`), so a run grounds and sends its statements
  * on the one session. `wait` is a caller's own wait for the open, handed to the factory as it is.
  */
 export async function readOnlyStatementSession(
@@ -191,12 +198,14 @@ export async function readOnlyStatementSession(
 /**
  * The read-only metadata session of `connection`'s engine `engine`, a provider package's (docs/providers/CONTRACT.md,
  * clauses C-66 and C-109): the entry `getOrCreateReadOnlyMetadataSession` answers (src/lib/db/factory.ts), opened
- * through the package under the read-only policy that sends no statement and the session's editor posture as
- * `editorProvider` opens the editor's provider, with the same owner, refused by name before any open where the factory
- * opens none. It answers the tree target (`entryTreeTarget` in ./session-target) and the monitoring target
- * (`entryMonitoringTarget`) of that one entry, so agent mode's grounding walk and its curated readings, and MCP's
+ * through the package under the read-only policy that does not send the model's statements and the session's editor
+ * posture as `editorProvider` opens the editor's provider, with the same owner, as the seed's agent credential where the
+ * connection states one, refused by name before any open where the factory opens none. It answers the tree target
+ * (`entryTreeTarget` in ./session-target), the monitoring target (`entryMonitoringTarget`) and the composed statements
+ * target (`entryComposedStatementsTarget`, under core's scrub of every secret of the connection) of that one entry, so
+ * agent mode's grounding walk, its curated readings and its composed statistics statements (clause M-69), and MCP's
  * `inspect_schema` (`metadataTarget` in src/lib/mcp/context.ts), read a package engine on one session opened once,
- * never on the editor's except on a connection that serves one session. `wait` is a caller's own wait for the open,
+ * never on the editor's, on a connection of either session capacity class. `wait` is a caller's own wait for the open,
  * handed to the factory as it is.
  */
 export async function readOnlyMetadataSession(
@@ -204,14 +213,22 @@ export async function readOnlyMetadataSession(
   connection: EngineConnection,
   engine: EngineRecord,
   wait?: OpenWait,
-): Promise<{ readonly tree: TreeTarget; readonly monitoring: MonitoringTarget }> {
+): Promise<{
+  readonly tree: TreeTarget;
+  readonly monitoring: MonitoringTarget;
+  readonly composed: ComposedStatementsTarget;
+}> {
   const entry = await getOrCreateReadOnlyMetadataSession(
     connection,
     engine,
     editorExecutionContext(session, connection),
     wait,
   );
-  return { tree: entryTreeTarget(entry, connection), monitoring: entryMonitoringTarget(entry, connection) };
+  return {
+    tree: entryTreeTarget(entry, connection),
+    monitoring: entryMonitoringTarget(entry, connection),
+    composed: entryComposedStatementsTarget(entry, connection, connectionTextScrub(connection, undefined, "any")),
+  };
 }
 
 /**
@@ -250,19 +267,45 @@ function fieldNotOffered(engine: EngineRecord, field: EditorField): FacetNotOffe
 }
 
 /**
- * Refuses the first request field of an editor statement that `engine`'s record does not offer, by name, before the
- * confirmation gate and any open: a plan (`explain`), whose statement is built by the connected provider's strategy,
- * keyed by a legacy plan format; a key-space `database`, read from a legacy provider's declarations; a server-level
+ * The not-sent refusal of an editor statement on an engine whose record does not offer one, facet `console`, operation
+ * `editorStatement`: its package's execute serves only the read-only statement session (clause C-118). Only a provider
+ * package's record can withhold the offer, every legacy record offering it, so the refusal names no legacy provider.
+ */
+function editorStatementNotOffered(): FacetNotOfferedError {
+  const error = new FacetNotOfferedError(
+    "This connection's engine runs no editor statement in this LibreDB Studio: its provider package's execute serves only the read-only statement session agent mode and MCP read through, so Studio opened nothing.",
+    undefined,
+    "console",
+    "editorStatement",
+  );
+  markNotSent(error);
+  return error;
+}
+
+/**
+ * Refuses an editor statement on an engine whose record does not offer one (`offers.editorStatements`), its package's
+ * execute serving only the read-only statement session (clause C-118), first, before any field is read; then the first
+ * request field of an editor statement that `engine`'s record does not offer, by name; each before the confirmation
+ * gate and any open. The fields are a plan (`explain`), whose statement the strategy of the format the record's console
+ * target supports builds, a legacy provider's or the one a package's record offers (docs/providers/CONTRACT.md, clause
+ * M-48); a key-space `database`, read from a legacy provider's declarations; a server-level
  * `catalog`, a legacy catalog session, in `assertCatalogOffered`'s sentence; and an unbounded page
- * (`options.unlimited`), since the provider contract always pumps a bounded one (docs/providers/CONTRACT.md, clause
- * C-16). Each is `FacetNotOfferedError` of facet `console`, its operation the field's name, outcome not-sent. The
- * query, multi-query and transaction routes read it after every malformed field's 400: the caller reads `explain` and
- * `database`, and a `catalog` is read here first where the record does not offer catalogs, so a malformed one answers
- * its 400 before any field is refused; where the record offers them it is not read here, and keeps its answer where the
- * route reads it. A legacy record offers all four, so it is refused nothing.
+ * (`options.unlimited`), a page of `MAX_UNLIMITED_ROWS` a legacy provider's prepare writes, or Studio writes where the
+ * record states `paging` (docs/providers/CONTRACT.md, clause S-25), since a session that writes its own page is sent a
+ * bounded one (clause C-16). Each refusal is `FacetNotOfferedError` of facet `console`, its operation `editorStatement` or the field's name,
+ * outcome not-sent. The query, multi-query and transaction routes read it after every malformed field's 400: the
+ * caller reads `explain` and `database`, and a `catalog` is read here first where the record does not offer catalogs,
+ * so a malformed one answers its 400 before any field is refused; where the record offers them it is not read here,
+ * and keeps its answer where the route reads it. A legacy record offers the editor statement and all four fields, so it
+ * is refused nothing. Every editor execute path reads it, the query, multi-query, transaction and profile routes and
+ * the VS Code backend's query run, so each refuses an engine whose record offers no editor statement alike (clause
+ * C-107); the profile route reads it after the record's column profile offer, asking no plan, database or unbounded
+ * page.
  *
- * @throws {DatabaseConfigError} For a malformed `catalog`, on an engine whose record does not offer catalogs.
- * @throws {FacetNotOfferedError} Not-sent, for the first field set that the record does not offer.
+ * @throws {DatabaseConfigError} For a malformed `catalog`, on an engine whose record offers editor statements and no
+ *   catalogs.
+ * @throws {FacetNotOfferedError} Not-sent, for an editor statement the record does not offer, then for the first field
+ *   set that the record does not offer.
  */
 export function assertEditorFieldsOffered(
   engine: EngineRecord,
@@ -274,6 +317,7 @@ export function assertEditorFieldsOffered(
   },
 ): void {
   const { offers } = engine;
+  if (!offers.editorStatements) throw editorStatementNotOffered();
   const catalog = offers.catalog ? undefined : requestCatalog(request.body);
   if (request.explain && !offers.explain) throw fieldNotOffered(engine, "explain");
   if (request.database !== undefined && !offers.database) throw fieldNotOffered(engine, "database");

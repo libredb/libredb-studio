@@ -247,9 +247,16 @@
           "pattern": "^[0-9a-f]{64}$"
         },
         "languageSha256": {
-          "description": "The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states.",
+          "description": "The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or, for an engine that also states a console as data (editor.language.consoleData), of the object whose members are statementLanguageData and consoleData, so the route classes a console-route reader reads are reviewed with the language; null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states.",
           "type": ["string", "null"],
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "connectionFieldClasses": {
+          "description": "The storage class granted to each connection field the engine declares for itself that is looser than secret, each field at most once: public, a readable value outside the identity binding, or identity, a readable value bound into every sealed value of its record. A declared field this list does not name, or names with another class than its declaration, is stored as secret.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/connectionFieldClass"
+          }
         }
       },
       "required": [
@@ -280,8 +287,24 @@
         "confirmExemptForms",
         "decidesAlone",
         "grammarSha256",
-        "languageSha256"
+        "languageSha256",
+        "connectionFieldClasses"
       ],
+      "additionalProperties": false
+    },
+    "connectionFieldClass": {
+      "description": "One declared connection field and the class granted to it: field, the field's name in the form of the SDK manifest's declaredFieldName; class, public or identity.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
+        },
+        "class": {
+          "enum": ["public", "identity"]
+        }
+      },
+      "required": ["field", "class"],
       "additionalProperties": false
     },
     "reasons": {
@@ -315,7 +338,8 @@
         "confirmExemptForms": { "$ref": "#/$defs/text" },
         "decidesAlone": { "$ref": "#/$defs/text" },
         "grammarSha256": { "$ref": "#/$defs/text" },
-        "languageSha256": { "$ref": "#/$defs/text" }
+        "languageSha256": { "$ref": "#/$defs/text" },
+        "connectionFieldClasses": { "$ref": "#/$defs/text" }
       },
       "additionalProperties": false
     }

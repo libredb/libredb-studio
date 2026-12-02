@@ -336,6 +336,69 @@ describe("PostgresStorageProvider", () => {
     expect(queries[2]).toBe("COMMIT");
   });
 
+  test("mergeOverStoredConnections reads the stored connections row under a row lock in the transaction it writes in", async () => {
+    await provider.initialize();
+    const storedText = JSON.stringify([{ id: "c1", name: "Stored" }]);
+    const mockClientQuery = mock(
+      async (sql: string, ..._params: unknown[]): Promise<{ rows: unknown[] }> =>
+        sql.startsWith("SELECT") ? { rows: [{ data: storedText }] } : { rows: [] },
+    );
+    const client = poolClient({ query: mockClientQuery, release: mock(() => {}) });
+    mockPool.connect = mock(async () => client);
+    const written = [{ id: "c1", name: "Written" }] as unknown as import("@/lib/types").DatabaseConnection[];
+    const seen: (string | null)[] = [];
+
+    await (provider as PostgresStorageProvider).mergeOverStoredConnections(
+      "admin@test.com",
+      { dismissed_seeds: ["seed-1"] },
+      (stored) => {
+        seen.push(stored);
+        return written;
+      },
+    );
+
+    const calls = mockClientQuery.mock.calls as unknown as [string, unknown[]][];
+    expect(calls.map(([sql]) => sql.replace(/\s+/g, " ").trim().split(" ").slice(0, 3).join(" "))).toEqual([
+      "BEGIN",
+      "SELECT data FROM",
+      "INSERT INTO user_storage",
+      "INSERT INTO user_storage",
+      "COMMIT",
+    ]);
+    expect(calls[1]?.[0]).toContain("WHERE user_id = $1 AND collection = $2 FOR UPDATE");
+    expect(calls[1]?.[1]).toEqual(["admin@test.com", "connections"]);
+    expect(seen).toEqual([storedText]);
+    expect([calls[2]?.[1], calls[3]?.[1]]).toEqual([
+      ["admin@test.com", "connections", JSON.stringify(written)],
+      ["admin@test.com", "dismissed_seeds", JSON.stringify(["seed-1"])],
+    ]);
+  });
+
+  test("mergeOverStoredConnections hands null for no stored row, and rolls back with nothing written when the list throws", async () => {
+    await provider.initialize();
+    const mockClientQuery = mock(
+      async (_sql: string, ..._params: unknown[]): Promise<{ rows: unknown[] }> => ({
+        rows: [],
+      }),
+    );
+    const client = poolClient({ query: mockClientQuery, release: mock(() => {}) });
+    mockPool.connect = mock(async () => client);
+    const refusal = new Error("refused");
+    const seen: (string | null)[] = [];
+
+    await expect(
+      (provider as PostgresStorageProvider).mergeOverStoredConnections("admin@test.com", { history: [] }, (stored) => {
+        seen.push(stored);
+        throw refusal;
+      }),
+    ).rejects.toBe(refusal);
+    expect(seen).toEqual([null]);
+    const queries = (mockClientQuery.mock.calls as unknown as [string][]).map(([sql]) => sql);
+    expect(queries[0]).toBe("BEGIN");
+    expect(queries[queries.length - 1]).toBe("ROLLBACK");
+    expect(queries.some((sql) => sql.includes("INSERT"))).toBe(false);
+  });
+
   test("getCollection returns null for corrupted JSON", async () => {
     await provider.initialize();
     mockQuery.mockResolvedValueOnce({

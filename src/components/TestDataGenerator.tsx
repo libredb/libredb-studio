@@ -4,10 +4,8 @@ import React, { useState, useMemo } from "react";
 import { WandSparkles, X, Play, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CopyButton } from "@/components/copy-button";
-import { DatabaseType } from "@/lib/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
-import { quoteLiteral, temporalLiteral } from "@/lib/sql/values";
-import { sqlWritingFor } from "@/lib/db/sql-writing";
+import { sqlWritingOf } from "@/lib/db/sql-writing";
 import { connectionEngineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
@@ -440,6 +438,10 @@ export function TestDataGenerator({
 
   const generatedQuery = useMemo(() => {
     if (typeRefusal !== null || !tableSchema?.columns || columnConfigs.length === 0) return "";
+    // Every value and request is written under the engine's SQL writing from its catalog entry, Studio's no-connection
+    // writing with no connection; an entry that states none gets no statement at all.
+    const writing = sqlWritingOf(engine);
+    if (writing === null) throw new Error("Cannot generate test data: this engine's provider states no SQL writing.");
 
     // Filter out the columns the engine or the user fills in
     const cols = columnConfigs.filter((c) => !LEFT_OUT_GENERATORS.has(c.faker.generator));
@@ -460,7 +462,7 @@ export function TestDataGenerator({
     // for the address below; `queryLanguage` is the same field and stays in the deps.
     if (capabilities?.queryLanguage === "json") {
       // The request is the engine's own, written by its sql-writing row.
-      const insertDocuments = sqlWritingFor(databaseType).insertDocuments;
+      const insertDocuments = writing.insertDocuments;
       if (insertDocuments === undefined) {
         throw new Error(`Cannot generate test data: the ${databaseType} writing row declares no document insert.`);
       }
@@ -531,16 +533,16 @@ export function TestDataGenerator({
           /^-?\d+(\.\d+)?$/.test(val)
         )
           return val;
-        // A date or a timestamp in the dialect's own literal (#1400): Oracle refuses the
-        // quoted ISO text, and `temporalLiteral` holds which dialects write what.
-        if (col.faker.generator === "date")
-          return temporalLiteral(val, "date", databaseType as DatabaseType | undefined);
+        // A date or a timestamp in the engine's own literal (#1400): Oracle refuses the
+        // quoted ISO text, so its row writes its own, and every other engine writes the
+        // text as its literal.
+        if (col.faker.generator === "date") return writing.temporalLiteral?.(val, "date") ?? writing.escapeLiteral(val);
         if (col.faker.generator === "datetime")
-          return temporalLiteral(val, "timestamp", databaseType as DatabaseType | undefined);
+          return writing.temporalLiteral?.(val, "timestamp") ?? writing.escapeLiteral(val);
         // No generator can produce a quote or a backslash today, so the quoting
         // itself is shared rather than a fix: the next generator added inherits a
         // literal the connected engine reads as data (#290).
-        return quoteLiteral(val, databaseType as DatabaseType | undefined);
+        return writing.escapeLiteral(val);
       });
       return `(${values.join(", ")})`;
     });
@@ -559,6 +561,7 @@ export function TestDataGenerator({
     capabilitiesKey,
     tablePathKey,
     databaseType,
+    engine,
     refreshKey,
     typeRefusal,
   ]);

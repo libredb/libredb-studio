@@ -20,36 +20,21 @@ import {
   ROW_BUDGET_PREFIX,
   rowBudgetSentence,
 } from "@/lib/db/read-only-budget";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const REPO = join(import.meta.dir, "../../../..");
 const read = (file: string): string => readFileSync(join(REPO, file), "utf8");
 const SHARED = "src/lib/db/read-only-budget.ts";
 const SHARED_PREFIXES = [ROW_BUDGET_PREFIX, BYTE_BUDGET_PREFIX];
 
-/** Each provider with a `queryReadOnly`, by the files that raise its row or byte refusal. */
-const SHARED_USERS: Record<string, readonly string[]> = {
-  postgres: ["src/lib/db/providers/sql/postgres.ts"],
-  mysql: ["src/lib/db/providers/sql/mysql.ts"],
-  mssql: ["src/lib/db/providers/sql/mssql.ts"],
-  sqlite: ["src/lib/db/providers/sql/sqlite.ts"],
-  duckdb: ["src/lib/db/providers/sql/duckdb/index.ts"],
-  clickhouse: ["src/lib/db/providers/sql/clickhouse/agent-read.ts", "src/lib/db/providers/sql/clickhouse/index.ts"],
-  libsql: ["src/lib/db/providers/sql/libsql/agent-read.ts", "src/lib/db/providers/sql/libsql/index.ts"],
-  influxdb3: ["src/lib/db/providers/timeseries/influxdb/sql-agent-read.ts"],
-  elasticsearch: ["src/lib/db/providers/sql/search/index.ts"],
-  oracle: ["src/lib/db/providers/sql/oracle/agent-read.ts"],
-  db2: ["src/lib/db/providers/sql/db2/agent-read.ts"],
-  cassandra: ["src/lib/db/providers/sql/cassandra/index.ts"],
-  couchbase: ["src/lib/db/providers/document/couchbase/index.ts"],
-  mongodb: ["src/lib/db/providers/document/mongodb/agent-read.ts"],
-  kubernetes: [
-    "src/lib/db/providers/platform/kubernetes/machine-read.ts",
-    "src/lib/db/providers/platform/kubernetes/console/describe.ts",
-    "src/lib/db/providers/platform/kubernetes/console/events.ts",
-    "src/lib/db/providers/platform/kubernetes/console/get-documents.ts",
-    "src/lib/db/providers/platform/kubernetes/console/logs.ts",
-  ],
-};
+/**
+ * Each provider with a `queryReadOnly`, by the files that raise its row or byte refusal: each legacy engine's
+ * `budgetSentenceFiles` in its census module (tests/helpers/engine-census/), empty for the rest.
+ */
+const SHARED_USERS: readonly (readonly [string, string])[] = legacyEngineIds().flatMap((type) =>
+  censusOf(type).budgetSentenceFiles.map((file) => [type, file] as const),
+);
 
 describe("the budget sentences every provider shares (D367)", () => {
   test("read the way rowBudgetIn reads them", () => {
@@ -77,9 +62,11 @@ describe("the budget sentences every provider shares (D367)", () => {
     expect(writers).toEqual([SHARED]);
   });
 
-  test.each(
-    Object.entries(SHARED_USERS).flatMap(([provider, files]) => files.map((file) => [provider, file] as const)),
-  )("%s builds its budget refusal with the shared constructor in %s", (_provider, file) => {
+  test("some legacy engines build a budget refusal, so the walk below reads a populated set", () => {
+    expect(SHARED_USERS.length).toBeGreaterThan(0);
+  });
+
+  test.each(SHARED_USERS)("%s builds its budget refusal with the shared constructor in %s", (_provider, file) => {
     const source = read(file);
     expect(source).toMatch(
       /import \{[^}]*\b(rowBudgetSentence|byteBudgetSentence)\b[^}]*\} from "[^"]*read-only-budget";/,

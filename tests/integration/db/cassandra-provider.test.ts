@@ -101,7 +101,7 @@ import { databaseContentNotice, MCP_ENGINE_ERROR_PREFIX, providerTextNotice } fr
 import type { McpStatementInput } from "@/lib/mcp/tools/run-statement";
 import type { ManagedConnection } from "@/lib/seed";
 import { RUN_READ_QUERY_ENGINES, RunReadQueryInputSchema, runReadQuery } from "../../helpers/run-read-query";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   CASSANDRA_FRAME_CASES,
   type CassandraFrameOutcome,

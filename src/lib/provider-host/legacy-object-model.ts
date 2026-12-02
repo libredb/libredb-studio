@@ -1,10 +1,13 @@
 /**
  * The legacy bridge's projection of a legacy provider's object model into the form an engine declaration states it
  * (docs/providers/CONTRACT.md, clause M-89): `declaredObjectModel` reads the model members of a built provider's
- * `ProviderCapabilities` and writes every member of the SDK's `ObjectModel` out. An absent list is written as an empty
- * one, an absent flag as false, an absent path shape as `exact` and every other absent member as null, which is the
- * reading Studio's object kind readers give each absence (src/lib/db/object-kinds.ts: `acceptedContainerShapes` reads
- * an absent path shape as exact, and every flag is read as `=== true`).
+ * `ProviderCapabilities` and writes every member of the SDK's `ObjectModel` out but one, `keyScan`, which it leaves
+ * absent (read as null): a legacy walk's shape (glob patterns, opaque cursors, walk totals, levels, a container
+ * database) is its provider's, which a shape limited to the values a package walk needs cannot state, and a legacy
+ * record's walk stays on its provider (`handleObjectRequest` in src/lib/api/object-route.ts). An absent list is written
+ * as an empty one, an absent flag as false, an absent path shape as `exact` and every other absent member as null,
+ * which is the reading Studio's object kind readers give each absence (src/lib/db/object-kinds.ts:
+ * `acceptedContainerShapes` reads an absent path shape as exact, and every flag is read as `=== true`).
  *
  * The legacy providers stay the runtime source of their model until each engine moves into its package, so no legacy
  * declaration states one. The legacy bridge (src/lib/provider-host/legacy-bridge.ts, `bridgedObjectModel`) reads a
@@ -14,8 +17,8 @@
  * leaves with the bridge.
  *
  * The member lists below are the members this projection reads, in the order the SDK's schema states them; the census
- * holds each list equal to its schema definition's properties, and every member a provider answers to one the
- * projection reads or classifies, so a member added on either side without the other fails there.
+ * holds each list equal to its schema definition's properties, `keyScan` named apart, and every member a provider
+ * answers to one the projection reads or classifies, so a member added on either side without the other fails there.
  */
 import type {
   AgentWalkScope,

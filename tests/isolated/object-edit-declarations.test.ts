@@ -26,8 +26,9 @@
  * Under one bun process per test file that double count is in every run. Copying the record
  * instead was the other option and it is the worse one: a second per-type-id
  * `Record<DatabaseType, DatabaseConnection>` goes stale the first time an engine's port moves in
- * only one of them, and the record exists so a new member of the union is a compile error rather
- * than a missing row, which two records defeat exactly.
+ * only one of them, and the record exists so a new engine without a census module fails by name
+ * (tests/unit/engine-census-modules.test.ts) rather than as a missing row, which two records defeat
+ * exactly.
  *
  * THE MARIADB LEVER, and it is measured rather than a worry. `createDatabaseProvider("mysql")`
  * is UNCONNECTED, and mysql is the one provider whose `objectKinds` is not a constant:
@@ -48,7 +49,7 @@ import {
   EXPECTED_EDITABLE_KINDS,
   EXPECTED_EDIT_ABSTAINERS,
 } from "../helpers/object-edit-expectation";
-import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
+import { censusConnection } from "../helpers/census-connection";
 
 /**
  * The flavour a MariaDB server is measured as, which is the derived fact the provider stores
@@ -85,7 +86,7 @@ const EXPECTED_PAIRS: readonly string[] = EXPECTED_EDITABLE_KINDS.map(([type, ki
  * censusing six kinds and calling the MariaDB branch clean.
  */
 async function mariadbKinds(): Promise<readonly ObjectKindSpec[]> {
-  const provider = await createDatabaseProvider(CENSUS_CONNECTION.mysql);
+  const provider = await createDatabaseProvider(censusConnection("mysql"));
   (provider as unknown as { measuredFlavour: "mysql" | "mariadb" }).measuredFlavour = MARIADB_FLAVOUR;
   return declaredKinds(provider.getCapabilities());
 }
@@ -206,7 +207,7 @@ describe("the fleet census of object edit declarations", () => {
   test("the MariaDB branch is censused separately, because an unconnected mysql provider answers the MySQL six", async () => {
     // `objectKindsFor(undefined)` structurally excludes MariaDB's `package` and `sequence`, so a
     // census that read only unconnected providers could not see them at all.
-    const unconnected = declaredKinds((await createDatabaseProvider(CENSUS_CONNECTION.mysql)).getCapabilities());
+    const unconnected = declaredKinds((await createDatabaseProvider(censusConnection("mysql"))).getCapabilities());
     const mariadb = await mariadbKinds();
     // The control: the branch really did resolve a different kind set, so the assertion below is
     // a fact about MariaDB's own kinds and not a value the unconnected read would have given.

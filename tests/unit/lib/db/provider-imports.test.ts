@@ -7,6 +7,10 @@
  * (file, module) pair: a pair the allowlist does not list fails as new, and a listed pair the source no longer holds
  * fails as stale, so the list only shrinks as each slice of the program removes its rows.
  *
+ * No provider unit imports another unit's module either, but the pairs `./provider-imports/cross-unit-allowlist.ts`
+ * names, compared the same way: a unit is one provider's code, as the scanner's docblock defines it, so one engine's
+ * code never reaches into another engine's directory, and each engine can move into its package alone.
+ *
  * The decision record `docs/PROVIDER_IMPORTS.md` is held to the same source by two of its tables: the inward table
  * names exactly the allowlisted files, each with its module count and the change that removes it, and the outward
  * table names exactly the core modules provider code imports, each with a destination.
@@ -16,11 +20,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { CROSS_UNIT_IMPORTS } from "./provider-imports/cross-unit-allowlist";
 import { INWARD_IMPORTS } from "./provider-imports/inward-allowlist";
 import { directoryImports, homeRecordFindings, RECORD_FILE, tableRows } from "./provider-imports/legacy-homes";
 import {
   type AllowlistEntry,
   compareToAllowlist,
+  crossUnitImports,
   type InwardImport,
   inwardImports,
   isCandidate,
@@ -30,6 +36,7 @@ import {
   outwardImports,
   PROVIDER_DIRECTORY,
   providerReach,
+  providerUnit,
   resolveSpecifier,
   SCANNED_ROOTS,
   type SourceText,
@@ -42,6 +49,7 @@ const statementLanguage = legacyStatementLanguageTable();
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const ALLOWLIST_FILE = "tests/unit/lib/db/provider-imports/inward-allowlist.ts";
+const CROSS_UNIT_FILE = "tests/unit/lib/db/provider-imports/cross-unit-allowlist.ts";
 const REAL_TREE_TIMEOUT = 30_000;
 
 /** A planted tree: the files with their text, and the set of every listed path the resolver may answer with. */
@@ -118,16 +126,16 @@ describe("scan", () => {
       "src/lib/api/parent.ts": `import "../db/providers/sql/postgres";`,
       "vscode-extension/src/host.ts": `import "${POSTGRES_SPECIFIER}";`,
       "bin/cli.js": `require("../src/lib/db/providers/sql/postgres");`,
-      "src/lib/index-import.ts": `import "@/lib/db/providers/vector/milvus";`,
+      "src/lib/index-import.ts": `import "@/lib/db/providers/vector/acmevec";`,
       "src/lib/js-import.ts": `import "${POSTGRES_SPECIFIER}.js";`,
       [POSTGRES]: "export class PostgresProvider {}",
-      "src/lib/db/providers/vector/milvus/index.ts": "export class MilvusProvider {}",
+      "src/lib/db/providers/vector/acmevec/index.ts": "export class AcmevecProvider {}",
     });
     expect(inwardImports(tree.files, tree.listed)).toEqual([
       { file: "bin/cli.js", module: "sql/postgres.ts" },
       { file: "src/lib/api/parent.ts", module: "sql/postgres.ts" },
       { file: "src/lib/db/relative.ts", module: "sql/postgres.ts" },
-      { file: "src/lib/index-import.ts", module: "vector/milvus/index.ts" },
+      { file: "src/lib/index-import.ts", module: "vector/acmevec/index.ts" },
       { file: "src/lib/js-import.ts", module: "sql/postgres.ts" },
       { file: "vscode-extension/src/host.ts", module: "sql/postgres.ts" },
     ]);
@@ -185,6 +193,79 @@ describe("scan", () => {
     const tree = plant({ [POSTGRES]: `import { gone } from "./gone";` });
     expect(() => outwardImports(tree.files, tree.listed)).toThrow(`${POSTGRES}: "./gone" resolves to no listed file`);
   });
+
+  test("a provider file's unit is its directory, or its flat file with the files its name prefixes", () => {
+    const tree = plant({
+      "src/lib/db/providers/sql/acme.ts": "",
+      "src/lib/db/providers/sql/acme-rows.ts": "",
+      "src/lib/db/providers/sql/acme-plus/index.ts": "",
+      "src/lib/db/providers/sql/acme-plus/deep/rows.ts": "",
+      "src/lib/db/providers/sql/shared-base.ts": "",
+      "src/lib/db/providers/stream/beta/index.ts": "",
+      "src/lib/db/providers/stream/beta-errors.ts": "",
+      "src/lib/db/providers/stream/beta-errors.md": "",
+      "src/lib/db/providers/stream/b.md": "",
+    });
+    const units = Object.fromEntries(
+      [...tree.listed].filter(isSourcePath).map((path) => [path, providerUnit(path, tree.listed)]),
+    );
+    expect(units).toEqual({
+      "src/lib/db/providers/sql/acme.ts": "sql/acme",
+      "src/lib/db/providers/sql/acme-rows.ts": "sql/acme",
+      "src/lib/db/providers/sql/acme-plus/index.ts": "sql/acme-plus",
+      "src/lib/db/providers/sql/acme-plus/deep/rows.ts": "sql/acme-plus",
+      "src/lib/db/providers/sql/shared-base.ts": "sql/shared-base",
+      "src/lib/db/providers/stream/beta/index.ts": "stream/beta",
+      "src/lib/db/providers/stream/beta-errors.ts": "stream/beta",
+    });
+    // The stated limit: a flat file is told from a companion by its name alone.
+    expect(providerUnit("src/lib/db/providers/sql/acme-plus.ts", new Set(["src/lib/db/providers/sql/acme.ts"]))).toBe(
+      "sql/acme",
+    );
+    expect(() => providerUnit("src/lib/db/core.ts", tree.listed)).toThrow("is not in src/lib/db/providers");
+    expect(() => providerUnit("src/lib/db/providers/index.ts", tree.listed)).toThrow("is not under a family directory");
+  });
+
+  test("finds every import between two provider units, in every import form", () => {
+    for (const [form, text] of IMPORT_FORMS) {
+      const tree = plant({
+        "src/lib/db/providers/sql/acme/index.ts": text,
+        [POSTGRES]: "export class PostgresProvider {}",
+      });
+      expect({ form, found: crossUnitImports(tree.files, tree.listed) }).toEqual({
+        form,
+        found: [{ unit: "sql/acme", module: "sql/postgres.ts" }],
+      });
+    }
+
+    const tree = plant({
+      "src/lib/db/providers/sql/acme/index.ts": [
+        'import { a } from "../acme-errors";',
+        'import { b } from "./b";',
+        'import type { Base } from "../shared-base";',
+        'import { c } from "@/lib/db/providers/stream/beta/c";',
+        'import { d } from "@/lib/db/core";',
+        'import pg from "pg";',
+      ].join("\n"),
+      "src/lib/db/providers/sql/acme/b.ts": "",
+      "src/lib/db/providers/sql/acme-errors.ts": 'import { Base } from "./shared-base";',
+      "src/lib/db/providers/sql/acme-plus/index.ts": 'import { x } from "../acme";',
+      "src/lib/db/providers/sql/acme.ts": "",
+      "src/lib/db/providers/sql/shared-base.ts": "",
+      "src/lib/db/providers/stream/beta/c.ts": "",
+      "src/lib/db/core.ts": 'import { c } from "@/lib/db/providers/stream/beta/c";',
+    });
+    expect(crossUnitImports(tree.files, tree.listed)).toEqual([
+      { unit: "sql/acme", module: "sql/shared-base.ts" },
+      { unit: "sql/acme", module: "stream/beta/c.ts" },
+      { unit: "sql/acme-plus", module: "sql/acme.ts" },
+    ]);
+
+    const broken = plant({ "src/lib/db/providers/sql/acme/index.ts": 'import { gone } from "../gone";' });
+    expect(() => crossUnitImports(broken.files, broken.listed)).toThrow(
+      'src/lib/db/providers/sql/acme/index.ts: "../gone" resolves to no listed file',
+    );
+  });
 });
 
 describe("allowlist", () => {
@@ -204,13 +285,13 @@ describe("allowlist", () => {
     const found: InwardImport[] = [{ file: "src/lib/a.ts", module: "sql/postgres.ts" }];
     const allowlist: AllowlistEntry[] = [
       { file: "src/lib/a.ts", modules: ["sql/mysql.ts", "sql/postgres.ts"] },
-      { file: "src/lib/b.ts", modules: ["vector/milvus/index.ts"] },
+      { file: "src/lib/b.ts", modules: ["vector/acmevec/index.ts"] },
     ];
     expect(compareToAllowlist(found, allowlist)).toEqual({
       added: [],
       stale: [
         { file: "src/lib/a.ts", module: "sql/mysql.ts" },
-        { file: "src/lib/b.ts", module: "vector/milvus/index.ts" },
+        { file: "src/lib/b.ts", module: "vector/acmevec/index.ts" },
       ],
     });
   });
@@ -261,6 +342,28 @@ describe("the real tree", () => {
           ({ file, module }) =>
             `${file} no longer imports ${module}: delete it from ${ALLOWLIST_FILE} and, with its file's last module, from ${RECORD_FILE}`,
         ),
+      ).toEqual([]);
+    },
+    REAL_TREE_TIMEOUT,
+  );
+
+  test(
+    "no legacy provider directory imports another engine's directory, but the pairs a reviewed list names",
+    () => {
+      const tree = readRealTree();
+      const found = crossUnitImports(tree.files, tree.listed).map(({ unit, module }) => ({ file: unit, module }));
+      const allowlist = CROSS_UNIT_IMPORTS.flatMap(({ module, units }) =>
+        units.map((unit) => ({ file: unit, modules: [module] })),
+      );
+      const { added, stale } = compareToAllowlist(found, allowlist);
+      expect(
+        added.map(
+          ({ file, module }) =>
+            `new import ${file} -> ${module}: a provider unit may not import another unit's module (${RECORD_FILE}, "The rule")`,
+        ),
+      ).toEqual([]);
+      expect(
+        stale.map(({ file, module }) => `${file} no longer imports ${module}: delete it from ${CROSS_UNIT_FILE}`),
       ).toEqual([]);
     },
     REAL_TREE_TIMEOUT,
@@ -341,7 +444,7 @@ describe("the decision record", () => {
   test("a planted inward table fails on a missing row, an extra row, a wrong count and an unknown remover", () => {
     const allowlist: AllowlistEntry[] = [
       { file: "src/lib/a.ts", modules: ["sql/mysql.ts", "sql/postgres.ts"] },
-      { file: "src/lib/b.ts", modules: ["vector/milvus/index.ts"] },
+      { file: "src/lib/b.ts", modules: ["vector/acmevec/index.ts"] },
     ];
     const rows = [
       ["src/lib/a.ts", "3 sql rows", "PR 8 sql, PR 9", "the SQL family"],
@@ -355,8 +458,15 @@ describe("the decision record", () => {
     ]);
     expect(
       inwardRecordFindings(
-        [["src/lib/b.ts", "1 milvus reader", "PR 8b, PR 10c, PR 12, snmp native PR, PR 11 agent", "core"]],
-        [{ file: "src/lib/b.ts", modules: ["vector/milvus/index.ts"] }],
+        [
+          [
+            "src/lib/b.ts",
+            "1 acmevec reader",
+            `PR 8b, PR 10c, PR 12, ${SHIPPED_DATABASE_TYPES[0]} native PR, PR 11 agent`,
+            "core",
+          ],
+        ],
+        [{ file: "src/lib/b.ts", modules: ["vector/acmevec/index.ts"] }],
       ),
     ).toEqual([]);
     expect(inwardRecordFindings([["src/lib/b.ts", "1 x", "cobol native PR", ""]], allowlist.slice(1))).toEqual([

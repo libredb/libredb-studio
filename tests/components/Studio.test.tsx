@@ -58,6 +58,7 @@ const mockSetSchema = mock(() => {});
 const mockFetchSchema = mock(() => {});
 const mockLoadObjects = mock(() => {});
 const mockMarkActiveUsed = mock(() => {});
+const mockReadRunControls = mock(() => Promise.resolve());
 const mockActivateFallback = mock(() => {});
 // Tab Manager
 const mockSetTabs = mock(() => {});
@@ -191,6 +192,7 @@ mock.module("@/hooks/use-provider-metadata", () => ({
         editorLanguage: "sql",
       },
     },
+    readRunControls: mockReadRunControls,
     ...metadataOverride,
   })),
 }));
@@ -1236,7 +1238,7 @@ describe("Studio", () => {
    * The walked database, handed over with the key (the #1095 review).
    *
    * The panel walked ONE numbered database, and the statement that reads the key cannot say which:
-   * Redis has no database-qualified key syntax, so `GET report:daily` run on the session's database
+   * a key-space walk has no database-qualified key syntax, so `GET report:daily` run on the session's database
    * answers `(nil)` for a key that was just on screen. The number must therefore reach the TAB, and
    * the fourth argument is where this shell hands it over - the third stays the type carrier, and an
    * activation that walked nothing passes no number.
@@ -1712,6 +1714,13 @@ describe("Studio", () => {
       expect(capturedQueryExecParams.onStatementSent).toBe(mockMarkActiveUsed);
     });
 
+    test("a run is handed the metadata hook's controls read", () => {
+      connMgrOverride = { activeConnection: pgConn };
+      render(<Studio />);
+
+      expect(capturedQueryExecParams.readRunControls).toBe(mockReadRunControls);
+    });
+
     test("opening the mobile Schema tab, the tree of the phone layout, uses the connection, and no other tab does", () => {
       connMgrOverride = { activeConnection: pgConn };
       render(<Studio />);
@@ -2137,6 +2146,7 @@ describe("Studio", () => {
       : {
           [type]: (engine: object) => {
             (engine as Record<string, unknown>).sqlWriting = null;
+            (engine as Record<string, unknown>).migrationDdl = null;
           },
         };
     const catalog = plantedClientCatalog([type], [], edits).client;
@@ -3076,17 +3086,18 @@ describe("Studio", () => {
     expect(result[0].type).toBe("sql");
   });
 
-  test("connection-change effect retypes tabs to redis when the provider declares that dialect (#427)", () => {
-    // Redis declares queryLanguage "json"; before #427 the json rung matched
-    // first and the redis arm below it was unreachable dead code.
-    connMgrOverride = { activeConnection: { ...pgConn, type: "redis" } };
-    capabilitiesOverride = { queryLanguage: "json", queryDialect: "redis" };
-    render(<Studio />);
+  test("connection-change effect retypes tabs to a planted engine's tab type when its provider declares that dialect (#427)", () => {
+    // The engine declares queryLanguage "json" with a dialect of its own; before #427 the json rung matched
+    // first and the dialect's arm below it was unreachable dead code.
+    const planted = plantedEditorEngine();
+    connMgrOverride = { activeConnection: { ...pgConn, type: planted.engine.id } };
+    capabilitiesOverride = { queryLanguage: "json", queryDialect: planted.capabilities.queryDialect };
+    render(<Studio />, { catalog: planted.catalog });
     const updater = (mockSetTabs.mock.calls[0] as unknown[])[0] as (prev: unknown[]) => Array<{ type: string }>;
     const result = updater([
       { id: "tab-1", name: "Query 1", query: "GET k", result: null, isExecuting: false, type: "sql" },
     ]);
-    expect(result[0].type).toBe("redis");
+    expect(result[0].type).toBe(planted.engine.client.editor.tabType);
   });
 
   test("connection-change effect retypes tabs to etcd when the provider declares that dialect (#1089)", () => {

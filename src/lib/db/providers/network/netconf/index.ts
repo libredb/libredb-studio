@@ -3,7 +3,7 @@
  *
  * It extends the repository's base class and answers the seventeen members that class declares
  * abstract. Its type-id is now in the shared unions - `DatabaseType`, `QueryDialect`, and the
- * legacy adapter's open switch - because this file landed together with the registration.
+ * generated legacy provider index - because this file landed together with the registration.
  *
  * WHAT THE DIALECT IS FOR, MEASURED RATHER THAN ARGUED. `resolveTabType` gives every provider
  * whose `queryLanguage` is `"json"` and which declares no dialect of its own MongoDB's tab type.
@@ -51,6 +51,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { NETCONF_PORT } from "./dial";
 import { buildKeyPath, encodeSegment, levelPage, parseKeyPath, type LevelEntry, type PathNode } from "./keypath";
@@ -149,8 +150,8 @@ const WRITE_WORDS =
  *
  * The import is dynamic and not static for one mechanical reason: `open.ts` pulls in
  * `node-ports.ts`, which holds `ssh2` and `node:net`, and this module is reachable from code that
- * is bundled for the browser. The legacy adapter's open imports this file the same way and for the
- * same reason.
+ * is bundled for the browser. The generated legacy provider index, which the legacy adapter's open
+ * builds through, imports this file the same way and for the same reason.
  *
  * `openNetconfReader` already defaults the SSH and socket ports, so the only port named here is
  * the XML reader, which is the one decision this provider makes about its own parsing (K-10).
@@ -644,6 +645,14 @@ export class NetconfProvider extends BaseDatabaseProvider {
     return [datastore, moduleName];
   }
 }
+
+/**
+ * The `netconf` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `NetconfProvider`,
+ * unconnected. The execution context gates agent reads.
+ */
+export const NETCONF_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new NetconfProvider(connection, options, context);
 
 function looksLikeReadRequest(statement: string): boolean {
   const text = statement.trim();

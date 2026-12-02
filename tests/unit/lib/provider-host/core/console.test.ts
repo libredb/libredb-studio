@@ -29,6 +29,7 @@ import {
   type PumpLimits,
   type ResultSource,
   rowsSource,
+  type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import type { Calls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import {
@@ -942,7 +943,8 @@ describe("a stopped wait", () => {
     const controller = new AbortController();
     const reason = new Error(marker());
     const runId = marker();
-    const ctx = contextOf(controller);
+    const socketEgress: SocketEgress = { lookup: () => () => undefined };
+    const ctx = { ...contextOf(controller), socketEgress };
 
     const running = executeCall(fx.session, requestOf({ runId }), ctx, () => LIMITS, ports);
     await fx.executeCalled;
@@ -960,11 +962,42 @@ describe("a stopped wait", () => {
     expect(Object.isFrozen(cancel.ctx)).toBe(true);
     expect(cancel.ctx.signal.aborted).toBe(false);
     expect(cancel.ctx.env).toBe(ctx.env);
+    expect(cancel.ctx.socketEgress).toBe(socketEgress);
     expect(cancel.ctx.deadline).toBeGreaterThanOrEqual(before + CLEANUP_DEADLINE_MS);
     expect(cancel.ctx.deadline).toBeLessThanOrEqual(after + CLEANUP_DEADLINE_MS);
     answer.resolve(answerOf([]));
     await turn();
     expect(late).toEqual([]);
+  });
+
+  test("a stopped wait's cancel carries the Studio version of the call it follows, and none where that call carries none", async () => {
+    const studioVersion = marker();
+    const stop = async (ctx: CallContext): Promise<Seen> => {
+      const answer = held<ExecuteAnswer>();
+      const fx = sessionOf(() => answer.promise);
+      const { ports } = portsOf();
+      const controller = new AbortController();
+      const running = executeCall(
+        fx.session,
+        requestOf({ runId: marker() }),
+        { ...ctx, signal: controller.signal },
+        () => LIMITS,
+        ports,
+      );
+      await fx.executeCalled;
+      controller.abort(new Error(marker()));
+      await running;
+      answer.resolve(answerOf([]));
+      await turn();
+      expect(fx.cancels).toHaveLength(1);
+      return fx.cancels[0] as Seen;
+    };
+
+    const carried = await stop({ ...contextOf(), studioVersion });
+    const bare = await stop(contextOf());
+
+    expect(carried.ctx.studioVersion).toBe(studioVersion);
+    expect(Object.hasOwn(bare.ctx, "studioVersion")).toBe(false);
   });
 
   test("an answer that arrives after the stop has its sources closed and is never pumped", async () => {

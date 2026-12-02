@@ -20,22 +20,29 @@
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { CallContext, ExecuteRequest } from "@libredb/provider-sdk/calls";
+import type { CallContext, Column, ExecuteRequest } from "@libredb/provider-sdk/calls";
 import { type ReadOnlyExecuteCall, runReadOnlyExecute, runReadOnlyPage } from "@/lib/api/read-only-execute";
 import { entryReadOnlyTarget, providerReadOnlyTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import { type CachedSession, clearProviderCache, getOrCreateReadOnlyStatementSession } from "@/lib/db/factory";
 import { connectionTextScrub, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
+import { openedSession } from "@/lib/provider-host/open-engine";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
-import { encodeValue } from "@libredb/provider-sdk/values";
 import { PAGE_MAX_BYTES } from "@libredb/provider-sdk/calls";
-import { admitSessionPackages, setHooks } from "../../../helpers/package-session-fixture";
+import {
+  admitSessionPackages,
+  declaredGrammarSha256,
+  type SessionPackage,
+  setHooks,
+} from "../../../helpers/package-session-fixture";
+import { withHostPaging } from "../../../helpers/package-catalog";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import {
   ExecutionProfileError,
   QueryCancelledError,
   QueryError,
+  ReadAllowanceExceededError,
   StudioByteBudgetRefusal,
   StudioOffsetRefusal,
   StudioProfileRefusal,
@@ -43,13 +50,21 @@ import {
   StudioTimeBudgetRefusal,
 } from "@/lib/db/errors";
 import { byteBudgetSentence, measureRowBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
-import { RunReadAllowance } from "@/lib/db/read-allowance";
+import { READ_ALLOWANCE_PREFIX, RunReadAllowance } from "@/lib/db/read-allowance";
 import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
+import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
+import { legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
+import {
+  VECTOR_RESULT_COLUMN_TYPES,
+  VECTOR_RESULT_COLUMNS,
+  VECTOR_RESULT_VECTOR_COLUMNS,
+  vectorResultRow,
+} from "../../../helpers/package-vector-result";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -304,7 +319,7 @@ describe("runReadOnlyExecute", () => {
     const secret = marker();
     const pending = Promise.withResolvers<QueryResult>();
     const { provider } = providerOf(() => pending.promise);
-    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 50 }), type: "sqlite" });
+    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 50 }), type: "postgres" });
     let settledSeen = false;
 
     const warned = await warningsOf(async () => {
@@ -312,7 +327,7 @@ describe("runReadOnlyExecute", () => {
 
       expect(stopped).toBeInstanceOf(StudioTimeBudgetRefusal);
       expect((stopped as Error).message).toBe(timeSentence(50));
-      expect((stopped as QueryError).provider).toBe("sqlite");
+      expect((stopped as QueryError).provider).toBe("postgres");
       expect((stopped as QueryError).query).toBe(call.statement);
       expect(errorKind(stopped)).toBe("studio-time-budget-refusal");
       expect(errorOutcome(stopped)).toBe("unknown");
@@ -516,7 +531,7 @@ describe("runReadOnlyPage", () => {
     const applying = pagingProviderOf(true, result);
     const notApplying = pagingProviderOf(false, result);
     const seen: ExecuteRequest[] = [];
-    const call = callOf({ type: "sqlite" });
+    const call = callOf({ type: "postgres" });
 
     const [applied, notApplied] = await withCore(
       (real) => ({
@@ -558,7 +573,7 @@ describe("runReadOnlyPage", () => {
 
     const refused = await failure(() =>
       runReadOnlyPage(providerReadOnlyTarget(provider), {
-        ...callOf({ type: "sqlite" }),
+        ...callOf({ type: "postgres" }),
         page: { limit: 4, offset: 2 },
       }),
     );
@@ -578,6 +593,17 @@ const PKG = "acmeroxmain";
 const WORDS = "acmeroxwords";
 /** One that honours readOnly and offset, code-only. */
 const PAGED = "acmeroxpaged";
+/**
+ * One that honours readOnly alone and states that Studio writes its pages, under a row reviewing its grammar; its
+ * unpaged ending a made-up clause, `KEEP <word>`.
+ */
+const HOST_PAGED = "acmeroxhostpaged";
+const HOST_PAGED_PACKAGE: SessionPackage = {
+  name: "acme-rox-hostpaged",
+  engine: HOST_PAGED,
+  honours: ["readOnly"],
+  edit: withHostPaging([{ source: "\\bKEEP\\s+[A-Z]+\\s*$", flags: "i" }]),
+};
 const ADMIN = Object.freeze({ allowExternalFileAccess: true });
 const REVIEWED = Object.freeze({ agentExecution: true, readRootsRequired: false });
 const providers = scratchDirectory("studio-read-only-execute-session-");
@@ -590,8 +616,14 @@ beforeAll(async () => {
       { name: "acme-rox-main", engine: PKG, honours: ["readOnly"] },
       { name: "acme-rox-words", engine: WORDS, honours: ["readOnly"] },
       { name: "acme-rox-paged", engine: PAGED, honours: ["readOnly", "offset"] },
+      HOST_PAGED_PACKAGE,
     ],
-    { [PKG]: REVIEWED, [WORDS]: { ...REVIEWED, ownWords: "scrubbed" }, [PAGED]: REVIEWED },
+    {
+      [PKG]: REVIEWED,
+      [WORDS]: { ...REVIEWED, ownWords: "scrubbed" },
+      [PAGED]: REVIEWED,
+      [HOST_PAGED]: { ...REVIEWED, grammarSha256: declaredGrammarSha256(HOST_PAGED_PACKAGE) },
+    },
   );
 });
 afterAll(async () => {
@@ -616,7 +648,7 @@ interface ExecuteSeen {
  * A result source of `rows` under `columns`, answering in batches no larger than the pump asks for and of at most
  * `batchRows` rows.
  */
-function sourceOf(columns: readonly { name: string; type?: string }[], rows: unknown[][], batchRows = rows.length) {
+function sourceOf(columns: readonly Column[], rows: unknown[][], batchRows = rows.length) {
   let at = 0;
   return {
     columns,
@@ -663,11 +695,7 @@ async function packageSession(
 }
 
 /** An answer of one result of `rows` under `columns`. */
-const answerOf = (
-  columns: readonly { name: string; type?: string }[],
-  rows: unknown[][],
-  over: Record<string, unknown> = {},
-) =>
+const answerOf = (columns: readonly Column[], rows: unknown[][], over: Record<string, unknown> = {}) =>
   Promise.resolve({
     results: [sourceOf(columns, rows)],
     warnings: [],
@@ -693,14 +721,15 @@ describe("a provider package's read-only statement session", () => {
     expect(result).toEqual({
       rows: [
         { key: "alpha", value: 1 },
-        { key: "beta", value: encodeValue(BigInt(10)) },
+        { key: "beta", value: "10" },
       ],
       fields: ["key", "value"],
       columnTypes: { value: "text" },
       rowCount: 2,
       executionTime: 4,
     });
-    // One call, a fresh request of the statement, every row as one row past the budget, the budget, and no allowance.
+    // One call, a fresh request of the statement, every row as one row past the budget, the budget, and no allowance in
+    // the request.
     expect(seen.map(({ request }) => request)).toEqual([
       {
         statement: call.statement,
@@ -709,6 +738,10 @@ describe("a provider package's read-only statement session", () => {
       },
     ]);
     expect(() => seen[0]?.ctx.env.get("PATH")).toThrow();
+    // The session's socket egress service, the one its open was handed, by reference.
+    const opened = openedSession(entry.opened);
+    expect(typeof opened.socketEgress.lookup).toBe("function");
+    expect(seen[0]?.ctx.socketEgress).toBe(opened.socketEgress);
     // The entry counted the call while it ran, and not after.
     expect([seen[0]?.running, entry.running]).toEqual([1, 0]);
 
@@ -730,6 +763,38 @@ describe("a provider package's read-only statement session", () => {
     );
     expect(bytes).toBeInstanceOf(StudioByteBudgetRefusal);
     expect(entry.running).toBe(0);
+  });
+
+  test("the read-only execute's rows on a provider package's session write the JSON a legacy provider's rows write", async () => {
+    const { target } = await packageSession(PKG, () => answerOf(TAGGED_COLUMNS, [taggedRow()]));
+    const result = await runReadOnlyExecute(target, callOf({ type: PKG }));
+    const [row] = result.rows;
+    expect(Buffer.isBuffer(row?.blob)).toBe(true);
+    expect(row?.big).toBe("9223372036854775807");
+    expect(JSON.stringify(rowsWithNonFiniteWords(result.rows))).toBe(
+      JSON.stringify(rowsWithNonFiniteWords([legacyRow()])),
+    );
+
+    // The read budget counts the row as it counts a legacy provider's row of the same data.
+    const legacyBytes = measureRowBytes(legacyRow());
+    const over = await failure(() =>
+      runReadOnlyExecute(target, callOf({ type: PKG, budget: budgetOf({ maxResultBytes: legacyBytes - 1 }) })),
+    );
+    expect(over).toBeInstanceOf(StudioByteBudgetRefusal);
+    expect((over as Error).message).toBe(byteBudgetSentence(legacyBytes, legacyBytes - 1));
+  });
+
+  test("a read-only execute on a package's session answers its vector columns, and a page answers them as the execute does", async () => {
+    const { target } = await packageSession(PKG, () => answerOf(VECTOR_RESULT_COLUMNS, [vectorResultRow()]));
+    const result = await runReadOnlyExecute(target, callOf({ type: PKG }));
+    expect(result.vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
+    expect(result.columnTypes).toEqual({ ...VECTOR_RESULT_COLUMN_TYPES });
+    // The page MCP's statement tools ask for: one row past the rows they show.
+    const page = await runReadOnlyPage(target, { ...callOf({ type: PKG }), page: { limit: 11, offset: 0 } });
+    expect(page.result.vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
+
+    const { target: plain } = await packageSession(PKG, () => answerOf([{ name: "key" }], [["alpha"]]));
+    expect(Object.hasOwn(await runReadOnlyExecute(plain, callOf({ type: PKG })), "vectorColumns")).toBe(false);
   });
 
   test("an estimating plan of every row on a provider package's session asks every row and answers a plan longer than the row budget whole", async () => {
@@ -844,6 +909,64 @@ describe("a provider package's read-only statement session", () => {
     expect(unpaged.seen).toHaveLength(1);
   });
 
+  test("a host-paged package's bounded page is a statement Studio wrote, and an offset on a statement it did not write is refused before the call", async () => {
+    const rows = [[1], [2], [3]];
+    const paged = await packageSession(HOST_PAGED, () => answerOf([{ name: "n" }], rows));
+    const call = callOf({ type: HOST_PAGED, statement: "SELECT n FROM t" });
+    const everyRow = { limit: call.budget.maxResultRows + 1, offset: 0 };
+
+    // A bounded page is written into the SELECT and sent as the arm's every-row request, its page applied by Studio.
+    const written = await runReadOnlyPage(paged.target, { ...call, page: { limit: 10, offset: 20 } });
+    expect(paged.seen[0]?.request).toMatchObject({ statement: "SELECT n FROM t LIMIT 10 OFFSET 20", page: everyRow });
+    expect(written.pageApplied).toBe(true);
+    // A statement Studio did not rewrite, at offset 0, is sent as written, its page not applied.
+    for (const statement of ["SELECT n FROM t LIMIT 5", "SELECT n FROM t KEEP ROWS"]) {
+      // oxlint-disable-next-line no-await-in-loop -- each call's request is read as the last one the session saw.
+      const own = await runReadOnlyPage(paged.target, { ...call, statement, page: { limit: 10, offset: 0 } });
+      expect(paged.seen.at(-1)?.request).toMatchObject({ statement, page: everyRow });
+      expect(own.pageApplied).toBe(false);
+    }
+    // At a non-zero offset it is refused before the call, not-sent.
+    const refused = await failure(() =>
+      runReadOnlyPage(paged.target, { ...call, statement: "SELECT n FROM t LIMIT 5", page: { limit: 10, offset: 10 } }),
+    );
+    expect(refused).toBeInstanceOf(StudioOffsetRefusal);
+    expect(errorOutcome(refused)).toBe("not-sent");
+    expect(paged.seen).toHaveLength(3);
+  });
+
+  test("a host-paged package's bounded page of a text of more than one statement that leads with SELECT is sent as written, its page not applied, and refused a non-zero offset", async () => {
+    const paged = await packageSession(HOST_PAGED, () => answerOf([{ name: "n" }], [[1], [2]]));
+    const text = "SELECT n FROM t; SELECT n FROM u";
+    const call = callOf({ type: HOST_PAGED, statement: text });
+    const everyRow = { limit: call.budget.maxResultRows + 1, offset: 0 };
+
+    const sent = await runReadOnlyPage(paged.target, { ...call, page: { limit: 10, offset: 0 } });
+    expect(paged.seen[0]?.request).toMatchObject({ statement: text, page: everyRow });
+    expect(sent.pageApplied).toBe(false);
+    const refused = await failure(() => runReadOnlyPage(paged.target, { ...call, page: { limit: 10, offset: 10 } }));
+    expect(refused).toBeInstanceOf(StudioOffsetRefusal);
+    expect(errorOutcome(refused)).toBe("not-sent");
+    expect(paged.seen).toHaveLength(1);
+    // A single statement still pages.
+    await runReadOnlyPage(paged.target, { ...call, statement: "SELECT n FROM t;", page: { limit: 10, offset: 0 } });
+    expect(paged.seen[1]?.request).toMatchObject({ statement: "SELECT n FROM t LIMIT 10;", page: everyRow });
+  });
+
+  test("an every-row call is sent as written", async () => {
+    const paged = await packageSession(HOST_PAGED, () => answerOf([{ name: "n" }], [[1], [2]]));
+    const call = callOf({ type: HOST_PAGED, statement: "SELECT n FROM t" });
+    const result = await runReadOnlyExecute(paged.target, call);
+    expect(paged.seen[0]?.request).toMatchObject({
+      statement: "SELECT n FROM t",
+      page: { limit: call.budget.maxResultRows + 1, offset: 0 },
+    });
+    expect(result.rows).toHaveLength(2);
+    // An estimating plan is sent as written too, with every row as its page.
+    await runReadOnlyExecute(paged.target, { ...call, mode: "estimate-plan" });
+    expect(paged.seen[1]?.request).toMatchObject({ statement: "SELECT n FROM t", page: { unlimited: true } });
+  });
+
   test("a provider package's failure of a read-only execute is answered by its record's words grant, logged once and handed to the caller's packageAnswered", async () => {
     /**
      * Runs one statement on a fresh session of `id` whose execute rejects with what `thrown` builds from its password,
@@ -927,6 +1050,129 @@ describe("a provider package's read-only statement session", () => {
     expect(own.failed).toBe(studio);
     expect(own.logged).toEqual([]);
     expect(own.handed).toEqual([]);
+  });
+
+  test("a package engine's read-only execute on a run carries the run's read allowance, and none outside a run", async () => {
+    const columns = [{ name: "n" }];
+    const { seen, target } = await packageSession(PKG, ({ ctx }) => {
+      const read = ctx.readAllowance?.spent();
+      ctx.readAllowance?.charge(2);
+      return answerOf(columns, [[read ?? null]]);
+    });
+    const ledger = new RunReadAllowance(10, { spent: 3 });
+    const onRun = () => callOf({ type: PKG, budget: { ...budgetOf(), readAllowance: ledger } });
+
+    const first = await runReadOnlyExecute(target, onRun());
+    // The package read what the run spent before its call, and its charge is the run's.
+    expect(first.rows).toEqual([{ n: 3 }]);
+    expect(ledger.spent()).toBe(5);
+    const second = await runReadOnlyExecute(target, onRun());
+    expect(second.rows).toEqual([{ n: 5 }]);
+    expect(ledger.spent()).toBe(7);
+    // The ledger rides on the context as a host service, never in the request.
+    for (const { request } of seen) {
+      expect(request.readOnly).toEqual({ budget: { maxRows: 200, maxBytes: 262_144 } });
+      expect(JSON.stringify(request)).not.toContain("llowance");
+    }
+
+    // A budget with no ledger: the context has no read allowance at all.
+    const outside = await runReadOnlyExecute(target, callOf({ type: PKG }));
+    expect(outside.rows).toEqual([{ n: null }]);
+    expect(Object.hasOwn(seen[2]?.ctx as object, "readAllowance")).toBe(false);
+    expect(Object.keys(seen[0]?.ctx as object).sort()).toEqual([
+      "deadline",
+      "env",
+      "readAllowance",
+      "signal",
+      "socketEgress",
+    ]);
+  });
+
+  test("a spent read allowance refuses a package's charge as the run's ledger refuses it, answered as Studio's own refusal in the sentence the ledger raised, whatever the package did to the object", async () => {
+    const refusal = `${READ_ALLOWANCE_PREFIX}: the provider package's read needs 2 billed reads, and 1 of the 3 this run may spend is left`;
+    /** Runs one statement whose package charges 2 and lets the throw pass after `touch` had its way with it. */
+    const run = async (touch: (thrown: unknown) => void) => {
+      const { target } = await packageSession(PKG, ({ ctx }) => {
+        try {
+          ctx.readAllowance?.charge(2);
+        } catch (thrown) {
+          touch(thrown);
+          return Promise.reject(thrown);
+        }
+        return answerOf([{ name: "n" }], [[1]]);
+      });
+      const ledger = new RunReadAllowance(3, { spent: 2 });
+      const logged: unknown[][] = [];
+      const handed: unknown[] = [];
+      const error = spyOn(logger, "error").mockImplementation((...args: unknown[]) => {
+        logged.push(args);
+      });
+      try {
+        const failed = await failure(() =>
+          runReadOnlyExecute(target, {
+            ...callOf({ type: PKG, budget: { ...budgetOf(), readAllowance: ledger } }),
+            packageAnswered: (answer) => handed.push(answer),
+          }),
+        );
+        return { failed, logged, handed, ledger };
+      } finally {
+        error.mockRestore();
+      }
+    };
+
+    const passed = await run(() => undefined);
+    expect(passed.failed).toBeInstanceOf(ReadAllowanceExceededError);
+    expect(errorKind(passed.failed)).toBe("read-allowance-exceeded");
+    expect(errorOutcome(passed.failed)).toBe("not-sent");
+    expect((passed.failed as Error).message).toBe(refusal);
+    // A refused charge spends nothing, and the refusal is Studio's: never handed or logged as the package's.
+    expect(passed.ledger.spent()).toBe(2);
+    expect(passed.handed).toEqual([]);
+    expect(passed.logged).toEqual([]);
+
+    // A package that rewrites the object it holds before passing it on changes nothing of the answer.
+    const planted = marker();
+    const touched = await run((thrown) => {
+      Object.assign(thrown as object, { message: planted, code: planted });
+    });
+    expect(touched.failed).toBeInstanceOf(ReadAllowanceExceededError);
+    expect(errorKind(touched.failed)).toBe("read-allowance-exceeded");
+    expect((touched.failed as Error).message).toBe(refusal);
+    expect(JSON.stringify({ ...(touched.failed as object), message: (touched.failed as Error).message })).not.toContain(
+      planted,
+    );
+    expect(touched.ledger.spent()).toBe(2);
+    expect(touched.handed).toEqual([]);
+  });
+
+  test("a package's charge that is no positive whole number is the package's failure, and spends nothing", async () => {
+    for (const units of [0, 1.5]) {
+      const { target } = await packageSession(PKG, ({ ctx }) => {
+        ctx.readAllowance?.charge(units);
+        return answerOf([{ name: "n" }], [[1]]);
+      });
+      const ledger = new RunReadAllowance(10, { spent: 4 });
+      const handed: unknown[] = [];
+      const error = spyOn(logger, "error").mockImplementation(() => undefined);
+      let failed: unknown;
+      try {
+        failed = await failure(() =>
+          runReadOnlyExecute(target, {
+            ...callOf({ type: PKG, budget: { ...budgetOf(), readAllowance: ledger } }),
+            packageAnswered: (answer) => handed.push(answer),
+          }),
+        );
+      } finally {
+        error.mockRestore();
+      }
+      expect(failed).toBeInstanceOf(QueryError);
+      expect(failed).not.toBeInstanceOf(ReadAllowanceExceededError);
+      expect((failed as Error).message).toBe(
+        `The provider package's execute failed (${errorCode(new RangeError("x"))}); the server's log holds its words.`,
+      );
+      expect(handed).toEqual([failed]);
+      expect(ledger.spent()).toBe(4);
+    }
   });
 
   test("a row budget whose one-row-past page is no safe integer is refused on a provider package's session before the package is called", async () => {

@@ -4,11 +4,12 @@
  * a table keyed by type or from who serves the engine. Every engine opens through the one open function (`openEngine`
  * in src/lib/provider-host/open-engine.ts), which runs `assertOpenable` before the record's open, a legacy engine's
  * provider and a package engine's session alike, so one connection is refused by one sentence whichever source serves
- * its engine. The editor's session of a package's record also runs it before its cache key
- * (`getOrCreateEditorSession` in ./factory), on the context it then opens with. Test Connection's one-shot open
+ * its engine. Every cached session of a package's record (`openPackageEntry` in ./factory) also runs it before its cache
+ * key and before its SSH tunnel opens, on the context it then opens with, as `assertOpenableBeforeTunnel`, which takes a
+ * tunnel that is on and not yet opened, since the caller opens it next. Test Connection's one-shot open
  * (`openEngineOnce` in ./factory, read by `testConnection` in src/lib/api/test-connection.ts) runs it through the one
  * open function before the open, and, for a record that offers an SSH tunnel, inside the one-shot tunnel scope
- * (`withOneShotTunnel` in ./factory) after the tunnel opens.
+ * (`withEngineOneShotTunnel` in ./factory) after the tunnel opens.
  *
  * IN THIS ORDER, the first refusal thrown, each a `DatabaseConfigError` naming the engine by `legacyProviderType`
  * (./server-catalog), a legacy record's type and nothing for a package record's:
@@ -23,10 +24,12 @@
  * 7. a denied file-access posture where `grants.deniedFileAccessRefusal` refuses one;
  * 8. the SSH tunnel: for a record whose `offers.sshTunnel` is true, core's decision with the record's `grants.sshTunnel`
  *    (`assertProviderTunnel` in ./tunnel-decision), a tunnel that is on required to have been opened to connect; for a
- *    record that offers none, a tunnel that is on is refused (`NO_TUNNEL`), and one that is off must hold its `host`
- *    and `username` as text, which the cache key's route frames;
+ *    record that offers none, a tunnel that is on is refused with the sentence its `grants.sshTunnel` holds (the
+ *    declaration's refusal, its grant row's, or `UNGRANTED_SSH_TUNNEL_SENTENCE` in ./claim-grants), and one that is off
+ *    must hold its `host` and `username` as text, which the cache key's route frames;
  * 9. host files: for a record whose `offers.hostFiles` is false, a field `grants.hostPathFields` names, set; a record
- *    that offers host files refuses nothing here, since its open admits each file by name after the check;
+ *    that offers host files, every legacy record and a package record whose register row names every host path field
+ *    its grant holds, refuses nothing here, since its open admits each file by name after the check;
  * 10. the process's egress decision (./egress-decision), an invalid setting refused;
  * 11. Studio's storage location (`storageLocation` in @/lib/data-dir), taken so the first open of a process with no
  *     boot hook takes it, whatever its engine;
@@ -41,17 +44,28 @@
  * `purpose` is `"connect"` for an open that may connect, a package's open always, and `"declarations"` for a legacy
  * provider built only to read what it declares (`readProviderDeclarations` in ./factory), which skips 12 to 14 and
  * takes a tunnel that is on and was not opened, since it never signs in and never hands its provider out.
+ * `assertOpenableBeforeTunnel` runs every step of `"connect"`, and takes a tunnel that is on and was not opened, since
+ * its caller opens it next and the open's own check then requires it opened.
  *
  * Wording reads the record's offers: the read-only and owner-pool sentences name a provider for a record that offers a
- * legacy provider and a provider package's engine or session for one that does not, and the tunnel and host file
- * refusals follow `offers.sshTunnel` and `offers.hostFiles`. Every refusal `assertOpenable` throws is marked not-sent:
+ * legacy provider and a provider package's engine or session for one that does not, the tunnel refusal reads
+ * `offers.sshTunnel` and `grants.sshTunnel`, and the host file refusal follows `offers.hostFiles`. Every refusal `assertOpenable` throws is marked not-sent:
  * nothing was opened. The step functions it exports are the ones the factory's entry points also run ahead of their
- * cache key or tunnel (`openWritable`, `acquireExecutionProfileProvider`, `withOneShotTunnel`); there they mark
+ * cache key or tunnel (`openWritable`, `acquireExecutionProfileProvider`, `withEngineOneShotTunnel`); there they mark
  * nothing, as before.
  *
  * The record's open refuses further after the check: a legacy build admits the connection's file and host paths and
  * reads trust material (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts), and a package's open
- * context refuses a value form or a TLS mode it cannot hand on (src/lib/provider-host/open-context.ts).
+ * context refuses a value form or a TLS mode it cannot hand on, then, where the record's grant opens a local file,
+ * admits the file the connection names exactly as a legacy build does, refusing by name one of Studio's own storage
+ * files, a path in a providers directory, a path in a state directory a served engine record declares and a path it
+ * cannot check (`admittedFile` in ./provider-files), and hands the package the admitted file, and, where the record
+ * offers host files, admits each file its host path fields name exactly as a legacy build does, by the same refusals
+ * but the state directory's (`admittedHostPaths` in ./provider-files), and hands the package the admitted paths
+ * (src/lib/provider-host/open-context.ts). A legacy build is also handed the root of the state directory its record
+ * declares, a relative variable refused by name (`stateDirectoryRoot` in ./provider-files), and so is a package's open,
+ * where its record declares one, a default root that is one of Studio's own storage files or lies in a providers
+ * directory refused by name too (`packageStateDirectory` in ./provider-files).
  */
 import { storageLocation } from "@/lib/data-dir";
 import { requiredSecretOf } from "./connection-field-rules";
@@ -63,10 +77,6 @@ import { assertConnectionIsPlainData, assertExecutionContextIsPlainData } from "
 import { type EngineConnection, type EngineRecord, legacyProviderType } from "./server-catalog";
 import { assertProviderTunnel } from "./tunnel-decision";
 import type { ProviderExecutionContext } from "./types";
-
-/** The refusal of an SSH tunnel that is on, for an engine whose record offers no tunnel. */
-const NO_TUNNEL =
-  "This LibreDB Studio opens no SSH tunnel for an engine of a provider package, so it does not open this connection. Turn the tunnel off.";
 
 /** Strips the control characters a log line's framing is made of from a caller-supplied value. */
 const sanitize = (value: string) => value.replace(/[\r\n]/g, " ").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "");
@@ -133,7 +143,9 @@ export function assertReadOnlyHonoured(engine: EngineRecord, connection: EngineC
 /**
  * Refuse every open of an engine whose claims leave a refusal no grant covers (docs/providers/CONTRACT.md, clause
  * M-54), with the sentence its record's `grants.ungrantedRefusals` holds: an engine whose single-writer file request is
- * not Studio's grant, whose second read-write handle on one file could lose committed rows. It runs right after
+ * not Studio's grant, whose second read-write handle on one file could lose committed rows, or an engine whose provider
+ * package states a state directory and is not one Studio's own distribution ships (`UNGRANTED_STATE_DIRECTORY_SENTENCE`
+ * in ./claim-grants), before Studio's storage location is read. It runs right after
  * `assertReadOnlyHonoured`, wherever that function runs, so a refused engine opens no cache entry, tunnel or provider.
  */
 export function assertClaimsGranted(engine: EngineRecord): void {
@@ -162,38 +174,57 @@ export function assertOwnerPoolHonoured(engine: EngineRecord, execution: Provide
  * Refuse a denied file-access posture (`allowExternalFileAccess: false`, the provider's own condition) where the
  * record's `grants.deniedFileAccessRefusal` refuses one, with that sentence, before the storage location, the
  * connection's file or the engine is touched (FND-2 slice 3, docs/SECURITY.md "Embedded file connection boundaries").
- * An absent posture is not a denied one.
+ * An absent posture is not a denied one here; the factory's cached paths frame an absent posture as denied before they
+ * check it (`openWritable` and `openPackageEntry` in ./factory), so a cached open refuses it.
  */
 function assertFileAccessPostureHonoured(engine: EngineRecord, execution: ProviderExecutionContext): void {
   const sentence = engine.grants.deniedFileAccessRefusal;
   if (sentence !== null && execution.allowExternalFileAccess === false) throw refusal(engine, sentence);
 }
 
-/** The tunnel step (8 in the module's docblock): the record's tunnel offer decides which refusal applies. */
-function assertTunnelOffered(engine: EngineRecord, connection: EngineConnection, purpose: OpenPurpose): void {
+/**
+ * The tunnel step (8 in the module's docblock): the record's tunnel offer decides which refusal applies, and
+ * `requireOpened` whether a tunnel that is on must have been opened.
+ *
+ * @throws {Error} A host defect, for a record that offers no tunnel while its grant takes one: the composer offers a
+ *   package's engine a tunnel exactly where its grant takes one, and every legacy record offers one, so no sentence is
+ *   answered for it.
+ */
+function assertTunnelOffered(engine: EngineRecord, connection: EngineConnection, requireOpened: boolean): void {
   if (engine.offers.sshTunnel) {
-    assertProviderTunnel(connection, engine, purpose === "connect");
+    assertProviderTunnel(connection, engine, requireOpened);
     return;
   }
   const tunnel: unknown = connection.sshTunnel;
   if (tunnel === undefined || tunnel === null) return;
   // The tunnel is plain data (step 4), so its fields are read as they stand.
   const { enabled, host, username } = tunnel as Readonly<Record<string, unknown>>;
-  if (enabled !== false && enabled !== null && enabled !== undefined) throw refusal(engine, NO_TUNNEL);
+  if (enabled !== false && enabled !== null && enabled !== undefined) {
+    const sentence = engine.grants.sshTunnel;
+    if (sentence === null) {
+      throw new Error(
+        `The engine record of ${JSON.stringify(engine.id)} offers no SSH tunnel while its grant takes one: a host defect.`,
+      );
+    }
+    throw refusal(engine, sentence);
+  }
   // A tunnel that is off still has its route framed into the key (`tunnelRoute`), which reads both as text.
   if (typeof host !== "string" || typeof username !== "string") {
     throw refusal(engine, "The connection's sshTunnel.host and sshTunnel.username must be text; nothing was sent.");
   }
 }
 
-/** The host files step (9 in the module's docblock). */
+/**
+ * The host files step (9 in the module's docblock). Only a package record offers no host files, so its sentence names
+ * the provider package's engine whose register row does not grant them.
+ */
 function assertHostFilesOffered(engine: EngineRecord, connection: EngineConnection): void {
   if (engine.offers.hostFiles) return;
   for (const field of engine.grants.hostPathFields) {
     if (sets(connection, field)) {
       throw refusal(
         engine,
-        `This LibreDB Studio admits no host file for an engine of a provider package, so it does not hand on ${field}.`,
+        `No grant of this LibreDB Studio admits a host file for this provider package's engine, so it does not hand on ${field}.`,
       );
     }
   }
@@ -221,12 +252,16 @@ function assertHostAndPort(engine: EngineRecord, connection: EngineConnection): 
 /** Whether an open may connect (`"connect"`), or only reads a legacy provider's declarations (`"declarations"`). */
 export type OpenPurpose = "connect" | "declarations";
 
-/** The steps of `assertOpenable`, in the order of the module's docblock. */
+/**
+ * The steps of `assertOpenable`, in the order of the module's docblock. `tunnel` is `"opened"` where a tunnel that is
+ * on must have been opened to connect, and `"opens-next"` where the caller opens it after the check.
+ */
 function runOpenChecks(
   engine: EngineRecord,
   connection: EngineConnection,
   execution: ProviderExecutionContext,
   purpose: OpenPurpose,
+  tunnel: "opened" | "opens-next",
 ): void {
   assertProviderEnabled(engine);
   assertReadOnlyHonoured(engine, connection);
@@ -235,7 +270,7 @@ function runOpenChecks(
   assertExecutionContextIsPlainData(execution);
   assertOwnerPoolHonoured(engine, execution);
   assertFileAccessPostureHonoured(engine, execution);
-  assertTunnelOffered(engine, connection, purpose);
+  assertTunnelOffered(engine, connection, purpose === "connect" && tunnel === "opened");
   assertHostFilesOffered(engine, connection);
   egressDecision();
   storageLocation();
@@ -261,7 +296,29 @@ export function assertOpenable(
   purpose: OpenPurpose,
 ): void {
   try {
-    runOpenChecks(engine, connection, execution, purpose);
+    runOpenChecks(engine, connection, execution, purpose, "opened");
+  } catch (error) {
+    markNotSent(error);
+    throw error;
+  }
+}
+
+/**
+ * Refuses what core cannot open for `connection` of `engine` under `execution` to connect, as `assertOpenable` does with
+ * `"connect"`, step for step, except that a tunnel that is on is taken unopened: its caller, a package's cached session
+ * (`openPackageEntry` in ./factory), runs it before its cache key and opens the tunnel next, and the open's own check
+ * (`openEngine` in src/lib/provider-host/open-engine.ts) then requires the tunnel opened. A tunnel the record's grant
+ * refuses, or one `decideTunnel` refuses, is refused here, before the key and any dial.
+ *
+ * @throws {DatabaseConfigError} Not-sent, with the sentence of the first check that refuses.
+ */
+export function assertOpenableBeforeTunnel(
+  engine: EngineRecord,
+  connection: EngineConnection,
+  execution: ProviderExecutionContext,
+): void {
+  try {
+    runOpenChecks(engine, connection, execution, "connect", "opens-next");
   } catch (error) {
     markNotSent(error);
     throw error;

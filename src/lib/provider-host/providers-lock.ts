@@ -23,6 +23,10 @@
  * 5. its package.json and manifest (`readArtifactIdentity`), then each field against the entry (`compareIdentity`);
  * 6. the entry file, a regular file of the listing (`checkEntryFile`).
  *
+ * `readBundledProvidersLock(directory)` reads the lock of Studio's bundled providers directory the same way, and also
+ * refuses the whole lock as `bundled-lock-grant` by the JSON Pointer of the first entry's `grants`, in the lock's own
+ * order, before any package is read: a bundled package's grants are its manifest's (clause M-84).
+ *
  * The answer is frozen and built from checked values; the order of the lock's entries changes nothing in it. The digest
  * is computed at every read, and nothing is kept between reads. Nothing here imports or runs a package's code.
  */
@@ -48,7 +52,13 @@ import {
   type PackageRefusal,
   sharedEngineRefusal,
 } from "./provider-refusals";
-import { checkProvidersLock, LOCK_BYTE_CAP, LOCK_FILE_NAME, type LockEntry } from "./providers-lock-format";
+import {
+  checkProvidersLock,
+  LOCK_BYTE_CAP,
+  LOCK_FILE_NAME,
+  type LockEntry,
+  type LockGrant,
+} from "./providers-lock-format";
 
 /** A package that passed its lock: what the admission's later steps read. */
 export interface VerifiedPackage {
@@ -67,6 +77,11 @@ export interface VerifiedPackage {
   readonly files: readonly ArtifactFile[];
   /** The import record its lock entry gives, which the digest covers, frozen. */
   readonly imports: LockEntry["imports"];
+  /**
+   * The grants its lock entry gives, for its own name, version and digest, deep-frozen, in the lock's order; empty
+   * when the entry holds none. The digest does not cover them.
+   */
+  readonly grants: readonly LockGrant[];
 }
 
 /** A package its lock refused. */
@@ -90,6 +105,9 @@ export type ProvidersLockRead =
       readonly lockFile: string;
       readonly packages: readonly (VerifiedPackage | RefusedPackage)[];
     };
+
+/** The grants of an entry that holds none. */
+const NO_GRANTS: readonly LockGrant[] = Object.freeze([]);
 
 /** The codes that mean "nothing at this path", ENOTDIR for a path below a file included. */
 const NO_ENTRY: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
@@ -177,15 +195,31 @@ function readPackage(providers: string, entry: LockEntry): VerifiedPackage | Ref
     entryFile: path.join(resolved.directory, ...entry.entry.split("/")),
     files: walked.files,
     imports: entry.imports,
+    grants: entry.grants ?? NO_GRANTS,
   });
 }
 
 /**
  * The lock of the providers directory `directory` and each package it names, or the refusal of the whole lock.
- * `bundled` is the packages of Studio's bundled providers directory, read first; `[]` for the bundled lock itself and
- * wherever no bundled directory applies.
+ * `bundled` is the packages of Studio's bundled providers directory, read first; `[]` wherever no bundled directory
+ * applies. The bundled directory's own lock is read by `readBundledProvidersLock`.
  */
 export function readProvidersLock(directory: string, bundled: readonly BundledPackage[]): ProvidersLockRead {
+  return readLock(directory, bundled, false);
+}
+
+/**
+ * The lock of Studio's bundled providers directory `directory` and each package it names, or the refusal of the whole
+ * lock: `readProvidersLock(directory, [])`, which also refuses the whole lock as `bundled-lock-grant` at the first
+ * entry, in the lock's own order, that holds `grants`, before any package is read, since a bundled package's grants are
+ * its manifest's (clause M-84).
+ */
+export function readBundledProvidersLock(directory: string): ProvidersLockRead {
+  return readLock(directory, [], true);
+}
+
+/** `readProvidersLock`, and with `bundledLock` the bundled directory's rule that no entry holds a grant. */
+function readLock(directory: string, bundled: readonly BundledPackage[], bundledLock: boolean): ProvidersLockRead {
   let providers: string;
   try {
     providers = fs.realpathSync.native(directory);
@@ -212,6 +246,10 @@ export function readProvidersLock(directory: string, bundled: readonly BundledPa
   if (decoded === undefined) return refused(lockRefusal(lockFile, "lock-not-json"));
   const checked = checkProvidersLock(decoded.value, lockFile);
   if (!checked.ok) return refused(checked.refusal);
+  const granting = bundledLock ? checked.entries.findIndex((entry) => entry.grants !== undefined) : -1;
+  if (granting !== -1) {
+    return refused(lockRefusal(lockFile, "bundled-lock-grant", { pointer: `/entries/${granting}/grants` }));
+  }
   const collided = collisions(checked.entries, bundled);
   const packages = [...checked.entries].sort(byName).map((entry) => {
     const collision = collided.get(entry.name);

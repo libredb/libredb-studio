@@ -7,7 +7,6 @@ import type { ExecutionUiEntry } from "./projection";
 export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiEntry>> = Object.freeze({
   bigquery: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   cassandra: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  clickhouse: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   couchbase: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   databend: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   db2: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
@@ -20,11 +19,9 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   influxdb3: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   kubernetes: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   libredb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  libsql: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   milvus: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   modbus: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   mongodb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  mqtt: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   mssql: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   mtconnect: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   mysql: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
@@ -43,15 +40,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   snmp: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   snowflake: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   spark: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  sparkplug: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  sqlite: Object.freeze({
-    commitKeyword: "COMMIT",
-    consentDeadline: Object.freeze({
-      chip: "SQLite: killed at its timeout",
-      sentence:
-        "On SQLite a read that runs past its timeout is now killed mid-flight; the in-memory database is the exception and still blocks this application until the read finishes.",
-    }),
-  }),
   trino: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   weaviate: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
 });
@@ -64,11 +52,9 @@ export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = 
   influxql: "influxdb",
   kubectl: "kubernetes",
   libredbkv: "libredb",
-  turso: "libsql",
   milvusrpc: "milvus",
   modbusread: "modbus",
   mongo: "mongodb",
-  mqttread: "mqtt",
   tsql: "mssql",
   sqlserver: "mssql",
   mtconnectread: "mtconnect",
@@ -88,7 +74,5 @@ export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = 
   rediscli: "redis",
   s3api: "s3",
   snmpget: "snmp",
-  sparkplugread: "sparkplug",
-  sqlite3: "sqlite",
   weaviateapi: "weaviate",
 });

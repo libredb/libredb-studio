@@ -13,7 +13,13 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { getManagedConnections, resetCache } from "@/lib/seed";
 import { resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
-import { admittedFor, admittedManifest, withSaslMechanismField } from "../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  packageRow,
+  SASL_MECHANISM_GRANTS,
+  withSaslMechanismField,
+} from "../../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
@@ -174,16 +180,16 @@ describe("the SASL mechanism of a seeded connection whose engine declares the fi
   };
 
   beforeAll(() => {
+    // Its row grants the mechanism identity, as Kafka's manifest grants its own.
+    const pkg = admittedFor(
+      "acme-seed-sasl",
+      admittedManifest(ENGINE, (engine) => withSaslMechanismField(engine)),
+    );
     installServerCatalog(
       composeServerCatalog(
-        [
-          admittedFor(
-            "acme-seed-sasl",
-            admittedManifest(ENGINE, (engine) => withSaslMechanismField(engine)),
-          ),
-        ],
+        [pkg],
         [],
-        STUDIO_GRANT_REGISTER,
+        STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, ENGINE, SASL_MECHANISM_GRANTS)]),
       ),
     );
   });
@@ -212,7 +218,7 @@ describe("the SASL mechanism of a seeded connection whose engine declares the fi
     const conns = await getManagedConnections(["admin"]);
     expect(conns).toHaveLength(1);
     expect(conns[0].type).toBe(ENGINE as never);
-    expect(conns[0].saslMechanism).toBe("SCRAM-SHA-512");
+    expect((conns[0] as unknown as Readonly<Record<string, unknown>>).saslMechanism).toBe("SCRAM-SHA-512");
     // The control: the credential beside it is resolved from the environment as before.
     expect(conns[0].password).toBe(password);
   });

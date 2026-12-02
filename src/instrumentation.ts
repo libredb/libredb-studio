@@ -6,14 +6,16 @@
  * handler (docs/DISTRIBUTION.md#stopping-the-server), then take Studio's
  * storage location (src/lib/data-dir.ts) and its providers directory
  * (src/lib/provider-host/providers-dir.ts), then bootstrap missing auth env
- * (#109), run the boot preflights and the credential re-seal and check when
- * STORAGE_ENCRYPTION_RESEAL or STORAGE_ENCRYPTION_REQUIRE_V2 asks for them,
- * then install the process's one provider host core
- * (src/lib/provider-host/instance.ts), so a boot a check refuses installs
- * none, then admit the provider packages of the providers directory and
- * install the server's engine catalog (src/lib/provider-host/boot.ts), and
- * start copying the built-in samples (src/lib/seed/samples.ts), which
- * boot never waits for: a sample whose copy fails is logged once and listed
+ * (#109), run the boot preflights, then install the process's one provider
+ * host core (src/lib/provider-host/instance.ts), so a boot a check refuses
+ * installs none, then admit the provider packages of the providers directory
+ * and install the server's engine catalog (src/lib/provider-host/boot.ts),
+ * then run the credential re-seal and check when STORAGE_ENCRYPTION_RESEAL or
+ * STORAGE_ENCRYPTION_REQUIRE_V2 asks for them, and
+ * start copying the built-in samples (src/lib/seed/samples.ts), the table's
+ * rows and the samples the bundled provider packages declare, read from the
+ * installed catalog (src/lib/provider-host/declared-samples.ts), which boot
+ * never waits for: a sample whose copy fails is logged once and listed
  * unavailable.
  */
 export async function register(): Promise<void> {
@@ -95,23 +97,11 @@ export async function register(): Promise<void> {
   const { verifyAccessReviewEnvAtBoot } = await import("@/lib/kubernetes-access/preflight");
   if (!verifyAccessReviewEnvAtBoot()) return;
 
-  // Credential re-seal (docs/STORAGE.md, "Re-sealing the store"): with
-  // STORAGE_ENCRYPTION_REQUIRE_V2 set, check that the store records version 1
-  // as retired, before any re-seal step, and run no re-seal; without it, with
-  // STORAGE_ENCRYPTION_RESEAL set, back the server store up, re-seal every
-  // stored credential and retire version 1 before the server serves. A value
-  // of either variable it cannot read, local mode, a re-seal that does not
-  // complete, or a check that does not pass refuses the boot. It does nothing while both are unset. It runs after
-  // bootstrapAuth (the storage key may come from the JWT_SECRET that fills in)
-  // and after the preflights, so a boot they refuse never touches the store.
-  const { resealStoreAtBoot } = await import("@/lib/storage/reseal-at-boot");
-  if (!(await resealStoreAtBoot())) return;
-
   // The provider host core (docs/providers/CONTRACT.md, clause C-52): this
-  // server's composition root installs it once, after the boot checks and the
-  // re-seal, so a boot they refuse installs none, and before any request is
-  // served, since register() completes before the server is ready. Every route
-  // bundle reads this one core; none creates its own.
+  // server's composition root installs it once, after the boot checks, so a
+  // boot they refuse installs none, and before any request is served, since
+  // register() completes before the server is ready. Every route bundle reads
+  // this one core; none creates its own.
   const { createHostCore } = await import("@/lib/provider-host/core/host-core");
   const { installHostCore } = await import("@/lib/provider-host/instance");
   installHostCore(createHostCore(), "server");
@@ -125,6 +115,20 @@ export async function register(): Promise<void> {
   const { admitProvidersAtBoot } = await import("@/lib/provider-host/boot");
   const { MODULE_MCP_TOOLS } = await import("@/lib/agent/languages/mcp");
   if (!(await admitProvidersAtBoot(MODULE_MCP_TOOLS))) return;
+
+  // Credential re-seal (docs/STORAGE.md, "Re-sealing the store"): with
+  // STORAGE_ENCRYPTION_REQUIRE_V2 set, check that the store records version 1
+  // as retired, before any re-seal step, and run no re-seal; without it, with
+  // STORAGE_ENCRYPTION_RESEAL set, back the server store up, re-seal every
+  // stored credential and retire version 1 before the server serves. A value
+  // of either variable it cannot read, local mode, a re-seal that does not
+  // complete, or a check that does not pass refuses the boot. It does nothing while both are unset. It runs after
+  // bootstrapAuth (the storage key may come from the JWT_SECRET that fills in)
+  // and after the preflights, so a boot they refuse never touches the store, and after boot admission, which reads no
+  // stored data, so each stored connection is classified by the record of its engine, a provider package's included
+  // (src/lib/storage/reseal.ts).
+  const { resealStoreAtBoot } = await import("@/lib/storage/reseal-at-boot");
+  if (!(await resealStoreAtBoot())) return;
 
   // Governance snapshot (docs/GOVERNANCE.md#operating-notes): load the
   // governance source in the background and keep it current. Not awaited, so
@@ -160,7 +164,10 @@ export async function register(): Promise<void> {
   // rejection: Next.js logs it and goes on serving, and under
   // --unhandled-rejections=strict the uncaught-exception exit stops the server
   // with code 70.
-  // The sample service loads no engine code (tests/unit/seed/no-engine-imports.test.ts).
+  // The samples the bundled provider packages declare are read from the catalog admission installed above and handed
+  // to the sample service as data, with the engines of the refused packages, so the service itself loads no engine
+  // code (tests/unit/seed/no-engine-imports.test.ts).
+  const { bundledPackageSamples } = await import("@/lib/provider-host/declared-samples");
   const { startSampleSeeding } = await import("@/lib/seed/samples");
-  void startSampleSeeding();
+  void startSampleSeeding(bundledPackageSamples());
 }

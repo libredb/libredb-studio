@@ -1,6 +1,10 @@
 import { describe, test, expect } from "bun:test";
 import { mysqlTextStrategy } from "@/lib/explain/mysql-text";
 import type { ExplainTreeNode } from "@/lib/explain/types";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+
+/** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
+const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
 
 // TiDB v8.5.1, 2026-09-06, mysql2 text protocol: `EXPLAIN SELECT c.country,
 // SUM(o.amount) ... JOIN ... GROUP BY c.country ORDER BY total DESC` answered five
@@ -101,18 +105,20 @@ describe("mysqlTextStrategy", () => {
   });
 
   test("buildSql prefixes SELECT and WITH identically in both modes", () => {
-    expect(mysqlTextStrategy.buildSql("SELECT 1", "estimate")).toBe("EXPLAIN SELECT 1");
-    expect(mysqlTextStrategy.buildSql("SELECT 1", "analyze")).toBe("EXPLAIN SELECT 1");
-    expect(mysqlTextStrategy.buildSql("WITH t AS (SELECT 1) SELECT * FROM t", "estimate")).toBe(
+    expect(mysqlTextStrategy.buildSql("SELECT 1", "estimate", HANDED_GRAMMAR)).toBe("EXPLAIN SELECT 1");
+    expect(mysqlTextStrategy.buildSql("SELECT 1", "analyze", HANDED_GRAMMAR)).toBe("EXPLAIN SELECT 1");
+    expect(mysqlTextStrategy.buildSql("WITH t AS (SELECT 1) SELECT * FROM t", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN WITH t AS (SELECT 1) SELECT * FROM t",
     );
-    expect(mysqlTextStrategy.buildSql("-- a comment\nSELECT 1", "estimate")).toBe("EXPLAIN -- a comment\nSELECT 1");
+    expect(mysqlTextStrategy.buildSql("-- a comment\nSELECT 1", "estimate", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN -- a comment\nSELECT 1",
+    );
   });
 
   test("buildSql returns null for a non-SELECT and for a comment on its own", () => {
-    expect(mysqlTextStrategy.buildSql("SHOW STATUS", "estimate")).toBeNull();
-    expect(mysqlTextStrategy.buildSql("UPDATE t SET a = 1", "analyze")).toBeNull();
-    expect(mysqlTextStrategy.buildSql("-- nothing here", "estimate")).toBeNull();
+    expect(mysqlTextStrategy.buildSql("SHOW STATUS", "estimate", HANDED_GRAMMAR)).toBeNull();
+    expect(mysqlTextStrategy.buildSql("UPDATE t SET a = 1", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(mysqlTextStrategy.buildSql("-- nothing here", "estimate", HANDED_GRAMMAR)).toBeNull();
   });
 
   test("extractPlan stores the rows verbatim and an empty array when there are none", () => {

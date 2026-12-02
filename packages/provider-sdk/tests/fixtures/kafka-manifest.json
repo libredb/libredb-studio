@@ -39,6 +39,17 @@
       "location": "external",
       "connection": {
         "fields": ["host", "port", "user", "password", "saslMechanism", "connectionString"],
+        "declaredFields": [
+          {
+            "name": "saslMechanism",
+            "class": "identity",
+            "cacheKey": true,
+            "resolvable": false,
+            "fingerprint": false,
+            "agentIdentity": false,
+            "dialog": { "control": { "kind": "select", "offerNone": true }, "save": "nonEmpty", "icon": "key" }
+          }
+        ],
         "defaults": {
           "port": 9092
         },
@@ -69,7 +80,10 @@
         },
         "dialog": {
           "order": null,
-          "labels": [{ "field": "user", "text": "SASL user" }],
+          "labels": [
+            { "field": "user", "text": "SASL user" },
+            { "field": "saslMechanism", "text": "SASL mechanism" }
+          ],
           "hints": [{ "field": "host", "text": "A bootstrap broker: the client learns every other broker from it." }],
           "placeholders": [],
           "placement": [],
@@ -206,8 +220,8 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": "formatSegment",
-          "readQuotedQualifier": "readQuotedQualifier"
+          "formatSegment": null,
+          "readQuotedQualifier": null
         }
       },
       "sqlWriting": {

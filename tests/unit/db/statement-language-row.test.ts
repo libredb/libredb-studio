@@ -29,6 +29,7 @@ import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import type { GrammarFacts, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { ACME_LANGUAGE_DATA, admittedManifest } from "../../helpers/package-catalog";
 import { READER_ENROLLMENTS } from "../../helpers/declared-language-census";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 /** The engine whose reading the gate is handed, by its id: no engine Studio ships, so no type is ever read for it. */
 const ENGINE = "acmerow";
@@ -51,7 +52,7 @@ describe("a statement language row's readers", () => {
   test("an engine's statement language row is its declared data where it declares some, Studio's code row for a legacy engine otherwise, and none for SQL", () => {
     // Declared data compiles to a frozen row of core's reader kind: its operations, a reader that names none for any
     // text, its claim that it is the gate's whole answer, and the bound and the safety analysis it states.
-    const compiled = statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null);
+    const compiled = statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null, null);
     if (compiled === null) throw new Error("declared data compiled to no row");
     expect(Object.isFrozen(compiled)).toBe(true);
     expect(Object.isFrozen(compiled.operations)).toBe(true);
@@ -73,7 +74,7 @@ describe("a statement language row's readers", () => {
       confirmation: { ...ACME_LANGUAGE_DATA.confirmation, operations: ["drop", "put"] },
       agent: null,
     };
-    const named = statementLanguageRow(ENGINE, listed, null);
+    const named = statementLanguageRow(ENGINE, listed, null, null);
     expect([...(named?.operations ?? [])]).toEqual(["drop", "put"]);
     expect(rowNamesAsked(named, "drop")).toBe(false);
 
@@ -89,7 +90,7 @@ describe("a statement language row's readers", () => {
       },
       agent: null,
     };
-    const sends = statementLanguageRow(ENGINE, open, null);
+    const sends = statementLanguageRow(ENGINE, open, null, null);
     expect(Object.keys(sends ?? {}).sort()).toEqual(["decidesAlone", "operations", "read"]);
     expect(sends?.decidesAlone).toBe(false);
     expect(rowTextByteLimit(sends)).toBeUndefined();
@@ -97,12 +98,12 @@ describe("a statement language row's readers", () => {
     // No data: Studio's code row of a legacy engine, by identity, and none where the engine's statements are SQL.
     const redis = codeStatementLanguageRow("redis");
     expect(redis).not.toBeNull();
-    expect(statementLanguageRow("redis", null, redis)).toBe(redis);
-    expect(statementLanguageRow("postgres", null, null)).toBeNull();
+    expect(statementLanguageRow("redis", null, null, redis)).toBe(redis);
+    expect(statementLanguageRow("postgres", null, null, null)).toBeNull();
     expect(rowTextByteLimit(null)).toBeUndefined();
 
     // Data beside a code row is a host defect: Studio holds a code row only for an engine that declares none.
-    expect(() => statementLanguageRow("redis", ACME_LANGUAGE_DATA, redis)).toThrow(
+    expect(() => statementLanguageRow("redis", ACME_LANGUAGE_DATA, null, redis)).toThrow(
       /The engine "redis" declares its statement language as data and Studio also holds a code row for it/,
     );
     // A reader kind core does not hold is refused by name, never read as some other kind.
@@ -110,7 +111,7 @@ describe("a statement language row's readers", () => {
       name: "acmeql",
       confirmation: { ...ACME_LANGUAGE_DATA.confirmation, reader: "nonesuch" },
     } as unknown as NonNullable<StatementLanguageData>;
-    expect(() => statementLanguageRow(ENGINE, unknownKind, null)).toThrow(
+    expect(() => statementLanguageRow(ENGINE, unknownKind, null, null)).toThrow(
       /The engine "acmerow" declares the operation reader kind "nonesuch", which core does not hold/,
     );
   });
@@ -223,7 +224,7 @@ describe("a statement language row's readers", () => {
     }
 
     // The row the resolver compiles from declared data is read the same way: its claim counts only as granted.
-    const compiled = statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null);
+    const compiled = statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null, null);
     const compiledVerdict = (sql: string, grants: GateGrants) => [
       sql,
       confirmationVerdict(sql, { ...reading(grants), row: compiled }, "Keys"),
@@ -250,9 +251,13 @@ describe("a statement language row's readers", () => {
         readFileSync(path.resolve(import.meta.dir, `../../../src/lib/db/engine-declarations/${type}.json`), "utf8"),
       ).statementLanguageData as StatementLanguageData;
     const stating = SHIPPED_DATABASE_TYPES.filter((type) => declaredData(type) !== null);
-    // A census pin: no legacy engine's declaration states statement language data since Kafka, the one that did, moved
-    // into its provider package; the loop holds the rule for the next one.
-    expect(stating).toEqual([]);
+    // The engines whose declaration or manifest states statement language data, over every shipped engine: the legacy
+    // declarations read here state exactly the union's legacy part, and the loop holds the rule for each of them.
+    const shippedStating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(shippedStating.length).toBeGreaterThan(0);
+    expect<readonly string[]>(stating).toEqual(
+      shippedStating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
 
     let ran = 0;
     for (const type of stating) {
@@ -267,7 +272,8 @@ describe("a statement language row's readers", () => {
       expect(LEGACY_ENGINES.get(type)?.statementLanguageRow).toBe(compiled);
       expect(Object.isFrozen(compiled)).toBe(true);
       // The row holds its operations, its reader and its claim, and a bound or a safety analysis opt-out only where the
-      // data states one: never a typed confirmation or a refusal, which the data cannot state.
+      // data states one: never a typed confirmation, which the data cannot state, and no refusal, which only the
+      // console-route reader states and no legacy declaration names.
       expect([type, Object.keys(compiled).sort()]).toEqual([
         type,
         [
@@ -281,7 +287,7 @@ describe("a statement language row's readers", () => {
       expect([...compiled.operations]).toEqual([...declared.confirmation.operations]);
       expect(compiled.decidesAlone).toBe(declared.confirmation.decidesAlone);
       expect(rowTextByteLimit(compiled)).toBe(declared.confirmation.maxTextBytes ?? undefined);
-      expect(JSON.stringify(statementLanguageRow(type, declared, null))).toBe(JSON.stringify(compiled));
+      expect(JSON.stringify(statementLanguageRow(type, declared, null, null))).toBe(JSON.stringify(compiled));
 
       // Its register row reviewed the digest of exactly this data, so the claims count: the text is not SQL, agent
       // mode sends the language, and the row is the gate's whole answer where the data says it decides alone.
@@ -323,8 +329,10 @@ describe("a statement language row's readers", () => {
           BUNDLED_CLAIM_REQUESTS[type],
           sqlText,
           { languageSha256: languageDataSha256(data) },
+          { declaredFields: [] },
           row,
           SEED_ONLY_FIELDS,
+          { stated: false, shipped: true },
         );
       // Vacuity: the committed data grants exactly the legacy record's grants.
       expect(grantFor(declared)).toEqual(grants);

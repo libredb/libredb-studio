@@ -19,6 +19,7 @@
  * `DEFAULT_CONNECT_BUDGET_MS` is the connect budget the manifest's null names: how long the host waits for an open
  * and a Test connection of an engine that declares none of its own (docs/providers/CONTRACT.md, clause M-51).
  */
+import type { SocketEgress } from "./egress";
 import type { EnvReader } from "./env";
 import { type CallRefusal, CallRefusalError } from "./refusals";
 import type { CallContext } from "./types";
@@ -70,11 +71,19 @@ export function deadlineSignal(deadline: number, caller?: AbortSignal): AbortSig
 
 /**
  * A cleanup call's own context: a deadline `CLEANUP_DEADLINE_MS` after now, a signal that aborts only at it, never one
- * that already aborted, and `env`, the reader of the call it cleans up after, by reference.
+ * that already aborted, and `env`, the reader of the call it cleans up after, by reference, with `socketEgress`, that
+ * call's socket egress service, by reference where it is given, and `studioVersion`, that call's Studio version, where
+ * it is given; a context without either carries none.
  */
-export function cleanupContext(env: EnvReader): CallContext {
+export function cleanupContext(env: EnvReader, socketEgress?: SocketEgress, studioVersion?: string): CallContext {
   const deadline = Date.now() + CLEANUP_DEADLINE_MS;
-  return { deadline, signal: deadlineSignal(deadline), env };
+  return {
+    deadline,
+    signal: deadlineSignal(deadline),
+    env,
+    ...(socketEgress !== undefined && { socketEgress }),
+    ...(studioVersion !== undefined && { studioVersion }),
+  };
 }
 
 /**

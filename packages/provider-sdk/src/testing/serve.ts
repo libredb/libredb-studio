@@ -4,11 +4,11 @@
  * says calls look.
  *
  * Every call crosses as one request frame and one answer frame, each the JSON text of values `encodeValue` wrote; a call
- * with no request part, `health` and `monitoring.poolStats`, carries only its context in its request frame. Each frame
+ * with no request part, `health`, `monitoring.poolStats` and `testConnection.check`, carries only its context in its request frame. Each frame
  * is parsed and decoded with `decodeValue` on the other side, read as the closed shape of its call type (`readFrame`)
  * and compared with what the sending side handed (`roundTripRefusals`); a frame either refuses is thrown as one
  * `FrameRefusalError`. The provider's side passes the implementation decoded copies, its context frozen by
- * `freezeContext` with the host's `signal` and `env` attached by reference, its request by `freezeData`, and a pull's
+ * `freezeContext` with the host's `signal`, `env`, `socketEgress` and `readAllowance` attached by reference, its request by `freezeData`, and a pull's
  * limit frozen with the host's `measure` attached by reference: a frame carries only the limit's numbers. The host
  * receives decoded copies of each answer, so a row that crossed is a new array, which the host's pump measures itself.
  * A value outside the codec's domain fails where it is encoded, with the codec's own `ValueCodecError`, before the
@@ -23,15 +23,20 @@
  * The host's side refuses, before any frame and before anything else it checks, a call whose deadline has passed or
  * whose signal has aborted (`checkCallStart`), the signal's reason as the error's cause, so the provider is never
  * called and the tables are unchanged. It holds every call to the session's calls before any frame
- * (`checkExecuteRequest`, `checkConsoleFacet`, `checkObjectsFacet`, `checkMaintenanceFacet`, `checkMonitoringFacet`),
+ * (`checkExecuteRequest`, `checkConsoleFacet`, `checkObjectsFacet`, `checkMaintenanceFacet`, `checkMonitoringFacet`,
+ * `checkTestConnectionFacet`),
  * every execute to the read-only policy its session was opened under (`checkReadOnlyRequest`, clause C-78), read from
  * the open context's `policy` and kept with the session,
  * every maintenance request to the session's maintenance (`checkMaintenanceRunRequest`,
  * `checkMaintenancePreviewRequest`), every monitoring panel request to the panels the session's engine offers and its
  * limit to its list's bound (`checkMonitoringPanelRequest`), every tree request to the object model the session's
- * engine states (`checkTreeRequest`, clause M-89) and every source request to it (`checkSourceRequest`, clause C-115),
+ * engine states (`checkTreeRequest`, clause M-89), every source request to it (`checkSourceRequest`, clause C-115) and
+ * every key scan request to the key scan shape it states (`checkKeyScanRequest`, clause C-117),
  * reads `open`'s refinement with `sessionCalls` and `sessionMaintenance`, the latter against the maintenance of the
  * engine the open context names, which it refuses before any frame when the module's manifest does not declare it,
+ * then reads the cautions `open` answers against the ones that engine declares (`checkOpenCautions`, clause C-120), in
+ * the host core's order, throwing a refused list as a `CallRefusalError`, where Studio keeps the session and shows that a
+ * check did not finish,
  * and closes what an answer it refuses handed over: the session through the provider's `close`, under a cleanup
  * context of its own (`cleanupContext`), never the open's, which may have aborted, and each source through its own,
  * every close run and no failure lost.
@@ -39,10 +44,12 @@
  * a member outside the SDK's types as a `CallRefusalError`, after closing the answer's sources, so a provider's own
  * test refuses what Studio refuses. It reads a decoded tree answer the same way (`checkTreeAnswer`, clause C-62) and
  * throws an answer that is not its request's action's form as a `CallRefusalError`, a decoded source answer
- * (`checkSourceAnswer`, clause C-115), throwing one that is not the SDK's closed source document, and a decoded
+ * (`checkSourceAnswer`, clause C-115), throwing one that is not the SDK's closed source document, a decoded key scan
+ * page against its request and the engine's shape (`checkKeyScanAnswer`, clause C-117), and a decoded
  * monitoring panel, pool statistics, health, maintenance run and maintenance preview answer (`checkPanelAnswer` with
  * the request it sent, `checkPoolStatsAnswer`, `checkHealthAnswer`, `checkMaintenanceRunAnswer`,
- * `checkMaintenancePreviewAnswer`, clause C-112). A cancel and an end of scope answer need no reading of their own
+ * `checkMaintenancePreviewAnswer`, clause C-112), and a decoded Test Connection check answer
+ * (`checkTestConnectionAnswer`), answering the frozen copy it reads. A cancel and an end of scope answer need no reading of their own
  * there: their frame shapes are the closed forms `checkCancelAnswer` and `checkEndScopeAnswer` read, so an answer either
  * check refuses is refused at its frame first. It never cuts a source answer: a text past the character bound
  * crosses whole, and the cut is the host core's (`boundSourceAnswer`).
@@ -54,15 +61,24 @@
  * delivered whole, its token and served sources included, for the host's late handler to close. Each served instance
  * keeps its sessions in its own tables, so a token of one is foreign to another.
  */
-import type { Calls, MonitoringPanels, ObjectModel, ProviderManifest } from "../manifest/manifest-types.generated";
+import type {
+  Calls,
+  Caution,
+  KeyScanShape,
+  MonitoringPanels,
+  ObjectModel,
+  ProviderManifest,
+} from "../manifest/manifest-types.generated";
 import { cleanupContext, refuseCallStart } from "../calls/deadline";
 import { checkProviderModule, ProviderDefinitionError } from "../calls/define-provider";
+import { checkOpenCautions } from "../calls/cautions";
 import { freezeContext, freezeData } from "../calls/freeze";
 import { isPlainRecord, pointerTo, readOwn } from "../calls/records";
 import {
   type AnswerCheck,
   checkExecuteAnswer,
   checkHealthAnswer,
+  checkKeyScanAnswer,
   checkMaintenancePreviewAnswer,
   checkMaintenanceRunAnswer,
   checkPanelAnswer,
@@ -71,9 +87,11 @@ import {
   checkTreeAnswer,
 } from "../calls/answers";
 import { type CallRefusal, CallRefusalError } from "../calls/refusals";
+import { checkTestConnectionAnswer } from "../calls/test-connection-check";
 import {
   checkConsoleFacet,
   checkExecuteRequest,
+  checkKeyScanRequest,
   checkMaintenanceFacet,
   checkMaintenancePreviewRequest,
   checkMaintenanceRunRequest,
@@ -82,6 +100,7 @@ import {
   checkObjectsFacet,
   checkReadOnlyRequest,
   checkSourceRequest,
+  checkTestConnectionFacet,
   checkTreeRequest,
   sessionCalls,
   sessionMaintenance,
@@ -98,6 +117,8 @@ import type {
   EndScopeRequest,
   ExecuteAnswer,
   ExecuteRequest,
+  KeyScanAnswer,
+  KeyScanRequest,
   MaintenanceFacet,
   MaintenanceImpl,
   MaintenancePreviewRequest,
@@ -113,6 +134,7 @@ import type {
   ResultSource,
   RowBatch,
   SourceRequest,
+  TestConnectionImpl,
   TransactionAnswer,
   TransactionRequest,
   TreeAnswer,
@@ -142,7 +164,12 @@ export interface ServedHandle {
 }
 
 /** The context members that are host services, never framed. */
-const SERVICES: readonly string[] = Object.freeze(["signal", "env"] satisfies (keyof CallContext)[]);
+const SERVICES: readonly string[] = Object.freeze([
+  "signal",
+  "env",
+  "socketEgress",
+  "readAllowance",
+] satisfies (keyof CallContext)[]);
 
 /**
  * What the host's side keeps of an open session: its calls and its maintenance, narrowed as its open answered, the
@@ -172,6 +199,13 @@ function engineMaintenance(manifest: ProviderManifest): ReadonlyMap<string, Engi
 /** The monitoring panels each engine of `manifest` declares, by its id. */
 function enginePanels(manifest: ProviderManifest): ReadonlyMap<string, MonitoringPanels> {
   return new Map(manifest.engines.map((engine) => [engine.id, engine.facets.monitoring]));
+}
+
+/** The cautions each engine of `manifest` declares, by its id; an engine that declares none has no entry. */
+function engineCautions(manifest: ProviderManifest): ReadonlyMap<string, readonly Caution[]> {
+  return new Map(
+    manifest.engines.flatMap((engine) => (engine.cautions === undefined ? [] : [[engine.id, engine.cautions]])),
+  );
 }
 
 /** The object model each engine of `manifest` states, by its id; an engine that states none has no entry. */
@@ -216,6 +250,36 @@ function sourceRefusals(session: HostSession, request: SourceRequest): readonly 
     );
   }
   return checkSourceRequest(session.objectModel, request);
+}
+
+/**
+ * The refusals of a key scan request on `session`: `objects.keyScan` not offered, else every way the request leaves the
+ * key scan shape the engine's object model states (`checkKeyScanRequest`).
+ *
+ * @throws {Error} When the session offers `objects.keyScan` and its engine states no key scan shape, which the
+ * validator's `object-model-missing` and `object-key-scan-missing` refuse in an admitted manifest: the host's defect,
+ * as for a tree request.
+ */
+function keyScanRefusals(session: HostSession, request: KeyScanRequest): readonly CallRefusal[] {
+  const offered = checkObjectsFacet(session.calls, "keyScan");
+  if (offered.length > 0) return offered;
+  return checkKeyScanRequest(sessionKeyScanShape(session), request);
+}
+
+/**
+ * The key scan shape of `session`'s engine.
+ *
+ * @throws {Error} When its engine states none: the host's defect, since only a session that offers `objects.keyScan`
+ * is asked for it.
+ */
+function sessionKeyScanShape(session: HostSession): KeyScanShape {
+  const shape = session.objectModel?.keyScan ?? null;
+  if (shape === null) {
+    throw new Error(
+      "The session offers objects.keyScan and its engine states no key scan shape, a defect of the host's session.",
+    );
+  }
+  return shape;
 }
 
 /** The answer `check` read on the host's side, or its refusals thrown as a `CallRefusalError`, as the host core refuses them. */
@@ -275,11 +339,13 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
   const engines = engineMaintenance(manifest);
   const panels = enginePanels(manifest);
   const objectModels = engineObjectModels(manifest);
+  const cautions = engineCautions(manifest);
   const impl = module.impl;
   const consoleImpl = impl.console;
   const objectsImpl = impl.objects;
   const maintenanceImpl = impl.maintenance;
   const monitoringImpl = impl.monitoring;
+  const testConnectionImpl = impl.testConnection;
   const provider = Object.freeze({
     open: impl.open,
     close: impl.close,
@@ -290,10 +356,12 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     transaction: consoleImpl.transaction,
     tree: objectsImpl?.tree,
     source: objectsImpl?.source,
+    keyScan: objectsImpl?.keyScan,
     run: maintenanceImpl?.run,
     preview: maintenanceImpl?.preview,
     panel: monitoringImpl?.panel,
     poolStats: monitoringImpl?.poolStats,
+    check: testConnectionImpl?.check,
   });
   const observe = options.observe;
 
@@ -329,9 +397,18 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     return decoded;
   }
 
-  /** The provider's copy of a call context the host passed: decoded, frozen, with the host's services attached. */
+  /**
+   * The provider's copy of a call context the host passed: decoded, frozen, with the host's services attached, the
+   * socket egress service and the read allowance service each only where the host's context has one.
+   */
   function providerContext<C extends CallContext>(decoded: unknown, ctx: CallContext): C {
-    return freezeContext({ ...(decoded as object), signal: ctx.signal, env: ctx.env } as unknown as C);
+    return freezeContext({
+      ...(decoded as object),
+      signal: ctx.signal,
+      env: ctx.env,
+      ...(ctx.socketEgress !== undefined && { socketEgress: ctx.socketEgress }),
+      ...(ctx.readAllowance !== undefined && { readAllowance: ctx.readAllowance }),
+    } as unknown as C);
   }
 
   /**
@@ -371,6 +448,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       | "console.transaction"
       | "objects.tree"
       | "objects.source"
+      | "objects.keyScan"
       | "maintenance.run"
       | "maintenance.preview"
       | "monitoring.panel",
@@ -384,6 +462,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       | TransactionRequest
       | TreeRequest
       | SourceRequest
+      | KeyScanRequest
       | MaintenanceRunRequest
       | MaintenancePreviewRequest
       | MonitoringPanelRequest,
@@ -412,7 +491,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
    * compared, decoded for the host.
    */
   async function contextCall<Answer>(
-    call: "health" | "monitoring.poolStats",
+    call: "health" | "monitoring.poolStats" | "testConnection.check",
     check: (session: HostSession) => readonly CallRefusal[],
     fn: (handle: unknown, ctx: CallContext) => Promise<unknown>,
     owner: unknown,
@@ -553,8 +632,8 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     handles.set(id, handleRead.value);
     // The open's own context may have aborted, so the close a refused answer needs runs under one of its own.
     const closeSession = () => {
-      const cleanup = cleanupContext(ctx.env);
-      return closeProviderSession(id, providerContext<CallContext>({ deadline: cleanup.deadline }, cleanup));
+      const cleanup = cleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion);
+      return closeProviderSession(id, providerContext<CallContext>(contextData(cleanup), cleanup));
     };
     try {
       const fields = answer as Readonly<Record<string, unknown>>;
@@ -566,6 +645,11 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       const refine = decoded.refine as OpenAnswer<unknown>["refine"];
       const calls = sessionCalls(declared, refine);
       const maintenance = sessionMaintenance(engine, refine);
+      // After the refinement, as the host core reads them, so an answer refused for both answers the same first refusal.
+      if (Object.hasOwn(decoded, "cautions")) {
+        const check = checkOpenCautions(cautions.get(ctx.engine), decoded.cautions);
+        if (check.kind === "refused") throw new CallRefusalError(check.refusals);
+      }
       const token: ServedHandle = Object.freeze({ session: id });
       const readOnlyStatements = ctx.policy.readOnly && ctx.policy.sendsStatements;
       const monitoring = panels.get(ctx.engine) as MonitoringPanels;
@@ -691,7 +775,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
             consoleCall<TransactionAnswer>("console.transaction", "transaction", handle, request, ctx),
         }),
   };
-  const { tree, source } = provider;
+  const { tree, source, keyScan } = provider;
   const servedObjects: ObjectsImpl<ServedHandle> = {
     ...(tree === undefined
       ? {}
@@ -727,6 +811,28 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
             const check = checkSourceAnswer(request, answer);
             if (check.kind === "refused") throw new CallRefusalError(check.refusals);
             return check.answer;
+          },
+        }),
+    ...(keyScan === undefined
+      ? {}
+      : {
+          keyScan: async (handle: ServedHandle, request: KeyScanRequest, ctx: CallContext) => {
+            let shape: KeyScanShape | undefined;
+            const answer = await facetCall<KeyScanAnswer>(
+              "objects.keyScan",
+              (session) => {
+                const refusals = keyScanRefusals(session, request);
+                shape = refusals.length === 0 ? sessionKeyScanShape(session) : undefined;
+                return refusals;
+              },
+              keyScan as (handle: unknown, request: unknown, ctx: CallContext) => Promise<unknown>,
+              objectsImpl,
+              handle,
+              request,
+              ctx,
+            );
+            // The check ran, and admitted the request, before the call was made, so it read the session's shape.
+            return checkedAnswer(checkKeyScanAnswer(request, shape as KeyScanShape, answer));
           },
         }),
   };
@@ -808,6 +914,26 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
             ),
         }),
   };
+  const { check } = provider;
+  const servedTestConnection: TestConnectionImpl<ServedHandle> = {
+    ...(check === undefined
+      ? {}
+      : {
+          check: async (handle: ServedHandle, ctx: CallContext) =>
+            checkedAnswer(
+              checkTestConnectionAnswer(
+                await contextCall<unknown>(
+                  "testConnection.check",
+                  (session) => checkTestConnectionFacet(session.calls, "check"),
+                  check as (handle: unknown, ctx: CallContext) => Promise<unknown>,
+                  testConnectionImpl,
+                  handle,
+                  ctx,
+                ),
+              ),
+            ),
+        }),
+  };
   return Object.freeze({
     open,
     close,
@@ -819,5 +945,6 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     objects: Object.freeze(servedObjects),
     maintenance: Object.freeze(servedMaintenance),
     monitoring: Object.freeze(servedMonitoring),
+    ...(check !== undefined && { testConnection: Object.freeze(servedTestConnection) }),
   });
 }

@@ -27,12 +27,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { OPCUA_CURRENT_SESSION_COUNT, OPCUA_OBJECTS_FOLDER } from "@/lib/db/providers/industrial/opcua/constants";
 import { createDatabaseProvider } from "@/lib/db/factory";
-import { OPCUA_PKI_ROOT_ENV } from "@/lib/db/provider-files";
+import { OPCUA_ENGINE_FACETS } from "@/lib/db/providers/industrial/opcua/engine-facets";
 import { OPCUA_LIBRARY_BRIDGE } from "@/lib/db/providers/industrial/opcua/library";
 import { openReadOnlySession } from "@/lib/db/providers/industrial/opcua/session";
 import { readHistory } from "@/lib/db/providers/industrial/opcua/history";
 import type { OpcuaSessionOptions } from "@/lib/db/providers/industrial/opcua/connection";
 import type { OpcuaReadOnlyClient } from "@/lib/db/providers/industrial/opcua/client";
+
+/** The variable OPC UA's state directory declares, which moves its PKI root. */
+const OPCUA_PKI_ROOT_ENV = OPCUA_ENGINE_FACETS.stateDirectory?.environment as string;
 
 const ENDPOINT = process.env.LIBREDB_OPCUA_LIVE_URL ?? "opc.tcp://127.0.0.1:54840/";
 const ROOTS: string[] = [];

@@ -15,8 +15,8 @@ import { SYNTHETIC_PAIR, SYNTHETIC_PASSWORD } from "../helpers/synthetic-credent
 /**
  * The Host box of an engine that declares `hostAcceptsUri`, and an engine's declared credential warnings, through the
  * real form hook and the real composer: unlike tests/hooks/use-connection-form.test.ts, nothing here mocks
- * `@/lib/db-ui-config`, because the form is composed from the engine's entry in the page's catalog. Milvus, Qdrant and
- * both InfluxDB types are among the shipped entries that declare an address; the synthetic cases render in a copy of
+ * `@/lib/db-ui-config`, because the form is composed from the engine's entry in the page's catalog. Qdrant and both
+ * InfluxDB types are among the shipped entries that declare an address; the synthetic cases render in a copy of
  * the bundled catalog whose etcd (or DuckDB) entry declares it (`withClientConnection`), and no shared table changes.
  */
 
@@ -225,29 +225,6 @@ describe("useConnectionForm: an address in the Host box", () => {
     const saved = onConnect.mock.calls[0][0];
     expect([saved.host, saved.port]).toEqual(["legacy.example", 2379]);
   });
-
-  test("the paste box and the Host box read one address differently, by design", () => {
-    // The connection-string box reads http(s):// as ClickHouse for every form, whatever type it holds.
-    const pasteBox = renderForm(null, ETCD_URI);
-    act(() => pasteBox.result.current.setType("etcd"));
-    act(() => pasteBox.result.current.setPasteInput("http://localhost:6333"));
-    act(() => pasteBox.result.current.handlePasteConnectionString());
-    expect([
-      pasteBox.result.current.type,
-      pasteBox.result.current.host,
-      pasteBox.result.current.port,
-      pasteBox.result.current.sslMode,
-    ]).toEqual(["clickhouse", "localhost", "6333", "disable"]);
-    // The Host box of a type that declares hostAcceptsUri keeps the type and takes the address.
-    const hostBox = renderForm(null, ETCD_URI);
-    act(() => hostBox.result.current.setType("etcd"));
-    act(() => hostBox.result.current.setHost("http://localhost:6333", "insertFromPaste"));
-    expect([hostBox.result.current.type, hostBox.result.current.host, hostBox.result.current.port]).toEqual([
-      "etcd",
-      "localhost",
-      "6333",
-    ]);
-  });
 });
 
 describe("useConnectionForm: an address pasted into a Host box that already holds text", () => {
@@ -444,30 +421,6 @@ describe("useConnectionForm: the real qdrant row (vector-family spec 3.12, 6.2)"
     expect(onTestConnection.mock.calls[0][0].user).toBeUndefined();
     expect(onConnect.mock.calls[0][0].user).toBeUndefined();
     expect(onConnect.mock.calls[0][0].database).toBeUndefined();
-  });
-});
-
-describe("useConnectionForm: the real milvus row (vector-family spec 3.12, 5.2)", () => {
-  test("the real milvus row splits a pasted https address in the Host box and keeps 443", () => {
-    const { result } = renderForm();
-    act(() => result.current.setType("milvus"));
-    act(() => result.current.setHost("https://in03-abc.serverless.example.com:443", "insertFromPaste"));
-    expect([result.current.type, result.current.host, result.current.port, result.current.sslMode]).toEqual([
-      "milvus",
-      "in03-abc.serverless.example.com",
-      "443",
-      "verify-system",
-    ]);
-  });
-
-  test("the real milvus row warns for the declared pair before Test Connection", () => {
-    const pair = CREDENTIAL_WARNINGS.milvus?.find((entry) => entry.kind === "pair");
-    if (pair?.kind !== "pair") throw new Error("the milvus record declares no pair");
-    const { result } = renderForm();
-    act(() => result.current.setType("milvus"));
-    act(() => result.current.setUser(pair.user));
-    act(() => result.current.setPassword(pair.password));
-    expect(result.current.credentialWarning).toBe(`Credential warning: ${pair.message}`);
   });
 });
 

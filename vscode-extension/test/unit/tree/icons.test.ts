@@ -8,6 +8,7 @@ import {
   ROLE_ICONS,
   readEngineIndex,
 } from "../../../src/host/tree/icons";
+import type { EngineCatalog, EngineForm } from "../../../src/protocol";
 import { PG } from "../../fakes/profiles";
 import { ThemeIcon, Uri } from "../../fakes/vscode";
 
@@ -46,7 +47,11 @@ describe("tree icons", () => {
   });
 
   describe("EngineIcons", () => {
-    const icons = new EngineIcons(Uri.file("/ext"), { postgres: { label: "PostgreSQL" } });
+    const icons = new EngineIcons(
+      Uri.file("/ext"),
+      { postgres: { label: "PostgreSQL" } },
+      { current: () => undefined },
+    );
 
     it("answers the two generated files of a listed type", () => {
       const path = icons.iconPath("postgres") as { light: Uri; dark: Uri };
@@ -67,6 +72,30 @@ describe("tree icons", () => {
     it("answers a listed type's label, and an unlisted type's id", () => {
       assert.equal(icons.label("postgres"), "PostgreSQL");
       for (const type of ["acmestore", "constructor", "__proto__"]) assert.equal(icons.label(type), type);
+    });
+
+    it("a served engine's label is its display name", () => {
+      let current: EngineCatalog | undefined;
+      const served = (type: string, label: string) => ({ type, label }) as EngineForm;
+      const named = new EngineIcons(
+        Uri.file("/ext"),
+        { postgres: { label: "PostgreSQL" } },
+        { current: () => current },
+      );
+      // No backend answered yet: the index's label of a bundled engine, the id of any other.
+      assert.equal(named.label("acmestore"), "acmestore");
+      assert.equal(named.label("postgres"), "PostgreSQL");
+      current = {
+        engines: [served("acmestore", "Acme Store"), served("postgres", "PostgreSQL (served)")],
+        pasteFormats: "",
+      };
+      assert.equal(named.label("acmestore"), "Acme Store");
+      assert.equal(named.label("postgres"), "PostgreSQL (served)");
+      // An id the served list does not hold, a prototype key among them, is named as before.
+      for (const type of ["acmeother", "constructor", "__proto__"]) assert.equal(named.label(type), type);
+      // The answer of a backend that is no longer the current one is not read: current() answers none.
+      current = undefined;
+      assert.equal(named.label("acmestore"), "acmestore");
     });
   });
 

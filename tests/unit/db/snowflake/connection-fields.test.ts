@@ -73,13 +73,16 @@ describe("the seed layer keeps all four", () => {
     process.env.SF_TEST_PASS = "from-env";
     process.env.SF_TEST_ROLE = '"Mixed Role"';
     process.env.SF_TEST_METHOD = "pat";
-    const resolved = resolveConnectionCredentials({
-      ...seed,
-      privateKey: "${SF_TEST_KEY}",
-      privateKeyPassphrase: "${SF_TEST_PASS}",
-      role: "${SF_TEST_ROLE}",
-      authMethod: "${SF_TEST_METHOD}" as never,
-    });
+    const resolved = resolveConnectionCredentials(
+      {
+        ...seed,
+        privateKey: "${SF_TEST_KEY}",
+        privateKeyPassphrase: "${SF_TEST_PASS}",
+        role: "${SF_TEST_ROLE}",
+        authMethod: "${SF_TEST_METHOD}" as never,
+      },
+      [],
+    );
     expect(resolved.privateKey).toBe(PEM);
     expect(resolved.privateKey?.split("\n").length).toBeGreaterThan(3);
     expect([resolved.privateKeyPassphrase, resolved.role, resolved.authMethod]).toEqual([
@@ -156,7 +159,7 @@ describe("the cache key and the agent identity", () => {
     ["authMethod", { authMethod: "keypair" }, { authMethod: "pat" }],
   ];
   test.each(moved)("%s moves both the identity and the cache key", async (_field, one, two) => {
-    expect(connectionIdentity({ ...base, ...one })).not.toBe(connectionIdentity({ ...base, ...two }));
+    expect(connectionIdentity({ ...base, ...one }, [])).not.toBe(connectionIdentity({ ...base, ...two }, []));
     expect(await providerCacheKey({ ...base, ...one })).not.toBe(await providerCacheKey({ ...base, ...two }));
   });
 
@@ -167,19 +170,19 @@ describe("the cache key and the agent identity", () => {
     ["warehouse", { warehouse: "WH_A" }, { warehouse: "WH_B" }],
   ];
   test.each(keyOnly)("%s moves the cache key and not the identity", async (_field, one, two) => {
-    expect(connectionIdentity({ ...base, ...one })).toBe(connectionIdentity({ ...base, ...two }));
+    expect(connectionIdentity({ ...base, ...one }, [])).toBe(connectionIdentity({ ...base, ...two }, []));
     expect(await providerCacheKey({ ...base, ...one })).not.toBe(await providerCacheKey({ ...base, ...two }));
   });
 
   test("an empty role or method reads as unset", () => {
-    expect(connectionIdentity({ ...base, role: "" })).toBe(connectionIdentity(base));
-    expect(connectionIdentity({ ...base, authMethod: "" as never })).toBe(connectionIdentity(base));
+    expect(connectionIdentity({ ...base, role: "" }, [])).toBe(connectionIdentity(base, []));
+    expect(connectionIdentity({ ...base, authMethod: "" as never }, [])).toBe(connectionIdentity(base, []));
   });
 
   test("a connection with neither role nor authMethod keeps the identity it had before these fields", () => {
     expect(Object.keys(IDENTITY_BEFORE)).toHaveLength(32);
     for (const [type, digest] of Object.entries(IDENTITY_BEFORE)) {
-      expect(connectionIdentity(pinned(type))).toBe(digest);
+      expect(connectionIdentity(pinned(type), [])).toBe(digest);
     }
   });
 });

@@ -17,7 +17,8 @@
  * - `acmecapsnosql`: no SQL text, SQL writing or migration DDL;
  * - `acmecapscancel`, `acmecapstx` and `acmecapsconsole`: the minimal declaration, its session offering console cancel,
  *   console transactions, or both;
- * - `acmecapsnotree`: the object model `acmecapstree` declares, its session offering object source and no object tree.
+ * - `acmecapsnotree`: the object model `acmecapstree` declares, its session offering object source and no object tree;
+ * - `acmecapsmaint`: the maintenance `PLANTED_MAINTENANCE` states, its session offering the maintenance run.
  *
  * The session of `acmecapsmodelled`, `acmecapstree` and `acmecapsbare` offers the object tree and object source; every
  * other engine's session offers the calls the SDK's minimal manifest declares, no tree, no source, no cancel and no
@@ -61,6 +62,39 @@ export const PLANTED_CAPABILITY_ENGINES = Object.freeze({
   transaction: "acmecapstx",
   console: "acmecapsconsole",
   noTree: "acmecapsnotree",
+  maintained: "acmecapsmaint",
+});
+
+/**
+ * The maintenance `acmecapsmaint` declares: an operation outside Studio's six, placed on a row and over the whole
+ * database with its card's words, and the session termination, which its spec places nowhere.
+ */
+export const PLANTED_MAINTENANCE = Object.freeze({
+  maintenance: Object.freeze(["compact", "kill"] as const),
+  maintenanceSpecs: Object.freeze([
+    Object.freeze({
+      operation: "compact",
+      label: "Compact Acme shelf",
+      perEntity: true,
+      global: true,
+      title: "Compact every Acme shelf",
+      description: "Rewrites each shelf without its gaps.",
+      confirmation: null,
+      preview: false,
+      kinds: null,
+    }),
+    Object.freeze({
+      operation: "kill",
+      label: "End Acme session",
+      perEntity: false,
+      global: false,
+      title: null,
+      description: null,
+      confirmation: null,
+      preview: false,
+      kinds: null,
+    }),
+  ]),
 });
 
 /** The masking exemption `acmecapsmasked` requests and its register row grants. */
@@ -186,24 +220,35 @@ const declaring = (model: ObjectModel) => (engine: EditableEngine) => {
   (engine as Record<string, unknown>).objects = structuredClone(model);
 };
 
-/** The console and objects calls a planted session declares, each member the minimal manifest's but those named. */
+/**
+ * The console, objects and maintenance calls a planted session declares, each member the minimal manifest's but those
+ * named.
+ */
 interface PlantedCalls {
   readonly console?: Readonly<Record<string, string>>;
   readonly objects?: Readonly<Record<string, string>>;
+  readonly maintenance?: Readonly<Record<string, string>>;
 }
 
 /**
- * The minimal manifest for engine `id`, declaring `model` where one is given, its package's console and objects calls
- * changed by `calls`, admitted by the host's validator.
+ * The minimal manifest for engine `id`, declaring `model` where one is given and its engine changed by `edit`, its
+ * package's console, objects and maintenance calls changed by `calls`, admitted by the host's validator.
  *
  * @throws {Error} Naming the first refusal, for a manifest the validator refuses.
  */
-function callsManifest(id: string, calls: PlantedCalls, model?: ObjectModel): ProviderManifest {
+function callsManifest(
+  id: string,
+  calls: PlantedCalls,
+  model?: ObjectModel,
+  edit: (engine: EditableEngine) => void = () => undefined,
+): ProviderManifest {
   const raw = rawManifest(id);
   if (model !== undefined) declaring(model)(raw.engines[0] as EditableEngine);
+  edit(raw.engines[0] as EditableEngine);
   const declared = raw.calls as Record<string, Record<string, unknown>>;
   declared.console = { ...declared.console, ...calls.console };
   declared.objects = { ...declared.objects, ...calls.objects };
+  declared.maintenance = { ...declared.maintenance, ...calls.maintenance };
   const verdict = VALIDATOR.validate(raw);
   if (!verdict.admitted) {
     throw new Error(`the fixture manifest of ${id} is refused: ${JSON.stringify(verdict.refusals.slice(0, 3))}`);
@@ -254,6 +299,12 @@ export function plantedCapabilitiesCatalog(): ServerCatalog {
       "acme-caps-notree",
       callsManifest(ids.noTree, { objects: { tree: "not-offered", source: "offered" } }, PLANTED_TREE_MODEL),
     ),
+    admittedFor(
+      "acme-caps-maint",
+      callsManifest(ids.maintained, { maintenance: { run: "offered" } }, undefined, (engine) => {
+        engine.facets = { ...engine.facets, ...structuredClone(PLANTED_MAINTENANCE) };
+      }),
+    ),
   ];
   const register = parseGrantRegister(
     [packageRow(masked, ids.masked, { maskingExemptColumns: { ...PLANTED_MASKING_EXEMPTION } })],
@@ -275,6 +326,6 @@ export function plantedRecord(catalog: ServerCatalog, id: string): EngineRecord 
  */
 export function packageEngineCapabilities(id: string = PLANTED_CAPABILITY_ENGINES.tree): ProviderCapabilities {
   const record = plantedRecord(plantedCapabilitiesCatalog(), id);
-  const composed = recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session.calls);
+  const composed = recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session);
   return JSON.parse(JSON.stringify(composed)) as ProviderCapabilities;
 }

@@ -4,18 +4,14 @@ import { fingerprintInfluxql, influxqlRowCapAdvice } from "@/lib/agent/languages
 import { fingerprintKubectl, kubectlRowCapAdvice } from "@/lib/agent/languages/kubectl/adapter";
 import { fingerprintLibredbkv, libredbkvRowCapAdvice } from "@/lib/agent/languages/libredbkv/adapter";
 import { fingerprintMongo, mongoRowCapAdvice } from "@/lib/agent/languages/mongo/adapter";
-import { fingerprintWeaviateapi, weaviateapiRowCapAdvice } from "@/lib/agent/languages/weaviateapi/adapter";
-import { WEAVIATEAPI_MCP_FACET } from "@/lib/agent/languages/weaviateapi/mcp";
 import { fingerprintQdrantapi, qdrantapiRowCapAdvice } from "@/lib/agent/languages/qdrantapi/adapter";
-import { fingerprintMilvusrpc, milvusrpcRowCapAdvice } from "@/lib/agent/languages/milvusrpc/adapter";
 import { fingerprintRediscli, rediscliRowCapAdvice } from "@/lib/agent/languages/rediscli/adapter";
 import { etcdctlRowCapAdvice, fingerprintEtcdctl } from "@/lib/agent/languages/etcdctl/adapter";
 import { fingerprintOxiacli, oxiacliRowCapAdvice } from "@/lib/agent/languages/oxiacli/adapter";
 import { fingerprintRabbitread, rabbitreadRowCapAdvice } from "@/lib/agent/languages/rabbitread/adapter";
 import { fingerprintS3api, s3apiRowCapAdvice } from "@/lib/agent/languages/s3api/adapter";
 import { fingerprintFsquery, fsqueryRowCapAdvice } from "@/lib/agent/languages/fsquery/adapter";
-import { fingerprintSnmpget, snmpgetRowCapAdvice } from "@/lib/agent/languages/snmpget/adapter";
-import { languageServer, languageServerPack, workflowToolRules } from "@/lib/agent/languages/server";
+import { languageServer, languageServerPack } from "@/lib/agent/languages/server";
 import {
   admitLibredbkvStatement,
   LIBREDBKV_AGENT_MAX_STATEMENT_CHARS,
@@ -33,23 +29,11 @@ import {
   cypherAgentReadInput,
 } from "@/lib/db/operations/cypher-admission";
 import {
-  admitWeaviateapiStatement,
-  WEAVIATEAPI_AGENT_MAX_STATEMENT_CHARS,
-  weaviateapiAgentReadInput,
-} from "@/lib/db/operations/weaviateapi-admission";
-import { WEAVIATE_AGENT_SENTENCES } from "@/lib/languages/weaviateapi/metadata-request";
-import {
   admitQdrantapiStatement,
   QDRANTAPI_AGENT_MAX_STATEMENT_CHARS,
   qdrantapiAgentReadInput,
 } from "@/lib/db/operations/qdrantapi-admission";
 import { QDRANT_AGENT_SENTENCES } from "@/lib/db/providers/vector/qdrant/metadata-request";
-import {
-  admitMilvusrpcStatement,
-  MILVUSRPC_AGENT_MAX_STATEMENT_CHARS,
-  milvusrpcAgentReadInput,
-} from "@/lib/db/operations/milvusrpc-admission";
-import { MILVUS_AGENT_SENTENCES } from "@/lib/db/providers/vector/milvus/metadata-request";
 import {
   admitRediscliStatement,
   REDISCLI_AGENT_MAX_STATEMENT_CHARS,
@@ -86,12 +70,6 @@ import {
   fsqueryAgentReadInput,
 } from "@/lib/db/operations/fsquery-admission";
 import { FIRESTORE_AGENT_SENTENCES } from "@/lib/db/providers/document/firestore/agent-statement";
-import {
-  admitSnmpgetStatement,
-  SNMPGET_AGENT_MAX_STATEMENT_CHARS,
-  snmpgetAgentReadInput,
-} from "@/lib/db/operations/snmpget-admission";
-import { SNMP_AGENT_SENTENCES } from "@/lib/db/providers/network/snmp/agent-statement";
 import { INFLUXQL_AGENT_SENTENCES } from "@/lib/languages/influxql/agent-statement";
 import { INFLUXQL_POLICY_SENTENCES } from "@/lib/languages/influxql/policy";
 import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
@@ -473,102 +451,6 @@ describe("the influxql language's server adapter and admission", () => {
   });
 });
 
-describe("the weaviateapi language's server adapter and admission", () => {
-  test("the fingerprint is the request as the reader reads it, so one read written three ways is one identity", () => {
-    const one = fingerprintWeaviateapi("GET /v1/nodes?output=verbose");
-    expect(fingerprintWeaviateapi("// shard rows\nGET /v1/nodes?output=verbose")).toBe(one);
-    expect(fingerprintWeaviateapi("GET   /v1/nodes?output=verbose")).toBe(one);
-    expect(fingerprintWeaviateapi("GET /v1/nodes?output=minimal")).not.toBe(one);
-    expect(fingerprintWeaviateapi("GET /v1/schema/Note")).not.toBe(fingerprintWeaviateapi("GET /v1/schema/Doc"));
-    expect(fingerprintWeaviateapi('POST /v1/aggregate/Note {"tenant": "a"}')).not.toBe(
-      fingerprintWeaviateapi('POST /v1/aggregate/Note {"tenant": "b"}'),
-    );
-  });
-
-  test("the agent's statement tool and the MCP tool describe a verbose node read alike, as the collections on each node", () => {
-    const verbose = "?output=verbose for the collections on each node";
-    const agent = languageServerPack("weaviateapi").toolOverrides.investigation?.run_read_query?.description ?? "";
-    const mcp = WEAVIATEAPI_MCP_FACET.describe({ engines: "Weaviate", limits: "Limits" });
-    for (const description of [agent, mcp]) {
-      expect(description).toContain(verbose);
-      expect(description).not.toMatch(/shard rows|shard and object counts/);
-    }
-  });
-
-  test("the fingerprint is total: a refused request is identified by its raw text, so it is refused again", () => {
-    const raw = "GET /v1/objects?class=Note";
-    expect(fingerprintWeaviateapi(raw)).toBe(fingerprintWeaviateapi(raw));
-    expect(fingerprintWeaviateapi(raw)).toMatch(/^[0-9a-f]{64}$/);
-    expect(fingerprintWeaviateapi(`${raw} `)).not.toBe(fingerprintWeaviateapi(raw));
-  });
-
-  test("every advice key of the weaviateapi copy has its own sentence", () => {
-    const generic = weaviateapiRowCapAdvice("GET /v1/objects?class=Note", "200");
-    const requestFor: Readonly<Record<string, string>> = {
-      schema: "GET /v1/schema",
-      tenants: "GET /v1/schema/Tenanted/tenants",
-      nodes: "GET /v1/nodes?output=verbose",
-    };
-    expect([...AGENT_LANGUAGE_COPY.weaviateapi.adviceKeys].sort()).toEqual(["nodes", "schema", "tenants"]);
-    for (const key of AGENT_LANGUAGE_COPY.weaviateapi.adviceKeys) {
-      expect(weaviateapiRowCapAdvice(requestFor[key] as string, "200"), key).not.toBe(generic);
-    }
-    expect(weaviateapiRowCapAdvice("GET /v1/nodes/Note?output=verbose", "200")).toBe(
-      weaviateapiRowCapAdvice("GET /v1/nodes", "200"),
-    );
-    expect(weaviateapiRowCapAdvice("GET /v1/schema", "200")).toContain("GET /v1/schema/{collection}");
-  });
-
-  test("a request without advice of its own, or one that is refused, gets the generic sentence", () => {
-    const generic =
-      "Ask for at most 200 rows: read one collection, tenant or node instead of the whole list, and run it again.";
-    expect(weaviateapiRowCapAdvice("GET /v1/aliases", "200")).toBe(generic);
-    expect(weaviateapiRowCapAdvice("GET /v1/objects?class=Note", "200")).toBe(generic);
-    expect(languageServer("weaviateapi").shapeAdvice).toContain("a valid Weaviate request");
-  });
-
-  test("the admission is the provider's reader, plus a length the agent's contract names", () => {
-    expect(admitWeaviateapiStatement("GET /v1/schema")).toBeNull();
-    expect(admitWeaviateapiStatement("GET /v1/objects?class=Note")).toEqual({
-      code: "metadata-only",
-      message: WEAVIATE_AGENT_SENTENCES.metadataOnly("GET /v1/objects"),
-    });
-    expect(admitWeaviateapiStatement('POST /v1/aggregate/Note {"groupBy": "body"}')).toEqual({
-      code: "aggregate-shape",
-      message: WEAVIATE_AGENT_SENTENCES.aggregateShape("groupBy"),
-    });
-    expect(admitWeaviateapiStatement("DELETE /v1/schema/Note")?.code).toBe("request");
-    const long = `GET /v1/meta ${"/".repeat(WEAVIATEAPI_AGENT_MAX_STATEMENT_CHARS)}`;
-    expect(admitWeaviateapiStatement(long)).toEqual({
-      code: "agent-too-large",
-      message: `The request is longer than ${WEAVIATEAPI_AGENT_MAX_STATEMENT_CHARS} characters, the most an agent read takes: shorten it. Nothing was sent.`,
-    });
-    expect(languageServer("weaviateapi").admit?.("GET /v1/meta")).toBeNull();
-  });
-
-  test("an ungrounded run is sent to a read it holds, and plan mode is told none of the reader's rules", () => {
-    const ungrounded = languageServerPack("weaviateapi").grounding.ungrounded;
-    expect(ungrounded?.("The capture failed.", { singular: "collection", plural: "collections" })).toBe(
-      "The capture failed.\nSo nothing about this database has been established for you: not one collection name. Read what you need with run_read_query, starting with GET /v1/schema.",
-    );
-    expect(languageServerPack("weaviateapi").grounding.planningRules).toBeUndefined();
-  });
-
-  test("the descriptor's input is strict, carries the request, and refuses what the admission refuses", () => {
-    expect(weaviateapiAgentReadInput.safeParse({ statement: "GET /v1/meta" }).success).toBe(true);
-    expect(weaviateapiAgentReadInput.safeParse({ statement: "GET /v1/meta", sql: "x" }).success).toBe(false);
-    const refused = weaviateapiAgentReadInput.safeParse({ statement: "GET /v1/objects?class=Note" });
-    expect(refused.success).toBe(false);
-    expect(refused.error?.issues[0]?.path).toEqual(["statement"]);
-    expect(refused.error?.issues[0]?.message).toBe(WEAVIATE_AGENT_SENTENCES.metadataOnly("GET /v1/objects"));
-  });
-
-  test("only the investigation and the operations workflow are offered: nothing else reads metadata alone", () => {
-    expect(Object.keys(AGENT_WORKFLOW_VARIANTS.weaviateapi).sort()).toEqual(["investigation", "operations"]);
-    expect(AGENT_WORKFLOW_VARIANTS.weaviateapi.investigation?.canAutoExecute).toBe(false);
-  });
-});
-
 describe("the qdrantapi language's server adapter and admission", () => {
   test("the fingerprint is the request as the reader reads it, so one read written three ways is one identity", () => {
     const one = fingerprintQdrantapi("POST /collections/plain/points/count");
@@ -713,121 +595,6 @@ describe("the cypher language's server adapter and admission", () => {
     expect(refused.success).toBe(false);
     expect(refused.error?.issues[0]?.path).toEqual(["statement"]);
     expect(refused.error?.issues[0]?.message).toContain("An agent statement has no carriage return");
-  });
-});
-
-describe("the milvusrpc language's server adapter and admission", () => {
-  const describe_ = (body: string) => `POST /v2/vectordb/collections/describe\n${body}`;
-
-  test("the fingerprint is the request as the reader reads it, so one read written three ways is one identity", () => {
-    const one = fingerprintMilvusrpc(describe_('{"collectionName": "docs"}'));
-    expect(fingerprintMilvusrpc(`# a describe\n${describe_('{"collectionName": "docs"}')}`)).toBe(one);
-    expect(fingerprintMilvusrpc('POST collections/describe\n{"collectionName": "docs"}')).toBe(one);
-    expect(fingerprintMilvusrpc(describe_('{"dbName": "default", "collectionName": "docs"}'))).toBe(one);
-    expect(fingerprintMilvusrpc(describe_('{"collectionName": "other"}'))).not.toBe(one);
-    expect(fingerprintMilvusrpc("POST /v2/vectordb/collections/list")).not.toBe(
-      fingerprintMilvusrpc("POST /v2/vectordb/databases/list"),
-    );
-  });
-
-  test("the fingerprint is total: a refused request is identified by its raw text, so it is refused again", () => {
-    const raw = 'POST /v2/vectordb/entities/get\n{"collectionName": "docs", "id": 1}';
-    expect(fingerprintMilvusrpc(raw)).toBe(fingerprintMilvusrpc(raw));
-    expect(fingerprintMilvusrpc(raw)).toMatch(/^[0-9a-f]{64}$/);
-    expect(fingerprintMilvusrpc(`${raw} `)).not.toBe(fingerprintMilvusrpc(raw));
-  });
-
-  test("every advice key of the milvusrpc copy has its own sentence", () => {
-    const generic = milvusrpcRowCapAdvice("POST /v2/vectordb/entities/query", "200");
-    const requestFor: Readonly<Record<string, string>> = {
-      databases: "POST /v2/vectordb/databases/list",
-      collections: "POST /v2/vectordb/collections/list",
-      collection: describe_('{"collectionName": "docs"}'),
-      partitions: 'POST /v2/vectordb/partitions/list\n{"collectionName": "docs"}',
-      aliases: 'POST /v2/vectordb/aliases/list\n{"collectionName": "docs"}',
-    };
-    expect([...AGENT_LANGUAGE_COPY.milvusrpc.adviceKeys].sort()).toEqual([
-      "aliases",
-      "collection",
-      "collections",
-      "databases",
-      "partitions",
-    ]);
-    for (const key of AGENT_LANGUAGE_COPY.milvusrpc.adviceKeys) {
-      expect(milvusrpcRowCapAdvice(requestFor[key] as string, "200"), key).not.toBe(generic);
-      expect(milvusrpcRowCapAdvice(requestFor[key] as string, "200"), key).toContain("Ask for at most 200 rows");
-    }
-  });
-
-  test("a budget of one row says row, not rows, in every sentence", () => {
-    expect(milvusrpcRowCapAdvice("POST /v2/vectordb/databases/list", "1")).toBe(
-      "Ask for at most 1 row: read the connection's own database with databases/describe instead of the whole list, and run it again.",
-    );
-    expect(milvusrpcRowCapAdvice("POST /v2/vectordb/collections/list", "1")).toBe(
-      "Ask for at most 1 row: read one collection with collections/describe instead of the whole list, and run it again.",
-    );
-    expect(milvusrpcRowCapAdvice(describe_('{"collectionName": "docs"}'), "1")).toBe(
-      "Ask for at most 1 row: read the collection's indexes with indexes/list, or its row count with collections/get_stats, instead of every field, and run it again.",
-    );
-    expect(milvusrpcRowCapAdvice('POST /v2/vectordb/partitions/list\n{"collectionName": "docs"}', "1")).toBe(
-      "Ask for at most 1 row: read the collection's load state or row count instead of every partition, and run it again.",
-    );
-    expect(milvusrpcRowCapAdvice('POST /v2/vectordb/aliases/list\n{"collectionName": "docs"}', "1")).toBe(
-      "Ask for at most 1 row: read one alias with aliases/describe and an aliasName instead of the collection's whole list, and run it again.",
-    );
-    expect(milvusrpcRowCapAdvice("POST /v2/vectordb/entities/query", "1")).toBe(
-      "Ask for at most 1 row: read one collection instead of the whole list, and run it again.",
-    );
-  });
-
-  test("a request without advice of its own, or one that is refused, gets the generic sentence", () => {
-    const generic = "Ask for at most 200 rows: read one collection instead of the whole list, and run it again.";
-    expect(milvusrpcRowCapAdvice('POST /v2/vectordb/indexes/list\n{"collectionName": "docs"}', "200")).toBe(generic);
-    expect(milvusrpcRowCapAdvice("POST /v2/vectordb/entities/query", "200")).toBe(generic);
-    expect(languageServer("milvusrpc").shapeAdvice).toContain("a valid Milvus request");
-  });
-
-  test("the admission is the provider's reader, plus a length the agent's contract names", () => {
-    expect(admitMilvusrpcStatement("POST /v2/vectordb/collections/list")).toBeNull();
-    expect(admitMilvusrpcStatement('POST /v2/vectordb/entities/get\n{"collectionName": "docs", "id": 1}')).toEqual({
-      code: "metadata-only",
-      message: MILVUS_AGENT_SENTENCES.metadataOnly("entities/get"),
-    });
-    expect(admitMilvusrpcStatement('POST /v2/vectordb/collections/load\n{"collectionName": "docs"}')?.code).toBe(
-      "request",
-    );
-    const long = `POST /v2/vectordb/collections/list\n{"dbName": "${"a".repeat(MILVUSRPC_AGENT_MAX_STATEMENT_CHARS)}"}`;
-    expect(admitMilvusrpcStatement(long)).toEqual({
-      code: "agent-too-large",
-      message: `The request is longer than ${MILVUSRPC_AGENT_MAX_STATEMENT_CHARS} characters, the most an agent read takes: shorten it. Nothing was sent.`,
-    });
-    expect(languageServer("milvusrpc").admit?.("POST /v2/vectordb/databases/list")).toBeNull();
-  });
-
-  test("an ungrounded run is sent to a read it holds, and plan mode is told none of the reader's rules", () => {
-    const ungrounded = languageServerPack("milvusrpc").grounding.ungrounded;
-    expect(ungrounded?.("The capture failed.", { singular: "collection", plural: "collections" })).toBe(
-      "The capture failed.\nSo nothing about this database has been established for you: not one collection name. Read what you need with run_read_query, starting with POST /v2/vectordb/collections/list.",
-    );
-    expect(languageServerPack("milvusrpc").grounding.planningRules).toBeUndefined();
-  });
-
-  test("the descriptor's input is strict, carries the request, and refuses what the admission refuses", () => {
-    expect(milvusrpcAgentReadInput.safeParse({ statement: "POST /v2/vectordb/collections/list" }).success).toBe(true);
-    expect(
-      milvusrpcAgentReadInput.safeParse({ statement: "POST /v2/vectordb/collections/list", sql: "x" }).success,
-    ).toBe(false);
-    const refused = milvusrpcAgentReadInput.safeParse({
-      statement: 'POST /v2/vectordb/entities/query\n{"collectionName": "docs", "filter": "id > 0"}',
-    });
-    expect(refused.success).toBe(false);
-    expect(refused.error?.issues[0]?.path).toEqual(["statement"]);
-    expect(refused.error?.issues[0]?.message).toBe(MILVUS_AGENT_SENTENCES.metadataOnly("entities/query"));
-  });
-
-  test("only the investigation and the operations workflow are offered: nothing else reads metadata alone", () => {
-    expect(Object.keys(AGENT_WORKFLOW_VARIANTS.milvusrpc).sort()).toEqual(["investigation", "operations"]);
-    expect(AGENT_WORKFLOW_VARIANTS.milvusrpc.investigation?.canAutoExecute).toBe(false);
   });
 });
 
@@ -1242,86 +1009,5 @@ describe("the fsquery language's server adapter and admission", () => {
   test("only the investigation and the operations workflow are offered: nothing else reads metadata alone", () => {
     expect(Object.keys(AGENT_WORKFLOW_VARIANTS.fsquery).sort()).toEqual(["investigation", "operations"]);
     expect(AGENT_WORKFLOW_VARIANTS.fsquery.investigation?.canAutoExecute).toBe(false);
-  });
-});
-
-describe("the snmpget language's server adapter and admission", () => {
-  const READ = "get sysDescr.0";
-  const WITHHELD =
-    "Withheld from agent mode are SNMP-TARGET-MIB (1.3.6.1.6.3.12), SNMP-NOTIFICATION-MIB (1.3.6.1.6.3.13), SNMP-PROXY-MIB (1.3.6.1.6.3.14), SNMP-USER-BASED-SM-MIB (1.3.6.1.6.3.15), SNMP-VIEW-BASED-ACM-MIB (1.3.6.1.6.3.16) and SNMP-COMMUNITY-MIB (1.3.6.1.6.3.18), the transport security modules SNMP-SSH-TM-MIB (1.3.6.1.2.1.189), SNMP-TSM-MIB (1.3.6.1.2.1.190) and SNMP-TLS-TM-MIB (1.3.6.1.2.1.198), SNMP-USM-DH-OBJECTS-MIB (1.3.6.1.3.101) and Net-SNMP's NET-SNMP-VACM-MIB (1.3.6.1.4.1.8072.1.9), since they hold community strings, user names, keys and access rules, and HOST-RESOURCES-MIB::hrSWRun (1.3.6.1.2.1.25.4), the running processes, NET-SNMP-AGENT-MIB::nsExtensions (1.3.6.1.4.1.8072.1.3), UCD-SNMP-MIB::extTable (1.3.6.1.4.1.2021.8) and UCD-SNMP-MIB::prErrFixCmd (1.3.6.1.4.1.2021.2.1.103), the commands the agent runs and what they print, and CISCO-CONFIG-COPY-MIB (1.3.6.1.4.1.9.9.96) and CISCO-FLASH-MIB::ciscoFlashCopyTable (1.3.6.1.4.1.9.9.10.1.2.1), the file copies and their servers' logins, since a command line, a script's output and a copy's login can carry credentials; every other identifier under 1.3.6.1.6.3, the engine and MPD objects among them, is readable, and a walk that covers a withheld module steps over that module and answers the rest. Nothing of a withheld module is read or answered.";
-
-  test("the fingerprint is the plan the reader sends, so one read written two ways is one identity", () => {
-    const one = fingerprintSnmpget(READ);
-    expect(fingerprintSnmpget("  get   .1.3.6.1.2.1.1.1.0 ")).toBe(one);
-    expect(fingerprintSnmpget("get sysName.0")).not.toBe(one);
-    expect(fingerprintSnmpget("next sysDescr.0")).not.toBe(one);
-  });
-
-  test("the fingerprint is total: a refused statement is identified by its raw text, so it is refused again", () => {
-    const raw = "set sysName.0 s x";
-    expect(fingerprintSnmpget(raw)).toBe(fingerprintSnmpget(raw));
-    expect(fingerprintSnmpget(raw)).toMatch(/^[0-9a-f]{64}$/);
-    expect(fingerprintSnmpget(`${raw} `)).not.toBe(fingerprintSnmpget(raw));
-  });
-
-  test("the row-cap advice names a narrower subtree, never a cut", () => {
-    expect(AGENT_LANGUAGE_COPY.snmpget.adviceKeys).toEqual([]);
-    expect(snmpgetRowCapAdvice(READ, "2")).toBe(
-      "Ask for at most 2 rows: get and next answer one row per object they name, walk one row per instance under its subtree and table one row per index, so walk a narrower subtree (one column, such as ifDescr, rather than ifEntry) or name the instances with get.",
-    );
-    expect(snmpgetRowCapAdvice(READ, "1")).toBe(
-      "Ask for at most 1 row: get and next answer one row per object they name, walk one row per instance under its subtree and table one row per index, so walk a narrower subtree (one column, such as ifDescr, rather than ifEntry) or name the instances with get.",
-    );
-    expect(languageServer("snmpget").shapeAdvice).toContain("a valid console command");
-  });
-
-  test("the grounding advice names what grounding carries, the catalog's declarations, and the withheld modules", () => {
-    const advice = languageServerPack("snmpget").grounding.omissionAdvice;
-    expect(advice).toContain(
-      "Object groups are listed from the bundled MIB modules with their declared columns, never with a value.",
-    );
-    expect(advice).toContain(WITHHELD);
-    const rule = workflowToolRules().snmpget.investigation as string;
-    expect(rule).toContain(WITHHELD);
-    expect(rule).toContain(
-      "a walk or table covering one, such as walk mib-2 (1.3.6.1.2.1) or walk 1.3.6.1.4.1, steps over it",
-    );
-  });
-
-  test("the admission is the provider's reader, plus a length the agent's contract names", () => {
-    expect(admitSnmpgetStatement(READ)).toBeNull();
-    expect(admitSnmpgetStatement("")).toEqual({ code: "request", message: SNMP_AGENT_SENTENCES.empty });
-    expect(admitSnmpgetStatement("walk 1.3.6.1.4.1.8072.1.9")?.code).toBe("withheld");
-    expect(admitSnmpgetStatement("walk 1.3.6.1.4.1")).toBeNull();
-    // The admission reads a walk's limit as the provider does, whatever the run's row budget.
-    expect(admitSnmpgetStatement("walk ifDescr limit 600")).toBeNull();
-    const long = `get ${"1.".repeat(SNMPGET_AGENT_MAX_STATEMENT_CHARS)}1`;
-    expect(admitSnmpgetStatement(long)).toEqual({
-      code: "agent-too-large",
-      message: `The command is longer than ${SNMPGET_AGENT_MAX_STATEMENT_CHARS} characters, the most an agent read takes: shorten it. Nothing was sent.`,
-    });
-    expect(languageServer("snmpget").admit?.(READ)).toBeNull();
-  });
-
-  test("an ungrounded run is sent to a read it holds and told what is withheld; plan mode is told none of the reader's rules", () => {
-    const ungrounded = languageServerPack("snmpget").grounding.ungrounded;
-    expect(ungrounded?.("The capture failed.", { singular: "object group", plural: "object groups" })).toBe(
-      `The capture failed.\nSo nothing about this agent has been established for you: not one object group name. ${WITHHELD} Read what you need with run_read_query, starting with get sysDescr.0 sysUpTime.0.`,
-    );
-    expect(languageServerPack("snmpget").grounding.planningRules).toBeUndefined();
-  });
-
-  test("the descriptor's input is strict, carries the statement, and refuses what the admission refuses", () => {
-    expect(snmpgetAgentReadInput.safeParse({ statement: READ }).success).toBe(true);
-    expect(snmpgetAgentReadInput.safeParse({ statement: READ, sql: "x" }).success).toBe(false);
-    const refused = snmpgetAgentReadInput.safeParse({ statement: "set sysName.0 s x" });
-    expect(refused.success).toBe(false);
-    expect(refused.error?.issues[0]?.path).toEqual(["statement"]);
-    expect(refused.error?.issues[0]?.message).toStartWith("`set` is not a command this provider has");
-  });
-
-  test("only the investigation and the operations workflow are offered", () => {
-    expect(Object.keys(AGENT_WORKFLOW_VARIANTS.snmpget).sort()).toEqual(["investigation", "operations"]);
-    expect(AGENT_WORKFLOW_VARIANTS.snmpget.investigation?.canAutoExecute).toBe(false);
   });
 });

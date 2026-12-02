@@ -2,6 +2,7 @@ import type * as Monaco from "monaco-editor";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { ConsoleLanguage } from "@/lib/editor/console-language";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
+import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { DatabaseType } from "@/lib/types";
 
@@ -24,13 +25,24 @@ export interface EditorCompletionContext {
   readonly schemaCache: SchemaCompletionCache;
   /** The schema context as parsed, for a source that reads paths rather than the SQL cache's names. */
   readonly schemaObjects: readonly EditorSchemaObject[];
+  /**
+   * The connection's type as the editor was handed it. No completion source reads it: the SQL source reads `sqlText`.
+   * It stays a member of this published type until the library's next major (tests/unit/exports-database-type.test.ts).
+   */
   readonly databaseType?: DatabaseType;
+  /**
+   * The grammar row an SQL tab's completion reads, the one the connected engine's catalog entry composes (`sqlTextOf`
+   * in src/lib/db/sql-grammar), Studio's no-connection row with no connection open; null where the entry serves no SQL
+   * text, and for a tab in another language: the SQL source then registers nothing.
+   */
+  readonly sqlText: SqlGrammarSpec | null;
   readonly capabilities?: ProviderCapabilities;
 }
 
 /**
  * One Monaco language the query editor renders, declared by whoever owns it: the provider whose console language it
- * is, or the shared SQL layer for `sql`. The registry in `./index.ts` collects them, and the editor reads nothing else.
+ * is, or the shared SQL layer for `sql`; or composed from a console a declaration states as data. The registry in
+ * `./index.ts` collects them, and the editor reads nothing else.
  */
 export interface EditorLanguageContribution {
   /** The Monaco language id, which is also this contribution's key in the registry. */
@@ -53,6 +65,7 @@ export interface EditorLanguageContribution {
   /**
    * What Format writes for the editor's text; absent, the tab has no Format button and the shortcut does nothing.
    * `grammar` is the connection's SQL grammar, which the SQL formatter reads its language from; the others ignore it.
+   * A console composed from data has the console formatter bound to its dialect where a route of it takes a body.
    */
   readonly format?: (text: string, grammar?: SqlGrammar) => string;
   /**

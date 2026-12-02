@@ -19,6 +19,8 @@ import type { DatabaseType } from "@/lib/types";
 import { toolsNamedIn } from "../../../helpers/agent-tool-rules";
 import { legacyRegisterEngines, legacyStatementLanguageTable } from "../../../helpers/legacy-register";
 import { BUNDLED_CLIENT_PACKS, workflowAvailability } from "../../../helpers/bundled-agent-registry";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
@@ -59,30 +61,11 @@ const DIALECT_MEMBER_OF: Readonly<Record<(typeof ARMED_TOOLS)[number], keyof Age
 };
 
 /**
- * The offered dialect-bound tools whose member is unsupported, exactly. `profile_table` on DuckDB is offered and
- * refuses with `UNSUPPORTED_DIALECT` (B111). Held both ways, so the entry goes when DuckDB gains a composition.
+ * The offered dialect-bound tools whose member is unsupported, exactly, each engine's `unservedAgentOffers` in its
+ * census module (tests/helpers/engine-census/), with the reason beside it. Held both ways, so an entry goes when the
+ * engine's dialect gains the member.
  */
-const UNSERVED_OFFERS: Readonly<Partial<Record<DatabaseType, readonly AgentToolName[]>>> = {
-  duckdb: ["profile_table"],
-  clickhouse: ["profile_table"],
-  influxdb3: ["profile_table"],
-  // The catalog-only workflows open on Elasticsearch and offer both; it composes no estimating plan and no profile.
-  elasticsearch: ["inspect_plan", "profile_table"],
-  // The same on OpenSearch, for the same reasons.
-  opensearch: ["inspect_plan", "profile_table"],
-  // And on Oracle, whose EXPLAIN PLAN writes into PLAN_TABLE, refused to its read-only user.
-  oracle: ["inspect_plan", "profile_table"],
-  // And on Db2, whose EXPLAIN writes into the explain tables, which the agent user may not write.
-  db2: ["inspect_plan", "profile_table"],
-  // And on Cassandra, since CQL has no EXPLAIN.
-  cassandra: ["inspect_plan", "profile_table"],
-  // And on Couchbase, since the agent path sends only a SELECT, never an EXPLAIN.
-  couchbase: ["inspect_plan", "profile_table"],
-  // And on Druid, for the same reason.
-  druid: ["inspect_plan", "profile_table"],
-  // And on Trino, for the same reason.
-  trino: ["inspect_plan", "profile_table"],
-};
+const unservedOffers = (type: DatabaseType): readonly AgentToolName[] => censusOf(type).unservedAgentOffers;
 
 /**
  * The engines whose catalog read maps the engine's own rows into the catalog rows the core reads, exactly: an engine
@@ -390,7 +373,9 @@ test.each([...AGENT_EXECUTION])(
 );
 
 test("the unserved offers name only engines that speak a language", () => {
-  for (const type of Object.keys(UNSERVED_OFFERS)) expect<readonly string[]>(ENGINES).toContain(type);
+  const unserving = legacyEngineIds().filter((type) => unservedOffers(type).length > 0);
+  expect(unserving.length).toBeGreaterThan(0);
+  for (const type of unserving) expect<readonly string[]>(ENGINES).toContain(type);
 });
 
 describe.each(ENGINES)("%s", (type) => {
@@ -450,7 +435,7 @@ describe.each(ENGINES)("%s", (type) => {
         }
       }
     }
-    expect([...unserved].sort()).toEqual([...(UNSERVED_OFFERS[type] ?? [])].sort());
+    expect([...unserved].sort()).toEqual([...unservedOffers(type)].sort());
   });
 
   test("declares a catalog row mapper exactly where it is listed, and that mapper holds the contract", () => {

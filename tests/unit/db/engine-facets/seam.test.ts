@@ -1,7 +1,8 @@
 /**
  * The seam around each engine's facets module: a row module imports only the contract's types, and only as types, so it
- * loads nothing at run time and one engine's declaration can never reach another's. The registry index imports each
- * engine's module, the contract types and the type-id reader, and nothing else, so reading a row loads no provider.
+ * loads nothing at run time and one engine's declaration can never reach another's. The registry index, the legacy
+ * module index `bun run engines:generate` writes, imports each engine's module and the contract types, and nothing
+ * else, so reading a row loads no provider.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -10,7 +11,7 @@ import ts from "typescript";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
-const INDEX = join(ROOT, "src/lib/db/engine-facets/index.ts");
+const INDEX = join(ROOT, "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts");
 const ALL: readonly string[] = [...EXTERNAL_DATABASE_TYPES, "libredb"].sort();
 
 const TYPES = "@/lib/db/engine-facets/types";
@@ -111,15 +112,11 @@ describe("the engine facets modules", () => {
     }
   });
 
-  test("the registry index imports each engine's module, the contract types and the type-id reader, and nothing else", () => {
+  test("the registry index imports each engine's module and the contract types, and nothing else", () => {
     const others = importFacts(INDEX, readFileSync(INDEX, "utf8"))
       .filter(({ specifier }) => !specifier.startsWith(PROVIDERS))
       .map(({ specifier, typeOnly }) => `${specifier}${typeOnly ? " (type only)" : ""}`)
       .sort();
-    expect(others).toEqual([
-      "./types (type only)",
-      "@/lib/db/engine-catalog/catalog.generated (type only)",
-      "@/lib/db/type-id",
-    ]);
+    expect(others).toEqual(["./catalog.generated (type only)", "@/lib/db/engine-facets/types (type only)"]);
   });
 });

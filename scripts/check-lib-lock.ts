@@ -13,6 +13,11 @@
  * 2. It packs the repository with `bun pm pack` and extracts it to `<os.tmpdir()>/lib-lock-<random>/node_modules/<name>/`
  *    (scripts/check-lib-load.mjs's `packPackage`), and fails when the packed package lacks the launcher, its helper
  *    module, its package.json or the lock module, or when the lock module does not begin with acorn's license notice.
+ *    It reads the packed bundled providers directory `dist/providers` back with the bundled lock's own read
+ *    (`readBundledProvidersLock`) and fails on a lock refused as a whole, one whose entry holds a grant among them, and
+ *    on each package the read does not verify: the published library admits the packages its build composed with no
+ *    lock read at run time, so the bytes the tarball ships are verified here, on the packed copy, as the place step
+ *    verified the repository's dist before packing (scripts/library-providers.ts).
  * 3. It writes a probe providers directory under the temporary root: an unscoped and a scoped package, each importing a
  *    `node:` built-in and a relative module, with engine ids that name no engine.
  * 4. It runs `node <package>/bin/studio.js providers lock --dir <probe>` with a 512 MB heap and a 120 s timeout, without
@@ -43,7 +48,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MANIFEST_FILE_NAME } from "../src/lib/provider-host/provider-artifact";
-import { readProvidersLock } from "../src/lib/provider-host/providers-lock";
+import { readBundledProvidersLock, readProvidersLock } from "../src/lib/provider-host/providers-lock";
 import { LOCK_FILE_NAME } from "../src/lib/provider-host/providers-lock-format";
 import { ancestorNodeModules, childEnvironment, packPackage } from "./check-lib-load.mjs";
 import { USAGE } from "./providers-lock";
@@ -133,11 +138,37 @@ function spawn(command: string, args: readonly string[], options: { cwd: string;
   return { status: result.status, out: lines(result.stdout), err: lines(result.stderr) };
 }
 
-/** What the check found: one sentence per failure, the packages the reader verified, and each step it did not run. */
+/**
+ * What the check found: one sentence per failure, the packages the reader verified in the packed command's lock, the
+ * packages of the packed bundled providers directory it verified, and each step it did not run.
+ */
 export interface LibLockResult {
   readonly failures: string[];
   readonly packages: string[];
+  readonly bundled: string[];
   readonly notRun: string[];
+}
+
+/** The failures of the packed bundled providers directory `providers` read back against its lock, and what it verified. */
+function bundledReadBack(providers: string): { failures: string[]; bundled: string[] } {
+  const read = readBundledProvidersLock(providers);
+  if (!read.read) {
+    return {
+      failures: [`the packed bundled providers directory's lock is refused: ${read.refusal.sentence}`],
+      bundled: [],
+    };
+  }
+  const failures: string[] = [];
+  const bundled: string[] = [];
+  for (const pkg of read.packages) {
+    if (pkg.verified) bundled.push(`${pkg.name} ${pkg.version}`);
+    else {
+      failures.push(
+        `the packed bundled providers directory dist/providers does not verify ${pkg.name} ${pkg.version} against its lock: ${pkg.refusal.sentence}`,
+      );
+    }
+  }
+  return { failures, bundled };
 }
 
 /**
@@ -158,20 +189,24 @@ export function checkLibLock({
 }): LibLockResult {
   const failures: string[] = [];
   const packages: string[] = [];
+  const bundled: string[] = [];
   const notRun: string[] = [];
   const ancestor = ancestorNodeModules(temp, fs.existsSync);
   if (ancestor !== null) {
     failures.push(
       `${ancestor} holds node_modules above the temporary root ${temp}, so the launcher could resolve what the package does not ship. Point TMPDIR (TEMP on Windows) at a directory with no node_modules above it.`,
     );
-    return { failures, packages, notRun };
+    return { failures, packages, bundled, notRun };
   }
 
   const { packageDir } = packPackage(root, temp, tar);
+  const readBack = bundledReadBack(path.join(packageDir, "dist", "providers"));
+  failures.push(...readBack.failures);
+  bundled.push(...readBack.bundled);
   const missing = PACKED_FILES.filter((file) => !fs.existsSync(path.join(packageDir, ...file.split("/"))));
   if (missing.length > 0) {
     failures.push(...missing.map((file) => `${file} is not in the packed package, so its lock command cannot run.`));
-    return { failures, packages, notRun };
+    return { failures, packages, bundled, notRun };
   }
   if (!fs.readFileSync(path.join(packageDir, LOCK_MODULE), "utf8").startsWith("/*\nThis module bundles acorn ")) {
     failures.push(
@@ -196,13 +231,13 @@ export function checkLibLock({
     failures.push(
       `${command} exited ${locked.status} and printed ${locked.out[0] ?? "nothing"} first, not Wrote ${lockFile}, and ${fs.existsSync(lockFile) ? "wrote" : "wrote no"} lock: ${locked.err.join(" ")}`,
     );
-    return { failures, packages, notRun };
+    return { failures, packages, bundled, notRun };
   }
 
   const read = readProvidersLock(probe, []);
   if (!read.read) {
     failures.push(`Studio's reader refused the lock the packed command wrote: ${read.refusal.sentence}`);
-    return { failures, packages, notRun };
+    return { failures, packages, bundled, notRun };
   }
   for (const pkg of read.packages) {
     if (pkg.verified) packages.push(`${pkg.name} ${pkg.version}`);
@@ -281,7 +316,7 @@ export function checkLibLock({
       );
     }
   }
-  return { failures, packages, notRun };
+  return { failures, packages, bundled, notRun };
 }
 
 function main(): number {
@@ -306,7 +341,7 @@ function main(): number {
   const seconds = ((performance.now() - started) / 1000).toFixed(1);
   if (result.failures.length === 0) {
     console.log(
-      `${PREFIX}: the packed providers lock wrote and Studio read ${result.packages.join(", ")} under Node ${spawnSync("node", ["--version"], { encoding: "utf8" }).stdout.trim()}`,
+      `${PREFIX}: the packed bundled providers directory verified ${result.bundled.length} packages against its lock, and the packed providers lock wrote and Studio read ${result.packages.join(", ")} under Node ${spawnSync("node", ["--version"], { encoding: "utf8" }).stdout.trim()}`,
     );
   }
   console.log(`${PREFIX}: ${result.failures.length} failures in ${seconds} s`);

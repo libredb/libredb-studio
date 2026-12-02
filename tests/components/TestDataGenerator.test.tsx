@@ -7,6 +7,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render as renderBare, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { TestDataGenerator } from "@/components/TestDataGenerator";
 import { TestDataGenerator as PublishedTestDataGenerator } from "@/exports/components";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
@@ -441,11 +442,73 @@ describe("TestDataGenerator", () => {
     expect(autoIncrSpan).not.toBeNull();
   });
 
+  // ── A package SQL engine's SQL writing from its catalog entry ───────────────
+
+  describe("a package SQL engine", () => {
+    const textAndDate: DetailedObject = {
+      name: "events",
+      kind: "table",
+      path: ["events"],
+      indexes: [],
+      columns: [
+        { name: "title", type: "VARCHAR(100)", nullable: false, isPrimary: false },
+        { name: "created_at", type: "TIMESTAMP", nullable: false, isPrimary: false },
+      ],
+    };
+
+    test("a package SQL engine's rows are written under its declared SQL writing", () => {
+      const { engine, catalog } = plantedSqlEngine({ edit: withPlantedSqlWriting });
+      const { container } = render(
+        <TestDataGenerator
+          isOpen
+          onClose={mock(() => {})}
+          tablePath={["events"]}
+          tableSchema={textAndDate}
+          databaseType={engine.id}
+          onExecuteQuery={mock(() => {})}
+        />,
+        { catalog },
+      );
+      const text = container.textContent ?? "";
+      expect(text).toContain("INSERT INTO events");
+      // Every value is the engine's declared literal, the text and the timestamp alike, which it writes as text.
+      const values = [...text.matchAll(/\(([^()]*)\)/g)]
+        .map((match) => match[1] ?? "")
+        .filter((row) => row.includes("'"));
+      expect(values.length).toBeGreaterThan(0);
+      for (const row of values) expect(row).toMatch(/^N'[^']*', N'[^']*'$/);
+    });
+
+    test("an engine whose entry states no SQL writing is refused test data by name", () => {
+      const { engine, catalog } = plantedSqlEngine({
+        edit: (declared) => {
+          (declared as Record<string, unknown>).sqlWriting = null;
+          (declared as Record<string, unknown>).migrationDdl = null;
+        },
+      });
+      expect(() =>
+        render(
+          <TestDataGenerator
+            isOpen
+            onClose={mock(() => {})}
+            tablePath={["events"]}
+            tableSchema={textAndDate}
+            databaseType={engine.id}
+            onExecuteQuery={mock(() => {})}
+          />,
+          { catalog },
+        ),
+      ).toThrow("Cannot generate test data: this engine's provider states no SQL writing.");
+    });
+  });
+
   // ── MongoDB insertMany JSON generation ──────────────────────────────────────
 
   // The JSON request is the engine's own grammar, written by its sql-writing row; a JSON engine whose row declares
   // none is refused in words rather than handed another engine's request.
   test("refuses a JSON language whose engine's writing row declares no document insert", () => {
+    // A planted package engine whose declared SQL writing states no document insert, its provider speaking JSON.
+    const { engine, catalog } = plantedSqlEngine({ edit: withPlantedSqlWriting });
     expect(() =>
       render(
         <TestDataGenerator
@@ -459,12 +522,13 @@ describe("TestDataGenerator", () => {
             indexes: [],
             columns: [{ name: "name", type: "VARCHAR(100)", nullable: false, isPrimary: false }],
           }}
-          databaseType="redis"
+          databaseType={engine.id}
           capabilities={capsOf({ queryLanguage: "json" })}
           onExecuteQuery={mock(() => {})}
         />,
+        { catalog },
       ),
-    ).toThrow("Cannot generate test data: the redis writing row declares no document insert.");
+    ).toThrow(`Cannot generate test data: the ${engine.id} writing row declares no document insert.`);
   });
 
   test("generates MongoDB insertMany JSON when queryLanguage is json", () => {

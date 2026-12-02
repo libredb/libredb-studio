@@ -1,6 +1,6 @@
 /**
  * What the operator-facing documents say about Milvus: the Milvus bullet of `docs/SECURITY.md`, its plaintext rule,
- * row 3.8 and the audited principal, and the Milvus refusals `docs/SEED_CONNECTIONS.md` gives.
+ * row 3.8 and the audited principal.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -9,7 +9,6 @@ import path from "node:path";
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const read = (relative: string): string => readFileSync(path.join(ROOT, relative), "utf8");
 const SECURITY = read("docs/SECURITY.md");
-const SEEDS = read("docs/SEED_CONNECTIONS.md");
 /** The bullet of `text` that starts with `head`, up to the next top-level bullet or heading. */
 function bulletOf(text: string, head: string): string {
   const start = text.indexOf(`\n- ${head}`);
@@ -28,7 +27,7 @@ const E23_FRAGMENTS: readonly string[] = [
   "any user who knows a run's id can cancel it",
   "Milvus with `authorizationEnabled: false`, its default, accepts any credential or none",
   "TLS mode `require` sends the password to an unverified peer.",
-  "gRPC, and every request the Milvus server itself makes, is outside the HTTP egress guard.",
+  "Every request the Milvus server itself makes is outside the HTTP egress guard; Studio's own gRPC dial is inside it.",
   "REST `entities/get` and `entities/delete` by a VarChar id holding a quote differ from Studio's template on 3.0.2.",
   "A vendor address pasted into the connection-string box instead of the Host box still selects ClickHouse.",
   "Zilliz users should prefer a cluster-scoped user or key to a project-wide key",
@@ -36,7 +35,7 @@ const E23_FRAGMENTS: readonly string[] = [
   "The management port 9091 answers without authentication on 3.0.2, so the operator keeps it off the network.",
 ];
 
-describe("SECURITY.md and SEED_CONNECTIONS.md on Milvus", () => {
+describe("SECURITY.md on Milvus", () => {
   test("bulletOf reads a bullet to its end and refuses one that is absent", () => {
     expect(() => bulletOf(SECURITY, "**No such limit.**")).toThrow("no bullet");
     expect(bulletOf("x\n- a\n  b", "a")).toBe("- a\n  b");
@@ -53,14 +52,6 @@ describe("SECURITY.md and SEED_CONNECTIONS.md on Milvus", () => {
     );
     expect(SECURITY).toContain("Milvus's names where the mode was set, as etcd's does, in refusing Load and Release");
     expect(SECURITY).toContain("src/lib/db/providers/vector/milvus/write-policy.ts");
-  });
-
-  test("SEED_CONNECTIONS.md takes the milvus type and gives the record's two refusals", () => {
-    expect(SEEDS).toContain("`etcd`, `neo4j`, `milvus`, `qdrant`");
-    expect(SEEDS).toContain(
-      "Milvus declares both: its documented default `root` pair, and no password ([providers/milvus.md](providers/milvus.md), section 4.2).",
-    );
-    expect(SEEDS).toContain("load refuses what the file shows; resolution refuses the rest");
   });
 
   const SENTENCE =

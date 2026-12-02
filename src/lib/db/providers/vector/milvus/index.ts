@@ -66,6 +66,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { assertReadOnlyBudget } from "@/lib/db/read-only-budget";
 import {
@@ -562,3 +563,11 @@ export class MilvusProvider extends BaseDatabaseProvider {
     return this.session?.options.principal;
   }
 }
+
+/**
+ * The `milvus` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `MilvusProvider`,
+ * unconnected. The execution context rides along, so an execution profile opens it read-only (vector-family spec E8).
+ */
+export const MILVUS_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new MilvusProvider(connection, options, context);

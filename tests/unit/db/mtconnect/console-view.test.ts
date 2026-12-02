@@ -12,6 +12,11 @@
  * pinned are asserted here against the shared parser itself rather than against a copy.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { routeCompletions } from "@/lib/db/console/completion";
+import { declaredConsoleLanguage } from "@/lib/db/editor-language/declared-console";
+import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { QueryKeySpec, RouteSpec } from "@/lib/db/console/dialect";
 import { ConsoleRefusal, parseConsole } from "@/lib/db/console/parser";
 import { guardRequestLine, MtcRefusal } from "@/lib/db/providers/industrial/mtconnect/guard";
@@ -24,6 +29,7 @@ import {
   type MtcOp,
 } from "@/lib/db/providers/industrial/mtconnect/routes";
 import { generatorEngine } from "../../../helpers/generator-engine";
+import { corpusOutcomes } from "../../../helpers/console-corpus";
 
 /** The rule a parse breaks, or "accepted". The rule is on `reason`, not on `code` (parser.ts). */
 function parsed(text: string): string {
@@ -250,5 +256,81 @@ describe("the generated request line against a hostile name", () => {
     ).toBe("current");
     // The empty address is refused one layer up, before any dialect is asked.
     expect(() => generateTableQuery([], generatorEngine("mtconnect"), capabilities)).toThrow(/no segments/);
+  });
+});
+
+/**
+ * The console the declaration states as data (#2908). The editor composes MTConnect's console from
+ * `editor.language.consoleData` of its declaration, not from this provider's module, so the data is
+ * held here to the derived table byte for byte, and the console it composes is run against the
+ * derived table over every text this file parses.
+ */
+describe("the console the declaration states as data", () => {
+  const declaration = JSON.parse(
+    readFileSync(join(import.meta.dir, "../../../../src/lib/db/engine-declarations/mtconnect.json"), "utf8"),
+  );
+  const derived = { spec: MTC_CONSOLE_DIALECT, routes: MTC_CONSOLE_ROUTES };
+
+  test("the declaration states the derived dialect and route table as data, byte for byte", () => {
+    const { id, ...dialect } = MTC_CONSOLE_DIALECT;
+    const routes = MTC_CONSOLE_ROUTES.map((route) => ({
+      method: route.method,
+      template: route.template,
+      op: route.op,
+      class: route.class,
+      params: Object.entries(route.params).map(([name, kind]) => ({ name, kind })),
+      query: Object.entries(route.query).map(([name, key]) => Object.assign({ name }, key)),
+      body: route.body,
+    }));
+
+    expect(id).toBe(declaration.editor.language.monacoId);
+    expect(declaration.editor.language.console).toBe(true);
+    expect(JSON.stringify(declaration.editor.language.consoleData)).toBe(JSON.stringify({ dialect, routes }));
+    expect(JSON.stringify(BUNDLED_EDITOR_LANGUAGES.mtconnect.consoleData)).toBe(JSON.stringify({ dialect, routes }));
+  });
+
+  test("the declared console draws, completes and refuses as the derived table over this file's texts", () => {
+    const declared = declaredConsoleLanguage("mtconnect", declaration.editor.language.consoleData);
+    const filled = MTC_CONSOLE_ROUTES.map((route) => {
+      const path = route.template.replace(/\{([A-Za-z0-9_]+)\}/g, (_, name: string) => `${name}1`);
+      const query = Object.keys(route.query).map((key) => `${key}=1`);
+      return `${route.method} /${path}${query.length === 0 ? "" : `?${query.join("&")}`}`;
+    });
+    const texts = [
+      ...filled,
+      `GET /current?path=${encodeURIComponent('//DataItem[@category="CONDITION"]')}`,
+      "GET /sample?count=-3",
+      "GET /sample?from=18446744073709551615",
+      "GET /Mazak/current",
+      "GET /Mazak/probe",
+      "GET /asset/OKUMA.1",
+      "GET /sample?count=",
+      "GET /probe?count=5",
+      "GET /sample?interval=100",
+      `GET /current?path=${"x".repeat(1000)}`,
+      `GET /current?path=${encodeURIComponent("ç".repeat(2049))}`,
+      `GET /current?path=${"x".repeat(4096)}`,
+      "GET /current?path=",
+      'GET /current\n{"a":1}',
+      "# A request names a device from the tree.\nGET /current",
+      "POST /current",
+      "GET /nowhere",
+    ];
+    const cases = texts.flatMap((text, index) =>
+      ["derived", "declared"].map((table) => ({ name: `${index}`, table, text, full: true })),
+    );
+    const outcomes = corpusOutcomes({ derived, declared: declared }, cases);
+    for (let index = 0; index < outcomes.length; index += 2) {
+      expect(outcomes[index + 1], texts[index / 2]).toEqual(outcomes[index]);
+    }
+    expect(outcomes.filter((outcome) => outcome.verdict === "accepted").length).toBeGreaterThan(
+      MTC_CONSOLE_ROUTES.length,
+    );
+    for (const method of ["GET", "POST"]) {
+      expect(routeCompletions(declared.spec, declared.routes, method)).toEqual(
+        routeCompletions(derived.spec, derived.routes, method),
+      );
+    }
+    expect(routeCompletions(declared.spec, declared.routes, "GET")).toHaveLength(MTC_CONSOLE_ROUTES.length);
   });
 });

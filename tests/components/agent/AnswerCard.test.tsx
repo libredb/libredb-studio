@@ -13,6 +13,7 @@ import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import type { EditorLanguage } from "@/lib/editor/tab-language";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { craftedCatalog, plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
@@ -136,20 +137,7 @@ function draftEvent(options: {
     | { readonly kind: "no-inventory" }
     | { readonly kind: "not-applicable" };
   /** The editor language the server recorded with the draft; absent, as a ledger written before it. */
-  readonly language?:
-    | "sql"
-    | "json"
-    | "libredb"
-    | "redis"
-    | "promql"
-    | "etcd"
-    | "graph-cypher"
-    | "milvus"
-    | "qdrant"
-    | "influxql"
-    | "oxia"
-    | "s3"
-    | "firestore";
+  readonly language?: EditorLanguage;
 }): AgentLedgerEntry {
   return event({
     kind: "plan-statement-drafted",
@@ -256,8 +244,14 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(mongo.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("json");
     cleanup();
 
-    const redis = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("json", "redis")} />);
-    expect(redis.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("redis");
+    // A JSON engine with a dialect of its own: the block takes the Monaco language its entry renders it in.
+    const planted = plantedEditorEngine();
+    const own = render(<AnswerCard timeline={checkedTimeline()} engine={planted.engine} />, {
+      catalog: planted.catalog,
+    });
+    expect(own.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe(
+      planted.engine.client.editor.tabEditor.monacoId,
+    );
     cleanup();
 
     const libredb = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("json", "libredb")} />);
@@ -344,39 +338,11 @@ describe("AnswerCard — a plan run's statement", () => {
       ["sql", undefined],
       ["json", undefined],
       ["promql", undefined],
-      ["json", "redis"],
       ["json", "libredb"],
       ["json", "etcd"],
     ] as const) {
       const other = render(<AnswerCard timeline={cypherDraft} engine={engineFor(language, dialect)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-purple/40");
-      cleanup();
-    }
-  });
-
-  test("tints a Milvus request in the milvus language its tab renders in, in an accent of its own (vector-family spec 5.7)", () => {
-    // No guard here reads a Milvus request either, so the draft is shown beside the "not checked" chip.
-    const milvusDraft = planTimeline({
-      sql: 'POST /v2/vectordb/entities/query\n{"collectionName": "docs_int64", "filter": "seq > 1", "limit": 5}',
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    const milvus = render(<AnswerCard timeline={milvusDraft} engine={engineFor("json", "milvus")} />);
-    const block = milvus.getByTestId("agent-answer-statement");
-    expect(block.getAttribute("data-language")).toBe("milvus");
-    expect(block.className).toContain("border-hue-teal/40");
-    cleanup();
-
-    // The controls: SQL's blue, JSON's cyan, etcd's sky and Qdrant's pink are not it, so the class above is Milvus's own.
-    for (const [language, dialect] of [
-      ["sql", undefined],
-      ["json", undefined],
-      ["json", "etcd"],
-      ["json", "qdrant"],
-    ] as const) {
-      const other = render(<AnswerCard timeline={milvusDraft} engine={engineFor(language, dialect)} />);
-      expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-teal/40");
       cleanup();
     }
   });
@@ -412,9 +378,7 @@ describe("AnswerCard — a plan run's statement", () => {
     // No guard here reads InfluxQL (`validatePlanStatement` declines it), so the draft always stands beside the amber
     // "not checked" chip and never beside emerald's `checked` one, which is why green, emerald's neighbour, is safe.
     // Read from the language the server recorded, as the rail renders the card with no engine.
-    const influxqlDraft = (
-      language: "influxql" | "sql" | "promql" | "graph-cypher" | "etcd" | "milvus" | "qdrant" | "oxia",
-    ) =>
+    const influxqlDraft = (language: EditorLanguage) =>
       planTimeline({
         sql: 'SELECT "temp" FROM "home" WHERE time > now() - 1h ORDER BY time DESC',
         readOnly: false,
@@ -429,7 +393,7 @@ describe("AnswerCard — a plan run's statement", () => {
     cleanup();
 
     // The controls: every other recorded language's accent is not it, so the class above is InfluxQL's own.
-    for (const language of ["sql", "promql", "graph-cypher", "etcd", "milvus", "qdrant", "oxia"] as const) {
+    for (const language of ["sql", "promql", "graph-cypher", "etcd", "oxia"] as const) {
       const other = render(<AnswerCard timeline={influxqlDraft(language)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-green/40");
       cleanup();
@@ -437,7 +401,7 @@ describe("AnswerCard — a plan run's statement", () => {
   });
 
   test("tints an Oxia command in the oxia language its tab renders in, in purple's -alt step (SB3-3.3)", () => {
-    // No guard here reads an Oxia command, so the draft is shown beside the "not checked" chip, as a Qdrant one is.
+    // No guard here reads an Oxia command, so the draft is shown beside the "not checked" chip, as a PromQL one is.
     const oxiaDraft = planTimeline({
       sql: "list --prefix /admin/policies/ --limit 50",
       readOnly: false,
@@ -471,11 +435,8 @@ describe("AnswerCard — a plan run's statement", () => {
       ["json", undefined],
       ["promql", undefined],
       ["cypher", undefined],
-      ["json", "redis"],
       ["json", "libredb"],
       ["json", "etcd"],
-      ["json", "milvus"],
-      ["json", "qdrant"],
       ["influxql", undefined],
     ] as const) {
       const other = render(<AnswerCard timeline={oxiaDraft} engine={engineFor(language, dialect)} />);
@@ -519,11 +480,8 @@ describe("AnswerCard — a plan run's statement", () => {
       ["json", undefined],
       ["promql", undefined],
       ["cypher", undefined],
-      ["json", "redis"],
       ["json", "libredb"],
       ["json", "etcd"],
-      ["json", "milvus"],
-      ["json", "qdrant"],
       ["json", "oxia"],
       ["influxql", undefined],
     ] as const) {
@@ -561,13 +519,12 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(recorded.getByTestId("agent-answer-statement").className).toContain("border-hue-pink-alt/40");
     cleanup();
 
-    // The controls: no other language's block carries it, Qdrant's pink base included.
+    // The controls: no other language's block carries it.
     for (const [language, dialect] of [
       ["sql", undefined],
       ["json", undefined],
       ["promql", undefined],
       ["cypher", undefined],
-      ["json", "qdrant"],
       ["json", "s3"],
       ["json", "kubectl"],
       ["influxql", undefined],

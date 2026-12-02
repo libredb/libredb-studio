@@ -18,6 +18,7 @@ const FACTS: LoginCatalogFacts = {
   databaseEngines: 5,
   agentExecutionEngines: 3,
   wireCompatibleNames: ["Acme Wire One", "Acme Wire Two"],
+  showcase: [],
 };
 
 afterEach(() => {

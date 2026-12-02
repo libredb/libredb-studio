@@ -22,7 +22,7 @@ expected to enter it next and take the shape set here.
 | `rows.ts` | rows out of a reply, every value as text | `netconf-client` 2.0.8 answered 18446744073709552000 for a `uint64` of 18446744073709551615, because it parsed it as a number |
 | `reader.ts` | the layer between the session and the provider's surfaces | the hello announces NMDA with ZERO capabilities while the library lists `ietf-netconf-nmda` and `<get-data>` is served, so the library decides |
 | `reader-port.ts` | the XML reader as an interface, not an implementation | the repository's S3 reader drops attributes and strips prefixes, and an identityref value such as `ianaift:ethernetCsmacd` means nothing without its binding |
-| `xml.ts` | that interface, over `industrial/mtconnect/xml.ts` | the inherited reader accepted both captured replies unchanged, 987,956 bytes in 31 ms and 234,120 in 8 ms, with their attributes intact; what this adds is namespace scopes (decision K-10) |
+| `xml.ts` | that interface, over the SDK's bounded XML reader, `@libredb/provider-sdk/xml` | the inherited reader accepted both captured replies unchanged, 987,956 bytes in 31 ms and 234,120 in 8 ms, with their attributes intact; what this adds is namespace scopes (decision K-10) |
 | `open.ts` | the composition: dial, session, reader, and the session limits | the dial, host-key check and subsystem open took 44 ms cold and 212 ms on a later run; the five-request sequence took 350 ms in all |
 | `node-ports.ts` | the real `ssh2` and socket ports | `ssh2` hands over bytes, and a character split across two TCP segments becomes two lost characters if each segment is decoded on its own, with nothing raising an error |
 | `objectkinds.ts` | who enumerates what: the object surface or the Keys panel | `enumerableKinds()` excludes a kind declaring `enumeratedBy`, so a Keys-panel kind that leaves it absent is ALSO walked by the object surface, which compiles and passes every unit test |
@@ -32,7 +32,7 @@ expected to enter it next and take the shape set here.
 ## What is deliberately not here
 
 **No XML parser.** `xml.ts` is an adapter and scans nothing; the parser is the repository's own
-(K-10), and no dependency is added.
+(K-10), the SDK's `/xml` entry, and no dependency is added.
 
 **No secret guard module.** There was one, and it was deleted rather than kept: its only live call
 site branched on its answer with `withheld ? [] : []`, both arms identical and the result

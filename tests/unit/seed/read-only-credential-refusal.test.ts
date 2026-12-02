@@ -162,7 +162,7 @@ describe("resolution: what the references become", () => {
     try {
       process.env.SYNTH_SEED_PASSWORD = SYNTHETIC_PASSWORD;
       const parsed = SeedConnectionSchema.parse({ ...base, user: "root", password: "${SYNTH_SEED_PASSWORD}" });
-      const resolved = resolveConnectionCredentials(parsed);
+      const resolved = resolveConnectionCredentials(parsed, []);
       expect(readOnlySeedRefusal(resolved.type, resolved)).toBe(PAIR_SENTENCE);
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
@@ -173,13 +173,13 @@ describe("resolution: what the references become", () => {
   it("refuses a ${ENV} token that resolves to root:<the declared password> with an empty user", () => {
     process.env.SYNTH_SEED_PASSWORD = `root:${SYNTHETIC_PASSWORD}`;
     const parsed = SeedConnectionSchema.parse({ ...base, user: "", password: "${SYNTH_SEED_PASSWORD}" });
-    expect(readOnlySeedRefusal(parsed.type, resolveConnectionCredentials(parsed))).toBe(PAIR_SENTENCE);
+    expect(readOnlySeedRefusal(parsed.type, resolveConnectionCredentials(parsed, []))).toBe(PAIR_SENTENCE);
   });
 
   it("refuses a ${ENV} password that resolves to nothing where the type declares no-secret", () => {
     process.env.SYNTH_SEED_PASSWORD = "";
     const parsed = SeedConnectionSchema.parse({ ...base, user: "reader", password: "${SYNTH_SEED_PASSWORD}" });
-    expect(readOnlySeedRefusal(parsed.type, resolveConnectionCredentials(parsed))).toBe(NO_SECRET_SENTENCE);
+    expect(readOnlySeedRefusal(parsed.type, resolveConnectionCredentials(parsed, []))).toBe(NO_SECRET_SENTENCE);
   });
 
   it("refuses a ${vault:...} password that resolves to the pair, after one Vault read and nothing else", async () => {
@@ -189,7 +189,7 @@ describe("resolution: what the references become", () => {
     const globalFetch = spyOn(globalThis, "fetch");
     try {
       const parsed = SeedConnectionSchema.parse({ ...base, user: "root", password: VAULT_REFERENCE });
-      const resolved = await resolveVaultCredentials(parsed, { fetch: vaultFetch as unknown as typeof fetch });
+      const resolved = await resolveVaultCredentials(parsed, [], { fetch: vaultFetch as unknown as typeof fetch });
       expect(readOnlySeedRefusal(resolved.type, resolved)).toBe(PAIR_SENTENCE);
       expect(vaultFetch).toHaveBeenCalledTimes(1);
       expect(globalFetch).not.toHaveBeenCalled();
@@ -202,7 +202,7 @@ describe("resolution: what the references become", () => {
     process.env.VAULT_ADDR = "http://127.0.0.1:8200";
     process.env.VAULT_TOKEN = "root";
     const parsed = SeedConnectionSchema.parse({ ...base, user: "reader", password: VAULT_REFERENCE });
-    const resolved = await resolveVaultCredentials(parsed, {
+    const resolved = await resolveVaultCredentials(parsed, [], {
       fetch: (async () => secretResponse("")) as unknown as typeof fetch,
     });
     expect(readOnlySeedRefusal(resolved.type, resolved)).toBe(NO_SECRET_SENTENCE);
@@ -211,7 +211,7 @@ describe("resolution: what the references become", () => {
   it("accepts a reference that resolves to another password", () => {
     process.env.SYNTH_SEED_PASSWORD = "Other1";
     const parsed = SeedConnectionSchema.parse({ ...base, user: "root", password: "${SYNTH_SEED_PASSWORD}" });
-    expect(readOnlySeedRefusal(parsed.type, resolveConnectionCredentials(parsed))).toBeUndefined();
+    expect(readOnlySeedRefusal(parsed.type, resolveConnectionCredentials(parsed, []))).toBeUndefined();
   });
 });
 

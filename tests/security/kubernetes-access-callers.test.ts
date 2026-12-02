@@ -63,6 +63,7 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     "getOrCreateMetadataProvider",
     "acquireExecutionProfileProvider",
     "withOneShotTunnel",
+    "withEngineOneShotTunnel",
     "findCachedEditorEntry",
     "getOrCreateEditorSession",
     "getOrCreateMetadataSession",
@@ -72,6 +73,7 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "src/lib/provider-host/open-engine.ts": ["openEngine"],
   "src/lib/provider-host/legacy-adapter/open.ts": ["openLegacyEngine"],
+  "src/lib/provider-host/library-admission.ts": ["createDatabaseProvider", "getOrCreateProvider", "withOneShotTunnel"],
   "src/lib/api/editor-provider.ts": [
     "editorProvider",
     "editorTarget",
@@ -86,6 +88,7 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     "readOnlyMetadataSession",
     "cachedEditorConsoleTarget",
   ],
+  "src/lib/api/session-run-controls.ts": ["cachedSessionRunControls"],
   "src/lib/api/object-route.ts": ["handleObjectRequest"],
   "src/lib/api/maintenance-route.ts": ["handleMaintenanceRequest"],
   "src/lib/api/test-connection.ts": ["testConnection"],
@@ -114,6 +117,17 @@ const MAINTENANCE_ROUTE =
 /** The agent runtime: its principal carries no identity provider subject. */
 const AGENT_RUNTIME =
   "drives a run on the connection its recorded connectionId resolves to through resolveServedConnection, with a principal that carries no identity provider subject or issuer, so the review denies every reviewed connection; agent mode is held while the review is on";
+
+/** The published library's admission: each entry point the providers entry exports delegates to the factory's own. */
+const LIBRARY_ENTRY_POINT =
+  "the published library's entry point of the same name calls it for the connection an embedder hands it, after the library's admission of its bundled providers, with no Studio session, listing or review; nothing in the app imports it";
+
+/**
+ * The published library's session-backed provider: it opens a session of its own, or the factory's cached session, of
+ * a connection an embedder hands it.
+ */
+const LIBRARY_SESSION_BACKED_PROVIDER =
+  "the published library's session-backed provider opens the connection an embedder hands it, after the library's admission, with no Studio session, listing or review; nothing in the app imports it";
 
 /** Every file that imports a gated function, under that function, with the reason it may. */
 const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -253,12 +267,16 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/provider-host/open-engine.ts":
       "the one open function, gated above, calls it for a record no package serves, after the open check",
   },
+  createDatabaseProvider: {
+    "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
+  },
   getOrCreateProvider: {
     "src/app/api/agent/runs/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/lib/api/editor-provider.ts":
       "editorProvider builds for the connection its caller hands it, and every caller is a route listed under editorProvider here, which resolved it through resolveServedConnection first",
     "src/lib/api/object-route.ts":
       "handleObjectRequest builds the edit and key scan requests' provider only after resolving the request's connection through resolveServedConnection",
+    "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
   },
   getOrCreateMetadataSession: {
     "src/lib/api/editor-provider.ts":
@@ -266,7 +284,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   },
   getOrCreateReadOnlyStatementSession: {
     "src/lib/api/editor-provider.ts":
-      "readOnlyStatementSession opens for the connection its caller hands it, and every caller reached it through a reviewed path first: agent mode's drive and MCP's statementTarget, both listed under readOnlyStatementSession here",
+      "readOnlyStatementSession opens for the connection its caller hands it, and every caller reached it through a reviewed path first: agent mode's drive, the hand-over route and MCP's statementTarget, each listed under readOnlyStatementSession here",
   },
   getOrCreateReadOnlyMetadataSession: {
     "src/lib/api/editor-provider.ts":
@@ -281,26 +299,35 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   },
   getOrCreateEditorSession: {
     "src/lib/api/editor-provider.ts":
-      "editorTarget, editorMonitoringTarget, editorConsoleTarget, editorSourceTarget and editorMaintenanceOpening open for the connection their caller hands them, and every caller, POST /api/db/query, POST /api/db/multi-query, POST /api/db/transaction, handleObjectRequest, a route listed under editorMonitoringTarget or editorConsoleTarget or the maintenance route helper listed under editorMaintenanceOpening here, resolved it through resolveServedConnection first",
+      "editorTarget, editorMonitoringTarget, editorConsoleTarget, editorSourceTarget and editorMaintenanceOpening open for the connection their caller hands them, and every caller, POST /api/db/query, POST /api/db/multi-query, POST /api/db/transaction, POST /api/db/profile, handleObjectRequest, a route listed under editorMonitoringTarget or editorConsoleTarget or the maintenance route helper listed under editorMaintenanceOpening here, resolved it through resolveServedConnection first",
+    "src/lib/provider-host/session-backed-provider.ts": `${LIBRARY_SESSION_BACKED_PROVIDER}; its cached provider acquires the factory's cached session of that connection`,
   },
   openEngineOnce: {
     "src/lib/api/test-connection.ts":
       "testConnection opens the connection its caller hands it, and its one caller in src, POST /api/db/test-connection, resolved it through resolveServedConnection first",
+    "src/lib/provider-host/session-backed-provider.ts": LIBRARY_SESSION_BACKED_PROVIDER,
   },
   withOneShotTunnel: {
+    "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
+  },
+  withEngineOneShotTunnel: {
     "src/lib/api/test-connection.ts":
       "testConnection opens the tunnel of the connection its caller hands it, and its one caller, POST /api/db/test-connection, resolved it through resolveServedConnection first",
   },
   findCachedEditorEntry: {
     "src/lib/api/editor-provider.ts":
       "cachedEditorConsoleTarget's lookup of an editor entry editorTarget already opened; it opens nothing",
+    "src/lib/provider-host/session-backed-provider.ts":
+      "the cached provider's lookup of the entry its own acquisition answered, by that entry's connection and frame; it opens nothing",
+    "src/lib/api/session-run-controls.ts":
+      "cachedSessionRunControls' lookup of the editor entry cached for its caller's connection under the caller's own key; it opens nothing and reads only the session's two run controls",
   },
   editorProvider: {
     "src/app/api/agent/runs/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
-    "src/app/api/db/profile/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
   },
   editorTarget: {
     "src/app/api/db/multi-query/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
+    "src/app/api/db/profile/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/app/api/db/query/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/app/api/db/transaction/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
   },
@@ -333,6 +360,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
       "metadataTarget opens only a seed MCP found in its own getManagedConnections list, which never holds a reviewed connection; MCP is held while the review is on",
   },
   readOnlyStatementSession: {
+    "src/app/api/agent/runs/[runId]/handover/route.ts":
+      "opens the run's recorded connectionId only after resolving it through resolveServedConnection under the run's actor, and agent mode is held while the review is on",
     "src/lib/agent/runtime.ts": AGENT_RUNTIME,
     "src/lib/mcp/context.ts":
       "statementTarget opens only a seed MCP found in its own getManagedConnections list, which never holds a reviewed connection; MCP is held while the review is on",
@@ -345,6 +374,10 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/db/transaction/route.ts":
       "opens no connection: it finds the editor entry an earlier request of the same transaction opened through editorTarget for a connection resolveServedConnection resolved, or nothing",
   },
+  cachedSessionRunControls: {
+    "src/app/api/db/provider-meta/route.ts":
+      "opens no connection: it reads the run controls of the editor entry cached for the connection it resolved through resolveServedConnection, after core's open check, or nothing",
+  },
   handleObjectRequest: {
     "src/app/api/db/keys/scan/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/containers/route.ts": OBJECT_ROUTE,
@@ -354,6 +387,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/db/objects/edit-plan/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/inventory/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/list/route.ts": OBJECT_ROUTE,
+    "src/app/api/db/objects/request/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/search/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/source/route.ts": OBJECT_ROUTE,
   },
@@ -391,10 +425,10 @@ const HIDDEN_FORMS_ALLOWED: Readonly<Record<string, readonly Allowance[]>> = {
   ],
   "src/exports/providers.ts": [
     {
-      origin: "src/lib/db/factory.ts",
+      origin: "src/lib/provider-host/library-admission.ts",
       form: "re-export",
       reason:
-        "the npm package surface re-exports the factory for embedders, who build providers for connections of their own with no Studio session, listing or review; nothing in the app imports it",
+        "the npm package surface re-exports the library's entry points behind the library's admission, the factory's own or the session-backed provider, for embedders, who build providers for connections of their own with no Studio session, listing or review; nothing in the app imports it",
     },
   ],
   "src/exports/index.ts": [

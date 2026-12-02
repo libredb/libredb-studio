@@ -1,6 +1,15 @@
 import { describe, test, expect } from "bun:test";
 import { DATABEND_EXPLAIN_DECLINES, DATABEND_NESTED_DECLINE, databendTextStrategy } from "@/lib/explain/databend-text";
 import type { ExplainMode, ExplainTreeNode } from "@/lib/explain/types";
+import {
+  grammarDeclaring,
+  SELECT_BEHIND_A_FLAT_COMMENT,
+  WRITE_BEHIND_A_NESTED_COMMENT,
+  withBlockComment,
+} from "../../../helpers/strategy-grammar";
+
+/** The statement grammar of the engines that declare the format, the grammar the route and the browser hand the strategy. */
+const HANDED_GRAMMAR = grammarDeclaring("databend-text");
 
 const MODES: ExplainMode[] = ["estimate", "analyze"];
 
@@ -102,46 +111,56 @@ describe("databendTextStrategy.buildSql", () => {
 
   // C22: ANALYZE drains the pipeline, so neither mode may ask for it.
   test.each(MODES)("%s builds plain EXPLAIN for SELECT 1, never ANALYZE", (mode) => {
-    const built = databendTextStrategy.buildSql("SELECT 1", mode);
+    const built = databendTextStrategy.buildSql("SELECT 1", mode, HANDED_GRAMMAR);
     expect(built).toBe("EXPLAIN SELECT 1");
     expect(built).not.toMatch(/\bANALY[SZ]E\b/i);
   });
 
   test.each(MODES)("%s plans a CTE whose body sits at depth 1", (mode) => {
     const sql = "WITH a AS (SELECT 1) SELECT * FROM a";
-    expect(databendTextStrategy.buildSql(sql, mode)).toBe(`EXPLAIN ${sql}`);
+    expect(databendTextStrategy.buildSql(sql, mode, HANDED_GRAMMAR)).toBe(`EXPLAIN ${sql}`);
   });
 
   test.each(MODES)("%s declines a statement that is not a SELECT, and a comment on its own", (mode) => {
-    expect(databendTextStrategy.buildSql("INSERT INTO t VALUES (1)", mode)).toBeNull();
-    expect(databendTextStrategy.buildSql("CALL system$set_cache_capacity('x', '1')", mode)).toBeNull();
-    expect(databendTextStrategy.buildSql("-- SELECT 1", mode)).toBeNull();
+    expect(databendTextStrategy.buildSql("INSERT INTO t VALUES (1)", mode, HANDED_GRAMMAR)).toBeNull();
+    expect(databendTextStrategy.buildSql("CALL system$set_cache_capacity('x', '1')", mode, HANDED_GRAMMAR)).toBeNull();
+    expect(databendTextStrategy.buildSql("-- SELECT 1", mode, HANDED_GRAMMAR)).toBeNull();
   });
 
   for (const mode of MODES) {
     test.each(DECLINED_NAMES)(`${mode} declines %s as a word, backtick-quoted and double-quoted`, (name) => {
-      expect(databendTextStrategy.buildSql(`SELECT * FROM ${name}()`, mode)).toBeNull();
-      expect(databendTextStrategy.buildSql(`SELECT * FROM ${name.toLowerCase()}()`, mode)).toBeNull();
-      expect(databendTextStrategy.buildSql(`SELECT * FROM \`${name}\`()`, mode)).toBeNull();
-      expect(databendTextStrategy.buildSql(`SELECT * FROM "${name}"()`, mode)).toBeNull();
+      expect(databendTextStrategy.buildSql(`SELECT * FROM ${name}()`, mode, HANDED_GRAMMAR)).toBeNull();
+      expect(databendTextStrategy.buildSql(`SELECT * FROM ${name.toLowerCase()}()`, mode, HANDED_GRAMMAR)).toBeNull();
+      expect(databendTextStrategy.buildSql(`SELECT * FROM \`${name}\`()`, mode, HANDED_GRAMMAR)).toBeNull();
+      expect(databendTextStrategy.buildSql(`SELECT * FROM "${name}"()`, mode, HANDED_GRAMMAR)).toBeNull();
     });
   }
 
   test.each(MODES)("%s declines a writer nested in a table-function argument subquery", (mode) => {
     expect(
-      databendTextStrategy.buildSql("SELECT * FROM numbers((SELECT count(*) FROM fuse_vacuum2()))", mode),
+      databendTextStrategy.buildSql(
+        "SELECT * FROM numbers((SELECT count(*) FROM fuse_vacuum2()))",
+        mode,
+        HANDED_GRAMMAR,
+      ),
     ).toBeNull();
-    expect(databendTextStrategy.buildSql("SELECT * FROM numbers(( /* c */ SELECT nextval(s)))", mode)).toBeNull();
+    expect(
+      databendTextStrategy.buildSql("SELECT * FROM numbers(( /* c */ SELECT nextval(s)))", mode, HANDED_GRAMMAR),
+    ).toBeNull();
   });
 
   test.each(MODES)("%s declines the MATERIALIZED CTE and PIVOT in their real spellings", (mode) => {
-    expect(databendTextStrategy.buildSql("WITH t AS MATERIALIZED (SELECT 1 AS a) SELECT * FROM t", mode)).toBeNull();
-    expect(databendTextStrategy.buildSql("SELECT * FROM t PIVOT(sum(a) FOR b IN (SELECT b FROM u))", mode)).toBeNull();
+    expect(
+      databendTextStrategy.buildSql("WITH t AS MATERIALIZED (SELECT 1 AS a) SELECT * FROM t", mode, HANDED_GRAMMAR),
+    ).toBeNull();
+    expect(
+      databendTextStrategy.buildSql("SELECT * FROM t PIVOT(sum(a) FOR b IN (SELECT b FROM u))", mode, HANDED_GRAMMAR),
+    ).toBeNull();
   });
 
   // A subscript is the statement's own code, so a name inside one is still read.
   test.each(MODES)("%s reads a name inside an array literal", (mode) => {
-    expect(databendTextStrategy.buildSql("SELECT [nextval(s)]", mode)).toBeNull();
+    expect(databendTextStrategy.buildSql("SELECT [nextval(s)]", mode, HANDED_GRAMMAR)).toBeNull();
   });
 
   test.each(MODES)("%s plans a declined name written inside a string or a comment", (mode) => {
@@ -151,19 +170,19 @@ describe("databendTextStrategy.buildSql", () => {
       "SELECT /* PIVOT MATERIALIZED */ 1",
       "SELECT 'it\\'s nextval(s)' AS note",
     ]) {
-      expect(databendTextStrategy.buildSql(sql, mode)).toBe(`EXPLAIN ${sql}`);
+      expect(databendTextStrategy.buildSql(sql, mode, HANDED_GRAMMAR)).toBe(`EXPLAIN ${sql}`);
     }
   });
 
   test.each(MODES)("%s plans a longer word that only starts with a declined name", (mode) => {
     const sql = "SELECT nextval_count, pivoted FROM t";
-    expect(databendTextStrategy.buildSql(sql, mode)).toBe(`EXPLAIN ${sql}`);
+    expect(databendTextStrategy.buildSql(sql, mode, HANDED_GRAMMAR)).toBe(`EXPLAIN ${sql}`);
   });
 
   test.each(MODES)("%s declines text with an unterminated span", (mode) => {
-    expect(databendTextStrategy.buildSql("SELECT 'abc", mode)).toBeNull();
-    expect(databendTextStrategy.buildSql("SELECT 1 /* open", mode)).toBeNull();
-    expect(databendTextStrategy.buildSql('SELECT "open', mode)).toBeNull();
+    expect(databendTextStrategy.buildSql("SELECT 'abc", mode, HANDED_GRAMMAR)).toBeNull();
+    expect(databendTextStrategy.buildSql("SELECT 1 /* open", mode, HANDED_GRAMMAR)).toBeNull();
+    expect(databendTextStrategy.buildSql('SELECT "open', mode, HANDED_GRAMMAR)).toBeNull();
   });
 
   // D9-1, measured on v1.2.951: `$a$` is a variable to Databend, so what sits between two
@@ -173,20 +192,31 @@ describe("databendTextStrategy.buildSql", () => {
       databendTextStrategy.buildSql(
         "SELECT $a$ AS c, number FROM numbers((SELECT nextval(s))) WHERE number > $a$",
         mode,
+        HANDED_GRAMMAR,
       ),
     ).toBeNull();
-    expect(databendTextStrategy.buildSql("SELECT $a$ AS c FROM fuse_vacuum2() t, (SELECT $a$) u", mode)).toBeNull();
+    expect(
+      databendTextStrategy.buildSql("SELECT $a$ AS c FROM fuse_vacuum2() t, (SELECT $a$) u", mode, HANDED_GRAMMAR),
+    ).toBeNull();
   });
 
   // D9-2: the three readings the provider guard refuses, where Databend sees code the
   // span reader reads as a comment or a literal, so the screen declines them itself.
   test.each(MODES)("%s declines a form feed, a stage backslash and an optimizer hint", (mode) => {
-    expect(databendTextStrategy.buildSql("SELECT * FROM t --\f, numbers((SELECT nextval(s)))", mode)).toBeNull();
-    expect(databendTextStrategy.buildSql("SELECT * FROM @s\\' , numbers((SELECT nextval(s))) --'", mode)).toBeNull();
     expect(
-      databendTextStrategy.buildSql("SELECT /*+ ' */ 1 -- ' */ FROM numbers((SELECT nextval(s)))", mode),
+      databendTextStrategy.buildSql("SELECT * FROM t --\f, numbers((SELECT nextval(s)))", mode, HANDED_GRAMMAR),
     ).toBeNull();
-    expect(databendTextStrategy.buildSql("SELECT $$it$$ AS a FROM @stage", mode)).toBe(
+    expect(
+      databendTextStrategy.buildSql("SELECT * FROM @s\\' , numbers((SELECT nextval(s))) --'", mode, HANDED_GRAMMAR),
+    ).toBeNull();
+    expect(
+      databendTextStrategy.buildSql(
+        "SELECT /*+ ' */ 1 -- ' */ FROM numbers((SELECT nextval(s)))",
+        mode,
+        HANDED_GRAMMAR,
+      ),
+    ).toBeNull();
+    expect(databendTextStrategy.buildSql("SELECT $$it$$ AS a FROM @stage", mode, HANDED_GRAMMAR)).toBe(
       "EXPLAIN SELECT $$it$$ AS a FROM @stage",
     );
   });
@@ -204,9 +234,11 @@ describe("databendTextStrategy.buildSql", () => {
       "SELECT [@s--x\n] AS a",
       "SELECT * FROM @s[1]",
     ]) {
-      expect(databendTextStrategy.buildSql(sql, mode), sql).toBeNull();
+      expect(databendTextStrategy.buildSql(sql, mode, HANDED_GRAMMAR), sql).toBeNull();
     }
-    expect(databendTextStrategy.buildSql("SELECT * FROM @s -- note", mode)).toBe("EXPLAIN SELECT * FROM @s -- note");
+    expect(databendTextStrategy.buildSql("SELECT * FROM @s -- note", mode, HANDED_GRAMMAR)).toBe(
+      "EXPLAIN SELECT * FROM @s -- note",
+    );
   });
 
   // The lexer takes the longest token and `<@` is the one operator that starts with another character and takes an `@`
@@ -221,13 +253,13 @@ describe("databendTextStrategy.buildSql", () => {
       "SELECT 2<<<@/*c*/1 AS r",
       "SELECT $1 FROM '@~/a--b.csv'",
     ]) {
-      expect(databendTextStrategy.buildSql(sql, mode), sql).toBe(`EXPLAIN ${sql}`);
+      expect(databendTextStrategy.buildSql(sql, mode, HANDED_GRAMMAR), sql).toBe(`EXPLAIN ${sql}`);
     }
   });
 
   test.each(MODES)("%s declines a stage name after a << operator and one that starts like @>", (mode) => {
     for (const sql of ["SELECT 2<<@~/--, numbers((SELECT nextval(s)))", "SELECT parse_json('[1,2]')@>[1] AS r"]) {
-      expect(databendTextStrategy.buildSql(sql, mode), sql).toBeNull();
+      expect(databendTextStrategy.buildSql(sql, mode, HANDED_GRAMMAR), sql).toBeNull();
     }
   });
 
@@ -248,7 +280,7 @@ describe("databendTextStrategy.buildSql", () => {
 
     for (const [label, sql] of adversarial) {
       const started = performance.now();
-      const built = databendTextStrategy.buildSql(sql, "estimate");
+      const built = databendTextStrategy.buildSql(sql, "estimate", HANDED_GRAMMAR);
       const elapsed = performance.now() - started;
 
       expect(built, label).toBe(`EXPLAIN ${sql}`);
@@ -265,13 +297,13 @@ describe("databendTextStrategy.buildSql", () => {
     "SELECT * FROM numbers((WITH a AS (SELECT 1) SELECT * FROM a))",
     "SELECT * FROM numbers((\n-- why\nselect 1))",
   ])("estimate declines the argument subquery in %s", (sql) => {
-    expect(databendTextStrategy.buildSql(sql, "estimate")).toBeNull();
+    expect(databendTextStrategy.buildSql(sql, "estimate", HANDED_GRAMMAR)).toBeNull();
   });
 
   // The button accepts it: the subquery runs once while planning, as it does on Run.
   test("analyze accepts an argument subquery that names no writer", () => {
     const sql = "SELECT * FROM numbers((SELECT 1))";
-    expect(databendTextStrategy.buildSql(sql, "analyze")).toBe(`EXPLAIN ${sql}`);
+    expect(databendTextStrategy.buildSql(sql, "analyze", HANDED_GRAMMAR)).toBe(`EXPLAIN ${sql}`);
   });
 
   test.each([
@@ -283,7 +315,7 @@ describe("databendTextStrategy.buildSql", () => {
     "SELECT * FROM numbers((x))",
     "SELECT (",
   ])("estimate still plans %s", (sql) => {
-    expect(databendTextStrategy.buildSql(sql, "estimate")).toBe(`EXPLAIN ${sql}`);
+    expect(databendTextStrategy.buildSql(sql, "estimate", HANDED_GRAMMAR)).toBe(`EXPLAIN ${sql}`);
   });
 });
 
@@ -292,7 +324,7 @@ describe("databendTextStrategy.buildSql", () => {
  * the strategy names its own reason, and the client shows it in place of that sentence.
  */
 describe("databendTextStrategy.declineReason", () => {
-  const reason = (sql: string, mode: ExplainMode) => databendTextStrategy.declineReason?.(sql, mode);
+  const reason = (sql: string, mode: ExplainMode) => databendTextStrategy.declineReason?.(sql, mode, HANDED_GRAMMAR);
 
   test.each(MODES)("%s gives no reason for a statement it plans, nor for one that is not SELECT-shaped", (mode) => {
     expect(reason("SELECT 1", mode)).toBeNull();
@@ -378,7 +410,7 @@ describe("databendTextStrategy.declineReason", () => {
       "SELECT 1 /* open",
       "SELECT $$it$$ AS a FROM @stage",
     ]) {
-      const declined = databendTextStrategy.buildSql(sql, mode) === null;
+      const declined = databendTextStrategy.buildSql(sql, mode, HANDED_GRAMMAR) === null;
       expect(reason(sql, mode) !== null, sql).toBe(declined);
     }
   });
@@ -490,4 +522,18 @@ describe("databendTextStrategy.toRenderModel", () => {
     const model = databendTextStrategy.toRenderModel([{ plan: "EvalScalar" }, { plan: null }, { plan: "" }]);
     expect(model).toEqual({ kind: "tree", root: { label: "EvalScalar", children: [] }, raw: "EvalScalar" });
   });
+});
+
+describe("databendTextStrategy grammar", () => {
+  test.each(["estimate", "analyze"] as const)(
+    "reads the statement under the grammar it is handed, not under one its module resolves (%s)",
+    (mode) => {
+      const nesting = withBlockComment(HANDED_GRAMMAR, "nesting");
+      const flat = withBlockComment(HANDED_GRAMMAR, "flat");
+      expect(databendTextStrategy.buildSql(WRITE_BEHIND_A_NESTED_COMMENT, mode, nesting)).toBeNull();
+      expect(databendTextStrategy.buildSql(SELECT_BEHIND_A_FLAT_COMMENT, mode, flat)).toBe(
+        `EXPLAIN ${SELECT_BEHIND_A_FLAT_COMMENT}`,
+      );
+    },
+  );
 });

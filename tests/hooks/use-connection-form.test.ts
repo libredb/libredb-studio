@@ -1,11 +1,11 @@
 import "../setup-dom";
 
-import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
+import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
 import { useEffect, useRef } from "react";
 import { act } from "@testing-library/react";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { withSaslMechanismField } from "../helpers/package-catalog";
+import { SASL_MECHANISM_GRANTS, withSaslMechanismField, withUrlForm } from "../helpers/package-catalog";
 import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 
@@ -20,13 +20,11 @@ const sshTunnelCatalogs: ClientCatalog[] = [];
 const DEFAULT_PORTS: Record<string, string> = {
   mysql: "3306",
   mongodb: "27017",
-  redis: "6379",
   couchbase: "8091",
   acmeformsasl: "9092",
   mssql: "1433",
   etcd: "2379",
   milvus: "19530",
-  qdrant: "6333",
   influxdb: "8086",
   influxdb3: "8181",
   oxia: "6648",
@@ -38,31 +36,27 @@ const DEFAULT_PORTS: Record<string, string> = {
 // The engines whose addressing fields diverge from the networked default. Spelled out
 // rather than collapsed to "everything but the file-based ones": `connectionFields` is what
 // `buildConnection` writes from, so a mock that hands every type the full set cannot fail
-// when the real list is wrong - which is how Redis came to have its ACL user discarded by a
+// when the real list is wrong - which is how an engine came to have its ACL user discarded by a
 // list that omitted `user` while the provider authenticated with it. The real table is the
 // authority; tests/unit/lib/db-ui-config.test.ts derives it from the provider sources.
 const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   trino: ["host", "port", "user", "password", "database", "schema"],
-  sqlite: ["database"],
   libredb: ["database"],
   duckdb: ["database"],
-  libsql: ["host", "port", "user", "password", "connectionString"],
-  // Named explicitly even though it matches the default: it is the one this table exists
-  // for, and `user` being present here is a statement about the real config, not a
-  // convenience.
-  redis: ["host", "port", "user", "password", "database"],
+  // The planted engine that takes a user and no database.
+  acmeusernodb: ["host", "port", "user", "password"],
+  // The planted engine that opens a local file: a path and nothing else.
+  acmefileform: ["database"],
   druid: ["host", "port", "user", "password"],
   elasticsearch: ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
   opensearch: ["host", "port", "user", "password"],
-  // The planted engine that declares core's SASL mechanism field: the mechanism is a field of its own and no database
-  // is taken, so under the fallback below `buildConnection` would write a `database` and never a `saslMechanism`.
+  // The planted engine that declares a SASL mechanism field of its own, as Kafka does: no database is taken, so under
+  // the fallback below `buildConnection` would write a `database` and never a `saslMechanism`.
   acmeformsasl: ["host", "port", "saslMechanism", "user", "password"],
   // No database: one connection is one cluster (#1089 6.1).
   etcd: ["host", "port", "user", "password"],
   // The consent to a cleartext password is a field of Db2's own (#786).
   db2: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
-  // No User and no Database: Qdrant has neither, and the key or JWT is the password (vector-family spec 6.2).
-  qdrant: ["host", "port", "password"],
   // The consent to a cleartext password or token is both InfluxDB types' too; InfluxDB 3 takes no user name,
   // its token being the password (InfluxDB spec A.3).
   influxdb: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
@@ -189,6 +183,22 @@ mock.module("@/lib/db-ui-config", () => ({
     // the editor does to a SQLite or LibreDB connection, which is exactly where it
     // went wrong.
     connectionFields: mockFields(type),
+    // Mirrors the planted engine's composed config: the SASL mechanism is a select it declares for itself, which
+    // offers None, granted identity.
+    ...(type === "acmeformsasl"
+      ? {
+          declaredFields: {
+            saslMechanism: {
+              slot: "body",
+              save: "nonEmpty",
+              label: "SASL mechanism",
+              icon: "key",
+              control: { kind: "select", offerNone: true },
+            },
+          },
+          fieldClasses: { saslMechanism: "identity" },
+        }
+      : {}),
     // Mirrors the real config: BigQuery and Firestore declare no TLS mode, so the dialog offers no SSL panel.
     ...(type === "bigquery" || type === "firestore"
       ? { showSslPanel: false, tlsModes: [] }
@@ -706,7 +716,6 @@ describe("useConnectionForm", () => {
       sshAuthMethod: "privateKey",
       sshPort: "2222",
       environment: "staging",
-      saslMechanism: "PLAIN",
     };
     act(() => {
       for (const [key, fallback] of Object.entries(CONNECTION_FORM_DEFAULTS)) {
@@ -1230,7 +1239,7 @@ describe("useConnectionForm", () => {
     // alone would not have caught this, because the earlier eligibility tests built
     // their "edited" copy by hand rather than through the editor that produces it.
     const served = { ...seedCopy, createdAt: seedCopy.createdAt.toISOString() };
-    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] })).toEqual({ id: "seed:sample" });
+    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] }, [])).toEqual({ id: "seed:sample" });
   });
 
   // Read roots never reach the browser, so they decide nothing here: the run resolves the seed's own roots on the
@@ -1246,7 +1255,7 @@ describe("useConnectionForm", () => {
       createdAt: new Date(),
     } as DatabaseConnection;
     const served = { ...copy, agentReadRoots: ["nsu=urn:plant;s=Line1"], createdAt: copy.createdAt.toISOString() };
-    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] })).toEqual({ id: "seed:plant" });
+    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, [])).toEqual({ id: "seed:plant" });
   });
 
   // The policy URI and the client certificate and key paths never reach the browser either, so they decide nothing
@@ -1269,7 +1278,7 @@ describe("useConnectionForm", () => {
       clientPrivateKeyPath: "/run/secrets/client.key",
       createdAt: new Date(served.createdAt),
     } as DatabaseConnection;
-    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] })).toEqual({ id: "seed:plant" });
+    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, [])).toEqual({ id: "seed:plant" });
   });
 
   /*
@@ -1289,18 +1298,40 @@ describe("useConnectionForm", () => {
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 10 } },
     });
 
-    const sqliteSeed: DatabaseConnection = {
-      id: "seed:sqlite-embedded-sample",
-      seedId: "sqlite-embedded-sample",
+    // A planted engine that opens a local file: its one field is the database, it states no default and no TLS mode,
+    // and its record refuses a tunnel.
+    const FILE_ENGINE = "acmefileform";
+    const catalog = plantedClientCatalog([FILE_ENGINE], [], {
+      [FILE_ENGINE]: (engine) => {
+        const connection = engine.connection as Record<string, unknown>;
+        connection.fields = ["database"];
+        connection.defaults = {};
+        connection.opensLocalFile = true;
+        connection.tls = { modes: [] };
+        connection.sshTunnel = {
+          offered: false,
+          refusal: "This engine opens a file, so there is no address to forward.",
+        };
+        const dialog = connection.dialog as Record<string, unknown>;
+        dialog.labels = [];
+        dialog.hints = [];
+        dialog.placeholders = [];
+      },
+    }).client;
+    const fileSeed: DatabaseConnection = {
+      id: "seed:file-sample",
+      seedId: "file-sample",
       managed: false,
       name: "Sample (Employees)",
-      type: "sqlite",
+      type: FILE_ENGINE as DatabaseType,
       database: "data/sample-employees.db",
       createdAt: new Date(0),
     };
 
     const onConnect = mock(() => {});
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: sqliteSeed, onConnect }));
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: fileSeed, onConnect }), {
+      catalog,
+    });
 
     act(() => {
       result.current.setName("My Employees");
@@ -1318,9 +1349,9 @@ describe("useConnectionForm", () => {
     expect(saved.user).toBeUndefined();
     expect(saved.password).toBeUndefined();
 
-    const served = { ...sqliteSeed, createdAt: sqliteSeed.createdAt.toISOString() };
-    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] })).toEqual({
-      id: "seed:sqlite-embedded-sample",
+    const served = { ...fileSeed, createdAt: fileSeed.createdAt.toISOString() };
+    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] }, [])).toEqual({
+      id: "seed:file-sample",
     });
   });
 
@@ -1845,72 +1876,6 @@ describe("useConnectionForm", () => {
     expect(result.current.testResult!.tone).toBe("success");
   });
 
-  test("handlePasteConnectionString keeps the TLS intent of a pasted https ClickHouse URL", () => {
-    // A ClickHouse Cloud endpoint is the common case. Losing the scheme here sends a
-    // plaintext POST to the TLS port, which fails with a bare "fetch failed".
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("https://user:pass@abc.clickhouse.cloud/default");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.type).toBe("clickhouse");
-    expect(result.current.port).toBe("8443");
-    expect(result.current.sslMode).toBe("require");
-  });
-
-  test("handlePasteConnectionString leaves TLS off for a plaintext ClickHouse URL", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("http://ch-host:8123/demo");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.type).toBe("clickhouse");
-    expect(result.current.sslMode).toBe("disable");
-  });
-
-  // Pasting is an overwrite, not a merge. After editing a TLS connection the form
-  // still holds "require", and an explicit http:// URL that left it alone would be
-  // saved as HTTPS against a plaintext endpoint.
-  test("handlePasteConnectionString clears a stale TLS mode when the pasted URL is plaintext", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setSSLMode("require");
-    });
-    act(() => {
-      result.current.setPasteInput("http://ch-host:8123/demo");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.sslMode).toBe("disable");
-  });
-
-  test("handlePasteConnectionString keeps the form's TLS mode for the scheme-neutral clickhouse:// form", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setSSLMode("require");
-    });
-    act(() => {
-      result.current.setPasteInput("clickhouse://ch-host:8123/demo");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.sslMode).toBe("require");
-  });
-
   // ── TLS carried in the pasted string's query string ────────────────────────
 
   test("handlePasteConnectionString applies a postgres sslmode from the query string", () => {
@@ -2179,21 +2144,6 @@ describe("useConnectionForm", () => {
     );
   });
 
-  test("dbTypes includes sqlite so the seeded sample connection can be edited", () => {
-    const sampleConn: DatabaseConnection = {
-      id: "seed:sqlite-embedded-sample",
-      name: "Sample (Employees)",
-      type: "sqlite",
-      database: "/var/lib/libredb/sample-employees.db",
-      createdAt: new Date(),
-    };
-
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: sampleConn }));
-
-    expect(result.current.type).toBe("sqlite");
-    expect(result.current.dbTypes.some((t: { value: string }) => t.value === "sqlite")).toBe(true);
-  });
-
   // ── handleTestConnection handles network error ─────────────────────────────
 
   test("handleTestConnection sets network error on fetch failure", async () => {
@@ -2430,7 +2380,7 @@ describe("useConnectionForm", () => {
     expect(body.sshTunnel.password).toBe("tunnelpass");
   });
 
-  test.each(["cassandra", "couchbase", "sqlite"] as const)(
+  test.each(["cassandra", "couchbase"] as const)(
     "a tunnel left switched on in the dialog is not saved on a %s connection (FND-2 slice 5)",
     async (type) => {
       const fetchMock = mockGlobalFetch({
@@ -2813,12 +2763,16 @@ describe("useConnectionForm", () => {
     expect(sshTunnelCatalogs.length).toBeGreaterThan(0);
     expect(sshTunnelCatalogs.every((handed) => handed === catalog)).toBe(true);
 
-    // Inside the bundled catalog postgres is open and qdrant has no write path, as their entries say.
+    // Inside the bundled catalog postgres is open, as its entry says; inside a catalog that grants it no write path,
+    // the same type draws the fixed label.
     const bundled = renderHook(() => useConnectionForm(props));
     act(() => bundled.result.current.setType("postgres"));
     expect(bundled.result.current.readOnlyControl).toBe("none");
-    act(() => bundled.result.current.setType("qdrant"));
-    expect(bundled.result.current.readOnlyControl).toBe("fixed");
+    const none = renderHook(() => useConnectionForm(props), {
+      catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }),
+    });
+    act(() => none.result.current.setType("postgres"));
+    expect(none.result.current.readOnlyControl).toBe("fixed");
   });
 
   test("draws no read-only control on an engine whose reach is open", () => {
@@ -2836,7 +2790,8 @@ describe("useConnectionForm", () => {
     const { result } = renderHook(() => useConnectionForm(defaultProps));
     const none = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "none");
     const guarded = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "guarded");
-    expect(none).toContain("qdrant");
+    // Vacuity: an empty population would draw nothing and pass.
+    expect(none.length).toBeGreaterThan(0);
     expect(guarded).toContain("etcd");
     for (const type of none) {
       act(() => result.current.setType(type));
@@ -2870,27 +2825,30 @@ describe("useConnectionForm", () => {
     }
   });
 
-  test("saving a stored read-only Qdrant connection drops the field, which keys one new read-write provider", async () => {
+  test("saving a stored read-only connection to an engine Studio has no write path on drops the field, which keys one new read-write provider", async () => {
     // A stored connection holding readOnly: true still loads, since the server accepts it on every engine whose
     // reach is not open; saved from the form it loses the field, so its cache key moves from read-only to
-    // read-write once, the same key an absent field already has. Qdrant has no write path either way.
+    // read-write once, the same key an absent field already has. The engine has no write path either way: the
+    // catalog grants the stored type none.
     const stored: DatabaseConnection = {
-      id: "c-qdrant",
-      name: "Vectors",
-      type: "qdrant",
-      host: "qdrant.internal",
-      port: 6333,
+      id: "c-reach-none",
+      name: "Store",
+      type: "postgres",
+      host: "db.internal",
+      port: 5432,
       readOnly: true,
       createdAt: new Date(0),
     };
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
-    const { result } = renderHook(() =>
-      useConnectionForm({
-        ...defaultProps,
-        editConnection: stored,
-        onConnect,
-        onTestConnection: async () => ({ success: true }),
-      }),
+    const { result } = renderHook(
+      () =>
+        useConnectionForm({
+          ...defaultProps,
+          editConnection: stored,
+          onConnect,
+          onTestConnection: async () => ({ success: true }),
+        }),
+      { catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }) },
     );
     expect(result.current.readOnly).toBe(true);
     expect(result.current.readOnlyControl).toBe("fixed");
@@ -2957,18 +2915,20 @@ describe("useConnectionForm", () => {
     expect(result.current.readOnlyControl).toBe("none");
   });
 
-  test("a copy of a Qdrant seed draws the fixed Read-only label, which states a fact the operator cannot change", () => {
+  test("a copy of a seed on an engine Studio has no write path on draws the fixed Read-only label, which states a fact the operator cannot change", () => {
     const seedCopy: DatabaseConnection = {
-      id: "seed:prod-qdrant",
-      seedId: "prod-qdrant",
-      name: "Prod Qdrant",
-      type: "qdrant",
-      host: "qdrant.internal",
-      port: 6333,
+      id: "seed:prod-store",
+      seedId: "prod-store",
+      name: "Prod store",
+      type: "postgres",
+      host: "db.internal",
+      port: 5432,
       createdAt: new Date(0),
     };
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: seedCopy }));
-    expect(result.current.type).toBe("qdrant");
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: seedCopy }), {
+      catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }),
+    });
+    expect(result.current.type).toBe("postgres");
     expect(result.current.readOnlyControl).toBe("fixed");
   });
 
@@ -3153,12 +3113,21 @@ describe("useConnectionForm", () => {
 
   // ── The SASL mechanism field (#1088 6.1) ───────────────────────────────
   //
-  // Core's field, held on a planted package engine whose manifest declares it, rendered in a catalog that serves it.
+  // A field a planted package engine declares for itself, as Kafka's manifest does, its row granting it identity,
+  // rendered in a catalog that serves it.
 
   const SASL_ENGINE = "acmeformsasl";
-  const saslCatalog = plantedClientCatalog([SASL_ENGINE], [], {
-    [SASL_ENGINE]: (engine) => withSaslMechanismField(engine),
-  }).client;
+  const saslCatalog = plantedClientCatalog(
+    [SASL_ENGINE],
+    [],
+    { [SASL_ENGINE]: (engine) => withSaslMechanismField(engine) },
+    {},
+    { [SASL_ENGINE]: SASL_MECHANISM_GRANTS },
+  ).client;
+
+  /** The mechanism `connection` holds, a field no core type names. */
+  const mechanismOf = (connection: DatabaseConnection): unknown =>
+    (connection as unknown as Readonly<Record<string, unknown>>).saslMechanism;
 
   /** The JSON body of every POST the hook sent to the test-connection route, in order. */
   const testConnectionBodies = (fetchMock: ReturnType<typeof mockGlobalFetch>): Record<string, unknown>[] =>
@@ -3166,7 +3135,7 @@ describe("useConnectionForm", () => {
       .filter((call) => typeof call[0] === "string" && call[0].includes("/api/db/test-connection"))
       .map((call) => JSON.parse(call[1]!.body as string) as Record<string, unknown>);
 
-  const WITH_MECHANISM: DatabaseConnection = {
+  const WITH_MECHANISM = {
     id: "k1",
     name: "Events",
     type: SASL_ENGINE as DatabaseConnection["type"],
@@ -3177,7 +3146,7 @@ describe("useConnectionForm", () => {
     saslMechanism: "SCRAM-SHA-512",
     ssl: { mode: "verify-full" },
     createdAt: new Date(),
-  };
+  } as unknown as DatabaseConnection;
 
   test("a chosen SASL mechanism reaches both the tested and the saved connection", async () => {
     const fetchMock = mockGlobalFetch({
@@ -3191,11 +3160,11 @@ describe("useConnectionForm", () => {
       result.current.setType(SASL_ENGINE);
       result.current.setHost("broker.internal");
       result.current.setPort("9092");
-      result.current.setSaslMechanism("SCRAM-SHA-512");
+      result.current.setFieldValue("saslMechanism", "SCRAM-SHA-512");
       result.current.setUser("reader");
       result.current.setPassword(crypto.randomUUID());
     });
-    expect(result.current.saslMechanism).toBe("SCRAM-SHA-512");
+    expect(result.current.declaredValues.saslMechanism).toBe("SCRAM-SHA-512");
 
     await act(async () => {
       await result.current.handleTestConnection();
@@ -3213,7 +3182,7 @@ describe("useConnectionForm", () => {
       expect("database" in body).toBe(false);
     }
     expect(onConnect).toHaveBeenCalledTimes(1);
-    expect(onConnect.mock.calls[0][0].saslMechanism).toBe("SCRAM-SHA-512");
+    expect(mechanismOf(onConnect.mock.calls[0][0])).toBe("SCRAM-SHA-512");
   });
 
   test("choosing None sends no mechanism at all, rather than an empty one", async () => {
@@ -3225,10 +3194,10 @@ describe("useConnectionForm", () => {
 
     act(() => {
       result.current.setType(SASL_ENGINE);
-      result.current.setSaslMechanism("SCRAM-SHA-256");
+      result.current.setFieldValue("saslMechanism", "SCRAM-SHA-256");
     });
     act(() => {
-      result.current.setSaslMechanism("");
+      result.current.setFieldValue("saslMechanism", "");
     });
 
     await act(async () => {
@@ -3249,7 +3218,7 @@ describe("useConnectionForm", () => {
 
     act(() => {
       result.current.setType(SASL_ENGINE);
-      result.current.setSaslMechanism("PLAIN");
+      result.current.setFieldValue("saslMechanism", "PLAIN");
     });
     act(() => {
       result.current.setType("postgres");
@@ -3277,18 +3246,18 @@ describe("useConnectionForm", () => {
       { catalog: saslCatalog },
     );
 
-    expect(result.current.saslMechanism).toBe("SCRAM-SHA-512");
+    expect(result.current.declaredValues.saslMechanism).toBe("SCRAM-SHA-512");
 
     await act(async () => {
       await result.current.handleConnect();
     });
 
     expect(onConnect).toHaveBeenCalledTimes(1);
-    expect(onConnect.mock.calls[0][0].saslMechanism).toBe("SCRAM-SHA-512");
+    expect(mechanismOf(onConnect.mock.calls[0][0])).toBe("SCRAM-SHA-512");
   });
 
   test("choosing None while editing clears the stored mechanism rather than preserving it", async () => {
-    // The select owns the field (`FIELD_OWNERSHIP.saslMechanism` is "edited"), so a cleared
+    // The select owns the field, as the form owns every field an engine declares for itself, so a cleared
     // choice is saved as absent. Preserving it would keep a mechanism the user took away.
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
     const { result } = renderHook(
@@ -3303,7 +3272,7 @@ describe("useConnectionForm", () => {
     );
 
     act(() => {
-      result.current.setSaslMechanism("");
+      result.current.setFieldValue("saslMechanism", "");
     });
     await act(async () => {
       await result.current.handleConnect();
@@ -3329,11 +3298,11 @@ describe("useConnectionForm", () => {
       catalog: saslCatalog,
     });
 
-    expect(result.current.saslMechanism).toBe("SCRAM-SHA-512");
+    expect(result.current.declaredValues.saslMechanism).toBe("SCRAM-SHA-512");
 
     rerender({ ...defaultProps, editConnection: withoutMechanism });
 
-    expect(result.current.saslMechanism).toBe("");
+    expect(result.current.declaredValues.saslMechanism).toBe("");
   });
 
   test("closing the dialog clears the mechanism before the next new connection", () => {
@@ -3345,14 +3314,15 @@ describe("useConnectionForm", () => {
 
     act(() => {
       result.current.setType(SASL_ENGINE);
-      result.current.setSaslMechanism("PLAIN");
+      result.current.setFieldValue("saslMechanism", "PLAIN");
     });
 
-    expect(result.current.saslMechanism).toBe("PLAIN");
+    expect(result.current.declaredValues.saslMechanism).toBe("PLAIN");
 
     rerender({ ...defaultProps, isOpen: false });
 
-    expect(result.current.saslMechanism).toBe("");
+    // The closed form is a new one of the default engine, which declares no field, so it holds no declared value.
+    expect(result.current.declaredValues).toEqual({});
   });
 
   // ── The SSH tunnel is written only for an engine that offers one (#1088 6.1) ──
@@ -3455,6 +3425,48 @@ describe("useConnectionForm", () => {
     const [body] = testConnectionBodies(fetchMock);
     expect(body.type).toBe(planted);
     expect("sshTunnel" in body).toBe(false);
+  });
+
+  // ── A paste a package engine's declared URL form claims (docs/providers/CONTRACT.md, clause M-95) ──
+
+  test("a paste a package engine's declared form claims is read in the browser and sent nowhere", () => {
+    const fetchMock = mockGlobalFetch({});
+    const onTestConnection = mock(async () => ({ success: true }));
+    const planted = "acmeurlform";
+    const catalog = plantedClientCatalog([planted], [], {
+      [planted]: withUrlForm({ schemes: [[planted, 7443, "require"]], queryParameter: "ticket" }),
+    }).client;
+    const marker = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const methods = ["log", "info", "warn", "error", "debug"] as const;
+    const spies = methods.map((method) => spyOn(console, method));
+    try {
+      const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onTestConnection }), { catalog });
+      act(() => result.current.setPasteInput(`${planted}://ignored:${other}@db.example.test?ticket=${marker}`));
+      act(() => result.current.handlePasteConnectionString());
+
+      expect(result.current.type).toBe(planted);
+      expect(result.current.host).toBe("db.example.test");
+      expect(result.current.port).toBe("7443");
+      expect(result.current.sslMode).toBe("require");
+      expect(result.current.fieldValues.password).toBe(marker);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(onTestConnection).not.toHaveBeenCalled();
+      const shown = [
+        result.current.host,
+        result.current.port,
+        result.current.name,
+        result.current.connectionString,
+        result.current.pasteInput,
+        result.current.testResult?.message ?? "",
+      ];
+      for (const text of shown) expect(text).not.toContain(marker);
+      const logged = JSON.stringify(spies.flatMap((spy) => spy.mock.calls));
+      expect(logged).not.toContain(marker);
+      expect(logged).not.toContain(other);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 
   // ── buildConnection with the Elasticsearch API key pair ─────────────────
@@ -3858,59 +3870,25 @@ describe("useConnectionForm", () => {
 
   // ── an addressing field is written when, and only when, the engine takes it ───
 
-  test("a Redis ACL username reaches the saved connection", async () => {
-    // `RedisProvider.connect()` passes `config.user` to ioredis as `username`, and its
-    // docblock records the two-arm measurement behind it (#502): without it `ACL WHOAMI`
-    // answered `default`, so a restricted principal reported full health. That repair is
-    // only reachable if the write list names the field, and it did not - the value was
-    // discarded between the box the user typed it into and the driver that needed it.
-    //
-    // What this test pins is the MECHANISM: given a list that names `user`, the field
-    // survives the save. It cannot pin the list itself, because this file mocks
-    // `@/lib/db-ui-config` - that is what
-    // tests/unit/lib/db-ui-config.test.ts does, deriving each engine's fields from
-    // whether its provider source ever reads them.
+  test("a user name typed for an engine that takes one and no database is saved, and a database is not", async () => {
+    // A planted engine whose fields take a user and no database: the user is written, and the database is not, because
+    // the engine takes none, and were a value to arrive anyway - a stale form state, a future edit to the modal -
+    // nothing carries it onto the connection.
+    const engine = "acmeusernodb";
+    const catalog = plantedClientCatalog([engine]).client;
     mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 5 } },
     });
 
     const onConnect = mock(() => {});
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }), { catalog });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("redis");
-      result.current.setUser("probe");
-      result.current.setPassword("probepw");
-    });
-
-    await act(async () => {
-      await result.current.handleConnect();
-    });
-
-    const saved = (onConnect.mock.calls as unknown[][])[0][0] as DatabaseConnection;
-    expect(saved.user).toBe("probe");
-    expect(saved.password).toBe("probepw");
-  });
-
-  test("a user name typed for libSQL is saved and a database is not, matching what it takes", async () => {
-    // The user is the half of sqld's HTTP Basic pair the transport sends beside the token
-    // box's value, so it is written; the database is not, because a libSQL connection is
-    // addressed by its host, and were a value to arrive anyway - a stale form state, a
-    // future edit to the modal - nothing carries it onto the connection.
-    mockGlobalFetch({
-      "/api/db/test-connection": { ok: true, json: { success: true, latency: 5 } },
-    });
-
-    const onConnect = mock(() => {});
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
-    act(() => result.current.setType("postgres"));
-
-    act(() => {
-      result.current.setType("libsql");
-      result.current.setUser("libsql");
+      result.current.setType(engine);
+      result.current.setUser("reader");
       result.current.setDatabase("ignored");
-      result.current.setHost("db.turso.io");
+      result.current.setHost("db.example.com");
     });
 
     await act(async () => {
@@ -3918,11 +3896,11 @@ describe("useConnectionForm", () => {
     });
 
     const saved = (onConnect.mock.calls as unknown[][])[0][0] as DatabaseConnection;
-    expect(saved.user).toBe("libsql");
+    expect(saved.user).toBe("reader");
     expect(saved.database).toBeUndefined();
-    // Non-vacuous: the connection WAS built, and the fields libSQL does take survived.
-    expect(saved.host).toBe("db.turso.io");
-    expect(saved.type).toBe("libsql");
+    // Non-vacuous: the connection WAS built, and the fields the engine does take survived.
+    expect(saved.host).toBe("db.example.com");
+    expect<string>(saved.type).toBe(engine);
   });
 });
 

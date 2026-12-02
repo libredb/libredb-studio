@@ -504,7 +504,7 @@ describe("the paste box's hint and its refusal name the same formats (SF-024)", 
     const hint = screen.getByTestId("paste-formats").textContent ?? "";
     expect(hint.startsWith("Supports: ")).toBe(true);
     const formats = hint.slice("Supports: ".length);
-    for (const form of ["jdbc:snowflake://", "snowflake://", "a Snowflake account URL", "couchbase://", "http(s)://"]) {
+    for (const form of ["jdbc:snowflake://", "snowflake://", "a Snowflake account URL", "couchbase://"]) {
       expect(formats).toContain(form);
     }
     const box = document.querySelector('input[placeholder^="postgres://"]') as HTMLInputElement;

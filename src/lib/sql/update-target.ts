@@ -34,14 +34,15 @@
  * FROM created_at) FROM orders` refused, because a bare text scan cannot tell a FROM
  * inside a function's arguments from the statement's own.
  *
- * The dialect comes from the caller for the same reason it does everywhere else in this
+ * The grammar comes from the caller for the same reason it does everywhere else in this
  * folder (#292): `#` opens a comment on MySQL and is an operator on PostgreSQL, and
  * `[users]` is a quoted name on SQL Server and a subscript elsewhere. The caller holds
- * the connection, so it holds the answer.
+ * the connection, so it hands the grammar row its engine's catalog entry composes
+ * (`sqlTextOf` in src/lib/db/sql-grammar), or null where the entry serves none: then
+ * no statement is read, the target is refused by name and no column is vouched for.
  */
 
-import { sqlGrammarFor } from "@/lib/db/sql-grammar";
-import type { DatabaseType } from "@/lib/types";
+import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import { isBareIdentifier } from "./identifier";
 import { IDENTIFIER_PART, IDENTIFIER_START, readSqlSpan } from "./spans";
 
@@ -171,9 +172,8 @@ function refuse(reason: string): UpdateTarget {
  */
 type PieceScan = Piece[] | "unterminated" | "executable-comment" | "split-comment" | "unopened-comment";
 
-function readPieces(sql: string, type?: DatabaseType): PieceScan {
-  const { grammar } = sqlGrammarFor(type);
-  const { updateTarget } = sqlGrammarFor(type);
+function readPieces(sql: string, sqlText: SqlGrammarSpec): PieceScan {
+  const { grammar, updateTarget } = sqlText;
   const pieces: Piece[] = [];
   let depth = 0;
   let i = 0;
@@ -315,8 +315,8 @@ const QUERY_OPENERS = new Set(["SELECT", "TABLE", "FROM", "VALUES", "WITH"]);
  * being before the statement's own FROM is the whole question, and that is the bound the
  * loop already has.
  */
-function opensASubquery(pieces: Piece[], fromOffset: number, type?: DatabaseType): boolean {
-  const { extraQueryOpeners } = sqlGrammarFor(type).updateTarget;
+function opensASubquery(pieces: Piece[], fromOffset: number, sqlText: SqlGrammarSpec): boolean {
+  const { extraQueryOpeners } = sqlText.updateTarget;
   const opens = (word: string) => QUERY_OPENERS.has(word) || extraQueryOpeners.has(word);
   for (let i = 0; i < pieces.length; i++) {
     const piece = pieces[i];
@@ -355,7 +355,9 @@ function opensASubquery(pieces: Piece[], fromOffset: number, type?: DatabaseType
  * reach the statement.
  *
  * Only the shape is read. The statement is not executed and no part of it other than the
- * table reference is copied anywhere.
+ * table reference is copied anywhere. It is read under `sqlText`, the grammar row of the
+ * connection's engine; null, an engine whose catalog entry serves no grammar, is refused
+ * by name before anything is read.
  */
 /**
  * Whether `column` reaches the grid straight off the base table, rather than through an
@@ -375,10 +377,12 @@ function opensASubquery(pieces: Piece[], fromOffset: number, type?: DatabaseType
  * and any `AS` on it has to name the column it already names.
  *
  * Refusing when the shape cannot be read, like everything else here: a key this reader
- * cannot vouch for is one it should not let a write aim with.
+ * cannot vouch for is one it should not let a write aim with. With no grammar (`sqlText`
+ * null) nothing is read, so no column is vouched for.
  */
-export function selectsPlainColumn(sql: string, column: string, type?: DatabaseType): boolean {
-  const pieces = readPieces(sql, type);
+export function selectsPlainColumn(sql: string, column: string, sqlText: SqlGrammarSpec | null): boolean {
+  if (sqlText === null) return false;
+  const pieces = readPieces(sql, sqlText);
   if (typeof pieces === "string") return false;
   const top = pieces.filter((piece) => piece.depth === 0);
 
@@ -472,8 +476,16 @@ export function selectsPlainColumn(sql: string, column: string, type?: DatabaseT
   return answer;
 }
 
-export function resolveUpdateTarget(sql: string, type?: DatabaseType): UpdateTarget {
-  const pieces = readPieces(sql, type);
+/**
+ * The sentence a target is refused with where the caller hands no grammar: the engine's catalog entry serves none, so
+ * no statement of it is read.
+ */
+const NO_GRAMMAR_REASON =
+  "Studio reads this engine's statements with no grammar, so it cannot tell which table this result was read from";
+
+export function resolveUpdateTarget(sql: string, sqlText: SqlGrammarSpec | null): UpdateTarget {
+  if (sqlText === null) return refuse(NO_GRAMMAR_REASON);
+  const pieces = readPieces(sql, sqlText);
   if (pieces === "unterminated") {
     // Not always "unclosed": a `'a\'` literal is closed on PostgreSQL and open on MySQL,
     // and `spans.ts` reports the run as undeterminable rather than taking a side. What is
@@ -522,7 +534,7 @@ export function resolveUpdateTarget(sql: string, type?: DatabaseType): UpdateTar
     return refuse("Only the rows of a SELECT can be written back, and this is not one");
   }
 
-  const { extraSetOperators } = sqlGrammarFor(type).updateTarget;
+  const { extraSetOperators } = sqlText.updateTarget;
   const setOp = top.findIndex(
     (piece) =>
       piece.kind === "name" &&
@@ -545,7 +557,7 @@ export function resolveUpdateTarget(sql: string, type?: DatabaseType): UpdateTar
   // in WHERE is a different thing: it filters, it does not supply a column, and it sits
   // AFTER the FROM, which is what tells the two apart.
   const fromOffset = top[fromIndex].start;
-  if (opensASubquery(pieces, fromOffset, type)) {
+  if (opensASubquery(pieces, fromOffset, sqlText)) {
     return refuse("Part of this query reads to this editor as a second query, so its rows may have no single table");
   }
 

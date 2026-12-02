@@ -2,7 +2,6 @@ import type { LucideIcon } from "lucide-react";
 import {
   PostgreSQLIcon,
   MySQLIcon,
-  SQLiteIcon,
   MongoDBIcon,
   RedisIcon,
   OracleIcon,
@@ -11,17 +10,14 @@ import {
   ModbusIcon,
   MtconnectIcon,
   NetconfIcon,
-  SparkplugIcon,
   OpcuaIcon,
   SnmpIcon,
   CouchbaseIcon,
-  ClickHouseIcon,
   DruidIcon,
   ElasticsearchIcon,
   OpenSearchIcon,
   TrinoIcon,
   CassandraIcon,
-  LibSQLIcon,
   DuckDBIcon,
   PrometheusIcon,
   EtcdIcon,
@@ -35,7 +31,6 @@ import {
   DatabendIcon,
   BigQueryIcon,
   S3Icon,
-  MqttIcon,
   FirestoreIcon,
   RabbitMQIcon,
   KubernetesIcon,
@@ -60,8 +55,6 @@ export {
   KUBERNETES_FIELD_HINTS,
   KUBERNETES_FIELD_RULES,
   offersSslPanel,
-  RABBITMQ_FIELD_HINTS,
-  RABBITMQ_FIELD_RULES,
   READ_ONLY_FIXED_HINT,
   READ_ONLY_TOGGLE_HINT,
   S3_FIELD_HINTS,
@@ -100,24 +93,17 @@ function branded<F extends object>(form: F, icon: DBIcon, color: string): F & { 
 export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> = {
   postgres: branded(CONNECTION_FORM.postgres, PostgreSQLIcon, "text-hue-blue"),
   mysql: branded(CONNECTION_FORM.mysql, MySQLIcon, "text-hue-amber"),
-  sqlite: branded(CONNECTION_FORM.sqlite, SQLiteIcon, "text-hue-cyan"),
   // DuckDB's own mark is a bright yellow (#FFF000), and `hue-yellow` is already
   // ClickHouse's. `-alt` is the second step of that hue, kept apart from its base
   // in both palettes; the distinct-colour assertion in
   // tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
   duckdb: branded(CONNECTION_FORM.duckdb, DuckDBIcon, "text-hue-yellow-alt"),
-  // Turso's own mark is a bright mint green (#4FF8D2). emerald-300 is the nearest
-  // free shade - emerald-400 is MongoDB's, both teals are taken by Couchbase and
-  // Elasticsearch, and the distinct-colour assertion in
-  // tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
-  libsql: branded(CONNECTION_FORM.libsql, LibSQLIcon, "text-hue-emerald-alt"),
   mongodb: branded(CONNECTION_FORM.mongodb, MongoDBIcon, "text-hue-emerald"),
   redis: branded(CONNECTION_FORM.redis, RedisIcon, "text-hue-rose"),
   oracle: branded(CONNECTION_FORM.oracle, OracleIcon, "text-hue-red"),
   db2: branded(CONNECTION_FORM.db2, Db2Icon, "text-hue-purple"),
   mssql: branded(CONNECTION_FORM.mssql, MSSQLIcon, "text-hue-sky"),
   couchbase: branded(CONNECTION_FORM.couchbase, CouchbaseIcon, "text-hue-orange"),
-  clickhouse: branded(CONNECTION_FORM.clickhouse, ClickHouseIcon, "text-hue-yellow"),
   // Issue #265 specified sky, which mssql already owns; the distinct-colour
   // assertion in tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
   // `hue-teal` was free and is closer to Druid's own petrol-teal mark anyway.
@@ -163,8 +149,8 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // clears the separation test, which is why `rose` joined IDENTITY_ALTS in tests/unit/theme-accent-contrast.test.ts
   // with this entry, as `fuchsia` did with Neo4j's.
   qdrant: branded(CONNECTION_FORM.qdrant, QdrantIcon, "text-hue-rose-alt"),
-  // A mark drawn for Studio, never the vendor's logo (#1566). A NEW hue, as for Sparkplug's `olive`: every base hue,
-  // every `-alt` step and every grey theme.css declared was an engine's, so the palette gains `zinc`. Measured, not
+  // A mark drawn for Studio, never the vendor's logo (#1566). A NEW hue: every base hue, every `-alt` step and every
+  // grey theme.css declared was an engine's when it registered, so the palette gains `zinc`. Measured, not
   // chosen: `zinc-900` light and `zinc-400` dark leave both closest identity pairs where they were (theme.css says the
   // figures, tests/unit/theme-accent-contrast.test.ts holds them).
   weaviate: branded(CONNECTION_FORM.weaviate, WeaviateIcon, "text-hue-zinc"),
@@ -205,12 +191,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // `hue-amber` is MySQL's; its `-alt` step joins IDENTITY_ALTS with this entry, measured in
   // tests/unit/theme-accent-contrast.test.ts.
   kubernetes: branded(CONNECTION_FORM.kubernetes, KubernetesIcon, "text-hue-amber-alt"),
-  // A mark drawn for Studio, never a product's logo: a node with the arcs of a broadcast.
-  // Every identity `-alt` theme.css declared was taken again, so `pink` joined IDENTITY_ALTS with this entry:
-  // of the two hues with none left (pink, cyan), `pink-alt` was tried first and cleared every test - it leaves
-  // both closest pairs exactly where Kubernetes's `amber-alt` left them, 0.0205 in light against 0.0160 in dark
-  // (tests/unit/theme-accent-contrast.test.ts). It is also the step nearest MQTT's own magenta mark.
-  mqtt: branded(CONNECTION_FORM.mqtt, MqttIcon, "text-hue-pink-alt"),
   // A mark drawn for Studio, never the Firebase or Google Cloud logo: a document with a second one behind it.
   // Every identity hue and every `-alt` step was an engine's already, so `lime` joined the identity palette with this
   // entry: lime-800 in light and lime-400 in dark leave both closest pairs where they were (0.0205 in light, 0.0160 in
@@ -229,8 +209,8 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // A mark drawn for Studio, never the MTConnect Institute's logo: a baseline with three samples on it.
   // The step this hue never had, rather than a new colour. MEASURED on theme.css at 90881379: of nineteen base
   // hues exactly two carried no `-alt` in either theme, `mist` and `slate`, and `slate`'s base is OPC UA's. The
-  // pairing says nothing about a provider family, which the palette itself shows: `trino` and `mqtt` share a hue
-  // across two families, as do `mysql` and `kubernetes`. `slate-alt` joined the identity steps with this entry and
+  // pairing says nothing about a provider family, which the palette itself shows: `mysql` and `kubernetes` share a
+  // hue across two families. `slate-alt` joined the identity steps with this entry and
   // leaves both closest identity pairs exactly where they were (tests/unit/theme-accent-contrast.test.ts).
   mtconnect: branded(CONNECTION_FORM.mtconnect, MtconnectIcon, "text-hue-slate-alt"),
   // A mark drawn for Studio, never the Modbus Organization's: a terminal block with three screws.
@@ -262,30 +242,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // dark 0.0100, which none of the other three do. Putting `gray-800` in this slot instead
   // fails the separation test (tests/unit/theme-accent-contrast.test.ts).
   snmp: branded(CONNECTION_FORM.snmp, SnmpIcon, "text-hue-mauve"),
-  // A mark drawn for Studio, never the Eclipse Foundation's logo, and deliberately not a spark.
-  // A NEW hue, for the third time: every base hue and every `-alt` step theme.css declared was an
-  // engine's by the time this registered, so the palette gains `olive`. The step is `-600` rather than
-  // the -700/-800 the others use, and that is measured rather than stylistic: `olive-700` would clear
-  // AA more comfortably and fall to 0.0351 from `mist-700`, and `olive-800` to 0.0237 from `stone-800`.
-  // The unusual step is the separable one.
-  //
-  // THE SEPARATION FIGURE, RE-MEASURED against the palette as it now stands (42 identity tokens,
-  // holding stone, neutral, mauve and taupe, which it did not when the line above was written):
-  // `olive`'s nearest identity is `neutral` at 0.0373 in light and `taupe` at 0.0305 in dark, while
-  // the closest pair the palette already had without it is 0.0205 in light and 0.0076 in dark. So the
-  // hue tightens neither palette. Those figures are read from the hex values theme.css stores, which
-  // are 8-bit; the same pair measured from the installed palette's oklch, before that rounding, gives
-  // 0.0368. Two numbers, one distance, and neither is wrong - said here so a reader does not "correct"
-  // one of them. The earlier note said 0.0940, measured
-  // before stone, neutral, mauve and taupe joined;
-  // the figures that hold the palette are the separation assertions in
-  // tests/unit/theme-accent-contrast.test.ts, which read theme.css at run time and now see `olive`.
-  //
-  // This class resolved to NO RULE until theme.css declared `--studio-hue-olive`: the entry named a
-  // hue the stylesheet did not have, Tailwind emitted no `.text-hue-olive`, and the mark inherited
-  // the surrounding text colour. Nothing was red, because both completeness tests walked a list of
-  // hues kept by hand. The census that reads these entries closes that direction.
-  sparkplug: branded(CONNECTION_FORM.sparkplug, SparkplugIcon, "text-hue-olive"),
   libredb: branded(CONNECTION_FORM.libredb, LibreDBIcon, "text-hue-violet"),
 };
 

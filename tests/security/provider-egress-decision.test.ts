@@ -10,13 +10,15 @@
  * provider, by identity. Building connects nothing. The cases that connect go through the same factory and show the
  * composed path refuses a private destination before anything is sent.
  *
- * The list of engines is a test-side list: it holds every engine whose connections pass the shared egress guard, and a
- * new provider that passes it joins it. Since FND-2 slice
- * 2b-4 the node transports take the decision too, so the composed cases cover the fetch (ClickHouse), the socket dial
- * (MQTT), the name lookup (SNMP) and the node transport (Qdrant).
+ * The list of engines is a test-side list, each engine's `egressGuarded` in its census module: it holds every engine
+ * whose connections pass the shared egress guard, and a new provider that passes it joins it. Since FND-2 slice
+ * 2b-4 the node transports take the decision too, so the composed cases cover the socket dial (NETCONF) and, for a
+ * provider package, the SDK's text transport (tests/security/package-egress-dial.test.ts); SNMP's name lookup is held in
+ * tests/unit/db/snmp/egress-decision.test.ts; a provider handed a blocking decision refusing on the fetch path is held by
+ * tests/unit/db/http/egress-policy-providers.test.ts.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { createSocket, type Socket } from "node:dgram";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo, createServer as createTcpServer, type Socket as TcpSocket } from "node:net";
 import { egressDecision } from "@/lib/db/egress-decision";
@@ -25,40 +27,18 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import type { DatabaseConnection, ProviderExecutionContext } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
-import { FIXTURE_COMMUNITY } from "../fixtures/snmp/identity";
 import { censusConnection } from "../helpers/census-connection";
+import { censusOf } from "../helpers/engine-census";
 import { ALLOWS_PRIVATE_HOSTS } from "../helpers/egress-decisions";
 import { setEgressFlag } from "../helpers/egress-flag";
 import { pathsToObject } from "../helpers/reachable-markers";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 
-/** The engines whose guard calls take the decision as an argument since slices 2b-1, 2b-2, 2b-3a, 2b-3b and 2b-4. */
-const GUARDED_ENGINES: readonly DatabaseType[] = [
-  "clickhouse",
-  "druid",
-  "trino",
-  "libsql",
-  "elasticsearch",
-  "opensearch",
-  "couchbase",
-  "prometheus",
-  "snmp",
-  "mqtt",
-  "sparkplug",
-  "netconf",
-  "modbus",
-  "rabbitmq",
-  "mtconnect",
-  "qdrant",
-  "weaviate",
-  "s3",
-  "databend",
-  "bigquery",
-  "snowflake",
-  "influxdb",
-  "influxdb3",
-  "kubernetes",
-  "firestore",
-];
+/**
+ * The engines whose guard calls take the decision as an argument since slices 2b-1, 2b-2, 2b-3a, 2b-3b and 2b-4: each
+ * legacy engine whose census module states `egressGuarded` (tests/helpers/engine-census/).
+ */
+const GUARDED_ENGINES: readonly DatabaseType[] = legacyEngineIds().filter((type) => censusOf(type).egressGuarded);
 
 const original = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
 const originalEmulator = process.env.FIRESTORE_EMULATOR_HOST;
@@ -70,6 +50,11 @@ afterEach(() => {
 });
 
 describe("a guarded provider is built with the egress decision core took (FND-2 slice 2b)", () => {
+  test("some, not all, of the legacy engines are guarded, so the walks below read a populated set", () => {
+    expect(GUARDED_ENGINES.length).toBeGreaterThan(0);
+    expect(GUARDED_ENGINES.length).toBeLessThan(legacyEngineIds().length);
+  });
+
   test.each(GUARDED_ENGINES)(
     "%s built by createDatabaseProvider holds the decision the process took, with DB_HTTP_BLOCK_PRIVATE_HOSTS unset",
     async (type) => {
@@ -110,69 +95,7 @@ describe("a guarded provider is built with the egress decision core took (FND-2 
     },
   );
 
-  test("a ClickHouse connection to localhost built with a caller's allowing egress is refused, with DB_HTTP_BLOCK_PRIVATE_HOSTS true, and sends nothing", async () => {
-    setEgressFlag("true");
-    let hits = 0;
-    const server = createServer((_request, response) => {
-      hits += 1;
-      response.end("unexpected request");
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    try {
-      const connection: DatabaseConnection = {
-        id: "egress-census-clickhouse-caller",
-        name: "egress census clickhouse caller",
-        type: "clickhouse",
-        host: "localhost",
-        port: (server.address() as AddressInfo).port,
-        createdAt: new Date(),
-      };
-      const failure = await createDatabaseProvider(connection, {}, callerContext)
-        .then((provider) => provider.connect())
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
-      expect(failure).toBeInstanceOf(DatabaseConfigError);
-      expect((failure as Error).message).toBe(BLOCKED_HOST);
-      expect(hits).toBe(0);
-    } finally {
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-    }
-  });
-
-  test("a ClickHouse connection built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true is refused at 127.0.0.1 and sends nothing", async () => {
-    setEgressFlag("true");
-    let hits = 0;
-    const server = createServer((_request, response) => {
-      hits += 1;
-      response.end("unexpected request");
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    try {
-      const connection: DatabaseConnection = {
-        id: "egress-census-clickhouse",
-        name: "egress census clickhouse",
-        type: "clickhouse",
-        host: "127.0.0.1",
-        port: (server.address() as AddressInfo).port,
-        createdAt: new Date(),
-      };
-      const failure = await createDatabaseProvider(connection)
-        .then((provider) => provider.connect())
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
-      expect(failure).toBeInstanceOf(DatabaseConfigError);
-      expect((failure as Error).message).toBe(BLOCKED_HOST);
-      expect(hits).toBe(0);
-    } finally {
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
-    }
-  });
-
-  test("an MQTT connection built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true is refused at 127.0.0.1 and the listener accepts nothing", async () => {
+  test("a NETCONF connection built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true is refused at 127.0.0.1 and the listener accepts nothing", async () => {
     setEgressFlag("true");
     let accepted = 0;
     const sockets: TcpSocket[] = [];
@@ -183,14 +106,18 @@ describe("a guarded provider is built with the egress decision core took (FND-2 
     });
     await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
     try {
-      const connection: DatabaseConnection = {
-        id: "egress-census-mqtt",
-        name: "egress census mqtt",
-        type: "mqtt",
+      // A pin readPin accepts: SHA256 and the unpadded base64 of 32 bytes, generated per run.
+      const connection = {
+        id: "egress-census-netconf",
+        name: "egress census netconf",
+        type: "netconf",
         host: "127.0.0.1",
         port: (listener.address() as AddressInfo).port,
+        user: "reader",
+        password: randomUUID(),
+        hostKeyFingerprint: `SHA256:${randomBytes(32).toString("base64").replace(/=+$/, "")}`,
         createdAt: new Date(),
-      };
+      } as DatabaseConnection;
       const failure = await createDatabaseProvider(connection)
         .then((provider) => provider.connect())
         .then(
@@ -203,73 +130,6 @@ describe("a guarded provider is built with the egress decision core took (FND-2 
     } finally {
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve, reject) => listener.close((error) => (error ? reject(error) : resolve())));
-    }
-  });
-
-  test("an SNMP connection built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true is refused at 127.0.0.1 and sends no datagram", async () => {
-    setEgressFlag("true");
-    let received = 0;
-    const agent: Socket = createSocket("udp4");
-    agent.on("message", () => {
-      received += 1;
-    });
-    await new Promise<void>((resolve) => agent.bind(0, "127.0.0.1", () => resolve()));
-    try {
-      const connection = {
-        id: "egress-census-snmp",
-        name: "egress census snmp",
-        type: "snmp",
-        host: "127.0.0.1",
-        port: (agent.address() as AddressInfo).port,
-        password: FIXTURE_COMMUNITY,
-        createdAt: new Date(),
-      } as DatabaseConnection;
-      const failure = await createDatabaseProvider(connection)
-        .then((provider) => provider.connect())
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
-      expect(failure).toBeInstanceOf(DatabaseConfigError);
-      expect((failure as Error).message).toBe(BLOCKED_HOST);
-      expect(received).toBe(0);
-    } finally {
-      agent.close();
-    }
-  });
-
-  test("a Qdrant connection to localhost built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true is refused at its node transport's lookup and the listener accepts no connection", async () => {
-    setEgressFlag("true");
-    let accepted = 0;
-    const server: Server = createServer((_request, response) => {
-      response.end("unexpected request");
-    });
-    server.on("connection", () => {
-      accepted += 1;
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    try {
-      // `localhost` is a name, which the origin lets through, so the refusal is the node transport's lookup.
-      const connection: DatabaseConnection = {
-        id: "egress-census-qdrant",
-        name: "egress census qdrant",
-        type: "qdrant",
-        host: "localhost",
-        port: (server.address() as AddressInfo).port,
-        createdAt: new Date(),
-      };
-      const provider = await createDatabaseProvider(connection);
-      const failure = await provider.connect().then(
-        () => null,
-        (error: unknown) => error,
-      );
-      await provider.disconnect();
-      expect(failure).toBeInstanceOf(DatabaseConfigError);
-      expect((failure as Error).message).toBe(BLOCKED_HOST);
-      expect(accepted).toBe(0);
-    } finally {
-      server.closeAllConnections();
-      await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
     }
   });
 });
@@ -344,9 +204,9 @@ async function factoryConnect(type: DatabaseType, host: string, port: number): P
 }
 
 /** The engines whose provider docs say how an address is refused (their "Where the connection may connect" subsection). */
-const N4_ENGINES: readonly DatabaseType[] = ["mtconnect", "influxdb", "influxdb3", "kubernetes", "weaviate"];
+const N4_ENGINES: readonly DatabaseType[] = ["mtconnect", "influxdb", "influxdb3", "kubernetes"];
 
-describe("what the provider docs of MTConnect, InfluxDB, InfluxDB 3, Kubernetes and Weaviate say about egress (FND-2 slice 2b-3a)", () => {
+describe("what the provider docs of MTConnect, InfluxDB, InfluxDB 3 and Kubernetes say about egress (FND-2 slice 2b-3a)", () => {
   test.each(N4_ENGINES.flatMap((type) => ["127.0.0.1", "localhost"].map((host) => [type, host] as const)))(
     "%s built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true refuses %s before any request with the guard's sentence",
     async (type, host) => {

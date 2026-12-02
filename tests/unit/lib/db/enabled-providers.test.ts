@@ -10,15 +10,17 @@ import { DatabaseConfigError, ProviderUnavailableError } from "@/lib/db/errors";
 import type { DatabaseConnection } from "@/lib/db/types";
 
 const evaluated: string[] = [];
+/** A provider module standing in for `name`'s: its class, and the build beside it that the legacy open loads. */
 const providerModule = (name: string, exportName: string) => () => {
   evaluated.push(name);
+  const Provider = class {
+    constructor(public config: unknown) {}
+  };
   return {
-    [exportName]: class {
-      constructor(public config: unknown) {}
-    },
+    [exportName]: Provider,
+    [`${name.toUpperCase()}_LEGACY_PROVIDER`]: (connection: unknown) => new Provider(connection),
   };
 };
-mock.module("@/lib/db/providers/sql/sqlite", providerModule("sqlite", "SQLiteProvider"));
 mock.module("@/lib/db/providers/sql/duckdb", providerModule("duckdb", "DuckDBProvider"));
 mock.module("@/lib/db/providers/sql/db2/index", providerModule("db2", "Db2Provider"));
 mock.module("@/lib/db/providers/sql/oracle/index", providerModule("oracle", "OracleProvider"));
@@ -39,6 +41,7 @@ const { createDatabaseProvider, getOrCreateProvider, acquireExecutionProfileProv
 const {
   EnabledProvidersBootUnfinishedError,
   EnabledProvidersOrderError,
+  enabledProvidersListed,
   enabledProviderTypes,
   forgetEnabledProviders,
   readEnabledProviders,
@@ -104,7 +107,7 @@ describe("readEnabledProviders, the one reading enabledProviderTypes and the SQL
     expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres", "mssql"] });
   });
   test("a value that cannot be read is refused with the error enabledProviderTypes throws, not thrown", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "sqlite,postgresql";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "mssql,postgresql";
     const read = readEnabledProviders();
     expect(read.kind).toBe("refused");
     expect(read.kind === "refused" ? read.error : undefined).toBeInstanceOf(DatabaseConfigError);
@@ -114,10 +117,31 @@ describe("readEnabledProviders, the one reading enabledProviderTypes and the SQL
   });
 });
 
+describe("enabledProvidersListed, the variable's ids before any catalog reads them", () => {
+  test("the listed ids are the variable's entries trimmed, once each, in order, and null when it is unset or blank", () => {
+    expect(enabledProvidersListed()).toBeNull();
+    process.env.LIBREDB_ENABLED_PROVIDERS = "  \t ";
+    expect(enabledProvidersListed()).toBeNull();
+    // An id no engine serves is listed as written: the reader checks nothing against a catalog.
+    process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,acmenamed,postgres,, libredb ";
+    expect(enabledProvidersListed()).toEqual(["postgres", "acmenamed", "libredb"]);
+    process.env.LIBREDB_ENABLED_PROVIDERS = " , ,";
+    expect(enabledProvidersListed()).toEqual([]);
+    // The in-process set is not the variable's.
+    delete process.env.LIBREDB_ENABLED_PROVIDERS;
+    setEnabledProviders(["postgres"]);
+    try {
+      expect(enabledProvidersListed()).toBeNull();
+    } finally {
+      forgetEnabledProviders();
+    }
+  });
+});
+
 const conn = (type: string, extra: Partial<DatabaseConnection> = {}): DatabaseConnection =>
   ({ id: "c1", name: "probe", type, host: "db.internal", port: 5000, database: "d", ...extra }) as DatabaseConnection;
 
-const EXCLUDED = ["sqlite", "duckdb", "db2", "oracle"] as const;
+const EXCLUDED = ["duckdb", "db2", "oracle"] as const;
 
 describe("createDatabaseProvider under a set list", () => {
   for (const type of EXCLUDED) {
@@ -139,8 +163,8 @@ describe("createDatabaseProvider under a set list", () => {
 
   test("the refusal comes before the readOnly check", async () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
-    await expect(createDatabaseProvider(conn("sqlite", { readOnly: "yes" as never }))).rejects.toThrow(
-      "The sqlite provider is not available in this distribution of LibreDB Studio.",
+    await expect(createDatabaseProvider(conn("db2", { readOnly: "yes" as never }))).rejects.toThrow(
+      "The db2 provider is not available in this distribution of LibreDB Studio.",
     );
   });
 
@@ -359,11 +383,11 @@ describe("an entry naming an engine the installed catalog serves", () => {
   });
 });
 
-// Last in the file: it loads the sqlite module, which no later case could then prove unloaded.
+// Last in the file: it loads the db2 module, which no later case could then prove unloaded.
 describe("unset changes nothing", () => {
   test("an excluded type of the VS Code list is built when the variable is unset", async () => {
-    const provider = await createDatabaseProvider(conn("sqlite", { database: ":memory:" }));
+    const provider = await createDatabaseProvider(conn("db2"));
     expect(provider).toBeDefined();
-    expect(evaluated).toContain("sqlite");
+    expect(evaluated).toContain("db2");
   });
 });

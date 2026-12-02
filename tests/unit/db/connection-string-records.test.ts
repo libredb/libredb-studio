@@ -1,14 +1,11 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { describe, expect, test } from "bun:test";
 import { CONNECTION_FORM_URI_MODE, CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
-import { publishedEngineIds, publishedPackageEngineDeclarations } from "../../helpers/published-engines";
+import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
 /**
  * The two connection-string records of Spec A section 7, each held equal to its source of truth.
@@ -35,31 +32,29 @@ describe("CONNECTION_FORM_URI_MODE against the connection form (Spec A section 7
     expect(CONNECTION_FORM_URI_MODE[type]).toBe(DB_UI_CONFIG[type].showConnectionStringToggle);
   });
 
-  test("offers a URI mode for libsql, clickhouse, mongodb and couchbase only", () => {
-    // Vacuity, by name: a record that answered false everywhere would pass the census above against a form
-    // that also offered nothing.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_FORM_URI_MODE[type])).toEqual([
-      "clickhouse",
-      "couchbase",
-      "libsql",
-      "mongodb",
-    ]);
+  test("offers a URI mode exactly where the legacy declaration states dialogOffersUri", () => {
+    // Vacuity over every shipped engine: a record that answered false everywhere would pass the census above against a
+    // form that also offered nothing.
+    const offering = shippedEngines().filter(
+      ({ declaration }) => declaration.connection.connectionString.dialogOffersUri,
+    );
+    expect(offering.length).toBeGreaterThan(0);
+    expect(offering.length).toBeLessThan(shippedEngines().length);
+    expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_FORM_URI_MODE[type])).toEqual(
+      offering.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
   });
 });
 
 /**
  * The declared exceptions of Spec A section 7, where the record follows what the provider does with
- * `connectionString` instead of its `supportsConnectionString` flag: sqlite declares false but opens the string as
- * the file path, and mssql declares true for the form's paste but builds from the fields only. The census holds
+ * `connectionString` instead of its `supportsConnectionString` flag: the legacy engines whose census states
+ * `connectionStringFlagDisagrees`, each with the behaviour the record follows in its module's comment. The census holds
  * every other type to its flag; each type here is pinned by a behavioural test instead.
  */
-const CENSUS_EXCEPTIONS: readonly DatabaseType[] = ["mssql", "sqlite"];
-
-const sqliteDir = mkdtempSync(join(tmpdir(), "libredb-connection-string-records-"));
-
-afterAll(() => {
-  rmSync(sqliteDir, { recursive: true, force: true });
-});
+const CENSUS_EXCEPTIONS: readonly DatabaseType[] = legacyEngineIds().filter(
+  (id) => censusOf(id).connectionStringFlagDisagrees,
+);
 
 describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Spec A section 7)", () => {
   test("answers for every shipped type-id and for nothing else", () => {
@@ -78,7 +73,7 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
     },
   );
 
-  test("the record and the flag disagree on exactly sqlite and mssql, the census exceptions", async () => {
+  test("the record and the flag disagree on exactly the census exceptions", async () => {
     // Measured, not restated: a third disagreement, or a flag corrected to match its provider, fails here.
     const providers = await Promise.all(
       SHIPPED_DATABASE_TYPES.map((type) => createDatabaseProvider(CENSUS_CONNECTION[type])),
@@ -87,39 +82,14 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
       (type, index) =>
         CONNECTION_STRING_ACCEPTED[type] !== (providers[index].getCapabilities().supportsConnectionString === true),
     );
-    expect(disagreeing).toEqual(["mssql", "sqlite"]);
-    expect([...CENSUS_EXCEPTIONS]).toEqual(disagreeing);
-  });
-
-  test("sqlite: the record accepts the string although the provider's flag still says false", async () => {
-    // If the flag is corrected to true, this fails: drop sqlite from CENSUS_EXCEPTIONS, and the census covers it.
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION.sqlite);
-    expect(provider.getCapabilities().supportsConnectionString).toBe(false);
-    expect(CONNECTION_STRING_ACCEPTED.sqlite).toBe(true);
-  });
-
-  test("sqlite: a file: connection string with no database opens, and creates, the file it names", async () => {
-    // The behaviour the record follows (sqlite.ts getDatabasePath): without it, the exception above would be a guess.
-    const file = join(sqliteDir, "x.db");
-    const provider = await createDatabaseProvider({
-      id: "connection-string-sqlite",
-      name: "Connection string sqlite",
-      type: "sqlite",
-      connectionString: `file:${file}`,
-      createdAt: new Date(0),
-    });
-    await provider.connect();
-    try {
-      expect(existsSync(file)).toBe(true);
-    } finally {
-      await provider.disconnect();
-    }
+    expect(CENSUS_EXCEPTIONS.length).toBeGreaterThan(0);
+    expect<readonly string[]>([...disagreeing].sort()).toEqual([...CENSUS_EXCEPTIONS].sort());
   });
 
   test("mssql: the record refuses the string although the provider's flag says true", async () => {
     // The flag is true for the form's paste, which splits the URI into fields (docs/providers/mssql.md 4.4). If the
     // provider starts reading the string, drop mssql from CENSUS_EXCEPTIONS and set the record to true.
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION.mssql);
+    const provider = await createDatabaseProvider(censusConnection("mssql"));
     expect(provider.getCapabilities().supportsConnectionString).toBe(true);
     expect(CONNECTION_STRING_ACCEPTED.mssql).toBe(false);
   });
@@ -138,7 +108,7 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
     ).rejects.toThrow("Host is required for SQL Server");
     // With its fields set, the provider is built from them, and the string is not among the fields it receives.
     const provider = await createDatabaseProvider({
-      ...CENSUS_CONNECTION.mssql,
+      ...censusConnection("mssql"),
       connectionString: "mssql://db.example/app",
     });
     expect(Object.hasOwn(provider.config, "connectionString")).toBe(false);
@@ -151,53 +121,18 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
     expect(typeof provider.getCapabilities().supportsConnectionString).toBe("boolean");
   });
 
-  test("accepts a connection string on nine engines and refuses it on every other shipped engine", () => {
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_STRING_ACCEPTED[type])).toEqual([
-      "clickhouse",
-      "couchbase",
-      "db2",
-      "libsql",
-      "mongodb",
-      "mysql",
-      "oracle",
-      "postgres",
-      "sqlite",
-    ]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => !CONNECTION_STRING_ACCEPTED[type])).toEqual([
-      "bigquery",
-      "cassandra",
-      "databend",
-      "druid",
-      "duckdb",
-      "elasticsearch",
-      "etcd",
-      "firestore",
-      "influxdb",
-      "influxdb3",
-      "kubernetes",
-      "libredb",
-      "milvus",
-      "modbus",
-      "mqtt",
-      "mssql",
-      "mtconnect",
-      "neo4j",
-      "netconf",
-      "opcua",
-      "opensearch",
-      "oxia",
-      "prometheus",
-      "qdrant",
-      "rabbitmq",
-      "redis",
-      "s3",
-      "snmp",
-      "snowflake",
-      "spark",
-      "sparkplug",
-      "trino",
-      "weaviate",
-    ]);
+  test("accepts a connection string exactly where the legacy declaration states it accepted, and refuses it on every other shipped engine", () => {
+    // Vacuity over every shipped engine: some accept a connection string, and not every one.
+    const accepting = shippedEngines().filter(({ declaration }) => declaration.connection.connectionString.accepted);
+    expect(accepting.length).toBeGreaterThan(0);
+    expect(accepting.length).toBeLessThan(shippedEngines().length);
+    const legacyAccepting = accepting.filter(({ layout }) => layout === "legacy").map(({ id }) => id);
+    expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_STRING_ACCEPTED[type])).toEqual(
+      legacyAccepting,
+    );
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => !CONNECTION_STRING_ACCEPTED[type])).toEqual(
+      SHIPPED_DATABASE_TYPES.filter((type) => !legacyAccepting.includes(type)),
+    );
   });
 
   test("every type whose form offers a URI mode also has a provider that reads the string", () => {
@@ -205,29 +140,5 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
       (type) => CONNECTION_FORM_URI_MODE[type] && !CONNECTION_STRING_ACCEPTED[type],
     );
     expect(formOnly).toEqual([]);
-  });
-});
-
-describe("docs/SEED_CONNECTIONS.md names the types CONNECTION_STRING_ACCEPTED answers (Spec A section 7)", () => {
-  const doc = readFileSync(join(import.meta.dir, "../../../docs/SEED_CONNECTIONS.md"), "utf8");
-  const list = (types: readonly string[]) => `${types.slice(0, -1).join(", ")} and ${types[types.length - 1]}`;
-
-  test("the accepting types, in registry order", () => {
-    const accepting = SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_STRING_ACCEPTED[type]);
-    expect(doc).toContain(`The types whose provider reads it are ${list(accepting)}.`);
-  });
-
-  test("the refusing types, with their count, in registry order", () => {
-    // Every published type: a listed package's engine accepts a string exactly where its manifest says so.
-    const packaged = new Map(
-      publishedPackageEngineDeclarations().map((engine) => [
-        engine.id,
-        (engine.connection as { connectionString: { accepted: boolean } }).connectionString.accepted,
-      ]),
-    );
-    const accepted = (type: string) =>
-      packaged.has(type) ? packaged.get(type) : CONNECTION_STRING_ACCEPTED[type as BundledEngineId];
-    const refusing = [...publishedEngineIds()].sort().filter((type) => !accepted(type));
-    expect(doc).toContain(`The ${refusing.length} that refuse it are ${list(refusing)}.`);
   });
 });

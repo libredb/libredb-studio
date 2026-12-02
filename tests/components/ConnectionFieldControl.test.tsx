@@ -4,8 +4,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 import { ConnectionFieldControl, ConnectionFieldGroupRow } from "@/components/ConnectionFieldControl";
-import type { ConnectionFormSpec } from "@/lib/db/connection-form";
-import type { ConnectionField } from "@/lib/db/connection-fields";
+import type { ConnectionFormSpec, DialogField } from "@/lib/db/connection-form";
 
 /**
  * The one renderer every connection field the dialog does not lay out itself is drawn by: each control kind a
@@ -26,8 +25,8 @@ function spec(extra: Partial<ConnectionFormSpec> = {}): ConnectionFormSpec {
   };
 }
 
-function draw(field: ConnectionField, value = "", config = spec(), extra: { credentialWarning?: string } = {}) {
-  const onChange = mock<(field: ConnectionField, value: string) => void>(() => {});
+function draw(field: DialogField, value = "", config = spec(), extra: { credentialWarning?: string } = {}) {
+  const onChange = mock<(field: DialogField, value: string) => void>(() => {});
   const view = render(
     <ConnectionFieldControl
       config={config}
@@ -135,7 +134,23 @@ describe("a select", () => {
   };
 
   test("offers None before the engine's choices where the descriptor says so", () => {
-    const { container, onChange } = draw("saslMechanism", "", spec({ fieldOptions: options }));
+    // A select an engine declares for itself that offers None, as Kafka's mechanism is.
+    const declared = spec({
+      connectionFields: ["host", "saslMechanism", "user", "password"],
+      fieldOptions: options,
+      fieldLabels: { saslMechanism: "SASL mechanism" },
+      declaredFields: {
+        saslMechanism: {
+          slot: "body",
+          save: "nonEmpty",
+          label: "SASL mechanism",
+          icon: "key",
+          control: { kind: "select", offerNone: true },
+        },
+      },
+      fieldClasses: { saslMechanism: "identity" },
+    });
+    const { container, onChange } = draw("saslMechanism", "", declared);
     const select = container.querySelector("select#saslMechanism") as HTMLSelectElement;
     expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["None", "PLAIN"]);
     fireEvent.change(select, { target: { value: "plain" } });

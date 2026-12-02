@@ -2,6 +2,15 @@ import { describe, test, expect } from "bun:test";
 import { getExplainStrategy } from "@/lib/explain";
 import { duckdbJsonStrategy } from "@/lib/explain/duckdb-json";
 import type { ExplainTreeNode } from "@/lib/explain/types";
+import {
+  grammarDeclaring,
+  SELECT_BEHIND_A_FLAT_COMMENT,
+  WRITE_BEHIND_A_NESTED_COMMENT,
+  withBlockComment,
+} from "../../../helpers/strategy-grammar";
+
+/** The statement grammar of the engines that declare the format, the grammar the route and the browser hand the strategy. */
+const HANDED_GRAMMAR = grammarDeclaring("duckdb-json");
 
 /**
  * The exact bytes of the one result cell, captured from DuckDB v1.5.5 (@duckdb/node-api
@@ -133,7 +142,7 @@ function findNode(node: ExplainTreeNode, label: string): ExplainTreeNode | undef
 
 describe("duckdbJsonStrategy.buildSql", () => {
   test("wraps a SELECT in the JSON explain form", () => {
-    expect(duckdbJsonStrategy.buildSql("SELECT 1", "estimate")).toBe("EXPLAIN (FORMAT JSON) SELECT 1");
+    expect(duckdbJsonStrategy.buildSql("SELECT 1", "estimate", HANDED_GRAMMAR)).toBe("EXPLAIN (FORMAT JSON) SELECT 1");
   });
 
   test("builds the planning form for analyze too, because DuckDB's ANALYZE really runs the statement", () => {
@@ -147,26 +156,28 @@ describe("duckdbJsonStrategy.buildSql", () => {
     // always builds with mode "analyze" and refuses the run when the strategy returns
     // null, so declining would switch the feature off instead of narrowing it, while
     // emitting the analyze form would run a statement the user only asked to see.
-    expect(duckdbJsonStrategy.buildSql("SELECT 1", "analyze")).toBe(
-      duckdbJsonStrategy.buildSql("SELECT 1", "estimate"),
+    expect(duckdbJsonStrategy.buildSql("SELECT 1", "analyze", HANDED_GRAMMAR)).toBe(
+      duckdbJsonStrategy.buildSql("SELECT 1", "estimate", HANDED_GRAMMAR),
     );
   });
 
   test("explains a CTE, which DuckDB plans without running", () => {
-    expect(duckdbJsonStrategy.buildSql("WITH t AS (SELECT 1 AS a) SELECT * FROM t", "analyze")).toBe(
+    expect(duckdbJsonStrategy.buildSql("WITH t AS (SELECT 1 AS a) SELECT * FROM t", "analyze", HANDED_GRAMMAR)).toBe(
       "EXPLAIN (FORMAT JSON) WITH t AS (SELECT 1 AS a) SELECT * FROM t",
     );
   });
 
   test("explains a statement behind a leading comment", () => {
-    expect(duckdbJsonStrategy.buildSql("-- note\nSELECT 1", "analyze")).toBe("EXPLAIN (FORMAT JSON) -- note\nSELECT 1");
+    expect(duckdbJsonStrategy.buildSql("-- note\nSELECT 1", "analyze", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN (FORMAT JSON) -- note\nSELECT 1",
+    );
   });
 
   test("declines a statement that is not a query", () => {
-    expect(duckdbJsonStrategy.buildSql("INSERT INTO t VALUES (1)", "analyze")).toBeNull();
-    expect(duckdbJsonStrategy.buildSql("CHECKPOINT", "analyze")).toBeNull();
-    expect(duckdbJsonStrategy.buildSql("-- just a comment", "analyze")).toBeNull();
-    expect(duckdbJsonStrategy.buildSql("", "analyze")).toBeNull();
+    expect(duckdbJsonStrategy.buildSql("INSERT INTO t VALUES (1)", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(duckdbJsonStrategy.buildSql("CHECKPOINT", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(duckdbJsonStrategy.buildSql("-- just a comment", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(duckdbJsonStrategy.buildSql("", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 });
 
@@ -328,4 +339,18 @@ describe("the explain registry", () => {
   test("resolves the duckdb-json format to this strategy", () => {
     expect(getExplainStrategy("duckdb-json")).toBe(duckdbJsonStrategy);
   });
+});
+
+describe("duckdbJsonStrategy grammar", () => {
+  test.each(["estimate", "analyze"] as const)(
+    "reads the statement under the grammar it is handed, not under one its module resolves (%s)",
+    (mode) => {
+      const nesting = withBlockComment(HANDED_GRAMMAR, "nesting");
+      const flat = withBlockComment(HANDED_GRAMMAR, "flat");
+      expect(duckdbJsonStrategy.buildSql(WRITE_BEHIND_A_NESTED_COMMENT, mode, nesting)).toBeNull();
+      expect(duckdbJsonStrategy.buildSql(SELECT_BEHIND_A_FLAT_COMMENT, mode, flat)).toBe(
+        `EXPLAIN (FORMAT JSON) ${SELECT_BEHIND_A_FLAT_COMMENT}`,
+      );
+    },
+  );
 });

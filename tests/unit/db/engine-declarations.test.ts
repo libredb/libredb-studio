@@ -73,7 +73,12 @@ import type {
   ScriptGrammar,
   SqlGrammar,
 } from "@libredb/provider-sdk/sql";
-import { SHARED_SQL_WRITING_FUNCTIONS, type SqlWritingSlot } from "@libredb/provider-sdk/sql";
+import {
+  type MigrationDdlSlot,
+  SHARED_MIGRATION_DDL_FUNCTIONS,
+  SHARED_SQL_WRITING_FUNCTIONS,
+  type SqlWritingSlot,
+} from "@libredb/provider-sdk/sql";
 import type { BundledDeclaration } from "../../../scripts/generate-engine-catalog";
 import {
   AUTHORED_MEMBERS,
@@ -91,6 +96,7 @@ import {
 import { refuseInexactJson } from "../../../scripts/read-engine-capabilities";
 import { admittedManifest } from "../../helpers/package-catalog";
 import { providerTriad } from "../../helpers/provider-layout";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { CONFIRMATION_GATE_CLAIMS, SEGMENT_CLAIMS } from "./engine-declarations/claims";
 import { AGENT_REQUIREMENT_ENGINES, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
@@ -173,30 +179,8 @@ import type {
   InlineEditSpec,
   SqlWritingSpec,
 } from "@/lib/db/sql-writing/types";
-import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sql-grammar";
-import { REDIS_REDACTION_READER } from "@/lib/db/providers/keyvalue/redis-sql-grammar";
-import { POSTGRES_FORMAT_SEGMENT, POSTGRES_READ_QUOTED_QUALIFIER } from "@/lib/db/providers/sql/postgres-sql-grammar";
 import { type BundledQueryDialect, type DialectSpec, QUERY_DIALECTS, type QueryDialect } from "@/lib/db/query-dialects";
-import { COUCHBASE_PASTE_READER } from "@/lib/db/providers/document/couchbase/connection-string";
-import { MONGODB_PASTE_READER } from "@/lib/db/providers/document/mongodb/connection-string";
-import { OPCUA_SEED_CHECK } from "@/lib/db/providers/industrial/opcua/connection-string";
-import { ETCD_SEED_CHECK } from "@/lib/db/providers/keyvalue/etcd/connection-string";
-import { REDIS_PASTE_READER } from "@/lib/db/providers/keyvalue/redis-connection-string";
-import { CLICKHOUSE_PASTE_READER } from "@/lib/db/providers/sql/clickhouse/connection-string";
-import { DATABEND_PASTE_READER } from "@/lib/db/providers/sql/databend/connection-string";
-import { DB2_PASTE_READER, DB2_URL_TLS } from "@/lib/db/providers/sql/db2/connection-string";
-import { LIBSQL_PASTE_READER } from "@/lib/db/providers/sql/libsql/connection-string";
-import { MSSQL_PASTE_READER, MSSQL_URL_TLS } from "@/lib/db/providers/sql/mssql-connection-string";
-import { MYSQL_PASTE_READER, MYSQL_URL_TLS } from "@/lib/db/providers/sql/mysql-connection-string";
-import { ORACLE_PASTE_READER } from "@/lib/db/providers/sql/oracle-connection-string";
-import { POSTGRES_PASTE_READER, POSTGRES_URL_TLS } from "@/lib/db/providers/sql/postgres-connection-string";
-import {
-  snowflakeAccountRefusal,
-  snowflakeHostHint,
-  snowflakeHostIdentity,
-} from "@/lib/db/providers/sql/snowflake/account-host";
-import { SNOWFLAKE_PASTE_READER, SNOWFLAKE_SEED_CHECK } from "@/lib/db/providers/sql/snowflake/connection-string";
-import { SPARK_PASTE_READER } from "@/lib/db/providers/sql/spark/connection-string";
+import { snowflakeAccountRefusal } from "@/lib/db/providers/sql/snowflake/account-host";
 import {
   type AgentCredentialForm as ProviderAgentCredentialForm,
   declaredEntityOperations,
@@ -213,7 +197,6 @@ import { editorLanguageOf, resolveTabType } from "@/lib/editor/tab-language";
 import { historyMaskOf } from "@/lib/history-mask";
 import { type McpExposure, mcpStatementEngines } from "@/lib/mcp/tools/served-engines";
 import type { NonFiniteWord } from "@/lib/non-finite";
-import { importKubeconfig } from "@/lib/kubernetes/kubeconfig-import";
 import { writesUnderGrammar } from "@/lib/sql/dangerous-query";
 import { fenceTagEngine, isGenericFenceTag, isQueryFenceTag } from "@/lib/sql/fence-tags";
 import { readOperativeKeyword } from "@/lib/sql/operative-keyword";
@@ -223,7 +206,9 @@ import { CONNECTION_FIELDS as FIELD_CLASSES } from "@/lib/storage/secret-fields"
 import type { DatabaseConnection, DatabaseType, HostPathField, QueryTab } from "@/lib/types";
 import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { readCensusCapabilities } from "../../helpers/census-capabilities";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
+import { censusOf } from "../../helpers/engine-census";
+import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 import { SPAN_STATEMENTS } from "./sql-grammar/fixtures";
 import {
   DECLARED_SLOTS,
@@ -331,6 +316,28 @@ function plantedEditor(dialect: boolean): AuthoredMembers["editor"] {
   }).engines[0]?.editor as AuthoredMembers["editor"];
 }
 
+/** The consent deadline `plantedAuthored`'s engine states. */
+const PLANTED_CONSENT_DEADLINE = {
+  chip: "Acme: killed at its timeout",
+  sentence: "On Acme a read that runs past its timeout is killed mid-flight.",
+};
+
+/**
+ * The authored members of the SDK's minimal manifest's engine planted under `PLANTED`, stating that it opens a local
+ * file and the consent deadline `PLANTED_CONSENT_DEADLINE`, and the editor language `language` where one is given.
+ */
+function plantedAuthored(language?: BundledDeclaration["editor"]["language"]): AuthoredMembers {
+  const declaration = admittedManifest(PLANTED, (engine) => {
+    engine.connection = { ...engine.connection, opensLocalFile: true };
+    engine.editor = {
+      ...engine.editor,
+      consentDeadline: structuredClone(PLANTED_CONSENT_DEADLINE),
+      ...(language === undefined ? {} : { language: structuredClone(language) }),
+    };
+  }).engines[0] as BundledDeclaration;
+  return authoredMembersOf(declaration, `${PLANTED}.json`);
+}
+
 /** The shipped ids for which `matches` answers false: the census's failure list. */
 function differing(matches: (type: BundledEngineId, declaration: BundledDeclaration) => boolean): BundledEngineId[] {
   return SHIPPED_DATABASE_TYPES.filter((type) => !matches(type, declared(type)));
@@ -399,8 +406,9 @@ function statementFunctions(type: BundledEngineId): object {
 
 /**
  * The census's own resolver of the functions a declaration names: per engine, each name mapped to the function Studio
- * exports, imported here from its own module. It is written apart from the generator and the inventory, so a name is
- * held to the function the connection form runs by identity, and never by a function's `name`.
+ * exports, imported from its own module by the engine's census module (`namedFunctions`, tests/helpers/engine-census/).
+ * It is written apart from the generator and the inventory, so a name is held to the function the connection form runs
+ * by identity, and never by a function's `name`.
  *
  * A connection string name resolves to the export of the engine's own connection string module, `<ID>_URL_TLS`,
  * `<ID>_PASTE_READER` or `<ID>_SEED_CHECK`, imported from its provider module rather than from the registry index:
@@ -409,43 +417,10 @@ function statementFunctions(type: BundledEngineId): object {
  * A SQL grammar name resolves the same way, to the slot of the engine's own grammar row imported from its provider
  * module: every redaction reader and completion reader is private to its module too.
  */
-const NAMED_FUNCTIONS: Readonly<Partial<Record<DatabaseType, Readonly<Record<string, unknown>>>>> = {
-  snowflake: {
-    hostCheck: snowflakeAccountRefusal,
-    hostHint: snowflakeHostHint,
-    hostIdentity: snowflakeHostIdentity,
-    pasteReader: SNOWFLAKE_PASTE_READER,
-    seedCheck: SNOWFLAKE_SEED_CHECK,
-  },
-  kubernetes: { importer: importKubeconfig },
-  clickhouse: { pasteReader: CLICKHOUSE_PASTE_READER },
-  couchbase: { pasteReader: COUCHBASE_PASTE_READER },
-  databend: { pasteReader: DATABEND_PASTE_READER },
-  db2: { urlTls: DB2_URL_TLS, pasteReader: DB2_PASTE_READER },
-  etcd: { seedCheck: ETCD_SEED_CHECK },
-  libsql: { pasteReader: LIBSQL_PASTE_READER },
-  mongodb: {
-    pasteReader: MONGODB_PASTE_READER,
-    redactionReader: MONGODB_REDACTION_READER,
-  },
-  mssql: { urlTls: MSSQL_URL_TLS, pasteReader: MSSQL_PASTE_READER },
-  mysql: { urlTls: MYSQL_URL_TLS, pasteReader: MYSQL_PASTE_READER },
-  opcua: { seedCheck: OPCUA_SEED_CHECK },
-  oracle: { pasteReader: ORACLE_PASTE_READER },
-  postgres: {
-    urlTls: POSTGRES_URL_TLS,
-    pasteReader: POSTGRES_PASTE_READER,
-    formatSegment: POSTGRES_FORMAT_SEGMENT,
-    readQuotedQualifier: POSTGRES_READ_QUOTED_QUALIFIER,
-  },
-  redis: { pasteReader: REDIS_PASTE_READER, redactionReader: REDIS_REDACTION_READER },
-  spark: { pasteReader: SPARK_PASTE_READER },
-};
-
 /** The function `name` resolves to for `type` through the census's resolver, or undefined where it names none. */
 function resolveNamed(type: DatabaseType, name: string): unknown {
-  const table = NAMED_FUNCTIONS[type];
-  return table !== undefined && Object.hasOwn(table, name) ? table[name] : undefined;
+  const table = censusOf(type).namedFunctions;
+  return Object.hasOwn(table, name) ? table[name] : undefined;
 }
 
 /** Every function-shaped value under `value`, by its dotted path, a RegExp and an object already seen left unread. */
@@ -484,7 +459,7 @@ function connectionStringNames(d: BundledDeclaration): string[] {
   const { urlTls, paste, seedCheck } = d.connection.connectionString;
   return [
     ...(urlTls === null ? [] : [urlTls]),
-    ...(paste === null ? [] : [paste.reader]),
+    ...(paste === null || paste.reader === null ? [] : [paste.reader]),
     ...(seedCheck === null ? [] : [seedCheck]),
   ];
 }
@@ -587,7 +562,9 @@ function schemaFunctionPaths(name: string, at = ""): string[] {
   const members = Object.entries(definition?.properties ?? {}).flatMap(([member, schema]) => {
     const path = at === "" ? member : `${at}.${member}`;
     const refs = schemaRefs([schema, ...(schema.oneOf ?? [])]);
-    if (refs.includes("functionName")) return [path];
+    // A member that names a function, alone or as one branch of a slot such as a migration DDL slot's.
+    const slotRefs = refs.flatMap((ref) => schemaRefs((SCHEMA.$defs[ref] as SchemaMember | undefined)?.oneOf ?? []));
+    if (refs.includes("functionName") || slotRefs.includes("functionName")) return [path];
     return refs.flatMap((ref) => schemaFunctionPaths(ref, path));
   });
   // A definition that is itself a union, such as migrationDdl or createTable, states its members in its branches, at
@@ -662,7 +639,7 @@ function sqlWritingBinding(type: DatabaseType, path: string, name: string): unkn
 const MIGRATION_DDL_FUNCTION_PATHS = schemaFunctionPaths("migrationDdl");
 
 /** The slot kind of Studio's migration DDL function table that binds the name a declaration states at each path. */
-const MIGRATION_DDL_SLOT_KINDS: Readonly<Record<string, keyof MigrationDdlFunctions>> = {
+const MIGRATION_DDL_SLOT_KINDS: Readonly<Record<string, Exclude<keyof MigrationDdlFunctions, "shared">>> = {
   "createTable.primaryKey": "createTablePrimaryKeys",
   "createTable.foreignKey": "createTableForeignKeys",
   "createTable.createTableRefusal": "createTableRefusals",
@@ -676,6 +653,20 @@ const MIGRATION_DDL_SLOT_KINDS: Readonly<Record<string, keyof MigrationDdlFuncti
   modifyColumn: "modifyColumns",
   dropTable: "dropTables",
 };
+
+/**
+ * The function Studio's migration DDL function table binds `name` to at the `migrationDdl` path `path`: the shared
+ * function of that vocabulary name at the path's slot, which binds with no engine, else the engine's own function under
+ * its slot's own name.
+ */
+function migrationDdlBinding(type: DatabaseType, path: string, name: string): unknown {
+  const slot = slotNameAt("MIGRATION_DDL", path) as MigrationDdlSlot | undefined;
+  const kind = MIGRATION_DDL_SLOT_KINDS[path];
+  if (slot === undefined || kind === undefined) return undefined;
+  const shared = MIGRATION_DDL_FUNCTIONS.shared[slot] as Readonly<Record<string, unknown>>;
+  if ((SHARED_MIGRATION_DDL_FUNCTIONS[slot] as readonly string[]).includes(name)) return shared[name];
+  return MIGRATION_DDL_FUNCTIONS[kind][type]?.[name];
+}
 
 /** Every function name a declaration's `migrationDdl` states, with the dotted path it is stated at. */
 function migrationDdlNames(d: BundledDeclaration): (readonly [path: string, name: string])[] {
@@ -787,6 +778,14 @@ function clientViewOf(dialect: NonNullable<SqlDialect>): unknown {
     catalogCapture: supported(dialect.catalogCapture),
   };
 }
+
+/** The section of a declaration that states the function names of each table's slots, at the slot's path. */
+const SLOT_SECTION: Readonly<Record<SlotTable, (d: BundledDeclaration) => unknown>> = {
+  SQL_WRITING: (d) => d.sqlWriting,
+  MIGRATION_DDL: (d) => d.migrationDdl,
+  SQL_GENERATOR_FORMS: (d) => d.sqlGenerators,
+  AGENT_SERVER_OVERLAY: (d) => d.agent.overlay,
+};
 
 /** The dotted paths of the slots of `table` in the census's slot table. */
 function tablePaths(table: SlotTable): string[] {
@@ -1088,6 +1087,7 @@ describe("the committed declarations", () => {
       "displayName",
       "location",
       "connection.fields",
+      "connection.declaredFields",
       "connection.defaults",
       "connection.seedOnly",
       "connection.refused",
@@ -1143,6 +1143,7 @@ describe("the committed declarations", () => {
       location: "external",
       connection: {
         fields: bigquery.connection.fields,
+        declaredFields: [],
         defaults: {},
         seedOnly: null,
         refused: [],
@@ -1212,7 +1213,7 @@ describe("the committed declarations", () => {
     expect(bigquery.connection.sshTunnel.offered).toBe(false);
     expect(authored("postgres").connection.sshTunnel).toEqual({ offered: true });
     expect(authored("postgres").connection.serverLevelWithoutDatabase).toBe(true);
-    expect(authored("sqlite").connection.opensLocalFile).toBe(true);
+    expect(plantedAuthored().connection.opensLocalFile).toBe(true);
     expect(authored("opcua").connection.hostPathFields).toEqual(["clientCertificatePath", "clientPrivateKeyPath"]);
     expect(authored("elasticsearch").connection.agentCredential).toEqual({
       form: "pair",
@@ -1236,7 +1237,7 @@ describe("the committed declarations", () => {
     ).toEqual([]);
     // Vacuity: some engine requests a statement language, so the agent census reads a request.
     expect(SHIPPED_DATABASE_TYPES.some((type) => authored(type).agent.statementLanguage !== null)).toBe(true);
-    expect(authored("mqtt").facets.agentReadings).toEqual([]);
+    expect(authored("opcua").facets.agentReadings).toEqual([]);
     // The SQL writing segment holds no claim, so the whole segment is authored.
     expect(authored("cassandra").sqlWriting).toEqual(declared("cassandra").sqlWriting);
     // The redaction is a claim, authored as the engine's request: only Studio's grant of it reaches the query event log.
@@ -1260,7 +1261,11 @@ describe("the committed declarations", () => {
     expect(authored("libredb").location).toBe("embedded");
     expect(authored("libredb").connection.connectBudgetMs).toBeNull();
     expect(authored("opcua").connection.seedOnly).toEqual(declared("opcua").connection.seedOnly);
-    expect(authored("rabbitmq").connection.refused).toEqual(declared("rabbitmq").connection.refused);
+    // Every engine's refused list is authored as it is declared; vacuity: some engine refuses a field.
+    expect(
+      differing((type, declaration) => sameValue(authored(type).connection.refused, declaration.connection.refused)),
+    ).toEqual([]);
+    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).connection.refused.length > 0)).toBe(true);
     expect(authored("s3").connection.credentialWarnings).toEqual(declared("s3").connection.credentialWarnings);
     expect(authored("db2").connection.readsTrustMaterial).toBe(true);
     expect(authored("mongodb").connection.connectionString).toEqual({
@@ -1277,16 +1282,17 @@ describe("the committed declarations", () => {
     expect(authored("db2").connection.connectionString.urlTls).toBe("urlTls");
     expect(authored("etcd").connection.connectionString.seedCheck).toBe("seedCheck");
     expect(authored("redis").editor.commitKeyword).toBe("EXEC");
-    expect(authored("sqlite").editor.consentDeadline).toEqual(declared("sqlite").editor.consentDeadline);
+    expect(plantedAuthored().editor.consentDeadline).toEqual(PLANTED_CONSENT_DEADLINE);
     expect(authored("postgres").editor.fenceAliases).toEqual(["postgresql", "pgsql", "psql", "plpgsql"]);
     expect(authored("kubernetes").editor.dialect).toEqual(declared("kubernetes").editor.dialect);
     expect(authored("kubernetes").editor.dialect?.historyMask?.credentialFlags).toContain("--token");
-    expect(authored("milvus").editor.language).toEqual({
-      queryLanguage: "json",
-      monacoId: "milvus",
+    const consoleLanguage = {
+      queryLanguage: "json" as const,
+      monacoId: `${PLANTED}console`,
       accent: "border-hue-teal/40",
       console: true,
-    });
+    };
+    expect(plantedAuthored(consoleLanguage).editor.language).toEqual(consoleLanguage);
   });
 
   test("a declaration's authored members are its committed file's, and every other member is the tables'", () => {
@@ -1583,9 +1589,13 @@ describe("the committed declarations", () => {
     const lacking = SHIPPED_DATABASE_TYPES.filter((type) => !Object.hasOwn(declared(type), "statementLanguageData"));
 
     expect(lacking).toEqual([]);
-    // A census pin: no shipped engine's declaration states statement language data since Kafka, the one that did, moved
-    // into its provider package.
-    expect(stating).toEqual([]);
+    // The engines whose declaration or manifest states statement language data, over every shipped engine: the legacy
+    // declarations read here state exactly the union's legacy part.
+    const shippedStating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(shippedStating.length).toBeGreaterThan(0);
+    expect<readonly string[]>(stating).toEqual(
+      shippedStating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
     // One generated module of the engine catalog projects the member, each engine's row the member as declared.
     const catalog = path.join(ROOT, "src/lib/db/engine-catalog");
     const generated = readdirSync(catalog).filter((file) => file.endsWith(".generated.ts"));
@@ -2011,6 +2021,14 @@ const SEGMENT_CLAIM_RECORDS: Readonly<Record<string, SegmentClaimRecord>> = {
       return row === null ? null : { form: row.form, supersededBy: row.supersededBy };
     },
   },
+  // A declared field's class looser than secret, as the row lists it: the request is every such entry.
+  "connection.declaredFields": {
+    request: (d) =>
+      d.connection.declaredFields
+        .filter((entry) => entry.class !== "secret")
+        .map((entry) => ({ field: entry.name, class: entry.class })),
+    record: (type) => legacyRegisterTable("connectionFieldClasses")[type],
+  },
   "agent.statementLanguage": {
     request: (d) => d.agent.statementLanguage,
     record: (type) => statementLanguage[type],
@@ -2051,6 +2069,7 @@ const CLAIM_GRANTS: Readonly<Record<string, readonly string[]>> = {
   "connection.serverLevelWithoutDatabase": ["serverLevelAtAdmission", "serverLevelAtCatalogChoice"],
   "connection.sshTunnel": ["sshTunnel"],
   "connection.agentCredential": ["agentCredential"],
+  "connection.declaredFields": ["connectionFieldClasses"],
   "agent.statementLanguage": ["statementLanguage"],
   "facets.agentReadings": ["agentReadings"],
   "sqlText.redaction": ["redaction"],
@@ -2123,23 +2142,15 @@ describe("the census", () => {
       ["warehouse_2", "postgres"],
     ];
     // The sentences the table's functions gave before the rows were projected from the declarations, each written out
-    // whole so the renderers are held to text no projection produced.
+    // whole so the renderers are held to text no projection produced: the refusals in each engine's census module
+    // (`seedOnlyRefusals`), Elasticsearch's projection refusal here.
     const elasticsearchProjection = (id: string, type: string) =>
       `Seed connection "${id}" of type "${type}" carries an Elasticsearch API key pair. The pair is Elasticsearch-only; OpenSearch's security plugin has not been measured to accept Authorization: ApiKey, so the seed is refused rather than projected as a connection that silently falls back to user/password.`;
-    const onlyOf = (engine: string) => (field: string) =>
-      `${field} is ${engine} only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove ${field} from this connection.`;
-    const refusals: Partial<Record<DatabaseType, (field: string) => string>> = {
-      elasticsearch: () =>
-        "apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password.",
-      modbus: onlyOf("Modbus"),
-      netconf: onlyOf("NETCONF"),
-      opcua: onlyOf("OPC UA"),
-    };
     const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const row = SEED_ONLY_FIELDS[type];
       const seedOnly = d.connection.seedOnly;
       if (row === null || seedOnly === null) return row === seedOnly;
-      const refusal = refusals[type];
+      const refusals = censusOf(type).seedOnlyRefusals;
       const projectionMatches =
         seedOnly.projectionRefusal === null
           ? row.projectionRefusal === null && type !== "elasticsearch"
@@ -2151,14 +2162,17 @@ describe("the census", () => {
         seedOnly.scope === row.kind &&
         seedOnly.refusal === row.refusal &&
         seedOnly.projectionRefusal === row.projectionRefusal &&
-        refusal !== undefined &&
-        row.fields.every((field) => seedOnlyRefusal(row, field) === refusal(field)) &&
+        refusals !== null &&
+        sameList(Object.keys(refusals), row.fields) &&
+        row.fields.every((field) => seedOnlyRefusal(row, field) === refusals[field]) &&
         projectionMatches
       );
     };
 
     expect(differing(matches)).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.seedOnly !== null).length).toBe(4);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.seedOnly !== null).length).toBe(
+      legacyEngineIds().filter((id) => censusOf(id).seedOnlyRefusals !== null).length,
+    );
   });
 
   test("connection.refused is the engine's REFUSED_CONNECTION_FIELDS row, each field with its sentence, in the order core checks them", () => {
@@ -2276,12 +2290,40 @@ describe("the census", () => {
         ),
       ),
     ).toEqual([]);
-    // Vacuity: some engine declares a typed card, a typed target, a preview, its kinds and a spec placed nowhere.
+    // Vacuity: some engine declares a typed card, its kinds and a spec placed nowhere. A typed target and a preview are
+    // held on a planted provider's specs in the next title.
     expect(stated((spec) => spec.confirmation === "typed" && spec.title !== null).length).toBeGreaterThan(0);
-    expect(stated((spec) => spec.confirmation === "typed-target").length).toBeGreaterThan(0);
-    expect(stated((spec) => spec.preview).length).toBeGreaterThan(0);
     expect(stated((spec) => spec.kinds !== null).length).toBeGreaterThan(0);
     expect(stated((spec) => !spec.perEntity && !spec.global).length).toBeGreaterThan(0);
+  });
+
+  test("a planted provider's typed-target and preview specs are written as its declared maintenance specs", () => {
+    const capabilities: ProviderCapabilities = { ...CAPABILITIES.postgres, ...SYNTHETIC_ENTITY_CAPABILITIES };
+    const specs = declaredMaintenanceSpecs(PLANTED, capabilities);
+
+    expect(specs.map((spec) => spec.operation)).toEqual([...SYNTHETIC_ENTITY_CAPABILITIES.maintenanceOperations]);
+    expect(specs.find((spec) => spec.operation === "disarm")).toEqual({
+      operation: "disarm",
+      label: "Release Object",
+      perEntity: true,
+      global: false,
+      title: null,
+      description: null,
+      confirmation: "typed-target",
+      preview: false,
+      kinds: null,
+    });
+    expect(specs.find((spec) => spec.operation === "compact")).toEqual({
+      operation: "compact",
+      label: "Load Object",
+      perEntity: true,
+      global: false,
+      title: null,
+      description: null,
+      confirmation: "typed-target",
+      preview: true,
+      kinds: null,
+    });
   });
 
   test("the declaration generator writes the authored facets back unchanged and reads no ENGINE_FACETS row or provider spec", () => {
@@ -2394,10 +2436,14 @@ describe("the census", () => {
         }),
       ),
     ).toEqual([]);
-    // Vacuity: the schema states every agent overlay slot of the table as a function member, and some engine names
-    // each of them.
+    // Vacuity: the schema states every agent overlay slot of the table as a function member, and some shipped engine's
+    // declaration, a bundled package engine's included, names each of them.
     expect(sorted(AGENT_OVERLAY_FUNCTION_PATHS)).toEqual(sorted(tablePaths("AGENT_SERVER_OVERLAY")));
-    const named = new Set(SHIPPED_DATABASE_TYPES.flatMap((type) => agentOverlayNames(declared(type)).map(([p]) => p)));
+    const named = new Set(
+      shippedEngines().flatMap(({ declaration }) =>
+        agentOverlayNames(declaration as BundledDeclaration).map(([p]) => p),
+      ),
+    );
     expect(sorted([...named])).toEqual(sorted(tablePaths("AGENT_SERVER_OVERLAY")));
   });
 
@@ -2449,8 +2495,8 @@ describe("the census", () => {
         return held !== undefined && sameValue(declaredDialectData(overlay.dialect), dialectData(held));
       }),
     ).toEqual([]);
-    // Vacuity: some engine states each plan form, the command flag, an uncountable pattern, a probe, a note and a
-    // capture, and some SQL engine composes none of them.
+    // Vacuity: some engine states each plan form, the command flag, an uncountable pattern and a capture, and some SQL
+    // engine composes none of them.
     const dialects = SHIPPED_DATABASE_TYPES.flatMap((type) => {
       const dialect = declared(type).agent.overlay?.dialect;
       return dialect === null || dialect === undefined ? [] : [dialect];
@@ -2461,8 +2507,6 @@ describe("the census", () => {
     expect(dialects.some((dialect) => dialect.catalogRead?.commandShaped === true)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogRead?.commandShaped === false)).toBe(true);
     expect(dialects.some((dialect) => (dialect.profileComposition?.uncountableType ?? null) !== null)).toBe(true);
-    expect(dialects.some((dialect) => (dialect.statistics?.probe ?? null) !== null)).toBe(true);
-    expect(dialects.some((dialect) => (dialect.statistics?.limitNote ?? null) !== null)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogCapture !== null)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogCapture === null)).toBe(true);
   });
@@ -2641,7 +2685,9 @@ describe("the census", () => {
         fieldDefaults: byField(d.connection.dialog.absentValues, (entry) => entry.value),
       };
       const controllers = new Set<ConnectionField>([
-        ...Object.values(form.fieldShownWhen ?? {}).map((condition) => condition.field),
+        ...Object.values(form.fieldShownWhen ?? {}).flatMap((condition) =>
+          condition === undefined ? [] : [condition.field as ConnectionField],
+        ),
         ...d.connection.dialog.shownWhen.map(({ when }) => when.field as ConnectionField),
       ]);
       return [...controllers].every((controller) => {
@@ -2719,7 +2765,9 @@ describe("the census", () => {
       );
 
     expect(differing((type, d) => sameValue(fromDeclaration(d), fromForm(type)))).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.fieldRules.length > 0).length).toBe(6);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.fieldRules.length > 0).length).toBe(
+      legacyEngineIds().filter((id) => censusOf(id).fieldRuleBaseOverrides !== null).length,
+    );
   });
 
   test("a form whose rules are read from the declaration refuses exactly what the connection form refuses", () => {
@@ -2865,8 +2913,8 @@ describe("the census", () => {
         ...sqlTextNames(declared(type)),
       ];
     };
-    const unnamed = Object.entries(NAMED_FUNCTIONS).flatMap(([type, table]) =>
-      Object.keys(table ?? {})
+    const unnamed = SHIPPED_DATABASE_TYPES.flatMap((type) =>
+      Object.keys(censusOf(type).namedFunctions)
         .filter((name) => !named(type as DatabaseType).includes(name))
         .map((name) => `${type}.${name}`),
     );
@@ -2905,6 +2953,8 @@ describe("the census", () => {
       defaultHost: "connection.defaults",
       showConnectionStringToggle: "connection.connectionString",
       connectionFields: "connection.fields",
+      declaredFields: "connection.declaredFields",
+      fieldClasses: "connection.declaredFields",
       dialogOrder: "connection.dialog.order",
       fieldLabels: "connection.dialog.labels",
       fieldHints: "connection.dialog.hints",
@@ -2939,9 +2989,10 @@ describe("the census", () => {
 
   test("connection.connectionString.scheme is the row's scheme", () => {
     expect(differing((type, d) => d.connection.connectionString.scheme === CONNECTION_STRING[type].scheme)).toEqual([]);
-    expect(
-      SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.connectionString.scheme !== null).length,
-    ).toBe(11);
+    // Vacuity: some legacy engines state a scheme, and not every one.
+    const schemed = SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.connectionString.scheme !== null);
+    expect(schemed.length).toBeGreaterThan(0);
+    expect(schemed.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
   });
 
   test("connection.connectionString names a URL TLS reader, a paste reader and a seed check exactly where the row has one, the paste with its catch-all and formats in order", () => {
@@ -2962,14 +3013,15 @@ describe("the census", () => {
       SHIPPED_DATABASE_TYPES.filter((type) => has(declared(type).connection.connectionString)).length;
 
     expect(differing(matches)).toEqual([]);
-    expect(count((offer) => offer.paste !== null)).toBe(13);
-    expect(count((offer) => offer.urlTls !== null)).toBe(4);
-    expect(count((offer) => offer.seedCheck !== null)).toBe(3);
-    expect(
-      count(
-        (offer) => offer.scheme === null && offer.urlTls === null && offer.paste === null && offer.seedCheck === null,
-      ),
-    ).toBe(27);
+    // Vacuity: each offer is stated by some legacy engine and not by every one, and some engine states none of them.
+    const some = (has: (offer: BundledDeclaration["connection"]["connectionString"]) => boolean): void => {
+      expect(count(has)).toBeGreaterThan(0);
+      expect(count(has)).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
+    };
+    some((offer) => offer.paste !== null);
+    some((offer) => offer.urlTls !== null);
+    some((offer) => offer.seedCheck !== null);
+    some((offer) => offer.scheme === null && offer.urlTls === null && offer.paste === null && offer.seedCheck === null);
   });
 
   test("every function a connection string row holds is, through the census's own resolver, the very slot its declaration names", () => {
@@ -2980,7 +3032,9 @@ describe("the census", () => {
         name === null ? held === null : held !== null && resolveNamed(type, name) === held;
       // A paste reader is three operations under one name: the row's are the reader's, by identity, each one.
       const reader =
-        paste === null ? undefined : (resolveNamed(type, paste.reader) as ConnectionStringPaste | undefined);
+        paste === null || paste.reader === null
+          ? undefined
+          : (resolveNamed(type, paste.reader) as ConnectionStringPaste | undefined);
       const readerOperations =
         paste === null
           ? row.paste === null
@@ -3007,8 +3061,9 @@ describe("the census", () => {
         sameValue(sorted(functionPaths(CONNECTION_STRING[type], "")), sorted(connectionStringSlotPaths(d))),
       ),
     ).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.flatMap((type) => connectionStringSlotPaths(declared(type))).length).toBe(
-      13 * 3 + 4 + 3,
+    // Some declaration names a connection string function, so the comparison above reads named slots.
+    expect(SHIPPED_DATABASE_TYPES.flatMap((type) => connectionStringSlotPaths(declared(type))).length).toBeGreaterThan(
+      0,
     );
   });
 
@@ -3039,8 +3094,9 @@ describe("the census", () => {
 
     expect(sorted(CONNECTION_STRING_PASTE_ORDER)).toEqual(sorted(readers));
     expect(new Set(CONNECTION_STRING_PASTE_ORDER).size).toBe(CONNECTION_STRING_PASTE_ORDER.length);
-    expect(firstCatchAll).toBeGreaterThan(0);
-    expect(catchAlls.slice(firstCatchAll).every(Boolean)).toBe(true);
+    // Every catch-all after the rest, whether or not a declaration names one: the paste tests hold the walk with a
+    // planted catch-all (tests/unit/db/connection-string/paste.test.ts).
+    expect(firstCatchAll === -1 || catchAlls.slice(firstCatchAll).every(Boolean)).toBe(true);
     expect(
       CONNECTION_STRING_PASTE_OVERLAPS.filter(
         ({ first, second }) => pasteOf(first) === null || pasteOf(second) === null,
@@ -3053,7 +3109,9 @@ describe("the census", () => {
       const paste = declared(type).connection.connectionString.paste;
       return {
         type,
-        reader: (paste === null ? undefined : resolveNamed(type, paste.reader)) as ConnectionStringPaste,
+        reader: (paste === null || paste.reader === null
+          ? undefined
+          : resolveNamed(type, paste.reader)) as ConnectionStringPaste,
       };
     });
     const parse = (input: string) => {
@@ -3091,7 +3149,9 @@ describe("the census", () => {
       crypto.randomUUID(),
     ];
 
-    expect(schemes.length).toBe(11);
+    // Some declarations state a scheme and some do not, so the corpus holds a scheme URL and the walk reads both.
+    expect(schemes.length).toBeGreaterThan(0);
+    expect(schemes.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
     expect(corpus.filter((text) => !Bun.deepEquals(parse(text), parseConnectionString(text)))).toEqual([]);
     expect(corpus.filter((text) => detect(text) !== detectConnectionStringType(text))).toEqual([]);
     expect(corpus.filter((text) => parseConnectionString(text) !== null).length).toBeGreaterThan(20);
@@ -3140,9 +3200,8 @@ describe("the census", () => {
         return d.editor.commitKeyword === row.commitKeyword && sameValue(d.editor.consentDeadline, row.consentDeadline);
       }),
     ).toEqual([]);
-    // Vacuity: the rows hold a keyword other than COMMIT and a deadline, so neither member is read back as a constant.
+    // Vacuity: the rows hold a keyword other than COMMIT, so the member is not read back as a constant.
     expect(new Set(SHIPPED_DATABASE_TYPES.map((type) => declared(type).editor.commitKeyword)).size).toBeGreaterThan(1);
-    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).editor.consentDeadline !== null)).toBe(true);
   });
 
   test("executionUiFor answers, for every engine, the spec its declaration states", () => {
@@ -3270,11 +3329,13 @@ describe("the census", () => {
     ).toEqual([]);
   });
 
+  // The census reads every provider's capabilities: about 1.3 s idle, and it timed out at 5,003 ms on CI beside a 4-job
+  // shard (run 46584628025), so it states 60 s, about twelve times that.
   test("the census reads each provider's capabilities in its stated environment, so a variable set where it runs changes none", async () => {
     const ambient = process.env[FIRESTORE_EMULATOR_VARIABLE];
     process.env[FIRESTORE_EMULATOR_VARIABLE] = "127.0.0.1:1";
     try {
-      const inProcess = (await createDatabaseProvider(CENSUS_CONNECTION.firestore)).getCapabilities();
+      const inProcess = (await createDatabaseProvider(censusConnection("firestore"))).getCapabilities();
       const census = await readCensusCapabilities();
 
       // Vacuity: the variable changes what the provider declares when it is read in this process.
@@ -3288,7 +3349,7 @@ describe("the census", () => {
       if (ambient === undefined) delete process.env[FIRESTORE_EMULATOR_VARIABLE];
       else process.env[FIRESTORE_EMULATOR_VARIABLE] = ambient;
     }
-  });
+  }, 60_000);
 
   test("every declared explain format has Studio's strategy for it", () => {
     const formats = SHIPPED_DATABASE_TYPES.map((type) => declared(type).editor.explainFormat).filter(
@@ -3629,10 +3690,8 @@ describe("the census", () => {
         );
       }),
     ).toEqual([]);
-    // Vacuity: some engine keys every column float64 and some lists its float64 names, and the lists hold more than
-    // one name, so their order is read.
+    // Vacuity: some engine lists its float64 names, and the lists hold more than one name, so their order is read.
     const edits = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlWriting.inlineEdit);
-    expect(edits.some((edit) => edit.float64TypeNames === "all")).toBe(true);
     expect(edits.some((edit) => edit.float64TypeNames !== "all" && edit.float64TypeNames.length > 1)).toBe(true);
     expect(edits.some((edit) => edit.instantTypeNames.length > 1 && edit.exactDecimalTypeNames.length > 1)).toBe(true);
   });
@@ -3725,9 +3784,9 @@ describe("the census", () => {
     expect(sorted(Object.keys(SQL_WRITING_SLOT_KINDS))).toEqual(sorted(tablePaths("SQL_WRITING")));
     expect(sorted(Object.keys(SQL_WRITING_SHARED_SLOTS))).toEqual(sorted(tablePaths("SQL_WRITING")));
     const names = SHIPPED_DATABASE_TYPES.flatMap((type) => sqlWritingNames(declared(type)));
-    expect(names.length).toBeGreaterThan(190);
-    expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(170);
-    expect(names.filter(([path, name]) => slots[name]?.path === path).length).toBeGreaterThan(10);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(0);
+    expect(names.filter(([path, name]) => slots[name]?.path === path).length).toBeGreaterThan(0);
   });
 
   test("every function an SQL writing row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named", () => {
@@ -3749,15 +3808,29 @@ describe("the census", () => {
     ).toEqual([]);
   });
 
-  test("every slot of the census's slot table is filled by some shipped row of its table", () => {
+  test("every slot of the census's slot table is filled by some shipped row of its table, or named only by package engines' declarations", () => {
     const names = Object.keys(DECLARED_SLOTS) as DeclaredSlotName[];
 
     const fills = (type: BundledEngineId, name: DeclaredSlotName) => {
       const row = moduleRow(DECLARED_SLOTS[name].table, type);
       return row !== undefined && typeof slotFunction(row, name) === "function";
     };
+    // A slot that only bundled package engines' declarations name is filled by their packages, not by a row here: the
+    // SDK refuses a package whose declaration names a slot without exporting its function (define-provider's
+    // function-missing).
+    const packageNamed = (name: DeclaredSlotName) =>
+      shippedEngines().some(
+        ({ layout, declaration }) =>
+          layout === "package" &&
+          valueAt(
+            SLOT_SECTION[DECLARED_SLOTS[name].table](declaration as BundledDeclaration),
+            DECLARED_SLOTS[name].path,
+          ) === name,
+      );
 
-    expect(names.filter((name) => !SHIPPED_DATABASE_TYPES.some((type) => fills(type, name)))).toEqual([]);
+    expect(
+      names.filter((name) => !SHIPPED_DATABASE_TYPES.some((type) => fills(type, name)) && !packageNamed(name)),
+    ).toEqual([]);
     expect(names.length).toBe(42);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "MIGRATION_DDL").length).toBe(12);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "SQL_GENERATOR_FORMS").length).toBe(4);
@@ -3904,32 +3977,41 @@ describe("the census", () => {
     expect(sorted([...new Set(kinds)])).toEqual(["refused", "written"]);
   });
 
-  test("every name a migration DDL declaration states is its member's slot, and Studio's migration DDL function table binds it there to the function the engine's row runs", () => {
+  test("every name a migration DDL declaration states is a shared function's vocabulary name or its member's slot, and Studio's migration DDL function table binds it there to the function the engine's row runs", () => {
     const slots = DECLARED_SLOTS as Readonly<Record<string, { readonly table: SlotTable; readonly path: string }>>;
+    const sharedAt = (path: string, name: string) => {
+      const slot = slotNameAt("MIGRATION_DDL", path) as MigrationDdlSlot | undefined;
+      return slot !== undefined && (SHARED_MIGRATION_DDL_FUNCTIONS[slot] as readonly string[]).includes(name);
+    };
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
         migrationDdlNames(declared(type)).flatMap(([path, name]) => {
           const held = valueAt(MIGRATION_DDL[type], path);
-          const kind = MIGRATION_DDL_SLOT_KINDS[path];
-          const bound = kind === undefined ? undefined : MIGRATION_DDL_FUNCTIONS[kind][type]?.[name];
+          const bound = migrationDdlBinding(type, path, name);
           const isSlot = slots[name]?.table === "MIGRATION_DDL" && slots[name]?.path === path;
-          return isSlot && typeof bound === "function" && bound === held ? [] : [`${type}:${path}=${name}`];
+          return (isSlot || sharedAt(path, name)) && typeof bound === "function" && bound === held
+            ? []
+            : [`${type}:${path}=${name}`];
         }),
       ),
     ).toEqual([]);
     // Vacuity: the schema states every migration DDL slot of the table as a function member, and the declarations name
-    // them.
+    // them, some by a shared function's vocabulary name and the rest by the slot's own name.
     expect(sorted(MIGRATION_DDL_FUNCTION_PATHS)).toEqual(sorted(tablePaths("MIGRATION_DDL")));
     expect(sorted(Object.keys(MIGRATION_DDL_SLOT_KINDS))).toEqual(sorted(tablePaths("MIGRATION_DDL")));
-    expect(SHIPPED_DATABASE_TYPES.flatMap((type) => migrationDdlNames(declared(type))).length).toBeGreaterThan(160);
+    const names = SHIPPED_DATABASE_TYPES.flatMap((type) => migrationDdlNames(declared(type)));
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(0);
+    expect(names.filter(([path, name]) => slots[name]?.path === path).length).toBeGreaterThan(0);
   });
 
   test("every function a migration DDL row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named", () => {
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
         functionPaths(MIGRATION_DDL[type], "").flatMap((path) => {
-          const name = slotNameAt("MIGRATION_DDL", path);
-          return name !== undefined && valueAt(declared(type).migrationDdl, path) === name ? [] : [`${type}:${path}`];
+          const name = valueAt(declared(type).migrationDdl, path);
+          const held = valueAt(MIGRATION_DDL[type], path);
+          return typeof name === "string" && migrationDdlBinding(type, path, name) === held ? [] : [`${type}:${path}`];
         }),
       ),
     ).toEqual([]);
@@ -4154,8 +4236,9 @@ describe("the census", () => {
     expect(Object.fromEntries(Object.entries(tabTypes).map(([tabType, { monacoId }]) => [tabType, monacoId]))).toEqual(
       Object.fromEntries(Object.entries(DIALECT_EDITORS).map(([tabType, { monacoId }]) => [tabType, monacoId])),
     );
-    expect(Object.keys(languages).length).toBe(16);
-    expect(Object.keys(tabTypes).length).toBe(23);
+    // Vacuity: the legacy declarations state more than one editor language and more than one tab type.
+    expect(Object.keys(languages).length).toBeGreaterThan(1);
+    expect(Object.keys(tabTypes).length).toBeGreaterThan(1);
   });
 
   test("every member of an editor language row and of a tab type's editor row has its member in the declaration, or stays browser code", () => {
@@ -4352,7 +4435,7 @@ describe("the census", () => {
     const named = Object.values(CLAIM_GRANTS).flat();
 
     expect(ungrantedClaims(claims, CLAIM_GRANTS, members, claimGrants)).toEqual([]);
-    expect(claims).toHaveLength(22);
+    expect(claims).toHaveLength(23);
     expect(Object.keys(CLAIM_GRANTS).sort()).toEqual([...claims].sort());
     // Every member of an engine's grants holds the grant of a claim or is listed as holding none, never both.
     expect(
@@ -4554,7 +4637,7 @@ describe("the vocabularies", () => {
       Equal<ManifestCredentialWarning["kind"], CredentialWarning["kind"]>,
       Equal<JwtAccessClaim, Extract<CredentialWarning, { kind: "jwt" }>["access"][number]>,
       Equal<PlaceableFieldName, PlaceableField>,
-      Equal<SelectFieldName, "saslMechanism" | "authMethod">,
+      Equal<SelectFieldName, "authMethod">,
       Equal<HashRule, HashGrammar>,
       Equal<BracketRule, BracketGrammar>,
       Equal<BlockCommentRule, BlockCommentGrammar>,

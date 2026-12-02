@@ -11,16 +11,23 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { RegisterGrants, RegisterRow } from "@libredb/grant-register";
-import type { ProviderImpl } from "@libredb/provider-sdk/calls";
-import type { ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
+import type { ProviderFunctions, ProviderImpl } from "@libredb/provider-sdk/calls";
+import type {
+  DeclaredFieldDialog,
+  Presentation,
+  ProviderManifest,
+  StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import {
   type EngineGrants,
   STUDIO_GRANT_REGISTER,
   UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
   UNGRANTED_SSH_TUNNEL_SENTENCE,
 } from "@/lib/db/claim-grants";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { engineLanguageSha256 } from "@/lib/db/language-digest";
+import type { ExplainFormat } from "@/lib/db/types";
+import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { hostManifestValidator } from "@/lib/provider-host/admission";
 import {
   type EngineRecord,
@@ -63,9 +70,70 @@ function deepFrozen<T>(value: T): T {
   return value;
 }
 
+/** A manifest as a case edits it before validation, as `rawManifest` answers it. */
+export type EditableManifest = ReturnType<typeof rawManifest>;
+
+/** A compatible product a case declares as a relative of an engine: its name, tested versions and notes. */
+export interface PlantedRelative {
+  readonly product: string;
+  readonly tested: readonly string[];
+  readonly notes?: readonly string[];
+}
+
 /**
- * The minimal manifest for engine `id`, changed by `edit`, its console execute honouring the request fields `honours`
- * (none by default, as the minimal manifest declares), admitted by the SDK's validator and deep-frozen.
+ * A presentation a case declares on a planted engine (docs/providers/CONTRACT.md, clause M-92): every required label,
+ * each marked at run time so a case can tell it from Studio's defaults, a mark of a circle and a path, and `color`.
+ */
+export function plantedPresentation(color: Presentation["color"] = "hue-green"): Presentation {
+  const marker = randomUUID().slice(0, 8);
+  return {
+    labels: {
+      entityName: `Thing ${marker}`,
+      entityNamePlural: `Things ${marker}`,
+      rowName: `Entry ${marker}`,
+      rowNamePlural: `Entries ${marker}`,
+      selectAction: `Read ${marker}`,
+      generateAction: `Generate ${marker}`,
+      analyzeAction: `Analyze ${marker}`,
+      vacuumAction: `Compact ${marker}`,
+      searchPlaceholder: `Search ${marker}`,
+      analyzeGlobalLabel: `Analyze ${marker}`,
+      analyzeGlobalTitle: `Not available ${marker}`,
+      analyzeGlobalDesc: `Nothing to analyze ${marker}.`,
+      vacuumGlobalLabel: `Compact ${marker}`,
+      vacuumGlobalTitle: `Not available ${marker}`,
+      vacuumGlobalDesc: `Nothing to compact ${marker}.`,
+    },
+    icon: { shapes: [{ circle: { cx: 6, cy: 18, r: 1.5 } }, { path: { d: "M6 9a9 9 0 0 1 9 9" } }] },
+    color,
+  };
+}
+
+/** The edit stating a copy of `presentation` as an engine's presentation, for `admittedManifest`. */
+export function presenting(presentation: Presentation): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.presentation = structuredClone(presentation) as Record<string, unknown>;
+  };
+}
+
+/**
+ * Appends to `manifest`'s compatibility an entry for engine `engine` naming `relative.product`, which must not be the
+ * engine's display name, claiming and testing exactly `relative.tested`, with `relative.notes` where it names any.
+ */
+export function withDeclaredRelative(manifest: EditableManifest, engine: string, relative: PlantedRelative): void {
+  (manifest.compatibility as Record<string, unknown>[]).push({
+    engine,
+    product: relative.product,
+    versions: { kind: "list", list: [...relative.tested] },
+    tested: relative.tested.map((version) => ({ version })),
+    ...(relative.notes === undefined ? {} : { notes: [...relative.notes] }),
+  });
+}
+
+/**
+ * The minimal manifest for engine `id`, its engine changed by `edit` and the whole manifest by `editManifest`, its
+ * console execute honouring the request fields `honours` (none by default, as the minimal manifest declares), admitted
+ * by the SDK's validator and deep-frozen.
  *
  * @throws {Error} Naming the first refusal, for a manifest the validator refuses.
  */
@@ -73,9 +141,11 @@ export function admittedManifest(
   id: string,
   edit: (engine: EditableEngine) => void = () => undefined,
   honours: readonly string[] = [],
+  editManifest: (manifest: EditableManifest) => void = () => undefined,
 ): ProviderManifest {
   const raw = rawManifest(id);
   edit(raw.engines[0] as EditableEngine);
+  editManifest(raw);
   ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
     honours: [...honours],
   };
@@ -86,35 +156,175 @@ export function admittedManifest(
   return deepFrozen(verdict.manifest);
 }
 
+/** An unpaged ending as a case declares it: a pattern's source and flags. */
+export interface PlantedEnding {
+  readonly source: string;
+  readonly flags: "i" | "iu";
+}
+
+/**
+ * An engine edit that states `sqlText.paging` (docs/providers/CONTRACT.md, clause S-25): Studio writes the engine's pages
+ * with its one clause, and leaves unpaged a statement whose end matches one of `endings`, none where left out.
+ */
+export function withHostPaging(endings: readonly PlantedEnding[] = []): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.sqlText.paging = { clause: "limit-offset", unpagedEndings: endings.map((ending) => ({ ...ending })) };
+  };
+}
+
+/**
+ * An engine edit that states `sqlText.readQueryForms` (docs/providers/CONTRACT.md, clause S-27): the statements
+ * `run_read_query` runs on the engine, `statements`. The validator admits it only beside `sqlText.paging`
+ * (`withHostPaging`).
+ */
+export function withReadQueryForms(statements: string): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.sqlText.readQueryForms = { statements };
+  };
+}
+
+/** A Create Table form as a case declares it, in the manifest's form. */
+export interface PlantedCreateTableForm {
+  readonly autoIncrement: { readonly clause: string; readonly sequence: boolean } | null;
+  readonly columnConstraints: boolean;
+  readonly keyType: string;
+  readonly types: readonly string[];
+}
+
+/**
+ * A Create Table form a case declares (docs/providers/CONTRACT.md, clause S-26): types, a key type and an auto-increment
+ * clause of neutral words no engine of Studio's writes, so a test can tell the declared grammar from any other.
+ */
+export const PLANTED_CREATE_TABLE_FORM: PlantedCreateTableForm = Object.freeze({
+  autoIncrement: Object.freeze({ clause: "ACME_SERIAL PRIMARY KEY", sequence: false }),
+  columnConstraints: true,
+  keyType: "ACME_INT",
+  types: Object.freeze(["ACME_INT", "ACME_TEXT", "ACME_DECIMAL(12, 2)"]),
+});
+
+/** The forms a case declares under an engine's SQL writing: a Create Table form or null, and the two offers. */
+export interface PlantedWritingForms {
+  readonly createTable: PlantedCreateTableForm | null;
+  readonly inlineRowEdit: "offered" | "not-offered";
+  readonly testData: "offered" | "not-offered";
+}
+
+/**
+ * An engine edit that states `sqlWriting.forms` (clause S-26): `forms`, by default `PLANTED_CREATE_TABLE_FORM` with the
+ * inline row edit and the test data generator both offered.
+ */
+export function withWritingForms(
+  forms: PlantedWritingForms = {
+    createTable: PLANTED_CREATE_TABLE_FORM,
+    inlineRowEdit: "offered",
+    testData: "offered",
+  },
+): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.sqlWriting.forms = structuredClone(forms) as unknown as Record<string, unknown>;
+  };
+}
+
+/** An engine edit that states `editor.schemaRefresh` (clause M-96): `source`, matched in any case. */
+export function withSchemaRefresh(source: string): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.editor.schemaRefresh = { source, flags: "i" };
+  };
+}
+
+/**
+ * The first explain format Studio holds whose strategy builds a statement of the engine's own language, one that states
+ * no `providerMarker`, found at run time so no case names a format.
+ */
+export function ownLanguagePlanFormat(): ExplainFormat {
+  const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.providerMarker !== true);
+  if (format === undefined) throw new Error("Studio holds no explain format whose statement is the engine's own");
+  return format;
+}
+
+/**
+ * The first explain format Studio holds whose strategy states `providerMarker`, its statement read only by the engine's
+ * own bundled provider, found at run time.
+ */
+export function providerMarkerPlanFormat(): ExplainFormat {
+  const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.providerMarker === true);
+  if (format === undefined) throw new Error("Studio holds no explain format whose strategy states providerMarker");
+  return format;
+}
+
+/**
+ * An engine edit that states an explain format (docs/providers/CONTRACT.md, clause M-48): `format`, by default
+ * `ownLanguagePlanFormat()`.
+ */
+export function withPlan(format: ExplainFormat = ownLanguagePlanFormat()): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.editor.explainFormat = format;
+  };
+}
+
+/** An engine edit of the declared grammar's `blockComment` fact: block comments read by `rule`. */
+export function withBlockComments(rule: "flat" | "nesting"): (engine: EditableEngine) => void {
+  return (engine) => {
+    (engine.sqlText.grammar as Record<string, unknown>).blockComment = rule;
+  };
+}
+
 /** A digest of a package's files in the lock's form, `sha256:` and 64 hex characters, generated at run time. */
 export function generatedDigest(): string {
   return `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`;
 }
 
 /**
- * An admitted package named `name` serving `manifest`'s engines, as boot hands it to the composer: version 1.0.0 and a
- * digest generated at run time unless `options` names them.
+ * Studio's copy of a function table as admission builds it: for each engine of `manifest`, a frozen null-prototype
+ * record of the functions `functions` holds for it, and an empty one where it holds none.
+ */
+function admittedFunctions(manifest: ProviderManifest, functions: ProviderFunctions): ProviderFunctions {
+  const copy: Record<string, ProviderFunctions[string]> = Object.create(null);
+  for (const engine of manifest.engines) {
+    copy[engine.id] = Object.freeze(Object.assign(Object.create(null), functions[engine.id] ?? {}));
+  }
+  return Object.freeze(copy);
+}
+
+/**
+ * An admitted package named `name` serving `manifest`'s engines, as boot hands it to the composer: version 1.0.0, a
+ * digest generated at run time and no exported function unless `options` names them, its function table copied as
+ * admission copies one. It is an operator's package, `bundled` false, with a directory under `never-read/` that no
+ * case reads, unless `options` states `bundled` or `directory` (null for a package the library's build composed).
  */
 export function admittedFor(
   name: string,
   manifest: ProviderManifest,
-  options: { readonly version?: string; readonly digest?: string } = {},
+  options: {
+    readonly version?: string;
+    readonly digest?: string;
+    readonly functions?: ProviderFunctions;
+    readonly bundled?: boolean;
+    readonly directory?: string | null;
+  } = {},
 ): AdmittedForCatalog {
   return Object.freeze({
     name,
     version: options.version ?? "1.0.0",
     digest: options.digest ?? generatedDigest(),
-    directory: path.join(REPOSITORY_ROOT, "never-read", name),
+    directory: options.directory === undefined ? path.join(REPOSITORY_ROOT, "never-read", name) : options.directory,
+    bundled: options.bundled ?? false,
     manifest,
-    record: Object.freeze({ contract: "0.1", manifest, impl: Object.freeze({}) as ProviderImpl<unknown> }),
+    record: Object.freeze({
+      contract: "0.1",
+      manifest,
+      impl: Object.freeze({}) as ProviderImpl<unknown>,
+      functions: admittedFunctions(manifest, options.functions ?? {}),
+    }),
   });
 }
 
 /**
  * Every member of a register row's grants at its claim's restrictive value, the three host members at the value an
- * engine with no row reads, no reviewed grammar, `grammarSha256` null, and no reviewed statement language data,
- * `languageSha256` null: `serverLevelWithoutDatabase` false, the
- * restrictive value at the choice of database, since its two gates read it at opposite values.
+ * engine with no row reads, no reviewed grammar, `grammarSha256` null, no reviewed statement language data,
+ * `languageSha256` null, and no declared connection field granted a class looser than secret:
+ * `serverLevelWithoutDatabase` false, the restrictive value at the choice of database, since its two gates read it at
+ * opposite values.
  */
 const RESTRICTIVE_ROW: RegisterGrants = Object.freeze({
   writeReach: "open",
@@ -145,6 +355,7 @@ const RESTRICTIVE_ROW: RegisterGrants = Object.freeze({
   decidesAlone: false,
   grammarSha256: null,
   languageSha256: null,
+  connectionFieldClasses: Object.freeze([]),
 });
 
 /**
@@ -155,7 +366,7 @@ export function packageRow(
   pkg: Pick<AdmittedForCatalog, "name" | "version" | "digest">,
   engine: string,
   grants: Partial<RegisterGrants> = {},
-): RegisterRow {
+): RegisterPackageRow {
   return {
     package: { name: pkg.name, version: pkg.version, digest: pkg.digest },
     engine,
@@ -167,7 +378,7 @@ export function packageRow(
  * An object model stating each kind `kindWords` names and nothing else: no container level, no row action, every kind
  * a relation with columns. A kind a catalog capture's kind word names is one the engine's model states.
  */
-function kindWordsModel(kindWords: readonly { readonly kind: string }[]): Record<string, unknown> {
+export function kindWordsModel(kindWords: readonly { readonly kind: string }[]): Record<string, unknown> {
   const kinds = [...new Set(kindWords.map(({ kind }) => kind))];
   return {
     containerLevels: [],
@@ -204,7 +415,9 @@ function kindWordsModel(kindWords: readonly { readonly kind: string }[]): Record
  * The loosest request of every claim the SDK's validator admits for an engine, each opposite its restrictive value:
  * postgres's agent segment and monitoring panels, read from its declaration, so its statement language is `sql`, with
  * its catalog read requested as a command, and an object model stating the kinds its catalog capture's kind words name
- * (`kindWordsModel`).
+ * (`kindWordsModel`). The agent segment states its retry and its capture as null: Studio binds no function for a retry
+ * (docs/providers/CONTRACT.md, clause M-68), which admission refuses a package stating, and an engine planted with these
+ * claims exports no function table, so a capture builder it named would be refused as missing.
  */
 export function withLoosestClaims(engine: EditableEngine): void {
   const postgres = JSON.parse(
@@ -212,7 +425,10 @@ export function withLoosestClaims(engine: EditableEngine): void {
   ) as {
     agent: {
       overlay: {
-        dialect: { catalogCapture: { kindWords: { kind: string }[] }; catalogRead: { commandShaped: boolean } };
+        dialect: {
+          catalogCapture: { kindWords: { kind: string }[] } | null;
+          catalogRead: { commandShaped: boolean; retry: unknown };
+        };
       };
     };
     facets: Record<string, unknown>;
@@ -247,9 +463,13 @@ export function withLoosestClaims(engine: EditableEngine): void {
     monitoring: postgres.facets.monitoring,
     agentReadings: ["sessions", "health"],
   };
-  postgres.agent.overlay.dialect.catalogRead.commandShaped = true;
+  const { dialect } = postgres.agent.overlay;
+  const kindWords = dialect.catalogCapture?.kindWords ?? [];
+  dialect.catalogRead.commandShaped = true;
+  dialect.catalogRead.retry = null;
+  dialect.catalogCapture = null;
   (engine as Record<string, unknown>).agent = postgres.agent;
-  (engine as Record<string, unknown>).objects = kindWordsModel(postgres.agent.overlay.dialect.catalogCapture.kindWords);
+  (engine as Record<string, unknown>).objects = kindWordsModel(kindWords);
 }
 
 /**
@@ -277,23 +497,45 @@ export function withStatementLanguageData(
 }
 
 /**
- * The digest of the statement language data `manifest`'s first engine declares, as the server catalog's composer
- * computes it.
+ * The language digest of `manifest`'s first engine, its statement language data and any console it states as data, as
+ * the server catalog's composer computes it.
  *
  * @throws {Error} For a manifest whose first engine declares none.
  */
 export function declaredLanguageSha256(manifest: ProviderManifest): string {
-  const data = manifest.engines[0]?.statementLanguageData ?? null;
-  if (data === null) throw new Error("the fixture manifest's first engine declares no statement language data");
-  return languageDataSha256(data);
+  const engine = manifest.engines[0];
+  const digest = engine === undefined ? null : engineLanguageSha256(engine);
+  if (digest === null) throw new Error("the fixture manifest's first engine declares no statement language data");
+  return digest;
 }
 
-/** The SASL mechanisms core's `saslMechanism` field takes (`DatabaseConnection.saslMechanism` in src/lib/types.ts). */
+/** Three SASL mechanisms a planted engine declares as the choices of its own `saslMechanism` field. */
 export const SASL_MECHANISMS = Object.freeze(["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] as const);
 
 /**
- * `engine` taking core's `saslMechanism` field after its port, drawn as a select of the three mechanisms under `copy`'s
- * label and hint, each generated at run time unless a case names them.
+ * How a planted engine declares a `saslMechanism` field of its own, as Kafka's manifest does: stored as identity where
+ * its row grants that class (`SASL_MECHANISM_GRANTS`), framed in the provider cache key, drawn as a select that offers
+ * None, saved unless empty, beside a key icon.
+ */
+const SASL_MECHANISM_DECLARATION = Object.freeze({
+  name: "saslMechanism",
+  class: "identity",
+  cacheKey: true,
+  resolvable: false,
+  fingerprint: false,
+  agentIdentity: false,
+  dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
+});
+
+/** The register row's grant of a planted engine that declares `saslMechanism`: the identity class it asks for. */
+export const SASL_MECHANISM_GRANTS: Partial<RegisterGrants> = {
+  connectionFieldClasses: [{ field: "saslMechanism", class: "identity" }],
+};
+
+/**
+ * `engine` declaring a `saslMechanism` field of its own after its port, as Kafka's manifest does, drawn as a select of
+ * the three mechanisms under `copy`'s label and hint, each generated at run time unless a case names them. Its row
+ * grants the field identity only with `SASL_MECHANISM_GRANTS`.
  */
 export function withSaslMechanismField(
   engine: EditableEngine,
@@ -303,6 +545,7 @@ export function withSaslMechanismField(
   },
 ): void {
   engine.connection.fields = ["host", "port", "saslMechanism", "user", "password"];
+  engine.connection.declaredFields = [structuredClone(SASL_MECHANISM_DECLARATION)];
   engine.connection.dialog = {
     ...(engine.connection.dialog as Record<string, unknown>),
     labels: [{ field: "saslMechanism", text: copy.label }],
@@ -310,6 +553,89 @@ export function withSaslMechanismField(
     options: [
       { field: "saslMechanism", choices: SASL_MECHANISMS.map((mechanism) => ({ value: mechanism, label: mechanism })) },
     ],
+  };
+}
+
+/**
+ * One connection field a planted engine declares for itself: its name, the class it asks to be stored as, whether the
+ * provider cache key frames it, whether a seed reference written in it is resolved, the server fingerprint frames it
+ * and the agent identity frames it (each false where left out), how the dialog draws and saves it (a free text box
+ * saved as typed, with no icon, where left out), and its label (its name where left out).
+ */
+export interface PlantedDeclaredField {
+  readonly name: string;
+  readonly class: "secret" | "public" | "identity";
+  readonly cacheKey: boolean;
+  readonly resolvable?: boolean;
+  readonly fingerprint?: boolean;
+  readonly agentIdentity?: boolean;
+  readonly dialog?: DeclaredFieldDialog;
+  readonly label?: string;
+}
+
+/** The dialog of a planted declared field that states none: a free text box, saved as typed, with no icon. */
+export const PLANTED_TEXT_DIALOG: DeclaredFieldDialog = Object.freeze({
+  control: Object.freeze({ kind: "text", typing: "free", monospace: false, numeric: false }),
+  save: "typed",
+  icon: null,
+});
+
+/**
+ * An engine edit that declares `declared` for the engine alone (`connection.declaredFields`), each name appended to
+ * its `fields` after the fields it takes, in order, and labelled in its dialog after the labels it has.
+ */
+export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.connection.fields = [...(engine.connection.fields as string[]), ...declared.map(({ name }) => name)];
+    engine.connection.declaredFields = declared.map((entry) => ({
+      name: entry.name,
+      class: entry.class,
+      cacheKey: entry.cacheKey,
+      resolvable: entry.resolvable ?? false,
+      fingerprint: entry.fingerprint ?? false,
+      agentIdentity: entry.agentIdentity ?? false,
+      dialog: entry.dialog ?? PLANTED_TEXT_DIALOG,
+    }));
+    const dialog = engine.connection.dialog as { labels: readonly unknown[] };
+    engine.connection.dialog = {
+      ...dialog,
+      labels: [...dialog.labels, ...declared.map((entry) => ({ field: entry.name, text: entry.label ?? entry.name }))],
+    };
+  };
+}
+
+/**
+ * An engine edit that states the engine opens a local file (docs/providers/CONTRACT.md, clause M-53): its one field is
+ * `database`, it accepts a connection string, and it offers no SSH tunnel, since a file has no address to forward to.
+ */
+export function opensLocalFile(engine: EditableEngine): void {
+  engine.connection.fields = ["database"];
+  engine.connection.defaults = {};
+  engine.connection.opensLocalFile = true;
+  (engine.connection.connectionString as Record<string, unknown>).accepted = true;
+  engine.connection.sshTunnel = {
+    offered: false,
+    refusal: "This engine opens a file, so there is no address to forward.",
+  };
+}
+
+/** A sample an engine states, as its manifest's `sample` member holds it. */
+export interface PlantedSample {
+  readonly name: string;
+  readonly fileName: string;
+  readonly asset: string;
+  readonly sha256: string;
+  readonly bytes: number;
+}
+
+/**
+ * An engine edit that states `sample`, on an engine that opens a local file (`opensLocalFile`), the only engine the
+ * SDK's validator admits a sample on.
+ */
+export function withSample(sample: PlantedSample): (engine: EditableEngine) => void {
+  return (engine) => {
+    opensLocalFile(engine);
+    (engine as Record<string, unknown>).sample = { ...sample };
   };
 }
 
@@ -350,6 +676,47 @@ export function withFieldRules(engine: EditableEngine): void {
     { field: "database", when: { field: "user", equals: "reader" } },
   ];
   (engine.connection.dialog as Record<string, unknown>).absentValues = [{ field: "user", value: "reader" }];
+}
+
+/**
+ * The host path fields the SDK's manifest schema states (`$defs.hostPathField`), in its order: the one place the tests
+ * of a package engine's host files name them.
+ */
+export const PLANTED_HOST_PATH_FIELDS = Object.freeze(["clientCertificatePath", "clientPrivateKeyPath"] as const);
+
+/** One host path field of `PLANTED_HOST_PATH_FIELDS`. */
+export type PlantedHostPathField = (typeof PLANTED_HOST_PATH_FIELDS)[number];
+
+/**
+ * An engine edit that states `fields` as the engine's seed-only fields and as its host path fields
+ * (`connection.hostPathFields`), the only form the SDK's validator admits a host path field in: a field a seed file
+ * alone sets, naming a file on Studio's host.
+ */
+export function withHostPathFields(
+  fields: readonly PlantedHostPathField[] = PLANTED_HOST_PATH_FIELDS,
+): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.connection.seedOnly = {
+      fields: [...fields],
+      scope: "each",
+      refusal: "{field} is set only by the operator's seed file.",
+      projectionRefusal: null,
+    };
+    engine.connection.hostPathFields = [...fields];
+  };
+}
+
+/**
+ * A manifest edit that states `runtime.stateDirectory` as `{ name, environment }` and declares `environment` in
+ * `runtime.env`, the only form the SDK's validator admits a state directory in.
+ */
+export function withStateDirectory(name: string, environment: string): (manifest: EditableManifest) => void {
+  return (manifest) => {
+    const runtime = manifest.runtime as Record<string, unknown>;
+    const env = (runtime.env as Record<string, unknown>[] | undefined) ?? [];
+    runtime.env = [...env, { name: environment, purpose: "The root of the package's state directory, where set." }];
+    runtime.stateDirectory = { name, environment };
+  };
 }
 
 /**
@@ -429,7 +796,8 @@ export async function withCatalog<T>(catalog: ServerCatalog, read: () => T | Pro
  * Every fact of an engine's connection dialog declared, under neutral names, for the tests of the dialog drawn from a
  * provider package's catalog entry: the display name "Acme Form"; eight fields in a declared order other than their
  * list's; a label, hint or placeholder on four of them; a placeable field behind Advanced; a select with two choices
- * (on `saslMechanism`, whose descriptor offers None, so a new form starts it at None) and its absent value; a field shown
+ * (on `saslMechanism`, a field the engine declares for itself as `withSaslMechanismField` does, offering None, so a new
+ * form starts it at None) and its absent value; a field shown
  * only under each choice; host and port defaults; two of the five TLS modes; the Host box's `https` scheme; a published default pair whose password is the empty string; a field rule of each kind;
  * and, by the very names Studio's own form table binds for its bundled engines, a named check on the shared secret, a
  * Host hint, a Host identity and an import, with a declared paste of the `acmeform://` form.
@@ -438,12 +806,14 @@ export function withDialogFacts(engine: EditableEngine): void {
   (engine as Record<string, unknown>).displayName = "Acme Form";
   const { connection } = engine;
   connection.fields = ["host", "port", "user", "password", "privateKey", "saslMechanism", "database", "serviceName"];
+  connection.declaredFields = [structuredClone(SASL_MECHANISM_DECLARATION)];
   connection.defaults = { host: "acme.example", port: 7443 };
   connection.tls = { modes: ["disable", "verify-full"] };
   connection.hostUriSchemes = ["https"];
   connection.dialog = {
     order: ["host", "port", "saslMechanism", "user", "password", "privateKey", "database", "serviceName"],
     labels: [
+      { field: "saslMechanism", text: "SASL Mechanism" },
       { field: "database", text: "Vault" },
       { field: "serviceName", text: "Realm" },
       { field: "password", text: "Shared secret" },
@@ -506,5 +876,70 @@ export function withDialogFacts(engine: EditableEngine): void {
     urlTls: null,
     paste: { reader: "pasteReader", catchAll: false, formats: ["acmeform://"] },
     seedCheck: null,
+  };
+}
+
+/** A URL form a case plants: each scheme as `[scheme, defaultPort, tls]`, and the members it states. */
+export interface PlantedUrlForm {
+  readonly schemes: readonly (readonly [string, number, string | null])[];
+  readonly user?: boolean;
+  readonly database?: boolean;
+  readonly queryParameter?: string | null;
+}
+
+/**
+ * The edit stating `form` as an engine's paste (docs/providers/CONTRACT.md, clause M-95): a connection string it
+ * accepts, `scheme` shown (the form's first scheme unless `options.scheme` says otherwise), and a paste naming no
+ * reader whose formats are the form's schemes, each written `<scheme>://`, a catch-all where `options.catchAll` says
+ * so. A member `form` leaves out is false, or null for the query parameter.
+ */
+export function withUrlForm(
+  form: PlantedUrlForm,
+  options: { readonly catchAll?: boolean; readonly scheme?: string | null } = {},
+): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.connection.connectionString = {
+      accepted: true,
+      dialogOffersUri: false,
+      scheme: options.scheme === undefined ? (form.schemes[0]?.[0] ?? null) : options.scheme,
+      urlTls: null,
+      paste: {
+        reader: null,
+        catchAll: options.catchAll ?? false,
+        formats: form.schemes.map(([scheme]) => `${scheme}://`),
+        urlForm: {
+          schemes: form.schemes.map(([scheme, defaultPort, tls]) => ({ scheme, defaultPort, tls })),
+          user: form.user ?? false,
+          database: form.database ?? false,
+          queryParameter: form.queryParameter ?? null,
+        },
+      },
+      seedCheck: null,
+    };
+  };
+}
+
+/** An agent credential form a planted package's engine declares and its register row grants. */
+export type PlantedAgentCredentialForm = "pair" | "token";
+
+/**
+ * The declaration edit and the register row members of a planted engine that takes the seed's agent credential in
+ * `form` (docs/providers/CONTRACT.md, clause M-58): `pair` takes an agent user and an agent password together (the
+ * manifest's `connection.agentCredential` form `pair`, the grant's `agentCredentialForm` null), `token` takes an agent
+ * token alone (form `secret`, the grant's `agentCredentialForm` `token`). The row requires no agent credential; a case
+ * that needs more spreads its own members beside these.
+ */
+export function plantedAgentCredential(form: PlantedAgentCredentialForm): {
+  readonly edit: (engine: EditableEngine) => void;
+  readonly row: Partial<RegisterGrants>;
+} {
+  const agentCredential = Object.freeze({ form: form === "pair" ? "pair" : "secret", supersededBy: Object.freeze([]) });
+  const agentCredentialForm = form === "pair" ? null : "token";
+  return {
+    edit: (engine) => {
+      engine.connection.agentCredential = { form: agentCredential.form, supersededBy: [] };
+      engine.policy = { ...engine.policy, agentCredentialForm: agentCredentialForm ?? "pair" };
+    },
+    row: { agentCredentialForm, agentCredential, agentCredentialRequired: false },
   };
 }

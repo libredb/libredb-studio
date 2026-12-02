@@ -5,21 +5,49 @@
  *
  * Engines are composed in memory from the SDK's minimal manifest (tests/helpers/package-catalog.ts); every secret is
  * generated at run time. The trust material setting is kept per process, so the case that reads it runs the engine
- * that does not read it first. No platform behaviour is relied on.
+ * that does not read it first.
+ *
+ * An engine with no register row reads the local file claim at its restrictive value (clause M-53), so the `database`
+ * of its connections is read as a file name and checked against Studio's reserved paths: the whole file runs against a
+ * storage location and providers directories under a scratch directory named by its real path
+ * (tests/helpers/reserved-file-paths.ts), so the reserved storage case reaches the same step on every platform and
+ * nothing of the checkout is read as reserved. No file mode, link or line ending is relied on.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { DEFAULT_CONNECT_BUDGET_MS, UndeclaredEnvironmentError } from "@libredb/provider-sdk/calls";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import type { LookupAddress } from "node:dns";
+import type { LookupFunction } from "node:net";
+import { DEFAULT_CONNECT_BUDGET_MS, type SocketEgress, UndeclaredEnvironmentError } from "@libredb/provider-sdk/calls";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
+import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
+import { RESERVED_STATE_DIRECTORY_PATH, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
 import { packageConnectBudget, packageEnvironment, packageOpenContext } from "@/lib/provider-host/open-context";
-import { LITERAL_SEED_FILE } from "@/lib/types";
-import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
+import { ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
+import { setEgressFlag } from "../../../helpers/egress-flag";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  opensLocalFile,
+  packageRow,
+  PLANTED_HOST_PATH_FIELDS,
+  withCatalog,
+  withEngineRecord,
+  withHostPathFields,
+  withStateDirectory,
+} from "../../../helpers/package-catalog";
+import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
+import { withStudioVersion } from "../../../helpers/studio-version";
+
+const scratch = takeReservedScratch("libredb-open-context-");
 
 /** The engine of `id` composed from the minimal manifest changed by `edit`, as the server catalog holds it. */
 function engineOf(id: string, edit: (engine: EditableEngine) => void = () => undefined): EngineRecord {
@@ -59,9 +87,31 @@ function refusalOf(build: () => unknown): DatabaseConfigError {
 
 const signal = new AbortController().signal;
 const ENV_SET = `ACME_OC_${randomUUID().replaceAll("-", "_").toUpperCase()}`;
+const flagBefore = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
 afterAll(() => {
   delete process.env[ENV_SET];
+  setEgressFlag(flagBefore);
+  scratch.restore();
 });
+
+/** The error `service.lookup(host)` throws before any lookup is answered. */
+function thrownAt(service: SocketEgress, host: string): unknown {
+  try {
+    service.lookup(host);
+  } catch (error) {
+    return error;
+  }
+  throw new Error(`expected the lookup of ${host} to be refused`);
+}
+
+/** What `lookup` hands the socket for `host`, asked as Node's socket asks with `all: true`: its error or its answers. */
+function answerOf(lookup: LookupFunction, host: string): Promise<{ error: unknown; addresses: LookupAddress[] }> {
+  return new Promise((resolve) => {
+    lookup(host, { all: true }, (error, addresses) => {
+      resolve({ error, addresses: Array.isArray(addresses) ? addresses : [] });
+    });
+  });
+}
 
 describe("the open context of a provider package's engine", () => {
   test("the open context carries the deadline, the connect budget and only the fields the declaration admits", () => {
@@ -101,6 +151,7 @@ describe("the open context of a provider package's engine", () => {
         "policy",
         "pool",
         "signal",
+        "socketEgress",
         "tls",
         "trust",
       ].sort(),
@@ -133,6 +184,24 @@ describe("the open context of a provider package's engine", () => {
     expect(Object.hasOwn(granted, "tls")).toBe(false);
   });
 
+  test("the open context carries Studio's version where the build reports one, read when it is built, and no key where it reports none", async () => {
+    const version = randomUUID();
+    const build = () =>
+      packageOpenContext({
+        connection: connectionOf(plain),
+        engine: plain,
+        execution: {},
+        deadline: Date.now() + 60_000,
+        signal,
+      });
+
+    const reported = await withStudioVersion(version, build);
+    const unreported = await withStudioVersion(undefined, build);
+
+    expect(reported.studioVersion).toBe(version);
+    expect(Object.hasOwn(unreported, "studioVersion")).toBe(false);
+  });
+
   test("a field value outside the contract's value forms is refused by field, never by value", () => {
     const secret = randomUUID();
     for (const [field, value] of [
@@ -156,14 +225,16 @@ describe("the open context of a provider package's engine", () => {
       expect(error.message).not.toContain(secret);
       expect(errorOutcome(error)).toBe("not-sent");
     }
+    // A list of texts is handed on, on a field that names no file: an engine with no register row has its `database`
+    // read as the file it opens (clause M-53), which must be text.
     const listed = packageOpenContext({
-      connection: connectionOf(plain, { host: "h", port: 7001, user: "u", database: ["a", "b"], password: null }),
+      connection: connectionOf(plain, { host: "h", port: 7001, user: ["a", "b"], password: null }),
       engine: plain,
       execution: {},
       deadline: Date.now() + 1000,
       signal,
     });
-    expect(listed.connection).toEqual({ host: "h", port: 7001, user: "u", database: ["a", "b"] });
+    expect(listed.connection).toEqual({ host: "h", port: 7001, user: ["a", "b"] });
   });
 
   test("tls is the connection's ssl only for a mode the declaration lists, and refused by name otherwise", () => {
@@ -328,5 +399,338 @@ describe("the seed id a package's open is handed", () => {
       expect(Object.hasOwn(ctx, "seedId")).toBe(false);
       expect(ctx.connectionId).toBe(id);
     }
+  });
+});
+
+describe("the socket egress service of a package's open", () => {
+  test("the open context carries a socket egress service built from the process's egress decision, which refuses as core's not-sent configuration error", async () => {
+    const openUnder = (flag: string | undefined) => {
+      setEgressFlag(flag);
+      return packageOpenContext({
+        connection: connectionOf(plain),
+        engine: plain,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    };
+    const refusedAs = (error: unknown, sentence: string) => {
+      expect(error).toBeInstanceOf(DatabaseConfigError);
+      expect((error as Error).message).toBe(sentence);
+      expect(errorOutcome(error)).toBe("not-sent");
+    };
+
+    const blocking = openUnder("true");
+    const service = blocking.socketEgress as SocketEgress;
+    expect(blocking.egress).toEqual({ blocksPrivateHosts: true, source: "set" });
+    expect(Object.isFrozen(service)).toBe(true);
+    refusedAs(thrownAt(service, "127.0.0.1"), BLOCKED_HOST);
+    refusedAs(thrownAt(service, "10.0.0.1"), BLOCKED_HOST);
+    // The guard's sentence wins where both rules refuse, as for a legacy dial.
+    refusedAs(thrownAt(service, "169.254.169.254"), BLOCKED_HOST);
+    // A name is checked at its DNS answer, which the socket receives as the lookup's error.
+    const named = await answerOf(service.lookup("localhost"), "localhost");
+    refusedAs(named.error, BLOCKED_HOST);
+    expect(named.addresses).toEqual([]);
+
+    const allowing = openUnder(undefined).socketEgress as SocketEgress;
+    refusedAs(thrownAt(allowing, "169.254.169.254"), LINK_LOCAL_HOST);
+    refusedAs(thrownAt(allowing, "fe80::1%lo"), LINK_LOCAL_HOST);
+    expect(typeof allowing.lookup("127.0.0.1")).toBe("function");
+    const loopback = await answerOf(allowing.lookup("localhost"), "localhost");
+    expect(loopback.error).toBeNull();
+    expect(loopback.addresses.length).toBeGreaterThan(0);
+    for (const { address } of loopback.addresses) expect(["127.0.0.1", "::1"]).toContain(address);
+  });
+});
+
+describe("the SSH tunnel a package's open runs through", () => {
+  test("a tunnelled package open is handed the local end and the far end, never the record's address as the far end", () => {
+    const password = randomUUID();
+    const privateKey = randomUUID();
+    const passphrase = randomUUID();
+    const bastion = `bastion-${randomUUID()}.example`;
+    const record = {
+      host: "db.internal",
+      port: 5432,
+      sshTunnel: {
+        enabled: true,
+        host: bastion,
+        port: 22,
+        username: "jump",
+        authMethod: "privateKey",
+        password,
+        privateKey,
+        passphrase,
+      },
+    };
+    const farEnd = { host: "far.example", port: 7001 };
+    // The copy core opens with, as `tunnelledConnection` in src/lib/db/factory.ts makes it: the local end as `host` and
+    // `port`, and the far end, read off the tunnel and deliberately unequal to the record's address, under the marker.
+    const tunnelled = (engine: EngineRecord) =>
+      ({
+        ...connectionOf(engine, record),
+        host: "127.0.0.1",
+        port: 40123,
+        [TUNNEL_FAR_END]: farEnd,
+      }) as EngineConnection;
+    const open = (engine: EngineRecord, connection: EngineConnection) =>
+      packageOpenContext({
+        connection,
+        engine,
+        execution: {},
+        deadline: Date.now() + packageConnectBudget(engine),
+        signal,
+      });
+
+    const ctx = open(plain, tunnelled(plain));
+    expect([ctx.connection.host, ctx.connection.port]).toEqual(["127.0.0.1", 40123]);
+    expect(ctx.tunnelFarEnd).toEqual(farEnd);
+    expect(ctx.tunnelFarEnd).not.toEqual({ host: "db.internal", port: 5432 });
+    expect(Object.isFrozen(ctx.tunnelFarEnd)).toBe(true);
+    expect(Object.hasOwn(ctx, "tunnelRoute")).toBe(false);
+    // Every member but the environment reader and the signal, which hold no connection value.
+    const text = JSON.stringify({ ...ctx, env: undefined, signal: undefined });
+    for (const secret of [password, privateKey, passphrase, bastion]) expect(text).not.toContain(secret);
+
+    // A declaration naming `host` and not `port` is still handed the local port, so the tunnel core opened is usable.
+    const narrowed = open(narrow, tunnelled(narrow));
+    expect([narrowed.connection.host, narrowed.connection.port]).toEqual(["127.0.0.1", 40123]);
+    expect(narrowed.tunnelFarEnd).toEqual(farEnd);
+
+    // No far end: no `tunnelFarEnd`, and no field the declaration does not name, as before.
+    const untunnelled = open(narrow, connectionOf(narrow, { host: "db.internal", port: 5432 }));
+    expect(Object.hasOwn(untunnelled, "tunnelFarEnd")).toBe(false);
+    expect(untunnelled.connection).toEqual({ host: "db.internal" });
+  });
+});
+
+describe("the local file a package's open is handed", () => {
+  test("a record granted a local file is handed the file core admitted, as an absolute path or the in-memory name, and a record not granted one is handed none", () => {
+    const granted = admittedFor("acme-ocfile", admittedManifest("acmeocfile", opensLocalFile));
+    const noString = admittedFor(
+      "acme-ocfilenostring",
+      admittedManifest("acmeocfilenostring", (engine) => {
+        opensLocalFile(engine);
+        (engine.connection.connectionString as Record<string, unknown>).accepted = false;
+      }),
+    );
+    const refused = admittedFor("acme-ocnofile", admittedManifest("acmeocnofile"));
+    const fileNoRow = admittedFor("acme-ocfilenorow", admittedManifest("acmeocfilenorow", opensLocalFile));
+    const serverNoRow = admittedFor("acme-ocservernorow", admittedManifest("acmeocservernorow"));
+    const catalog = composeServerCatalog(
+      [granted, noString, refused, fileNoRow, serverNoRow],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([
+        packageRow(granted, "acmeocfile", { opensLocalFile: true }),
+        packageRow(noString, "acmeocfilenostring", { opensLocalFile: true }),
+        packageRow(refused, "acmeocnofile", { opensLocalFile: false }),
+      ]),
+    );
+    const contextOf = (id: string, fields: Record<string, unknown>) => {
+      const engine = catalog.engines.get(id) as EngineRecord;
+      return packageOpenContext({
+        connection: connectionOf(engine, fields),
+        engine,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    };
+    const absolute = path.join(scratch.directory, "acme.db");
+
+    // A relative name is resolved against the working directory, an absolute one is handed as it is.
+    const relative = contextOf("acmeocfile", { database: "data/app.db" });
+    expect(relative.admittedFile).toBe(path.resolve("data/app.db"));
+    expect(relative.connection).toEqual({ database: "data/app.db" });
+    expect(contextOf("acmeocfile", { database: absolute }).admittedFile).toBe(absolute);
+    expect(contextOf("acmeocfile", { database: ":memory:" }).admittedFile).toBe(":memory:");
+    // A connection string the declaration accepts names the file, after its scheme.
+    expect(contextOf("acmeocfile", { database: "x.db", connectionString: "file:data/y.db" }).admittedFile).toBe(
+      path.resolve("data/y.db"),
+    );
+    // One the declaration does not accept is not read: `database` names the file.
+    expect(contextOf("acmeocfilenostring", { database: "x.db", connectionString: "file:data/y.db" }).admittedFile).toBe(
+      path.resolve("x.db"),
+    );
+    // No name, or an empty one, hands no file, so the package's own open refuses it in its own words.
+    for (const fields of [{}, { database: "" }]) {
+      expect(Object.hasOwn(contextOf("acmeocfile", fields), "admittedFile")).toBe(false);
+    }
+
+    // A declaration and a row that both state no local file: none, whatever the connection holds, a caller's own
+    // `admittedFile` included.
+    const none = contextOf("acmeocnofile", { database: absolute, admittedFile: absolute });
+    expect(Object.hasOwn(none, "admittedFile")).toBe(false);
+    expect(none.connection).toEqual({ database: absolute });
+
+    // With no row the claim reads its restrictive value, so the file is admitted whatever the declaration states.
+    expect(contextOf("acmeocfilenorow", { database: absolute }).admittedFile).toBe(absolute);
+    expect(contextOf("acmeocservernorow", { host: "h", database: "app" }).admittedFile).toBe(path.resolve("app"));
+
+    // Every refusal is core's, not-sent, naming no provider.
+    const error = refusalOf(() => contextOf("acmeocfile", { database: scratch.storageFile }));
+    expect(error).toBeInstanceOf(DatabaseConfigError);
+    expect(error.message).toBe(RESERVED_STORAGE_PATH);
+    expect(error.provider).toBeUndefined();
+    expect(errorOutcome(error)).toBe("not-sent");
+  });
+});
+
+describe("the state directory an engine declares, against a package's local file", () => {
+  test("a package engine's local file in a declared state directory is refused before its open, naming no provider", async () => {
+    const granted = admittedFor("acme-ocstated", admittedManifest("acmeocstated", opensLocalFile));
+    const composed = composeServerCatalog(
+      [granted],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(granted, "acmeocstated", { opensLocalFile: true })]),
+    );
+    const declared = Object.freeze({ name: "acme-state", environment: "ACME_STATE_ROOT" });
+    const catalog = withEngineRecord(composed, "acmeocstated", (engine) => ({ ...engine, stateDirectory: declared }));
+    const engine = catalog.engines.get("acmeocstated") as EngineRecord;
+    const root = path.join(path.dirname(scratch.storageFile), declared.name);
+    await withCatalog(catalog, () => {
+      const error = refusalOf(() =>
+        packageOpenContext({
+          connection: connectionOf(engine, { database: path.join(root, "x.db") }),
+          engine,
+          execution: {},
+          deadline: Date.now() + 1000,
+          signal,
+        }),
+      );
+      expect(error).toBeInstanceOf(DatabaseConfigError);
+      expect(error.message).toBe(RESERVED_STATE_DIRECTORY_PATH);
+      expect(error.provider).toBeUndefined();
+      expect(errorOutcome(error)).toBe("not-sent");
+    });
+  });
+});
+
+describe("the host files a package's open is handed", () => {
+  test("a record that offers host files is handed the files core admitted for its host path fields, and never their raw values", async () => {
+    const hosted = admittedFor("acme-ochost", admittedManifest("acmeochost", withHostPathFields()));
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(hosted, "acmeochost", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] }),
+    ]);
+    const composed = composeServerCatalog([hosted], [], register);
+    const engine = composed.engines.get("acmeochost") as EngineRecord;
+    expect(engine.offers.hostFiles).toBe(true);
+    const contextOf = (record: EngineRecord, fields: Record<string | symbol, unknown>) =>
+      packageOpenContext({
+        connection: connectionOf(record, fields as Record<string, unknown>),
+        engine: record,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    const key = path.join(scratch.directory, "acme-k.pem");
+
+    // A relative path is resolved against the working directory at the open, an absolute one handed as it is.
+    const both = contextOf(engine, { clientCertificatePath: "pki/c.pem", clientPrivateKeyPath: key });
+    expect(both.admittedHostPaths).toEqual({
+      clientCertificatePath: path.resolve("pki/c.pem"),
+      clientPrivateKeyPath: key,
+    });
+    expect(Object.isFrozen(both.admittedHostPaths)).toBe(true);
+    // The raw values never reach the package's connection values.
+    expect(Object.keys(both.connection).filter((field) => field.endsWith("Path"))).toEqual([]);
+
+    // One field set, the other absent, null or empty: the one; none set: the empty frozen record.
+    for (const empty of [undefined, null, ""]) {
+      expect([
+        empty,
+        contextOf(engine, { clientCertificatePath: key, clientPrivateKeyPath: empty }).admittedHostPaths,
+      ]).toEqual([empty, { clientCertificatePath: key }]);
+    }
+    const none = contextOf(engine, {});
+    expect(none.admittedHostPaths).toEqual({});
+    expect(Object.isFrozen(none.admittedHostPaths)).toBe(true);
+
+    // A caller-set member or marker is never what the context carries: core's admission alone sets it.
+    const marked = contextOf(engine, {
+      clientCertificatePath: key,
+      admittedHostPaths: { clientCertificatePath: "/caller/chose.pem" },
+      [ADMITTED_HOST_PATHS]: { clientCertificatePath: "/caller/marked.pem" },
+    });
+    expect(marked.admittedHostPaths).toEqual({ clientCertificatePath: key });
+
+    // A record that offers no host files is handed none.
+    expect(Object.hasOwn(contextOf(plain, { clientCertificatePath: key }), "admittedHostPaths")).toBe(false);
+
+    // Each refusal is core's, not-sent, naming no provider.
+    const reserved = refusalOf(() => contextOf(engine, { clientPrivateKeyPath: scratch.storageFile }));
+    expect(reserved).toBeInstanceOf(DatabaseConfigError);
+    expect(reserved.message).toBe(`clientPrivateKeyPath: ${RESERVED_STORAGE_PATH}`);
+    expect(reserved.provider).toBeUndefined();
+    expect(errorOutcome(reserved)).toBe("not-sent");
+
+    // A record whose connection fields list a host path field still hands its raw value only as the admitted file.
+    const listed = Object.freeze({
+      ...engine,
+      connection: Object.freeze({
+        ...engine.connection,
+        fields: Object.freeze([...engine.connection.fields, "clientCertificatePath"]),
+      }),
+    }) as EngineRecord;
+    const crafted = contextOf(listed, { clientCertificatePath: key });
+    expect(Object.hasOwn(crafted.connection, "clientCertificatePath")).toBe(false);
+    expect(crafted.admittedHostPaths).toEqual({ clientCertificatePath: key });
+
+    // A path in a state directory a served record declares is admitted, as for a legacy engine: only a database file
+    // may not name one.
+    const declared = Object.freeze({ name: "acme-state", environment: "ACME_STATE_ROOT" });
+    const stated = withEngineRecord(composed, "acmeochost", (record) => ({ ...record, stateDirectory: declared }));
+    const inState = path.join(path.dirname(scratch.storageFile), declared.name, "client.pem");
+    await withCatalog(stated, () => {
+      const record = stated.engines.get("acmeochost") as EngineRecord;
+      expect(contextOf(record, { clientCertificatePath: inState }).admittedHostPaths).toEqual({
+        clientCertificatePath: inState,
+      });
+    });
+  });
+});
+
+describe("the state directory a package's open is handed", () => {
+  test("a package Studio ships is handed the root of the state directory its manifest states, resolved at each open", () => {
+    const variable = `ACME_OC_STATE_${randomUUID().replaceAll("-", "_").toUpperCase()}`;
+    const stated = admittedManifest("acmeocstate", undefined, [], withStateDirectory("acme-state", variable));
+    const engine = composeServerCatalog(
+      [admittedFor("acme-ocstate", stated, { bundled: true })],
+      [],
+      STUDIO_GRANT_REGISTER,
+    ).engines.get("acmeocstate") as EngineRecord;
+    const contextOf = (record: EngineRecord) =>
+      packageOpenContext({
+        connection: connectionOf(record),
+        engine: record,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    const defaultRoot = path.join(path.dirname(scratch.storageFile), "acme-state");
+    try {
+      delete process.env[variable];
+      expect(contextOf(engine).stateDirectory).toBe(defaultRoot);
+      // The host creates nothing there.
+      expect(existsSync(defaultRoot)).toBe(false);
+      // The variable is read at each open.
+      const elsewhere = path.join(scratch.directory, "acme-elsewhere");
+      process.env[variable] = elsewhere;
+      expect(contextOf(engine).stateDirectory).toBe(elsewhere);
+
+      process.env[variable] = "relative/state";
+      const refused = refusalOf(() => contextOf(engine));
+      expect(refused).toBeInstanceOf(DatabaseConfigError);
+      expect(refused.message).toBe(
+        `${variable} is an absolute path, and this one is relative: relative/state. A relative path would resolve against whatever directory the server happened to start in.`,
+      );
+      expect(refused.provider).toBeUndefined();
+      expect(errorOutcome(refused)).toBe("not-sent");
+    } finally {
+      delete process.env[variable];
+    }
+    // A package whose manifest states none is handed no key.
+    expect(Object.hasOwn(contextOf(plain), "stateDirectory")).toBe(false);
   });
 });

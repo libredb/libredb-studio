@@ -19,19 +19,31 @@ import { createHash } from "node:crypto";
 import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import { AGENT_READING_PANELS } from "../calls/types";
 import {
+  MIGRATION_DECLINE_FILLS,
+  MIGRATION_REMOVAL_FILLS,
+  type MigrationDdlSlot,
+  SHARED_MIGRATION_DDL_FUNCTIONS,
+} from "../sql/migration-ddl";
+import {
   type AgentCredentialForm,
   type AgentCredentialFormClaim,
   type AgentLanguageText,
   type AgentMcpText,
   type AgentRequestForm,
+  type AgentRequestReaderRefusals,
   type AgentText,
   type AgentRequestKeyCheck,
   type CaptureKindWord,
+  type ColumnDefinitionForm,
+  type ColumnRestatement,
+  type CompositeLiterals,
+  type ConnectionStringUrlForm,
   type EngineDeclaration,
   MANIFEST_SCHEMA_SHA256,
   type MaintenanceOperation,
   type MaintenanceSpec,
   type MaskingExemption,
+  type MigrationSlot,
   type ProfileComposition,
   type ProviderManifest,
   type SqlDialect,
@@ -64,9 +76,19 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "field-seed-only",
   "host-path-field-undeclared",
   "field-undeclared",
+  "field-not-declared",
+  "declared-field-reserved",
+  "declared-field-duplicate",
+  "declared-field-unlisted",
+  "declared-field-label-missing",
+  "declared-secret-control",
+  "declared-secret-cache-key",
+  "declared-secret-fingerprint",
+  "declared-secret-agent-identity",
   "dialog-entry-duplicate",
   "placement-missing",
   "options-missing",
+  "options-not-select",
   "option-value-duplicate",
   "shown-when-chained",
   "shown-when-value-not-an-option",
@@ -77,13 +99,24 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "credential-warning-field-undeclared",
   "no-secret-warning-duplicate",
   "env-proxy-variable",
+  "state-directory-environment-undeclared",
   "field-rule-duplicate",
   "field-rule-empty",
   "pattern-invalid",
+  "pattern-not-portable",
+  "pattern-end-escaped",
+  "read-query-forms-without-paging",
   "char-range-inverted",
   "host-reader-without-host",
   "scheme-without-paste",
   "url-tls-without-paste",
+  "paste-reading-not-one",
+  "url-form-formats-differ",
+  "url-form-scheme-duplicate",
+  "scheme-outside-url-form",
+  "url-form-field-undeclared",
+  "url-form-tls-mode-unlisted",
+  "url-tls-with-url-form",
   "tls-mode-order",
   "fence-alias-engine-id",
   "fence-alias-duplicate",
@@ -91,6 +124,10 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "engine-id-generic",
   "wrapper-group-count",
   "type-name-duplicate",
+  "composite-literals-beside-typed-literal",
+  "composite-literals-empty",
+  "composite-name-duplicate",
+  "composite-map-arrays-without-array",
   "statement-read-unexposed",
   "agent-credential-form-missing",
   "agent-credential-seed-form-differs",
@@ -113,13 +150,19 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "agent-overlay-unspoken",
   "agent-dialect-missing",
   "agent-dialect-unspoken",
+  "agent-dialect-without-sql-writing",
   "statement-language-name-differs",
   "statement-language-data-sql",
   "confirmation-operations-unread",
+  "console-route-without-console",
+  "console-route-operations",
+  "console-route-text-bound",
   "statement-language-agent-unspoken",
   "request-key-undeclared",
   "request-key-unruled",
   "request-key-ruled-twice",
+  "request-reader-unpaired",
+  "request-reader-refusal-repeated",
   "request-read-duplicate",
   "request-reads-without-selector",
   "request-integer-range-empty",
@@ -144,7 +187,35 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "object-row-activation-duplicate",
   "object-source-inconsistent",
   "object-source-not-offered",
+  "object-key-scan-missing",
+  "object-key-scan-not-offered",
+  "key-scan-count-inverted",
+  "agent-walk-none-reads-containers",
+  "agent-walk-none-schema-diff",
+  "agent-walk-none-unlisted",
   "request-member-duplicate",
+  "request-template-unaddressed",
+  "dialect-requests-twice",
+  "dialect-request-count",
+  "console-data-not-console",
+  "console-route-method-undeclared",
+  "console-route-duplicate",
+  "console-route-params-mismatch",
+  "console-key-duplicate",
+  "console-query-words",
+  "execute-sessions-honours-mismatch",
+  "caution-id-duplicate",
+  "caution-value-duplicate",
+  "caution-slot-undeclared",
+  "caution-value-unslotted",
+  "caution-sentence-one-unread",
+  "caution-sentence-one-unslotted",
+  "migration-decline-fill-unknown",
+  "migration-ddl-without-sql-writing",
+  "column-removal-kind-undeclared",
+  "create-table-key-type-unlisted",
+  "icon-stroke-unfilled",
+  "sample-without-local-file",
 ] as const);
 
 export type SchemaRefusalRule = (typeof SCHEMA_REFUSAL_RULES)[number];
@@ -215,6 +286,7 @@ const RULE_OF_KEYWORD: Readonly<Record<string, SchemaRefusalRule>> = Object.free
   maxItems: "too-many",
   uniqueItems: "duplicate",
   oneOf: "no-variant",
+  anyOf: "no-variant",
 });
 
 type AjvError = Pick<ErrorObject, "keyword" | "instancePath" | "params">;
@@ -249,20 +321,22 @@ function ordered(refusals: readonly SchemaRefusal[]): SchemaRefusal[] {
 }
 
 /**
- * ajv's errors as refusals. A failed `oneOf` is one `no-variant` refusal at its pointer, and every error at or under
- * that pointer, which only its branches can report since the schema's generator keeps `oneOf` alone in its schema, is
- * dropped. A repeated item is refused at the later of the two indices ajv names, `i` and `j`, whose order depends on
+ * ajv's errors as refusals. A failed `oneOf` or `anyOf` is one `no-variant` refusal at its pointer, and every error at
+ * or under that pointer, which only its branches can report since the schema's generator keeps each alone in its
+ * schema, is dropped. A repeated item is refused at the later of the two indices ajv names, `i` and `j`, whose order depends on
  * whether the list's items schema states a type. A keyword no rule maps is thrown by name: it means the schema uses a
  * keyword this validator does not read.
  */
 export function refusalsOf(errors: readonly AjvError[]): SchemaRefusal[] {
-  const variants = errors.filter((error) => error.keyword === "oneOf").map((error) => error.instancePath);
+  const variants = errors
+    .filter((error) => error.keyword === "oneOf" || error.keyword === "anyOf")
+    .map((error) => error.instancePath);
   const outermost = variants.filter(
     (pointer) => !variants.some((other) => other !== pointer && within(pointer, other)),
   );
   const refusals: SchemaRefusal[] = outermost.map((pointer) => schemaRefusal("no-variant", pointer));
   for (const error of errors) {
-    if (error.keyword === "oneOf" || variants.some((pointer) => within(error.instancePath, pointer))) continue;
+    if (variants.some((pointer) => within(error.instancePath, pointer))) continue;
     if (!Object.hasOwn(RULE_OF_KEYWORD, error.keyword)) {
       throw new Error(`ajv reported the keyword "${error.keyword}", which no manifest refusal rule maps`);
     }
@@ -280,10 +354,13 @@ export function refusalsOf(errors: readonly AjvError[]): SchemaRefusal[] {
 }
 
 /**
- * The vocabularies of the schema the rules read: the seed-only, placeable and select field names, the generic fence
- * tags, the kinds of a bare type family in the schema's order, and the TLS modes in the schema's order.
+ * The vocabularies of the schema the rules read: the contract's connection field names, the members of a stored
+ * connection that are no field, the seed-only, placeable and select field names, the generic fence tags, the kinds of
+ * a bare type family in the schema's order, and the TLS modes in the schema's order.
  */
 interface FieldVocabularies {
+  readonly fieldNames: ReadonlySet<string>;
+  readonly recordMembers: ReadonlySet<string>;
   readonly seedOnly: ReadonlySet<string>;
   readonly placeable: ReadonlySet<string>;
   readonly select: ReadonlySet<string>;
@@ -297,10 +374,11 @@ interface FieldVocabularies {
 /**
  * The rules of an engine's connection dialog the schema cannot state, at pointers under `at`. Every entry names a field
  * the engine takes, once per list. Every placeable and every select field the engine takes has its placement and its
- * choices, and no two choices of a field share a value. A condition reads a field with no condition of its own, and on
- * a field with choices names one of them. An absent value is for a field a condition reads and, where the field has
- * choices, is one of them; every select field a condition reads has one. Where an entry is repeated, the first is the
- * one the other rules read.
+ * choices, a select field being one of the contract's or a field the engine declares for itself with a select control,
+ * only a select field has choices, and no two choices of a field share a value. A condition reads a field with no
+ * condition of its own, and on a field with choices names one of them. An absent value is for a field a condition reads
+ * and, where the field has choices, is one of them; every select field a condition reads has one. Where an entry is
+ * repeated, the first is the one the other rules read.
  */
 function dialogRuleRefusals(
   connection: EngineDeclaration["connection"],
@@ -311,6 +389,10 @@ function dialogRuleRefusals(
   const { dialog } = connection;
   const base = `${at}/connection/dialog`;
   const fields = new Set<string>(connection.fields);
+  const declaredSelects = new Set<string>(
+    connection.declaredFields.filter((entry) => entry.dialog.control.kind === "select").map(({ name }) => name),
+  );
+  const isSelect = (field: string) => vocabularies.select.has(field) || declaredSelects.has(field);
   const entryLists = [
     ["labels", dialog.labels],
     ["hints", dialog.hints],
@@ -344,12 +426,15 @@ function dialogRuleRefusals(
       values.add(choice.value);
     });
     if (!choicesOf.has(entry.field)) choicesOf.set(entry.field, values);
+    if (fields.has(entry.field) && !isSelect(entry.field)) {
+      refusals.push(schemaRefusal("options-not-select", `${base}/options/${index}/field`));
+    }
   });
   connection.fields.forEach((field, index) => {
     if (vocabularies.placeable.has(field) && !placed.has(field)) {
       refusals.push(schemaRefusal("placement-missing", `${at}/connection/fields/${index}`));
     }
-    if (vocabularies.select.has(field) && !choicesOf.has(field)) {
+    if (isSelect(field) && !choicesOf.has(field)) {
       refusals.push(schemaRefusal("options-missing", `${at}/connection/fields/${index}`));
     }
   });
@@ -365,7 +450,7 @@ function dialogRuleRefusals(
     if (choices !== undefined && !choices.has(when.equals)) {
       refusals.push(schemaRefusal("shown-when-value-not-an-option", `${pointer}/equals`));
     }
-    if (vocabularies.select.has(when.field) && !absent.has(when.field)) {
+    if (isSelect(when.field) && !absent.has(when.field)) {
       refusals.push(schemaRefusal("absent-value-missing", `${pointer}/field`));
     }
   });
@@ -452,16 +537,91 @@ function fieldRuleRefusals(connection: EngineDeclaration["connection"], at: stri
 }
 
 /**
- * The rule of an engine's trailing limit clauses the schema cannot state, at pointers under `at`: each clause's source
- * compiles with its flags. An engine whose `sqlText` is null states no clause, so none is refused.
+ * Whether `source` holds a group every runtime that compiles a clause pattern reads alike. Studio compiles an engine's
+ * trailing limit clauses and unpaged endings on the server, under Bun or Node.js, and the trailing limit clauses also in
+ * every browser Studio supports, and two forms are read by the first two and not by every one of the browsers: an
+ * inline modifier group, `(?i:` or `(?-i:`, and a named group, `(?<name>`, which the duplicate named group extends. The
+ * scan reads `source` left to right, skipping each escape (a backslash and the character after it) and each character
+ * class whole, so an escaped `\(` and a `(` inside `[...]` open no group, and refuses a `(?` followed by a modifier
+ * letter or a hyphen, or by a `<` that opens no lookbehind (`(?<=` and `(?<!`); every other group is admitted.
+ */
+function portablePattern(source: string): boolean {
+  let index = 0;
+  while (index < source.length) {
+    const character = source[index];
+    if (character === "\\") {
+      index += 2;
+    } else if (character === "[") {
+      index += 1;
+      while (index < source.length && source[index] !== "]") index += source[index] === "\\" ? 2 : 1;
+      index += 1;
+    } else if (character === "(" && source[index + 1] === "?") {
+      const opener = source[index + 2];
+      if (opener === "-" || (opener !== undefined && /[a-z]/i.test(opener))) return false;
+      if (opener === "<" && source[index + 3] !== "=" && source[index + 3] !== "!") return false;
+      index += 2;
+    } else {
+      index += 1;
+    }
+  }
+  return true;
+}
+
+/**
+ * The refusal of the clause pattern `source` with `flags` at `pointer`, or none: `pattern-not-portable` where it holds a
+ * group `portablePattern` refuses, read before and whatever any runtime compiles, and `pattern-invalid` where it does
+ * not compile with its flags.
+ */
+function clausePatternRefusal(source: string, flags: string, pointer: string): SchemaRefusal[] {
+  if (!portablePattern(source)) return [schemaRefusal("pattern-not-portable", pointer)];
+  return compiled(source, flags) === null ? [schemaRefusal("pattern-invalid", pointer)] : [];
+}
+
+/**
+ * Whether `source`'s closing `$` is escaped: an odd run of backslashes stands before it, so it matches a dollar sign
+ * and never anchors a statement's end, though the schema's rule that a source closes with `$` admits it.
+ */
+function endEscaped(source: string): boolean {
+  let backslashes = 0;
+  for (let index = source.length - 2; index >= 0 && source[index] === "\\"; index -= 1) backslashes += 1;
+  return backslashes % 2 === 1;
+}
+
+/**
+ * The refusal of the unpaged ending `source` with `flags` at `pointer`, or none: a clause pattern's refusal
+ * (`clausePatternRefusal`), and otherwise `pattern-end-escaped` where its closing `$` is escaped (`endEscaped`).
+ */
+function endingPatternRefusal(source: string, flags: string, pointer: string): SchemaRefusal[] {
+  const refusals = clausePatternRefusal(source, flags, pointer);
+  if (refusals.length > 0) return refusals;
+  return endEscaped(source) ? [schemaRefusal("pattern-end-escaped", pointer)] : [];
+}
+
+/**
+ * The rules of an engine's clause patterns the schema cannot state, at pointers under `at`: each trailing limit
+ * clause's source and each unpaged ending's source compiles with its flags and holds no group `portablePattern`
+ * refuses (`clausePatternRefusal`), and each unpaged ending's closing `$` is unescaped (`endingPatternRefusal`). An
+ * engine whose `sqlText` is null states no clause, so none is refused.
  */
 function clausePatternRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   if (engine.sqlText === null) return [];
-  return engine.sqlText.grammar.trailingLimitClauses.flatMap(({ source, flags }, index) =>
-    compiled(source, flags) === null
-      ? [schemaRefusal("pattern-invalid", `${at}/sqlText/grammar/trailingLimitClauses/${index}/source`)]
-      : [],
+  const clauses = engine.sqlText.grammar.trailingLimitClauses.flatMap(({ source, flags }, index) =>
+    clausePatternRefusal(source, flags, `${at}/sqlText/grammar/trailingLimitClauses/${index}/source`),
   );
+  const endings = (engine.sqlText.paging?.unpagedEndings ?? []).flatMap(({ source, flags }, index) =>
+    endingPatternRefusal(source, flags, `${at}/sqlText/paging/unpagedEndings/${index}/source`),
+  );
+  return [...clauses, ...endings];
+}
+
+/**
+ * The rule of an engine's read query forms the schema cannot state (docs/providers/CONTRACT.md, clause S-27), at its
+ * pointer under `at`: they stand only beside `sqlText.paging`, whose clause gives `run_read_query` its paging words, so
+ * forms stated without it could never be served.
+ */
+function readQueryFormsRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  if (engine.sqlText?.readQueryForms === undefined || engine.sqlText.paging !== undefined) return [];
+  return [schemaRefusal("read-query-forms-without-paging", `${at}/sqlText/readQueryForms`)];
 }
 
 /**
@@ -481,7 +641,8 @@ function capturingGroups(pattern: RegExp): number {
  * with its flags, the wrapper pattern captures exactly one group, the type it wraps, and no type name is named twice in
  * one table, either under two bare type families, the later kind in the schema's order refused, or by two bare
  * spellings, the later refused. The kinds are read in the schema's order, whatever order the declaration writes them in.
- * An engine whose `sqlWriting` is null states none of these facts, so none is refused.
+ * Its composite literal forms are held by `compositeLiteralRefusals`. An engine whose `sqlWriting` is null states none
+ * of these facts, so none is refused.
  */
 function sqlWritingRuleRefusals(
   engine: EngineDeclaration,
@@ -515,21 +676,115 @@ function sqlWritingRuleRefusals(
     if (spelled.has(name)) refusals.push(schemaRefusal("type-name-duplicate", `${base}/bareSpelling/${index}/name`));
     spelled.add(name);
   });
+  const { compositeLiterals, typedLiteral } = engine.sqlWriting.export;
+  if (compositeLiterals !== undefined) {
+    refusals.push(...compositeLiteralRefusals(compositeLiterals, typedLiteral, `${base}/compositeLiterals`));
+  }
+  return refusals;
+}
+
+/**
+ * The rules of an engine's composite literal forms the schema cannot state, at pointers under `at`: the forms stand only
+ * beside a null `typedLiteral`, so one cell has one writer; at least one container is stated, since leaving the member
+ * out is the one way to state none; no two containers share a call name without regard to ASCII case, the later
+ * refused, since a declared type is recognised by its name alone; a map spelled as two arrays stands only beside an
+ * array container, whose text writes each array; and the bare number pattern compiles with its flags.
+ */
+function compositeLiteralRefusals(forms: CompositeLiterals, typedLiteral: string | null, at: string): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  if (typedLiteral !== null) refusals.push(schemaRefusal("composite-literals-beside-typed-literal", at));
+  const { array, map, row, numberType } = forms;
+  if (array === null && map === null && row === null) refusals.push(schemaRefusal("composite-literals-empty", at));
+  const named = new Set<string>();
+  for (const [member, form] of [
+    ["array", array],
+    ["map", map],
+    ["row", row],
+  ] as const) {
+    if (form === null || !("name" in form)) continue;
+    const name = form.name.toLowerCase();
+    if (named.has(name)) refusals.push(schemaRefusal("composite-name-duplicate", `${at}/${member}/name`));
+    named.add(name);
+  }
+  if (map?.spelled === "arrays" && array === null) {
+    refusals.push(schemaRefusal("composite-map-arrays-without-array", `${at}/map/spelled`));
+  }
+  if (compiled(numberType.source, numberType.flags) === null) {
+    refusals.push(schemaRefusal("pattern-invalid", `${at}/numberType/source`));
+  }
   return refusals;
 }
 
 /**
  * The rules of an engine's connection string the schema cannot state, at pointers under `at`: a scheme and a URL TLS
- * reader only on an engine whose connection string names a paste reader, since Studio shows a scheme as one a paste of
- * it reads, and only the paste reader reads a URL's query.
+ * reader only on an engine whose connection string reads a paste, since Studio shows a scheme as one a paste of it
+ * reads, and only a named paste reader reads a URL's query. A paste states exactly one reading, a named reader or a URL
+ * form; a URL form is held by `urlFormRuleRefusals`.
  */
 function connectionStringRuleRefusals(connection: EngineDeclaration["connection"], at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
   const { connectionString } = connection;
   const pointer = `${at}/connection/connectionString`;
-  if (connectionString.paste !== null) return refusals;
-  if (connectionString.scheme !== null) refusals.push(schemaRefusal("scheme-without-paste", `${pointer}/scheme`));
-  if (connectionString.urlTls !== null) refusals.push(schemaRefusal("url-tls-without-paste", `${pointer}/urlTls`));
+  const { paste } = connectionString;
+  if (paste === null) {
+    if (connectionString.scheme !== null) refusals.push(schemaRefusal("scheme-without-paste", `${pointer}/scheme`));
+    if (connectionString.urlTls !== null) refusals.push(schemaRefusal("url-tls-without-paste", `${pointer}/urlTls`));
+    return refusals;
+  }
+  if (paste.urlForm === undefined) {
+    if (paste.reader === null) refusals.push(schemaRefusal("paste-reading-not-one", `${pointer}/paste/reader`));
+    return refusals;
+  }
+  if (paste.reader !== null) refusals.push(schemaRefusal("paste-reading-not-one", `${pointer}/paste/urlForm`));
+  refusals.push(...urlFormRuleRefusals(connection, paste.urlForm, paste.formats, pointer));
+  return refusals;
+}
+
+/**
+ * The rules of a paste's URL form the schema cannot state, at pointers under `pointer`, the engine's connection string:
+ * the paste's formats are exactly the form's schemes, each written `<scheme>://`, in the form's order, so the Paste URL
+ * box names only forms Studio's reader reads; no scheme is listed twice; the scheme shown for the engine is one the form
+ * lists; the engine declares the host, port and password fields the form always fills, and the user and database
+ * fields where the form fills them; each scheme's TLS mode is one the engine lists; and no URL TLS reader stands beside
+ * the form, since Studio's reader reads no TLS from a URL's query and so would call none.
+ */
+function urlFormRuleRefusals(
+  connection: EngineDeclaration["connection"],
+  form: ConnectionStringUrlForm,
+  formats: readonly string[],
+  pointer: string,
+): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const at = `${pointer}/paste/urlForm`;
+  const written = form.schemes.map(({ scheme }) => `${scheme}://`);
+  if (written.length !== formats.length || written.some((format, index) => formats[index] !== format)) {
+    refusals.push(schemaRefusal("url-form-formats-differ", `${pointer}/paste/formats`));
+  }
+  const listed = new Set<string>();
+  form.schemes.forEach(({ scheme }, index) => {
+    if (listed.has(scheme)) refusals.push(schemaRefusal("url-form-scheme-duplicate", `${at}/schemes/${index}/scheme`));
+    listed.add(scheme);
+  });
+  const { scheme } = connection.connectionString;
+  if (scheme !== null && !listed.has(scheme))
+    refusals.push(schemaRefusal("scheme-outside-url-form", `${pointer}/scheme`));
+  const fields = new Set<string>(connection.fields);
+  if (!["host", "port", "password"].every((field) => fields.has(field))) {
+    refusals.push(schemaRefusal("url-form-field-undeclared", at));
+  }
+  if (form.user && !fields.has("user")) refusals.push(schemaRefusal("url-form-field-undeclared", `${at}/user`));
+  if (form.database && !fields.has("database")) {
+    refusals.push(schemaRefusal("url-form-field-undeclared", `${at}/database`));
+  }
+  const modes = new Set<string>(connection.tls.modes);
+  form.schemes.forEach(({ tls }, index) => {
+    if (tls !== null && !modes.has(tls)) {
+      refusals.push(schemaRefusal("url-form-tls-mode-unlisted", `${at}/schemes/${index}/tls`));
+    }
+  });
+  if (connection.connectionString.urlTls !== null) {
+    refusals.push(schemaRefusal("url-tls-with-url-form", `${pointer}/urlTls`));
+  }
   return refusals;
 }
 
@@ -554,10 +809,64 @@ function tlsModeRuleRefusals(
 }
 
 /**
+ * The rules of a console an engine states as data that the schema cannot state, at pointers under `at`, the editor
+ * language: the data stands only beside `console: true`; each route names one of the dialect's methods and repeats no
+ * earlier route's method and template; its params are exactly the `{name}` placeholders its template writes, none
+ * written twice; its params and its query keys each name no key twice; and a query key states words exactly where its
+ * kind takes them, `positive-int-or-words` and `word-list`.
+ */
+function consoleDataRuleRefusals(language: EngineDeclaration["editor"]["language"], at: string): SchemaRefusal[] {
+  const { consoleData } = language;
+  if (consoleData === undefined) return [];
+  const prefix = `${at}/consoleData`;
+  if (!language.console) return [schemaRefusal("console-data-not-console", prefix)];
+  const refusals: SchemaRefusal[] = [];
+  const methods = new Set<string>(consoleData.dialect.methods);
+  const routesSeen = new Set<string>();
+  consoleData.routes.forEach((route, index) => {
+    const pointer = `${prefix}/routes/${index}`;
+    if (!methods.has(route.method))
+      refusals.push(schemaRefusal("console-route-method-undeclared", `${pointer}/method`));
+    const identity = `${route.method} ${route.template}`;
+    if (routesSeen.has(identity)) refusals.push(schemaRefusal("console-route-duplicate", pointer));
+    routesSeen.add(identity);
+    const placeholders = [...route.template.matchAll(/\{([^}]*)\}/g)].map((match) => match[1] as string);
+    const written = new Set(placeholders);
+    const declared = new Set(route.params.map(({ name }) => name));
+    if (
+      written.size !== placeholders.length ||
+      written.size !== declared.size ||
+      [...written].some((name) => !declared.has(name))
+    ) {
+      refusals.push(schemaRefusal("console-route-params-mismatch", `${pointer}/params`));
+    }
+    for (const member of ["params", "query"] as const) {
+      const named = new Set<string>();
+      route[member].forEach(({ name }, keyIndex) => {
+        if (named.has(name))
+          refusals.push(schemaRefusal("console-key-duplicate", `${pointer}/${member}/${keyIndex}/name`));
+        named.add(name);
+      });
+    }
+    route.query.forEach((key, keyIndex) => {
+      const takesWords = key.kind === "positive-int-or-words" || key.kind === "word-list";
+      if (takesWords !== (key.words !== undefined)) {
+        refusals.push(schemaRefusal("console-query-words", `${pointer}/query/${keyIndex}`));
+      }
+    });
+  });
+  return refusals;
+}
+
+/**
  * The rules of one engine's editor the schema cannot state, at pointers under `at`: the engine's id, always a fence tag
  * naming it, is never a generic fence tag, which names no engine; a fence alias is never the engine's own id and never
- * a generic fence tag; and a request template of its dialect names no member twice, the object member included, since
- * the object it writes would hold one member where the template lists two.
+ * a generic fence tag; and a request template of its dialect names no member twice across its object member, its
+ * segments and its members, in that order, since the object it writes would hold one member where the template lists
+ * two, and names an object member or states segments, since a template with neither writes no member from the clicked
+ * object. A dialect row naming request functions states no request templates, since a dialect's requests have one
+ * writer, and offers no count, since a request function writes none; and a console its language states as data keeps
+ * the rules of `consoleDataRuleRefusals`.
  */
 function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -569,16 +878,30 @@ function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   });
   const { dialect } = engine.editor;
   const generators = dialect === null ? null : dialect.generators;
+  if (dialect !== null && dialect.requestFunctions !== undefined) {
+    const pointer = `${at}/editor/dialect/requestFunctions`;
+    if (generators !== null) refusals.push(schemaRefusal("dialect-requests-twice", pointer));
+    if (dialect.offersCountQuery) refusals.push(schemaRefusal("dialect-request-count", pointer));
+  }
   if (generators !== null) {
     for (const form of ["table", "select"] as const) {
-      const named = new Set([generators[form].objectMember]);
-      generators[form].members.forEach(({ name }, index) => {
-        const pointer = `${at}/editor/dialect/generators/${form}/members/${index}/name`;
+      const { objectMember, segments = [], members } = generators[form];
+      const prefix = `${at}/editor/dialect/generators/${form}`;
+      if (objectMember === null && segments.length === 0) {
+        refusals.push(schemaRefusal("request-template-unaddressed", `${prefix}/objectMember`));
+      }
+      const named = new Set(objectMember === null ? [] : [objectMember]);
+      const names = [
+        ...segments.map(({ name }, index) => [name, `${prefix}/segments/${index}/name`] as const),
+        ...members.map(({ name }, index) => [name, `${prefix}/members/${index}/name`] as const),
+      ];
+      for (const [name, pointer] of names) {
         if (named.has(name)) refusals.push(schemaRefusal("request-member-duplicate", pointer));
         named.add(name);
-      });
+      }
     }
   }
+  refusals.push(...consoleDataRuleRefusals(engine.editor.language, `${at}/editor/language`));
   return refusals;
 }
 
@@ -844,8 +1167,8 @@ function sqlDialectRefusals(dialect: NonNullable<SqlDialect>, at: string): Schem
 
 /**
  * The rules of an engine's agent overlay the schema cannot state, at pointers under `at`: an overlay is stated exactly
- * where the engine speaks a statement language, a dialect exactly where that language is the SQL family's, and an SQL
- * dialect is held to its own rules.
+ * where the engine speaks a statement language, a dialect exactly where that language is the SQL family's and only
+ * beside an `sqlWriting`, whose literal writer each composer is handed, and an SQL dialect is held to its own rules.
  */
 function agentOverlayRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const { statementLanguage, overlay } = engine.agent;
@@ -857,6 +1180,7 @@ function agentOverlayRuleRefusals(engine: EngineDeclaration, at: string): Schema
     return dialect === null ? [] : [schemaRefusal("agent-dialect-unspoken", `${pointer}/dialect`)];
   }
   if (dialect === null) return [schemaRefusal("agent-dialect-missing", `${pointer}/dialect`)];
+  if (engine.sqlWriting === null) return [schemaRefusal("agent-dialect-without-sql-writing", `${pointer}/dialect`)];
   return sqlDialectRefusals(dialect, `${pointer}/dialect`);
 }
 
@@ -876,10 +1200,15 @@ const CONTAINER_LEVEL_LISTS: readonly string[] = Object.freeze(["", "schema", "c
  * action states `activates` for a kind: a later activating action naming a kind an earlier one names is refused at its
  * `activates`. Each kind's source members agree with its `hasSource`: a kind with source states its `sourceLanguage`,
  * and a kind without source states none and does not accept source edits, each refused at the member's pointer as
- * `object-source-inconsistent`. A declaration that states no model is read by none of them here:
+ * `object-source-inconsistent`. A key scan shape's default count is at most its maxCount, refused at the default count
+ * as `key-scan-count-inverted`. An agent walk scope of `none` reads no container, so it states an empty `alsoWalk` and a
+ * null `whenNoDefault`, each refused at its member as `agent-walk-none-reads-containers`; the schema diff scope beside it
+ * is not `agent-walk`, refused at the diff scope as `agent-walk-none-schema-diff`; and the model states at least one kind
+ * the object tree lists (an `enumeratedBy` of null), refused at the scope's mode as `agent-walk-none-unlisted`, since a
+ * model whose tree lists nothing withholds nothing. A declaration that states no model is read by none of them here:
  * `manifestRuleRefusals` refuses its facet kinds, since no model states any kind, requires a model where the package
- * offers objects.tree or objects.source, and refuses a kind with source where the package does not offer
- * objects.source. A declaration read alone keeps those rules out, so a legacy declaration with no model stays admitted
+ * offers objects.tree, objects.source or objects.keyScan, refuses a kind with source where the package does not offer
+ * objects.source, and holds the key scan shape to the package's objects.keyScan. A declaration read alone keeps those rules out, so a legacy declaration with no model stays admitted
  * under `validateEngine`.
  */
 function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
@@ -927,6 +1256,25 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
       refusals.push(schemaRefusal("object-source-inconsistent", `${at}/acceptsSourceEdits`));
   });
   for (const [kind, pointer] of facetKindReferences(engine, at)) named(kind, pointer);
+  const shape = model.keyScan ?? null;
+  if (shape !== null && shape.defaultCount > shape.maxCount) {
+    refusals.push(schemaRefusal("key-scan-count-inverted", `${base}/keyScan/defaultCount`));
+  }
+  const scope = model.agentWalkScope;
+  if (scope !== null && scope.mode === "none") {
+    if (scope.alsoWalk.length > 0) {
+      refusals.push(schemaRefusal("agent-walk-none-reads-containers", `${base}/agentWalkScope/alsoWalk`));
+    }
+    if (scope.whenNoDefault !== null) {
+      refusals.push(schemaRefusal("agent-walk-none-reads-containers", `${base}/agentWalkScope/whenNoDefault`));
+    }
+    if (model.schemaDiffScope === "agent-walk") {
+      refusals.push(schemaRefusal("agent-walk-none-schema-diff", `${base}/schemaDiffScope`));
+    }
+    if (!model.objectKinds.some(({ enumeratedBy }) => enumeratedBy === null)) {
+      refusals.push(schemaRefusal("agent-walk-none-unlisted", `${base}/agentWalkScope/mode`));
+    }
+  }
   return refusals;
 }
 
@@ -991,11 +1339,11 @@ function requestRuleRefusals(check: AgentRequestKeyCheck, at: string): SchemaRef
 }
 
 /**
- * The refused names and prefixes of a name rule whose ranges and length hold a name, at pointers under `at`, the rule's
- * pointer, that no name the rule admits could hold: a refused name that is not well-formed, holds a code point outside
- * every range, or whose length in code points is outside the rule's length range; and a refused prefix that is not
- * well-formed, holds a code point outside every range, or is longer than the longest name. Such an entry never refuses
- * anything, so a form that lists one reads as refusing what it never refuses.
+ * The refused names, prefixes and contained texts of a name rule whose ranges and length hold a name, at pointers under
+ * `at`, the rule's pointer, that no name the rule admits could hold: a refused name that is not well-formed, holds a
+ * code point outside every range, or whose length in code points is outside the rule's length range; and a refused
+ * prefix or contained text that is not well-formed, holds a code point outside every range, or is longer than the
+ * longest name. Such an entry never refuses anything, so a form that lists one reads as refusing what it never refuses.
  */
 function refusedNameRefusals(
   rule: Extract<AgentRequestKeyCheck["rule"], { kind: "name" }>,
@@ -1010,7 +1358,7 @@ function refusedNameRefusals(
       );
     });
   const refusals: SchemaRefusal[] = [];
-  rule.refused.forEach(({ names, prefixes }, group) => {
+  rule.refused.forEach(({ names, prefixes, contains = [] }, group) => {
     names.forEach((name, index) => {
       const length = [...name].length;
       if (!within(name) || length < rule.minLength || length > rule.maxLength) {
@@ -1020,6 +1368,11 @@ function refusedNameRefusals(
     prefixes.forEach((prefix, index) => {
       if (!within(prefix) || [...prefix].length > rule.maxLength) {
         refusals.push(schemaRefusal("request-name-refused-unreachable", `${at}/refused/${group}/prefixes/${index}`));
+      }
+    });
+    contains.forEach((text, index) => {
+      if (!within(text) || [...text].length > rule.maxLength) {
+        refusals.push(schemaRefusal("request-name-refused-unreachable", `${at}/refused/${group}/contains/${index}`));
       }
     });
   });
@@ -1072,6 +1425,20 @@ export const AGENT_MCP_TEXT_FILLS = Object.freeze({
   readPast: fills("shown"),
   rowOverCap: fills(),
 } as const satisfies { readonly [Name in keyof AgentMcpText]: readonly string[] });
+
+/**
+ * The values Studio fills into the reason of a declared MCP statement tool's least timeout,
+ * `statementLanguageData.agent.mcp.leastTimeout.why`: none. Read by `textFillRefusals` as every agent text's table is;
+ * not exported, since core writes the reason with no value to fill.
+ */
+const AGENT_MCP_LEAST_TIMEOUT_FILLS = Object.freeze({ why: fills() });
+
+/**
+ * The values Studio fills into each text of a declared plan posture, `statementLanguageData.agent.text.posture.plan`:
+ * none. Read by `textFillRefusals` as every agent text's table is; not exported, since core writes each text with no
+ * value to fill.
+ */
+const AGENT_PLAN_POSTURE_FILLS = Object.freeze({ qualifier: fills(), title: fills(), body: fills() });
 
 /**
  * The most UTF-16 code units a declared MCP statement tool's description may take up to the notice Studio closes it
@@ -1214,14 +1581,42 @@ function agentTextRefusals(text: AgentLanguageText, at: string): SchemaRefusal[]
 }
 
 /**
+ * The rules of a form's reader refusals the schema cannot state, at pointers under `at`, the form's pointer: no code of
+ * the list, read as `failed` and then `answered` in order, repeats an earlier code of it, so a code the reader answers
+ * names one sentence.
+ */
+function readerRefusalRefusals(readerRefusals: AgentRequestReaderRefusals | undefined, at: string): SchemaRefusal[] {
+  if (readerRefusals === undefined) return [];
+  const codes = new Set<string>([readerRefusals.failed.code]);
+  const refusals: SchemaRefusal[] = [];
+  readerRefusals.answered.forEach(({ code }, index) => {
+    if (codes.has(code)) {
+      refusals.push(schemaRefusal("request-reader-refusal-repeated", `${at}/readerRefusals/answered/${index}`));
+    }
+    codes.add(code);
+  });
+  return refusals;
+}
+
+/**
  * The rules of a request form the schema cannot state, at pointers under `at`, the form's pointer, so that an admission
- * reads the form whole. Every key a check, a refusal or the selector names is one of the form's keys. Each key is ruled
- * exactly once for each read: by the selector, a common check, the read's refusals or the read's checks, and with no
- * selector by a common check, so no key is admitted with a value no rule reads. Reads exist exactly where a selector
- * names them, no two of one value. And every value rule holds a value (`requestRuleRefusals`).
+ * reads the form whole. A text form states no key, so only its reader refusals are read (`readerRefusalRefusals`). An
+ * object form states a reader and its refusals together or neither (`request-reader-unpaired`, at the one it states).
+ * Every key a check, a refusal or the selector names is one of the form's keys. Each key is ruled at most once for
+ * each read: by the selector, a common check, the read's refusals or the read's checks, and with no selector by a
+ * common check; and, where the form names no reader, at least once, so no key is admitted with a value no rule reads,
+ * while a form that names one leaves the keys its vocabulary cannot rule to its reader. Reads exist exactly where a
+ * selector names them, no two of one value. And every value rule holds a value (`requestRuleRefusals`).
  */
 function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[] {
+  if (form.kind === "text") return readerRefusalRefusals(form.readerRefusals, at);
   const refusals: SchemaRefusal[] = [];
+  if ((form.reader === undefined) !== (form.readerRefusals === undefined)) {
+    const stated = form.reader === undefined ? "readerRefusals" : "reader";
+    refusals.push(schemaRefusal("request-reader-unpaired", `${at}/${stated}`));
+  }
+  refusals.push(...readerRefusalRefusals(form.readerRefusals, at));
+  const readerRules = form.reader !== undefined;
   const keys = new Set<string>(form.keys);
   const declared = (key: string, pointer: string) => {
     if (!keys.has(key)) refusals.push(schemaRefusal("request-key-undeclared", pointer));
@@ -1248,11 +1643,11 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
       rule(ruled, check.key, `${pointer}/checks/${position}/key`);
       refusals.push(...requestRuleRefusals(check, `${pointer}/checks/${position}`));
     });
-    if (form.selector !== null && form.keys.some((key) => !ruled.has(key))) {
+    if (!readerRules && form.selector !== null && form.keys.some((key) => !ruled.has(key))) {
       refusals.push(schemaRefusal("request-key-unruled", pointer));
     }
   });
-  if (form.selector === null) {
+  if (!readerRules && form.selector === null) {
     form.keys.forEach((key, index) => {
       if (!common.has(key)) refusals.push(schemaRefusal("request-key-unruled", `${at}/keys/${index}`));
     });
@@ -1267,7 +1662,8 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
  * The rules of an engine's statement language data the schema cannot state, at pointers under `at`: the data's name is
  * the engine's agent statement language where both are stated; it is never the SQL family's name, since an engine that
  * speaks SQL states null; a reader kind that names no operation lists none, since no reader could ever answer one it
- * lists; and an agent part is stated only for an engine whose agent mode sends a statement, with a request form read
+ * lists; a `console-route` reader reads the console its own engine states as data (`consoleRouteRefusals`); and an
+ * agent part is stated only for an engine whose agent mode sends a statement, with a request form read
  * whole (`requestFormRefusals`), a text, and an MCP statement tool's texts where it states one, whose fills each name a
  * value Studio fills into that text (`agentTextRefusals`, `textFillRefusals`), whose investigation tool description,
  * tool rule and omission advice name only tools the investigation is offered (`agentToolTextRefusals`), and whose MCP
@@ -1287,25 +1683,277 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
   if (reader === "names-no-operation" && operations.length > 0) {
     refusals.push(schemaRefusal("confirmation-operations-unread", `${pointer}/confirmation/operations`));
   }
+  if (reader === "console-route") {
+    refusals.push(
+      ...consoleRouteRefusals(data.confirmation, engine.editor.language.consoleData, `${pointer}/confirmation`),
+    );
+  }
   if (data.agent !== null) {
     if (requested === null) refusals.push(schemaRefusal("statement-language-agent-unspoken", `${pointer}/agent`));
     refusals.push(...requestFormRefusals(data.agent.request, `${pointer}/agent/request`));
     refusals.push(...agentTextRefusals(data.agent.text, `${pointer}/agent/text`));
+    const plan = data.agent.text.posture.plan;
+    if (plan !== undefined && plan !== null) {
+      refusals.push(...textFillRefusals(plan, AGENT_PLAN_POSTURE_FILLS, `${pointer}/agent/text/posture/plan`));
+    }
     refusals.push(...agentToolTextRefusals(data.agent.text, `${pointer}/agent/text`));
     if (data.agent.mcp !== null) {
       const texts = data.agent.mcp.text as Readonly<Record<keyof AgentMcpText, AgentText>>;
       refusals.push(...textFillRefusals(texts, AGENT_MCP_TEXT_FILLS, `${pointer}/agent/mcp/text`));
       refusals.push(...mcpDescriptionRefusals(texts.description, `${pointer}/agent/mcp/text/description`));
+      const least = data.agent.mcp.leastTimeout;
+      if (least !== undefined && least !== null) {
+        refusals.push(
+          ...textFillRefusals({ why: least.why }, AGENT_MCP_LEAST_TIMEOUT_FILLS, `${pointer}/agent/mcp/leastTimeout`),
+        );
+      }
     }
   }
   return refusals;
 }
 
+/** The route classes that are not a read, each of which asks under the `console-route` reader where a route states it. */
+const ASKING_ROUTE_CLASSES: readonly string[] = Object.freeze(["write", "destructive", "admin"]);
+
 /**
- * The rules of one engine's connection, editor, SQL text, SQL writing facts, maintenance specs, agent readings, agent
- * overlay, statement language data, claims, safeguards and object model the schema cannot state, at pointers under
- * `at`.
+ * The rules of a `console-route` confirmation reader, at pointers under `at`, the confirmation part: the reader reads
+ * the console its own engine states as data, so a language whose engine states none is refused at the reader; its
+ * operations are route classes other than read, every such class a route of the table states among them, so no stated
+ * route that is not a read runs unasked because the list left its class out; and its text bound is the dialect's, so
+ * the server's bound, the browser's and the parser's are one number.
  */
+function consoleRouteRefusals(
+  confirmation: NonNullable<EngineDeclaration["statementLanguageData"]>["confirmation"],
+  consoleData: EngineDeclaration["editor"]["language"]["consoleData"],
+  at: string,
+): SchemaRefusal[] {
+  if (consoleData === undefined) return [schemaRefusal("console-route-without-console", `${at}/reader`)];
+  const refusals: SchemaRefusal[] = [];
+  const listed = new Set<string>(confirmation.operations);
+  const stated = new Set<string>(consoleData.routes.map((route) => route.class));
+  if (
+    [...listed].some((operation) => !ASKING_ROUTE_CLASSES.includes(operation)) ||
+    ASKING_ROUTE_CLASSES.some((klass) => stated.has(klass) && !listed.has(klass))
+  ) {
+    refusals.push(schemaRefusal("console-route-operations", `${at}/operations`));
+  }
+  if (confirmation.maxTextBytes !== consoleData.dialect.maxTextBytes) {
+    refusals.push(schemaRefusal("console-route-text-bound", `${at}/maxTextBytes`));
+  }
+  return refusals;
+}
+
+/** A slot of a caution sentence, `{name}`, the only braces the schema admits in one, and the fill of a declined change. */
+const CAUTION_SLOT = /\{([a-z][a-z0-9]*)\}/g;
+
+/** The names of the slots `sentence` holds, in order, a repeated slot once. */
+function cautionSlots(sentence: string): ReadonlySet<string> {
+  return new Set(Array.from(sentence.matchAll(CAUTION_SLOT), (match) => match[1] as string));
+}
+
+/**
+ * The rules of an engine's cautions the schema cannot state (docs/providers/CONTRACT.md, clause M-93), at pointers under
+ * `at`: no caution repeats an earlier caution's id, nor a value an earlier value of its caution's name; every slot of a
+ * sentence names a value its caution declares, and every declared value has a slot in `sentence`; and `sentenceOne` is
+ * stated only for a caution whose values are exactly one count, and holds that value's slot.
+ */
+function cautionRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const ids = new Set<string>();
+  engine.cautions?.forEach((caution, index) => {
+    const pointer = `${at}/cautions/${index}`;
+    if (ids.has(caution.id)) refusals.push(schemaRefusal("caution-id-duplicate", `${pointer}/id`));
+    ids.add(caution.id);
+    const values = caution.values ?? [];
+    const names = new Set<string>();
+    values.forEach((value, position) => {
+      if (names.has(value.name)) {
+        refusals.push(schemaRefusal("caution-value-duplicate", `${pointer}/values/${position}/name`));
+      }
+      names.add(value.name);
+    });
+    const slots = cautionSlots(caution.sentence);
+    if ([...slots].some((slot) => !names.has(slot))) {
+      refusals.push(schemaRefusal("caution-slot-undeclared", `${pointer}/sentence`));
+    }
+    values.forEach((value, position) => {
+      if (!slots.has(value.name))
+        refusals.push(schemaRefusal("caution-value-unslotted", `${pointer}/values/${position}`));
+    });
+    if (caution.sentenceOne === undefined) return;
+    const oneSlots = cautionSlots(caution.sentenceOne);
+    if ([...oneSlots].some((slot) => !names.has(slot))) {
+      refusals.push(schemaRefusal("caution-slot-undeclared", `${pointer}/sentenceOne`));
+    }
+    const one = values.length === 1 ? values[0] : undefined;
+    if (one?.kind !== "count") {
+      refusals.push(schemaRefusal("caution-sentence-one-unread", `${pointer}/sentenceOne`));
+    } else if (!oneSlots.has(one.name)) {
+      refusals.push(schemaRefusal("caution-sentence-one-unslotted", `${pointer}/sentenceOne`));
+    }
+  });
+  return refusals;
+}
+
+/** One function slot of a written migration DDL: its key in the vocabulary, its path under the segment and its value. */
+interface MigrationDdlSlotValue {
+  readonly slot: MigrationDdlSlot;
+  readonly path: string;
+  readonly value: MigrationSlot | ColumnDefinitionForm | ColumnRestatement;
+}
+
+/**
+ * The function slots `engine`'s migration DDL states, in the schema's member order, each a name, a declined change, or
+ * at `columnDef` and `modifyColumn` the data Studio writes the statement from; none for an engine that states no
+ * migration DDL or the refused form. `columnDef` is a name or its own-clause default kinds, never a declined change.
+ */
+function migrationDdlSlots(engine: EngineDeclaration): MigrationDdlSlotValue[] {
+  const ddl = engine.migrationDdl;
+  if (ddl === null || ddl.tableDdl === "refused") return [];
+  const { createTable } = ddl;
+  const createSlots: MigrationDdlSlotValue[] =
+    createTable.kind === "refused"
+      ? [
+          {
+            slot: "createTableRefusal",
+            path: "createTable/createTableRefusal",
+            value: createTable.createTableRefusal,
+          },
+        ]
+      : [
+          { slot: "createTablePrimaryKey", path: "createTable/primaryKey", value: createTable.primaryKey },
+          { slot: "createTableForeignKey", path: "createTable/foreignKey", value: createTable.foreignKey },
+        ];
+  const statementSlots = [
+    "columnDef",
+    "createIndex",
+    "dropIndex",
+    "addForeignKey",
+    "dropForeignKey",
+    "addColumn",
+    "dropColumn",
+    "modifyColumn",
+    "dropTable",
+  ] as const;
+  return [...createSlots, ...statementSlots.map((slot) => ({ slot, path: slot, value: ddl[slot] }))];
+}
+
+/**
+ * The rules of an engine's migration DDL the schema cannot state (docs/providers/CONTRACT.md, clauses S-17 and S-19), at
+ * pointers under `at`: a written form stands only beside an `sqlWriting`, whose identifier quoting quotes every name the
+ * migration writes, and a declined change names only the fills Studio fills at its slot (`MIGRATION_DECLINE_FILLS`).
+ * A column restatement's removal is held by `columnRemovalRefusals`.
+ */
+function migrationDdlRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const ddl = engine.migrationDdl;
+  if (ddl?.tableDdl === "written" && engine.sqlWriting === null) {
+    refusals.push(schemaRefusal("migration-ddl-without-sql-writing", `${at}/migrationDdl`));
+  }
+  for (const { slot, path, value } of migrationDdlSlots(engine)) {
+    if (typeof value === "string" || slot === "columnDef" || !("decline" in value)) continue;
+    const fills: readonly string[] = MIGRATION_DECLINE_FILLS[slot];
+    if ([...cautionSlots(value.decline)].some((fill) => !fills.includes(fill))) {
+      refusals.push(schemaRefusal("migration-decline-fill-unknown", `${at}/migrationDdl/${path}`));
+    }
+  }
+  if (ddl?.tableDdl === "written" && typeof ddl.modifyColumn === "object" && "restate" in ddl.modifyColumn) {
+    const ownClause = typeof ddl.columnDef === "string" ? [] : ddl.columnDef.ownClauseDefaultKinds;
+    refusals.push(...columnRemovalRefusals(ddl.modifyColumn, ownClause, `${at}/migrationDdl/modifyColumn/restate`));
+  }
+  return refusals;
+}
+
+/**
+ * The rules of a column restatement's removal of a dropped default the schema cannot state, at pointers under `at`:
+ * each kind it removes is `DEFAULT` or one of the `columnDef` slot's own-clause default kinds `ownClause`, since no other
+ * kind is ever read off a default, and the line of a kind it does not remove names only the fills Studio fills into it
+ * (`MIGRATION_REMOVAL_FILLS`).
+ */
+function columnRemovalRefusals(form: ColumnRestatement, ownClause: readonly string[], at: string): SchemaRefusal[] {
+  const removal = form.restate.removeDroppedDefault;
+  if (removal === null) return [];
+  const refusals: SchemaRefusal[] = [];
+  removal.kinds.forEach((kind, index) => {
+    if (kind !== "DEFAULT" && !ownClause.includes(kind)) {
+      refusals.push(schemaRefusal("column-removal-kind-undeclared", `${at}/removeDroppedDefault/kinds/${index}`));
+    }
+  });
+  const fills: readonly string[] = MIGRATION_REMOVAL_FILLS;
+  if ([...cautionSlots(removal.otherKind.decline)].some((fill) => !fills.includes(fill))) {
+    refusals.push(schemaRefusal("migration-decline-fill-unknown", `${at}/removeDroppedDefault/otherKind`));
+  }
+  return refusals;
+}
+
+/**
+ * The rules of one engine's connection, editor, SQL text, SQL writing facts, migration DDL, maintenance specs, agent
+ * readings, agent overlay, statement language data, claims, safeguards, object model and cautions the schema cannot
+ * state, at pointers under `at`.
+ */
+/** The names of `Object.prototype`, which a field name shares with every object a reader indexes by name. */
+const PROTOTYPE_NAMES: readonly string[] = Object.freeze(Object.getOwnPropertyNames(Object.prototype));
+
+/**
+ * The rules of the fields an engine declares for itself the schema cannot state, at pointers under `at`: a declared
+ * name is none of the contract's field names, the seed-only field names, the members of a stored or listed connection
+ * core reads itself (the server markers it sets on a listed connection in code included) and the names of
+ * `Object.prototype` (`declared-field-reserved`), and is declared once
+ * (`declared-field-duplicate`); every declared name is one of the engine's `fields` (`declared-field-unlisted`), and
+ * every name of `fields` outside the contract's field names has an entry (`field-not-declared`). Every declared field
+ * has a label in the engine's dialog, since the dialog has no word of its own for it
+ * (`declared-field-label-missing`), and a field declared secret is drawn by a text box, the one control the dialog
+ * masks (`declared-secret-control`); a field declared public or identity may take any control, and is drawn unmasked
+ * where Studio grants its class, masked where Studio stores it as secret and its control is a text box. A field
+ * declared secret states that the provider cache key frames it (`declared-secret-cache-key`), since Studio frames every
+ * field it stores as secret whatever the declaration says, and a declaration does not state what Studio overrides. For
+ * the same reason a field declared secret states that neither the server fingerprint (`declared-secret-fingerprint`)
+ * nor the agent's connection identity (`declared-secret-agent-identity`) frames it: Studio frames no field it stores as
+ * secret in either, since the fingerprint leaves the server and the identity is stored.
+ */
+function declaredFieldRefusals(
+  connection: EngineDeclaration["connection"],
+  at: string,
+  vocabularies: FieldVocabularies,
+): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const fields = new Set<string>(connection.fields);
+  const declared = new Set<string>();
+  const labelled = new Set<string>(connection.dialog.labels.map(({ field }) => field));
+  connection.declaredFields.forEach(({ name, dialog, class: declaredClass, cacheKey, ...roles }, index) => {
+    const entry = `${at}/connection/declaredFields/${index}`;
+    if (!labelled.has(name)) refusals.push(schemaRefusal("declared-field-label-missing", entry));
+    if (declaredClass === "secret" && dialog.control.kind !== "text") {
+      refusals.push(schemaRefusal("declared-secret-control", `${entry}/dialog/control`));
+    }
+    if (declaredClass === "secret" && !cacheKey) {
+      refusals.push(schemaRefusal("declared-secret-cache-key", `${entry}/cacheKey`));
+    }
+    if (declaredClass === "secret" && roles.fingerprint) {
+      refusals.push(schemaRefusal("declared-secret-fingerprint", `${entry}/fingerprint`));
+    }
+    if (declaredClass === "secret" && roles.agentIdentity) {
+      refusals.push(schemaRefusal("declared-secret-agent-identity", `${entry}/agentIdentity`));
+    }
+    const pointer = `${entry}/name`;
+    const reserved =
+      vocabularies.fieldNames.has(name) ||
+      vocabularies.seedOnly.has(name) ||
+      vocabularies.recordMembers.has(name) ||
+      PROTOTYPE_NAMES.includes(name);
+    if (reserved) refusals.push(schemaRefusal("declared-field-reserved", pointer));
+    if (declared.has(name)) refusals.push(schemaRefusal("declared-field-duplicate", pointer));
+    declared.add(name);
+    if (!fields.has(name)) refusals.push(schemaRefusal("declared-field-unlisted", pointer));
+  });
+  connection.fields.forEach((field, index) => {
+    if (!vocabularies.fieldNames.has(field) && !declared.has(field)) {
+      refusals.push(schemaRefusal("field-not-declared", `${at}/connection/fields/${index}`));
+    }
+  });
+  return refusals;
+}
+
 function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const seedOnlyNames = vocabularies.seedOnly;
   const refusals: SchemaRefusal[] = [];
@@ -1332,6 +1980,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
       refusals.push(schemaRefusal("host-path-field-undeclared", `${at}/connection/hostPathFields/${index}`));
     }
   });
+  refusals.push(...declaredFieldRefusals(connection, at, vocabularies));
   refusals.push(...dialogRuleRefusals(connection, at, vocabularies));
   refusals.push(...hostAndWarningRuleRefusals(connection, at));
   refusals.push(...fieldRuleRefusals(connection, at));
@@ -1339,7 +1988,9 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...tlsModeRuleRefusals(connection, at, vocabularies.tlsModes));
   refusals.push(...editorRuleRefusals(engine, at, vocabularies));
   refusals.push(...clausePatternRefusals(engine, at));
+  refusals.push(...readQueryFormsRefusals(engine, at));
   refusals.push(...sqlWritingRuleRefusals(engine, at, vocabularies));
+  refusals.push(...migrationDdlRuleRefusals(engine, at));
   refusals.push(...maintenanceRuleRefusals(engine, at));
   refusals.push(...agentReadingRuleRefusals(engine, at));
   refusals.push(...agentOverlayRuleRefusals(engine, at));
@@ -1347,7 +1998,61 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...claimRuleRefusals(engine, at));
   refusals.push(...safeguardRuleRefusals(engine, at));
   refusals.push(...objectModelRuleRefusals(engine, at));
+  refusals.push(...cautionRuleRefusals(engine, at));
+  refusals.push(...writingFormRuleRefusals(engine, at));
+  refusals.push(...schemaRefreshRuleRefusals(engine, at));
+  refusals.push(...iconStrokeRuleRefusals(engine, at));
+  refusals.push(...sampleRuleRefusals(engine, at));
   return refusals;
+}
+
+/**
+ * The rule of an engine's Create Table form the schema cannot state, at its pointer under `at`: the key type is one of
+ * the types the form lists, compared as written, since the form's dropdown offers exactly those.
+ */
+function writingFormRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const form = engine.sqlWriting?.forms?.createTable ?? null;
+  if (form === null || form.types.includes(form.keyType)) return [];
+  return [schemaRefusal("create-table-key-type-unlisted", `${at}/sqlWriting/forms/createTable/keyType`)];
+}
+
+/**
+ * The rules of an engine's schema refresh pattern the schema cannot state, at its source's pointer under `at`: it
+ * compiles with its flag and holds no group `portablePattern` refuses (`clausePatternRefusal`), since the browser
+ * compiles it.
+ */
+function schemaRefreshRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const pattern = engine.editor.schemaRefresh;
+  if (pattern === undefined) return [];
+  return clausePatternRefusal(pattern.source, pattern.flags, `${at}/editor/schemaRefresh/source`);
+}
+
+/**
+ * The rule of an engine's icon shapes the schema cannot state, at each refused stroke's pointer under `at`: a shape
+ * that states it is not stroked is filled with the mark's colour, since an unfilled shape without a stroke draws
+ * nothing.
+ */
+function iconStrokeRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const shapes = engine.presentation?.icon?.shapes ?? [];
+  return shapes.flatMap((shape, index) =>
+    Object.entries(shape).flatMap(([kind, drawn]: [string, { fill?: string; stroke?: string }]) =>
+      drawn.stroke === "none" && drawn.fill !== "currentColor"
+        ? [schemaRefusal("icon-stroke-unfilled", `${at}/presentation/icon/shapes/${index}/${kind}/stroke`)]
+        : [],
+    ),
+  );
+}
+
+/**
+ * The rule of an engine's sample the schema cannot state, at its pointer under `at`: an engine that states a sample
+ * opens a local file and takes the database field, since Studio lists the sample's copy as a connection whose database
+ * is the copy's path, which only such an engine can open.
+ */
+function sampleRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  if (engine.sample === undefined) return [];
+  const { connection } = engine;
+  if (connection.opensLocalFile && connection.fields.includes("database")) return [];
+  return [schemaRefusal("sample-without-local-file", `${at}/sample`)];
 }
 
 /**
@@ -1373,18 +2078,51 @@ function fenceAliasRuleRefusals(engines: readonly EngineDeclaration[]): SchemaRe
 }
 
 /**
+ * The rule of the manifest's URL forms across its engines, which one engine's rules cannot see: a scheme an earlier
+ * engine's URL form lists is refused at the later engine's scheme, so a pasted URL's scheme names at most one engine of
+ * the manifest. A scheme listed twice in one form is the engine's own rule; where an earlier engine lists it too, both
+ * rules name the repeat's pointer and `ordered` keeps one refusal there.
+ */
+function urlFormSchemeRuleRefusals(engines: readonly EngineDeclaration[]): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const earlier = new Set<string>();
+  engines.forEach((engine, position) => {
+    const schemes = engine.connection.connectionString.paste?.urlForm?.schemes ?? [];
+    schemes.forEach(({ scheme }, index) => {
+      if (earlier.has(scheme)) {
+        refusals.push(
+          schemaRefusal(
+            "url-form-scheme-duplicate",
+            `/engines/${position}/connection/connectionString/paste/urlForm/schemes/${index}/scheme`,
+          ),
+        );
+      }
+    });
+    for (const { scheme } of schemes) earlier.add(scheme);
+  });
+  return refusals;
+}
+
+/**
  * The proxy variables, upper-case, which `runtime.env` may not declare: a package never reads a proxy setting, so
  * every route out of Studio's process is core's. The lower-case forms are already refused by the name pattern.
  */
 const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]);
 
 /**
- * The rules of a whole manifest the schema cannot state: no proxy variable in the environment, unique engine ids,
- * compatibility entries that match, fence aliases that name one engine each, an object model stated by every
- * engine where the package offers objects.tree or objects.source, since both are read only through it, no kind with
- * source where the package does not offer objects.source, since an engine's source is read only through it, and no
- * maintenance spec kind or catalog capture kind word in an engine that states no model, since no model states that
- * kind.
+ * The rules of a whole manifest the schema cannot state: no proxy variable in the environment, a state directory
+ * whose variable the environment declares, unique engine ids, compatibility entries that match, fence aliases that
+ * name one engine each, an object model stated by every engine where the package offers objects.tree, objects.source or objects.keyScan, since each is read only through it,
+ * no kind with source where the package does not offer objects.source, since an engine's source is read only through
+ * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent shape read as null
+ * and an absent offer as not-offered (M-8's amendment), no maintenance spec kind or catalog capture kind word in an
+ * engine that states no model, since no model states that kind, and statement sessions of execute, where stated, that
+ * list readOnly exactly where execute honours it, so the read-only statement session is one fact stated twice alike,
+ * no completion reader named by a package's engine (S-9), since a completion reader runs in the browser and no
+ * package function runs there (M-32), and no migration DDL function a package's engine names but one of Studio's shared
+ * functions for its slot (`SHARED_MIGRATION_DDL_FUNCTIONS`, S-19), for the same reason. Those last two rules are the
+ * manifest's and not the engine's: a bundled engine's declaration, read alone by `validateEngine`, names Studio's own
+ * completion readers and migration DDL functions.
  */
 function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -1393,31 +2131,62 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       refusals.push(schemaRefusal("env-proxy-variable", `/runtime/env/${index}/name`));
     }
   });
+  const { stateDirectory } = manifest.runtime;
+  if (stateDirectory !== undefined && !manifest.runtime.env?.some(({ name }) => name === stateDirectory.environment)) {
+    refusals.push(schemaRefusal("state-directory-environment-undeclared", "/runtime/stateDirectory/environment"));
+  }
+  const { honours, sessions } = manifest.calls.console.execute;
+  if (sessions !== undefined && sessions.includes("readOnly") !== honours.includes("readOnly")) {
+    refusals.push(schemaRefusal("execute-sessions-honours-mismatch", "/calls/console/execute/sessions"));
+  }
   const declared = new Set<string>();
   const covered = new Set(manifest.compatibility.map((entry) => entry.engine));
   manifest.engines.forEach((engine, index) => {
     if (declared.has(engine.id)) refusals.push(schemaRefusal("engine-id-duplicate", `/engines/${index}/id`));
     declared.add(engine.id);
     if (!covered.has(engine.id)) refusals.push(schemaRefusal("compatibility-engine-missing", `/engines/${index}/id`));
+    const { tree, source, keyScan } = manifest.calls.objects;
     if (engine.objects === undefined) {
-      if (manifest.calls.objects.tree === "offered" || manifest.calls.objects.source === "offered") {
+      if (tree === "offered" || source === "offered" || keyScan === "offered") {
         refusals.push(schemaRefusal("object-model-missing", `/engines/${index}`));
       }
       for (const [, pointer] of facetKindReferences(engine, `/engines/${index}`)) {
         refusals.push(schemaRefusal("object-kind-unstated", pointer));
       }
-    } else if (manifest.calls.objects.source !== "offered") {
-      engine.objects.objectKinds.forEach(({ hasSource }, position) => {
-        if (hasSource) {
-          refusals.push(
-            schemaRefusal("object-source-not-offered", `/engines/${index}/objects/objectKinds/${position}/hasSource`),
-          );
-        }
-      });
+    } else {
+      if (source !== "offered") {
+        engine.objects.objectKinds.forEach(({ hasSource }, position) => {
+          if (hasSource) {
+            refusals.push(
+              schemaRefusal("object-source-not-offered", `/engines/${index}/objects/objectKinds/${position}/hasSource`),
+            );
+          }
+        });
+      }
+      const shape = engine.objects.keyScan ?? null;
+      if (keyScan === "offered" && shape === null) {
+        refusals.push(schemaRefusal("object-key-scan-missing", `/engines/${index}/objects/keyScan`));
+      } else if (keyScan !== "offered" && shape !== null) {
+        refusals.push(schemaRefusal("object-key-scan-not-offered", `/engines/${index}/objects/keyScan`));
+      }
     }
     refusals.push(...engineRuleRefusals(engine, `/engines/${index}`, vocabularies));
+    if (engine.sqlText !== null) {
+      for (const slot of ["formatSegment", "readQuotedQualifier"] as const) {
+        if (engine.sqlText.completion[slot] !== null) {
+          refusals.push(schemaRefusal("value-not-allowed", `/engines/${index}/sqlText/completion/${slot}`));
+        }
+      }
+    }
+    for (const { slot, path, value } of migrationDdlSlots(engine)) {
+      const shared: readonly string[] = SHARED_MIGRATION_DDL_FUNCTIONS[slot];
+      if (typeof value === "string" && !shared.includes(value)) {
+        refusals.push(schemaRefusal("value-not-allowed", `/engines/${index}/migrationDdl/${path}`));
+      }
+    }
   });
   refusals.push(...fenceAliasRuleRefusals(manifest.engines));
+  refusals.push(...urlFormSchemeRuleRefusals(manifest.engines));
   manifest.compatibility.forEach((entry, index) => {
     if (!declared.has(entry.engine)) {
       refusals.push(schemaRefusal("compatibility-engine-undeclared", `/compatibility/${index}/engine`));
@@ -1439,6 +2208,8 @@ interface ServedSchema {
   readonly $id: string;
   readonly properties: { readonly contract: { readonly const: string } };
   readonly $defs: {
+    readonly fieldName: { readonly enum: readonly string[] };
+    readonly connectionRecordMember: { readonly enum: readonly string[] };
     readonly seedOnlyFieldName: { readonly enum: readonly string[] };
     readonly placeableFieldName: { readonly enum: readonly string[] };
     readonly selectFieldName: { readonly enum: readonly string[] };
@@ -1469,6 +2240,8 @@ export function compileManifestValidator(schemaBytes: Uint8Array): ManifestValid
   const validateDeclaration = ajv.compile({ $ref: `${schema.$id}#/$defs/engineDeclaration` });
   const contract = schema.properties.contract.const;
   const vocabularies: FieldVocabularies = {
+    fieldNames: new Set(schema.$defs.fieldName.enum),
+    recordMembers: new Set(schema.$defs.connectionRecordMember.enum),
     seedOnly: new Set(schema.$defs.seedOnlyFieldName.enum),
     placeable: new Set(schema.$defs.placeableFieldName.enum),
     select: new Set(schema.$defs.selectFieldName.enum),
@@ -1549,12 +2322,32 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The host path field at ${at} is not one of the engine's seed-only fields.`;
     case "field-undeclared":
       return `The field named at ${at} is not one of the engine's connection fields.`;
+    case "field-not-declared":
+      return `The connection field at ${at} is not a field of the provider contract and no entry of the engine's declaredFields declares it.`;
+    case "declared-field-reserved":
+      return `The declared field name at ${at} is a name core reads itself: a connection field, a seed-only field, a member or server marker of a stored or listed connection, or a name of Object.prototype.`;
+    case "declared-field-duplicate":
+      return `The declared field name at ${at} is declared by an earlier entry.`;
+    case "declared-field-unlisted":
+      return `The declared field at ${at} is not one of the engine's connection fields.`;
+    case "declared-field-label-missing":
+      return `The declared field at ${at} has no label in the engine's connection dialog, and the dialog has no word of its own for it.`;
+    case "declared-secret-control":
+      return `The declared field at ${at} is declared secret and drawn by a control other than a text box, which the dialog cannot mask.`;
+    case "declared-secret-cache-key":
+      return `The declared field at ${at} is declared secret and states that the provider cache key does not frame it, but Studio frames every field it stores as secret.`;
+    case "declared-secret-fingerprint":
+      return `The declared field at ${at} is declared secret and states that the server fingerprint frames it, but Studio frames no field it stores as secret in the fingerprint.`;
+    case "declared-secret-agent-identity":
+      return `The declared field at ${at} is declared secret and states that the agent's connection identity frames it, but Studio frames no field it stores as secret in the agent identity.`;
     case "dialog-entry-duplicate":
       return `The field named at ${at} already has an entry earlier in its list.`;
     case "placement-missing":
       return `The placeable field at ${at} has no placement in the engine's connection dialog.`;
     case "options-missing":
       return `The select field at ${at} has no choices in the engine's connection dialog.`;
+    case "options-not-select":
+      return `The field named at ${at} is not drawn as a select, so it takes no choices.`;
     case "option-value-duplicate":
       return `The choice value at ${at} repeats the value of an earlier choice of its field.`;
     case "shown-when-chained":
@@ -1575,20 +2368,42 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The credential warning at ${at} is a second no-secret warning of its engine.`;
     case "env-proxy-variable":
       return `The environment variable at ${at} is a proxy setting, which a package never reads.`;
+    case "state-directory-environment-undeclared":
+      return `The state directory variable at ${at} is not one the manifest declares in runtime.env.`;
     case "field-rule-duplicate":
       return `The field named at ${at} already has a rule earlier in the engine's field rules.`;
     case "field-rule-empty":
       return `The field rule at ${at} states no check: its required, format, character range and check are all null.`;
     case "pattern-invalid":
       return `The pattern at ${at} does not compile as a regular expression with its flags.`;
+    case "pattern-not-portable":
+      return `The pattern at ${at} holds an inline modifier group or a named group, which not every runtime that compiles it reads.`;
+    case "pattern-end-escaped":
+      return `The pattern at ${at} closes with an escaped $, which matches a dollar sign and never a statement's end.`;
+    case "read-query-forms-without-paging":
+      return `The read query forms at ${at} are stated for an engine that states no SQL paging, whose clause gives them their paging words.`;
     case "char-range-inverted":
       return `The character range at ${at} has a minimum greater than its maximum.`;
     case "host-reader-without-host":
       return `The Host text reader at ${at} is named for an engine that takes no host field.`;
     case "scheme-without-paste":
-      return `The scheme at ${at} is declared for an engine whose connection string names no paste reader.`;
+      return `The scheme at ${at} is declared for an engine whose connection string reads no paste.`;
     case "url-tls-without-paste":
-      return `The URL TLS reader at ${at} is named for an engine whose connection string names no paste reader.`;
+      return `The URL TLS reader at ${at} is named for an engine whose connection string reads no paste.`;
+    case "paste-reading-not-one":
+      return `The paste at ${at} does not state exactly one reading, a named reader or a URL form.`;
+    case "url-form-formats-differ":
+      return `The paste formats at ${at} are not exactly the URL form's schemes, each written as the scheme followed by ://, in the form's order.`;
+    case "url-form-scheme-duplicate":
+      return `The URL form scheme at ${at} is already listed by an earlier URL form scheme of the manifest.`;
+    case "scheme-outside-url-form":
+      return `The scheme at ${at} is not one the engine's URL form lists.`;
+    case "url-form-field-undeclared":
+      return `The URL form at ${at} fills a field that is not one of the engine's connection fields.`;
+    case "url-form-tls-mode-unlisted":
+      return `The URL form TLS mode at ${at} is not one of the engine's TLS modes.`;
+    case "url-tls-with-url-form":
+      return `The URL TLS reader at ${at} is named beside a URL form, which reads no TLS from a URL's query.`;
     case "tls-mode-order":
       return `The TLS mode at ${at} is listed after a mode the provider contract orders after it.`;
     case "fence-alias-engine-id":
@@ -1647,18 +2462,30 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The dialect at ${at} is null for an engine of the SQL family, whose dialect-bound members the provider contract requires.`;
     case "agent-dialect-unspoken":
       return `The dialect at ${at} is stated for an engine whose family has no member bound to its dialect.`;
+    case "agent-dialect-without-sql-writing":
+      return `The dialect at ${at} stands beside no SQL writing, whose literal writer each of its composers is handed.`;
     case "statement-language-name-differs":
       return `The statement language data's name at ${at} is not the statement language the engine's agent segment names.`;
     case "statement-language-data-sql":
       return `The statement language data's name at ${at} is the SQL family's, whose engines state no statement language data.`;
     case "confirmation-operations-unread":
       return `The operations at ${at} are listed for a reader kind that names no operation, so no statement could ever run one.`;
+    case "console-route-without-console":
+      return `The console-route reader at ${at} is named for an engine that states no console as data, so it has no route class to read.`;
+    case "console-route-operations":
+      return `The operations at ${at} list a word that is not a route class other than read, or leave out such a class a route of the console states, so a stated route that is not a read could run unasked.`;
+    case "console-route-text-bound":
+      return `The text bound at ${at} is not the console dialect's maxTextBytes, which the console-route reader holds as the one bound of a statement.`;
     case "statement-language-agent-unspoken":
       return `The agent part at ${at} is stated for an engine whose agent mode sends no statement.`;
     case "request-key-undeclared":
       return `The request key named at ${at} is not one of the request form's keys.`;
     case "request-key-unruled":
       return `The request form at ${at} leaves a key of the form with no rule, so a value no rule reads would be admitted.`;
+    case "request-reader-unpaired":
+      return `The request form's member at ${at} is stated without its pair: a form names its reader and the reader's refusals together, or neither.`;
+    case "request-reader-refusal-repeated":
+      return `The reader refusal's code at ${at} is already the code of an earlier refusal of the reader.`;
     case "request-key-ruled-twice":
       return `The request key named at ${at} is already ruled for the same read by the selector, a common check, a refusal or a check.`;
     case "request-read-duplicate":
@@ -1676,7 +2503,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "request-name-length-empty":
       return `The name rule's minimum length at ${at} is above its maximum length, so no name is admitted.`;
     case "request-name-refused-unreachable":
-      return `The refused name or prefix at ${at} is or opens no name the rule admits, so it refuses nothing.`;
+      return `The refused name, prefix or contained text at ${at} is, opens or is held by no name the rule admits, so it refuses nothing.`;
     case "agent-text-fill-unknown":
       return `The fill at ${at} names a value Studio does not fill into that text.`;
     case "agent-tool-not-offered":
@@ -1694,7 +2521,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "plan-estimate-prefix-executes":
       return `The estimating prefix at ${at} holds ANALYZE or ANALYSE, a word that runs the plan rather than estimating it.`;
     case "object-model-missing":
-      return `The engine declaration at ${at} states no object model, which an engine of a package that offers objects.tree or objects.source states.`;
+      return `The engine declaration at ${at} states no object model, which an engine of a package that offers objects.tree, objects.source or objects.keyScan states.`;
     case "object-level-duplicate":
       return `The container level id at ${at} repeats the id of an earlier level of the engine's object model.`;
     case "object-level-order":
@@ -1709,7 +2536,71 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The object kind member at ${at} contradicts the kind's hasSource: a kind with source states its source language, and only a kind with source states one or accepts source edits.`;
     case "object-source-not-offered":
       return `The object kind at ${at} has source, which an engine reads only through objects.source, and the package does not offer it.`;
+    case "object-key-scan-missing":
+      return `The object model at ${at} states no key scan shape, which an engine of a package that offers objects.keyScan states.`;
+    case "object-key-scan-not-offered":
+      return `The key scan shape at ${at} is stated for an engine whose package does not offer objects.keyScan, through which alone a key scan is read.`;
+    case "key-scan-count-inverted":
+      return `The key scan's default count at ${at} is above its maxCount, so no reader could ask for the default page.`;
+    case "agent-walk-none-reads-containers":
+      return `The agent walk scope member at ${at} names a container to read, and a scope of none reads no container: state an empty alsoWalk and a null whenNoDefault.`;
+    case "agent-walk-none-schema-diff":
+      return `The schema diff scope at ${at} reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`;
+    case "agent-walk-none-unlisted":
+      return `The agent walk scope at ${at} is none, and the object model states no kind the object tree lists, so there is no inventory to withhold: state the scope only on a model with a kind whose enumeratedBy is null.`;
     case "request-member-duplicate":
       return `The member name at ${at} is already the object member or an earlier member of its request template.`;
+    case "request-template-unaddressed":
+      return `The object member at ${at} is null and its request template states no segments, so the request it writes names no object.`;
+    case "dialect-requests-twice":
+      return `The request functions at ${at} are named beside request templates, and a dialect's requests have one writer.`;
+    case "dialect-request-count":
+      return `The request functions at ${at} are named on a row that offers Generate Count Query, and a request function writes no count.`;
+    case "console-data-not-console":
+      return `The console data at ${at} is stated for an editor language whose console is false, so Studio never registers it.`;
+    case "console-route-method-undeclared":
+      return `The console route's method at ${at} is not one of its dialect's methods, so no request line could name the route.`;
+    case "console-route-duplicate":
+      return `The console route at ${at} repeats the method and template of an earlier route of its table.`;
+    case "console-route-params-mismatch":
+      return `The console route's params at ${at} are not exactly the names its template writes in braces, each written once.`;
+    case "console-key-duplicate":
+      return `The console key name at ${at} repeats an earlier name of its list.`;
+    case "console-query-words":
+      return `The console query key at ${at} states words where its kind takes none, or states none where its kind takes them.`;
+    case "execute-sessions-honours-mismatch":
+      return `The statement sessions at ${at} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`;
+    case "caution-id-duplicate":
+      return `The caution id at ${at} repeats the id of an earlier caution of the engine.`;
+    case "caution-value-duplicate":
+      return `The caution value name at ${at} repeats the name of an earlier value of its caution.`;
+    case "caution-slot-undeclared":
+      return `The caution sentence at ${at} holds a slot that names no value its caution declares.`;
+    case "caution-value-unslotted":
+      return `The caution value at ${at} has no slot in its caution's sentence, so Studio would never show it.`;
+    case "caution-sentence-one-unread":
+      return `The one-count sentence at ${at} is stated for a caution whose values are not exactly one count, so Studio never shows it.`;
+    case "caution-sentence-one-unslotted":
+      return `The one-count sentence at ${at} has no slot for its caution's one value.`;
+    case "migration-decline-fill-unknown":
+      return `The declined change at ${at} names a fill Studio does not fill into a line at that slot.`;
+    case "composite-literals-beside-typed-literal":
+      return `The composite literal forms at ${at} stand beside a typedLiteral that is not null, and one cell has one writer.`;
+    case "composite-literals-empty":
+      return `The composite literal forms at ${at} state no container: leave the member out where the engine has none.`;
+    case "composite-name-duplicate":
+      return `The container name at ${at} repeats an earlier container's name without regard to case, so a declared type would name both.`;
+    case "composite-map-arrays-without-array":
+      return `The map at ${at} is spelled as two arrays, and the composite literal forms state no array container to write them.`;
+    case "column-removal-kind-undeclared":
+      return `The removed default kind at ${at} is neither DEFAULT nor one of the columnDef slot's own-clause default kinds, so no dropped default is ever of that kind.`;
+    case "migration-ddl-without-sql-writing":
+      return `The written migration DDL at ${at} stands beside no SQL writing, whose identifier quoting quotes every name the migration writes.`;
+    case "create-table-key-type-unlisted":
+      return `The Create Table form's key type at ${at} is not one of the types the form lists.`;
+    case "icon-stroke-unfilled":
+      return `The icon shape at ${at} states that it is not stroked but is not filled with the mark's colour, so it would draw nothing.`;
+    case "sample-without-local-file":
+      return `The sample at ${at} is stated for an engine that does not open a local file by its database field, which is where Studio lists the sample's copy.`;
   }
 }

@@ -1,17 +1,34 @@
 import { describe, expect, test } from "bun:test";
 import { readPlanStatement } from "@/lib/agent/plan-draft";
 import { readServedPlanStatement } from "@/lib/agent/served-plan-draft";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import { BUNDLED_FENCE_TAGS } from "../../../helpers/bundled-fence-tags";
-import { withCatalog } from "../../../helpers/package-catalog";
+import { type EngineRecord, type ServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { BUNDLED_FENCE_TAGS, bundledDraftConnection } from "../../../helpers/bundled-fence-tags";
+import { plantedEngineId } from "../../../helpers/generator-engine";
+import { admittedFor, admittedManifest, type EditableEngine, withCatalog } from "../../../helpers/package-catalog";
 import { PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, plantedFenceCatalog } from "../../../helpers/planted-fence-alias";
+
+/** A served catalog of one planted package engine, its declared grammar edited by `grammar`, and its record. */
+function plantedDraftEngine(grammar: (engine: EditableEngine) => void): {
+  readonly catalog: ServerCatalog;
+  readonly engine: EngineRecord;
+} {
+  const id = plantedEngineId();
+  const manifest = admittedManifest(id, grammar);
+  const catalog = composeServerCatalog([admittedFor(`acme-${id}`, manifest)], [], STUDIO_GRANT_REGISTER);
+  const engine = catalog.engines.get(id);
+  if (engine === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return { catalog, engine };
+}
 
 /**
  * The unfenced reader's SQL cut is a dialect question, and it was asking it without one.
  *
- * `readPlanStatement(text, fenceTags, { engine, dialect })` holds the connection's own dialect beside its engine,
- * which `fencedBlock` checks a fence tag against, and its docblock talks about stamping
+ * `readPlanStatement(text, fenceTags, { engine, grammar })` holds the grammar the connection's engine record reads
+ * statements under beside its engine, which `fencedBlock` checks a fence tag against, and its docblock talks about stamping
  * "the connection's own dialect" on an untagged fence. The second cut, the one that ends
  * an unfenced statement where the SQL ends, called `splitStatements(candidate)` with no
  * grammar, so it read every model's draft under the compatibility default.
@@ -25,27 +42,12 @@ import { PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, plantedFenceCatalog } from "
  * perfectly good statement.
  */
 describe("the unfenced cut reads the connection's own dialect", () => {
-  // ClickHouse first, because there the whole line is not merely one statement to the
-  // splitter but a statement the server runs: measured on 26.7.1,
-  // `SELECT 1 AS a // note; SELECT 999` answers `1` with no error, while
-  // `SELECT 1; DROP TABLE nope` is refused with "Multi-statements are not allowed".
-  test("a `//` comment carrying a semicolon does not end the statement on ClickHouse", () => {
-    const text = "SELECT count() FROM events // rows; not a second statement";
-
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "clickhouse", dialect: "clickhouse" })).toEqual({
-      kind: "statement",
-      sql: "SELECT count() FROM events // rows; not a second statement",
-      tag: undefined,
-    });
-  });
-
-  // The sharper shape, because the dialect-blind reading here does not merely keep too
-  // much - it throws the FROM clause away and records `SELECT id` as what the run
-  // delivered.
+  // The dialect-blind reading here does not merely keep too much - it throws the FROM
+  // clause away and records `SELECT id` as what the run delivered.
   test("a wrapped statement whose comment hides a semicolon survives on Cassandra", () => {
     const text = "SELECT id\nFROM probe.customers // note; DROP TABLE probe.customers";
 
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "cassandra", dialect: "cassandra" })).toEqual({
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("cassandra"))).toEqual({
       kind: "statement",
       sql: "SELECT id\nFROM probe.customers // note; DROP TABLE probe.customers",
       tag: undefined,
@@ -66,7 +68,7 @@ describe("the unfenced cut reads the connection's own dialect", () => {
   test("a dialect without the form still ends the statement at that semicolon", () => {
     const text = "SELECT id FROM t // note; DROP TABLE t";
 
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" })).toEqual({
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
       kind: "statement",
       sql: "SELECT id FROM t // note",
       tag: undefined,
@@ -95,14 +97,20 @@ describe("the unfenced cut reads the connection's own dialect", () => {
 
   // The fenced path was already dialect-aware and must stay untouched by the threading:
   // a tag naming ANOTHER engine is still rejected, so the relaxed unfenced reading below
-  // it is what answers.
-  test("threading the dialect changes nothing about the fenced path", () => {
+  // it is what answers. The connection is a planted package engine whose grammar reads
+  // `//` as a line comment.
+  test("threading the dialect changes nothing about the fenced path", async () => {
     const fenced = "```sql\nSELECT count() FROM events // rows; tail\n```";
+    const slashes = plantedDraftEngine((engine) => {
+      (engine.sqlText.grammar as Record<string, unknown>).doubleSlashComment = true;
+    });
 
-    expect(readPlanStatement(fenced, BUNDLED_FENCE_TAGS, { engine: "clickhouse", dialect: "clickhouse" })).toEqual({
-      kind: "statement",
-      sql: "SELECT count() FROM events // rows; tail",
-      tag: "sql",
+    await withCatalog(slashes.catalog, () => {
+      expect(readServedPlanStatement(fenced, slashes.engine)).toEqual({
+        kind: "statement",
+        sql: "SELECT count() FROM events // rows; tail",
+        tag: "sql",
+      });
     });
   });
 });
@@ -137,5 +145,39 @@ describe("plan mode's draft reads the served catalog's fence tags", () => {
     });
     // With nothing installed the served catalog is the bundled set, where the alias names nothing.
     expect(readServedPlanStatement(fenced(PLANTED_FENCE_ALIAS), engine)).toEqual({ kind: "absent" });
+  });
+});
+
+/*
+  A provider package's engine has no legacy type to name a grammar by: its record's grammar, composed from the SQL text
+  its declaration states, is the grammar its plan draft is cut under, and an engine that declares no SQL text keeps the
+  compatibility reading.
+*/
+describe("a package SQL engine's plan draft reads its record's grammar", () => {
+  test("a package SQL engine's draft is cut under its record's grammar", async () => {
+    const text = "SELECT id FROM t // note; DROP TABLE t";
+    const slashes = plantedDraftEngine((engine) => {
+      (engine.sqlText.grammar as Record<string, unknown>).doubleSlashComment = true;
+    });
+    const undeclared = plantedDraftEngine((engine) => {
+      engine.sqlText = null as unknown as Record<string, unknown>;
+    });
+    expect(undeclared.engine.statementGrammar).toBeNull();
+
+    await withCatalog(slashes.catalog, () => {
+      expect(readServedPlanStatement(text, slashes.engine)).toEqual({ kind: "statement", sql: text, tag: undefined });
+    });
+    // An engine that declares no SQL text is cut under the compatibility grammar, as a call naming no connection is.
+    await withCatalog(undeclared.catalog, () => {
+      expect(readServedPlanStatement(text, undeclared.engine)).toEqual({
+        kind: "statement",
+        sql: "SELECT id FROM t // note",
+        tag: undefined,
+      });
+    });
+    // A bundled engine's record holds the very grammar row its type names.
+    for (const id of SHIPPED_DATABASE_TYPES) {
+      expect(servedEngineRecord(id).statementGrammar).toBe(resolveSqlGrammar(id));
+    }
   });
 });
