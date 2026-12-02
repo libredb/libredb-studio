@@ -11,9 +11,11 @@
  * stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
@@ -49,21 +51,42 @@ describe("the manifest", () => {
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: the tree click's request
-    // functions, its grants, its object model and its presentation, and the editor write path's proof, which names the
-    // package's own route table. The console data is already the declaration's and stays byte equal.
+    // functions, its grants, its object model and its presentation, the editor write path's proof, which names the
+    // package's own route table, and mtconnectread as data, which the legacy language leg stated in code. The console
+    // data is already the declaration's and stays byte equal.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/editor/dialect/requestFunctions (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/statementLanguageData",
     ]);
   });
 
-  test("the grants equal the legacy register row, reasons and all", () => {
-    // The reasons keep the legacy paths until the switch rewrites them with the package's doc.
-    expect(engine?.grants).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
-    expect(engine?.grants?.grants.languageSha256).toBeNull();
+  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data", () => {
+    const stated = engine?.grants;
+    const consoleData = engine?.editor.language.consoleData;
+    if (stated === undefined || engine?.statementLanguageData == null || consoleData === undefined)
+      throw new Error("The manifest states no grants, no language data or no console data.");
+    // The digest is the SHA-256 of the canonical text of the language data and the console data together, as Studio's
+    // register census and its providers:key command hash an engine that states a console as data, so a route class is
+    // part of what the grant reviewed.
+    const digest = createHash("sha256")
+      .update(
+        canonicalJsonText({ statementLanguageData: engine.statementLanguageData, consoleData }, "statement language"),
+      )
+      .digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    // The reasons keep the legacy paths until the switch rewrites them with the package's doc; the digest's own reason
+    // names what its review covered.
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons);
+    expect(reviewed).toStartWith(
+      "MTConnect: the provider's structural closed route table: nine routes, every one a GET",
+    );
+    expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
   });
 
   test("the object model states the device level, the three kinds and no foreign keys, as the legacy capabilities did", () => {
@@ -142,10 +165,14 @@ describe("the manifest", () => {
     const { names, unread } = readFunctionSlots(engine);
     expect(unread).toEqual([]);
     expect(names).toEqual([
+      { slot: "/statementLanguageData/agent/request/reader", name: "mtconnectAgentRequest" },
       { slot: "/editor/dialect/requestFunctions/table", name: "mtconnectTreeRequest" },
       { slot: "/editor/dialect/requestFunctions/select", name: "mtconnectTreeRequest" },
     ]);
-    expect(Object.keys(record.functions?.mtconnect ?? {})).toEqual(["mtconnectTreeRequest"]);
+    expect(Object.keys(record.functions?.mtconnect ?? {}).sort()).toEqual([
+      "mtconnectAgentRequest",
+      "mtconnectTreeRequest",
+    ]);
   });
 
   test("the compatibility names the agent image Studio's compose file pins, by its digest", () => {

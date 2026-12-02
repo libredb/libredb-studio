@@ -26,7 +26,7 @@
  * of a route from the table, with no method argument and no body parameter. This is what lets the model read why it was
  * refused, before anything is sent.
  */
-import { guardRequestLine, MtcRefusal, type MtcGuardOptions, type MtcRequest } from "./guard";
+import { guardRequestLine, MtcRefusal, type MtcGuardOptions, type MtcRefusalCode, type MtcRequest } from "./guard";
 import { MTC_REFUSED_KEYS, MTC_ROUTES } from "./routes";
 
 const NOTHING_SENT = "Nothing was sent.";
@@ -122,9 +122,15 @@ function readMtconnectAgentPath(path: string): readonly MtconnectAgentPathTest[]
   }
 }
 
+/**
+ * The rule a refusal of the reader names: the guard's own rule, or one of agent mode's three, a dot segment, a path
+ * outside the subset and a path value no readable data item holds (decided only with the model in hand).
+ */
+export type MtconnectAgentRule = MtcRefusalCode | "dot-segment" | "path" | "unread-value";
+
 export type MtconnectAgentReading =
   | { readonly ok: true; readonly request: MtcRequest }
-  | { readonly ok: false; readonly code: "request"; readonly message: string };
+  | { readonly ok: false; readonly rule: MtconnectAgentRule; readonly message: string };
 
 /** The rows a read may answer at most, read by the guard's `count` check: the console's own cap. */
 const ADMISSION_ROW_CAP = 10_000;
@@ -153,13 +159,13 @@ export function readMtconnectAgentStatement(
   } catch (error) {
     // The guard refuses with an MtcRefusal only; anything else is a defect.
     if (!(error instanceof MtcRefusal)) throw error;
-    return { ok: false, code: "request", message: MTCONNECT_AGENT_SENTENCES.request(error.message, sent) };
+    return { ok: false, rule: error.code, message: MTCONNECT_AGENT_SENTENCES.request(error.message, sent) };
   }
   for (const [name, value] of Object.entries(request.params)) {
     if (value === "." || value === "..") {
       return {
         ok: false,
-        code: "request",
+        rule: "dot-segment",
         message: MTCONNECT_AGENT_SENTENCES.request(MTCONNECT_AGENT_SENTENCES.dotSegment(name), sent),
       };
     }
@@ -170,7 +176,7 @@ export function readMtconnectAgentStatement(
     if (tests === undefined) {
       return {
         ok: false,
-        code: "request",
+        rule: "path",
         message: MTCONNECT_AGENT_SENTENCES.request(MTCONNECT_AGENT_SENTENCES.path, sent),
       };
     }
@@ -179,7 +185,7 @@ export function readMtconnectAgentStatement(
     if (unread !== undefined) {
       return {
         ok: false,
-        code: "request",
+        rule: "unread-value",
         message: MTCONNECT_AGENT_SENTENCES.request(MTCONNECT_AGENT_SENTENCES.unreadValue(unread), sent),
       };
     }
