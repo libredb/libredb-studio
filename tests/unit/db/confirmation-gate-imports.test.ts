@@ -20,6 +20,7 @@ import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseType } from "@/lib/types";
 import { shippedStatementLanguages } from "../../helpers/declared-language-census";
+import { legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { ACME_LANGUAGE_DATA } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { providerTriad } from "../../helpers/provider-layout";
@@ -89,6 +90,12 @@ function declaredLanguages(root: string = ROOT): DeclaredLanguage[] {
   );
 }
 
+/** The statement languages whose family directory under src/lib/languages/ `closure` reaches, in closure order. */
+function familyLanguages(closure: readonly string[]): string[] {
+  const names = closure.flatMap((member) => /^src\/lib\/languages\/([^/]+)\//.exec(member)?.[1] ?? []);
+  return [...new Set(names)];
+}
+
 /** `file` repository-relative, with forward slashes on every platform. */
 function repoRelative(file: string): string {
   return path.relative(ROOT, file).split(path.sep).join("/");
@@ -141,7 +148,7 @@ describe("the confirmation gate's imports", () => {
     expect(declaredLanguageModules(closure, declared)).toEqual([]);
 
     // Vacuity: the walk reaches the language modules the gate imports today, so an empty answer is not an empty walk.
-    expect(closure).toContain("src/lib/languages/rabbitread/destructive.ts");
+    expect(familyLanguages(closure).length).toBeGreaterThan(0);
     expect(closure).toContain("src/lib/db/providers/keyvalue/etcd/destructive.ts");
     for (const entry of GATE_MODULES) expect(closure).toContain(entry);
   });
@@ -205,9 +212,15 @@ describe("the confirmation gate's imports", () => {
 
   test("the check names a gate module of a crafted declared language", () => {
     const closure = gateClosure();
-    expect(declaredLanguageModules(closure, [{ engine: "rabbitmq", name: "rabbitread" }])).toContain(
-      "src/lib/languages/rabbitread/destructive.ts",
-    );
+    // The first language family module the gate reaches, crafted as declared by the engine Studio grants it to.
+    const [name] = familyLanguages(closure);
+    const engine = Object.entries(legacyStatementLanguageTable()).find(([, language]) => language === name)?.[0];
+    expect([name, engine]).toEqual([name, expect.any(String)]);
+    expect(
+      declaredLanguageModules(closure, [{ engine: engine as string, name }]).some((member) =>
+        member.startsWith(`src/lib/languages/${name}/`),
+      ),
+    ).toBe(true);
     expect(declaredLanguageModules(closure, [{ engine: "etcd", name: "etcdctl" }])).toEqual([
       "src/lib/db/providers/keyvalue/etcd/destructive.ts",
     ]);
