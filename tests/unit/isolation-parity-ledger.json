@@ -2170,6 +2170,96 @@
       "legacy": "MCP answered a connection the egress rule refuses (DB_HTTP_BLOCK_PRIVATE_HOSTS) as the legacy provider's failure: the untrusted-data notice naming the MTConnect provider, then MCP_ENGINE_ERROR_PREFIX and BLOCKED_HOST, raised by httpOrigin through mtconnectEndpoint (src/lib/db/providers/industrial/mtconnect/connection-options.ts@4a746601f).",
       "now": "Studio answers it in its own words, BLOCKED_HOST alone with no notice and no prefix (studioFailure in src/lib/mcp/output.ts); the structured error, config, CONFIG_ERROR and not-sent, is unchanged.",
       "why": "The refusal is core's socket egress service's (packageSocketEgress in src/lib/provider-host/open-context.ts), recorded when raised and answered from that record (recordedSocketEgressRefusal in src/lib/provider-host/socket-egress-refusals.ts, through studioFailureAnswer in src/lib/api/package-errors.ts), whose sentence is one of the three constants of EGRESS_REFUSAL_SENTENCES in src/lib/db/http/egress-policy.ts, so it carries no text of the seed, the agent or the package."
+    },
+    {
+      "id": "modbus/agentRefusalSentence",
+      "engine": "modbus",
+      "surface": "agentRefusalSentence",
+      "openedBy": "#2911",
+      "legacy": "The agent's admission answered every parser refusal under the code request with the parser's own sentence, which could quote the request: a value, a key, a point name, a type, an address and quantity, the shape count and names, or the JSON engine's message (admitModbusreadStatement in src/lib/db/operations/modbusread-admission.ts@242a431e9).",
+      "now": "Each refusal answers the code of the parser rule that refused it with the sentence the manifest declares for that code, which quotes no part of the request and ends with the reads agent mode may send and Nothing was sent; the several-shapes, unknown-key, count-splits-value, table-end and unknown-type sentences are reworded to read without the quoted part; the verdict of every request of the corpus is unchanged.",
+      "why": "A statement language stated as data declares one fixed sentence per refusal code (statementLanguageData.agent.request.readerRefusals), so no admission answer quotes the request."
+    },
+    {
+      "id": "modbus/agentEmptyRequest",
+      "engine": "modbus",
+      "surface": "agentEmptyRequest",
+      "openedBy": "#2911",
+      "legacy": "A blank agent request was refused under the code request, the code of every parser refusal, with the not-JSON sentence and the JSON engine's message (admitModbusreadStatement in src/lib/db/operations/modbusread-admission.ts@242a431e9).",
+      "now": "It is refused under the reader's not-json code, the form's declared empty refusal, with that code's declared sentence and no JSON engine message.",
+      "why": "The declared request form answers a blank text before the reader is called, with the code and sentence the manifest declares for it, the reader's own code for text that is not JSON."
+    },
+    {
+      "id": "modbus/readAllowanceWording",
+      "engine": "modbus",
+      "surface": "readAllowanceWording",
+      "openedBy": "#2911",
+      "legacy": "A read the run's read allowance could not pay for was refused with the allowance's sentence naming a Modbus read of N device requests (runModbusAgentRead's charge label in src/lib/db/providers/industrial/modbus/agent-read.ts@242a431e9).",
+      "now": "The same refusal names the provider package's read, the host's label for a charge a package makes, and the count of billed reads; its kind, the allowance's refusal, and the bound of 64 device requests a run are unchanged.",
+      "why": "A package charges the allowance the call context hands it with no label of its own, and the host words every package's charge the same way (PACKAGE_READ_LABEL in src/lib/provider-host/package-read-allowance.ts)."
+    },
+    {
+      "id": "modbus/agentRepairIdentity",
+      "engine": "modbus",
+      "surface": "agentRepairIdentity",
+      "openedBy": "#2911",
+      "legacy": "A parseable agent request longer than 4,096 characters was fingerprinted from its read plan, modbusread: and the plan, since the fingerprint skipped the length bound (fingerprintModbusread in src/lib/agent/languages/modbusread/adapter.ts@242a431e9).",
+      "now": "It is fingerprinted from its raw text, modbusread-raw: and the text, as every refused request is; both refuse the request as too long, so only its repair identity changes.",
+      "why": "Studio's declared adapter fingerprints the reader's identity only for a request the form admits, and the form refuses a text past its bound before the reader is called."
+    },
+    {
+      "id": "modbus/egressLookupRefusal",
+      "engine": "modbus",
+      "surface": "egressLookupRefusal",
+      "openedBy": "#2911",
+      "legacy": "The agent read path answered a refusal of the egress rule, a DatabaseConfigError, as its own settings sentence: This connection's address or settings could not be used for the read, so nothing was sent (runModbusAgentRead's failure mapping in src/lib/db/providers/industrial/modbus/agent-read.ts@242a431e9).",
+      "now": "The egress service's refusal reaches Studio as the very object the service raised, answered from the host's record of it, on the agent path as on the editor, health and open paths; its outcome, not sent, is unchanged.",
+      "why": "The package dials through core's socket egress service, whose refusal is Studio's and is passed on unchanged rather than worded by the package."
+    },
+    {
+      "id": "modbus/hostTypedOptions",
+      "engine": "modbus",
+      "surface": "hostTypedOptions",
+      "openedBy": "#2911",
+      "legacy": "A TLS panel that named no mode was read as verify-full, so the device's certificate was checked against the host (nodeTlsMaterial in src/lib/db/http/node-transport.ts@242a431e9, through modbusEndpoint in src/lib/db/providers/industrial/modbus/connection-options.ts).",
+      "now": "Studio's host refuses a TLS panel whose mode the manifest does not declare before the package is called, so a panel with no mode is refused, not sent, in Studio's own sentence.",
+      "why": "The open context hands a package a copy of the TLS panel only in a mode its declaration lists (tlsOf in src/lib/provider-host/open-context.ts), so the package states no default of its own."
+    },
+    {
+      "id": "modbus/timeBudgetWording",
+      "engine": "modbus",
+      "surface": "timeBudgetWording",
+      "openedBy": "#2911",
+      "legacy": "An agent read that did not finish in time was refused with the budget's statement time: the read did not finish within <statementTimeoutMs>ms, Studio's time budget for one read (runModbusAgentRead in src/lib/db/providers/industrial/modbus/agent-read.ts@242a431e9).",
+      "now": "The refusal names the time the call was given, from its start to its deadline: the read did not finish within <ms>ms. Its kind, a time budget refusal, is unchanged.",
+      "why": "A package's call is handed its deadline, not the budget, so the time it can name is its own."
+    },
+    {
+      "id": "modbus/consolePageLimit",
+      "engine": "modbus",
+      "surface": "consolePageLimit",
+      "openedBy": "#2911",
+      "legacy": "The console read's pagination.limit was 0, from ModbusProvider.prepareQuery in src/lib/db/providers/industrial/modbus/index.ts@242a431e9, which added no limit.",
+      "now": "pagination.limit is the request's limit, or 500, the host's default page bound, and a read that answers more rows than the page holds, such as a range of up to 2,000 bits, is paged by the host, with hasMore and wasLimited true, where the legacy route answered every row on one page.",
+      "why": "The host pages every package engine's rows."
+    },
+    {
+      "id": "modbus/inheritedTypeName",
+      "engine": "modbus",
+      "surface": "inheritedTypeName",
+      "openedBy": "#2911",
+      "legacy": "A range request whose type named a member every object inherits, such as constructor, toString, __proto__ or valueOf, found that member in the decoder table, so it was refused as a count that splits a value, with a sentence naming a native function, on the console and under the code request on the agent path (parseRange in src/lib/db/providers/industrial/modbus/request.ts@242a431e9).",
+      "now": "It is refused as a type this provider does not decode: the console's unknown-type sentence, and the unknown-type code with its declared sentence on the agent path; the verdict, refused before anything is sent, is unchanged.",
+      "why": "The parser reads a type's register span only among the decoder table's own members (Object.hasOwn), so an inherited name is no type."
+    },
+    {
+      "id": "modbus/grantReasonDocPath",
+      "engine": "modbus",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#2911",
+      "legacy": "The writeReach reason of Modbus's register row (packages/grant-register/src/register.json@242a431e9) named the legacy valve, src/lib/db/providers/industrial/modbus/valve.ts.",
+      "now": "The reason names the package's valve, src/valve.ts; the grant and every other reason are unchanged.",
+      "why": "The valve moved into the package with the engine."
     }
   ]
 }

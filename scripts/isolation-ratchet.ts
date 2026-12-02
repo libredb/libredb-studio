@@ -719,12 +719,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "KubernetesProvider's connectWarnings() words its count of discovery entries left out apart for exactly one (entry, it is) and for any other count (entries, they are), which a one-count sentence states",
   },
   {
-    member: "engines[].presentation.icon.shapes[].rect.rx",
-    engines: ["modbus", "netconf", "rabbitmq", "snmp", "spark"],
-    reason:
-      "each legacy mark draws a rounded rectangle: RabbitMQIcon, SparkIcon, ModbusIcon, NetconfIcon and SnmpIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows",
-  },
-  {
     member: "engines[].editor.dialect.generators.table.segments",
     engines: ["netconf", "rabbitmq"],
     reason:
@@ -830,12 +824,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["kubernetes", "snowflake"],
     reason:
       "each legacy provider's getCapabilities() states which containers the agent's grounding walk reads: KubernetesProvider's agentWalkScope (the session's namespace and Cluster) and SnowflakeProvider's agentWalkScope",
-  },
-  {
-    member: "engines[].presentation.icon.shapes[]|iconRectShape",
-    engines: ["modbus", "netconf", "rabbitmq", "snmp", "spark"],
-    reason:
-      "each legacy mark draws a rectangle: RabbitMQIcon, SparkIcon, ModbusIcon, NetconfIcon and SnmpIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows",
   },
   {
     member: "engines[].editor.dialect.generators.table.members[].value|#0",
