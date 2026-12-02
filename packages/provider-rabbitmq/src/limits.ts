@@ -83,8 +83,8 @@ export const RABBITMQ_NAME_MAX_BYTES = 255;
 export const RABBITMQ_NAME_PROSE_CHARS = 64;
 
 // --- Test Connection -----------------------------------------------------------------------------------------------
-// The bounds of Test Connection's broker check, which the legacy provider ran and the package does not run yet: an
-// open cannot tell a Test Connection from any other open, so the check waits for a call of its own.
+// The bounds of Test Connection's broker check (`access-check.ts`), which Studio calls through the record's
+// `testConnection.check`, for a user's Test Connection only.
 
 /**
  * Virtual hosts whose queue page Test Connection reads for readable queues: six pages at the slowest page measured

@@ -144,7 +144,7 @@ describe("the manifest", () => {
     expect(objects.objectKinds.every((kind) => !kind.acceptsRowWrites && !kind.acceptsSourceEdits)).toBe(true);
   });
 
-  test("the calls offer console execute with readOnly, cancel, the tree, the source and the overview panel, and nothing else", () => {
+  test("the calls offer console execute with readOnly, cancel, the tree, the source, the overview panel and Test Connection's check, and nothing else", () => {
     expect(manifest.calls).toEqual({
       console: {
         execute: { honours: ["readOnly"] },
@@ -155,7 +155,11 @@ describe("the manifest", () => {
       objects: { tree: "offered", source: "offered", keyScan: "not-offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },
       monitoring: { panel: "offered", poolStats: "not-offered" },
+      testConnection: { check: "offered" },
     });
+    // The record implements exactly the calls its manifest offers.
+    expect(checkProviderModule(record)).toEqual([]);
+    expect(typeof record.impl.testConnection?.check).toBe("function");
     const offered = Object.entries(engine?.facets.monitoring ?? {})
       .filter(([, offer]) => offer !== "not-offered")
       .map(([panel]) => panel);

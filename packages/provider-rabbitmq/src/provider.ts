@@ -5,7 +5,8 @@
  * COMPOSITION AND DELEGATION ONLY. The connection rules are `connection-options.ts`, every constant `limits.ts`, every
  * sentence and the one error boundary `errors.ts`, the egress service's lookups `egress.ts`, the bounds and runs
  * `limiter.ts`, the kinds and the tree's readers `objects.ts`, an object's detail `source.ts`, the overview and health
- * `monitoring.ts`, the editor's read `read.ts`, and the agent's read `agent-statement.ts` and `agent-metadata-read.ts`.
+ * `monitoring.ts`, the editor's read `read.ts`, the agent's read `agent-statement.ts` and `agent-metadata-read.ts`, and
+ * Test Connection's broker cautions `access-check.ts`.
  * What stays here is which reader each call makes, on which session, under which bounds.
  *
  * READ ONLY WHATEVER A POLICY SAYS: no route of the management client writes, and the AMQP client has no encoder for a
@@ -52,6 +53,7 @@ import {
   rowBudgetSentence,
 } from "./agent-metadata-read";
 import { readRabbitMQAgentStatement } from "./agent-statement";
+import { testConnectionCautions } from "./access-check";
 import { type AmqpDial, dialAmqp } from "./amqp/dial";
 import { type RabbitMQEndpoints, readConnectionOptions } from "./connection-options";
 import {
@@ -470,5 +472,19 @@ export function rabbitmqProviderImpl(seams: Partial<RabbitMQSeams> = {}): Provid
       source: (session, request, ctx) => source(built, session, request, ctx),
     },
     monitoring: { panel: (session, request, ctx) => panel(session, request, ctx) },
+    testConnection: {
+      // A broker failure other than a deadline rises as the boundary's error, which Studio answers with its own
+      // caution that a check did not finish, as the legacy provider's rejected check was answered.
+      check: (session, ctx) =>
+        browse(
+          session,
+          ctx,
+          label("alarms"),
+          async (client) => ({
+            cautions: await testConnectionCautions(client, session.tracking, built.deadlineSignal, ctx.signal),
+          }),
+          "test-connection",
+        ),
+    },
   };
 }
