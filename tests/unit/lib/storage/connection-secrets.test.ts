@@ -968,16 +968,10 @@ describe("declared connection fields", () => {
       bindingAad(connectionBinding(OWNER, shipped, null).field("password")),
     );
     // A legacy engine's declared field reads its class from its declaration under its register row's grant: RabbitMQ's
-    // AMQP port identity, bound into every sealed value, and Modbus's register map public, readable and unbound.
-    expect([storedFieldClasses("rabbitmq"), storedFieldClasses("modbus")]).toEqual([
-      [{ field: "amqpPort", class: "identity" }],
-      [{ field: "registerMap", class: "public" }],
-    ]);
+    // AMQP port identity, bound into every sealed value.
+    expect(storedFieldClasses("rabbitmq")).toEqual([{ field: "amqpPort", class: "identity" }]);
     const broker = { ...shipped, type: "rabbitmq", amqpPort: "5672" } as unknown as DatabaseConnection;
     expect(identityFields(broker, storedFieldClasses("rabbitmq")).amqpPort).toBe("5672");
-    const plant = { ...shipped, type: "modbus", registerMap: "holding:0" } as unknown as DatabaseConnection;
-    expect(Object.hasOwn(identityFields(plant, storedFieldClasses("modbus")), "registerMap")).toBe(false);
-    expect(Object.hasOwn(secretFieldValues(plant, storedFieldClasses("modbus")), "registerMap")).toBe(false);
     // An unsealed stray text value beside a value sealed as v2 was put there outside Studio: omitted as mixed.
     const strayBeside = { ...asStored(sealed as DatabaseConnection), strayText: randomUUID() };
     expect(decryptConnections(OWNER, [strayBeside], STATE, storedFieldClasses).omitted).toEqual([

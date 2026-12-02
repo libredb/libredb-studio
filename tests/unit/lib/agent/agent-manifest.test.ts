@@ -187,7 +187,6 @@ describe("the plan-estimate operation of each language", () => {
       fsquery: null,
       snmpget: null,
       netconfrpc: null,
-      modbusread: null,
       promql: null,
       opcuaread: null,
     });

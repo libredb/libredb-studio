@@ -65,7 +65,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   fsquery: true,
   snmpget: true,
   netconfrpc: true,
-  modbusread: true,
   promql: true,
   opcuaread: true,
 };

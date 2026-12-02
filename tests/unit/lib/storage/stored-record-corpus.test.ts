@@ -14,7 +14,8 @@
  * expected to change: a stray text key outside DatabaseConnection on a served engine, which is now secret, and the
  * records of another engine holding a SASL mechanism, an AMQP port, a register map or a host key pin, which Kafka,
  * RabbitMQ, Modbus and NETCONF now declare for themselves, so each is a stray text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
- * only Kafka classifies the field, and opens as on the base once it is. Each record is read
+ * only Kafka classifies the field, and opens as on the base once it is; so is a Modbus record, which holds its register
+ * map, while Modbus's package is not served. Each record is read
  * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
  * rows. For each Kafka, RabbitMQ, Modbus and NETCONF record the capture also kept the base's server fingerprint, agent
  * identity and provider cache key of its plaintext record (`frames`), Kafka's bundled package admitted, which the record
@@ -114,7 +115,7 @@ const sealingKeyOf = (seed: string) => sha256Url(seed);
  * manifest grants as its package rows (`withManifestGrants`).
  */
 function installBundledPackages(): void {
-  const admitted = ["clickhouse", "kafka", "libsql", "mqtt", "sparkplug", "sqlite"].map((id) => {
+  const admitted = ["clickhouse", "kafka", "libsql", "modbus", "mqtt", "sparkplug", "sqlite"].map((id) => {
     const json = JSON.parse(
       readFileSync(path.join(REPOSITORY_ROOT, `packages/provider-${id}/libredb-provider.json`), "utf8"),
     );
@@ -171,6 +172,9 @@ const KAFKA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "
 
 /** The Kafka records that hold a mechanism, a field only Kafka's package classifies. */
 const MECHANISM_RECORDS = KAFKA_RECORDS.filter((record) => Object.hasOwn(record.stored, "saslMechanism"));
+
+/** The corpus's Modbus records: each holds its register map, a field only Modbus's package classifies. */
+const REGISTER_MAP_RECORDS = CORPUS.records.filter((record) => record.stored.type === "modbus");
 
 /** The base's frames `names` of a Kafka record, read by name; throws for a record the capture kept none for. */
 function framesOf<Name extends keyof NonNullable<CorpusRecord["frames"]>>(
@@ -240,7 +244,11 @@ function corpusRecord(id: string): CorpusRecord {
 
 describe("the stored-record corpus of the base", () => {
   test.each([
-    ["nothing installed", () => undefined, MECHANISM_RECORDS.map((record) => record.stored.id)],
+    [
+      "nothing installed",
+      () => undefined,
+      [...MECHANISM_RECORDS, ...REGISTER_MAP_RECORDS].map((record) => record.stored.id),
+    ],
     ["the bundled packages admitted", installBundledPackages, []],
   ])(
     "every stored record of the base keeps its envelope digest, its sealed values open and its readable values read as on the base, with %s",
@@ -307,6 +315,32 @@ describe("the stored-record corpus of the base", () => {
     // Served again, each opens as on the base.
     installBundledPackages();
     for (const record of MECHANISM_RECORDS) {
+      const answer = readBack(record);
+      const id = record.stored.id;
+      expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+        id,
+        digest: record.digest,
+        omitted: [],
+        opened: record.plaintextSha256,
+      });
+    }
+  });
+
+  test("a Modbus record that holds its register map is kept exactly as stored while Modbus's package is not served, and opens again once it is", () => {
+    expect(REGISTER_MAP_RECORDS.map((record) => record.stored.id)).toEqual(["corpus-modbus", "modbus-map", "seed:plc"]);
+    for (const record of REGISTER_MAP_RECORDS) {
+      const id = record.stored.id;
+      const read = decryptConnections(CORPUS.owner, [record.stored as never], "v1-retired", storedFieldClasses);
+      // Nothing opens: the record comes back byte for byte, the map named as a field only its engine classifies.
+      expect({ id, connections: read.connections }).toEqual({ id, connections: [record.stored as never] });
+      expect({ id, omitted: read.omitted }).toEqual({
+        id,
+        omitted: [{ id, path: "registerMap", reason: "engine-unserved" }],
+      });
+    }
+    // Served again, each opens as on the base.
+    installBundledPackages();
+    for (const record of REGISTER_MAP_RECORDS) {
       const answer = readBack(record);
       const id = record.stored.id;
       expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
@@ -453,9 +487,14 @@ describe("the stored-record corpus of the base", () => {
       "seed:broker",
       "seed:plc",
     ]);
-    for (const install of [() => undefined, installBundledPackages]) {
+    // With nothing installed only the RabbitMQ records are read: a Modbus record is kept as stored until Modbus's
+    // package is served, and is read with the bundled packages admitted.
+    for (const [install, read] of [
+      [() => undefined, records.filter((record) => !REGISTER_MAP_RECORDS.includes(record))],
+      [installBundledPackages, records],
+    ] as const) {
       install();
-      for (const record of records) {
+      for (const record of read) {
         const { opened } = readBack(record);
         const id = record.stored.id;
         expect({ id, ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) }).toEqual({
@@ -497,6 +536,8 @@ describe("the stored-record corpus of the base", () => {
   });
 
   test("each seed copy of a RabbitMQ or Modbus seed is the base's", () => {
+    // A seed file is read once boot admission has installed the catalog, so Modbus's package is served here.
+    installBundledPackages();
     expectSeedCopiesOfTheBase(["broker-literal", "broker-resolved", "plc-map", "pg-map", "pg-map-opcua"]);
   });
 
