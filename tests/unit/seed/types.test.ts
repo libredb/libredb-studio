@@ -920,7 +920,7 @@ describe("SeedConfigSchema: the SASL mechanism field of an engine that declares 
 
 /** The load's refusal of a select field's value its engine does not declare among the field's choices. */
 const undeclaredChoiceSentence = (id: string, field: string, engine: string): string =>
-  `Seed connection "${id}": ${field} is refused: it is not one of the choices the ${engine} engine's provider package declares for this field. Write one of the choices its connection dialog offers, or remove ${field} from this connection.`;
+  `Seed connection "${id}": ${field} is refused: it is not one of the choices the ${engine} engine declares for this field. Write one of the choices its connection dialog offers, or remove ${field} from this connection.`;
 
 /**
  * A select field's seed value and the choices its engine declares (`connection.dialog.options`): a planted package

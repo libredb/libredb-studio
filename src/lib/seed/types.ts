@@ -919,7 +919,7 @@ function refuseUndeclaredChoices(engine: EngineRecord, literalValues: boolean) {
       if (choices.some((choice) => choice.value === value)) continue;
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `Seed connection "${conn.id}": ${field} is refused: it is not one of the choices the ${engine.id} engine's provider package declares for this field. Write one of the choices its connection dialog offers, or remove ${field} from this connection.`,
+        message: `Seed connection "${conn.id}": ${field} is refused: it is not one of the choices the ${engine.id} engine declares for this field. Write one of the choices its connection dialog offers, or remove ${field} from this connection.`,
         path: [field],
       });
     }
