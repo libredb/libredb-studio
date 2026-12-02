@@ -171,7 +171,7 @@ describe("the confirmation gate's imports", () => {
     expect(valueImportClosure("src/lib/provider-host/legacy-adapter/records.ts").modules).toContain(data);
   }, 30_000); // Eleven walks of the browser's module graph, each a few hundred modules read and scanned.
 
-  test("no confirmation gate module reads a console stated as data", () => {
+  test("the console-route reader is the one confirmation gate module that reads a console stated as data", () => {
     const modules = new Set(gateClosure());
     for (const entry of BROWSER_GATE_MODULES) {
       const closure = valueImportClosure(entry);
@@ -179,17 +179,26 @@ describe("the confirmation gate's imports", () => {
       for (const reached of closure.modules) modules.add(reached);
     }
     const closure = [...modules].sort();
-    // A console an engine states as data is read under src/lib/db/editor-language/ and registered by the editor's
-    // console language; no gate module reaches either.
+    // A console an engine states as data is registered by the editor's console language from
+    // src/lib/db/editor-language/; no gate module reaches either.
     expect(
       closure.filter(
         (member) => member.startsWith("src/lib/db/editor-language/") || member === "src/lib/editor/console-language.ts",
       ),
     ).toEqual([]);
+    // The gate reads a console stated as data only through the console-route reader, which builds its table with the
+    // editor's own builder from the engine's own admitted data, handed by the row's composers; a module added here is
+    // a second reader of stated route classes, which reach confirmation only under a language's grant and the digest
+    // that covers its console (src/lib/db/language-digest.ts).
+    const table = "src/lib/db/declared-console-table.ts";
+    expect(closure).toContain(table);
+    expect(closure.filter((member) => /\.tsx?$/.test(member) && valueImportsOf(member).includes(table))).toEqual([
+      "src/lib/db/console-route-reader.ts",
+    ]);
     // The gate modules that parse or classify a console text, each over the route table its own code holds: Milvus's
     // guard and request reader over MILVUS_ROUTES, Qdrant's over QDRANT_ROUTES, weaviateapi's over WEAVIATE_ROUTES, and
     // the shared guard, which classifies by the table its caller passes. A module added here is read for where its
-    // table comes from: a route class stated as data reaches confirmation only under a language's grant and digest.
+    // table comes from: a route class stated as data reaches confirmation only through the console-route reader above.
     const consoleReaders = closure.filter(
       (member) =>
         /\.tsx?$/.test(member) &&

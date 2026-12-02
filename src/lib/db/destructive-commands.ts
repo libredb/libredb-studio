@@ -10,7 +10,13 @@ import { INFLUXDB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/influxql/destru
 import { MILVUS_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/vector/milvus/destructive";
 import { QDRANT_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/vector/qdrant/destructive";
 import { WEAVIATE_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/weaviateapi/destructive";
-import { rowRefusal, rowTextByteLimit, rowTypedAsk, statementLanguageRow } from "@/lib/db/statement-language-row";
+import {
+  rowRefusal,
+  rowTextByteLimit,
+  rowTypedAsk,
+  statedConsole,
+  statementLanguageRow,
+} from "@/lib/db/statement-language-row";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
 import { MODBUS_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/modbusread/destructive";
@@ -110,8 +116,9 @@ function codeRowOf(id: string): DestructiveVocabulary | null {
 
 /**
  * The statement language row the confirmation gate reads for `engine`, a served engine of the browser's catalog: the
- * row compiled from the confirmation part its entry carries (`client.languageConfirmation`) by the one resolver
- * (`statementLanguageRow`), compiled once per entry object, else Studio's code row of a module language under its id,
+ * row compiled from the confirmation part its entry carries (`client.languageConfirmation`), beside the console its
+ * entry states as data (`client.editor.language.consoleData` under `client.editor.tabEditor.monacoId`), by the one
+ * resolver (`statementLanguageRow`), compiled once per entry object, else Studio's code row of a module language under its id,
  * read from the table on each call, else null. A package's id never names a bundled engine (docs/providers/CONTRACT.md,
  * C-106), so a code row is always Studio's own engine's. The row's loosening claim counts only as the entry's grants
  * grant it (`rowDecidesAlone`).
@@ -125,7 +132,8 @@ export function engineStatementLanguageRow(engine: ClientEngine): DestructiveVoc
   if (part === null) return codeRow;
   const compiled = COMPILED_ROWS.get(engine);
   if (compiled !== undefined && codeRow === null) return compiled;
-  const row = statementLanguageRow(engine.id, part, codeRow);
+  const { tabEditor, language } = engine.client.editor;
+  const row = statementLanguageRow(engine.id, part, statedConsole(tabEditor.monacoId, language.consoleData), codeRow);
   COMPILED_ROWS.set(engine, row);
   return row;
 }

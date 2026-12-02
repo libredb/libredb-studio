@@ -110,7 +110,7 @@ import { composeReadQueryForms } from "@/lib/sql/read-query-forms";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { logger } from "@/lib/logger";
 import { composeSharedSqlWriting } from "./sql-writing";
-import { statementLanguageRow } from "./statement-language-row";
+import { statedConsole, statementLanguageRow } from "./statement-language-row";
 import { BUNDLED_FENCE_ALIASES } from "./engine-catalog/editor.generated";
 import {
   projectCatalog,
@@ -851,9 +851,15 @@ export function composeServerCatalog(
         // The SQL writing its declaration names in Studio's shared functions, composed once here (clause S-16);
         // admission refuses any other name, so one reaching this composer is a host defect, thrown by name.
         sqlWriting: engine.sqlWriting === null ? null : composeSharedSqlWriting(engine.id, engine.sqlWriting),
-        // The row compiled from the statement language data the declaration states, which the gate counts only as the
-        // grants above grant it; Studio holds no code row of a package's engine, whose id is never a legacy id.
-        statementLanguageRow: statementLanguageRow(id, engine.statementLanguageData, null),
+        // The row compiled from the statement language data the declaration states, beside the console it states as
+        // data, which the gate counts only as the grants above grant it, under the digest that covers both; Studio holds
+        // no code row of a package's engine, whose id is never a legacy id.
+        statementLanguageRow: statementLanguageRow(
+          id,
+          engine.statementLanguageData,
+          statedConsole(engine.editor.language.monacoId, engine.editor.language.consoleData),
+          null,
+        ),
         // The data itself, by reference, which the agent's registries compose only where the grants above name it.
         statementLanguageData: engine.statementLanguageData,
         // Neither explain value is the restrictive one, so the gate reads a package's statements under both (S-8).

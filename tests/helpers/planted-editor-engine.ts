@@ -16,7 +16,13 @@
  */
 import { randomUUID } from "node:crypto";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
-import type { ConsoleData, DialectRequests, ObjectModel, ProviderManifest } from "@libredb/provider-sdk/manifest";
+import type {
+  ConsoleData,
+  DialectRequests,
+  ObjectModel,
+  ProviderManifest,
+  StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
@@ -65,6 +71,13 @@ export interface PlantedEditorOptions {
    * register. The register composed then grants only the planted package: the bundled records keep Studio's grants.
    */
   readonly grantedLanguage?: boolean;
+  /** The statement language data a granted language states in place of `ACME_LANGUAGE_DATA`. */
+  readonly languageData?: NonNullable<StatementLanguageData>;
+  /**
+   * The language digest the register row of a granted language states in place of the engine's own
+   * (`declaredLanguageSha256`): a row that reviewed another language.
+   */
+  readonly grantedLanguageSha256?: string;
   /**
    * The functions that write the tree click's request (`table`) and Generate Query's (`select`): where given, the row
    * states no request templates and names these two, exported under `PLANTED_REQUEST_FUNCTIONS`' names.
@@ -199,7 +212,7 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
       (engine as Record<string, unknown>).sqlText = null;
       (engine as Record<string, unknown>).sqlWriting = null;
       (engine as Record<string, unknown>).migrationDdl = null;
-      if (options.grantedLanguage === true) withStatementLanguageData(engine);
+      if (options.grantedLanguage === true) withStatementLanguageData(engine, options.languageData);
     },
     options.model,
   );
@@ -218,8 +231,8 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
       ? parseGrantRegister(
           [
             packageRow(pkg, PLANTED_EDITOR_ENGINE_ID, {
-              statementLanguage: ACME_LANGUAGE_DATA.name,
-              languageSha256: declaredLanguageSha256(manifest),
+              statementLanguage: (options.languageData ?? ACME_LANGUAGE_DATA).name,
+              languageSha256: options.grantedLanguageSha256 ?? declaredLanguageSha256(manifest),
               decidesAlone: true,
               readsSqlText: false,
             }),

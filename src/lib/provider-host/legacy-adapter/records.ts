@@ -18,7 +18,8 @@
  *   null where the table holds none;
  * - `sqlWriting`: its row of Studio's SQL writing (`sqlWritingFor`), by reference;
  * - `statementLanguageRow`: its row as the one resolver (`statementLanguageRow`) answers it from its declaration's
- *   statement language data, projected into `BUNDLED_STATEMENT_LANGUAGE_DATA`, and Studio's code row of its id
+ *   statement language data, projected into `BUNDLED_STATEMENT_LANGUAGE_DATA`, the console its client facts state as
+ *   data (`statedConsole`), and Studio's code row of its id
  *   (`codeStatementLanguageRow`): the row compiled from the data where the declaration states some, else the code row,
  *   compiled here, once, when the record is composed, and frozen. The browser compiles its own copy from the engine's
  *   catalog entry (`engineStatementLanguageRow` in src/lib/db/destructive-commands.ts);
@@ -85,7 +86,7 @@ import {
 import type { EngineId, EngineOffers, EngineRecord } from "@/lib/db/server-catalog";
 import { sqlGrammarFor } from "@/lib/db/sql-grammar";
 import { sqlWritingFor } from "@/lib/db/sql-writing";
-import { statementLanguageRow } from "@/lib/db/statement-language-row";
+import { statedConsole, statementLanguageRow } from "@/lib/db/statement-language-row";
 import { READ_QUERY_FORMS } from "@/lib/sql/read-query-forms";
 import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME, LEGACY_SOURCE_VERSION } from "./identity";
 
@@ -163,6 +164,30 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     connectionStringAccepted: BUNDLED_CONNECTION_STRING_ACCEPTED[id],
     dialogOffersUri: BUNDLED_DIALOG_OFFERS_URI[id],
   });
+  const client = clientFactsOf({
+    id,
+    catalog: BUNDLED_CATALOG[id],
+    form: BUNDLED_CONNECTION_FORMS[id],
+    fields: connection.fields,
+    // The generator refuses a legacy declaration that declares a field of its own (`legacyDeclaredFields` in
+    // scripts/generate-engine-catalog.ts).
+    declaredFields: Object.freeze([]),
+    refused: connection.refused,
+    credentialWarnings: connection.credentialWarnings,
+    connectionStringAccepted: connection.connectionStringAccepted,
+    dialogOffersUri: connection.dialogOffersUri,
+    connectionString: BUNDLED_CONNECTION_STRINGS[id],
+    executionUi: BUNDLED_EXECUTION_UI[id],
+    fenceAliases: fenceAliasesOf(id),
+    binding: ENGINE_FACETS[id].editor,
+    queryEditor: BUNDLED_QUERY_EDITOR,
+    sqlGenerators: BUNDLED_SQL_GENERATORS[id],
+    sqlWriting: BUNDLED_SQL_WRITING[id],
+    migrationDdl: BUNDLED_MIGRATION_DDL[id],
+    statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
+    monitoring: ENGINE_FACETS[id].monitoring,
+    objectModel: null,
+  });
   return Object.freeze({
     id: id as string as EngineId,
     displayName: CONNECTION_FORM[id].label,
@@ -179,35 +204,17 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     // A legacy engine states no schema refresh pattern: provider-meta answers its provider's own until it moves.
     schemaRefreshPattern: null,
     sqlWriting: sqlWritingFor(id),
-    statementLanguageRow: statementLanguageRow(id, BUNDLED_STATEMENT_LANGUAGE_DATA[id], codeStatementLanguageRow(id)),
+    statementLanguageRow: statementLanguageRow(
+      id,
+      BUNDLED_STATEMENT_LANGUAGE_DATA[id],
+      statedConsole(client.editor.tabEditor.monacoId, client.editor.language.consoleData),
+      codeStatementLanguageRow(id),
+    ),
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
     explainReading: "declared",
     maintenance: Object.freeze([...ENGINE_FACETS[id].maintenance]),
     stateDirectory: stateDirectoryOf(id),
-    client: clientFactsOf({
-      id,
-      catalog: BUNDLED_CATALOG[id],
-      form: BUNDLED_CONNECTION_FORMS[id],
-      fields: connection.fields,
-      // The generator refuses a legacy declaration that declares a field of its own (`legacyDeclaredFields` in
-      // scripts/generate-engine-catalog.ts).
-      declaredFields: Object.freeze([]),
-      refused: connection.refused,
-      credentialWarnings: connection.credentialWarnings,
-      connectionStringAccepted: connection.connectionStringAccepted,
-      dialogOffersUri: connection.dialogOffersUri,
-      connectionString: BUNDLED_CONNECTION_STRINGS[id],
-      executionUi: BUNDLED_EXECUTION_UI[id],
-      fenceAliases: fenceAliasesOf(id),
-      binding: ENGINE_FACETS[id].editor,
-      queryEditor: BUNDLED_QUERY_EDITOR,
-      sqlGenerators: BUNDLED_SQL_GENERATORS[id],
-      sqlWriting: BUNDLED_SQL_WRITING[id],
-      migrationDdl: BUNDLED_MIGRATION_DDL[id],
-      statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
-      monitoring: ENGINE_FACETS[id].monitoring,
-      objectModel: null,
-    }),
+    client,
     relatives: NO_RELATIVES,
     presentation: null,
     offers: LEGACY_OFFERS,
