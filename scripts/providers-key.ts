@@ -33,7 +33,8 @@
  * grant's `grants`.
  * The engines are in code-unit order of their ids. An engine's `grammarSha256` is the digest of its
  * `sqlText.grammar` (src/lib/db/grammar-digest.ts), null where its `sqlText` is null; its `languageSha256` the digest
- * of its `statementLanguageData` (src/lib/db/language-digest.ts), null where that is null: the functions the server
+ * of its `statementLanguageData`, and of the console it states as data beside it (`engineLanguageSha256`,
+ * src/lib/db/language-digest.ts), null where the data is null: the functions the server
  * catalog's composer calls, over the manifest as validated.
  *
  * The directory must be absolute, as the lock command's: `bun run` runs the script from the repository root. Any other
@@ -47,7 +48,7 @@ import { PROVIDER_CONTRACT } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { grammarSha256 } from "../src/lib/db/grammar-digest";
-import { languageDataSha256 } from "../src/lib/db/language-digest";
+import { engineLanguageSha256 } from "../src/lib/db/language-digest";
 import {
   decodeJson,
   MANIFEST_BYTE_CAP,
@@ -126,7 +127,7 @@ export function packageKeys(directory: string): PackageKeys | string {
       (engine): EngineKeys => ({
         engine: engine.id,
         grammarSha256: engine.sqlText === null ? null : grammarSha256(engine.sqlText.grammar),
-        languageSha256: engine.statementLanguageData === null ? null : languageDataSha256(engine.statementLanguageData),
+        languageSha256: engineLanguageSha256(engine),
       }),
     )
     .sort((a, b) => (a.engine < b.engine ? -1 : a.engine > b.engine ? 1 : 0));

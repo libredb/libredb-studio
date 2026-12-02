@@ -65,7 +65,8 @@
  *   data and the row reviewed it, `sqlText.readsSqlText` and `decidesAlone` are the row's under the language digest
  *   alone, and `reviewedGrammar` stays false (`grantSqlText`).
  * - The statement language data an engine states is reviewed by digest too: the row reviewed it only where the digest
- *   the language data request carries, `languageSha256` (the SHA-256 of the data's canonical text, ./language-digest),
+ *   the language data request carries, `languageSha256` (the SHA-256 of the data's canonical text, together with the console the engine states as data
+ *   where it states one, ./language-digest),
  *   is the row's `languageSha256`, null equal to null, a row's null reviewing the engine as stating none. Under any
  *   other data, or where no row exists, `agent.statementLanguage`, `sqlText.readsSqlText` and `decidesAlone` are read
  *   at their restrictive values; `sqlText.redaction` and the exempt forms stay under the grammar digest alone.
@@ -825,7 +826,8 @@ export interface SqlTextRequest {
 
 /**
  * The statement language data of one engine as `grantEngineClaims` reads it: `languageSha256`, the digest of the data
- * the declaration states (src/lib/db/language-digest.ts), or null where it states none. The server catalog's composer
+ * the declaration states, and of the console it states as data beside it (`engineLanguageSha256`,
+ * src/lib/db/language-digest.ts), or null where it states no data. The server catalog's composer
  * hands a package engine's from its admitted declaration, the digest computed on the server; a legacy engine's is its
  * legacy row's digest (`legacyLanguageDataRequest`).
  */

@@ -654,7 +654,7 @@ export const MANIFEST_SCHEMA_TEXT = [
   '          "pattern": "^[0-9a-f]{64}$"',
   "        },",
   '        "languageSha256": {',
-  '          "description": "The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states.",',
+  '          "description": "The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or, for an engine that also states a console as data (editor.language.consoleData), of the object whose members are statementLanguageData and consoleData, so the route classes a console-route reader reads are reviewed with the language; null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states.",',
   '          "type": ["string", "null"],',
   '          "pattern": "^[0-9a-f]{64}$"',
   "        },",

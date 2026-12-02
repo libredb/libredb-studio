@@ -26,7 +26,8 @@
  * members, `redaction`, `readsSqlText`, `confirmExemptForms` and `decidesAlone`, are reviewed for one grammar, the one
  * whose digest the row's `grammarSha256` states (the SHA-256 of the grammar's canonical text, which the schema's
  * description of the member defines), and grant nothing under any other. A row's `languageSha256` states the digest of
- * the statement language data it reviewed the engine with, or null where it reviewed the engine as stating none, and
+ * the statement language data it reviewed the engine with, together with the console the engine states as data
+ * where it states one, or null where it reviewed the engine as stating none, and
  * for an engine that states such data `statementLanguage`, `decidesAlone` and `readsSqlText: false` are granted only
  * under that digest. `statementLanguage` is a name of the engine id's form, not a list of Studio's languages, so a row
  * may grant a language Studio holds no module for.

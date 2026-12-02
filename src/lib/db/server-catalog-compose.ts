@@ -103,7 +103,7 @@ import {
 import { packageFieldRules } from "./connection-form";
 import { bundledReaderClaimsScheme } from "./connection-string";
 import { grammarSha256 } from "./grammar-digest";
-import { languageDataSha256 } from "./language-digest";
+import { engineLanguageSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
 import { composeHostPaging } from "./host-paging";
 import { composeReadQueryForms } from "@/lib/sql/read-query-forms";
@@ -675,12 +675,12 @@ export function declaredSqlTextRequest(engine: EngineDeclaration): SqlTextReques
 
 /**
  * The statement language data request of admitted declaration `engine` as the grant reader reads it: the digest of the
- * data it declares, computed here on the server (./language-digest), so no module the browser loads hashes it, or null
- * where it declares none.
+ * data it declares, and of the console it states as data beside it (`engineLanguageSha256`), computed here on the
+ * server (./language-digest), so no module the browser loads hashes it, or null where it declares none.
  */
 export function declaredLanguageDataRequest(engine: EngineDeclaration): LanguageDataRequest {
   return {
-    languageSha256: engine.statementLanguageData === null ? null : languageDataSha256(engine.statementLanguageData),
+    languageSha256: engineLanguageSha256(engine),
   };
 }
 

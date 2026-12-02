@@ -27,7 +27,7 @@ import {
   STATEMENT_LANGUAGE_NAME_FORM,
 } from "@/lib/db/claim-grants";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { type DigestedEngine, engineLanguageSha256 } from "@/lib/db/language-digest";
 import {
   DIGEST_FORM,
   ENGINE_ID_FORM,
@@ -87,12 +87,16 @@ function declaredSqlText(engine: string): {
   return declaration.sqlText;
 }
 
+/** Legacy engine `engine`'s committed declaration, read for its statement language data and its console. */
+function digestedDeclaration(engine: string): DigestedEngine {
+  return JSON.parse(
+    readFileSync(path.join(ROOT, "src/lib/db/engine-declarations", `${engine}.json`), "utf8"),
+  ) as DigestedEngine;
+}
+
 /** The statement language data legacy engine `engine`'s committed declaration states, or null. */
 function declaredLanguageData(engine: string): NonNullable<StatementLanguageData> | null {
-  const declaration = JSON.parse(
-    readFileSync(path.join(ROOT, "src/lib/db/engine-declarations", `${engine}.json`), "utf8"),
-  ) as { statementLanguageData: StatementLanguageData };
-  return declaration.statementLanguageData;
+  return digestedDeclaration(engine).statementLanguageData;
 }
 
 /** Whether `note` is one sentence: a capital first, one full stop, at the end. */
@@ -183,10 +187,9 @@ describe("the legacy rows' SQL text members", () => {
     const rows = legacyRows();
 
     for (const { engine, grants } of rows) {
-      const data = declaredLanguageData(engine);
       expect({ engine, languageSha256: grants.languageSha256 }).toEqual({
         engine,
-        languageSha256: data === null ? null : languageDataSha256(data),
+        languageSha256: engineLanguageSha256(digestedDeclaration(engine)),
       });
     }
     // Vacuity: the walk read every engine the legacy adapter serves.

@@ -31,7 +31,7 @@ import path from "node:path";
 import { registerRefusals } from "@libredb/grant-register";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { engineLanguageSha256, languageDataSha256 } from "@/lib/db/language-digest";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import {
@@ -114,11 +114,7 @@ function firstPartyGrantCensus(root: string): Census {
         grants.grammarSha256,
         engine.sqlText === null ? null : grammarSha256(engine.sqlText.grammar),
       );
-      compare(
-        "languageSha256",
-        grants.languageSha256,
-        engine.statementLanguageData === null ? null : languageDataSha256(engine.statementLanguageData),
-      );
+      compare("languageSha256", grants.languageSha256, engineLanguageSha256(engine));
     }
   }
   return { held, problems };
