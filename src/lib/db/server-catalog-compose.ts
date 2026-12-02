@@ -260,7 +260,8 @@ function packageProfileOffer(
  * its package offers `objects.keyScan` (clause C-117), a calls object that leaves the facet out offering none, and the
  * editor statement where its console execute serves the editor's session, an execute that states no statement sessions
  * serving it (clause C-118), Test Connection's cautions where `testCautions`, its engine's declaration stating
- * `cautions` (clause C-120) or its package offering `testConnection.check`, and the unbounded page where `hostPaged`, its record stating that Studio writes its pages
+ * `cautions` (clause C-120) or its package offering `testConnection.check`, and the unbounded page where `hostPaged`,
+ * its record stating that Studio writes its pages
  * (`EngineRecord.paging`, clause S-25), and its execute serves the editor's session, the plan where `planOffered`
  * (`packagePlanOffer`), and the column profile where `profileOffered` (`packageProfileOffer`). Each answer is one of
  * two hundred and fifty-six frozen objects, so the engines with the same facets share one offers object.
@@ -816,7 +817,7 @@ export function composeServerCatalog(
         offers: packageOffers(
           pkg.manifest.calls,
           grants.sshTunnel === null,
-          // Test Connection's cautions: the declared ones its open names, or its package's check (clause C-120).
+          // Test Connection's cautions: the declared ones its open names (clause C-120), or its package's check.
           engine.cautions !== undefined || pkg.manifest.calls.testConnection?.check === "offered",
           paging !== null,
           plan.offered,
