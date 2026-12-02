@@ -9,19 +9,26 @@
  *
  * The records cover every engine a declaration or a bundled manifest of the base names, each holding every field it
  * takes (the three single-engine fields among them), an editable seed copy with the managed payload's roles and MCP flag
- * and both containers, Kafka records with each mechanism, a record of a type naming no engine, and one record whose
- * answer is expected to change: a stray text key outside DatabaseConnection on a served engine, which is now secret.
- * Each record is read with nothing installed and with the bundled packages admitted.
+ * and both containers, Kafka records with each mechanism and with none, an editable copy of a Kafka seed, a record of
+ * another engine holding a SASL mechanism, a record of a type naming no engine, and one record whose answer is expected
+ * to change: a stray text key outside DatabaseConnection on a served engine, which is now secret. Each record is read
+ * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
+ * rows. For each Kafka record the capture also kept the base's server fingerprint, agent identity and provider cache key
+ * of its plaintext record (`frames`), Kafka's bundled package admitted, which the record opened today must answer.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
+import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { canonicalJson } from "@/lib/governance/jcs";
+import { withManifestGrants } from "@/lib/provider-host/manifest-grants";
 import { decryptConnections } from "@/lib/storage/connection-secrets";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { identityFields, secretFieldValues, withoutSecretFields } from "@/lib/storage/secret-fields";
@@ -37,6 +44,8 @@ interface CorpusRecord {
   readonly digest: string;
   readonly plaintextSha256: Readonly<Record<string, string>>;
   readonly keysOutsideTheRecordType: readonly string[];
+  /** The base's frames of a Kafka record's plaintext, Kafka's bundled package admitted; absent for every other. */
+  readonly frames?: { readonly fingerprint: string; readonly agentIdentity: string; readonly providerKey: string };
 }
 
 const CORPUS = JSON.parse(
@@ -52,7 +61,10 @@ const sha256Url = (text: string) => createHash("sha256").update(text, "utf8").di
 /** The storage key the capture sealed under: the base64url SHA-256 of its seed word, as the capture derived it. */
 const sealingKeyOf = (seed: string) => sha256Url(seed);
 
-/** The bundled provider packages of the tree, admitted as boot admits them, under no register row. */
+/**
+ * The bundled provider packages of the tree, admitted as boot admits them: Studio's register with each package's
+ * manifest grants as its package rows (`withManifestGrants`).
+ */
 function installBundledPackages(): void {
   const admitted = ["clickhouse", "kafka", "libsql", "mqtt", "sparkplug", "sqlite"].map((id) => {
     const json = JSON.parse(
@@ -62,7 +74,11 @@ function installBundledPackages(): void {
     if (!verdict.admitted) throw new Error(`the bundled manifest of ${id} is refused`);
     return admittedFor(`@libredb/provider-${id}`, verdict.manifest);
   });
-  installServerCatalog(composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER));
+  const register = admitted.reduce(
+    (granted, pkg) => withManifestGrants(granted, pkg, pkg.manifest),
+    STUDIO_GRANT_REGISTER,
+  );
+  installServerCatalog(composeServerCatalog(admitted, [], register));
 }
 
 const snapshot: Record<string, string | undefined> = {};
@@ -96,9 +112,26 @@ function readBack(record: CorpusRecord) {
     identity,
     digest: sha256Url(identity),
     omitted: read.omitted,
+    opened,
     openedSecrets,
     readable: withoutSecretFields(opened, classes),
   };
+}
+
+/** The corpus's Kafka records, each with the frames the capture kept. */
+const KAFKA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "kafka");
+
+/** The base's frames `names` of a Kafka record, read by name; throws for a record the capture kept none for. */
+function framesOf<Name extends keyof NonNullable<CorpusRecord["frames"]>>(
+  record: CorpusRecord,
+  ...names: Name[]
+): Pick<NonNullable<CorpusRecord["frames"]>, Name> {
+  const { frames } = record;
+  if (frames === undefined) throw new Error(`the corpus keeps no frames of ${String(record.stored.id)}`);
+  return Object.fromEntries(names.map((name) => [name, frames[name]])) as Pick<
+    NonNullable<CorpusRecord["frames"]>,
+    Name
+  >;
 }
 
 describe("the stored-record corpus of the base", () => {
@@ -142,5 +175,37 @@ describe("the stored-record corpus of the base", () => {
     expect(answer.omitted).toEqual([{ id: STRAY_ID, path: "strayNote", reason: "mixed" }]);
     expect(answer.openedSecrets).toEqual(stray.plaintextSha256);
     expect(Object.hasOwn(answer.readable, "strayNote")).toBe(false);
+  });
+
+  test("each Kafka record's fingerprint and agent identity are the base's, and its provider cache key keeps the base's partition", async () => {
+    installBundledPackages();
+    expect(KAFKA_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-kafka",
+      "kafka-PLAIN",
+      "kafka-SCRAM-SHA-256",
+      "kafka-SCRAM-SHA-512",
+      "kafka-none",
+      "seed:events",
+    ]);
+    for (const record of KAFKA_RECORDS) {
+      const { opened } = readBack(record);
+      const id = record.stored.id;
+      expect({
+        id,
+        fingerprint: await connectionFingerprint(opened),
+        agentIdentity: connectionIdentity(opened),
+        providerKey: await providerCacheKey(opened),
+      }).toEqual({ id, ...framesOf(record, "fingerprint", "agentIdentity", "providerKey") });
+    }
+    // Under one id, each mechanism and none answer a key of their own: the partition the base's keys draw.
+    const none = KAFKA_RECORDS.find((record) => record.stored.id === "kafka-none");
+    if (none === undefined) throw new Error("the corpus holds no Kafka record without a mechanism");
+    const opened = readBack(none).opened;
+    const keys = await Promise.all(
+      [undefined, "PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"].map((mechanism) =>
+        providerCacheKey(mechanism === undefined ? opened : ({ ...opened, saslMechanism: mechanism } as never)),
+      ),
+    );
+    expect(new Set(keys).size).toBe(4);
   });
 });
