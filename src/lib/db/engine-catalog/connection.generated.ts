@@ -31,7 +31,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
     "tlsServerName",
   ] as const),
   libredb: Object.freeze(["database"] as const),
-  milvus: Object.freeze(["host", "port", "user", "password", "database"] as const),
   mongodb: Object.freeze(["host", "port", "user", "password", "database", "connectionString", "authSource"] as const),
   mssql: Object.freeze(["host", "port", "user", "password", "database", "instanceName"] as const),
   mysql: Object.freeze(["host", "port", "user", "password", "database"] as const),
@@ -87,7 +86,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   influxdb3: Object.freeze([] as const),
   kubernetes: Object.freeze([] as const),
   libredb: Object.freeze([] as const),
-  milvus: Object.freeze([] as const),
   mongodb: Object.freeze([] as const),
   mssql: Object.freeze([] as const),
   mysql: Object.freeze([] as const),
@@ -159,7 +157,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   influxdb3: null,
   kubernetes: null,
   libredb: null,
-  milvus: null,
   mongodb: null,
   mssql: null,
   mysql: null,
@@ -217,7 +214,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
     user: "Kubernetes connections take no user name: basic authentication is refused. Clear User, and put a bearer token under Token or a client certificate under SSL / TLS. Nothing was sent.",
   }),
   libredb: Object.freeze({}),
-  milvus: Object.freeze({}),
   mongodb: Object.freeze({}),
   mssql: Object.freeze({}),
   mysql: Object.freeze({}),
@@ -275,20 +271,6 @@ export const BUNDLED_CREDENTIAL_WARNINGS = Object.freeze({
       kind: "no-secret",
       message:
         "An InfluxDB 3 server started with --without-auth accepts any token or none, so a read-only seed without a token promises a boundary the server does not keep.",
-    }),
-  ] as const),
-  milvus: Object.freeze([
-    Object.freeze({
-      kind: "pair",
-      user: "root",
-      password: "Milvus",
-      message:
-        "This is the documented default root credential every Milvus server starts with, and it stays valid until an administrator changes it, so anyone who knows Milvus can sign in with it. Change the root password on the server, or connect as a user of your own.",
-    }),
-    Object.freeze({
-      kind: "no-secret",
-      message:
-        "A Milvus server with authorization off, its default, accepts any credential or none, so a read-only seed without a password promises a boundary the server does not keep.",
     }),
   ] as const),
   oxia: Object.freeze([

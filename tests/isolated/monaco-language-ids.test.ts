@@ -347,7 +347,7 @@ describe("the installed editor's language ids", () => {
       const language = censusOf(id).editorLanguage;
       return language?.console === true ? [language.id] : [];
     });
-    expect(consoles.length).toBeGreaterThan(0);
+    // None since the last console engine moved into its provider package; the four named ids are held either way.
     for (const id of [...consoles, "oxia", "s3", KUBECTL_LANGUAGE_ID, FIRESTORE_LANGUAGE_ID]) {
       expect(basic.has(id)).toBe(false);
       expect(rich).not.toContain(id);

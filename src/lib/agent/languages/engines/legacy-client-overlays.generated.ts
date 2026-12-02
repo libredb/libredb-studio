@@ -51,7 +51,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
   }),
   kubernetes: Object.freeze({ family: "kubectl", overlay: Object.freeze({}) }),
   libredb: Object.freeze({ family: "libredbkv", overlay: Object.freeze({}) }),
-  milvus: Object.freeze({ family: "milvusrpc", overlay: Object.freeze({}) }),
   mongodb: Object.freeze({ family: "mongo", overlay: Object.freeze({}) }),
   mssql: Object.freeze({
     family: "sql",

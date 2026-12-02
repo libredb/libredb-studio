@@ -34,7 +34,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
   influxdb3: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   kubernetes: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   libredb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  milvus: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   mongodb: Object.freeze({
     scheme: "mongodb",
     urlTls: null,

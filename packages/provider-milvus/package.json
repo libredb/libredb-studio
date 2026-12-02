@@ -12,6 +12,9 @@
   "scripts": {
     "build": "node build.mjs",
     "descriptor": "node scripts/generate-milvus-descriptor.mjs",
+    "live:milvus": "bun tests/live/milvus-live.ts",
+    "live:mcp-read": "bun tests/live/milvus-mcp-read.ts",
+    "evidence:milvus": "bun tests/live/milvus-evidence.ts",
     "evidence:vector": "bun tests/live/vector-evidence.ts",
     "evidence:routes": "bun tests/live/vector-routes.ts",
     "evidence:corpus": "bun tests/live/vector-corpus.ts"

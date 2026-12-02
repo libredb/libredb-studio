@@ -2263,12 +2263,12 @@ services:
   # tag v3.0.2 with three measured changes: a named volume per server, because the image runs
   # as uid 999 and the script's bind mount crashed it with exit code 134; image v3.0.2, where
   # the script at that tag pins v3.0.1; and, for TLS, REST on a listener of its own, because
-  # TLS forces separate ports. docker/milvus/README.md describes the servers, the seeded
-  # objects, the users and the certificates.
+  # TLS forces separate ports. packages/provider-milvus/tests/fixtures/docker/README.md
+  # describes the servers, the seeded objects, the users and the certificates.
   # ---------------------------------------------------------------------------------------
   milvus:
     # Pinned to the exact build the vector fixtures were captured from, by tag and by digest:
-    # the captures under tests/fixtures/vector are claims about 3.0.2.
+    # the captures under packages/provider-milvus/tests/fixtures/vector are claims about 3.0.2.
     image: milvusdb/milvus:v3.0.2@sha256:5f13bf88e110a517911c3e6dd8172454e90042c21e606a868084615a4302c8a0
     container_name: libredb-milvus
     # During the research the embedded etcd of one server stalled on fdatasync for 7.8 s, lost
@@ -2288,8 +2288,8 @@ services:
       COMMON_SECURITY_AUTHORIZATIONENABLED: "true"
     volumes:
       - milvus-data:/var/lib/milvus
-      - ./docker/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
-      - ./docker/milvus/user.yaml:/milvus/configs/user.yaml
+      - ./packages/provider-milvus/tests/fixtures/docker/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
+      - ./packages/provider-milvus/tests/fixtures/docker/user.yaml:/milvus/configs/user.yaml
     ports:
       # gRPC and REST share 19530. The management port 9091 answers without authentication on
       # 3.0.2, so it is published on loopback alone, as 19091, for the live check's telemetry
@@ -2315,8 +2315,9 @@ services:
       memswap_limit: 4G
 
   milvus-seed:
-    # One-shot seed (docker/milvus/seed.py) in a pinned Python image, which installs pymilvus
-    # and its dependencies from docker/milvus/requirements.txt, pinned with hashes. It creates
+    # One-shot seed (packages/provider-milvus/tests/fixtures/docker/seed.py) in a pinned
+    # Python image, which installs pymilvus and its dependencies from
+    # packages/provider-milvus/tests/fixtures/docker/requirements.txt, pinned with hashes. It creates
     # what is missing and leaves what exists, so it may run again on a seeded server, and it
     # generates the passwords of the users reader and nobody into the milvus-credentials volume.
     # pip writes to stderr, so `run ... milvus-seed ... --manifest` prints the manifest alone.
@@ -2329,7 +2330,7 @@ services:
       milvus:
         condition: service_healthy
     volumes:
-      - ./docker/milvus:/seed:ro
+      - ./packages/provider-milvus/tests/fixtures/docker:/seed:ro
       - milvus-credentials:/credentials
     environment: &seed-env
       PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -2353,14 +2354,15 @@ services:
 
   milvus-certs:
     # Generates a throwaway CA, the servers' certificate and the client certificates into a
-    # named volume at first start (docker/milvus/certs.sh), so no private key is ever committed.
+    # named volume at first start (packages/provider-milvus/tests/fixtures/docker/certs.sh), so
+    # no private key is ever committed.
     image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
     container_name: libredb-milvus-certs
     profiles: ["milvus-tls"]
     restart: "no"
     volumes:
       - milvus-certs:/certs
-      - ./docker/milvus:/milvus:ro
+      - ./packages/provider-milvus/tests/fixtures/docker:/milvus:ro
     entrypoint: ["sh", "/milvus/certs.sh", "/certs"]
     <<: &vector-one-shot-limits
       deploy:
@@ -2392,8 +2394,8 @@ services:
     volumes:
       - milvus-tls-data:/var/lib/milvus
       - milvus-certs:/milvus/tls:ro
-      - ./docker/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
-      - ./docker/milvus/user.yaml:/milvus/configs/user.yaml
+      - ./packages/provider-milvus/tests/fixtures/docker/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
+      - ./packages/provider-milvus/tests/fixtures/docker/user.yaml:/milvus/configs/user.yaml
     ports:
       - "127.0.0.1:19531:19530"
       - "127.0.0.1:19541:8080"
@@ -2422,8 +2424,8 @@ services:
     volumes:
       - milvus-mtls-data:/var/lib/milvus
       - milvus-certs:/milvus/tls:ro
-      - ./docker/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
-      - ./docker/milvus/user.yaml:/milvus/configs/user.yaml
+      - ./packages/provider-milvus/tests/fixtures/docker/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml
+      - ./packages/provider-milvus/tests/fixtures/docker/user.yaml:/milvus/configs/user.yaml
     ports:
       - "127.0.0.1:19532:19530"
     healthcheck: *milvus-health

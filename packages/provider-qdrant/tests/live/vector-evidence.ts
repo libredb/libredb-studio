@@ -11,7 +11,8 @@
  * derived cell that differs from REST, or an index kind the description contradicts stops the run before anything is
  * written.
  *
- * The Qdrant half of Studio's tests/live/vector-evidence.ts, which captured the package's tests/fixtures/vector/.
+ * The Qdrant half of what was Studio's tests/live/vector-evidence.ts, which captured the package's
+ * tests/fixtures/vector/.
  * The seed's manifest is printed by the command tests/fixtures/docker/README.md gives into a file outside the
  * repository, which `--manifest` names; the run checks it was printed from the build the running server is.
  *

@@ -2184,12 +2184,14 @@ describe("QueryEditor", () => {
       const language = censusOf(id).editorLanguage;
       return language === null ? [] : [language];
     });
+    // The order is held over the console languages the census states, none since the last console engine moved into
+    // its provider package.
     const consoles = new Set(stated.filter((language) => language.console).map((language) => language.id));
-    expect(consoles.size).toBeGreaterThan(0);
     expect([...capturedLanguageRegistrations].sort()).toEqual(stated.map((language) => language.id).sort());
-    expect(capturedLanguageRegistrations.findIndex((id) => consoles.has(id))).toBe(
-      capturedLanguageRegistrations.length - consoles.size,
-    );
+    expect(capturedLanguageRegistrations).toEqual([
+      ...capturedLanguageRegistrations.filter((id) => !consoles.has(id)),
+      ...capturedLanguageRegistrations.filter((id) => consoles.has(id)),
+    ]);
   });
 
   test("registers a console a served package engine states as data before the editor mounts, after the registry's languages", () => {

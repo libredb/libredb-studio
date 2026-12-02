@@ -1,7 +1,7 @@
 /**
  * Writes tests/fixtures/corpus/qdrant-docs.json (tests/evidence/corpus-derive.ts): the Qdrant documentation blocks as
- * derived data, beside the sha256 of each source snippet. The Qdrant half of Studio's tests/live/vector-corpus.ts,
- * which wrote the file first under this same path.
+ * derived data, beside the sha256 of each source snippet. The Qdrant half of what was Studio's
+ * tests/live/vector-corpus.ts, which wrote the file first under this same path.
  *
  * Run by hand, never by `bun run test`, from the package directory, over the snippet directory of the pinned
  * documentation commit, as a checkout holds it or flattened one file per snippet (corpus-derive.ts, flatName):

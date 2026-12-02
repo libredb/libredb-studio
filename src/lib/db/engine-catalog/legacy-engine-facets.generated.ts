@@ -16,7 +16,6 @@ import { INFLUXDB_ENGINE_FACETS } from "@/lib/db/providers/timeseries/influxdb/i
 import { INFLUXDB3_ENGINE_FACETS } from "@/lib/db/providers/timeseries/influxdb/influxdb3-engine-facets";
 import { KUBERNETES_ENGINE_FACETS } from "@/lib/db/providers/platform/kubernetes/engine-facets";
 import { LIBREDB_ENGINE_FACETS } from "@/lib/db/providers/embedded/libredb-engine-facets";
-import { MILVUS_ENGINE_FACETS } from "@/lib/db/providers/vector/milvus/engine-facets";
 import { MONGODB_ENGINE_FACETS } from "@/lib/db/providers/document/mongodb/engine-facets";
 import { MSSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/mssql-engine-facets";
 import { MYSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/mysql-engine-facets";
@@ -52,7 +51,6 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   influxdb3: INFLUXDB3_ENGINE_FACETS,
   kubernetes: KUBERNETES_ENGINE_FACETS,
   libredb: LIBREDB_ENGINE_FACETS,
-  milvus: MILVUS_ENGINE_FACETS,
   mongodb: MONGODB_ENGINE_FACETS,
   mssql: MSSQL_ENGINE_FACETS,
   mysql: MYSQL_ENGINE_FACETS,

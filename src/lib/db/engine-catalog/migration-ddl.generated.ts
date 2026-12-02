@@ -192,15 +192,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     transactionWrapper: null,
     reasons: Object.freeze(["The embedded engine speaks a JSON command grammar, not SQL DDL."] as const),
   }),
-  milvus: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Milvus: Cannot generate table DDL. A collection's schema is declared through Milvus's own collection API, not SQL DDL, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A collection's schema is declared through Milvus's own collection API, not SQL DDL, so there is no column definition to change.",
-    ] as const),
-  }),
   mongodb: Object.freeze({
     tableDdl: "refused",
     refusal:

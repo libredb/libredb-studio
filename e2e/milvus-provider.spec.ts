@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { CREDENTIAL_WARNINGS } from "../src/lib/db/credential-warnings";
 import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
@@ -10,9 +11,21 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * refusal a password without TLS gets is checked through Test Connection, which the server answers before any
  * socket opens, so no Milvus is needed. It runs on the second server because Test Connection spends the shared
  * account's per-process rate-limit bucket, and it signs in as the admin for the reason e2e/neo4j-provider.spec.ts
- * gives. The documented default pair is read from the credential record, never written here.
+ * gives. The documented default pair is read from the Milvus provider package's manifest, never written here, from the
+ * working directory, the repository root Playwright runs from, since Playwright loads a spec as CommonJS.
  */
-const pair = CREDENTIAL_WARNINGS.milvus?.find((entry) => entry.kind === "pair");
+interface CredentialWarning {
+  readonly kind: string;
+  readonly user?: string;
+  readonly password?: string;
+  readonly message: string;
+}
+const manifest = JSON.parse(
+  readFileSync(path.join(process.cwd(), "packages/provider-milvus/libredb-provider.json"), "utf8"),
+) as {
+  readonly engines: readonly { readonly connection: { readonly credentialWarnings: readonly CredentialWarning[] } }[];
+};
+const pair = manifest.engines[0]?.connection.credentialWarnings.find((entry) => entry.kind === "pair");
 // The refusal names "the password", so the stand-in is one that sentence cannot contain.
 const TEST_PASSWORD = "password-second";
 
@@ -69,7 +82,9 @@ test.describe("Milvus in the connection dialog", () => {
   });
 
   test("the credential warning shows before Test Connection for the documented default pair", async ({ page }) => {
-    if (pair?.kind !== "pair") throw new Error("the milvus record declares no pair");
+    if (pair?.kind !== "pair" || pair.user === undefined || pair.password === undefined) {
+      throw new Error("the Milvus package's manifest declares no pair");
+    }
     const dialog = page.locator('[role="dialog"]');
     await dialog.locator("#user").fill(pair.user);
     await dialog.locator("#password").fill(pair.password);

@@ -4236,9 +4236,10 @@ describe("the census", () => {
         return row.console === undefined || row.console.spec.id === monacoId;
       }),
     ).toEqual([]);
-    // Vacuity: some language is a console dialect and some is not, and the accents differ.
+    // Vacuity: the accents differ. No shipped language is a console dialect since the last console engine moved into its
+    // provider package, so the console half is compared on rows that state none.
     const languages = SHIPPED_DATABASE_TYPES.map((type) => declared(type).editor.language);
-    expect(sorted([...new Set(languages.map((language) => language.console))])).toEqual(["false", "true"]);
+    expect(sorted([...new Set(languages.map((language) => language.console))])).toEqual(["false"]);
     expect(new Set(languages.map((language) => language.accent)).size).toBeGreaterThan(1);
   });
 

@@ -192,3 +192,23 @@ test("modbus lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "modbusread"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "modbusread"))).toBe(false);
 });
+
+test("milvus lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-milvus", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["milvus", "milvusrpc"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("milvus");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["milvus"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "milvus")).toMatchObject({
+    type: "milvus",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "milvusrpc"))).toBe(false);
+});

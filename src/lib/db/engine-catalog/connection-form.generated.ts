@@ -510,45 +510,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  milvus: Object.freeze({
-    displayName: "Milvus",
-    defaults: Object.freeze({ port: 19530 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([Object.freeze({ field: "password", text: "Password or token" })] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "host",
-          text: "A name or address, or a pasted http:// or https:// address such as a Zilliz Cloud endpoint, which is split into Host and Port. Port 9091 is Milvus's management port, which Studio never dials.",
-        }),
-        Object.freeze({
-          field: "user",
-          text: "Optional. At most 32 characters, starting with a letter. Leave it empty to put a token in Password or token.",
-        }),
-        Object.freeze({
-          field: "password",
-          text: "Milvus receives the password or token on every call, so a password needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection.",
-        }),
-        Object.freeze({
-          field: "database",
-          text: "Optional; empty means default. A dbName in a request body overrides it.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze(["http", "https"] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   mongodb: Object.freeze({
     displayName: "MongoDB",
     defaults: Object.freeze({ port: 27017 }),

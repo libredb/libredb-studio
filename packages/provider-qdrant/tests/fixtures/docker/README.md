@@ -1,7 +1,7 @@
 # Qdrant fixtures
 
 The live Qdrant servers of `database-compose.yml`, the one-shots that seed them and generate their keys, and the scripts those one-shots run.
-Studio's vector family captures (`tests/fixtures/vector/`), this package's captures (`tests/fixtures/qdrant/`, `tests/fixtures/surface/` and `tests/fixtures/vector/`), its live checks (`tests/live/`) and every hand pass run against these servers, so each seeded collection below exists for a rule and says which.
+This package's captures (`tests/fixtures/qdrant/`, `tests/fixtures/surface/` and `tests/fixtures/vector/`), its live checks (`tests/live/`) and every hand pass run against these servers, so each seeded collection below exists for a rule and says which.
 
 ## The servers
 

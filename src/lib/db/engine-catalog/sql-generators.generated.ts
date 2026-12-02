@@ -31,7 +31,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   influxdb3: null,
   kubernetes: null,
   libredb: null,
-  milvus: null,
   mongodb: null,
   mssql: Object.freeze({
     quote: "generatorQuote",

@@ -13,7 +13,6 @@ import { INFLUXDB_SERVER_OVERLAY } from "@/lib/agent/languages/influxql/engines/
 import { INFLUXDB3_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/influxdb3";
 import { KUBERNETES_SERVER_OVERLAY } from "@/lib/agent/languages/kubectl/engines/kubernetes";
 import { LIBREDB_SERVER_OVERLAY } from "@/lib/agent/languages/libredbkv/engines/libredb";
-import { MILVUS_SERVER_OVERLAY } from "@/lib/agent/languages/milvusrpc/engines/milvus";
 import { MONGODB_SERVER_OVERLAY } from "@/lib/agent/languages/mongo/engines/mongodb";
 import { MSSQL_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/mssql";
 import { MYSQL_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/mysql";
@@ -45,7 +44,6 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   influxdb3: Object.freeze({ ...INFLUXDB3_SERVER_OVERLAY }),
   kubernetes: Object.freeze({ ...KUBERNETES_SERVER_OVERLAY }),
   libredb: Object.freeze({ ...LIBREDB_SERVER_OVERLAY }),
-  milvus: Object.freeze({ ...MILVUS_SERVER_OVERLAY }),
   mongodb: Object.freeze({ ...MONGODB_SERVER_OVERLAY }),
   mssql: Object.freeze({ ...MSSQL_SERVER_OVERLAY }),
   mysql: Object.freeze({ ...MYSQL_SERVER_OVERLAY }),

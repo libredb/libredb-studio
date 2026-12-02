@@ -1,6 +1,7 @@
 /**
  * The Milvus package's seam guard (vector-family spec E3, E15, E19, 5.11), on the legacy Milvus guard's shape, over
- * every source file of the package: its modules, its build and notices, its generator, its tests and its helpers.
+ * every source file of the package: its modules, its build and notices, its generator, its tests and its helpers, its
+ * live harness and the two capture probes its recording kits run.
  *
  * Each list below is held exactly, so a stray importer fails by name and a named file that stops importing fails too:
  * who imports @grpc/grpc-js, who imports @grpc/proto-loader, who imports the SDK's gRPC entry, who imports protobufjs,
@@ -39,19 +40,43 @@ const DESCRIPTOR_TEST = "tests/unit/descriptor.test.ts";
 const WIRE_FIELDS_TEST = "tests/unit/wire-fields.test.ts";
 const BUILD_TEST = "tests/unit/build.test.ts";
 const NODE_RUNTIME_TEST = "tests/integration/node-runtime.test.ts";
+/** The capture harness, run by hand, which drives grpc-js with the definition the generator builds. */
+const HARNESS = "tests/live/milvus-evidence.ts";
+/** The agent boundary's and the data scope's capture probes, each run by hand through its run.sh. */
+const AGENT_PROBE = "tests/fixtures/milvus/agent-boundary-probe.ts";
+const SCOPE_PROBE = "tests/fixtures/milvus/mcp-scope-probe.ts";
 /** Holds the hand-written PlaceholderGroup encoder to protobufjs's bytes. */
 const PLACEHOLDER_TEST = "tests/unit/placeholder-group.test.ts";
 const THIS_FILE = "tests/unit/seam-guard.test.ts";
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
 
-const GRPC_IMPORTERS = [ADAPTER_TEST, TLS_TEST, EGRESS_TEST, HANDSHAKE_CASES, NODE_RUNTIME_TEST];
-const PROTO_LOADER_IMPORTERS = [ADAPTER, DESCRIPTOR, GENERATOR, ADAPTER_TEST, HANDSHAKE_CASES, DESCRIPTOR_TEST];
+const GRPC_IMPORTERS = [
+  HARNESS,
+  AGENT_PROBE,
+  SCOPE_PROBE,
+  ADAPTER_TEST,
+  TLS_TEST,
+  EGRESS_TEST,
+  HANDSHAKE_CASES,
+  NODE_RUNTIME_TEST,
+];
+const PROTO_LOADER_IMPORTERS = [
+  ADAPTER,
+  DESCRIPTOR,
+  GENERATOR,
+  HARNESS,
+  AGENT_PROBE,
+  SCOPE_PROBE,
+  ADAPTER_TEST,
+  HANDSHAKE_CASES,
+  DESCRIPTOR_TEST,
+];
 /** The SDK's gRPC entry imports grpc-js, so a module that imports it is on the driver's side. */
 const SDK_GRPC_IMPORTERS = [ADAPTER, CONNECTION];
-const PROTOBUFJS_IMPORTERS = [GENERATOR, PLACEHOLDER_TEST];
+const PROTOBUFJS_IMPORTERS = [GENERATOR, HARNESS, AGENT_PROBE, SCOPE_PROBE, PLACEHOLDER_TEST];
 const DESCRIPTOR_IMPORTERS = [ADAPTER];
 const DESCRIPTOR_READERS = [GENERATOR, BUILD_STEPS, NOTICES, BUILD_TEST, DESCRIPTOR_TEST, WIRE_FIELDS_TEST, THIS_FILE];
-const GENERATOR_IMPORTERS = [DESCRIPTOR_TEST];
+const GENERATOR_IMPORTERS = [HARNESS, AGENT_PROBE, SCOPE_PROBE, DESCRIPTOR_TEST];
 /** The modules that may value-import the driver's side: the wire, the one module the record imports it by. */
 const DRIVER_SIDE = [ADAPTER, CONNECTION];
 const DRIVER_SIDE_IMPORTERS = [WIRE];

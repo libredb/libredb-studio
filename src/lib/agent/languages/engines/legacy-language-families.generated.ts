@@ -15,7 +15,6 @@ export interface LegacyLanguageFamilies {
   readonly influxql: ModuleLanguageFamily<"influxql">;
   readonly kubectl: KubectlFamily;
   readonly libredbkv: ModuleLanguageFamily<"libredbkv">;
-  readonly milvusrpc: ModuleLanguageFamily<"milvusrpc">;
   readonly mongo: MongoFamily;
   readonly netconfrpc: ModuleLanguageFamily<"netconfrpc">;
   readonly opcuaread: ModuleLanguageFamily<"opcuaread">;

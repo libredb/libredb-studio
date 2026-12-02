@@ -7,7 +7,7 @@
  * message, no token and no address but a validated `host:port` (SB1-6.2). The server's `details` is read only to
  * classify: for UNAUTHENTICATED against a closed prefix list, and for grpc-js's local texts; it is never shown.
  *
- * The local text tables are copies of the Milvus provider's (src/lib/db/providers/vector/milvus/errors.ts), made under
+ * The local text tables are copies of the Milvus provider's (packages/provider-milvus/src/error-table.ts), made under
  * the isolation rule.
  */
 import {

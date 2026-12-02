@@ -1,8 +1,8 @@
 /**
  * The one reader of the package's tests/fixtures/milvus/ (vector-family spec 7.3): what Milvus 3.0.2 answered
  * @grpc/grpc-js before any provider code ran, one surface per file, captured by Studio's tests/live/milvus-evidence.ts
- * and copied here byte for byte. A row whose Bun and Node answers differed is written twice, `<name>.bun.json` and
- * `<name>.node.json`; any other once, `<name>.json`.
+ * and copied here byte for byte; that harness is the package's own tests/live/milvus-evidence.ts now. A row whose Bun
+ * and Node answers differed is written twice, `<name>.bun.json` and `<name>.node.json`; any other once, `<name>.json`.
  * `reviveMilvusFixture` turns the files back into what grpc-js hands over with the adapter's loader options, so a test
  * replays an answer through `recordedMilvusWire` and the real adapter, and a failure through `toMilvusError`.
  */

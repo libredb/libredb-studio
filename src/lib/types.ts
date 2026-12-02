@@ -128,10 +128,10 @@ export type DatabaseType =
   // with none, the server's home database is used. Every write is refused before it is sent,
   // whatever `readOnly` says.
   | "neo4j"
-  // Milvus (vector-family spec 5). A vector database read over its gRPC API by its provider's own client. Its editor
-  // text is Milvus's own `POST /v2/vectordb/<route>` request with one JSON body, so it declares `queryLanguage:
-  // "json"` with a `queryDialect` of its own. The connection is one endpoint plus TLS, an optional user and a password
-  // or token, and an optional database; `readOnly` is a mode its provider enforces.
+  // Milvus (vector-family spec 5). A vector database read over its gRPC API, served from its provider package by the
+  // package's own client. Its editor text is Milvus's own `POST /v2/vectordb/<route>` request with one JSON body, so it
+  // declares `queryLanguage: "json"` with a `queryDialect` of its own. The connection is one endpoint plus TLS, an
+  // optional user and a password or token, and an optional database; `readOnly` is a mode its provider enforces.
   | "milvus"
   // Qdrant (vector-family spec 6). A vector database read over its REST API, served from its provider package by the
   // package's own client. Its editor text is Qdrant's own `METHOD /path` request with one JSON body, so it declares

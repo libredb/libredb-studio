@@ -37,10 +37,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["embedded/libredb-command.ts"],
   },
   {
-    file: "src/lib/agent/languages/milvusrpc/adapter.ts",
-    modules: ["vector/milvus/metadata-request.ts"],
-  },
-  {
     file: "src/lib/agent/languages/netconfrpc/adapter.ts",
     modules: ["network/netconf/agent-statement.ts"],
   },
@@ -124,12 +120,7 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/destructive-commands.ts",
-    modules: [
-      "document/firestore/destructive.ts",
-      "keyvalue/etcd/destructive.ts",
-      "objectstore/s3/destructive.ts",
-      "vector/milvus/destructive.ts",
-    ],
+    modules: ["document/firestore/destructive.ts", "keyvalue/etcd/destructive.ts", "objectstore/s3/destructive.ts"],
   },
   {
     file: "src/lib/db/driver-errors/index.ts",
@@ -156,7 +147,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "platform/kubernetes/editor-language.ts",
       "timeseries/influxdb/influxql-editor-language.ts",
       "timeseries/prometheus/editor-language.ts",
-      "vector/milvus/editor-language.ts",
     ],
   },
   {
@@ -194,7 +184,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "timeseries/influxdb/influxdb-engine-facets.ts",
       "timeseries/influxdb/influxdb3-engine-facets.ts",
       "timeseries/prometheus/engine-facets.ts",
-      "vector/milvus/engine-facets.ts",
     ],
   },
   {
@@ -246,7 +235,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "stream/rabbitmq/index.ts",
       "timeseries/influxdb/index.ts",
       "timeseries/prometheus/index.ts",
-      "vector/milvus/index.ts",
     ],
   },
   {
@@ -272,10 +260,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/operations/libredbkv-admission.ts",
     modules: ["embedded/libredb-command.ts"],
-  },
-  {
-    file: "src/lib/db/operations/milvusrpc-admission.ts",
-    modules: ["vector/milvus/metadata-request.ts"],
   },
   {
     file: "src/lib/db/operations/mongo-admission.ts",
@@ -331,7 +315,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "stream/rabbitmq/generators.ts",
       "timeseries/influxdb/influxql-generators.ts",
       "timeseries/prometheus/generators.ts",
-      "vector/milvus/generators.ts",
     ],
   },
   {
