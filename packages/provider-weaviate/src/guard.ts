@@ -1,4 +1,4 @@
-import { RequestRefusal } from "./sdk-pending/console/dialect";
+import { RequestRefusal } from "@libredb/provider-sdk/console";
 import { parseWeaviateRequest, weaviatePhase0 } from "./request";
 
 /**

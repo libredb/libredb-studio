@@ -14,7 +14,7 @@
  * and the result says it may be such a value. Rows are built on `Object.create(null)`; the conversion stops at the
  * byte budget and drops the rest whole; text cells are cut at their bound with a marker; vector cells never are.
  */
-import { utf8ByteLength } from "./sdk-pending/console/bounds";
+import { utf8ByteLength } from "@libredb/provider-sdk/console";
 import { QueryError } from "./errors";
 import { countLabel } from "@libredb/provider-sdk/vector";
 import type { VectorColumnShape } from "@libredb/provider-sdk/calls";

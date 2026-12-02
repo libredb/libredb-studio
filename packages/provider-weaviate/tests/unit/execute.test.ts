@@ -5,7 +5,7 @@
  * session, one permit for the whole request, one deadline fixed before the queue, and a cancel by `queryId`.
  */
 import { describe, expect, test } from "bun:test";
-import { RequestRefusal } from "../../src/sdk-pending/console/dialect";
+import { RequestRefusal } from "@libredb/provider-sdk/console";
 import { ConnectionError, QueryCancelledError, QueryError, TimeoutError } from "../../src/errors";
 import type { WeaviateAnswer, WeaviateRequest } from "../../src/client";
 import {

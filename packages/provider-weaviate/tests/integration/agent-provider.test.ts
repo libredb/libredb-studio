@@ -8,6 +8,7 @@
  * sends neither a read-only execute.
  */
 import { describe, expect, test } from "bun:test";
+import { RequestRefusal } from "@libredb/provider-sdk/console";
 import type { TextResponse as NodeResponse } from "@libredb/provider-sdk/net";
 import type { WeaviateAnswer } from "../../src/client";
 import { ExecutionProfileError, QueryError, RefusedBeforeSendError } from "../../src/errors";
@@ -276,7 +277,8 @@ describe("one agent request", () => {
       }),
     );
     const error = await rejection(provider.queryReadOnly('POST /v1/aggregate/Tenanted {"tenant": "cold"}', BUDGET));
-    expect(error).toBeInstanceOf(QueryError);
+    // The request's rule refuses it as the SDK's console refusal, which the record raises as the query kind.
+    expect(error).toBeInstanceOf(RequestRefusal);
     expect((error as Error).message).toBe(
       'The tenant "cold" is COLD. Studio does not activate a tenant by reading it, so nothing was read: set the tenant HOT on the server first.',
     );

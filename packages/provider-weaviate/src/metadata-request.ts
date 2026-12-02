@@ -19,7 +19,7 @@
  * the server proves before every agent request (the provider's `metadata-read.ts`); this is what lets the model read
  * why it was refused, before anything is sent.
  */
-import { RequestRefusal } from "./sdk-pending/console/dialect";
+import { RequestRefusal } from "@libredb/provider-sdk/console";
 import type { WeaviateConsoleOp } from "./ops";
 import { parseWeaviateRequest, type WeaviatePlan, weaviatePhase0 } from "./request";
 

@@ -8,6 +8,7 @@
  * outcome is compared as the host now reads it. The run time is dropped, since it differs on every run.
  */
 import type { TlsSettings } from "@libredb/provider-sdk/calls";
+import { RequestRefusal } from "@libredb/provider-sdk/console";
 import type { TextRequest, TextResponse, TextTransport, TextTransportOptions } from "@libredb/provider-sdk/net";
 import type { TransportFailureKind } from "@libredb/provider-sdk/net";
 import { WeaviateFailure } from "../../src/errors";
@@ -180,9 +181,13 @@ async function callOf(provider: ServedProvider, step: WeaviateStep): Promise<unk
   }
 }
 
-/** A failure's kind and words: the own failure's kind, which `ownError` matched to the record's, or the record's. */
+/**
+ * A failure's kind and words: the own failure's kind, which `ownError` matched to the record's, the query kind of the
+ * SDK's console refusal, which `ownError` matched to it the same way, or the record's.
+ */
 function errorOf(step: string, error: unknown): ReplayedOutcome {
   if (error instanceof WeaviateFailure) return { step, error: { kind: error.kind, message: error.message } };
+  if (error instanceof RequestRefusal) return { step, error: { kind: "query", message: error.message } };
   const { kind, message } = refusalOf(error);
   return { step, error: { kind: String(kind), message } };
 }

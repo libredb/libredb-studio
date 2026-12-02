@@ -13,6 +13,7 @@
  * GraphQL, under HTTP 200. Several 404s carry no body at all (a collection, an object, an alias or a tenant that
  * does not exist), so the operation words what was not found. The status decides, the words refine it.
  */
+import { RequestRefusal } from "@libredb/provider-sdk/console";
 import { type WeaviateAnswer, WeaviateError, type WeaviateErrorCategory } from "./client";
 import { isEgressRefusal } from "./egress";
 import {
@@ -265,14 +266,14 @@ function transportError(error: WeaviateTransportFailure, context: WeaviateErrorC
 
 /**
  * What a person reads for a failure. A `WeaviateError` and a `WeaviateTransportFailure` are worded by the table; any
- * other of the package's own failures (a refusal raised before the wire) and a refusal of the call's egress service
- * (`egress.ts`) are returned as they are; anything else is a failure this provider did not expect, reported without
- * its text.
+ * other of the package's own failures and a refusal of the console grammar or of the request's rules (the SDK's
+ * `RequestRefusal`), each a refusal raised before the wire, and a refusal of the call's egress service (`egress.ts`)
+ * are returned as they are; anything else is a failure this provider did not expect, reported without its text.
  */
 export function toProviderError(error: unknown, context: WeaviateErrorContext): Error {
   if (error instanceof WeaviateError) return answerError(error, context);
   if (error instanceof WeaviateTransportFailure) return transportError(error, context);
-  if (error instanceof WeaviateFailure || isEgressRefusal(error)) return error;
+  if (error instanceof WeaviateFailure || error instanceof RequestRefusal || isEgressRefusal(error)) return error;
   return new QueryError("The request to Weaviate failed in a way Studio does not recognise.");
 }
 

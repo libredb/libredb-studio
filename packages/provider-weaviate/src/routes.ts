@@ -1,5 +1,10 @@
-import type { ConsoleDialectSpec, QueryKeySpec, RouteSpec } from "./sdk-pending/console/dialect";
-import { type RefusedRouteClass, refusedRouteSentenceFor } from "./sdk-pending/console/route-pattern";
+import {
+  type ConsoleDialectSpec,
+  type QueryKeySpec,
+  type RefusedRouteClass,
+  type RouteSpec,
+  refusedRouteSentenceFor,
+} from "@libredb/provider-sdk/console";
 import type { WeaviateConsoleOp, WeaviateOp } from "./ops";
 
 /**
@@ -298,7 +303,7 @@ export const WEAVIATE_RUNS =
   "This console runs Weaviate's read requests only, with GET and POST: the meta, schema, shard, tenant, alias and node " +
   "reads, object list and read by id, the bm25, hybrid, near-vector and near-object searches, and aggregate counts.";
 
-/** The routes version 1 does not run, by what they are, narrower rows first (`sdk-pending/console/route-pattern.ts`). */
+/** The routes version 1 does not run, by what they are, narrower rows first (`@libredb/provider-sdk/console`'s route pattern). */
 const WEAVIATE_REFUSED_ROUTES: readonly RefusedRouteClass[] = Object.freeze([
   {
     what: "a search that sends its text or media to a model provider",

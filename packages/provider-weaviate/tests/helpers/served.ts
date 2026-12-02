@@ -7,8 +7,8 @@
  * each tree, Source and panel call is the record's call of the same name. Each call is handed a fresh context whose
  * deadline is the connection's query timeout from now, as the legacy provider bounded every call by it, and the
  * egress service a test hands. An answer is read back into the legacy shape (`legacyResult`), and a refusal is
- * thrown as the package's own failure that `toThrown` installed as its cause, so a test still asks for its class;
- * `refusalOf` reads the kind and the words the host reads.
+ * thrown as the package's own failure, or the SDK's console refusal, that `toThrown` installed as its cause, so a test
+ * still asks for its class; `refusalOf` reads the kind and the words the host reads.
  *
  * The socket egress service is a stand-in, as Studio's host hands its own on every call: `passThroughEgress` answers
  * the runtime's own lookup for every host. Studio's address rule is Studio's, held by its own tests.
@@ -40,6 +40,7 @@ import {
   type TreeRequest,
   type TunnelFarEnd,
 } from "@libredb/provider-sdk/calls";
+import { RequestRefusal } from "@libredb/provider-sdk/console";
 import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
@@ -134,9 +135,13 @@ export function refusalOf(error: unknown): {
   };
 }
 
-/** The package's own failure a refusal carries as its cause, as `toThrown` installs it; anything else as itself. */
+/**
+ * The package's own failure a refusal carries as its cause, as `toThrown` installs it, and the SDK's console refusal
+ * it raised as the query kind; anything else as itself.
+ */
 function ownError(error: unknown): unknown {
   const cause = error instanceof Error ? (error as { readonly cause?: unknown }).cause : undefined;
+  if (cause instanceof RequestRefusal && refusalOf(error).kind === "query") return cause;
   return cause instanceof WeaviateFailure && refusalOf(error).kind === cause.kind ? cause : error;
 }
 

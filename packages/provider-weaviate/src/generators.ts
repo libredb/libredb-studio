@@ -2,7 +2,7 @@
  * What a tree click and Generate Request write for a Weaviate collection (#1566 spec 6.4): package code with no caller
  * yet. The manifest states no request functions, since a request function is handed the object's path alone and
  * Generate Request writes from the collection's columns; these two are wired once the request functions take the
- * columns too (stage 1b of the Weaviate move).
+ * columns too (#2954).
  *
  * The click runs at once: `GET /v1/objects` of the collection's first 50 objects. The generator is handed the path
  * and the columns, which carry no tenancy, and a click never names a tenant, so on a multi-tenant collection phase

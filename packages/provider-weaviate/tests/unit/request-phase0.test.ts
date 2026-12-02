@@ -4,8 +4,7 @@
  * body, each read from the text alone. A refusal is a `RequestRefusal` of phase 0 naming its key.
  */
 import { describe, expect, test } from "bun:test";
-import { ConsoleRefusal } from "../../src/sdk-pending/console/parser";
-import { type TaggedJson, toJsonText } from "@libredb/provider-sdk/console";
+import { ConsoleRefusal, type TaggedJson, toJsonText } from "@libredb/provider-sdk/console";
 import {
   parseWeaviateRequest,
   serverClassName,

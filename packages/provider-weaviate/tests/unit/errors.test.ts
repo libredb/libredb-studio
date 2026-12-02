@@ -16,7 +16,10 @@ import {
   QueryCancelledError,
   QueryError,
   TimeoutError,
+  toThrown,
 } from "../../src/errors";
+import { ConsoleRefusal, RequestRefusal } from "@libredb/provider-sdk/console";
+import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import type { TransportFailureKind } from "@libredb/provider-sdk/net";
 import { type WeaviateAnswer, WeaviateError } from "../../src/client";
 import type { WeaviateOp } from "../../src/ops";
@@ -577,5 +580,43 @@ describe("expectOk: the answer when it is a success, else its failure worded", (
     }
     expect(thrown).toBeInstanceOf(AuthenticationError);
     expect((thrown as Error).message).toStartWith("Weaviate refused the API key or token.");
+  });
+});
+
+describe("the console grammar's refusals, which the SDK raises as plain errors", () => {
+  test("toProviderError returns the SDK's request refusal as it is: a refusal raised before the wire", () => {
+    const refusal = new RequestRefusal(
+      "tenant is COLD, and Studio does not activate a tenant by reading it.",
+      1,
+      "tenant",
+    );
+    expect(refusal).not.toBeInstanceOf(QueryError);
+    expect(toProviderError(refusal, CONTEXT)).toBe(refusal);
+    const grammar = new ConsoleRefusal(
+      "unknown-route",
+      "GET /v1/batch is a batch route, which this console does not run.",
+      1,
+      1,
+    );
+    expect(toProviderError(grammar, CONTEXT)).toBe(grammar);
+  });
+
+  test("toThrown raises the SDK's request refusal as the query kind with its words, carrying it as its cause", () => {
+    const refusal = new RequestRefusal("order needs sort.", 0, "order");
+    const thrown = toThrown(refusal) as Error;
+    expect(thrown).not.toBe(refusal);
+    expect(Object.getOwnPropertyDescriptor(thrown, PROVIDER_ERROR_KEY)?.value).toMatchObject({ kind: "query" });
+    expect(thrown.message).toBe("order needs sort.");
+    expect((thrown as { readonly cause?: unknown }).cause).toBe(refusal);
+    expect(Object.getOwnPropertyDescriptor(thrown, "cause")?.enumerable).toBe(false);
+    const grammar = new ConsoleRefusal("malformed-json", "The body is not JSON.", 2, 3);
+    expect(Object.getOwnPropertyDescriptor(toThrown(grammar), PROVIDER_ERROR_KEY)?.value).toMatchObject({
+      kind: "query",
+    });
+  });
+
+  test("toThrown passes anything that is neither the package's own failure nor a console refusal as itself", () => {
+    const defect = new TypeError("a defect");
+    expect(toThrown(defect)).toBe(defect);
   });
 });

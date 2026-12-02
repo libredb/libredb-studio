@@ -34,7 +34,7 @@ import {
 } from "../../src/objects";
 import { WEAVIATE_LIMITER_OPTIONS, weaviateProviderImpl } from "../../src/provider";
 import { WEAVIATE_CLIENT_ROUTES } from "../../src/routes";
-import { RequestRefusal } from "../../src/sdk-pending/console/dialect";
+import { RequestRefusal } from "@libredb/provider-sdk/console";
 import { WeaviateTransportFailure } from "../../src/transport-failures";
 import { expectCalls } from "../helpers/call-log";
 import {

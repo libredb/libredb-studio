@@ -1,8 +1,18 @@
-import { parseConsole, type ConsoleRequest, ConsoleRefusal, consoleTokens } from "./sdk-pending/console/parser";
-import { RequestRefusal } from "./sdk-pending/console/dialect";
-import { utf8ByteLength } from "./sdk-pending/console/bounds";
-import { type TaggedJson, type TaggedObject, taggedNumber, toJsonText } from "@libredb/provider-sdk/console";
-import { hasValue, shownText, taggedReaders } from "./sdk-pending/console/tagged-readers";
+import {
+  type ConsoleRequest,
+  ConsoleRefusal,
+  consoleTokens,
+  hasValue,
+  parseConsole,
+  RequestRefusal,
+  shownText,
+  type TaggedJson,
+  type TaggedObject,
+  taggedNumber,
+  taggedReaders,
+  toJsonText,
+  utf8ByteLength,
+} from "@libredb/provider-sdk/console";
 import { checkDenseElements, vectorNumbers } from "@libredb/provider-sdk/vector";
 import type { Warning } from "@libredb/provider-sdk/calls";
 import type { WeaviateConsoleOp, WeaviateEncodedOp } from "./ops";

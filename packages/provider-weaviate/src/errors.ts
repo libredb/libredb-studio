@@ -8,6 +8,7 @@
  * of Studio's core, and Studio reads only the kind each one carries, which `toThrown` turns every one into at the
  * record's edge.
  */
+import { RequestRefusal } from "@libredb/provider-sdk/console";
 import { type ProviderErrorKind, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
 
 /** The contract kinds the package raises. */
@@ -145,18 +146,27 @@ export class ExecutionProfileError extends WeaviateFailure {
 
 /**
  * A failure as the record throws it: one of the package's own failures as the SDK's `providerError` of its kind and
- * words, with its reason code on the profile's refusal and outcome not-sent on a refusal before anything was sent,
- * carrying the own failure as its `cause` (installed as the `Error` constructor's `cause` option installs it: writable,
- * configurable and not enumerable, since `providerError`'s details hold no cause); anything else as itself: a refusal
- * of the call's egress service, which is Studio's own answer and never the server's, and a defect of the package.
+ * words, with its reason code on the profile's refusal and outcome not-sent on a refusal before anything was sent; a
+ * refusal of the console grammar or of the request's rules, which the SDK's console entry raises as a plain
+ * `RequestRefusal` (its `ConsoleRefusal` too), as the query kind with its words, as the legacy console's refusals were
+ * Studio's query errors; each carrying the failure it was made from as its `cause` (installed as the `Error`
+ * constructor's `cause` option installs it: writable, configurable and not enumerable, since `providerError`'s details
+ * hold no cause); anything else as itself: a refusal of the call's egress service, which is Studio's own answer and
+ * never the server's, and a defect of the package.
  */
 export function toThrown(error: unknown): unknown {
+  if (error instanceof RequestRefusal) return withCause(providerError("query", { message: error.message }), error);
   if (!(error instanceof WeaviateFailure)) return error;
   const thrown = providerError(error.kind, {
     message: error.message,
     ...(error instanceof ExecutionProfileError ? { reasonCode: error.reasonCode } : {}),
     ...(error.kind === "refused-before-send" ? { outcome: "not-sent" as const } : {}),
   });
-  Object.defineProperty(thrown, "cause", { value: error, writable: true, enumerable: false, configurable: true });
+  return withCause(thrown, error);
+}
+
+/** `thrown`, with `cause` installed as the `Error` constructor's option installs it. */
+function withCause(thrown: Error, cause: Error): Error {
+  Object.defineProperty(thrown, "cause", { value: cause, writable: true, enumerable: false, configurable: true });
   return thrown;
 }

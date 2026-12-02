@@ -446,8 +446,8 @@ describe("a GET takes no body and a POST takes one", () => {
 
 describe("the one module that reaches the wire", () => {
   test("only rest-client.ts builds a transport or a path", () => {
-    // Every module of the package's src, the pending SDK copies included: none but the REST client names the SDK's
-    // transport factory or its URL builder, so no other module can put a request on the wire.
+    // Every module of the package's src: none but the REST client names the SDK's transport factory or its URL
+    // builder, so no other module can put a request on the wire.
     const src = join(import.meta.dir, "..", "..", "src");
     const modules = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".ts"));
     const reaching = modules.filter((name) =>

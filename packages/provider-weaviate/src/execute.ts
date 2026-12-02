@@ -1,6 +1,5 @@
-import { RequestRefusal } from "./sdk-pending/console/dialect";
+import { RequestRefusal, type TaggedObject } from "@libredb/provider-sdk/console";
 import { QueryCancelledError, TimeoutError } from "./errors";
-import type { TaggedObject } from "@libredb/provider-sdk/console";
 import type { ProviderLimiter, RunRegistry } from "./limiter";
 import type { WeaviateAnswer, WeaviateRequest, WeaviateSend } from "./client";
 import type { WeaviateConsoleOp, WeaviateOp } from "./ops";
