@@ -453,11 +453,13 @@ describe("the read's time and stop words", () => {
     // 5.9 s left: the read has 5 s, so the count's server timeout is a second short of it.
     await read("POST /collections/plain/points/count", callContext(5_900));
     expect(lines(wire).at(-1)).toBe("POST /collections/plain/points/count?timeout=4");
-    // Under a second left: the time budget's refusal, naming no time, and nothing sent.
+    // Under a second left: refused before anything is sent, in its own words, since no request ran out of time.
     wire.calls.length = 0;
     expect(refusalOf(await rejection(read("GET /", callContext(900))))).toEqual({
-      kind: "time-budget-refusal",
-      message: "Read-only execution exceeded the time budget: no answer within 0ms",
+      kind: "refused-before-send",
+      message:
+        "The read was not sent: Qdrant takes a request's deadline in whole seconds, and the call had less than a second left. Allow it more time.",
+      outcome: "not-sent",
     });
     expect(wire.calls).toEqual([]);
   });

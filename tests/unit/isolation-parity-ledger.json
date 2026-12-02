@@ -1880,7 +1880,7 @@
       "surface": "zeroDeadlineSentence",
       "openedBy": "#2934",
       "legacy": "A request's deadline was measured in milliseconds from the connection's query timeout (qdrantDeadlineMs and qdrantServerTimeout in src/lib/db/providers/vector/qdrant/execute.ts@3752206fa), the server timeout written as max(1, floor(D) - 1) whole seconds of the time D left, so it never named less than one second.",
-      "now": "Deadlines are whole seconds floored from the call's time left: a call with under a second left names 0 and sends nothing, and a budget of 10.9 s names 10 s.",
+      "now": "Deadlines are whole seconds floored from the call's time left, so a budget of 10.9 s names 10 s, and a call with under a second left names 0 and sends nothing: an agent read so left (run_qdrant_read with a timeout_ms under about a second) is refused before sending, outcome not-sent, saying the read was not sent and why, and any other call answers its timeout.",
       "why": "The package reads its time from the call's deadline, which the host hands it, and never sends a request whose server timeout would be under one second."
     },
     {

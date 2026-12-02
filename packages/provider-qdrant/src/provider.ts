@@ -60,14 +60,7 @@ import type {
 } from "./client";
 import { buildQdrantConnectionOptions, QDRANT_MAX_IN_FLIGHT, type QdrantConnectionOptions } from "./connection-options";
 import { answerFailure, expectOk, type QdrantErrorContext, toProviderError } from "./error-table";
-import {
-  ExecutionProfileError,
-  QueryCancelledError,
-  RefusedBeforeSendError,
-  TimeBudgetRefusal,
-  TimeoutError,
-  toThrown,
-} from "./errors";
+import { ExecutionProfileError, QueryCancelledError, RefusedBeforeSendError, TimeoutError, toThrown } from "./errors";
 import { executeQdrant, type QdrantFailure as ExecuteFailure } from "./execute";
 import {
   createEngineTable,
@@ -96,7 +89,7 @@ import {
   readQdrantConsoleFacts,
   readQdrantObjectSource,
 } from "./objects";
-import { type QdrantAgentBudget, TIME_BUDGET_PREFIX } from "./read-only-budget";
+import type { QdrantAgentBudget } from "./read-only-budget";
 import { createRestQdrantClient, type QdrantTransportFactory } from "./rest-client";
 import type { QueryResult } from "./results";
 import { QDRANT_CONSOLE, QDRANT_ROUTES } from "./routes";
@@ -161,6 +154,12 @@ interface Built {
 }
 
 const NO_ESTIMATE = "Qdrant composes no estimating plan for the agent";
+/**
+ * The refusal of an agent read whose call has under a second left: a request's deadline is whole seconds
+ * (src/time.ts), so no request is sent, and the answer says so rather than that one ran out of time.
+ */
+const NO_WHOLE_SECOND =
+  "The read was not sent: Qdrant takes a request's deadline in whole seconds, and the call had less than a second left. Allow it more time.";
 const CANCELLED = "The request to Qdrant was cancelled.";
 
 /** The timeout of a request that had `ms` of time, in the error table's words for its deadline. */
@@ -458,9 +457,7 @@ async function readOnlyExecute(
       maxResultRows: readOnly.budget.maxRows,
       maxResultBytes: readOnly.budget.maxBytes,
     };
-    if (budget.statementTimeoutMs === 0) {
-      throw new TimeBudgetRefusal(`${TIME_BUDGET_PREFIX}: no answer within ${budget.statementTimeoutMs}ms`);
-    }
+    if (budget.statementTimeoutMs === 0) throw new RefusedBeforeSendError(NO_WHOLE_SECOND);
     return answerOf(await agentRead(built, session, statement, reading.plan.route.op, budget, ctx));
   } catch (error) {
     throw toThrown(error);
