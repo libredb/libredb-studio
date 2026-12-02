@@ -15,8 +15,9 @@
  * and quorum queues of `/` (with `--plugin=absent`, against a broker without rabbitmq_stream_management, none), with
  * no AMQP port it answers the manifest's caution, and as `studio-reader` it answers no caution; the tree's two virtual
  * hosts, each one's counts, and the streams of `/` equal to the seed's in byte order; every listed object's Source and
- * every stream's describe; a read of every seeded stream from "first", whose offsets and body sizes are the seed's and
- * whose poison streams end with the broker's 541 sentence, and st-events read from every other `from` form; a running
+ * every stream's describe; a read of every seeded stream from "first", whose offsets and body sizes are the seed's (a
+ * body the broker re-encodes excepted, ./rabbitmq-expected.ts) and whose poison streams end with the broker's 541
+ * sentence, and st-events read from every other `from` form; a running
  * read stopped through Studio's cancel route; the overview panel and health; then, a second after the last read, no
  * classic or quorum queue's take counters moved (with `--dedicated`, the broker-wide ones neither), the control take
  * moved its queue's by exactly one, and 6 s after the run the broker lists no connection named LibreDB Studio, with a
@@ -77,7 +78,8 @@ import {
 } from "../helpers/rabbitmq-oracle";
 import { TestAmqpConnection, TestPublisher } from "../helpers/rabbitmq-test-amqp091";
 import { answered, must, Outcomes, refused, requireEnvironment, servedEngine, Studio } from "./live-support";
-import { RABBITMQ_FIXTURE_VHOSTS, RABBITMQ_SEED_TABLE, type SeedBody } from "./rabbitmq-seed";
+import { deliveredBodyBytes } from "./rabbitmq-expected";
+import { RABBITMQ_FIXTURE_VHOSTS, RABBITMQ_SEED_TABLE } from "./rabbitmq-seed";
 
 const argv = process.argv.slice(2);
 const STRICT = argv.includes("--strict");
@@ -104,6 +106,12 @@ const CANARY = "q-canary";
 /** The name the package's AMQP client gives every connection it opens (`connection_name` in src/amqp/codec.ts). */
 const STUDIO_CONNECTION_NAME = "LibreDB Studio";
 const RUN = `live-${crypto.randomUUID().slice(0, 8)}`;
+/**
+ * How long after sending a read from "next" the cancel check sends its first cancel: well inside the read's 1 s idle
+ * stop, and past the time its consume takes to start on a broker beside Studio (a cancel sent about 50 ms after the
+ * read stopped it running, on the legacy provider and on this package alike, at the server leg of #2912).
+ */
+const CANCEL_AFTER_MS = 250;
 
 const outcomes = new Outcomes([env.LIBREDB_LIVE_ADMIN_PASSWORD, TARGET.adminPassword, TARGET.fixturePassword]);
 const check = outcomes.check.bind(outcomes);
@@ -136,13 +144,6 @@ function connection(name: string, user: string, amqp = true): Row {
 const WIDE = connection("wide", "studio-wide-read");
 const READER = connection("reader", "studio-reader");
 const BROWSE_ONLY = connection("browse-only", "studio-wide-read", false);
-
-/** A seed body's size in bytes, a pattern body's without building it. */
-function sizeOf(body: SeedBody): number {
-  if (body.kind === "text") return new TextEncoder().encode(body.text).length;
-  if (body.kind === "hex") return body.hex.length / 2;
-  return body.size;
-}
 
 /** Names in byte order, the order the management API sorts them in. */
 const byteOrder = (names: readonly string[]): string[] =>
@@ -383,10 +384,11 @@ async function main(): Promise<void> {
             const offset = Number(row.offset);
             const message = queue.messages[offset];
             must(message !== undefined, `offset ${String(row.offset)} is past the seed's ${queue.messages.length}`);
-            if (message.via !== "amqp091") continue;
+            const expected = deliveredBodyBytes(message);
+            if (expected === null) continue;
             must(
-              Number(row.payload_bytes) === sizeOf(message.body),
-              `offset ${offset}: ${String(row.payload_bytes)} bytes, the seed's ${sizeOf(message.body)}`,
+              Number(row.payload_bytes) === expected,
+              `offset ${offset}: ${String(row.payload_bytes)} bytes, the seed's ${expected}`,
             );
           }
           return `${page.rows.length} rows`;
@@ -412,8 +414,11 @@ async function main(): Promise<void> {
     await check(
       "a running read is stopped through Studio's cancel route, with the package's cancel warning",
       async () => {
-        // A read from "next" waits for a message that never comes until its idle stop, so it is running while the cancel
-        // is sent; the cancel is sent every 100 ms until the run is registered and stopped, or the read has ended.
+        // A read from "next" waits for a message that never comes until its idle stop, 1 s after its consume started, so
+        // it is running while the cancel is sent. The first cancel waits CANCEL_AFTER_MS: a cancel that reaches the run
+        // after it is registered and before its consume starts stops it before it started (499, nothing read), which is
+        // Studio's answer for a read that was never running, not this check's case. Then the cancel is sent every 100 ms
+        // until the run is registered and stopped, or the read has ended.
         const queryId = `${RUN}-cancel`;
         const running = query(WIDE, readRequest("/", "st-events", '"next"', 50), queryId);
         // Set by the read's own answer, so the loop below stops sending once the read has ended.
@@ -421,6 +426,7 @@ async function main(): Promise<void> {
         void running.then(() => {
           reading.settled = true;
         });
+        await sleep(CANCEL_AFTER_MS);
         let cancelled = false;
         while (!cancelled && !reading.settled) {
           // oxlint-disable-next-line no-await-in-loop -- one cancel at a time, until one lands

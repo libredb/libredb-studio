@@ -13,9 +13,9 @@
  * WHAT IT CHECKS, in order: the served engine against the manifest; `tools/list` offers the manifest's read tool as
  * read-only; `list_connections` names the seed connection with it as its `read_tool`; a read of a seeded stream
  * answers exactly the manifest's metadata-only columns, the seed's offsets and body sizes, and the notice that values
- * are withheld; a repeated key, an unknown key and a limit past `max_rows` are each refused, saying nothing was sent;
- * a classic queue is refused by the type check before the broker is asked for a message; and no classic or quorum
- * queue's take counters moved during the run.
+ * are withheld; a repeated key and an unknown key are each refused, saying nothing was sent; a read whose limit passes
+ * `max_rows` is answered cut at `max_rows`; a classic queue is refused by the type check before the broker is asked for
+ * a message; and no classic or quorum queue's take counters moved during the run.
  *
  * Not carried from the legacy script (each is held by the package's own tests over the captures): the narrow user's
  * refusal on another virtual host, which is the broker's permission and not Studio's; the requests sent with the
@@ -45,6 +45,7 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import manifest from "../../libredb-provider.json" with { type: "json" };
+import { notAStream } from "../../src/errors";
 import { liveTarget, segment } from "../helpers/rabbitmq-live";
 import { type CounterRows, parseDeliveryMetrics, rowDifferences } from "../helpers/rabbitmq-oracle";
 import {
@@ -57,6 +58,7 @@ import {
   Studio,
   type ToolResult,
 } from "./live-support";
+import { maxRowsCutFault } from "./rabbitmq-expected";
 import { RABBITMQ_FIXTURE_VHOSTS, RABBITMQ_SEED_TABLE, type SeedBody } from "./rabbitmq-seed";
 
 const env = requireEnvironment([
@@ -93,7 +95,6 @@ function sizeOf(body: SeedBody): number {
 const REFUSED: readonly (readonly [string, string, number])[] = [
   ["a repeated key", '{"vhost": "/", "vhost": "/", "stream": "st-events", "from": "first", "limit": 5}', 100],
   ["an unknown key", '{"vhost": "/", "stream": "st-events", "from": "first", "limit": 5, "body": true}', 100],
-  ["a limit past max_rows", '{"vhost": "/", "stream": "st-events", "from": "first", "limit": 50}', 10],
 ];
 
 async function scrape(): Promise<Record<string, CounterRows>> {
@@ -201,9 +202,18 @@ async function main(): Promise<void> {
       return refusal.slice(0, 120);
     });
   }
+  await check("a read whose limit passes max_rows is answered cut at max_rows, not refused", async () => {
+    const fault = maxRowsCutFault(
+      await read('{"vhost": "/", "stream": "st-events", "from": "first", "limit": 50}', 10),
+      10,
+    );
+    must(fault === null, fault ?? "");
+    return "10 rows, truncated by max_rows";
+  });
   await check("a classic queue is refused by the type check before the broker is asked for a message", async () => {
     const refusal = refusalOf(await read('{"vhost": "/", "stream": "q-classic-orders", "from": "first", "limit": 5}'));
-    must(refusal.includes("is not a stream"), `the refusal says: ${refusal.slice(0, 300)}`);
+    const sentence = notAStream("q-classic-orders", "classic").message;
+    must(refusal.includes(sentence), `the refusal says: ${refusal.slice(0, 300)}`);
     return refusal.slice(0, 160);
   });
 
