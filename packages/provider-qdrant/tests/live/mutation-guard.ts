@@ -1,6 +1,6 @@
 /**
- * The wrapper the package's evidence harness (tests/live/qdrant-evidence.ts) puts around its own setup client, a copy
- * of Studio's tests/live/support/mutation-guard.ts byte equal but for this docblock (vector-family spec 4.2): a
+ * The wrapper the package's evidence harness (tests/live/qdrant-evidence.ts) puts around its own setup client, copied
+ * byte equal but for this docblock from the mutation guard Studio held until Milvus's switch (vector-family spec 4.2): a
  * mutating call whose target lies outside the harness prefix throws before the wire, so the harness can only ever
  * write what it owns. Every method the client exposes must be declared a read or a mutation; an undeclared one
  * throws when it is reached for, and a mutation whose targets cannot be named throws too, because a target that

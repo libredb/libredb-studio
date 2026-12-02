@@ -1,7 +1,7 @@
 /**
- * The mutation-target wrapper of the package's evidence harness (tests/live/mutation-guard.ts, a copy of Studio's;
- * vector-family spec 4.2): a mutating call outside the harness prefix throws before the wire, and so does every
- * call the rules cannot place. The titles are Studio's tests/unit/live-support/mutation-guard.test.ts's.
+ * The mutation-target wrapper of the package's evidence harness (tests/live/mutation-guard.ts, a copy of the guard
+ * Studio held until Milvus's switch; vector-family spec 4.2): a mutating call outside the harness prefix throws before
+ * the wire, and so does every call the rules cannot place. The titles are those of Studio's test of that guard.
  */
 import { describe, expect, test } from "bun:test";
 import {
