@@ -2494,6 +2494,105 @@
       "legacy": "A served Load polled its progress every second for up to 10 seconds after LoadCollection, then said Studio stopped watching after 10 seconds (MILVUS_LOAD_WINDOW_MS in src/lib/db/providers/vector/milvus/maintenance.ts@242a431e9).",
       "now": "The poll stops watching before the run's deadline ends, so with D capped at 10 s and partly spent on GetLoadState and LoadCollection a served run's sentence names a number of seconds below 10, and never 0: a deadline spent before the first progress read says Studio stopped before reading its progress.",
       "why": "The maintenance run is one call under one deadline the host hands it, and the poll's window is the lesser of the legacy 10 s and what is left of that deadline."
+    },
+    {
+      "id": "milvus/enginesCatalog",
+      "engine": "milvus",
+      "surface": "enginesCatalog",
+      "openedBy": "#2935",
+      "legacy": "Milvus's row of GET /api/engines from src/lib/db/engine-declarations/milvus.json@242a431e9, which declares no object model, no console data, no request functions and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no requestFunctions and its language held no consoleData, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model, the console data, the request functions (milvusTableQuery, milvusSelectQuery), the language confirmation row (milvusrpc, reader console-route), the agent rail and the presentation the package declares, and explainReading either, a package record's; its credentialWarnings, the dialog's pair and no-secret cautions, are unchanged (measured on the pinned server's run).",
+      "why": "The package states each as manifest data; the confirmation gate reads Milvus's statements by its statement language row, which decides alone, so the explain claim's reading reaches no Milvus statement."
+    },
+    {
+      "id": "milvus/engineListOrder",
+      "engine": "milvus",
+      "surface": "engineListOrder",
+      "openedBy": "#2935",
+      "legacy": "Milvus was listed in the bundled catalog's order, after LibreDB and before Modbus: GET /api/engines and MCP's read tool names (list_connections' read_tool enum ..., run_libredb_read, run_milvus_read, run_mongo_command, ...), from src/lib/db/engine-declarations/milvus.json@242a431e9 among the bundled declarations.",
+      "now": "Milvus is listed among the provider package engines, after libSQL and before Modbus, 36th of 43 where it was 15th: ..., run_kafka_read, run_milvus_read, run_mqtt_read, run_mtconnect_read, run_qdrant_read, ....",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order; list_connections' read_tool enum (listedConnectionSchema in src/lib/mcp/tools/list-connections.ts) takes the statement tools in that catalog's order."
+    },
+    {
+      "id": "milvus/providerMetaCapabilities",
+      "engine": "milvus",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2935",
+      "legacy": "MilvusProvider.getCapabilities in src/lib/db/providers/vector/milvus/index.ts@242a431e9: supportsInlineRowEdit, supportsTestDataGeneration and supportsResultPagination false, statementTerminator none, containerLevels and containerPathShapes, objectKinds, writeReach, agentCredential and metadataOnly, and getLabels' statementLanguage, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, statementTerminator, the container and object members, writeReach, agentCredential, metadataOnly and the statementLanguage label left out, supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls.",
+      "why": "Every reader of the false members asks === true; statementTerminator is read only for SQL forms and an SQL editor language (query-generators.ts terminator, run-target.ts), neither of which Milvus has, its tree click and Generate Request being its request functions; the object model, write reach, the agent credential and the metadata-only columns are the record's object model, grants and statement language data, which the browser reads from GET /api/engines, and the agent's statement sentence is the statement language data's."
+    },
+    {
+      "id": "milvus/providerMetaDefaultPort",
+      "engine": "milvus",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2935",
+      "legacy": "MilvusProvider.getCapabilities defaultPort 19530 (MILVUS_DEFAULT_PORT, src/lib/db/providers/vector/milvus/connection-options.ts) in src/lib/db/providers/vector/milvus/index.ts@242a431e9, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 19530, not from provider-meta."
+    },
+    {
+      "id": "milvus/mcpProvenance",
+      "engine": "milvus",
+      "surface": "mcpProvenance",
+      "openedBy": "#2935",
+      "legacy": "MCP's untrusted-data notice named the Milvus provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@242a431e9 for the legacy provider.",
+      "now": "The notice names the Milvus provider, from the provider package @libredb/provider-milvus and its version, so each answer's byte_size grows by the longer notice (37 bytes at 0.1.0, measured on run_milvus_read and inspect_schema).",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "milvus/generateRequestRoute",
+      "engine": "milvus",
+      "surface": "generateRequestRoute",
+      "openedBy": "#2935",
+      "legacy": "POST /api/db/objects/request refused Milvus with 400 and NOT_WRITTEN_ON_SERVER_SENTENCE (src/app/api/db/objects/request/route.ts@242a431e9), since its dialect row named no request functions; no Studio caller asked it, because the browser wrote the tree click's and Generate Query's text itself with MILVUS_GENERATORS (src/lib/db/providers/vector/milvus/generators.ts@242a431e9, through src/lib/db/query-generators/index.ts@242a431e9).",
+      "now": "The route answers 200 with the text the package's milvusTableQuery and milvusSelectQuery write, the same text MILVUS_GENERATORS wrote in the browser (the table and select forms of all thirteen seeded collections, with describe's columns, measured byte-equal on the pinned server's run: 26 of 26).",
+      "why": "Its one consumer is httpServerRequestWriter in src/hooks/server-request.ts, which Studio.tsx hands useTabManager as writeServerRequest, and whose fetchServerRequest (src/hooks/use-tab-manager.ts) asks it only where requestWrittenOnServer (src/lib/db/query-generators/index.ts) holds, that is where the dialect row names request functions; src/lib/provider-host/dialect-requests.ts documents the route as the standalone shell's way to a provider package's request text."
+    },
+    {
+      "id": "milvus/hostSchemeRefusal",
+      "engine": "milvus",
+      "surface": "hostSchemeRefusal",
+      "openedBy": "#2935",
+      "legacy": "A connection whose host field held a URL (http:// or https:// with a port) was refused 400 config, not-sent, by the legacy connection options' grpcEndpointHost (HOST_TAKES_NAME_ONLY in packages/provider-sdk/src/grpc/tls.ts@242a431e9, called through src/lib/db/providers/vector/milvus/connection-options.ts@242a431e9): Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.",
+      "now": "It is refused before anything is sent, 400 CONFIG_ERROR, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address, on Test Connection, every surface and with DB_HTTP_BLOCK_PRIVATE_HOSTS on alike (measured on the pinned server's run).",
+      "why": "Core's open check holds a package record's host field, when set, to validateHost (assertHostAndPort in src/lib/db/open-check.ts), the same for every package engine; the connection dialog splits a pasted http:// or https:// address into Host and Port (the manifest's hostUriSchemes and the host field's hint), so only an API caller or a hand-written seed meets it."
+    },
+    {
+      "id": "milvus/providerTextWithheld",
+      "engine": "milvus",
+      "surface": "providerTextWithheld",
+      "openedBy": "#2935",
+      "legacy": "A provider sentence that held a credential of the connection was replaced by withheldErrorMessage (src/lib/db/operations/provider-text.ts@242a431e9), which names the legacy provider's error class: (Studio withheld the text of this QueryError because it contained a credential of this connection), and so for RequestRefusal, DatabaseConfigError and ConnectionError.",
+      "now": "It is replaced by PROVIDER_TEXT_WITHHELD (src/lib/db/operations/provider-text.ts), which names no class: (Studio withheld this text because it contained a credential of this connection); the status, code, kind and outcome are unchanged.",
+      "why": "A provider package's failure crosses the host as an error record with a kind, not as one of Studio's classes, so there is no class to name; Milvus meets it often, because its documented default password is the product's name, which most of its sentences carry."
+    },
+    {
+      "id": "milvus/mcpEgressRefusal",
+      "engine": "milvus",
+      "surface": "mcpEgressRefusal",
+      "openedBy": "#2935",
+      "legacy": "MCP answered a connection the egress rule refuses (DB_HTTP_BLOCK_PRIVATE_HOSTS) as the legacy provider's failure: the untrusted-data notice naming the Milvus provider, then MCP_ENGINE_ERROR_PREFIX and BLOCKED_HOST, raised by the dial's lookup, socketEgress under the egress decision, through the legacy gRPC channel (src/lib/db/grpc/channel.ts@242a431e9).",
+      "now": "Studio answers it in its own words, BLOCKED_HOST alone with no notice and no prefix (studioFailure in src/lib/mcp/output.ts), on run_milvus_read and inspect_schema; the structured error, config, CONFIG_ERROR and not-sent, is unchanged (measured on the pinned server's run).",
+      "why": "The refusal is core's socket egress service's (packageSocketEgress in src/lib/provider-host/open-context.ts), recorded when raised and answered from that record (recordedSocketEgressRefusal in src/lib/provider-host/socket-egress-refusals.ts, through studioFailureAnswer in src/lib/api/package-errors.ts), whose sentence is one of the three constants of EGRESS_REFUSAL_SENTENCES in src/lib/db/http/egress-policy.ts, so it carries no text of the seed, the agent or the package."
+    },
+    {
+      "id": "milvus/consolePageLimit",
+      "engine": "milvus",
+      "surface": "consolePageLimit",
+      "openedBy": "#2935",
+      "legacy": "MilvusProvider.query in src/lib/db/providers/vector/milvus/index.ts@242a431e9 answered a read whole: partitions/list of a collection with 1,024 partitions answered 1,024 rows, with pagination limit 500, totalReturned 1024 and wasLimited false.",
+      "now": "The host pages the package's rows at 500, its page bound: the same read answers the first 500 with pagination limit 500, totalReturned 500, wasLimited true and hasMore false, and no next page, since a Milvus read is never paged; StatsBar (src/components/results-grid/StatsBar.tsx) shows the bound's sentence where pagination.wasLimited, and ResultsGridView's empty-state headline reads it. MCP's read is unchanged (its own 1,000-row cap refuses past it on both). Backlog PP275 brings the rows back by honouring offset once the engine-neutral recordCapabilities change, in Modbus's switch, lands.",
+      "why": "The host pages every package engine's rows (core's console run in src/lib/provider-host/core/console.ts), as sparkplug/consolePageLimit records."
+    },
+    {
+      "id": "milvus/readOnlyMaintenanceOutcome",
+      "engine": "milvus",
+      "surface": "readOnlyMaintenanceOutcome",
+      "openedBy": "#2935",
+      "legacy": "On a read-only connection Load, Release and their previews were refused before any request by refuseReadOnly (src/lib/db/providers/vector/milvus/write-policy.ts@242a431e9) raised as a QueryError in src/lib/db/providers/vector/milvus/maintenance.ts@242a431e9, answered 400 QUERY_ERROR, kind query, outcome unknown.",
+      "now": "The same refusal, in the same sentence, raised as RefusedBeforeSendError in the package's maintenance.ts, is answered 400 QUERY_ERROR, kind refused-before-send, outcome not-sent (measured on the pinned server's run: the package's live check passes 31 of 31).",
+      "why": "Nothing is sent before the refusal, so its outcome says so; the maintenance route and the MCP and agent mappers read the outcome from the error record (toThrown in the package's errors.ts sets not-sent for the refused-before-send kind)."
     }
   ]
 }
