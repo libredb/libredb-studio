@@ -223,17 +223,26 @@ async function own<T>(promise: Promise<T> | undefined): Promise<T> {
   }
 }
 
-/** The one result of an execute answer, read back into the legacy provider's result shape. */
+/**
+ * The one result of an execute answer, read back into the legacy provider's result shape. A result that states sparse
+ * rows is read as Studio's host reads one: a row's `undefined` cell is a member the row lacks, measured as `null` and
+ * left out of the keyed row, while a `null` cell stays a null member; any other result's `undefined` cell is refused by
+ * the measure, as the host's pump refuses it.
+ */
 async function legacyResult(answer: ExecuteAnswer): Promise<QueryResult> {
   const [result] = answer.results;
   if (result === undefined || answer.results.length !== 1) throw new Error("expected exactly one result");
+  const sparse = result.sparseRows === true;
   const fields = result.columns.map((column) => column.name);
-  const batch = await result.next({ maxRows: 1_000_000, maxBytes: 256 * 1024 * 1024, measure: encodedRowBytes });
+  const measure = sparse
+    ? (row: readonly unknown[]) => encodedRowBytes(row.map((cell) => (cell === undefined ? null : cell)))
+    : encodedRowBytes;
+  const batch = await result.next({ maxRows: 1_000_000, maxBytes: 256 * 1024 * 1024, measure });
   await result.close();
   const rows = batch.rows.map((row) => {
     const keyed: Record<string, unknown> = Object.create(null);
     fields.forEach((name, index) => {
-      keyed[name] = row[index];
+      if (!(sparse && row[index] === undefined)) keyed[name] = row[index];
     });
     return keyed;
   });
@@ -249,6 +258,7 @@ async function legacyResult(answer: ExecuteAnswer): Promise<QueryResult> {
     rowCount: result.rowCount ?? rows.length,
     executionTime: answer.executionTimeMs,
     columnTypes,
+    ...(sparse ? { sparseRows: true as const } : {}),
     ...(Object.keys(vectorColumns).length === 0 ? {} : { vectorColumns }),
     ...(answer.warnings.length === 0 ? {} : { warnings: answer.warnings.map(({ message }) => ({ message })) }),
     ...(answer.boundApplied === true

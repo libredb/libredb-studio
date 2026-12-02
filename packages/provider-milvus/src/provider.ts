@@ -53,7 +53,7 @@ import type {
   TreeAnswer,
   TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import { CallRefusalError, rowsSource } from "@libredb/provider-sdk/calls";
+import { CallRefusalError, rowsSource, sparseRowsSource } from "@libredb/provider-sdk/calls";
 import { type MilvusClient, MilvusError } from "./client";
 import type {
   buildMilvusConnectionOptions,
@@ -318,15 +318,19 @@ async function surfaceWork<T>(
 /**
  * One console result as the contract carries it: one positional result whose columns carry the type and the vector
  * shape the result states, its warnings and its time. A result the byte budget cut is `boundApplied`, as the legacy
- * bridge answered its `pagination.wasLimited`.
+ * bridge answered its `pagination.wasLimited`. A result that states sparse rows (one with a dynamic column) is a
+ * `sparseRowsSource`, so a dynamic key a row lacks is left out of the row Studio answers rather than sent as null;
+ * any other result is a `rowsSource`, whose cells are never absent, so an `undefined` there is refused as the defect
+ * it is.
  */
 function answerOf(result: QueryResult): ExecuteAnswer {
   const fields = result.fields;
   const types = result.columnTypes ?? {};
   const vectors = result.vectorColumns ?? {};
+  const source = result.sparseRows === true ? sparseRowsSource : rowsSource;
   return {
     results: [
-      rowsSource(
+      source(
         fields.map((name) => ({
           name,
           ...(Object.hasOwn(types, name) ? { type: types[name] as string } : {}),

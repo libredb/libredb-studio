@@ -170,6 +170,21 @@ describe("the dynamic-field merge rule (5.5, R40 M19, R51 U14m)", () => {
     expect(result.columnTypes).toMatchObject({ beta: "dynamic", alpha: "dynamic", gamma: "dynamic" });
   });
 
+  test("a result states sparse rows exactly where it holds a dynamic column", () => {
+    const keyed = queryResult(answer([ids(2), dynamicColumn(['{"beta": 6}', '{"gamma": 1}'])]), shadowedShape, OPTIONS);
+    expect(keyed.sparseRows).toBe(true);
+    expect(keyed.rows.map((row) => Object.keys(row))).toEqual([
+      ["id", "beta"],
+      ["id", "gamma"],
+    ]);
+    // A dynamic field whose rows hold no key adds no column, so no row lacks a member.
+    expect(
+      queryResult(answer([ids(2), dynamicColumn(["{}", "{}"])]), shadowedShape, OPTIONS).sparseRows,
+    ).toBeUndefined();
+    expect(queryResult(answer([ids(2)]), shadowedShape, OPTIONS).sparseRows).toBeUndefined();
+    expect(tableResult([{ name: "a", typeText: "VarChar" }], [["x"]], OPTIONS).sparseRows).toBeUndefined();
+  });
+
   test("a dynamic key shadowed by a static field is shown as $meta.<key>, never merged or dropped, with one warning", () => {
     const zeta = scalarColumn("zeta", "Int64", scalars("long_data", ["0", "0"]), { valid: [false, false] });
     for (const order of permutations([ids(2), zeta, dynamicColumn(['{"beta": 7, "zeta": 8}', "{}"])])) {
@@ -378,6 +393,19 @@ describe("searchResult (5.5)", () => {
       label: "VarChar(64)",
       distance: "Float, L2 (squared Euclidean), lower is closer",
     });
+  });
+
+  test("a search states sparse rows exactly where its hits hold a dynamic column", () => {
+    const meta = dynamicColumn(['{"beta": 6}', '{"gamma": 1}']);
+    const keyed = searchResult(hits([2], ["vc-0001", "vc-0002"], [0, 0.5], [meta]), searchShape(), OPTIONS);
+    expect(keyed.sparseRows).toBe(true);
+    expect(keyed.rows.map((row) => Object.keys(row))).toEqual([
+      ["pk", "distance", "beta"],
+      ["pk", "distance", "gamma"],
+    ]);
+    expect(
+      searchResult(hits([2], ["vc-0001", "vc-0002"], [0, 0.5]), searchShape(), OPTIONS).sparseRows,
+    ).toBeUndefined();
   });
 
   test("the key in fields_data too is read once, from ids", () => {

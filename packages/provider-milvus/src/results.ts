@@ -23,7 +23,8 @@ import { MILVUS_BOUNDS } from "./routes";
 /**
  * One console request's answer in the legacy provider's shape, which the record (`provider.ts`) turns into the
  * contract's result source: its rows keyed by `fields`, each column's type, the columns that hold vectors, its warnings
- * where it raised any, and `pagination.wasLimited` exactly where a bound cut it.
+ * where it raised any, `pagination.wasLimited` exactly where a bound cut it, and `sparseRows` exactly where it holds a
+ * dynamic column, since a row holds only the dynamic keys its own `$meta` holds and lacks the others.
  */
 export interface QueryResult {
   readonly rows: readonly Record<string, unknown>[];
@@ -33,6 +34,8 @@ export interface QueryResult {
   readonly columnTypes?: Readonly<Record<string, string>>;
   readonly vectorColumns?: Readonly<Record<string, VectorColumn>>;
   readonly warnings?: readonly QueryWarning[];
+  /** Set exactly where the result holds a dynamic column: a row lacks each dynamic key its `$meta` does not hold. */
+  readonly sparseRows?: true;
   readonly pagination?: {
     readonly limit: number;
     readonly offset: number;
@@ -211,6 +214,7 @@ function assemble(input: Assembly): QueryResult {
     columnTypes,
     ...(Object.keys(vectorColumns).length === 0 ? {} : { vectorColumns }),
     ...(warnings.length === 0 ? {} : { warnings }),
+    ...(dynamicNames.size === 0 ? {} : { sparseRows: true as const }),
     ...(limited
       ? {
           pagination: {

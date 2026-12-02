@@ -51,6 +51,8 @@ import {
   testSurface,
   wireIndex,
 } from "../helpers/catalog-client";
+import { OK_STATUS } from "../helpers/described";
+import { dynamicColumn, scalarColumn, scalars } from "../helpers/field-data";
 import {
   AGENT_METADATA,
   CLOCK,
@@ -467,6 +469,73 @@ describe("the console is execute.ts's", () => {
     count = 2;
     const whole = await provider.execute(text);
     expect(whole.boundApplied).toBeUndefined();
+  });
+
+  test("a query whose rows hold different dynamic keys is served with each row's absent key left out, and a null stays null", async () => {
+    const { provider, client } = await connected();
+    client.on("query", () => ({
+      status: OK_STATUS,
+      fields_data: [
+        scalarColumn("id", "Int64", scalars("long_data", ["1", "2"])),
+        dynamicColumn(['{"beta": 6, "alpha": null}', '{"gamma": 1}']),
+      ],
+      collection_name: "docs_int64",
+      output_fields: ["id", "$meta"],
+    }));
+    const result = await provider.query(QUERY);
+    expect(result.fields).toEqual(["id", "beta", "alpha", "gamma"]);
+    expect(result.sparseRows).toBe(true);
+    expect(result.rows.map((row) => Object.assign({}, row))).toEqual([
+      { id: "1", beta: 6, alpha: null },
+      { id: "2", gamma: 1 },
+    ]);
+    expect(Object.hasOwn(result.rows[0], "alpha")).toBe(true);
+  });
+
+  test("a search over a dynamic collection leaves a row's absent key out too", async () => {
+    const { provider, client } = await connected();
+    client.on("search", () => ({
+      status: OK_STATUS,
+      collection_name: "docs_int64",
+      session_ts: "0",
+      results: {
+        num_queries: "1",
+        top_k: "2",
+        fields_data: [dynamicColumn(['{"beta": 6}', '{"gamma": 1}'])],
+        scores: [0.5, 0.25],
+        ids: { int_id: { data: ["1", "2"] }, id_field: "int_id" },
+        topks: ["2"],
+        output_fields: ["$meta"],
+        group_by_field_value: null,
+        all_search_count: "2",
+        distances: [],
+        recalls: [],
+        primary_field_name: "id",
+        element_indices: null,
+        group_by_field_values: [],
+      },
+    }));
+    const result = await provider.query(
+      'POST /v2/vectordb/entities/search\n{"collectionName": "docs_int64", "data": [[1, 0, 0, 0, 0, 0, 0, 0]], "annsField": "vec", "limit": 2}',
+    );
+    expect(result.sparseRows).toBe(true);
+    expect(result.rows.map((row) => Object.keys(row))).toEqual([
+      ["id", "distance", "beta"],
+      ["id", "distance", "gamma"],
+    ]);
+  });
+
+  test("a result with no dynamic column states no sparse rows, so an absent cell there stays refused", async () => {
+    const { provider, client } = await connected();
+    client.on("query", () => ({
+      status: OK_STATUS,
+      fields_data: [scalarColumn("id", "Int64", scalars("long_data", ["1", "2"]))],
+      collection_name: "docs_int64",
+      output_fields: ["id"],
+    }));
+    const result = await provider.query(QUERY);
+    expect(result.sparseRows).toBeUndefined();
+    expect(result.rows.map((row) => Object.assign({}, row))).toEqual([{ id: "1" }, { id: "2" }]);
   });
 });
 
