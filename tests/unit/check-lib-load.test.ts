@@ -541,12 +541,14 @@ describe("the packed library's admission and opens", () => {
 
   /**
    * A consumer-shaped install of a planted library whose lock names `entries` and whose providers entries are `files`;
-   * the listed package's manifest grants its engine a local file exactly when `opensLocalFile` is true.
+   * the listed package's manifest grants its engine a local file exactly when `opensLocalFile` is true, and states
+   * `fieldRules` as its engine's connection field rules.
    */
   function plantedLibrary(
     entries: readonly (typeof LISTED)[],
     files: { esm: string; cjs: string },
     opensLocalFile = false,
+    fieldRules: readonly { field: string; required: string | null }[] = [],
   ): { root: string; packageDir: string; env: Record<string, string | undefined> } {
     const root = scratch("lib-load-admission-");
     expect(ancestorNodeModules(root, existsSync)).toBeNull();
@@ -556,7 +558,7 @@ describe("the packed library's admission and opens", () => {
       "dist/providers/providers.lock.json": `${JSON.stringify({ lockVersion: 1, entries })}\n`,
       "dist/providers/@acme/provider-listed/1.0.0/libredb-provider.json": `${JSON.stringify({
         runtime: { entry: "dist/index.mjs" },
-        engines: [{ id: "acmelisted", grants: { grants: { opensLocalFile } } }],
+        engines: [{ id: "acmelisted", connection: { fieldRules }, grants: { grants: { opensLocalFile } } }],
       })}\n`,
       "dist/providers/@acme/provider-listed/1.0.0/dist/index.mjs": "export default {};\n",
       "dist/providers.mjs": files.esm,
@@ -675,6 +677,45 @@ describe("the packed library's admission and opens", () => {
     // refusal is not the package's answer.
     const ungranted = plantedLibrary([LISTED], files);
     expect(admissionFailures(ungranted.packageDir, { env: ungranted.env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: ["esm", "cjs"].map(
+        (format) =>
+          `the ${format} admission of the packed library (dist/providers.${format === "esm" ? "mjs" : "js"}) opened the engine acmelisted, and its open answered DatabaseConfigError (CONFIG_ERROR, not-sent) at connect, not the package's own not-sent refusal of a refused connect.`,
+      ),
+    });
+  });
+
+  test("an engine whose packed manifest requires a field is opened with a generated value in it, so its connect reaches the package's own refusal", () => {
+    // The planted open answers the open check's refusal unless its connection names a user that is not blank, and
+    // names no password, which the manifest below does not require: only a package's open can then refuse it.
+    const withAUser = [
+      "const { user } = connection;",
+      'if (typeof user === "string" && user.trim() !== "" && !("password" in connection)) {',
+      `  throw ${REFUSED_CONNECT};`,
+      "}",
+      'throw Object.assign(new Error("planted"), { name: "DatabaseConfigError", code: "CONFIG_ERROR", outcome: "not-sent" });',
+    ].join("\n");
+    const files = {
+      esm: providersEntry("esm", MATCHING, withAUser),
+      cjs: providersEntry("cjs", MATCHING, withAUser),
+    };
+    const rules = [
+      { field: "user", required: "Username is required. Nothing was sent." },
+      { field: "password", required: null },
+    ];
+    const required = plantedLibrary([LISTED], files, false, rules);
+    expect(admissionFailures(required.packageDir, { env: required.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(bundledHostFailures(required.packageDir, required.root, { env: required.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+
+    // Without the requirement the engine is opened with no user, and the open check's refusal is not the package's.
+    const unrequired = plantedLibrary([LISTED], files, false, [{ field: "user", required: null }]);
+    expect(admissionFailures(unrequired.packageDir, { env: unrequired.env, timeoutMs: 60_000 })).toEqual({
       packages: 0,
       failures: ["esm", "cjs"].map(
         (format) =>

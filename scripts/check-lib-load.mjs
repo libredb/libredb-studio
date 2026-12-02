@@ -35,7 +35,8 @@
  *    127.0.0.1, builds the engine's provider with `createDatabaseProvider` and awaits `connect()` on that port, and an
  *    engine whose packed manifest grants it a local file (`grants.grants.opensLocalFile`) also names a directory the
  *    child made as its database, since such an engine opens a file rather than dial a port and no file opens on a
- *    directory. The
+ *    directory; and each field an engine's packed manifest refuses blank (`connection.fieldRules[].required`) holds a
+ *    value the child generates, so the open reaches the dial rather than the refusal of a blank field. The
  *    step fails unless the packages admitted are exactly the lock's entries, by name, version, digest and engines, none
  *    is refused, and each open's `connect()` rejects not-sent with an error that is the package's own: neither
  *    `PackageEngineUnsupportedError`, `ProviderUnavailableError` nor `UnknownProviderError`, which answer an engine its
@@ -415,8 +416,9 @@ function comparablePackages(entries) {
 
 /**
  * The packed lock's entries, each with its entry file's composed specifier, `./providers/<name>/<version>/<entry>`,
- * `<entry>` its packed manifest's `runtime.entry`, and the ids of its manifest's engines whose grants open a local
- * file (`grants.grants.opensLocalFile`).
+ * `<entry>` its packed manifest's `runtime.entry`, the ids of its manifest's engines whose grants open a local file
+ * (`grants.grants.opensLocalFile`), and each engine's fields its field rules refuse blank, as `<engine>:<field>`
+ * (`connection.fieldRules[]` whose `required` is a sentence, not null).
  * @param {string} distDir
  */
 function lockedPackages(distDir) {
@@ -430,13 +432,24 @@ function lockedPackages(distDir) {
       localFileEngines: manifest.engines
         .filter((engine) => engine.grants.grants.opensLocalFile === true)
         .map((engine) => engine.id),
+      requiredFields: manifest.engines.flatMap((engine) =>
+        engine.connection.fieldRules
+          .filter((rule) => rule.required !== null)
+          .map(({ field }) => `${engine.id}:${field}`),
+      ),
     };
   });
 }
 
-/** The admission child's arguments after its entry file: `--local-file <engine>` for each engine granted a local file. */
-function localFileArguments(packages) {
-  return packages.flatMap(({ localFileEngines }) => localFileEngines.flatMap((engine) => ["--local-file", engine]));
+/**
+ * The admission child's arguments after its entry file: `--local-file <engine>` for each engine granted a local file,
+ * and `--required-field <engine>:<field>` for each field an engine's field rules refuse blank.
+ */
+function openArguments(packages) {
+  return packages.flatMap(({ localFileEngines, requiredFields }) => [
+    ...localFileEngines.flatMap((engine) => ["--local-file", engine]),
+    ...requiredFields.flatMap((field) => ["--required-field", field]),
+  ]);
 }
 
 /**
@@ -493,11 +506,11 @@ function openFailure(open) {
 
 /**
  * Runs the admission child (scripts/load-lib-admission.mjs) over `file` with a 1 GB heap, naming the engines of
- * `packages` granted a local file, and answers its failures against the packages, each sentence starting with `label`.
+ * `packages` granted a local file and the fields their field rules require, and answers its failures against the packages, each sentence starting with `label`.
  */
 function admissionRun(label, file, cwd, packages, { env, timeoutMs }) {
   const expected = comparablePackages(packages);
-  const args = ["--max-old-space-size=1024", LOAD_LIB_ADMISSION, file, ...localFileArguments(packages)];
+  const args = ["--max-old-space-size=1024", LOAD_LIB_ADMISSION, file, ...openArguments(packages)];
   const result = spawnSync("node", args, {
     cwd,
     env: admissionEnvironment(env),
