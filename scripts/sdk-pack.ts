@@ -36,6 +36,8 @@
  *
  * Installing the tarball needs its dependency, ajv, from a registry or as a tarball beside it; the pack test
  * (packages/provider-sdk/tests/pack.test.ts) packs ajv's closure from the repository's install and installs offline.
+ * Its optional peer, @grpc/grpc-js, is needed only by a consumer that imports the `/grpc` entry: the build keeps it
+ * external, as it keeps the dependency, and the pack test installs one consumer with it and one without.
  *
  * Run: bun run sdk:pack -- --out <dir>
  * `<dir>` is resolved against the working directory and created when absent. The tarball's absolute path is the only
@@ -195,7 +197,10 @@ export async function packSdk(out: string): Promise<string> {
         sourcemap: false,
         minify: false,
         removeNodeProtocol: false,
-        external: Object.keys((manifest.dependencies ?? {}) as Record<string, string>),
+        external: [
+          ...Object.keys((manifest.dependencies ?? {}) as Record<string, string>),
+          ...Object.keys((manifest.peerDependencies ?? {}) as Record<string, string>),
+        ],
         outExtension: () => ({ js: ".js", dts: ".d.ts" }),
         tsconfig: SDK_BUILD_TSCONFIG,
         esbuildOptions(options) {

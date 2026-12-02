@@ -193,8 +193,15 @@
         "ajv": "^8.17.1",
       },
       "devDependencies": {
+        "@grpc/proto-loader": "0.8.1",
         "typescript": "^6.0.3",
       },
+      "peerDependencies": {
+        "@grpc/grpc-js": "1.14.7",
+      },
+      "optionalPeers": [
+        "@grpc/grpc-js",
+      ],
     },
     "packages/provider-sparkplug": {
       "name": "@libredb/provider-sparkplug",

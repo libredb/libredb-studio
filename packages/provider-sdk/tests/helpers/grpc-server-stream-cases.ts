@@ -1,10 +1,10 @@
 /**
- * The server-streaming call of src/lib/db/grpc/channel.ts against a local grpc-js server, as both runtimes run it:
- * under Bun inside tests/unit/db/grpc/server-stream.test.ts, and under Node in a child that runs a bundle of this
+ * The server-streaming call of the SDK's grpc entry against a local grpc-js server, as both runtimes run it: under Bun
+ * inside packages/provider-sdk/tests/grpc/server-stream.test.ts, and under Node in a child that runs a bundle of this
  * module, so both run the same code against the same server. No bun:test and no Bun global: this module loads in Node.
  */
 import { type MethodDefinition, Server, ServerCredentials, type ServerWritableStream } from "@grpc/grpc-js";
-import { type GrpcCall, openGrpcChannel } from "@/lib/db/grpc/channel";
+import { type GrpcCall, openGrpcChannel } from "@libredb/provider-sdk/grpc";
 
 const identity = (value: Buffer): Buffer => value;
 

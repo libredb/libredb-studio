@@ -2,8 +2,8 @@
  * The HTTP request entry, `@libredb/provider-sdk/net`: the request a package dials HTTP with, and the factory kit
  * Studio's byte transport is built from, each also exported by the package root.
  *
- * The SSL / TLS panel's mode mapping is Studio's and never the SDK's, so a package states its verification itself and
- * cannot take a mode's default by import.
+ * The SSL / TLS panel's mode mapping is never this entry's, so a package dialling HTTP states its verification itself
+ * and cannot take a mode's default by import.
  */
 import { describe, expect, test } from "bun:test";
 import * as packageRoot from "@libredb/provider-sdk";

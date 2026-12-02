@@ -98,7 +98,7 @@ describe("the seed fixture and SECURITY.md on Oxia", () => {
         enforcedIn: [
           `${PROVIDER_DIRECTORY}/connection-options.ts`,
           `${PROVIDER_DIRECTORY}/grpc-client.ts`,
-          "src/lib/db/grpc/credentials.ts",
+          "packages/provider-sdk/src/grpc/credentials.ts",
         ],
         verifiedBy: [
           "tests/unit/db/oxia/connection-options.test.ts",

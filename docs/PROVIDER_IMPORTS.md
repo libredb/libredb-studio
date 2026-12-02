@@ -38,6 +38,7 @@ Each core module provider code imports gets one destination of four kinds.
 
 The destination is that of what provider code imports from the module.
 Where that part mixes pure code with host state, the destination is the stricter one, and the reason names the split PR 9 makes.
+`SDK /grpc` is the exception to "no I/O": the gRPC channel opens sockets, and the SDK serves it with grpc-js as an optional peer dependency, so a gRPC provider package dials through it and builds without Studio.
 
 ## Core modules provider code imports
 
@@ -78,8 +79,8 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/graph/graph-base-provider.ts` | core only | The graph half of the legacy provider bridge, extending `BaseDatabaseProvider`; a native graph provider declares the contract instead. |
 | `src/lib/db/graph/objects.ts` | SDK /graph | The pure graph object surface. |
 | `src/lib/db/graph/profile.ts` | SDK /graph | The pure half of a graph engine profile. |
-| `src/lib/db/grpc/channel.ts` | host service: gRPC transport | The one gRPC channel the host opens, with its option set, deadlines and cancellation. |
-| `src/lib/db/grpc/tls.ts` | host service: gRPC transport | It turns the TLS panel into trust material and a client identity for the host's channel. |
+| `src/lib/db/grpc/channel.ts` | SDK /grpc | The gRPC channel a provider dials with, its option set, deadlines and cancellation, so a gRPC package builds without Studio; the SDK's, re-exported here. |
+| `src/lib/db/grpc/tls.ts` | SDK /grpc | It turns the connection's TLS settings into trust material and a client identity for the channel; the SDK's, re-exported here. |
 | `src/lib/db/http/bounded-body.ts` | SDK /net | Pure bounded UTF-8 reading of a response body. |
 | `src/lib/db/http/egress-policy.ts` | host service: egress | The egress decision and the guarded DNS and HTTP agents carry host policy; a provider package applies the socket rule through the `socketEgress` service of each call's context. |
 | `src/lib/db/http/endpoint.ts` | host service: egress | Binds the SDK's origin builder, host and port validators and endpoint joiner (`SDK /net`) to Studio's configuration error class, and checks an origin's literal against the egress decision; a package reads its connection fields from the open context and builds its origins with the SDK's functions. |

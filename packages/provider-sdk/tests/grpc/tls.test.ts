@@ -1,13 +1,14 @@
 /**
- * The SSL / TLS panel mapping of the shared gRPC transport (src/lib/db/grpc/tls.ts): the panel read once for every
- * gRPC provider, the TLS identity of one dialled host, the dial target and the endpoint host rule.
- * The check order is pinned step by step through etcd's connection-options.test.ts; this file pins where the steps
- * meet the PEM (a pair half before the CA, the CA before the pair) and holds what the module adds: the sentences and
- * errors are the caller's, and the client-certificate hook is optional.
+ * The SSL / TLS panel mapping of the SDK's grpc entry (packages/provider-sdk/src/grpc/tls.ts): the panel read once for
+ * every gRPC provider, the TLS identity of one dialled host, the dial target and the endpoint host rule.
+ * The check order is pinned step by step through each legacy gRPC engine's connection-options tests; this file pins
+ * where the steps meet the PEM (a pair half before the CA, the CA before the pair) and holds what the module adds: the
+ * sentences and errors are the caller's, and the client-certificate hook is optional.
+ * The caller's error is this file's own class, and the TLS material is made with openssl at test time
+ * (../helpers/tls-material.ts), so no key is committed.
  */
 import { describe, expect, test } from "bun:test";
 import { X509Certificate } from "node:crypto";
-import { DatabaseConfigError } from "@/lib/db/errors";
 import {
   type GrpcConfigWords,
   type GrpcTlsMaterial,
@@ -15,11 +16,16 @@ import {
   grpcTarget,
   grpcTlsIdentity,
   readGrpcTlsPanel,
-} from "@/lib/db/grpc/tls";
-import { validateHost } from "@/lib/db/http/endpoint";
-import { loadTlsFixtures } from "../../../helpers/tls-fixtures";
+} from "@libredb/provider-sdk/grpc";
+import { validateHost } from "@libredb/provider-sdk/net";
+import { makeNetTlsMaterial } from "../helpers/tls-material";
 
-const certificates = loadTlsFixtures();
+const material = makeNetTlsMaterial();
+/** The client pair, the CA that issued it, an unrelated CA, and a server pair whose key is not the client's. */
+const certificates = { ca: material.ca, otherCa: material.otherCa, client: material.client, server: material.byName };
+
+/** The caller's own error class, as a provider's configuration error is. */
+class CallerError extends Error {}
 
 const HOST_TAKES_NAME_ONLY = "Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.";
 const CA_NOT_PEM =
@@ -31,10 +37,10 @@ const CLIENT_KEY_MISMATCH =
 
 /** A caller's words that keep every error they hand out, so a test can tell the thrown object is one of them. */
 function recordingWords(hook?: GrpcConfigWords["clientCertificateRefusal"]) {
-  const made: DatabaseConfigError[] = [];
+  const made: CallerError[] = [];
   const wrongTypes: Array<{ field: string; expected: string }> = [];
   const refuse = (message: string) => {
-    const error = new DatabaseConfigError(message);
+    const error = new CallerError(message);
     made.push(error);
     return error;
   };
@@ -311,7 +317,8 @@ describe("grpcEndpointHost", () => {
       const error = thrown(() => grpcEndpointHost(refused, words));
       expect(made).toHaveLength(1);
       expect(error).toBe(made[0]);
-      expect((error as Error).message).toBe((thrown(() => validateHost(refused)) as Error).message);
+      const sentence = (thrown(() => validateHost(refused, (message) => new Error(message))) as Error).message;
+      expect((error as Error).message).toBe(sentence);
       expect((error as Error).message).not.toBe(HOST_TAKES_NAME_ONLY);
     }
   });

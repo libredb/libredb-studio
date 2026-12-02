@@ -57,6 +57,11 @@
     "interface": true,
     "type": true
   },
+  "ignoreIssues": {
+    "packages/provider-sdk/package.json": [
+      "optionalPeerDependencies"
+    ]
+  },
   "tags": [
     "-lintignore"
   ]
