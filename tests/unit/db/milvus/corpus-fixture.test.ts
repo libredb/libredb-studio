@@ -3,9 +3,9 @@
  * tests/live/vector-corpus.ts from tests/live/vector-corpus-derive.ts; vector-family spec 3.4): the nine requests,
  * each a POST to a Milvus route.
  *
- * Milvus's case moved out of the shared tests/unit/db/vector/doc-corpus.test.ts with its describe path, title and
- * assertions kept; the derivation's rules stay there, over small inputs. Milvus's switch removes
- * tests/unit/db/milvus/ whole and names this title in its case table.
+ * Milvus's case moved out of the shared documentation corpus test with its describe path, title and assertions kept;
+ * that test held only the documentation corpus's derivation, which moved into a provider package with its corpus, so
+ * it is gone. Milvus's switch removes tests/unit/db/milvus/ whole and names this title in its case table.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
