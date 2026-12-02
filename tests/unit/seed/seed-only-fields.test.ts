@@ -1,17 +1,29 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { type SeedConnection, SeedConfigSchema } from "@/lib/seed/types";
 import { seedBase, seedIssues } from "../db/connection-string/fixtures";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  packageRow,
+  withDeclaredFields,
+} from "../../helpers/package-catalog";
 
 /**
  * The fields only one engine's provider reads are refused on every other type, at load by the seed schema and again by
  * the projection gate in `filterByRoles`. These cases hold today's answers; the last one holds that neither module
- * names the owning engine in a comparison, so the rows in SEED_ONLY_FIELDS are the only place that fact lives.
+ * names the owning engine in a comparison, so the rows in SEED_ONLY_FIELDS, and a provider package engine's
+ * `connection.seedOnly`, are the only place that fact lives.
  */
 
 const OPCUA_SENTENCE = (field: string) =>
@@ -68,6 +80,64 @@ describe("seed-only fields at load", () => {
         (type) => SEED_ONLY_FIELDS[type as BundledEngineId] !== null && listed.includes(type),
       ),
     ).toEqual(listed);
+  });
+});
+
+/**
+ * A provider package engine states its seed-only fields in its manifest (`connection.seedOnly`), and the server's
+ * catalog carries the row on the engine's record. A bundled engine's seed is refused for such a field as it is for a
+ * bundled engine's row, once the catalog serving the package is installed, and never for a field its own engine reads.
+ */
+describe("a provider package engine's seed-only fields on another engine's seed", () => {
+  const ACME_SENTENCE = (field: string) =>
+    `${field} is Acme only: no other engine's provider reads it. Remove ${field} from this connection.`;
+
+  /** Installs a catalog serving one planted package engine whose seed-only row names `fields`. */
+  const installSeedOnly = (engineId: string, fields: readonly string[], declared: readonly string[]) => {
+    const edit = (engine: EditableEngine) => {
+      withDeclaredFields(declared.map((name) => ({ name, class: "identity" as const, cacheKey: false })))(engine);
+      engine.connection.seedOnly = {
+        fields: [...fields],
+        scope: "each",
+        refusal: "{field} is Acme only: no other engine's provider reads it. Remove {field} from this connection.",
+        projectionRefusal: null,
+      };
+    };
+    const pkg = admittedFor(`${engineId}-pkg`, admittedManifest(engineId, edit));
+    const granted = declared.map((field) => ({ field, class: "identity" as const }));
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, engineId, { connectionFieldClasses: granted }),
+    ]);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+  };
+
+  const fileIssues = (connection: Record<string, unknown>) => {
+    const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [connection] });
+    return parsed.success ? [] : parsed.error.issues.map(({ path, message }) => [path.join("."), message]);
+  };
+
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  test("a bundled engine's seed carrying a package engine's seed-only field is refused at its path in the package's words", () => {
+    installSeedOnly("acmeseedonly", ["plantedTag"], ["plantedTag"]);
+    const tag = `tag-${randomUUID()}`;
+    expect(fileIssues({ ...seedBase("postgres"), plantedTag: tag })).toEqual([
+      ["connections.0.plantedTag", ACME_SENTENCE("plantedTag")],
+    ]);
+    // Beside a bundled engine's seed-only field, in the catalog's id order: acmeseedonly before opcua.
+    expect(fileIssues({ ...seedBase("postgres"), securityMode: "None", plantedTag: tag })).toEqual([
+      ["connections.0.plantedTag", ACME_SENTENCE("plantedTag")],
+      ["connections.0.securityMode", OPCUA_SENTENCE("securityMode")],
+    ]);
+  });
+
+  test("a package engine's seed-only row never refuses a field the seed's own engine reads", () => {
+    // securityPolicyUri is of the contract's seed-only vocabulary, which OPC UA's own row names and its provider reads.
+    installSeedOnly("acmeseedpolicy", ["securityPolicyUri"], []);
+    const policy = "http://opcfoundation.org/UA/SecurityPolicy#None";
+    expect(fileIssues({ ...seedBase("opcua"), securityPolicyUri: policy })).toEqual([]);
   });
 });
 
