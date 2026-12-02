@@ -23,12 +23,14 @@ const METHOD = "testConnectionWarnings";
 const THE_CALLER = "src/lib/api/test-connection.ts";
 
 /**
- * A member declaration or definition of the method at the start of a line, which is not a use of
- * it: the parameter list is followed by a return annotation or a body, so a bare call is not one.
+ * A member declaration or definition of the method `name` at the start of a line, which is not a
+ * use of it: the parameter list is followed by a return annotation or a body, so a bare call is not
+ * one.
  */
-const DEFINITION = new RegExp(
-  `^\\s*(?:(?:public|protected|private|static|abstract|declare|override|readonly|async)\\s+)*${METHOD}\\s*\\??\\s*\\([^)]*\\)\\s*[:{]`,
-);
+const definitionOf = (name: string): RegExp =>
+  new RegExp(
+    `^\\s*(?:(?:public|protected|private|static|abstract|declare|override|readonly|async)\\s+)*${name}\\s*\\??\\s*\\([^)]*\\)\\s*[:{]`,
+  );
 /**
  * `source` with its comments blanked out and its newlines kept, so its lines still line up with
  * the source's. String literals are stepped over, so a `//` or `/*` inside one hides nothing.
@@ -62,15 +64,16 @@ const withoutComments = (source: string): string => {
 };
 
 /**
- * The lines of `source` that use the method. Mentions are counted after comments are removed, and
- * a definition at the start of the line takes away one of them, so a use that shares a line with
- * a definition or follows a block comment still counts.
+ * The lines of `source` that use `name`, the method unless told otherwise. Mentions are counted
+ * after comments are removed, and a definition at the start of the line takes away one of them, so
+ * a use that shares a line with a definition or follows a block comment still counts.
  */
-const usesOf = (source: string): string[] => {
+const usesOf = (source: string, name: string = METHOD): string[] => {
+  const definition = definitionOf(name);
   const code = withoutComments(source).split("\n");
   return source.split("\n").filter((_, n) => {
-    const mentions = code[n].split(METHOD).length - 1;
-    return mentions - (DEFINITION.test(code[n]) ? 1 : 0) > 0;
+    const mentions = code[n].split(name).length - 1;
+    return mentions - (definition.test(code[n]) ? 1 : 0) > 0;
   });
 };
 
@@ -134,5 +137,23 @@ describe(`${METHOD}() is called from ${THE_CALLER} alone`, () => {
   test("every file that uses it is the Test Connection core", () => {
     const users = files.filter((file) => usesOf(readFileSync(path.join(ROOT, file), "utf8")).length > 0);
     expect(users).toEqual([THE_CALLER]);
+  });
+});
+
+describe("the package check is called from the Test Connection core alone", () => {
+  const files = [...new Bun.Glob("src/**/*.{ts,tsx}").scanSync(ROOT)].map((hit) => hit.replaceAll("\\", "/"));
+  const usersOf = (name: string): string[] =>
+    files.filter((file) => usesOf(readFileSync(path.join(ROOT, file), "utf8"), name).length > 0).sort();
+
+  test("the host core's check call is made by the Test Connection core alone, besides its definition and the core's assembly", () => {
+    expect(usersOf("testConnectionCheckCall")).toEqual([
+      THE_CALLER,
+      "src/lib/provider-host/core/host-core.ts",
+      "src/lib/provider-host/core/test-connection.ts",
+    ]);
+  });
+
+  test("a package's check cautions are read by the Test Connection core and the library's session-backed provider alone", () => {
+    expect(usersOf("packageCheckCautions")).toEqual([THE_CALLER, "src/lib/provider-host/session-backed-provider.ts"]);
   });
 });

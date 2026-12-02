@@ -899,6 +899,39 @@ describe("one engine record for every engine", () => {
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
   });
 
+  test("a package engine offers Test Connection's cautions where its declaration states cautions or its package offers the check", () => {
+    const stating = (engine: EditableEngine) => {
+      engine.cautions = [{ id: "quiet-plant", sentence: "The plant was quiet." }] as unknown as Record<string, unknown>;
+    };
+    const checking = (offer: string) => (manifest: Record<string, unknown>) => {
+      (manifest.calls as Record<string, unknown>).testConnection = { check: offer };
+    };
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor("acme-stated", admittedManifest("acmestated", stating)),
+          admittedFor("acme-checked", admittedManifest("acmechecked", undefined, [], checking("offered"))),
+          admittedFor("acme-both", admittedManifest("acmeboth", stating, [], checking("offered"))),
+          admittedFor("acme-unchecked", admittedManifest("acmeunchecked", undefined, [], checking("not-offered"))),
+          admittedFor("acme-neither", admittedManifest("acmeneither")),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const offered = (id: string) => servedRecord(id).offers.testCautions;
+    expect(["acmestated", "acmechecked", "acmeboth", "acmeunchecked", "acmeneither"].map(offered)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    // The check changes no other offer: a checking engine's offers are a stating one's.
+    expect(servedRecord("acmechecked").offers).toBe(servedRecord("acmestated").offers);
+    expect(servedRecord("acmeunchecked").offers).toBe(servedRecord("acmeneither").offers);
+  });
+
   test("a package engine offers the editor statement exactly where its execute serves the editor's session", () => {
     /** A package of the engine `id` whose execute honours `honours` and states `sessions` where one is given, admitted. */
     const packageOf = (name: string, id: string, honours: readonly string[], sessions?: readonly string[]) => {

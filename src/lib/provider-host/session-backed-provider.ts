@@ -48,7 +48,9 @@
  * of its declared model, calls and maintenance), and while a session is held, with that session's own run controls
  * (`sessionRunControls`), since its open may withdraw `console.cancel` or state that it runs on the host's thread; `getLabels` the record's declared labels, `engineUser` the engine user the
  * open answered, and `testConnectionWarnings` the cautions it answered (`packageCautions` in src/lib/api/test-connection.ts), read once
- * per open, so a refused list is logged once, as Test Connection logs it. `prepareQuery` answers what the query route's
+ * per open, so a refused list is logged once, as Test Connection logs it, then the cautions of the package's Test
+ * Connection check (`packageCheckCautions`), run on each call, since a host calls it for each test a user asks for,
+ * under the check's own bound, its failure answered as Studio's caution and never a rejection. `prepareQuery` answers what the query route's
  * page writer prepares: on an engine whose record states that Studio writes its pages (`EngineRecord.paging`), the
  * host's writer (`prepareHostPage` in src/lib/db/host-paging.ts), so a host that prepares a page and sends its query
  * runs the page it asked for, which `query` sends as written; on any other, the statement as written, `wasLimited`
@@ -157,7 +159,7 @@ import {
   type SessionTarget,
   type TargetEntry,
 } from "@/lib/api/session-target";
-import { packageCautions } from "@/lib/api/test-connection";
+import { packageCautions, packageCheckCautions, studioCautionOnce } from "@/lib/api/test-connection";
 import { recordCapabilities, sessionRunControls } from "@/lib/db/client-capabilities";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import {
@@ -862,7 +864,10 @@ function providerOver(
           warnings = packageCautions(opened(current), scrub, route("connect"));
           CAUTIONS.set(current, warnings);
         }
-        return scrubProviderWarnings(scrub, warnings);
+        // The package's check runs on each call, as a legacy provider's test-only probes run on each test, with no
+        // wait of the caller's: its own bound ends it. Studio's caution that a check did not finish is shown once.
+        const checked = await packageCheckCautions(opened(current), engine, scrub, route("testConnectionCheck"));
+        return scrubProviderWarnings(scrub, studioCautionOnce([...warnings, ...checked]));
       },
     }),
     getCapabilities: () => {

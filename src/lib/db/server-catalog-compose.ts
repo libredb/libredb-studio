@@ -126,8 +126,8 @@ import type {
 
 /**
  * What an engine an admitted package serves offers where its package takes no read-only execute, offers no key scan and
- * runs no editor statement, its composed grant takes no SSH tunnel, its declaration states no caution, Studio writes
- * none of its pages and offers it no plan and no column profile: nothing beyond the provider contract's own calls.
+ * runs no editor statement, its composed grant takes no SSH tunnel, its declaration states no caution and its package
+ * offers no Test Connection check, Studio writes none of its pages and offers it no plan and no column profile: nothing beyond the provider contract's own calls.
  */
 const PACKAGE_OFFERS: EngineOffers = Object.freeze({
   legacyProvider: false,
@@ -150,7 +150,8 @@ const PACKAGE_OFFERS: EngineOffers = Object.freeze({
 /**
  * Every package engine's offers, keyed by whether its package's console execute honours `readOnly`, whether its composed
  * grant takes an SSH tunnel, whether its package offers `objects.keyScan`, whether its console execute serves the
- * editor's session, whether its declaration states cautions, whether Studio writes its pages for the editor, whether
+ * editor's session, whether its declaration states cautions or its package offers a Test Connection check, whether
+ * Studio writes its pages for the editor, whether
  * Studio offers it a plan and whether Studio offers it the column profile: `PACKAGE_OFFERS` with a read-only statement
  * session, an SSH tunnel, the key scan, the editor statement, Test Connection's cautions, the unbounded page, the plan
  * and the column profile where each holds, each frozen once.
@@ -258,8 +259,8 @@ function packageProfileOffer(
  * offers a tunnel exactly where its grant takes it, whatever the grant's source (clause C-109), and the key scan where
  * its package offers `objects.keyScan` (clause C-117), a calls object that leaves the facet out offering none, and the
  * editor statement where its console execute serves the editor's session, an execute that states no statement sessions
- * serving it (clause C-118), Test Connection's cautions where `cautionsDeclared`, its engine's declaration stating
- * `cautions` (clause C-120), and the unbounded page where `hostPaged`, its record stating that Studio writes its pages
+ * serving it (clause C-118), Test Connection's cautions where `testCautions`, its engine's declaration stating
+ * `cautions` (clause C-120) or its package offering `testConnection.check`, and the unbounded page where `hostPaged`, its record stating that Studio writes its pages
  * (`EngineRecord.paging`, clause S-25), and its execute serves the editor's session, the plan where `planOffered`
  * (`packagePlanOffer`), and the column profile where `profileOffered` (`packageProfileOffer`). Each answer is one of
  * two hundred and fifty-six frozen objects, so the engines with the same facets share one offers object.
@@ -267,7 +268,7 @@ function packageProfileOffer(
 function packageOffers(
   calls: Calls,
   tunnelGranted: boolean,
-  cautionsDeclared: boolean,
+  testCautions: boolean,
   hostPaged: boolean,
   planOffered: boolean,
   profileOffered: boolean,
@@ -278,7 +279,7 @@ function packageOffers(
   const editorStatements = executeServesEditor(calls);
   const unboundedPage = hostPaged && editorStatements;
   const offers = PACKAGE_OFFERS_BY_FACET.get(
-    `${readOnly}/${tunnelGranted}/${keyScan}/${editorStatements}/${cautionsDeclared}/${unboundedPage}/${planOffered}/${profileOffered}`,
+    `${readOnly}/${tunnelGranted}/${keyScan}/${editorStatements}/${testCautions}/${unboundedPage}/${planOffered}/${profileOffered}`,
   );
   if (offers === undefined) throw new Error("every facet combination has a package offers object");
   return offers;
@@ -815,7 +816,8 @@ export function composeServerCatalog(
         offers: packageOffers(
           pkg.manifest.calls,
           grants.sshTunnel === null,
-          engine.cautions !== undefined,
+          // Test Connection's cautions: the declared ones its open names, or its package's check (clause C-120).
+          engine.cautions !== undefined || pkg.manifest.calls.testConnection?.check === "offered",
           paging !== null,
           plan.offered,
           packageProfileOffer(

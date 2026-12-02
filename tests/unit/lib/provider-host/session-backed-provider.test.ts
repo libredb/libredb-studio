@@ -163,6 +163,13 @@ const WORDS = "acmesbwords";
 const BARE = "acmesbbare";
 /** A package whose engine takes an SSH tunnel, granted by its register row. */
 const TUNNEL = "acmesbtunnel";
+/** A package offering its Test Connection check, with a declared caution, its words granted. */
+const CHECKED = "acmesbchecked";
+/** A package offering its Test Connection check and declaring no caution. */
+const CHECK_ONLY = "acmesbcheckonly";
+/** Studio's caution in place of a package's cautions it refused (src/lib/api/test-connection.ts). */
+const CHECKS_DID_NOT_FINISH =
+  "The extra checks Test Connection runs for this connection did not finish, so a caution they would give may be missing.";
 /** A package whose engine states that Studio writes its pages (clause S-25), its grammar reviewed by its register row. */
 const PAGED_PACKAGE: SessionPackage = {
   name: "@acme/provider-sb-paged",
@@ -233,6 +240,15 @@ beforeAll(async () => {
       { name: "@acme/provider-sb-bare", engine: BARE },
       PAGED_PACKAGE,
       {
+        name: "@acme/provider-sb-checked",
+        engine: CHECKED,
+        offered: ["testConnection.check"],
+        edit: (engine: Record<string, Record<string, unknown>>) => {
+          engine.cautions = [{ id: "empty-map", sentence: "No register map is declared." }] as never;
+        },
+      },
+      { name: "@acme/provider-sb-check-only", engine: CHECK_ONLY, offered: ["testConnection.check"] },
+      {
         name: "@acme/provider-sb-tunnel",
         engine: TUNNEL,
         edit: (engine: Record<string, Record<string, unknown>>) => {
@@ -246,6 +262,7 @@ beforeAll(async () => {
       [FULL]: { agentExecution: true, deniedFileAccessRefusal: null },
       [WORDS]: { agentExecution: true, ownWords: "scrubbed", deniedFileAccessRefusal: null },
       [TUNNEL]: { sshTunnel: null, deniedFileAccessRefusal: null },
+      [CHECKED]: { ownWords: "scrubbed", deniedFileAccessRefusal: null },
       [PAGED_PACKAGE.engine]: { grammarSha256: declaredGrammarSha256(PAGED_PACKAGE), deniedFileAccessRefusal: null },
     },
   );
@@ -874,6 +891,49 @@ describe("the published library's session-backed provider", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  test("testConnectionWarnings answers the open's cautions then the check's, running the check on each call, and a check that throws answers Studio's caution", async () => {
+    // Present for an engine whose package offers the check and declares no caution, and not connected before connect.
+    hooksFor(CHECK_ONLY, {
+      open: () => Promise.resolve({ handle: { session: randomUUID() } }),
+      check: () => Promise.resolve({ cautions: [] }),
+    });
+    const only = await createDatabaseProvider(connectionOf(CHECK_ONLY));
+    expect(typeof only.testConnectionWarnings).toBe("function");
+    const unconnected = await rejection(() => only.testConnectionWarnings?.());
+    expect((unconnected as Error).message).toBe("Provider is not connected. Call connect() first.");
+    await only.connect();
+    expect(await only.testConnectionWarnings?.()).toEqual([]);
+    await only.disconnect();
+
+    // The open's named cautions, then the check's, the check run on each call.
+    const text = `The broker raised a resource alarm ${randomUUID()}.`;
+    const seen = hooksFor(CHECKED, { check: () => Promise.resolve({ cautions: [{ id: "resource-alarm", text }] }) });
+    const provider = await createDatabaseProvider(connectionOf(CHECKED));
+    await provider.connect();
+    const expected = [{ message: "No register map is declared." }, { message: text }];
+    expect(await provider.testConnectionWarnings?.()).toEqual(expected);
+    expect(await provider.testConnectionWarnings?.()).toEqual(expected);
+    expect(names(seen).filter((name) => name === "check")).toEqual(["check", "check"]);
+
+    // A check that throws answers Studio's caution after the open's, never a rejection, logged under the member's route.
+    const marker = randomUUID();
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooksFor(CHECKED, { check: () => Promise.reject(new Error(marker)) });
+      const failed = await provider.testConnectionWarnings?.();
+      expect(failed).toEqual([{ message: "No register map is declared." }, { message: CHECKS_DID_NOT_FINISH }]);
+      expect(JSON.stringify(failed)).not.toContain(marker);
+      const lines = error.mock.calls.filter(
+        ([line]) => line === "A provider package's Test Connection check did not finish",
+      );
+      expect(lines).toHaveLength(1);
+      expect(lines[0]?.[2]).toMatchObject({ route: "library/testConnectionCheck", engine: CHECKED, kind: "threw" });
+    } finally {
+      error.mockRestore();
+    }
+    await provider.disconnect();
   });
 
   test("a package offering console.cancel is cancelled from the library: cancelQuery sends its cancel the run id query sent, and supportsQueryCancel answers as getCapabilities does", async () => {

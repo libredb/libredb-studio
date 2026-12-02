@@ -518,6 +518,7 @@ describe("instrumentation register()", () => {
       "panelCall",
       "poolStatsCall",
       "sourceCall",
+      "testConnectionCheckCall",
       "transactionCall",
       "treeCall",
     ]);

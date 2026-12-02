@@ -19,6 +19,7 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { maintenancePreviewCall, maintenanceRunCall } from "@/lib/provider-host/core/maintenance";
 import { healthCall, panelCall, poolStatsCall } from "@/lib/provider-host/core/monitoring";
 import { keyScanCall, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
+import { testConnectionCheckCall } from "@/lib/provider-host/core/test-connection";
 
 /** Lets every callback already queued run: one turn of the event loop, never a timer an assertion waits on. */
 const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -88,6 +89,7 @@ describe("the host core instance", () => {
       "panelCall",
       "poolStatsCall",
       "sourceCall",
+      "testConnectionCheckCall",
       "transactionCall",
       "treeCall",
     ]);
@@ -100,6 +102,7 @@ describe("the host core instance", () => {
     expect(core.panelCall).toBe(panelCall);
     expect(core.poolStatsCall).toBe(poolStatsCall);
     expect(core.healthCall).toBe(healthCall);
+    expect(core.testConnectionCheckCall).toBe(testConnectionCheckCall);
     expect(core.endScopeCall).toBe(endScopeCall);
     expect(core.transactionCall).toBe(transactionCall);
     expect(typeof core.executeCall).toBe("function");
