@@ -24,6 +24,7 @@ import {
   type MigrationDdlSlot,
   SHARED_MIGRATION_DDL_FUNCTIONS,
 } from "../sql/migration-ddl";
+import { tokenizerRefusals } from "../tokenizer/tokenize";
 import {
   type AgentCredentialForm,
   type AgentCredentialFormClaim,
@@ -203,6 +204,17 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "console-route-params-mismatch",
   "console-key-duplicate",
   "console-query-words",
+  "tokenizer-with-console",
+  "tokenizer-pattern-outside-subset",
+  "tokenizer-pattern-matches-empty",
+  "tokenizer-pattern-too-large",
+  "tokenizer-state-duplicate",
+  "tokenizer-state-undeclared",
+  "tokenizer-state-shape",
+  "tokenizer-transition-twice",
+  "tokenizer-word-list-duplicate",
+  "tokenizer-word-list-undeclared",
+  "tokenizer-word-twice",
   "execute-sessions-honours-mismatch",
   "caution-id-duplicate",
   "caution-value-duplicate",
@@ -859,14 +871,29 @@ function consoleDataRuleRefusals(language: EngineDeclaration["editor"]["language
 }
 
 /**
+ * The rules of a tokenizer an engine states as data that the schema cannot state, at pointers under `at`, the editor
+ * language: the data stands only beside `console: false`, since a console is drawn by the console layer; and every
+ * rule of the tokenizer entry's `tokenizerRefusals` holds, each refused at its pointer under the data. A refusal names
+ * its rule and pointer, never the pattern or word it refuses.
+ */
+function tokenizerDataRuleRefusals(language: EngineDeclaration["editor"]["language"], at: string): SchemaRefusal[] {
+  const { tokenizerData } = language;
+  if (tokenizerData === undefined) return [];
+  const prefix = `${at}/tokenizerData`;
+  if (language.console) return [schemaRefusal("tokenizer-with-console", prefix)];
+  return tokenizerRefusals(tokenizerData).map(({ rule, pointer }) => schemaRefusal(rule, `${prefix}${pointer}`));
+}
+
+/**
  * The rules of one engine's editor the schema cannot state, at pointers under `at`: the engine's id, always a fence tag
  * naming it, is never a generic fence tag, which names no engine; a fence alias is never the engine's own id and never
  * a generic fence tag; and a request template of its dialect names no member twice across its object member, its
  * segments and its members, in that order, since the object it writes would hold one member where the template lists
  * two, and names an object member or states segments, since a template with neither writes no member from the clicked
  * object. A dialect row naming request functions states no request templates, since a dialect's requests have one
- * writer, and offers no count, since a request function writes none; and a console its language states as data keeps
- * the rules of `consoleDataRuleRefusals`.
+ * writer, and offers no count, since a request function writes none; a console its language states as data keeps
+ * the rules of `consoleDataRuleRefusals`; and a tokenizer its language states as data keeps the rules of
+ * `tokenizerDataRuleRefusals`.
  */
 function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -902,6 +929,7 @@ function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
     }
   }
   refusals.push(...consoleDataRuleRefusals(engine.editor.language, `${at}/editor/language`));
+  refusals.push(...tokenizerDataRuleRefusals(engine.editor.language, `${at}/editor/language`));
   return refusals;
 }
 
@@ -2568,6 +2596,28 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The console key name at ${at} repeats an earlier name of its list.`;
     case "console-query-words":
       return `The console query key at ${at} states words where its kind takes none, or states none where its kind takes them.`;
+    case "tokenizer-with-console":
+      return `The tokenizer data at ${at} is stated for an editor language whose console is true, and a console is drawn by the console layer, never by a tokenizer.`;
+    case "tokenizer-pattern-outside-subset":
+      return `The tokenizer pattern at ${at} uses a construct outside the subset the tokenizer entry runs.`;
+    case "tokenizer-pattern-matches-empty":
+      return `The tokenizer pattern at ${at} can match the empty string, so the line it is tried on would make no progress.`;
+    case "tokenizer-pattern-too-large":
+      return `The tokenizer pattern at ${at} compiles to more instructions than the tokenizer entry allows one pattern.`;
+    case "tokenizer-state-duplicate":
+      return `The tokenizer state name at ${at} repeats the name of an earlier state.`;
+    case "tokenizer-state-undeclared":
+      return `The tokenizer state at ${at} names no state the tokenizer declares.`;
+    case "tokenizer-state-shape":
+      return `The tokenizer transition at ${at} leaves the stack of a main state and one nested state: only a main state pushes, switches to a main state or names a line end, only a nested state pops, and a text starts in a main state.`;
+    case "tokenizer-transition-twice":
+      return `The tokenizer rule at ${at} states more than one of push, pop and switchTo.`;
+    case "tokenizer-word-list-duplicate":
+      return `The tokenizer word list name at ${at} repeats the name of an earlier list.`;
+    case "tokenizer-word-list-undeclared":
+      return `The tokenizer word case at ${at} names no word list the tokenizer declares.`;
+    case "tokenizer-word-twice":
+      return `The tokenizer word at ${at} repeats an earlier word of the tokenizer's lists, compared lower-cased under ignoreCase.`;
     case "execute-sessions-honours-mismatch":
       return `The statement sessions at ${at} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`;
     case "caution-id-duplicate":

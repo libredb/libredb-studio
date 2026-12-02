@@ -246,7 +246,9 @@ describe("the manifest schema", () => {
     expect(optional("sqlWriting")).toEqual(["forms"]);
     expect(optional("exportFacts")).toEqual(["compositeLiterals"]);
     expect(optional("editor")).toEqual(["schemaRefresh"]);
-    expect(optional("editorLanguageFacts")).toEqual(["consoleData"]);
+    expect(optional("editorLanguageFacts")).toEqual(["consoleData", "tokenizerData"]);
+    expect(optional("editorTokenizerState")).toEqual(["lineEnd"]);
+    expect(optional("editorTokenizerRule")).toEqual(["pop", "push", "switchTo", "words"]);
     expect(optional("consoleQueryKey")).toEqual(["words"]);
     expect(optional("objectModel")).toEqual(["declaresForeignKeys", "keyScan"]);
     expect(optional("iconCircle")).toEqual(["fill", "stroke"]);
@@ -276,6 +278,10 @@ describe("the manifest schema", () => {
       "consoleDialect",
       "consoleRoute",
       "consoleRouteParam",
+      "editorTokenizer",
+      "editorTokenizerWordList",
+      "editorTokenizerWordCase",
+      "editorTokenizerPair",
     ]) {
       expect([name, optional(name)]).toEqual([name, []]);
     }
