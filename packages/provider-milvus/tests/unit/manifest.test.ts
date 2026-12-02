@@ -137,6 +137,16 @@ describe("the manifest", () => {
     ]);
   });
 
+  test("the editor write path's proof names an export of the package's own module", async () => {
+    // The editor's write path is absent here, so its evidence is the proof form.
+    const editor = engine?.safeguards.writePaths.editor as { proof?: { module: string; symbol: string } } | undefined;
+    const proof = editor?.proof;
+    expect(proof).toEqual({ module: "src/routes.ts", symbol: "MILVUS_ROUTES" });
+    if (proof === undefined) throw new Error("The manifest states no proof for the editor's write path.");
+    const exported = (await import(`../../${proof.module}`)) as Record<string, unknown>;
+    expect(exported[proof.symbol]).toBeDefined();
+  });
+
   test("the maintenance write path's gate names an export of the package's own module", async () => {
     // Load and Release are the engine's only writes, gated by the connection's read-only mode.
     const maintenance = engine?.safeguards.writePaths.maintenance as

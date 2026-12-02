@@ -38,6 +38,8 @@ const HANDSHAKE_CASES = "tests/helpers/handshake-cases.ts";
 const DESCRIPTOR_TEST = "tests/unit/descriptor.test.ts";
 const WIRE_FIELDS_TEST = "tests/unit/wire-fields.test.ts";
 const BUILD_TEST = "tests/unit/build.test.ts";
+/** Holds the hand-written PlaceholderGroup encoder to protobufjs's bytes. */
+const PLACEHOLDER_TEST = "tests/unit/placeholder-group.test.ts";
 const THIS_FILE = "tests/unit/seam-guard.test.ts";
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
 
@@ -45,7 +47,7 @@ const GRPC_IMPORTERS = [ADAPTER_TEST, TLS_TEST, EGRESS_TEST, HANDSHAKE_CASES];
 const PROTO_LOADER_IMPORTERS = [ADAPTER, DESCRIPTOR, GENERATOR, ADAPTER_TEST, HANDSHAKE_CASES, DESCRIPTOR_TEST];
 /** The SDK's gRPC entry imports grpc-js, so a module that imports it is on the driver's side. */
 const SDK_GRPC_IMPORTERS = [ADAPTER, CONNECTION];
-const PROTOBUFJS_IMPORTERS = [GENERATOR];
+const PROTOBUFJS_IMPORTERS = [GENERATOR, PLACEHOLDER_TEST];
 const DESCRIPTOR_IMPORTERS = [ADAPTER];
 const DESCRIPTOR_READERS = [GENERATOR, BUILD_STEPS, NOTICES, BUILD_TEST, DESCRIPTOR_TEST, WIRE_FIELDS_TEST, THIS_FILE];
 const GENERATOR_IMPORTERS = [DESCRIPTOR_TEST];
