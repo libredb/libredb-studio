@@ -47,7 +47,6 @@ const RUN_KUBECTL_READ_ARM = mcpStatementArm("run_kubectl_read");
 const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RUN_QDRANT_READ_ARM = mcpStatementArm("run_qdrant_read");
-const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
 const RUN_RABBITMQ_READ_ARM = mcpStatementArm("run_rabbitmq_read");
@@ -234,12 +233,6 @@ describe("the tool descriptions", () => {
     expect(description).toContain("Only Browse, BrowseNext, Read and HistoryRead are sent");
     expect(description).toContain("this tool takes no offset");
     expect(description).not.toContain("ithheld");
-  });
-
-  test("run_milvus_read names Milvus, the one engine its handler gates on, says what it never reads, and takes no offset", () => {
-    expect(RUN_MILVUS_READ_ARM.description).toContain("Runs on Milvus; other engines refuse it.");
-    expect(RUN_MILVUS_READ_ARM.description).toContain("never a stored field value or vector");
-    expect(RUN_MILVUS_READ_ARM.description).toContain("this tool takes no offset");
   });
 
   test("run_etcd_read names etcd, the one engine its handler gates on, and says its answers are metadata only", () => {

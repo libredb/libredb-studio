@@ -26,7 +26,6 @@ import type {
 } from "@/lib/db/editor-language/types";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import { MTC_CONSOLE_DIALECT, MTC_CONSOLE_ROUTES } from "@/lib/db/providers/industrial/mtconnect/routes";
-import { MILVUS_CONSOLE, MILVUS_ROUTES } from "@/lib/db/providers/vector/milvus/routes";
 import { QDRANT_CONSOLE, QDRANT_ROUTES as QDRANT_ROUTES_REAL } from "@/lib/db/providers/vector/qdrant/routes";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { EditorLanguage as TabEditorLanguage } from "@/lib/editor/tab-language";
@@ -34,6 +33,7 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import {
   consoleDataOf,
+  MILVUS_STAND_IN,
   QDRANT_ROUTES,
   QDRANT_STAND_IN,
   type RouteTableJson,
@@ -129,9 +129,8 @@ describe("EDITOR_LANGUAGES", () => {
 describe("composeEditorLanguages", () => {
   const register = (): void => {};
   const format = (text: string): string => text.trim();
-  const milvusConsole = EDITOR_LANGUAGES.milvus.console;
-  if (milvusConsole === undefined) throw new Error("the milvus editor language is no console dialect");
-  const consoleOf = (id: string) => ({ ...milvusConsole, spec: { ...milvusConsole.spec, id } });
+  // A planted console dialect registering under `id`: composing reads only the console's Monaco id, not its routes.
+  const consoleOf = (id: string) => ({ spec: { ...MILVUS_STAND_IN, id }, routes: [] });
   /** Studio's code for three planted languages, in an order that is not their ids' ascending order. */
   const code: Readonly<Record<"gamma" | "alpha" | "beta", EditorLanguageCode>> = {
     gamma: { monacoId: "gamma", console: consoleOf("gamma"), format },
@@ -520,8 +519,6 @@ describe("the formatters", () => {
   });
 
   test("a console request formats through formatConsole bound to its own dialect", () => {
-    const milvus = 'POST /v2/vectordb/entities/query\n{"collectionName":"docs_int64","limit":10}';
-    expect(formatterForLanguage("milvus")?.(milvus)).toBe(formatConsole(MILVUS_CONSOLE, milvus));
     const qdrant = 'POST /collections/docs/points/scroll\n{"limit":1,"with_payload":true}';
     expect(formatterForLanguage("qdrant")?.(qdrant)).toBe(formatConsole(QDRANT_CONSOLE, qdrant));
   });
@@ -598,8 +595,6 @@ describe("the console field", () => {
     // table derived from the one its guard runs (#1722), so the row equals that table rather than being it.
     expect(EDITOR_LANGUAGES.mtconnect.console?.spec).toEqual(MTC_CONSOLE_DIALECT);
     expect(EDITOR_LANGUAGES.mtconnect.console?.routes).toEqual(MTC_CONSOLE_ROUTES);
-    expect(EDITOR_LANGUAGES.milvus.console?.spec).toBe(MILVUS_CONSOLE);
-    expect(EDITOR_LANGUAGES.milvus.console?.routes).toBe(MILVUS_ROUTES);
     expect(EDITOR_LANGUAGES.qdrant.console?.spec).toBe(QDRANT_CONSOLE);
     expect(EDITOR_LANGUAGES.qdrant.console?.routes).toBe(QDRANT_ROUTES_REAL);
   });
@@ -706,7 +701,7 @@ describe("registerEditorCompletions", () => {
 
   test("registers nothing for a language without a source, nor for an id that is no key", () => {
     const { monaco, completions } = recordingMonaco();
-    for (const language of ["libredb", "redis", "promql", "etcd", "oxia", "kubectl", "milvus", "mtconnect"] as const) {
+    for (const language of ["libredb", "redis", "promql", "etcd", "oxia", "kubectl", "mtconnect"] as const) {
       expect(registerEditorCompletions(monaco, language, EMPTY_CONTEXT)).toBeUndefined();
     }
     expect(registerEditorCompletions(monaco, "toString" as EditorLanguage, EMPTY_CONTEXT)).toBeUndefined();

@@ -3,7 +3,7 @@
  *
  * The gate reads the row its reader passes, the engine's catalog entry's `client.editor.dialect`, and no capabilities:
  * the row is known before provider-meta answers. The shipped rows are
- * passed as the generated registry holds them, and Qdrant's, Milvus's and Oxia's are the shipped rows that decline the
+ * passed as the generated registry holds them, and Qdrant's and Oxia's are the shipped rows that decline the
  * SQL formats; two rows crafted here, which no shipped dialect states, stand in for one that declines them and one that
  * offers them, so the rule is pinned apart from any engine.
  */
@@ -34,10 +34,6 @@ describe("offersSqlExport", () => {
     for (const dialect of offering) {
       expect(offersSqlExport(QUERY_DIALECTS[dialect as keyof typeof QUERY_DIALECTS]), dialect).toBe(true);
     }
-  });
-
-  test("withholds them from milvus, whose record declines them (vector-family spec 5.7)", () => {
-    expect(offersSqlExport(QUERY_DIALECTS.milvus)).toBe(false);
   });
 
   test("withholds them from qdrant, whose record declines them (vector-family spec 3.10)", () => {
