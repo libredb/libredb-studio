@@ -15,9 +15,8 @@ import { legacyEngineIds } from "../../helpers/shipped-engines";
  * The expectation is transcribed from the issue's table and never derived from the build: each legacy engine's
  * `containerPathShapes` in its census module (tests/helpers/engine-census/).
  * The eighteen providers that call `assertContainerPathShape` declare a value explicitly; the
- * six that call no kernel check and declare no container level (elasticsearch, opensearch,
- * prometheus, etcd, qdrant, influxdb3) leave it absent, which the kernel reads as `exact`: the same `[]`-only set
- * their own `container.length !== 0` checks accept. neo4j leaves it absent too: its one level is the
+ * providers that call no kernel check and declare no container level leave it absent, as their census modules state,
+ * which the kernel reads as `exact`: the same `[]`-only set their own `container.length !== 0` checks accept. neo4j leaves it absent too: its one level is the
  * database, and `GraphBaseProvider` refuses any container but `[database]` with a check of its own,
  * which is the `exact` reading the kernel gives the absent field.
  *
