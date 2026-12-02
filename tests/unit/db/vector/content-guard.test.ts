@@ -2,11 +2,13 @@
  * The vector family's content guard (vector-family spec 3.2): the shared modules name no engine and hold no
  * engine's vocabulary, and each exports exactly the symbols listed here.
  *
- * Over the whole text of every file of src/lib/db/vector/ and src/lib/db/console/, code and comments alike, it
+ * Over the whole text of every file of src/lib/db/vector/ and src/lib/db/console/, and of the SDK's console entry
+ * (packages/provider-sdk/src/console/), whose tagged JSON values core's console modules re-export, code and comments
+ * alike, it
  * refuses an engine's name, a vendor's path, and an engine's own spelling of a vector type, a metric or an index.
  * Each spelling matches case-sensitively on word boundaries, so `squared Euclidean` and the lower-case union
  * members `cosine` and `hnsw` pass; an engine's name matches in any case and anywhere, inside an identifier too.
- * The files are every file under the two directories, whatever its depth and extension. The exported symbol set of
+ * The files are every file under the three directories, whatever its depth and extension. The exported symbol set of
  * every file is listed exactly, so a symbol with one reader cannot enter a shared module unnoticed: adding an
  * export is an edit of this list, which a reviewer sees. src/lib/db/utils/server-text.ts, which both providers
  * read, is held to the engine-name rule and to its two exports.
@@ -18,7 +20,7 @@ import { join } from "node:path";
 import ts from "typescript";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
-const DIRECTORIES = ["src/lib/db/vector", "src/lib/db/console"];
+const DIRECTORIES = ["src/lib/db/vector", "src/lib/db/console", "packages/provider-sdk/src/console"];
 const SERVER_TEXT = "src/lib/db/utils/server-text.ts";
 
 /** In any case and anywhere in the text, inside an identifier included: `isQdrant` names an engine as a comment does. */
@@ -39,6 +41,30 @@ const NATIVE_SPELLINGS: readonly string[] = [
 
 /** Every file's exported symbols, sorted. A change here is a reviewed change to what the shared modules publish. */
 const EXPORTS: Readonly<Record<string, readonly string[]>> = {
+  "packages/provider-sdk/src/console/index.ts": [
+    "IntRange",
+    "TaggedFloat",
+    "TaggedInt",
+    "TaggedJson",
+    "TaggedObject",
+    "checkIntRange",
+    "isTaggedFloat",
+    "isTaggedInt",
+    "taggedNumber",
+    "toJsonText",
+  ],
+  "packages/provider-sdk/src/console/tagged-json.ts": [
+    "IntRange",
+    "TaggedFloat",
+    "TaggedInt",
+    "TaggedJson",
+    "TaggedObject",
+    "checkIntRange",
+    "isTaggedFloat",
+    "isTaggedInt",
+    "taggedNumber",
+    "toJsonText",
+  ],
   "src/lib/db/console/bounds.ts": ["exceedsUtf8Bytes", "utf8ByteLength"],
   "src/lib/db/console/completion.ts": ["RouteCompletion", "routeCompletions", "routeListText"],
   "src/lib/db/console/dialect.ts": [
@@ -200,7 +226,7 @@ function exportFindings(file: string, text: string): string[] {
 }
 
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
-/** Every file under the two shared directories, whatever its depth and its extension. */
+/** Every file under the three shared directories, whatever its depth and its extension. */
 const sharedFiles = (root = ROOT): string[] =>
   DIRECTORIES.flatMap((directory) =>
     readdirSync(join(root, directory), { recursive: true, withFileTypes: true })
@@ -286,6 +312,7 @@ describe("planted violations fail by name, and the near misses pass", () => {
     try {
       mkdirSync(join(root, "src/lib/db/vector/nested"), { recursive: true });
       mkdirSync(join(root, "src/lib/db/console"), { recursive: true });
+      mkdirSync(join(root, "packages/provider-sdk/src/console"), { recursive: true });
       writeFileSync(join(root, "src/lib/db/vector/a.ts"), "");
       writeFileSync(join(root, "src/lib/db/vector/nested/b.ts"), "");
       writeFileSync(join(root, "src/lib/db/console/cell.tsx"), "");

@@ -7,12 +7,14 @@
  */
 import { describe, expect, test } from "bun:test";
 import * as sdkAgent from "@libredb/provider-sdk/agent";
+import * as sdkConsole from "@libredb/provider-sdk/console";
 import * as sdkRows from "@libredb/provider-sdk/rows";
 import * as sdkSql from "@libredb/provider-sdk/sql";
 import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
 import * as catalogRows from "@/lib/agent/catalog-rows";
 import * as primitives from "@/lib/agent/composed-sql-primitives";
 import * as canonicalJson from "@/lib/db/canonical-json";
+import * as taggedJson from "@/lib/db/console/tagged-json";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { QueryError } from "@/lib/db/errors";
 import * as columnTypes from "@/lib/db/providers/sql/column-types";
@@ -167,5 +169,22 @@ describe("core's shared helpers are the SDK's", () => {
     // digests hash the same text, so core's canonical text is the SDK's too.
     expect(typeof sdkSql.canonicalJsonText).toBe("function");
     expect(canonicalJson.canonicalJsonText).toBe(sdkSql.canonicalJsonText);
+  });
+
+  test("each name core's tagged-json module exports is the SDK's console entry's binding of that name", () => {
+    const names = Object.keys(taggedJson).sort();
+    expect(names).toEqual(["checkIntRange", "isTaggedFloat", "isTaggedInt", "taggedNumber", "toJsonText"]);
+    for (const name of names) {
+      const sdk = (sdkConsole as Record<string, unknown>)[name];
+      expect({ name, defined: sdk !== undefined, same: (taggedJson as Record<string, unknown>)[name] === sdk }).toEqual(
+        {
+          name,
+          defined: true,
+          same: true,
+        },
+      );
+    }
+    // The readers of a typed number check its tag by class, so a tag core's parser builds is the SDK's tag.
+    expect(sdkConsole.isTaggedInt(taggedJson.taggedNumber("7"))).toBe(true);
   });
 });
