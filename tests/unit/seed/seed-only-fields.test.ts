@@ -4,7 +4,7 @@ import { join } from "node:path";
 import ts from "typescript";
 import { SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
 import { filterByRoles } from "@/lib/seed/connection-filter";
-import type { SeedConnection } from "@/lib/seed/types";
+import { type SeedConnection, SeedConfigSchema } from "@/lib/seed/types";
 import { seedBase, seedIssues } from "../db/connection-string/fixtures";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
@@ -53,13 +53,14 @@ describe("seed-only fields at load", () => {
   });
 
   test("a seed carrying several engines' seed-only fields is refused in the catalog's id order, whatever order it lists them in", () => {
-    // Listed against the id order of their engines, opcua then netconf, and elasticsearch's set row first.
-    const issues = seedIssues({
-      ...seedBase("postgres"),
-      apiKeyId: "k",
-      securityMode: "None",
-      hostKeyFingerprint: "SHA256:abc",
+    // Listed against the id order of their engines, opcua then netconf, and elasticsearch's set row first. Parsed as a
+    // seed file's entry: NETCONF declares its host key pin for itself, so the core connection schema names it nowhere,
+    // and the file's schema of every bundled engine takes it to refuse it with NETCONF's sentence at its place.
+    const parsed = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [{ ...seedBase("postgres"), apiKeyId: "k", securityMode: "None", hostKeyFingerprint: "SHA256:abc" }],
     });
+    const issues = parsed.success ? [] : parsed.error.issues.map(({ path }) => ({ path: path.slice(2) }));
     expect(issues.map((i) => i.path)).toEqual([["hostKeyFingerprint"], ["securityMode"], ["apiKeyId"]]);
     const listed = ["elasticsearch", "netconf", "opcua"];
     expect(

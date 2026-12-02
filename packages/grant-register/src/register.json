@@ -1105,9 +1105,12 @@
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
       "languageSha256": null,
-      "connectionFieldClasses": []
+      "connectionFieldClasses": [
+        { "field": "hostKeyFingerprint", "class": "identity" }
+      ]
     },
     "reasons": {
+      "connectionFieldClasses": "The host key pin is public key material, never a credential, and it was stored identity before NETCONF declared it for itself, so every stored record keeps the digest its sealed values were bound to.",
       "writeReach": "Structural rather than a mode: the request builder writes four read bodies and `<close-session>`, and no function in the provider builds an `<edit-config>` or any other write (`src/lib/db/providers/network/netconf/requests.ts`).",
       "exposable": "Closed: agent mode reads NETCONF configuration and state with keys, password hashes, access rules and every node the device's own YANG marks nacm:default-deny-all withheld by Studio alone, since a read-only account still reads password hashes and keystore entries (docs/providers/netconf.md 6.3), and nothing on the device is proved to hold them out; the rest is the device's whole configuration (backlog B159).",
       "statementRead": "Agent mode executes reads on NETCONF with the withheld nodes pruned, and MCP read stays closed on it: the pruning is Studio's alone, with no device layer proved to hold the secrets out (backlog B159).",

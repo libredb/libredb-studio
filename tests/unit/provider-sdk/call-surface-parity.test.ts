@@ -339,7 +339,6 @@ const CONNECTION_CENSUS = {
   authMethod: connectionField(),
   privateKey: connectionField(),
   privateKeyPassphrase: connectionField(),
-  hostKeyFingerprint: connectionField(),
   role: connectionField(),
   skipObjectScan: {
     where: "host",

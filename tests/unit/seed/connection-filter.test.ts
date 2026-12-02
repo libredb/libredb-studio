@@ -292,14 +292,23 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(none.serverCertificateThumbprint).toBeUndefined();
   });
 
-  it("carries a NETCONF connection's host key pin through", () => {
-    // Dropped here, the provider would refuse the seed for an empty pin, so no run could open it.
+  it("carries a NETCONF connection's host key pin through, and a connection of another engine does not carry one", () => {
+    // Dropped here, the provider would refuse the seed for an empty pin, so no run could open it. NETCONF declares the
+    // pin for itself, so only a seed of its engine keeps it: no provider of another engine reads it.
     const pin = "SHA256:ux1QoYIetXzfp0HM4zDEdPuDHyyUC3vkI5cuC3QcRMU";
-    const [managed] = filterByRoles([{ ...baseConn, type: "netconf", port: 830, hostKeyFingerprint: pin }], ["user"]);
-    const [none] = filterByRoles([{ ...baseConn, type: "netconf", port: 830 }], ["user"]);
+    const pinOf = (connection: object) => (connection as Readonly<Record<string, unknown>>).hostKeyFingerprint;
+    const [managed, none, other] = filterByRoles(
+      [
+        { ...baseConn, id: "router", type: "netconf", port: 830, hostKeyFingerprint: pin } as SeedConnection,
+        { ...baseConn, id: "bare", type: "netconf", port: 830 },
+        { ...baseConn, id: "other", hostKeyFingerprint: pin } as SeedConnection,
+      ],
+      ["user"],
+    );
 
-    expect(managed.hostKeyFingerprint).toBe(pin);
-    expect(none.hostKeyFingerprint).toBeUndefined();
+    expect(pinOf(managed)).toBe(pin);
+    expect(pinOf(none)).toBeUndefined();
+    expect(Object.hasOwn(other, "hostKeyFingerprint")).toBe(false);
   });
 
   it("carries a Db2 connection's consent to a cleartext password through (#786)", () => {

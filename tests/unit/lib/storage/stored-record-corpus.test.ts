@@ -10,15 +10,16 @@
  * The records cover every engine a declaration or a bundled manifest of the base names, each holding every field it
  * takes (the three single-engine fields among them), an editable seed copy with the managed payload's roles and MCP flag
  * and both containers, Kafka records with each mechanism and with none, an editable copy of a Kafka seed, a record of
- * another engine holding a SASL mechanism, a record of a type naming no engine, and four records whose answer is
+ * another engine holding a SASL mechanism, a record of a type naming no engine, and five records whose answer is
  * expected to change: a stray text key outside DatabaseConnection on a served engine, which is now secret, and the
- * records of another engine holding a SASL mechanism, an AMQP port or a register map, which Kafka, RabbitMQ and Modbus
- * now declare for themselves, so each is a stray text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
+ * records of another engine holding a SASL mechanism, an AMQP port, a register map or a host key pin, which Kafka,
+ * RabbitMQ, Modbus and NETCONF now declare for themselves, so each is a stray text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
  * only Kafka classifies the field, and opens as on the base once it is. Each record is read
  * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
  * rows. For each Kafka, RabbitMQ, Modbus and NETCONF record the capture also kept the base's server fingerprint, agent
  * identity and provider cache key of its plaintext record (`frames`), Kafka's bundled package admitted, which the record
- * opened today must answer; the RabbitMQ, Modbus and NETCONF records include ones without their field, an editable copy
+ * opened today must answer, except the provider cache key of a NETCONF record holding a pin, which NETCONF's
+ * declaration now frames in the key; the RabbitMQ, Modbus and NETCONF records include ones without their field, an editable copy
  * of a seed of each, a RabbitMQ copy holding a role, a sign-in method and a location, which the agent identity frames
  * after the AMQP port, and a NETCONF record behind an SSH tunnel that pins its own bastion's key. `seedCopies` holds,
  * for a RabbitMQ seed with a literal and a resolved AMQP port, a Modbus seed with a register map, two PostgreSQL seeds
@@ -98,6 +99,9 @@ const AMQP_PORT_ID = "postgres-amqp";
 
 /** The fourth: another engine's record holding a register map, which Modbus now declares for itself. */
 const REGISTER_MAP_ID = "postgres-map";
+
+/** The fifth: another engine's record holding a host key pin, which NETCONF now declares for itself. */
+const HOST_KEY_PIN_ID = "postgres-pin";
 
 const sha256Tagged = (text: string) => `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 const sha256Url = (text: string) => createHash("sha256").update(text, "utf8").digest("base64url");
@@ -244,7 +248,9 @@ describe("the stored-record corpus of the base", () => {
       install();
       const records = CORPUS.records.filter(
         (record) =>
-          ![STRAY_ID, MECHANISM_ID, AMQP_PORT_ID, REGISTER_MAP_ID, ...unserved].includes(record.stored.id as string),
+          ![STRAY_ID, MECHANISM_ID, AMQP_PORT_ID, REGISTER_MAP_ID, HOST_KEY_PIN_ID, ...unserved].includes(
+            record.stored.id as string,
+          ),
       );
       expect(records.length).toBeGreaterThan(40);
       for (const record of records) {
@@ -361,6 +367,29 @@ describe("the stored-record corpus of the base", () => {
     }
   });
 
+  test("a record of another engine that holds a host key pin no longer opens its sealed values, the fifth answer the corpus expects to change", () => {
+    const record = corpusRecord(HOST_KEY_PIN_ID);
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      const answer = readBack(record);
+      // The pin is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
+      // digest every sealed value was bound to moves and the password no longer opens.
+      expect(answer.digest).not.toBe(record.digest);
+      expect(JSON.parse(answer.identity)).toEqual(
+        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "hostKeyFingerprint")),
+      );
+      expect(answer.omitted).toEqual([
+        { id: HOST_KEY_PIN_ID, path: "password", reason: "unopenable" },
+        { id: HOST_KEY_PIN_ID, path: "hostKeyFingerprint", reason: "retired" },
+      ]);
+      expect(answer.openedSecrets).toEqual({});
+      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+      expect(Object.hasOwn(answer.readable, "hostKeyFingerprint")).toBe(false);
+      forgetServerCatalog();
+    }
+  });
+
   test("a record of another engine that holds a register map has it omitted, the fourth answer the corpus expects to change", () => {
     const record = corpusRecord(REGISTER_MAP_ID);
     expect(record.keysOutsideTheRecordType).toEqual([]);
@@ -438,7 +467,7 @@ describe("the stored-record corpus of the base", () => {
     }
   });
 
-  test("each NETCONF record's fingerprint, agent identity and provider cache key are the base's, byte for byte", async () => {
+  test("each NETCONF record's fingerprint and agent identity are the base's, and its provider cache key is the base's where it holds no pin and its own for each pin", async () => {
     expect(NETCONF_RECORDS.map((record) => record.stored.id)).toEqual([
       "corpus-netconf",
       "netconf-pin",
@@ -451,10 +480,17 @@ describe("the stored-record corpus of the base", () => {
       for (const record of NETCONF_RECORDS) {
         const { opened } = readBack(record);
         const id = record.stored.id;
-        expect({ id, ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) }).toEqual({
+        expect({ id, ...(await frameRolesOf(opened)) }).toEqual({
           id,
-          ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
+          ...framesOf(record, "fingerprint", "agentIdentity"),
         });
+        // NETCONF's declaration frames the pin in the key, so a record holding one answers a key of its own, a cached
+        // provider opened under an earlier pin is never handed to it; a record without a pin keeps the base's key.
+        const key = await providerCacheKey(opened);
+        const base = framesOf(record, "providerKey");
+        if (Object.hasOwn(record.stored, "hostKeyFingerprint"))
+          expect({ id, key }).not.toEqual({ id, key: base.providerKey });
+        else expect({ id, key }).toEqual({ id, key: base.providerKey });
       }
       forgetServerCatalog();
     }

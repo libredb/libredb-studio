@@ -168,7 +168,6 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // Both decide HOW the server is reached and verified, so a change to either is a different connection.
   securityMode: "resolution",
   serverCertificateThumbprint: "resolution",
-  hostKeyFingerprint: "resolution",
   // Each one changes which channel is opened and which identity it is opened with, and the browser never holds them:
   // only the operator's seed file sets them, the managed listing strips them, an inline connection that sets one is
   // refused, and a run on a seed resolves the seed's own on the server. So, as for `agentReadRoots`, an editable copy

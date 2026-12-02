@@ -51,7 +51,6 @@ export const FIELD_PROMPTS: Readonly<Record<ConnectionField, { readonly label: s
     role: { label: "Role", input: "text" },
     securityMode: { label: "Security mode", input: "text" },
     serverCertificateThumbprint: { label: "Server certificate thumbprint", input: "text" },
-    hostKeyFingerprint: { label: "Host key fingerprint", input: "text" },
   });
 
 /**

@@ -56,11 +56,13 @@ const declared = (text: string | undefined): string | null => (text === undefine
 
 /**
  * The fields a legacy engine declares for itself, each with the class its register row grants and the input its
- * declared control asks for: RabbitMQ's AMQP port, a text box, and Modbus's register map, a text area asked nothing.
+ * declared control asks for: RabbitMQ's AMQP port, a text box, Modbus's register map, a text area asked nothing, and
+ * NETCONF's host key pin, a text box.
  */
 const OWN_FIELDS: Partial<Record<BundledEngineId, Record<string, EngineField["declared"]>>> = {
   rabbitmq: { amqpPort: { class: "identity", input: "text" } },
   modbus: { registerMap: { class: "public", input: "none" } },
+  netconf: { hostKeyFingerprint: { class: "identity", input: "text" } },
 };
 
 /**

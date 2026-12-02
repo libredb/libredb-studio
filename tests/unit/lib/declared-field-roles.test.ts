@@ -302,3 +302,45 @@ describe("class and frames of a declared field", () => {
     expect(await providerCacheKey(holding)).toBe(await providerCacheKey(plain));
   });
 });
+
+describe("NETCONF's host key pin, a field its declaration declares for itself", () => {
+  /** A NETCONF connection holding `pin`, or none when it is undefined. */
+  const router = (pin: string | undefined) =>
+    ({
+      id: "router",
+      name: "Router",
+      type: "netconf",
+      host: "router.internal",
+      port: 830,
+      user: "operator",
+      createdAt: new Date(0),
+      ...(pin === undefined ? {} : { hostKeyFingerprint: pin }),
+    }) as unknown as DatabaseConnection;
+
+  test("the pin is framed in the provider cache key alone, so an edited pin opens a new provider, and the fingerprint and the agent identity stay the base's", async () => {
+    // The legacy engine's own record, with nothing installed.
+    forgetServerCatalog();
+    const { cacheKeyFields, fingerprintFields, agentIdentityFields, resolvableFields } =
+      servedEngineRecord("netconf").connection;
+    expect({ cacheKeyFields, fingerprintFields, agentIdentityFields, resolvableFields }).toEqual({
+      cacheKeyFields: ["hostKeyFingerprint"],
+      fingerprintFields: [],
+      agentIdentityFields: [],
+      resolvableFields: [],
+    });
+    const first = `SHA256:${randomUUID()}`;
+    const edited = `SHA256:${randomUUID()}`;
+    // The factory caches a provider under this key: a connection whose pin was edited is handed a new provider, opened
+    // under the edited pin, never the one the earlier pin admitted.
+    expect(await providerCacheKey(router(first))).not.toBe(await providerCacheKey(router(edited)));
+    // No pin and an empty pin frame nothing, so a connection without one keeps the key it had.
+    expect(await providerCacheKey(router(""))).toBe(await providerCacheKey(router(undefined)));
+    // Neither the fingerprint nor the agent identity reads the pin.
+    expect(await connectionFingerprint(router(first), fingerprintFields)).toBe(
+      await connectionFingerprint(router(edited), fingerprintFields),
+    );
+    expect(connectionIdentity(router(first), agentIdentityFields)).toBe(
+      connectionIdentity(router(edited), agentIdentityFields),
+    );
+  });
+});

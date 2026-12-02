@@ -637,11 +637,11 @@ The place is the value's AES-256-GCM additional authenticated data: the UTF-8 of
 | `d` | The unpadded base64url SHA-256 of the UTF-8 canonical JSON of the connection's identity fields as the store holds them; for an account, of `{}` |
 
 The identity fields are the readable fields `src/lib/storage/secret-fields.ts` classifies `identity`: the ones that decide where a connection's credentials are sent, as whom they authenticate, and how safely they travel.
-Core names twenty-eight, and a field an engine declares for itself is one more where Studio's grant of the engine lists it as `identity`, as RabbitMQ's `amqpPort` is:
+Core names twenty-seven, and a field an engine declares for itself is one more where Studio's grant of the engine lists it as `identity`, as RabbitMQ's `amqpPort` and NETCONF's `hostKeyFingerprint` are:
 
 | Where | Identity fields |
 |-------|-----------------|
-| The connection | `type`, `host`, `port`, `user`, `database`, `serviceName`, `instanceName`, `authSource`, `allowInsecureAuth`, `dataServers`, `apiPath`, `tlsServerName`, `securityMode`, `securityPolicyUri`, `serverCertificateThumbprint`, `hostKeyFingerprint`, `clientCertificatePath`, `clientPrivateKeyPath`, `agentUser` |
+| The connection | `type`, `host`, `port`, `user`, `database`, `serviceName`, `instanceName`, `authSource`, `allowInsecureAuth`, `dataServers`, `apiPath`, `tlsServerName`, `securityMode`, `securityPolicyUri`, `serverCertificateThumbprint`, `clientCertificatePath`, `clientPrivateKeyPath`, `agentUser` |
 | `ssl` | `mode`, `rejectUnauthorized`, `caCert`, `clientCert` |
 | `sshTunnel` | `enabled`, `host`, `port`, `username`, `hostKeyFingerprint` |
 

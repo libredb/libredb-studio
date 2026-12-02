@@ -257,13 +257,14 @@ describe("the legacy rows' agent overlay claim", () => {
 });
 
 describe("the legacy rows' connection field classes", () => {
-  test("the rows of the two engines grant their declared field its class", () => {
+  test("the rows of the three engines grant their declared field its class", () => {
     const rows = legacyRows();
     const granting = rows.filter((row) => row.grants.connectionFieldClasses.length > 0);
     // The class each grants is the one the base stored the field at, so every stored record keeps its envelope digest:
-    // RabbitMQ's AMQP port identity, Modbus's register map public.
+    // RabbitMQ's AMQP port identity, Modbus's register map public, NETCONF's host key pin identity.
     expect(granting.map((row) => [row.engine, row.grants.connectionFieldClasses])).toEqual([
       ["modbus", [{ field: "registerMap", class: "public" }]],
+      ["netconf", [{ field: "hostKeyFingerprint", class: "identity" }]],
       ["rabbitmq", [{ field: "amqpPort", class: "identity" }]],
     ]);
     // Each with a one-sentence review note, and each field one its engine's declaration declares for itself at that

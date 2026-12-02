@@ -159,7 +159,6 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
     expect(single).toEqual({
       authMethod: "snowflake",
       role: "snowflake",
-      hostKeyFingerprint: "netconf",
       dataServers: "oxia",
       location: "bigquery",
       region: "s3",

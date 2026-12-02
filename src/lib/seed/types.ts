@@ -499,12 +499,6 @@ export const SeedConnectionSchema = z
      */
     securityMode: z.enum(["None", "Sign", "SignAndEncrypt"]).optional(),
     serverCertificateThumbprint: z.string().optional(),
-    /**
-     * NETCONF only: the device's SSH host key pin, `SHA256:` and base64 as `ssh-keygen -lf` prints it. The provider
-     * refuses an empty pin (RFC 6242 section 6), so a seed without it can never be opened. Not a secret: the device
-     * publishes its host key, so it is a literal and never resolved from a reference.
-     */
-    hostKeyFingerprint: z.string().optional(),
     // The agent credential: the principal the agent execution profiles and MCP sign in as, the engine's own user field
     // (a database role, an etcd user, an S3 access key ID), and that principal's secret, or on a secret-only engine the
     // whole credential (a bearer token, a service-account key JSON). Declared for the reason skipObjectScan is: zod

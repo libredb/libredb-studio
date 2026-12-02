@@ -653,20 +653,6 @@ export interface DatabaseConnection {
   /** Snowflake and NETCONF: the passphrase of an encrypted `privateKey`. A secret. Absent and empty are one value. */
   privateKeyPassphrase?: string;
   /**
-   * NETCONF only (#1724): the device's SSH host key fingerprint, in OpenSSH's presentation, which
-   * is `SHA256:` and forty-three unpadded base64 characters, exactly what `ssh-keygen -lf` prints.
-   *
-   * NOT the same field as `sshTunnel.hostKeyFingerprint`, which pins a BASTION this connection
-   * passes through. This one pins the device itself, and a connection may carry both: a device
-   * behind a bastion has two identities to check and they are checked by different code.
-   *
-   * Required rather than optional in practice: the dial refuses before opening a socket when it is
-   * empty, because an SSH client that does not know the key it expects cannot tell the device from
-   * anything else answering on that port. Public key material, so it is stored and shown in the
-   * clear.
-   */
-  hostKeyFingerprint?: string;
-  /**
    * Snowflake only: the role every statement of this connection runs as, sent on every request, case preserved; a
    * double-quoted name is exact, a bare one is folded to upper case by Snowflake. Required by the provider. It decides
    * what the connection can read and change, so it is part of the connection's identity. Read by no other engine.

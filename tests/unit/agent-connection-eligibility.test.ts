@@ -533,9 +533,13 @@ describe("a field an engine declares for itself decides where a connection reach
 
   test("every shipped engine's connection keeps its resolution key", () => {
     const bundled = bundledClientCatalog();
-    // RabbitMQ and Modbus declare a field of their own, which their key reads as a fourth group; every other shipped
-    // engine declares none.
-    const ownFields: Record<string, readonly string[]> = { modbus: ["registerMap"], rabbitmq: ["amqpPort"] };
+    // RabbitMQ, Modbus and NETCONF declare a field of their own, which their key reads as a fourth group; every other
+    // shipped engine declares none.
+    const ownFields: Record<string, readonly string[]> = {
+      modbus: ["registerMap"],
+      netconf: ["hostKeyFingerprint"],
+      rabbitmq: ["amqpPort"],
+    };
     for (const engine of bundled.engines) {
       expect([engine.id, declaredFieldNames(bundled, engine.id)]).toEqual([engine.id, ownFields[engine.id] ?? []]);
     }

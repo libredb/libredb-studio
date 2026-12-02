@@ -12,7 +12,26 @@
       "privateKeyPassphrase",
       "hostKeyFingerprint"
     ],
-    "declaredFields": [],
+    "declaredFields": [
+      {
+        "name": "hostKeyFingerprint",
+        "class": "identity",
+        "cacheKey": true,
+        "resolvable": false,
+        "fingerprint": false,
+        "agentIdentity": false,
+        "dialog": {
+          "control": {
+            "kind": "text",
+            "typing": "verbatim",
+            "monospace": true,
+            "numeric": false
+          },
+          "save": "trimmed",
+          "icon": "shield"
+        }
+      }
+    ],
     "defaults": {
       "port": 830
     },
@@ -49,9 +68,19 @@
     },
     "dialog": {
       "order": null,
-      "labels": [],
+      "labels": [
+        {
+          "field": "hostKeyFingerprint",
+          "text": "Host key fingerprint"
+        }
+      ],
       "hints": [],
-      "placeholders": [],
+      "placeholders": [
+        {
+          "field": "hostKeyFingerprint",
+          "text": "SHA256:..."
+        }
+      ],
       "placement": [],
       "options": [],
       "shownWhen": [],
