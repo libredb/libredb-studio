@@ -1,8 +1,8 @@
 /**
- * What a tree click and Generate Request write for a Weaviate collection (#1566 spec 6.4): package code with no caller
- * yet. The manifest states no request functions, since a request function is handed the object's path alone and
- * Generate Request writes from the collection's columns; these two are wired once the request functions take the
- * columns too (#2954).
+ * What a tree click and Generate Request write for a Weaviate collection (#1566 spec 6.4): the dialect's two request
+ * functions, which the manifest names at `editor.dialect.requestFunctions` and the function table serves
+ * (`functions.ts`). Studio calls each on its server with the object's path and its columns, each column's name and type
+ * as the tree holds them (an empty list where it holds none), and holds the answer to the request form.
  *
  * The click runs at once: `GET /v1/objects` of the collection's first 50 objects. The generator is handed the path
  * and the columns, which carry no tenancy, and a click never names a tenant, so on a multi-tenant collection phase
@@ -15,7 +15,7 @@
  * A collection name reaches the text only through `encodeURIComponent` in the request line, which the console
  * decodes back, and a vector name through `JSON.stringify`. Pure and browser-safe.
  */
-import type { ColumnSchema } from "@libredb/provider-sdk/calls";
+import type { DialectRequestColumn } from "@libredb/provider-sdk/calls";
 import { toJsonText } from "@libredb/provider-sdk/console";
 import { type ProbeVector, probeVector } from "@libredb/provider-sdk/vector";
 
@@ -41,7 +41,7 @@ interface DeclaredVector {
   readonly typeText: string;
 }
 
-function declaredVectors(columns: readonly ColumnSchema[]): readonly DeclaredVector[] {
+function declaredVectors(columns: readonly DialectRequestColumn[]): readonly DeclaredVector[] {
   return columns.flatMap((column) => {
     if (column.name !== "$vector" && !column.name.startsWith("$vector.")) return [];
     const match = VECTOR_TYPE.exec(column.type);
@@ -59,7 +59,7 @@ function vectorText(dimension: number): string {
 }
 
 /** Generate Request: a near-vector search over the first vector, then the other searches as comments. */
-export function weaviateSelectQuery(path: readonly string[], columns: readonly ColumnSchema[]): string {
+export function weaviateSelectQuery(path: readonly string[], columns: readonly DialectRequestColumn[]): string {
   const collection = collectionOf(path);
   const vectors = declaredVectors(columns);
   const keyword = [

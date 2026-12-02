@@ -8,8 +8,19 @@ import { toJsonText } from "@libredb/provider-sdk/console";
 import { weaviateSelectQuery, weaviateTableQuery } from "../../src/generators";
 import { readWeaviateClass, weaviateColumns } from "../../src/schema";
 import { checkDenseElements, vectorNumbers } from "@libredb/provider-sdk/vector";
-import type { ColumnSchema } from "@libredb/provider-sdk/calls";
+import {
+  type ColumnSchema,
+  checkFunctionAnswer,
+  DIALECT_REQUEST_MAX_BYTES,
+  type DialectRequestFunction,
+  dialectRequestArguments,
+} from "@libredb/provider-sdk/calls";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
 import { plan } from "../helpers/request-fixtures";
+
+const [engine] = (manifestJson as unknown as ProviderManifest).engines;
 
 const vectorColumn = (name: string, type: string): ColumnSchema => ({ name, type, nullable: true, isPrimary: false });
 const TITLE: ColumnSchema = { name: "title", type: "text", nullable: true, isPrimary: false };
@@ -123,5 +134,43 @@ describe("weaviateSelectQuery", () => {
   test("a vector name reaches the body through JSON.stringify", () => {
     const text = weaviateSelectQuery(["Doc"], [vectorColumn("$vector.with_name", "Vector(2, cosine, hnsw)")]);
     expect(plan(text).search?.targetVector).toBe("with_name");
+  });
+});
+
+describe("the request functions Studio calls through the function table", () => {
+  /** What Studio's server answers for a request function at `slot`: the function's text, held to the request form. */
+  function written(slot: "table" | "select", path: readonly string[], columns: readonly ColumnSchema[]): unknown {
+    const name = engine?.editor.dialect?.requestFunctions?.[slot];
+    if (name === undefined) throw new Error(`The manifest names no request function at ${slot}.`);
+    const args = dialectRequestArguments(path, columns);
+    const write = record.functions?.weaviate?.[name] as DialectRequestFunction | undefined;
+    if (write === undefined) throw new Error(`The function table serves no function ${name}.`);
+    const answer = write(...args);
+    return checkFunctionAnswer(`/editor/dialect/requestFunctions/${slot}`, answer, args);
+  }
+
+  test("the tree click and Generate Request are the generators' texts, from the path and the columns' names and types", () => {
+    expect(written("table", ["Product"], PRODUCT_COLUMNS)).toEqual({
+      kind: "read",
+      answer: weaviateTableQuery(["Product"]),
+    });
+    expect(written("select", ["Product"], PRODUCT_COLUMNS)).toEqual({
+      kind: "read",
+      answer: weaviateSelectQuery(["Product"], PRODUCT_COLUMNS),
+    });
+    // Studio hands an empty list where it holds no columns: Generate Request opens the keyword search.
+    expect(written("select", ["Author"], [])).toEqual({
+      kind: "read",
+      answer: weaviateSelectQuery(["Author"], []),
+    });
+  });
+
+  test("Generate Request at Weaviate's largest dimension fits the request form's bound", () => {
+    const columns = [vectorColumn("$vector", "Vector(65531, cosine, hnsw)")];
+    const answer = written("select", ["Article"], columns) as { kind: string; answer: string };
+    expect(answer.kind).toBe("read");
+    expect(Buffer.byteLength(answer.answer, "utf8")).toBeGreaterThan(1_000_000);
+    expect(Buffer.byteLength(answer.answer, "utf8")).toBeLessThanOrEqual(DIALECT_REQUEST_MAX_BYTES);
+    expect(answer.answer.split("\n").at(-1)).toStartWith('{"vector": [');
   });
 });

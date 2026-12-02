@@ -16,6 +16,7 @@ import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/ca
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import { weaviateSelectQuery, weaviateTableQuery } from "../../src/generators";
 import record from "../../src/index";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -58,10 +59,10 @@ describe("the manifest", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the below-floor
     // warning of an open), its console's dialect and routes, its grants, its object model and its presentation, the
     // editor write path's proof, which names the package's own route table, and weaviateapi as data, which the legacy
-    // language leg stated in code. The dialect's request functions stay as the legacy declaration has them until the
-    // item that lets them read a collection's columns merges.
+    // language leg stated in code, and the dialect's request functions, which the legacy generators held in code.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
+      "/editor/dialect/requestFunctions (added)",
       "/editor/language/consoleData (added)",
       "/grants (added)",
       "/objects (added)",
@@ -94,11 +95,21 @@ describe("the manifest", () => {
     expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
   });
 
-  test("the function table holds the reader the language data names, and nothing else", () => {
+  test("the function table holds the reader the language data names and the dialect's two request functions, and nothing else", () => {
     const { names, unread } = readFunctionSlots(engine);
     expect(unread).toEqual([]);
-    expect(names).toEqual([{ slot: "/statementLanguageData/agent/request/reader", name: "weaviateAgentRequest" }]);
-    expect(Object.keys(record.functions?.weaviate ?? {})).toEqual(["weaviateAgentRequest"]);
+    expect(names).toEqual([
+      { slot: "/statementLanguageData/agent/request/reader", name: "weaviateAgentRequest" },
+      { slot: "/editor/dialect/requestFunctions/table", name: "weaviateTableQuery" },
+      { slot: "/editor/dialect/requestFunctions/select", name: "weaviateSelectQuery" },
+    ]);
+    expect(Object.keys(record.functions?.weaviate ?? {}).sort()).toEqual([
+      "weaviateAgentRequest",
+      "weaviateSelectQuery",
+      "weaviateTableQuery",
+    ]);
+    expect(record.functions?.weaviate?.weaviateTableQuery).toBe(weaviateTableQuery);
+    expect(record.functions?.weaviate?.weaviateSelectQuery).toBe(weaviateSelectQuery);
     expect(checkProviderModule(record)).toEqual([]);
   });
 
