@@ -775,13 +775,6 @@ export const SparkIcon: React.FC<IconProps> = ({ className, ...props }) => (
   </svg>
 );
 
-/**
- * A mark drawn for Studio, never the MTConnect Institute's logo or any vendor's asset.
- *
- * An agent answers with a sampled value per item per timestamp, so the mark is a baseline with
- * three samples standing on it at three heights: what a Sample document holds, rather than a
- * protocol badge.
- */
 export const ModbusIcon: React.FC<IconProps> = ({ className, ...props }) => (
   <svg
     viewBox="0 0 24 24"
@@ -802,6 +795,13 @@ export const ModbusIcon: React.FC<IconProps> = ({ className, ...props }) => (
   </svg>
 );
 
+/**
+ * A mark drawn for Studio, never the MTConnect Institute's logo or any vendor's asset.
+ *
+ * An agent answers with a sampled value per item per timestamp, so the mark is a baseline with
+ * three samples standing on it at three heights: what a Sample document holds, rather than a
+ * protocol badge.
+ */
 export const MtconnectIcon: React.FC<IconProps> = ({ className, ...props }) => (
   <svg
     viewBox="0 0 24 24"

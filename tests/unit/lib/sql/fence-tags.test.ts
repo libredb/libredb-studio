@@ -53,12 +53,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("opcua", BUNDLED_FENCE_TAGS)).toBe("opcua");
   });
 
-  test("mtconnectread names mtconnect, the agent's name for the MTConnect read request language", () => {
-    expect(fenceTagEngine("mtconnectread", BUNDLED_FENCE_TAGS)).toBe("mtconnect");
-    expect(isQueryFenceTag("mtconnectread", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("mtconnect", BUNDLED_FENCE_TAGS)).toBe("mtconnect");
-  });
-
   test("promql names prometheus, the agent's name for the PromQL language Prometheus runs", () => {
     expect(fenceTagEngine("promql", BUNDLED_FENCE_TAGS)).toBe("prometheus");
     expect(isQueryFenceTag("promql", BUNDLED_FENCE_TAGS)).toBe(true);

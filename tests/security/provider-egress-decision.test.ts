@@ -189,8 +189,8 @@ async function factoryConnect(type: DatabaseType, host: string, port: number): P
     queryTimeout: 1500,
     createdAt: new Date(),
     // Kubernetes over TLS, so its own refusal of plain HTTP to a loopback host never comes first and no
-    // KUBERNETES_ALLOW_LOOPBACK_PLAINTEXT is written; MTConnect over TLS too, so each engine has one connection shape.
-    ...(type === "kubernetes" || type === "mtconnect" ? { ssl: { mode: "verify-full" as const } } : {}),
+    // KUBERNETES_ALLOW_LOOPBACK_PLAINTEXT is written.
+    ...(type === "kubernetes" ? { ssl: { mode: "verify-full" as const } } : {}),
     // Databend with a user and Firestore with a valid project id, so the guard is the first refusal on both.
     ...(type === "databend" ? { user: "tester" } : {}),
     ...(type === "firestore" ? { database: "demo-project" } : {}),
@@ -204,9 +204,9 @@ async function factoryConnect(type: DatabaseType, host: string, port: number): P
 }
 
 /** The engines whose provider docs say how an address is refused (their "Where the connection may connect" subsection). */
-const N4_ENGINES: readonly DatabaseType[] = ["mtconnect", "influxdb", "influxdb3", "kubernetes"];
+const N4_ENGINES: readonly DatabaseType[] = ["influxdb", "influxdb3", "kubernetes"];
 
-describe("what the provider docs of MTConnect, InfluxDB, InfluxDB 3 and Kubernetes say about egress (FND-2 slice 2b-3a)", () => {
+describe("what the provider docs of InfluxDB, InfluxDB 3 and Kubernetes say about egress (FND-2 slice 2b-3a)", () => {
   test.each(N4_ENGINES.flatMap((type) => ["127.0.0.1", "localhost"].map((host) => [type, host] as const)))(
     "%s built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true refuses %s before any request with the guard's sentence",
     async (type, host) => {
@@ -225,7 +225,7 @@ describe("what the provider docs of MTConnect, InfluxDB, InfluxDB 3 and Kubernet
 
   // Unset, the link-local rule refuses with its own sentence; true, the blocking decision refuses first with the guard's.
   test.each(
-    (["mtconnect", "kubernetes"] as const).flatMap((type) =>
+    (["kubernetes"] as const).flatMap((type) =>
       ["169.254.169.254", "[fe80::1]", "[fd00:ec2::254]"].flatMap((host) => [
         [type, host, "unset", undefined, LINK_LOCAL_HOST] as const,
         [type, host, "true", "true", BLOCKED_HOST] as const,

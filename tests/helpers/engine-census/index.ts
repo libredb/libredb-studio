@@ -263,7 +263,7 @@ export interface EngineCensus {
   readonly scriptReadingClass: string | null;
   /**
    * Whether the provider declares a key-space walk (`keyScan`), which the providers with an unbounded keyspace do
-   * (tests/unit/db/mtconnect/capabilities.test.ts).
+   * (tests/unit/db/key-scan-capability.test.ts).
    */
   readonly keyScan: boolean;
   /**

@@ -83,9 +83,6 @@ describe("the graph policy profile population", () => {
       (type) => type !== "neo4j" && graphPolicyProfileOf(type) !== undefined,
     ).map((type) => `${type} has a graph policy profile`);
     expect(unexpected).toEqual([]);
-    // And the one this census was written for, by name: MTConnect reads an agent over HTTP, which is
-    // not a graph, so the absence is the answer rather than an omission (#1722).
-    expect(graphPolicyProfileOf("mtconnect")).toBeUndefined();
   });
 
   test("the profile that exists is a profile, so the population is not vacuously one of nothing", () => {

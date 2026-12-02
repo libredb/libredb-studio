@@ -209,10 +209,8 @@ export type DatabaseType =
   // spark.connect.authenticate.token, Database the catalog and Schema the namespace.
   | "spark"
   // MTConnect (#1722). One agent read only over HTTP: the probe document's device model, its current and sample
-  // observations, and its asset documents, by a client of this repository's own on the shared node transport
-  // (`src/lib/db/providers/industrial/mtconnect/`), the second member of the `industrial/` family. One connection is
-  // one agent address, and `apiPath`, the field RabbitMQ already carries, holds the path prefix a reverse proxy puts
-  // in front of it. There is no credential field: the agent's own interface takes none, and a proxy that asks for
+  // observations, and its asset documents. One connection is one agent address, and `apiPath` holds the path prefix
+  // a reverse proxy puts in front of it. There is no credential field: the agent's own interface takes none, and a proxy that asks for
   // Basic answers with an HTML 401 rather than an MTConnect document, which the provider reports as what it is.
   // Read-only is structural rather than a mode: the request table holds nine routes and every one of them is a GET,
   // so there is nothing to send that writes.
