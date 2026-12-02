@@ -2,9 +2,9 @@
  * RabbitMQ's own declared facts: its two cases of the shared test tests/unit/lib/db-ui-config.test.ts ("declared field
  * rules (Databend design 6.3)") and its case of tests/unit/lib/sql/fence-tags.test.ts ("fenceTagEngine"), moved here
  * with their titles, describe paths, inputs, assertions and comments kept. The form rules are read from RabbitMQ's
- * served form (`getDBConfig`), so the two identity lines that held that form to the `RABBITMQ_FIELD_RULES` and
- * `RABBITMQ_FIELD_HINTS` exports of src/lib/db/connection-form.ts left with those exports. The rules over every
- * engine's form and fence tags stay in those files. RabbitMQ's switch ports or removes tests/unit/db/rabbitmq/ whole
+ * served form (`getDBConfig`), so the two identity lines that held that form to RabbitMQ's field rule and field hint
+ * exports of src/lib/db/connection-form.ts left with those exports. The rules over every engine's form and fence tags
+ * stay in those files. RabbitMQ's switch ports or removes tests/unit/db/rabbitmq/ whole
  * and names each title here in its case table.
  */
 import { describe, expect, test } from "bun:test";

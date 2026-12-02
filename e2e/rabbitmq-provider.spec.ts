@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { connectionFieldHint, connectionFieldLabel, DB_UI_CONFIG, RABBITMQ_FIELD_RULES } from "../src/lib/db-ui-config";
+import { connectionFieldHint, connectionFieldLabel, DB_UI_CONFIG } from "../src/lib/db-ui-config";
 import { PLAINTEXT_REFUSAL } from "../src/lib/db/providers/stream/rabbitmq/errors";
 import { type RabbitMQStub, startRabbitMQStub } from "./helpers/rabbitmq-stub";
 import { openConnectionDialog } from "./helpers/connection-dialog";
@@ -114,7 +114,7 @@ test.describe("RabbitMQ in the connection dialog", () => {
     await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
     // The dialog's own Path prefix rule answers first, with the one sentence that names every shape it refuses.
     await expect(dialog.getByTestId("connection-test-result")).toContainText(
-      RABBITMQ_FIELD_RULES.apiPath?.format?.sentence as string,
+      DB_UI_CONFIG.rabbitmq.fieldRules?.apiPath?.format?.sentence as string,
       { timeout: 15_000 },
     );
     expect(stub.requests.length).toBe(before);
