@@ -93,8 +93,8 @@ export function effectiveTokenPolicy(endpoint: OpcuaEndpoint, kind: OpcuaIdentit
 /**
  * The refusal for a credential that would cross the network unprotected, or undefined.
  *
- * Exempt where the credential does not leave the machine or is carried by a tunnel, which is the
- * rule `docs/providers/qdrant.md` 4.6 states and every provider with a secret follows.
+ * Exempt where the credential does not leave the machine or is carried by a tunnel, the rule every
+ * provider with a secret follows.
  */
 export function plaintextIdentityRefusal(options: {
   readonly host: string;

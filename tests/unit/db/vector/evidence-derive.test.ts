@@ -1,8 +1,8 @@
 /**
- * What the vector evidence harness derives from the seeds' manifests (tests/live/vector-evidence-derive.ts;
+ * What the vector evidence harness derives from the Milvus seed's manifest (tests/live/vector-evidence-derive.ts;
  * vector-family spec 7.3): the expected VectorFieldInfo[] per collection, the expected cells in Studio's cell form,
- * the Milvus non-finite score REST cannot encode, the float32 comparison of a derived cell with a REST cell, and the
- * build each manifest records, which every capture of its engine records too.
+ * the non-finite score REST cannot encode, the float32 comparison of a derived cell with a REST cell, and the build
+ * the manifest records, which every capture records too.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -13,8 +13,6 @@ import {
   type ExpectedVectorField,
   expectedMilvusCells,
   expectedMilvusFields,
-  expectedQdrantCells,
-  expectedQdrantFields,
   float32SelfInnerProduct,
   manifestProvenance,
   type MilvusManifest,
@@ -24,10 +22,6 @@ import {
   type MilvusManifestRow,
   type MilvusNonFiniteScore,
   milvusNonFiniteScore,
-  type QdrantManifest,
-  type QdrantManifestCollection,
-  type QdrantManifestPoint,
-  type QdrantManifestVector,
   type ScoreText,
   scoreText,
   serialiseFixture,
@@ -152,70 +146,6 @@ const MILVUS: MilvusManifest = {
         ],
       },
     },
-  },
-};
-
-const QDRANT: QdrantManifest = {
-  engine: "qdrant",
-  server_version: "1.19.1",
-  image: "ghcr.io/qdrant/qdrant/qdrant:v1.19.1",
-  digest: "sha256:808d42530f48a2b88abe960165ffe81e9ec71f505d72e6404145444e0e085822",
-  date: "2026-10-03T11:34:51.000Z",
-  collections: {
-    docs: {
-      points: 1,
-      vectors: [
-        {
-          name: "text",
-          kind: "dense",
-          size: 2,
-          distance: "Cosine",
-          datatype: "float32",
-          derivable: false,
-          reason: "the server normalises a Cosine vector when it is written",
-        },
-        { name: "image", kind: "dense", size: 2, distance: "Euclid", datatype: "float32", derivable: true },
-        { name: "colbert", kind: "multi", size: 2, distance: "Dot", datatype: "float32", derivable: true },
-        { name: "keywords", kind: "sparse", size: null, distance: null, datatype: "float32", derivable: true },
-      ],
-      sample: [
-        {
-          seq: 0,
-          id: "18446744073709551615",
-          vectors: {
-            image: [1.5, -2],
-            colbert: [
-              [1, 2],
-              [3, 4],
-            ],
-            keywords: { indices: [30, 7], values: [0.5, 0.25] },
-          },
-        },
-      ],
-    },
-    small_dtypes: {
-      points: 1,
-      vectors: [
-        {
-          name: "t4",
-          kind: "dense",
-          size: 64,
-          distance: "Cosine",
-          datatype: "turbo4",
-          derivable: false,
-          reason: "turbo4 stores a reconstruction",
-        },
-        { name: "f16", kind: "dense", size: 4, distance: "Euclid", datatype: "float16", derivable: true },
-        { name: "sp_u8", kind: "sparse", size: null, distance: null, datatype: "uint8", derivable: true },
-      ],
-      sample: [{ seq: 0, id: 0, vectors: { f16: [null, 1, 2, 3], sp_u8: null } }],
-    },
-    plain: {
-      points: 1,
-      vectors: [{ name: "", kind: "dense", size: 2, distance: "Dot", datatype: "float32", derivable: true }],
-      sample: [{ seq: 0, id: 1, vectors: { "": [0.25, 0.5] } }],
-    },
-    empty_novec: { points: 0, vectors: [], sample: [] },
   },
 };
 
@@ -372,71 +302,6 @@ describe("expectedMilvusFields", () => {
   });
 });
 
-describe("expectedQdrantFields", () => {
-  const fields = expectedQdrantFields(QDRANT);
-
-  test("Euclid is the plain Euclidean distance, and a multivector says so in its native type", () => {
-    expect(fields.docs[1]).toEqual({
-      name: "image",
-      kind: "dense",
-      dtype: "float32",
-      dimension: 2,
-      metric: "euclidean",
-      nativeMetric: "Euclid",
-      indexKind: "hnsw",
-      nativeType: "float32(2)",
-    });
-    expect(fields.docs[2]).toMatchObject({ kind: "multi", metric: "dot", nativeType: "float32(2) multivector" });
-  });
-
-  test("a sparse vector has no dimension and scores by dot product, with its datatype in the native type", () => {
-    expect(fields.small_dtypes[2]).toEqual({
-      name: "sp_u8",
-      kind: "sparse",
-      dtype: "uint8",
-      dimension: null,
-      metric: "dot",
-      nativeMetric: null,
-      indexKind: "opaque",
-      nativeType: "sparse uint8",
-    });
-  });
-
-  test('turbo4 is read as float32, an unnamed vector keeps the name "", and a collection with no vector has none', () => {
-    expect(fields.small_dtypes[0]).toMatchObject({ dtype: "float32", nativeType: "turbo4(64)" });
-    expect(fields.plain[0]).toMatchObject({ name: "", metric: "dot" });
-    expect(fields.empty_novec).toEqual([]);
-  });
-
-  test("a vector with no HNSW setting of its own or of its collection takes the server's default, m 16, and is hnsw", () => {
-    expect(fields.docs.map((field) => field.indexKind)).toEqual(["hnsw", "hnsw", "hnsw", "opaque"]);
-  });
-
-  test("the vector's own HNSW setting decides over its collection's: m 0 is flat, or opaque with payload_m above 0", () => {
-    const withConfig = (collectionConfig: object | undefined, vectorConfig: object | undefined) => {
-      const manifest = structuredClone(QDRANT) as unknown as {
-        collections: { plain: { hnsw_config?: object; vectors: { hnsw_config?: object }[] } };
-      };
-      if (collectionConfig !== undefined) manifest.collections.plain.hnsw_config = collectionConfig;
-      if (vectorConfig !== undefined) manifest.collections.plain.vectors[0].hnsw_config = vectorConfig;
-      return expectedQdrantFields(manifest as unknown as QdrantManifest).plain[0].indexKind;
-    };
-    expect(withConfig({ m: 0 }, undefined)).toBe("flat");
-    expect(withConfig({ m: 0, payload_m: 0 }, undefined)).toBe("flat");
-    expect(withConfig({ m: 0, payload_m: 16 }, undefined)).toBe("opaque");
-    expect(withConfig({ m: 0 }, { m: 32 })).toBe("hnsw");
-    expect(withConfig({ m: 16 }, { m: 0 })).toBe("flat");
-    expect(withConfig({ m: 16, payload_m: 8 }, { m: 0 })).toBe("opaque");
-    expect(withConfig({ m: 0, payload_m: 8 }, { payload_m: 0 })).toBe("flat");
-  });
-
-  test("a sparse vector is opaque whatever its collection's HNSW setting", () => {
-    const manifest = structuredClone(QDRANT) as unknown as { collections: { docs: { hnsw_config?: object } } };
-    manifest.collections.docs.hnsw_config = { m: 0 };
-    expect(expectedQdrantFields(manifest as unknown as QdrantManifest).docs[3].indexKind).toBe("opaque");
-  });
-});
-
 describe("expectedMilvusCells", () => {
   const { cells, excluded } = expectedMilvusCells(MILVUS);
   const cell = (collection: string, field: string) =>
@@ -499,33 +364,6 @@ describe("expectedMilvusCells", () => {
   });
 });
 
-describe("expectedQdrantCells", () => {
-  const { cells, excluded } = expectedQdrantCells(QDRANT);
-  const cell = (collection: string, field: string) =>
-    cells.find((entry) => entry.collection === collection && entry.field === field);
-
-  test("a sparse cell is {indices, values} in ascending index order, its values moved with their indices", () => {
-    expect(cell("docs", "keywords")?.cell).toEqual({ indices: [7, 30], values: [0.25, 0.5] });
-  });
-
-  test("a float16 element that overflowed stays null, and a point without a vector has a null cell", () => {
-    expect(cell("small_dtypes", "f16")?.cell).toEqual([null, 1, 2, 3]);
-    expect(cell("small_dtypes", "sp_u8")?.cell).toBeNull();
-  });
-
-  test('a point is addressed by its id, exact above 2^53, and an unnamed vector by ""', () => {
-    expect(cell("docs", "image")?.match).toEqual({ field: "id", value: "18446744073709551615" });
-    expect(cell("plain", "")?.cell).toEqual([0.25, 0.5]);
-  });
-
-  test("a vector the server does not return as sent is excluded with the manifest's reason", () => {
-    expect(excluded).toEqual([
-      { collection: "docs", field: "text", reason: "the server normalises a Cosine vector when it is written" },
-      { collection: "small_dtypes", field: "t4", reason: "turbo4 stores a reconstruction" },
-    ]);
-  });
-});
-
 describe("the non-finite score", () => {
   test("a 3.4e38 sparse value's self inner product is Infinity in float32 and finite in double", () => {
     const score = milvusNonFiniteScore(MILVUS);
@@ -570,9 +408,6 @@ describe("manifestProvenance", () => {
   test("a manifest of another build than the running server's stops the run by name", () => {
     expect(() => manifestProvenance("milvus", { ...MILVUS, digest: "sha256:00" }, pinned)).toThrow(
       `the milvus manifest records milvusdb/milvus:v3.0.2@sha256:00, not milvusdb/milvus:v3.0.2@${BUILD.digest}: nothing written`,
-    );
-    expect(() => manifestProvenance("qdrant", QDRANT, pinned)).toThrow(
-      `the qdrant manifest records ${QDRANT.image}@${QDRANT.digest}, not milvusdb/milvus:v3.0.2@${BUILD.digest}: nothing written`,
     );
   });
 });
@@ -654,20 +489,13 @@ describe("the published types", () => {
     const milvusRows: readonly MilvusManifestRow[] = milvusCollections.flatMap((collection) => collection.sample);
     expect([milvusFields.length > 0, milvusIndexes.length > 0, milvusRows.length > 0]).toEqual([true, true, true]);
 
-    const qdrantCollections: readonly QdrantManifestCollection[] = Object.values(QDRANT.collections);
-    const qdrantVectors: readonly QdrantManifestVector[] = qdrantCollections.flatMap(
-      (collection) => collection.vectors,
-    );
-    const qdrantPoints: readonly QdrantManifestPoint[] = qdrantCollections.flatMap((collection) => collection.sample);
-    expect([qdrantVectors.length > 0, qdrantPoints.length > 0]).toEqual([true, true]);
-
     const fields: readonly ExpectedVectorField[] = Object.values(expectedMilvusFields(MILVUS)).flat();
     const kinds: readonly VectorKindJson[] = fields.map((field) => field.kind);
     const dtypes: readonly VectorDTypeJson[] = fields.map((field) => field.dtype);
     const metrics: readonly (VectorMetricJson | null)[] = fields.map((field) => field.metric);
     expect([kinds.length, dtypes.length, metrics.length]).toEqual([fields.length, fields.length, fields.length]);
 
-    const cells: ExpectedCells = expectedQdrantCells(QDRANT);
+    const cells: ExpectedCells = expectedMilvusCells(MILVUS);
     const excluded: readonly ExcludedField[] = cells.excluded;
     expect(excluded.every((entry) => entry.reason.length > 0)).toBe(true);
 

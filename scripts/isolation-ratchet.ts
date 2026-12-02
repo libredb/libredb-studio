@@ -684,6 +684,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["clickhouse"], line: '| "clickhouse"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["qdrant"], line: '| "qdrant"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["qdrant"], line: '| "qdrant"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -866,42 +868,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["rabbitmq"],
     reason:
       'RabbitMQ\'s legacy read request takes on every read an integer key in a range with a default, "limit" from 1 to RABBITMQ_READ_MAX_ROWS, default RABBITMQ_READ_DEFAULT_ROWS (src/lib/db/providers/stream/rabbitmq/limits.ts), refused with LIMIT_RANGE by src/lib/db/providers/stream/rabbitmq/request.ts',
-  },
-  {
-    member: "engines[].editor.dialect.requestFunctions",
-    engines: ["milvus", "qdrant"],
-    reason:
-      "each legacy vector generator writes the tree click and Generate Query from the collection's columns, the request functions' arguments when it moves: the Milvus and Qdrant rows of DIALECT_GENERATORS, written by vector/milvus/generators.ts and vector/qdrant/generators.ts",
-  },
-  {
-    member: "engines[].editor.language.consoleData.routes[].query[].words",
-    engines: ["qdrant"],
-    reason:
-      "Qdrant's legacy route table closes query keys to a set of words, the words this member states when it moves: the consistency and with keys of QDRANT_ROUTES' query specs (vector/qdrant/routes.ts)",
-  },
-  {
-    member: "engines[].presentation.labels.tableStatsCaption",
-    engines: ["databend", "etcd", "milvus", "neo4j", "prometheus", "qdrant"],
-    reason:
-      "each legacy provider's labels state the caption of its Tables panel: the tableStatsCaption of the labels in sql/databend/labels.ts, keyvalue/etcd/labels.ts, vector/milvus/labels.ts, graph/neo4j/labels.ts and vector/qdrant/labels.ts, and of PrometheusProvider's labels (timeseries/prometheus/index.ts)",
-  },
-  {
-    member: "engines[].statementLanguageData.agent.request.reader",
-    engines: ["milvus", "qdrant"],
-    reason:
-      "each legacy console language's agent admission is its provider's own reader of the request text, the function this member names when it moves: readMilvusAgentStatement and readQdrantAgentStatement, read by operations/milvusrpc-admission.ts and operations/qdrantapi-admission.ts",
-  },
-  {
-    member: "engines[].statementLanguageData.agent.request.readerRefusals",
-    engines: ["milvus", "qdrant"],
-    reason:
-      "each legacy console language's reader answers its refusals by code, the codes and sentences this member declares when it moves: MilvusAgentRefusalCode and QdrantAgentRefusalCode in vector/milvus/metadata-request.ts and vector/qdrant/metadata-request.ts",
-  },
-  {
-    member: "engines[].statementLanguageData.agent.request|text",
-    engines: ["milvus", "qdrant"],
-    reason:
-      "each legacy console language's agent request is one console text read by its reader, not a JSON object, the text form this member states when it moves: operations/milvusrpc-admission.ts and operations/qdrantapi-admission.ts admit a text of at most 4,096 characters",
   },
   {
     member: "engines[].connection.declaredFields[].dialog.control|select",

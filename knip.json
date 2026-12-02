@@ -18,6 +18,9 @@
         "scripts/*.ts"
       ]
     },
+    "packages/provider-qdrant": {
+      "entry": ["tests/fixtures/qdrant/*-probe.mjs"]
+    },
     "packages/provider-weaviate": {
       "entry": ["tests/fixtures/*-probe.mjs"]
     },

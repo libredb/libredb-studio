@@ -23,7 +23,6 @@ import {
   EtcdIcon,
   Db2Icon,
   Neo4jIcon,
-  QdrantIcon,
   MilvusIcon,
   InfluxDBIcon,
   OxiaIcon,
@@ -143,11 +142,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // are taken; `hue-cyan-alt` fails the separation test and `hue-indigo-alt` clears it, which is why `indigo`
   // joined IDENTITY_ALTS in tests/unit/theme-accent-contrast.test.ts with this entry (vector-family spec 10.3).
   milvus: branded(CONNECTION_FORM.milvus, MilvusIcon, "text-hue-indigo-alt"),
-  // A mark drawn for Studio, never the vendor's logo (vector-family spec 10.3).
-  // Qdrant's own mark is a crimson. `hue-rose` is Redis's; its `-alt` step is a second identity only because it
-  // clears the separation test, which is why `rose` joined IDENTITY_ALTS in tests/unit/theme-accent-contrast.test.ts
-  // with this entry, as `fuchsia` did with Neo4j's.
-  qdrant: branded(CONNECTION_FORM.qdrant, QdrantIcon, "text-hue-rose-alt"),
   // A generic time-series mark drawn for Studio, never InfluxData's logo (InfluxDB spec E19), shared by both types.
   // `hue-purple` is Db2's; its `-alt` step is a second identity only because it clears the separation test, which
   // is why `purple` joined IDENTITY_ALTS in tests/unit/theme-accent-contrast.test.ts with this entry.

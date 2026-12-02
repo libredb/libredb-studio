@@ -53,7 +53,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   oxia: Object.freeze(["host", "port", "password", "database", "dataServers", "allowInsecureAuth"] as const),
   postgres: Object.freeze(["host", "port", "user", "password", "database"] as const),
   prometheus: Object.freeze(["host", "port", "user", "password"] as const),
-  qdrant: Object.freeze(["host", "port", "password"] as const),
   rabbitmq: Object.freeze(["host", "port", "user", "password", "amqpPort", "apiPath", "allowInsecureAuth"] as const),
   redis: Object.freeze(["host", "port", "user", "password", "database"] as const),
   s3: Object.freeze(["host", "port", "user", "password", "database", "region", "allowInsecureAuth"] as const),
@@ -118,7 +117,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   oxia: Object.freeze([] as const),
   postgres: Object.freeze([] as const),
   prometheus: Object.freeze([] as const),
-  qdrant: Object.freeze([] as const),
   rabbitmq: Object.freeze([
     Object.freeze({
       name: "amqpPort",
@@ -204,7 +202,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   oxia: null,
   postgres: null,
   prometheus: null,
-  qdrant: null,
   rabbitmq: null,
   redis: null,
   s3: null,
@@ -251,9 +248,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   oxia: Object.freeze({ user: "Oxia has no user name: clear User. A bearer token goes under Token." }),
   postgres: Object.freeze({}),
   prometheus: Object.freeze({}),
-  qdrant: Object.freeze({
-    user: "Qdrant has no user name: clear the connection's user, and put the API key or JWT in the password. Nothing was sent.",
-  }),
   rabbitmq: Object.freeze({
     database:
       "RabbitMQ connections take no Database: Studio discovers the virtual hosts from the management API. Clear the field; nothing was sent.",
@@ -318,20 +312,6 @@ export const BUNDLED_CREDENTIAL_WARNINGS = Object.freeze({
       access: Object.freeze([] as const),
       message:
         "This token declares no expiry, so it stays valid until the identity provider's signing key changes, and Oxia has no authorization, so it reads and writes every namespace. Prefer a token with an expiry.",
-    }),
-  ] as const),
-  qdrant: Object.freeze([
-    Object.freeze({
-      kind: "jwt",
-      noExp: true,
-      access: Object.freeze(["m", "absent"] as const),
-      message:
-        "This token declares no expiry, or manage access to the whole server, so it stays valid, and as powerful, until the server's key changes. Prefer a read-only or collection-scoped key with an expiry.",
-    }),
-    Object.freeze({
-      kind: "no-secret",
-      message:
-        "A Qdrant server without an API key, its default, accepts any key or none, so a read-only seed without a key promises a boundary the server does not keep.",
     }),
   ] as const),
   rabbitmq: Object.freeze([

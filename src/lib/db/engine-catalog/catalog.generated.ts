@@ -32,7 +32,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   oxia: Object.freeze({ location: "external", connectBudgetMs: null }),
   postgres: Object.freeze({ location: "external", connectBudgetMs: null }),
   prometheus: Object.freeze({ location: "external", connectBudgetMs: null }),
-  qdrant: Object.freeze({ location: "external", connectBudgetMs: null }),
   rabbitmq: Object.freeze({ location: "external", connectBudgetMs: null }),
   redis: Object.freeze({ location: "external", connectBudgetMs: null }),
   s3: Object.freeze({ location: "external", connectBudgetMs: null }),

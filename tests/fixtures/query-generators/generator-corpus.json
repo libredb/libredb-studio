@@ -27,7 +27,6 @@
  "provider oxia": "b52f3840b2747d87dd82b15834599cdfa4aa43a761f6aa5914b3a259b8b78e9a",
  "provider postgres": "451fff9b3fe34eaa790b66e2ae61e97d55d293727c878ae318fece8cdb236c88",
  "provider prometheus": "a2c60e5f4420a3cfb1ed91fbdca864e06a263f625ed1f1d3efbf573f863477f6",
- "provider qdrant": "affcf05537f7132c69b982789018ab1becbdaa766f64c1e8a50bc6ee0be81f7d",
  "provider rabbitmq": "b1f36ee048504dbfb9345014a2d1ef7b01fabfd274da451655f3d917dd307ee0",
  "provider redis": "75f7a40b2d7092640f45e8def826cdd4759045a1c83ba2ebebc472cad526021a",
  "provider s3": "5be2fe8f0ad4f82b1e6fa87e8628bd7cd50bbb4eb935c8629bd16160222c8d19",

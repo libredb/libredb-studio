@@ -11,7 +11,6 @@ import { KUBECTL_EDITOR_LANGUAGE } from "@/lib/db/providers/platform/kubernetes/
 import { INFLUXQL_EDITOR_LANGUAGE } from "@/lib/db/providers/timeseries/influxdb/influxql-editor-language";
 import { PROMQL_EDITOR_LANGUAGE } from "@/lib/db/providers/timeseries/prometheus/editor-language";
 import { MILVUS_EDITOR_LANGUAGE } from "@/lib/db/providers/vector/milvus/editor-language";
-import { QDRANT_EDITOR_LANGUAGE } from "@/lib/db/providers/vector/qdrant/editor-language";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
 import type { ConsoleData, EditorTokenizer } from "@libredb/provider-sdk/manifest";
@@ -53,7 +52,6 @@ const EDITOR_LANGUAGE_CODE = Object.freeze({
   "graph-cypher": CYPHER_EDITOR_LANGUAGE,
   influxql: INFLUXQL_EDITOR_LANGUAGE,
   milvus: MILVUS_EDITOR_LANGUAGE,
-  qdrant: QDRANT_EDITOR_LANGUAGE,
 } satisfies Readonly<Record<string, EditorLanguageCode>>);
 
 /** The Monaco ids of the consoles the admitted declarations state as data (`editor.language.consoleData`). */

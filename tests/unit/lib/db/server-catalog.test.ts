@@ -1378,8 +1378,9 @@ describe("what the catalog composes", () => {
         sharedAt("createTableKeyClause", w.export.createTableKey?.clause ?? null)
       );
     });
-    // Vacuity: most engines name shared blocks only, and some of them state a placeholder.
-    expect(sharedOnly.length).toBeGreaterThan(25);
+    // Vacuity: most engines name shared blocks only, a share that holds as engines move into packages, and some of
+    // them state a placeholder.
+    expect(sharedOnly.length).toBeGreaterThan(Object.keys(BUNDLED_SQL_WRITING).length / 2);
     expect(sharedOnly.some((id) => BUNDLED_SQL_WRITING[id].placeholder !== null)).toBe(true);
     const planted = sharedOnly.map((id, index) => {
       const engineId = `acmewriting${index}`;

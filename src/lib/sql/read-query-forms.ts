@@ -152,7 +152,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   etcd: null,
   neo4j: null,
   milvus: null,
-  qdrant: null,
   influxdb: null,
   // DataFusion: TABLE is a parser error, and EXPLAIN ANALYZE runs the statement.
   influxdb3: {

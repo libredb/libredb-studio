@@ -30,7 +30,6 @@ import { ORACLE_ENGINE_FACETS } from "@/lib/db/providers/sql/oracle-engine-facet
 import { OXIA_ENGINE_FACETS } from "@/lib/db/providers/keyvalue/oxia/engine-facets";
 import { POSTGRES_ENGINE_FACETS } from "@/lib/db/providers/sql/postgres-engine-facets";
 import { PROMETHEUS_ENGINE_FACETS } from "@/lib/db/providers/timeseries/prometheus/engine-facets";
-import { QDRANT_ENGINE_FACETS } from "@/lib/db/providers/vector/qdrant/engine-facets";
 import { RABBITMQ_ENGINE_FACETS } from "@/lib/db/providers/stream/rabbitmq/engine-facets";
 import { REDIS_ENGINE_FACETS } from "@/lib/db/providers/keyvalue/redis-engine-facets";
 import { S3_ENGINE_FACETS } from "@/lib/db/providers/objectstore/s3/engine-facets";
@@ -69,7 +68,6 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   oxia: OXIA_ENGINE_FACETS,
   postgres: POSTGRES_ENGINE_FACETS,
   prometheus: PROMETHEUS_ENGINE_FACETS,
-  qdrant: QDRANT_ENGINE_FACETS,
   rabbitmq: RABBITMQ_ENGINE_FACETS,
   redis: REDIS_ENGINE_FACETS,
   s3: S3_ENGINE_FACETS,

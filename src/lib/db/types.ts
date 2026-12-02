@@ -1071,8 +1071,8 @@ export interface ProviderCapabilities {
    * in each registry and no arm anywhere else.
    *
    * `"qdrant"` is the Qdrant provider's (vector-family spec 6.4): its editor text is one `METHOD /path` request
-   * line and one JSON body, the closed console the provider re-serialises from its own parse. It landed through
-   * one record in each registry and no arm anywhere else.
+   * line and one JSON body, the closed console its provider package states as data and re-serialises from its own
+   * parse; no arm of Studio's names it.
    *
    * `"weaviate"` is the Weaviate provider's (#1566 spec 5.1): its editor text is one `METHOD /v1/path` request line
    * and one JSON body in Weaviate's REST shape, the closed console the provider runs over REST or GraphQL as the

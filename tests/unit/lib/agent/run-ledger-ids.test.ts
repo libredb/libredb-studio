@@ -55,7 +55,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   mongo: true,
   libredbkv: true,
   influxql: true,
-  qdrantapi: true,
   cypher: true,
   milvusrpc: true,
   rediscli: true,
@@ -320,7 +319,6 @@ describe("runHeaderRefusal", () => {
 
   test.each([
     ["agent", "rediscli", "data-analysis"],
-    ["agent", "qdrantapi", "query-optimization"],
     ["agent", "libredbkv", "database-assessment"],
   ] as const)(
     "in %s mode, a header whose workflow this build holds no variant of for its language is refused as unknown (%s, %s)",

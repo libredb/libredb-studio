@@ -77,7 +77,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     seedCheck: null,
   }),
   prometheus: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  qdrant: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   rabbitmq: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   redis: Object.freeze({
     scheme: "redis",

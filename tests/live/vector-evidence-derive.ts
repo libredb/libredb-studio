@@ -1,13 +1,12 @@
 /**
- * What tests/live/vector-evidence.ts derives from the two seeds' manifests (vector-family spec 7.3), kept pure and
+ * What tests/live/vector-evidence.ts derives from the Milvus seed's manifest (vector-family spec 7.3), kept pure and
  * apart from the run, so tests/unit/db/vector/evidence-derive.test.ts holds every rule over small manifests.
  *
- * - The expected `VectorFieldInfo[]` of every seeded collection (spec 3.3), the target the Milvus and Qdrant
- *   providers' `schema.ts` tests reproduce from their own captures. The native-to-family tables below are this
- *   file's, and an index type they do not name maps to `opaque`.
- * - The expected cells in Studio's cell form: dense as numbers, binary as byte arrays, Milvus sparse as an index map
- *   in ascending index order, Qdrant sparse as `{indices, values}`, derived from what the seed says the server
- *   stores and never from a REST base64 answer.
+ * - The expected `VectorFieldInfo[]` of every seeded collection (spec 3.3), the target the Milvus provider's
+ *   `schema.ts` tests reproduce from their own captures. The native-to-family tables below are this file's, and an
+ *   index type they do not name maps to `opaque`.
+ * - The expected cells in Studio's cell form: dense as numbers, binary as byte arrays, sparse as an index map in
+ *   ascending index order, derived from what the seed says the server stores and never from a REST base64 answer.
  * - A Milvus struct array's vector subfield, `<field>[<subfield>]`, is an embedding list: a multivector whose cell is
  *   the subfield's vector of every struct element, in element order, scored by its MAX_SIM metric.
  * - The expected score of the Milvus `edge_values` sparse self-search, which REST cannot encode: its value 3.4e38
@@ -40,7 +39,7 @@ export interface ExpectedVectorField {
   readonly nativeType: string;
 }
 
-// -- the manifests, as docker/milvus/seed.py and docker/qdrant/seed.py print them ------------------------------
+// -- the manifest, as docker/milvus/seed.py prints it --------------------------------------------------------
 
 export interface MilvusManifestField {
   readonly name: string;
@@ -105,47 +104,6 @@ export interface MilvusManifest extends ManifestBuild {
   readonly databases: Readonly<Record<string, Readonly<Record<string, MilvusManifestCollection>>>>;
 }
 
-/** The HNSW settings a Qdrant collection or vector states; a key it leaves out is taken from the level above. */
-export interface QdrantHnswConfig {
-  readonly m?: number;
-  readonly payload_m?: number | null;
-}
-
-export interface QdrantManifestVector {
-  /** "" for an unnamed vector. */
-  readonly name: string;
-  readonly kind: VectorKindJson;
-  readonly size: number | null;
-  readonly distance: string | null;
-  readonly datatype: string;
-  /** False where the server does not return what the seed sent; `reason` then says why. */
-  readonly derivable: boolean;
-  readonly reason?: string;
-  /** The vector's own HNSW settings, which decide over its collection's. */
-  readonly hnsw_config?: QdrantHnswConfig;
-}
-
-export interface QdrantManifestPoint {
-  readonly seq: number;
-  readonly id: number | string;
-  /** The stored form of every derivable vector, null where the point has none. */
-  readonly vectors: Readonly<Record<string, unknown>>;
-}
-
-export interface QdrantManifestCollection {
-  readonly points: number;
-  /** The collection's HNSW settings, where they differ from the server's default. */
-  readonly hnsw_config?: QdrantHnswConfig;
-  readonly vectors: readonly QdrantManifestVector[];
-  readonly sample: readonly QdrantManifestPoint[];
-}
-
-export interface QdrantManifest extends ManifestBuild {
-  readonly engine: "qdrant";
-  readonly server_version: string;
-  readonly collections: Readonly<Record<string, QdrantManifestCollection>>;
-}
-
 // -- expected fields --------------------------------------------------------------------------------------------
 
 const MILVUS_VECTOR_TYPES: Readonly<
@@ -159,7 +117,7 @@ const MILVUS_VECTOR_TYPES: Readonly<
   SparseFloatVector: { kind: "sparse", dtype: "float32" },
 };
 
-/** Milvus `L2` is the squared distance and Qdrant `Euclid` is not; BM25 is no metric of the family. */
+/** Milvus `L2` is the squared distance, never the plain one; BM25 is no metric of the family. */
 const MILVUS_METRICS: Readonly<Record<string, VectorMetricJson>> = {
   COSINE: "cosine",
   IP: "dot",
@@ -201,35 +159,6 @@ const MILVUS_INDEX_KINDS: Readonly<Record<string, VectorIndexKindJson>> = {
   SPARSE_WAND: "opaque",
   MINHASH_LSH: "opaque",
 };
-
-const QDRANT_DTYPES: Readonly<Record<string, VectorDTypeJson>> = {
-  float32: "float32",
-  float16: "float16",
-  uint8: "uint8",
-  // turbo4 stores a quantised reconstruction, and Studio reads its elements as float32.
-  turbo4: "float32",
-};
-
-const QDRANT_METRICS: Readonly<Record<string, VectorMetricJson>> = {
-  Cosine: "cosine",
-  Euclid: "euclidean",
-  Dot: "dot",
-  Manhattan: "manhattan",
-};
-
-/** Qdrant's default HNSW `m` (`storage.hnsw_index.m`), which a collection that states none takes. */
-const QDRANT_DEFAULT_HNSW_M = 16;
-
-/**
- * A dense or multivector field's index kind from its effective HNSW settings, its own over its collection's: `m`
- * above 0 is `hnsw`; `m` 0 is `flat`, unless `payload_m` is above 0, which builds a payload-only graph, `opaque`.
- */
-function qdrantIndexKind(collection: QdrantManifestCollection, vector: QdrantManifestVector): VectorIndexKindJson {
-  const m = vector.hnsw_config?.m ?? collection.hnsw_config?.m ?? QDRANT_DEFAULT_HNSW_M;
-  if (m > 0) return "hnsw";
-  const payloadM = vector.hnsw_config?.payload_m ?? collection.hnsw_config?.payload_m ?? 0;
-  return payloadM > 0 ? "opaque" : "flat";
-}
 
 function lookup<T>(table: Readonly<Record<string, T>>, key: string | null, what: string): T {
   const found = key === null ? undefined : table[key];
@@ -286,44 +215,10 @@ export function expectedMilvusFields(manifest: MilvusManifest): Record<string, E
   return out;
 }
 
-/** The expected fields of every Qdrant collection, keyed by its name. */
-export function expectedQdrantFields(manifest: QdrantManifest): Record<string, ExpectedVectorField[]> {
-  const out: Record<string, ExpectedVectorField[]> = {};
-  for (const [name, collection] of Object.entries(manifest.collections)) {
-    out[name] = collection.vectors.map((vector) => {
-      const dtype = lookup(QDRANT_DTYPES, vector.datatype, `Qdrant datatype of ${name}.${vector.name}`);
-      if (vector.kind === "sparse") {
-        // A sparse vector declares no distance: its score is a dot product, and the index is Qdrant's own.
-        return {
-          name: vector.name,
-          kind: "sparse",
-          dtype,
-          dimension: null,
-          metric: "dot",
-          nativeMetric: null,
-          indexKind: "opaque",
-          nativeType: `sparse ${vector.datatype}`,
-        };
-      }
-      return {
-        name: vector.name,
-        kind: vector.kind,
-        dtype,
-        dimension: vector.size,
-        metric: lookup(QDRANT_METRICS, vector.distance, `Qdrant distance of ${name}.${vector.name}`),
-        nativeMetric: vector.distance,
-        indexKind: qdrantIndexKind(collection, vector),
-        nativeType: `${vector.datatype}(${vector.size})${vector.kind === "multi" ? " multivector" : ""}`,
-      };
-    });
-  }
-  return out;
-}
-
 // -- expected cells ---------------------------------------------------------------------------------------------
 
 export interface ExpectedCell {
-  /** "<database>/<collection>" on Milvus, "<collection>" on Qdrant. */
+  /** "<database>/<collection>". */
   readonly collection: string;
   readonly seq: number;
   /** How a REST row is found for this cell: the field it is addressed by, and its value. */
@@ -350,17 +245,6 @@ function indexMap(value: unknown, where: string): Record<string, number> {
     throw new Error(`${where} is not a sparse index map in the manifest`);
   }
   return Object.fromEntries(Object.entries(value as Record<string, number>).sort(([a], [b]) => Number(a) - Number(b)));
-}
-
-function indicesValues(value: unknown, where: string): { indices: number[]; values: (number | null)[] } {
-  const pair = value as { indices?: unknown; values?: unknown };
-  if (!Array.isArray(pair?.indices) || !Array.isArray(pair.values) || pair.indices.length !== pair.values.length) {
-    throw new Error(`${where} is not a sparse {indices, values} pair of equal lengths in the manifest`);
-  }
-  const values = pair.values as (number | null)[];
-  const order = (pair.indices as number[]).map((index, position) => ({ index, value: values[position] }));
-  order.sort((a, b) => a.index - b.index);
-  return { indices: order.map((entry) => entry.index), values: order.map((entry) => entry.value) };
 }
 
 /** A struct array's elements to its vector subfield's rows, in element order: the embedding list. */
@@ -412,39 +296,6 @@ export function expectedMilvusCells(manifest: MilvusManifest): ExpectedCells {
                   : value,
           });
         }
-      }
-    }
-  }
-  return { cells, excluded };
-}
-
-export function expectedQdrantCells(manifest: QdrantManifest): ExpectedCells {
-  const cells: ExpectedCell[] = [];
-  const excluded: ExcludedField[] = [];
-  for (const [name, collection] of Object.entries(manifest.collections)) {
-    for (const vector of collection.vectors) {
-      if (!vector.derivable) {
-        if (vector.reason === undefined) throw new Error(`${name}.${vector.name} is not derivable and says not why`);
-        excluded.push({ collection: name, field: vector.name, reason: vector.reason });
-        continue;
-      }
-      const dtype = lookup(QDRANT_DTYPES, vector.datatype, `Qdrant datatype of ${name}.${vector.name}`);
-      for (const point of collection.sample) {
-        const value = point.vectors[vector.name];
-        if (value === undefined)
-          throw new Error(`${name} point ${String(point.id)} holds no ${vector.name} in the manifest`);
-        cells.push({
-          collection: name,
-          seq: point.seq,
-          match: { field: "id", value: point.id },
-          field: vector.name,
-          kind: vector.kind,
-          dtype,
-          cell:
-            vector.kind === "sparse" && value !== null
-              ? indicesValues(value, `${name} point ${String(point.id)} ${vector.name}`)
-              : value,
-        });
       }
     }
   }

@@ -2437,7 +2437,8 @@ services:
   # server as the local.yaml qdrant-keys generates into a volume, never as an environment
   # variable here. No server publishes gRPC 6334 or the internal port 6335, which the provider
   # never dials, and no server has a data volume: removing its container resets it.
-  # docker/qdrant/README.md describes the servers, the seeded collections and the keys.
+  # packages/provider-qdrant/tests/fixtures/docker/README.md describes the servers, the seeded
+  # collections and the keys.
   # ---------------------------------------------------------------------------------------
   qdrant:
     # The GHCR mirror of the build the vector fixtures were captured from, by tag and by
@@ -2473,10 +2474,12 @@ services:
       memswap_limit: 2G
 
   qdrant-seed:
-    # One-shot seed (docker/qdrant/seed.py) in a pinned Python image, which installs
-    # qdrant-client and its dependencies from docker/qdrant/requirements.txt, pinned with
-    # hashes. It creates what is missing and leaves what exists. It mounts the keys read-only,
-    # so the same one-shot seeds qdrant-auth with --api-key-file (docker/qdrant/README.md).
+    # One-shot seed (packages/provider-qdrant/tests/fixtures/docker/seed.py) in a pinned Python
+    # image, which installs qdrant-client and its dependencies from
+    # packages/provider-qdrant/tests/fixtures/docker/requirements.txt, pinned with hashes. It
+    # creates what is missing and leaves what exists. It mounts the keys read-only, so the
+    # same one-shot seeds qdrant-auth with --api-key-file
+    # (packages/provider-qdrant/tests/fixtures/docker/README.md).
     # requirements.txt hashes the linux/amd64 wheels, so the seed runs as linux/amd64 everywhere.
     image: python:3.14-slim@sha256:0741d101873c12ab927e6f8653feb8862b9bd58771177acb1b885b95141f91b4
     platform: linux/amd64
@@ -2486,7 +2489,7 @@ services:
       qdrant:
         condition: service_healthy
     volumes:
-      - ./docker/qdrant:/seed:ro
+      - ./packages/provider-qdrant/tests/fixtures/docker:/seed:ro
       - qdrant-keys:/keys:ro
     environment: *seed-env
     entrypoint:
@@ -2501,15 +2504,16 @@ services:
 
   qdrant-keys:
     # Generates each keyed server's admin and read-only keys, its local.yaml and the TLS
-    # material into a named volume at first start (docker/qdrant/keys.sh), so no key and no
-    # private key is ever committed.
+    # material into a named volume at first start
+    # (packages/provider-qdrant/tests/fixtures/docker/keys.sh), so no key and no private key is
+    # ever committed.
     image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
     container_name: libredb-qdrant-keys
     profiles: ["qdrant-auth", "qdrant-tls"]
     restart: "no"
     volumes:
       - qdrant-keys:/keys
-      - ./docker/qdrant:/qdrant-scripts:ro
+      - ./packages/provider-qdrant/tests/fixtures/docker:/qdrant-scripts:ro
     entrypoint: ["sh", "/qdrant-scripts/keys.sh", "/keys"]
     <<: *vector-one-shot-limits
 

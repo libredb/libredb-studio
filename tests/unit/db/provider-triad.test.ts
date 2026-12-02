@@ -127,3 +127,23 @@ test("weaviate lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "weaviateapi"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "weaviateapi"))).toBe(false);
 });
+
+test("qdrant lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-qdrant", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["qdrant", "qdrantapi"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("qdrant");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["qdrant"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "qdrant")).toMatchObject({
+    type: "qdrant",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "qdrantapi"))).toBe(false);
+});
