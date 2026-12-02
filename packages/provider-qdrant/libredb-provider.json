@@ -171,8 +171,8 @@
                 "sentence": "The request is longer than 4096 characters, the most an agent read takes: shorten it. Nothing was sent."
               },
               "empty": {
-                "code": "request",
-                "sentence": "The console text is empty: write a request line, a method and a route, and its JSON body. (line 1, column 1)"
+                "code": "empty",
+                "sentence": "The console text is empty: write a request line, a method and a route, and its JSON body. Agent mode on Qdrant reads metadata only: GET /, /collections, /collections/{collection}, its exists, aliases and cluster reads, /aliases, and POST /collections/{collection}/points/count for a count. Nothing was sent."
               }
             },
             "reader": "qdrantAgentRequest",
@@ -1314,7 +1314,7 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "6dfac282dcc36e0cabb66572fdb2b31c234586c36e1cb1102632aac50aa452e8",
+          "languageSha256": "dbf454833ac3c3ce38db52935017b802c596022186c2a3d49b91f497c5eb39a8",
           "connectionFieldClasses": []
         },
         "reasons": {
