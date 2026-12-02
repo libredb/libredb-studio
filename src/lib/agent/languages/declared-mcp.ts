@@ -9,10 +9,10 @@
  * carry the provider's warnings (`answersWarnings`), and whether list_connections leaves a connection's database
  * setting out of its row (`withholdsDatabase`). A member left absent, or stated at the value an absent one reads as
  * (null, false, false), composes no member at all, so the shared least holds, an answer carries no warning, and
- * list_connections keeps the setting, as on rabbitread's module facet, the module JSON request language this was
- * modelled on. Studio fixes the rest, the restrictive choice each time: the statement arrives as a non-empty string
- * under `statement`; the tool takes no `database` key and no offset, refuses an input key it does not name, and is
- * fenced by the language's own admission, its declared request form.
+ * list_connections keeps the setting, as on a module language's facet that states none. Studio fixes the rest, the
+ * restrictive choice each time: the statement arrives as a non-empty string under `statement`; the tool takes no
+ * `database` key and no offset, refuses an input key it does not name, and is fenced by the language's own admission,
+ * its declared request form.
  *
  * Each text is written as declared, as `declared-client.ts` writes the agent text: the values each text takes are the
  * SDK's `AGENT_MCP_TEXT_FILLS`, which the types below read, so a text the SDK fills and this module does not hand a
@@ -41,7 +41,7 @@ type AgentMcpTextFillValues<Name extends keyof AgentMcpTextFills> = {
   readonly [Fill in AgentMcpTextFills[Name] extends readonly (infer Each extends string)[] ? Each : never]: string;
 };
 
-/** The statement a declared tool takes: one non-empty string, as rabbitread's tool takes its own. */
+/** The statement a declared tool takes: one non-empty string, as a module language's statement tool takes its own. */
 const DECLARED_STATEMENT_INPUT = z.string().min(1, "statement cannot be empty");
 
 /** MCP text `name` of `text`, filled with `values`, the values the SDK lists for that text. */
