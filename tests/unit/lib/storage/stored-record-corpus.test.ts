@@ -16,8 +16,13 @@
  * record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
  * only Kafka classifies the field, and opens as on the base once it is. Each record is read
  * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
- * rows. For each Kafka record the capture also kept the base's server fingerprint, agent identity and provider cache key
- * of its plaintext record (`frames`), Kafka's bundled package admitted, which the record opened today must answer.
+ * rows. For each Kafka, RabbitMQ and Modbus record the capture also kept the base's server fingerprint, agent identity
+ * and provider cache key of its plaintext record (`frames`), Kafka's bundled package admitted, which the record opened
+ * today must answer; the RabbitMQ and Modbus records include ones without their field, an editable copy of a seed of
+ * each, and a RabbitMQ copy holding a role, a sign-in method and a location, which the agent identity frames after the
+ * AMQP port. `seedCopies` holds, for a RabbitMQ seed with a literal and a resolved AMQP port, a Modbus seed with a
+ * register map, and two PostgreSQL seeds carrying a register map (one beside an OPC UA seed-only field), the base's
+ * listed connection without its creation time, or the issues the base refused the file with.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -27,10 +32,13 @@ import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
-import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { canonicalJson } from "@/lib/governance/jcs";
+import { filterByRoles } from "@/lib/seed/connection-filter";
+import { resolveConnectionCredentials } from "@/lib/seed/credential-resolver";
+import { SeedConfigSchema } from "@/lib/seed/types";
 import { withManifestGrants } from "@/lib/provider-host/manifest-grants";
 import { decryptConnections } from "@/lib/storage/connection-secrets";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
@@ -47,13 +55,30 @@ interface CorpusRecord {
   readonly digest: string;
   readonly plaintextSha256: Readonly<Record<string, string>>;
   readonly keysOutsideTheRecordType: readonly string[];
-  /** The base's frames of a Kafka record's plaintext, Kafka's bundled package admitted; absent for every other. */
+  /** The base's frames of a Kafka, RabbitMQ or Modbus record's plaintext, Kafka's bundled package admitted. */
   readonly frames?: { readonly fingerprint: string; readonly agentIdentity: string; readonly providerKey: string };
+}
+
+/** A seed entry and what the base answered for it: its listed connection without `createdAt`, or its issues. */
+interface SeedCopy {
+  readonly about: string;
+  readonly entry: Record<string, unknown>;
+  readonly listed?: Record<string, unknown>;
+  readonly issues?: readonly { readonly path: string; readonly message: string }[];
 }
 
 const CORPUS = JSON.parse(
   readFileSync(path.join(REPOSITORY_ROOT, "tests/fixtures/storage/stored-records-a2b360bb6.json"), "utf8"),
-) as { readonly owner: string; readonly sealingSeed: string; readonly records: readonly CorpusRecord[] };
+) as {
+  readonly owner: string;
+  readonly sealingSeed: string;
+  readonly records: readonly CorpusRecord[];
+  readonly seedCopies: readonly SeedCopy[];
+};
+
+/** The variable the capture resolved a seed's AMQP port from, and the port it held: a port, not a secret. */
+const LISTENER_VARIABLE = "CORPUS_AMQP_LISTENER";
+const LISTENER_PORT = "5672";
 
 /** The record whose answer the corpus expects to change. */
 const STRAY_ID = "stray";
@@ -141,6 +166,15 @@ function framesOf<Name extends keyof NonNullable<CorpusRecord["frames"]>>(
     NonNullable<CorpusRecord["frames"]>,
     Name
   >;
+}
+
+/** Today's server fingerprint and agent identity of `opened`, each with the fields its engine declares for it. */
+async function frameRolesOf(opened: DatabaseConnection) {
+  const { fingerprintFields, agentIdentityFields } = servedEngineRecord(opened.type).connection;
+  return {
+    fingerprint: await connectionFingerprint(opened, fingerprintFields),
+    agentIdentity: connectionIdentity(opened, agentIdentityFields),
+  };
 }
 
 /** The corpus record `id`. */
@@ -266,11 +300,10 @@ describe("the stored-record corpus of the base", () => {
     for (const record of KAFKA_RECORDS) {
       const { opened } = readBack(record);
       const id = record.stored.id;
-      expect({
+      expect({ id, ...(await frameRolesOf(opened)) }).toEqual({
         id,
-        fingerprint: await connectionFingerprint(opened, []),
-        agentIdentity: connectionIdentity(opened, []),
-      }).toEqual({ id, ...framesOf(record, "fingerprint", "agentIdentity") });
+        ...framesOf(record, "fingerprint", "agentIdentity"),
+      });
       // A record with no mechanism keeps the base's key byte for byte; one with a mechanism frames it by name now.
       const key = await providerCacheKey(opened);
       const base = framesOf(record, "providerKey");
@@ -287,5 +320,63 @@ describe("the stored-record corpus of the base", () => {
       ),
     );
     expect(new Set(keys).size).toBe(4);
+  });
+
+  test("each RabbitMQ and Modbus record's fingerprint, agent identity and provider cache key are the base's, byte for byte", async () => {
+    const records = CORPUS.records.filter((record) => ["rabbitmq", "modbus"].includes(record.stored.type as string));
+    expect(records.map((record) => record.stored.id)).toEqual([
+      "corpus-modbus",
+      "corpus-rabbitmq",
+      "rabbit-amqp",
+      "modbus-map",
+      "rabbit-none",
+      "rabbit-role",
+      "seed:broker",
+      "seed:plc",
+    ]);
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      for (const record of records) {
+        const { opened } = readBack(record);
+        const id = record.stored.id;
+        expect({ id, ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) }).toEqual({
+          id,
+          ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
+        });
+      }
+      forgetServerCatalog();
+    }
+  });
+
+  test("each seed copy of a RabbitMQ or Modbus seed is the base's", () => {
+    process.env[LISTENER_VARIABLE] = LISTENER_PORT;
+    try {
+      expect(CORPUS.seedCopies.map(({ entry }) => entry.id)).toEqual([
+        "broker-literal",
+        "broker-resolved",
+        "plc-map",
+        "pg-map",
+        "pg-map-opcua",
+      ]);
+      for (const { entry, listed, issues } of CORPUS.seedCopies) {
+        const id = entry.id;
+        const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
+        if (issues !== undefined) {
+          expect<unknown>({
+            id,
+            issues: parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+          }).toEqual({ id, issues });
+          continue;
+        }
+        const resolved = (parsed.data?.connections ?? []).map((connection) =>
+          resolveConnectionCredentials(connection, servedEngineRecord(connection.type).connection.resolvableFields),
+        );
+        const [managed] = filterByRoles(resolved, ["admin"]);
+        const copy = Object.fromEntries(Object.entries(managed).filter(([key]) => key !== "createdAt"));
+        expect({ id, copy: JSON.parse(JSON.stringify(copy)) }).toEqual({ id, copy: listed });
+      }
+    } finally {
+      delete process.env[LISTENER_VARIABLE];
+    }
   });
 });
