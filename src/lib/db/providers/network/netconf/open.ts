@@ -57,6 +57,8 @@ export interface OpenPorts {
  * not have, so taking them as an argument was how this file avoided inventing a shared surface
  * before the registration that owns it. The registration landed, the fields exist, and a provider
  * that still took them by hand would be declaring boxes in the connection form that nothing reads.
+ * The host key fingerprint is a field NETCONF's declaration declares for itself
+ * (`connection.declaredFields`), so it is read through `NetconfConnection`, not a member of `DatabaseConnection`.
  *
  * `sshTunnel` is NOT where these come from: it describes a bastion to reach a target THROUGH, its
  * own docblock says so, and a device behind a bastion has two identities to check.
@@ -75,6 +77,13 @@ export interface NetconfCredential {
   readonly password?: string;
 }
 
+/**
+ * A NETCONF connection: Studio's connection and the device's SSH host key pin, a field NETCONF's declaration declares
+ * for itself, which reaches the provider by name (`providerConnection`). `sshTunnel.hostKeyFingerprint` is the bastion's
+ * pin, another field.
+ */
+type NetconfConnection = DatabaseConnection & { readonly hostKeyFingerprint?: string };
+
 const text = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() !== "" ? value : undefined;
 
@@ -83,7 +92,7 @@ const text = (value: unknown): string | undefined =>
  * leftover. The shape it builds is what `checked` then refuses or passes, and both doors run the
  * same check, which is the property the two tests hold.
  */
-function credentialOf(config: DatabaseConnection): NetconfCredential {
+function credentialOf(config: NetconfConnection): NetconfCredential {
   return checked({
     username: config.user ?? "",
     hostKeyFingerprint: typeof config.hostKeyFingerprint === "string" ? config.hostKeyFingerprint : "",

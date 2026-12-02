@@ -718,9 +718,9 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     tls: Object.freeze({ modes: Object.freeze([] as const) }),
     dialog: Object.freeze({
       order: null,
-      labels: Object.freeze([] as const),
+      labels: Object.freeze([Object.freeze({ field: "hostKeyFingerprint", text: "Host key fingerprint" })] as const),
       hints: Object.freeze([] as const),
-      placeholders: Object.freeze([] as const),
+      placeholders: Object.freeze([Object.freeze({ field: "hostKeyFingerprint", text: "SHA256:..." })] as const),
       placement: Object.freeze([] as const),
       options: Object.freeze([] as const),
       shownWhen: Object.freeze([] as const),

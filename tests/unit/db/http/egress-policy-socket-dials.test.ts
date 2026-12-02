@@ -214,7 +214,8 @@ const NETCONF_READER: DeviceReader = {
   close: async () => {},
 };
 
-function netconfConfig(host: string, port: number): DatabaseConnection {
+/** A NETCONF connection with its host key pin, a field NETCONF's declaration declares for itself. */
+function netconfConfig(host: string, port: number): DatabaseConnection & { readonly hostKeyFingerprint: string } {
   // A pin readPin accepts: SHA256 and the unpadded base64 of 32 bytes, generated per run.
   const pin = `SHA256:${randomBytes(32).toString("base64").replace(/=+$/, "")}`;
   return {

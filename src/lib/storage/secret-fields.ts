@@ -77,7 +77,7 @@ export type SecretFieldRecord = Omit<DatabaseConnection, "createdAt" | "type"> &
  * into or out of `identity`, or removing an identity field from the type, changes the digest of
  * every record that carries it, and every sealed value of those records then reads as
  * undecryptable. That is a new envelope version with its own re-seal, never an edit here;
- * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty-eight identity paths. The one exception is a field
+ * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty-seven identity paths. The one exception is a field
  * that leaves these maps for the declaration of the one engine that takes it, granted the class it had here: that
  * engine's records keep their digest, and a record of another engine that carries the field reads it as a stray text
  * key, sealed (tests/unit/lib/storage/stored-record-corpus.test.ts holds both).
@@ -158,10 +158,6 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   // authenticate anyone, and hiding it would stop an operator reading back what they pinned.
   // Identity: it is the pin of the server the credential is sent to.
   serverCertificateThumbprint: "identity",
-  // Public key material, exactly as the tunnel's own fingerprint is: it names a key, it is not one,
-  // and a reader has to be able to see it to compare it with what the device prints. Identity, as
-  // the thumbprint is.
-  hostKeyFingerprint: "identity",
   // A policy URI is published by the server, and the other two are PATHS and not keys: the private
   // key stays in the file the path names and never enters a connection record, which is the reason
   // this provider takes a path at all. Identity: the channel protection, and the client identity

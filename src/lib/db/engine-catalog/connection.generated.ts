@@ -110,7 +110,21 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   mtconnect: Object.freeze([] as const),
   mysql: Object.freeze([] as const),
   neo4j: Object.freeze([] as const),
-  netconf: Object.freeze([] as const),
+  netconf: Object.freeze([
+    Object.freeze({
+      name: "hostKeyFingerprint",
+      class: "identity",
+      cacheKey: true,
+      resolvable: false,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: Object.freeze({
+        control: Object.freeze({ kind: "text", typing: "verbatim", monospace: true, numeric: false }),
+        save: "trimmed",
+        icon: "shield",
+      }),
+    }),
+  ] as const),
   opcua: Object.freeze([] as const),
   opensearch: Object.freeze([] as const),
   oracle: Object.freeze([] as const),

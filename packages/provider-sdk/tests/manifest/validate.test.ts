@@ -5126,6 +5126,27 @@ describe("rules the schema cannot state", () => {
     ]);
   });
 
+  test("an engine may declare hostKeyFingerprint for itself, a name core's connection field vocabulary no longer holds", () => {
+    const pinning = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("hostKeyFingerprint");
+      connection.declaredFields = [
+        {
+          name: "hostKeyFingerprint",
+          class: "identity",
+          cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: TEXT_DIALOG,
+        },
+      ];
+      connection.dialog.labels = [{ field: "hostKeyFingerprint", text: "Host key fingerprint" }];
+    });
+
+    expect(refusalsFor(pinning)).toEqual([]);
+  });
+
   test("secretFields is no name an engine declares", () => {
     const reserved = declaringFields([
       {

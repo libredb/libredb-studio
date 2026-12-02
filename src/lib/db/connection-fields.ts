@@ -83,12 +83,7 @@ export type ConnectionField =
   // connection, two text boxes. The mode is OPC UA's own name rather than a translation of
   // Studio's SSL modes, which have no meaning to a server offering None, Sign and SignAndEncrypt.
   | "securityMode"
-  | "serverCertificateThumbprint"
-  // NETCONF only: the device's SSH host key fingerprint, pasted from `ssh-keygen -lf`. A field of
-  // its own rather than `serverCertificateThumbprint`: a host key is not a certificate, the two
-  // are checked by different code, and one box for both would carry a label that is wrong half
-  // the time.
-  | "hostKeyFingerprint";
+  | "serverCertificateThumbprint";
 /**
  * The fields a seed file may carry that no connection dialog draws: a deployment fact, named by a file path or a URI,
  * or an OPC UA seed's read roots. Only the operator's seed file or an embedder's own code sets one:
@@ -272,14 +267,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     label: "Passphrase",
     icon: "shield",
     control: { kind: "text", typing: "secret" },
-  },
-  hostKeyFingerprint: {
-    slot: "body",
-    save: "trimmed",
-    label: "Host key fingerprint",
-    placeholder: "SHA256:...",
-    icon: "shield",
-    control: VERBATIM_MONO,
   },
   database: {
     slot: "body",

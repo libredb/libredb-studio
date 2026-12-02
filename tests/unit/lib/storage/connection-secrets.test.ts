@@ -175,11 +175,10 @@ describe("the classification is exhaustive by construction", () => {
         "privateKeyPassphrase",
         "role",
         // A security mode is a setting, and a thumbprint is the PUBLIC fingerprint of a public
-        // certificate: it identifies a server and authenticates nobody (#1677). All three are `identity`: readable,
+        // certificate: it identifies a server and authenticates nobody (#1677). Both are `identity`: readable,
         // and bound into the record's sealed values.
         "securityMode",
         "serverCertificateThumbprint",
-        "hostKeyFingerprint",
         // OPC UA's three deployment fields, seed-file only. A policy URI is published by the server,
         // and the other two are PATHS: the private key stays in the file the path names, which is
         // the reason this provider takes a path rather than a key.
@@ -221,7 +220,7 @@ describe("the classification is exhaustive by construction", () => {
     );
   });
 
-  test("exactly the twenty-eight identity fields are classified identity", () => {
+  test("exactly the twenty-seven identity fields are classified identity", () => {
     // The identity set is part of the stored envelope format: moving an existing field into or out of it changes the
     // digest every sealed value of a record carrying that field was bound to, and those values then read as
     // undecryptable. A change to this list is a new envelope version with its own re-seal (docs/STORAGE.md).
@@ -252,7 +251,6 @@ describe("the classification is exhaustive by construction", () => {
         "securityMode",
         "securityPolicyUri",
         "serverCertificateThumbprint",
-        "hostKeyFingerprint",
         "clientCertificatePath",
         "clientPrivateKeyPath",
         "agentUser",
@@ -267,7 +265,7 @@ describe("the classification is exhaustive by construction", () => {
         "sshTunnel.hostKeyFingerprint",
       ].sort(),
     );
-    expect(identity).toHaveLength(28);
+    expect(identity).toHaveLength(27);
   });
 
   test("a certificate is not a secret and stays readable for diagnosis", () => {
@@ -651,7 +649,7 @@ describe("the binding", () => {
       }
     }
 
-    expect(Object.keys(outcomes)).toHaveLength(28);
+    expect(Object.keys(outcomes)).toHaveLength(27);
     expect(Object.values(outcomes).every((count) => count === SECRET_PATHS.length)).toBe(true);
   });
 
@@ -985,6 +983,27 @@ describe("declared connection fields", () => {
     expect(decryptConnections(OWNER, [strayBeside], STATE, storedFieldClasses).omitted).toEqual([
       { id: record.id, path: "strayText", reason: "mixed" },
     ]);
+  });
+
+  test("a NETCONF record's host key pin is bound into its digest by its engine's grant, and by nothing of core's", () => {
+    // Core's class map no longer names the pin; NETCONF's register row grants the class core stored it at.
+    expect(Object.hasOwn(CONNECTION_FIELDS, "hostKeyFingerprint")).toBe(false);
+    expect(storedFieldClasses("netconf")).toEqual([{ field: "hostKeyFingerprint", class: "identity" }]);
+    const pin = `SHA256:${randomUUID()}`;
+    const router = { ...fullConnection(), type: "netconf", hostKeyFingerprint: pin } as unknown as DatabaseConnection;
+    // Under the grant the pin is readable and bound into every sealed value, as on the base.
+    expect(identityFields(router, storedFieldClasses("netconf")).hostKeyFingerprint).toBe(pin);
+    expect(Object.hasOwn(secretFieldValues(router, storedFieldClasses("netconf")), "hostKeyFingerprint")).toBe(false);
+    // Under no grant it is a stray text key, read as secret: out of the identity projection, so the digest moves.
+    expect(Object.hasOwn(identityFields(router, null), "hostKeyFingerprint")).toBe(false);
+    expect(bindingAad(connectionBinding(OWNER, router, storedFieldClasses("netconf")).field("password"))).not.toEqual(
+      bindingAad(connectionBinding(OWNER, router, null).field("password")),
+    );
+    // The pin of a record without one moves nothing: the digest is the one core's fields alone give.
+    const { hostKeyFingerprint: _pin, ...pinless } = router as unknown as Record<string, unknown>;
+    expect(
+      bindingAad(connectionBinding(OWNER, pinless as never, storedFieldClasses("netconf")).field("password")),
+    ).toEqual(bindingAad(connectionBinding(OWNER, pinless as never, null).field("password")));
   });
 
   test("a declared class looser than secret is honoured only under the engine's grant", () => {

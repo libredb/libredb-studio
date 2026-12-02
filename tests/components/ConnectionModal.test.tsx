@@ -2020,11 +2020,14 @@ describe("ConnectionModal", () => {
     test("the derivation found the real table, so every case below walks a full list", () => {
       // If the table the list is read from went short or empty, every case that walks it would
       // certify nothing. So the derivation is held to a count and to
-      // three names it must contain, one of them the field this derivation exists for.
-      expect(EVERY_FIELD.length).toBeGreaterThanOrEqual(28);
+      // three names it must contain, and the whole table to the field this derivation exists for, which NETCONF now
+      // declares for itself, so its declared descriptor draws it.
+      expect(EVERY_FIELD.length).toBeGreaterThanOrEqual(27);
       expect(EVERY_FIELD).toContain("host");
       expect(EVERY_FIELD).toContain("connectionString");
-      expect(EVERY_FIELD).toContain("hostKeyFingerprint");
+      expect(EVERY_FIELD).toContain("serverCertificateThumbprint");
+      expect(EVERY_FIELD).not.toContain("hostKeyFingerprint");
+      expect(EVERY_ENGINE_FIELD).toContain("hostKeyFingerprint");
       expect(new Set(EVERY_FIELD).size).toBe(EVERY_FIELD.length);
     });
 
