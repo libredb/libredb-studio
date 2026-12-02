@@ -1,6 +1,7 @@
 import "../setup-dom";
 
 import { describe, test, expect, mock } from "bun:test";
+import { DIALECT_REQUEST_MAX_BYTES } from "@libredb/provider-sdk/calls";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
@@ -17,6 +18,7 @@ import type {
   ObjectRequestInput,
   ProviderCapabilities,
 } from "@/lib/db/types";
+import type { ColumnSchema } from "@/lib/types";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
 
@@ -1406,7 +1408,12 @@ describe("useConnectionAdapter and the object request seam", () => {
     const writer = result.current.requestWriter;
     if (writer === undefined) throw new Error("the host declared a request writer and the seam holds none");
     try {
-      return { text: await writer(result.current.connections[0], { form: "select", path: ["app", "orders"] }) };
+      // A row of the tree's own, holding more members than a request reads.
+      const row: ColumnSchema = { name: "id", type: "text", nullable: false, isPrimary: true };
+      const columns: ObjectRequestInput["columns"] = [row];
+      return {
+        text: await writer(result.current.connections[0], { form: "select", path: ["app", "orders"], columns }),
+      };
     } catch (error) {
       return { error };
     }
@@ -1426,9 +1433,12 @@ describe("useConnectionAdapter and the object request seam", () => {
     expect(host.asked).toHaveLength(1);
     const [asked] = host.asked;
     expect(asked.connectionId).toBe("host-conn-1");
-    expect(asked.input).toEqual({ form: "select", path: ["app", "orders"] });
+    // Each column reaches the host as its name and type alone, whatever else the shell's row held.
+    expect(asked.input).toEqual({ form: "select", path: ["app", "orders"], columns: [{ name: "id", type: "text" }] });
+    expect(Object.keys(asked.input.columns[0] ?? {})).toEqual(["name", "type"]);
     expect(Object.isFrozen(asked.input)).toBe(true);
     expect(Object.isFrozen(asked.input.path)).toBe(true);
+    expect([asked.input.columns, ...asked.input.columns].every((value) => Object.isFrozen(value))).toBe(true);
     expect(asked.receiver).toBe(host);
   });
 
@@ -1456,7 +1466,14 @@ describe("useConnectionAdapter and the object request seam", () => {
   });
 
   test("an answer that is not a request of the request form is refused in the seam's own sentence", async () => {
-    const answers: unknown[] = [42, null, "", `walk ${"x".repeat(4_096)}`, "walk\u0009orders", "walk\u202Eorders"];
+    const answers: unknown[] = [
+      42,
+      null,
+      "",
+      `walk ${"x".repeat(DIALECT_REQUEST_MAX_BYTES)}`,
+      "walk\u0009orders",
+      "walk\u202Eorders",
+    ];
     for (const answer of answers) {
       const { error } = await outcome(new HostWritingRequests(async () => answer));
       expect({ answer, message: (error as Error | undefined)?.message }).toEqual({ answer, message: UNREADABLE });

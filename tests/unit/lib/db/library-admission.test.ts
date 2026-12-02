@@ -16,6 +16,7 @@
  * both formats and by a bundling host, is scripts/check-lib-load.mjs's admission step.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { DIALECT_REQUEST_MAX_BYTES } from "@libredb/provider-sdk/calls";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
@@ -400,18 +401,65 @@ describe("the library's object requests", () => {
     const path = ["u1", marker];
 
     expect([list.reads(), composed.loads()]).toEqual([0, 0]);
-    expect(await library.writeObjectRequest(connection(pkg.engine), { form: "table", path })).toBe(`walk ${marker}`);
+    expect(await library.writeObjectRequest(connection(pkg.engine), { form: "table", path, columns: [] })).toBe(
+      `walk ${marker}`,
+    );
     // The first request for the package's type admitted the composed list, once.
     expect([list.reads(), composed.loads()]).toEqual([1, 1]);
-    expect(await library.writeObjectRequest(connection(pkg.engine), { form: "select", path })).toBe(`read ${marker}`);
+    expect(await library.writeObjectRequest(connection(pkg.engine), { form: "select", path, columns: [] })).toBe(
+      `read ${marker}`,
+    );
     expect([list.reads(), composed.loads()]).toEqual([1, 1]);
-    // Each function was handed the path alone, as a frozen copy.
+    // Each function was handed the path, as a frozen copy, and the input's no columns.
     expect(handed).toHaveLength(2);
     for (const args of handed) {
-      expect(args).toEqual([path]);
+      expect(args).toEqual([path, []]);
       expect(args[0]).not.toBe(path);
       expect(Object.isFrozen(args[0])).toBe(true);
     }
+  });
+
+  test("writeObjectRequest hands the function the input's columns, and refuses a column of another form by name", async () => {
+    // The catalog the first case installed serves the request-writing package's engine.
+    const library = libraryAdmission(composedList([]).read);
+    const engine = "acmerequested";
+    const marker = randomUUID();
+    const handed: unknown[][] = [];
+    const written = (...args: unknown[]) => {
+      handed.push(args);
+      const [objectPath, columns] = args as [readonly string[], readonly { name: string; type: string }[]];
+      return [objectPath.at(-1), ...columns.map(({ name, type }) => `${name} ${type}`)].join("\n");
+    };
+    setHooks(engine, { [REQUEST_FUNCTIONS.table]: written, [REQUEST_FUNCTIONS.select]: written });
+    const columns = [
+      { name: `v${marker}`, type: "Vector(3)" },
+      { name: "id", type: "text" },
+    ];
+
+    expect(
+      await library.writeObjectRequest(connection(engine), { form: "select", path: ["u1", marker], columns }),
+    ).toBe(`${marker}\nv${marker} Vector(3)\nid text`);
+    expect(handed).toEqual([[["u1", marker], columns]]);
+    const [, handedColumns] = handed[0] as [unknown, readonly object[]];
+    expect(handedColumns).not.toBe(columns);
+    expect([handedColumns, ...handedColumns].every((value) => Object.isFrozen(value))).toBe(true);
+
+    for (const malformed of [
+      [{ name: "id", type: 7 }],
+      [{ name: "id", type: "text", isPrimary: true }],
+      { name: "id", type: "text" },
+    ]) {
+      const error = await rejection(() =>
+        library.writeObjectRequest(connection(engine), {
+          form: "select",
+          path: ["u1", marker],
+          columns: malformed,
+        } as unknown as ObjectRequestInput),
+      );
+      expect({ malformed, type: error instanceof TypeError }).toEqual({ malformed, type: true });
+      expect((error as Error).message).toContain('"columns"');
+    }
+    expect(handed).toHaveLength(1);
   });
 
   test("a declined or refused request rejects in Studio's sentence, quoting nothing the function wrote", async () => {
@@ -423,13 +471,13 @@ describe("the library's object requests", () => {
     try {
       setHooks(engine, { [REQUEST_FUNCTIONS.table]: () => null, [REQUEST_FUNCTIONS.select]: () => null });
       const declined = await rejection(() =>
-        library.writeObjectRequest(connection(engine), { form: "table", path: ["u1", marker] }),
+        library.writeObjectRequest(connection(engine), { form: "table", path: ["u1", marker], columns: [] }),
       );
       expect(declined).toBeInstanceOf(GeneratorRefusedError);
       expect((declined as Error).message).toBe(PACKAGE_REQUEST_DECLINED_SENTENCE);
 
       const refused: [string, () => unknown][] = [
-        ["over its bound", () => `${marker}${"x".repeat(4_097)}`],
+        ["over its bound", () => `${marker}${"x".repeat(DIALECT_REQUEST_MAX_BYTES)}`],
         ["holding a tab", () => `walk\u0009${marker}`],
         [
           "a throw",
@@ -441,7 +489,7 @@ describe("the library's object requests", () => {
       for (const [name, answer] of refused) {
         setHooks(engine, { [REQUEST_FUNCTIONS.table]: answer, [REQUEST_FUNCTIONS.select]: answer });
         const error = await rejection(() =>
-          library.writeObjectRequest(connection(engine), { form: "select", path: ["u1", marker] }),
+          library.writeObjectRequest(connection(engine), { form: "select", path: ["u1", marker], columns: [] }),
         );
         expect({ name, refused: error instanceof PackageFunctionError }).toEqual({ name, refused: true });
         expect((error as Error).message).not.toContain(marker);
@@ -466,13 +514,15 @@ describe("the library's object requests", () => {
 
     // A malformed input is refused by the member it holds wrong, before anything is admitted or called.
     const malformed: [unknown, string][] = [
-      [{ form: "count", path: ["a"] }, '"form"'],
-      [{ form: "table", path: [] }, '"path"'],
-      [{ form: "table", path: ["a", 1] }, '"path"'],
-      [{ form: "table" }, '"path"'],
+      [{ form: "count", path: ["a"], columns: [] }, '"form"'],
+      [{ form: "table", path: [], columns: [] }, '"path"'],
+      [{ form: "table", path: ["a", 1], columns: [] }, '"path"'],
+      [{ form: "table", columns: [] }, '"path"'],
+      [{ form: "table", path: ["a"] }, '"columns"'],
+      [{ form: "table", path: ["a"], columns: [{ name: "id", type: "text", nullable: true }] }, '"columns"'],
       [null, "input"],
       [[], "input"],
-      [{ form: "table", path: ["a"], columns: [] }, '"columns"'],
+      [{ form: "table", path: ["a"], columns: [], scope: [] }, '"scope"'],
     ];
     for (const [input, member] of malformed) {
       const error = await rejection(() =>
@@ -488,6 +538,7 @@ describe("the library's object requests", () => {
       library.writeObjectRequest(connection("duckdb", { database: ":memory:" }), {
         form: "table",
         path: ["main", "t"],
+        columns: [],
       }),
     );
     expect(bundled).toBeInstanceOf(Error);
@@ -496,7 +547,7 @@ describe("the library's object requests", () => {
 
     // A type that names no engine admits first, then is refused by name and not-sent, as the factory refuses it.
     const unknown = await rejection(() =>
-      library.writeObjectRequest(connection("acmenamesnone"), { form: "table", path: ["a"] }),
+      library.writeObjectRequest(connection("acmenamesnone"), { form: "table", path: ["a"], columns: [] }),
     );
     expect(unknown).toBeInstanceOf(UnknownProviderError);
     expect((unknown as DatabaseError).outcome).toBe("not-sent");

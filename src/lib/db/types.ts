@@ -30,7 +30,7 @@ import type {
 import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "./engine-facets/types";
 import type { RunReadAllowance } from "./read-allowance";
-import type { MetadataOnlyDeclaration } from "@libredb/provider-sdk/calls";
+import type { DialectRequestColumn, MetadataOnlyDeclaration } from "@libredb/provider-sdk/calls";
 
 // ============================================================================
 // Pool Configuration
@@ -3983,12 +3983,20 @@ export interface ObjectSourceDocument {
 export type ObjectRequestForm = "table" | "select";
 
 /**
- * What a request is written from: its form and the object's path. A record rather than arguments, so an input a later
- * dialect needs is an optional member a host that forwards the record whole carries without a change.
+ * One of the object's columns as a request is written from it: its name and the type its column reader answered, and
+ * nothing else (the SDK's `DialectRequestColumn`, what a package's request function is handed).
+ */
+export type ObjectRequestColumn = DialectRequestColumn;
+
+/**
+ * What a request is written from: its form, the object's path and its columns as the tree holds them (an empty list
+ * where it holds none), each a record of a name and a type alone. A record rather than arguments, so a host that
+ * forwards the record whole carries an input a later dialect needs without a change.
  */
 export interface ObjectRequestInput {
   readonly form: ObjectRequestForm;
   readonly path: readonly string[];
+  readonly columns: readonly ObjectRequestColumn[];
 }
 
 export type ObjectPartEdit = { readonly offered: true } | { readonly offered: false; readonly reason: string };
