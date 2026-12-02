@@ -1709,7 +1709,7 @@
       "surface": "zeroDeadlineSentence",
       "openedBy": "#2933",
       "legacy": "A request that met its deadline was refused naming the deadline in exact seconds, such as 0.03 s (src/lib/db/providers/vector/weaviate/execute.ts@31403c4a4).",
-      "now": "The deadline is named in whole seconds, so a call with less than half a second left names 0 s, and an agent read names 0ms as its time budget.",
+      "now": "The deadline is named in whole seconds, so a call with less than half a second left names 0 s; an agent read so left (run_weaviate_read with a timeout_ms that leaves under half a second) is refused before sending, outcome not-sent, saying the read was not sent and why.",
       "why": "The package reads its time from the call's deadline, which the host hands it in whole milliseconds and the package words in whole seconds."
     },
     {

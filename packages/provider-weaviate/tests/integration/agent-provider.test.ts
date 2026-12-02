@@ -407,10 +407,13 @@ describe("one agent request", () => {
 
   test("the read's time budget is the call's deadline in whole seconds", async () => {
     const { provider, wire } = await connected();
-    // Under half a second left rounds to none: the time budget refuses before the proof or anything else is sent.
+    // Under half a second left rounds to none: refused before the proof or anything else is sent, in its own words,
+    // since no request ran out of time.
     const refused = await rejection(provider.queryReadOnly("GET /v1/meta", { ...BUDGET, statementTimeoutMs: 400 }));
-    expect((refused as Error).message).toBe("Read-only execution exceeded the time budget: no answer within 0ms");
-    expect(errorKind(refused)).toBe("time-budget-refusal");
+    expect((refused as Error).message).toBe(
+      "The read was not sent: Weaviate takes a request's deadline in whole seconds, and the call had less than half a second left. Allow it more time.",
+    );
+    expect(errorKind(refused)).toBe("refused-before-send");
     expect(wire.calls).toEqual([]);
     expect((await provider.queryReadOnly("GET /v1/meta", { ...BUDGET, statementTimeoutMs: 2_000 })).rowCount).toBe(1);
   });

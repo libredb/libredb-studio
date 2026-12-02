@@ -49,14 +49,7 @@ import {
 import type { WeaviateAnswer, WeaviateClient, WeaviateRequest, WeaviateSend } from "./client";
 import { buildWeaviateConnectionOptions, type WeaviateConnectionOptions } from "./connection-options";
 import { answerFailure, expectOk, graphqlFailure, toProviderError, type WeaviateErrorContext } from "./error-table";
-import {
-  ExecutionProfileError,
-  QueryError,
-  RefusedBeforeSendError,
-  TimeBudgetRefusal,
-  TimeoutError,
-  toThrown,
-} from "./errors";
+import { ExecutionProfileError, QueryError, RefusedBeforeSendError, TimeoutError, toThrown } from "./errors";
 import { executeWeaviate, type WeaviateFailure, type WeaviatePathState } from "./execute";
 import {
   createEngineTable,
@@ -92,7 +85,7 @@ import {
   type WeaviateSurfaceContext,
 } from "./objects";
 import type { WeaviateOp } from "./ops";
-import { TIME_BUDGET_PREFIX, type WeaviateAgentBudget } from "./read-only-budget";
+import type { WeaviateAgentBudget } from "./read-only-budget";
 import { createRestWeaviateClient, type WeaviateTransportFactory } from "./rest-client";
 import type { WeaviatePlan } from "./request";
 import type { QueryResult } from "./results";
@@ -136,6 +129,12 @@ export interface WeaviateSessionHandle {
 const BELOW_FLOOR_CAUTION = "below-floor";
 
 const NO_ESTIMATE = "Weaviate composes no estimating plan for the agent";
+/**
+ * The refusal of an agent read whose call rounds to no whole second (`callTimeMs`): no request is sent, and the answer
+ * says so rather than that one ran out of time.
+ */
+const NO_WHOLE_SECOND =
+  "The read was not sent: Weaviate takes a request's deadline in whole seconds, and the call had less than half a second left. Allow it more time.";
 
 /**
  * The time a call has left, in whole seconds as a legacy query timeout was, so a sentence that names it names a whole
@@ -419,9 +418,7 @@ async function readOnlyExecute(
       maxResultRows: readOnly.budget.maxRows,
       maxResultBytes: readOnly.budget.maxBytes,
     };
-    if (budget.statementTimeoutMs === 0) {
-      throw new TimeBudgetRefusal(`${TIME_BUDGET_PREFIX}: no answer within ${budget.statementTimeoutMs}ms`);
-    }
+    if (budget.statementTimeoutMs === 0) throw new RefusedBeforeSendError(NO_WHOLE_SECOND);
     return answerOf(await agentRead(session, statement, reading.plan, budget, ctx));
   } catch (error) {
     throw toThrown(error);
