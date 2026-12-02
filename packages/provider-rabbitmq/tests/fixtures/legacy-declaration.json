@@ -12,6 +12,26 @@
       "apiPath",
       "allowInsecureAuth"
     ],
+    "declaredFields": [
+      {
+        "name": "amqpPort",
+        "class": "identity",
+        "cacheKey": false,
+        "resolvable": true,
+        "fingerprint": true,
+        "agentIdentity": true,
+        "dialog": {
+          "control": {
+            "kind": "text",
+            "typing": "unchecked",
+            "monospace": true,
+            "numeric": true
+          },
+          "save": "typed",
+          "icon": "server"
+        }
+      }
+    ],
     "defaults": {
       "port": 15672
     },

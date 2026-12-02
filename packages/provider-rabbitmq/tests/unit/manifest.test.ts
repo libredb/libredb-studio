@@ -3,10 +3,11 @@
  * record serves, read as the SDK's validator reads it and held to the legacy declaration, register row and
  * capabilities it was composed from.
  *
- * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (a2b360bb6), as
- * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/rabbitmq.json, `legacy-register-row.json`
- * is RabbitMQ's row of packages/grant-register/src/register.json, and `legacy-capabilities.json` is what the legacy
- * `RabbitMQProvider` answered from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's core, so
+ * The three legacy texts are copied under tests/fixtures from Studio's tree, as Studio held them:
+ * `legacy-declaration.json` is src/lib/db/engine-declarations/rabbitmq.json and `legacy-register-row.json` is RabbitMQ's
+ * row of packages/grant-register/src/register.json, both at the base of the capability port (8997d948a), where the AMQP
+ * port is already RabbitMQ's own declared field; `legacy-capabilities.json` is what the legacy `RabbitMQProvider`
+ * answered from `getCapabilities()` and `getLabels()` at the parent of the move (a2b360bb6). The package imports nothing of Studio's core, so
  * the move's every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
@@ -47,8 +48,9 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the empty AMQP
     // port's `connectWarnings`), its grants, its object model and its presentation, and the editor write path's proof,
-    // which names the package's own encoder table. The language data, the AMQP port field and the click requests stay
-    // as the legacy declaration has them until the items that make each data merge.
+    // which names the package's own encoder table. The AMQP port is the declaration's own declared field, byte equal.
+    // The language data and the click requests stay as the legacy declaration has them until the items that make each
+    // data merge.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
       "/grants (added)",

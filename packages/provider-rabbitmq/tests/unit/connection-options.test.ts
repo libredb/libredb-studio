@@ -3,7 +3,9 @@
  * a valid record maps to.
  */
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { createTextTransport, endpointUrl } from "@libredb/provider-sdk/net";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { DatabaseConfigError } from "../../src/errors";
 import { readAmqpPort, readConnectionOptions, readPathPrefix } from "../../src/connection-options";
 import * as E from "../../src/errors";
@@ -31,6 +33,8 @@ function refusal(read: () => unknown): string {
   }
   throw new Error("expected a refusal");
 }
+
+const manifest = manifestJson as unknown as ProviderManifest;
 
 const refuse = (overrides: ConnectionOverrides) => refusal(() => readConnectionOptions(rabbitmqConnection(overrides)));
 
@@ -245,5 +249,71 @@ describe("the server name a trailing-dot host sends", () => {
       transport.close();
     }
     expect(listener.seen[0].servername).toBe("localhost");
+  });
+});
+
+describe("declared field rules (Databend design 6.3)", () => {
+  test("RabbitMQ's form rules accept exactly what the provider's rules accept, which the dialog cannot import", () => {
+    // The dialog runs the manifest's `fieldRules` before anything is sent, compiled as Studio compiles them, and never
+    // imports the package's readers; so each rule admits exactly what the reader of its field admits.
+    const rules = new Map(manifest.engines[0]?.connection.fieldRules.map((rule) => [rule.field, rule]));
+    const pattern = (field: string): RegExp => {
+      const format = rules.get(field)?.format;
+      if (format == null) throw new Error(`The manifest states no format rule for ${field}.`);
+      return new RegExp(format.pattern.source, format.pattern.flags);
+    };
+    expect(rules.get("amqpPort")?.format?.sentence).toBe(E.AMQP_PORT_SHAPE);
+    expect(rules.get("apiPath")?.format?.sentence).toStartWith("Path prefix ");
+    const accepts = (read: (value: string) => unknown, value: string): boolean => {
+      try {
+        read(value);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const ports = ["1", "5672", "5671", "9999", "10000", "59999", "64999", "65499", "65529", "65535"];
+    const notPorts = ["0", "00", "05672", "65536", "65540", "70000", "123456", "-1", "+1", "1e3", " 1", "56 72", "x"];
+    for (const value of [...ports, ...notPorts]) {
+      expect({ value, dialog: pattern("amqpPort").test(value) }).toEqual({
+        value,
+        dialog: accepts(readAmqpPort, value),
+      });
+    }
+    const prefixes = [
+      "/",
+      "/rabbitmq",
+      "/rabbitmq/",
+      "/a/b-c",
+      "/apis",
+      "/v1/api-x",
+      "/.a",
+      "/a..",
+      "/~u:@!$&'()*+,;=",
+      "/A_b.c",
+    ];
+    const notPrefixes = [
+      "rabbitmq",
+      "//",
+      "/a//b",
+      "/rabbitmq//",
+      "/.",
+      "/..",
+      "/a/./b",
+      "/api",
+      "/x/api",
+      "/api/",
+      "/a%2F",
+      "/a?b",
+      "/a#b",
+      "/a b",
+      "/é",
+    ];
+    for (const value of [...prefixes, ...notPrefixes]) {
+      expect({ value, dialog: pattern("apiPath").test(value) }).toEqual({
+        value,
+        dialog: accepts(readPathPrefix, value),
+      });
+    }
   });
 });

@@ -36,9 +36,16 @@
     "confirmExemptForms": [],
     "decidesAlone": true,
     "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-    "languageSha256": null
+    "languageSha256": null,
+    "connectionFieldClasses": [
+      {
+        "field": "amqpPort",
+        "class": "identity"
+      }
+    ]
   },
   "reasons": {
+    "connectionFieldClasses": "The AMQP port is an address, never a credential, and it was stored identity before RabbitMQ declared it for itself, so every stored record keeps the digest its sealed values were bound to.",
     "writeReach": "Read-only whatever the flag says: the management client's closed route table holds GET routes only, and the AMQP client has no encoder for a publish, a get, a reject or any queue or exchange method, so no request path writes.",
     "exposable": "Offered for the metadata tools, carrying stream names and the fixed read columns only, and for `run_rabbitmq_read`, which reads through agent mode's metadata-only path: each message's offset and body size, never a message value (backlog B108).",
     "statementRead": "Opened on its own: run_rabbitmq_read runs under the boundary agent mode uses, the provider's structural closed table (a read client that encodes no take, publish, purge or declare, the stream-only type check before any frame and the `x-stream-offset` 406 backstop), answered metadata only, each message's offset and body size; message values stay withheld (docs/providers/rabbitmq.md section 17, backlog B108).",
