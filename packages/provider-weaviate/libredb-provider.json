@@ -164,7 +164,329 @@
           "queryLanguage": "json",
           "monacoId": "weaviate",
           "accent": "border-hue-lime-alt/40",
-          "console": true
+          "console": true,
+          "consoleData": {
+            "dialect": {
+              "methods": [
+                "GET",
+                "POST"
+              ],
+              "pathPrefix": "/v1/",
+              "shortForm": true,
+              "commentMarkers": [
+                "//",
+                "#"
+              ],
+              "bodyComments": true,
+              "maxTextBytes": 1048576,
+              "maxDepth": 32,
+              "maxNodes": 4096,
+              "maxNumericLeaves": 262144,
+              "maxScalarLeaves": 32768
+            },
+            "routes": [
+              {
+                "method": "GET",
+                "template": "meta",
+                "op": "meta",
+                "class": "read",
+                "params": [],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "schema",
+                "op": "schema",
+                "class": "read",
+                "params": [],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "schema/{collection}",
+                "op": "collection",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "schema/{collection}/shards",
+                "op": "shards",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "tenant",
+                    "kind": "text"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "schema/{collection}/tenants",
+                "op": "tenants",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "schema/{collection}/tenants/{tenant}",
+                "op": "tenant",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection",
+                    "kind": "name"
+                  },
+                  {
+                    "name": "tenant",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "aliases",
+                "op": "aliases",
+                "class": "read",
+                "params": [],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "aliases/{alias}",
+                "op": "alias",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "alias",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "nodes",
+                "op": "nodes",
+                "class": "read",
+                "params": [],
+                "query": [
+                  {
+                    "name": "output",
+                    "kind": "word-list",
+                    "words": [
+                      "minimal",
+                      "verbose"
+                    ]
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "nodes/{collection}",
+                "op": "collection_nodes",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "output",
+                    "kind": "word-list",
+                    "words": [
+                      "minimal",
+                      "verbose"
+                    ]
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "objects",
+                "op": "objects",
+                "class": "read",
+                "params": [],
+                "query": [
+                  {
+                    "name": "class",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "limit",
+                    "kind": "positive-int"
+                  },
+                  {
+                    "name": "after",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "offset",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "include",
+                    "kind": "word-list",
+                    "words": [
+                      "vector",
+                      "classification",
+                      "interpretation"
+                    ]
+                  },
+                  {
+                    "name": "sort",
+                    "kind": "text"
+                  },
+                  {
+                    "name": "order",
+                    "kind": "word-list",
+                    "words": [
+                      "asc",
+                      "desc"
+                    ]
+                  },
+                  {
+                    "name": "tenant",
+                    "kind": "text"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "objects/{collection}/{id}",
+                "op": "object",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection",
+                    "kind": "name"
+                  },
+                  {
+                    "name": "id",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "include",
+                    "kind": "word-list",
+                    "words": [
+                      "vector",
+                      "classification",
+                      "interpretation"
+                    ]
+                  },
+                  {
+                    "name": "tenant",
+                    "kind": "text"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "POST",
+                "template": "search/{collection}/bm25",
+                "op": "search_bm25",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "required"
+              },
+              {
+                "method": "POST",
+                "template": "search/{collection}/hybrid",
+                "op": "search_hybrid",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "required"
+              },
+              {
+                "method": "POST",
+                "template": "search/{collection}/near-vector",
+                "op": "search_near_vector",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "required"
+              },
+              {
+                "method": "POST",
+                "template": "search/{collection}/near-object",
+                "op": "search_near_object",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "required"
+              },
+              {
+                "method": "POST",
+                "template": "aggregate/{collection}",
+                "op": "aggregate",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "optional"
+              }
+            ]
+          }
         }
       },
       "sqlText": {

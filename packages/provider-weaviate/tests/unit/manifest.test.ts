@@ -15,6 +15,7 @@ import { compileManifestValidator, type ProviderManifest } from "@libredb/provid
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
+import { WEAVIATE_CONSOLE, WEAVIATE_ROUTES } from "../../src/routes";
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
 
 const manifest = manifestJson as unknown as ProviderManifest;
@@ -51,11 +52,12 @@ describe("the manifest", () => {
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the below-floor
-    // warning of an open), its grants, its object model and its presentation, and the editor write path's proof, which
-    // names the package's own route table. The language data, the console data and the dialect's request functions
-    // stay as the legacy declaration has them until the items that make each data merge.
+    // warning of an open), its console's dialect and routes, its grants, its object model and its presentation, and the
+    // editor write path's proof, which names the package's own route table. The language data and the dialect's
+    // request functions stay as the legacy declaration has them until the items that make each data merge.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
+      "/editor/language/consoleData (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -114,6 +116,32 @@ describe("the manifest", () => {
       .map(([panel]) => panel);
     expect(offered).toEqual(["overview", "tables", "indexes"]);
     expect(engine?.facets.maintenance).toEqual([]);
+  });
+
+  test("the console data is the route table module's dialect and its 17 routes, each a read, in the module's order", () => {
+    // The data Studio's editor draws, completes and parses a tab's text by, and the confirmation gate reads route
+    // classes from, is the dialect and the table the record parses every request with: the dialect less its id (the
+    // engine's Monaco id), each route's path parameters and query keys as lists in the table's own order, a key's
+    // words only where the module states them, and no route's body schema, which the record alone reads.
+    const language = engine?.editor.language;
+    expect(language?.monacoId).toBe(WEAVIATE_CONSOLE.id);
+    const { id: _id, ...dialect } = WEAVIATE_CONSOLE;
+    expect(language?.consoleData).toEqual({
+      dialect,
+      routes: WEAVIATE_ROUTES.map(({ method, template, op, class: kind, params, query, body }) => ({
+        method,
+        template,
+        op,
+        class: kind,
+        params: Object.entries(params).map(([name, held]) => ({ name, kind: held })),
+        query: Object.entries(query).map(([name, key]) =>
+          "words" in key ? { name, kind: key.kind, words: key.words } : { name, kind: key.kind },
+        ),
+        body,
+      })),
+    } as never);
+    expect(language?.consoleData?.routes).toHaveLength(17);
+    expect(language?.consoleData?.routes.every((route) => route.class === "read")).toBe(true);
   });
 
   test("the editor write path's proof names an export of the package's own module", async () => {
