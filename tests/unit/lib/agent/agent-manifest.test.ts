@@ -177,7 +177,6 @@ describe("the plan-estimate operation of each language", () => {
       mongo: "mongo.plan.estimate",
       libredbkv: null,
       influxql: null,
-      qdrantapi: null,
       cypher: null,
       milvusrpc: null,
       rediscli: null,
