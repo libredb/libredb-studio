@@ -10,7 +10,7 @@
  * process.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -22,6 +22,7 @@ import {
   requireReadOnlyModules,
   USAGE,
 } from "../../build-steps.mjs";
+import { renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 
@@ -183,6 +184,38 @@ describe("the build's checks", () => {
     );
     expect(() => requireReadOnlyModules({ inputs: { "src/index.ts": {} } })).toThrow(
       "The bundle would not carry src/routes.ts and src/grpc-client.ts and src/write-policy.ts:",
+    );
+  });
+});
+
+describe("the notices", () => {
+  test("the notices name each bundled package and the vendored milvus-proto licence", () => {
+    // The driver chunk's inputs as the build reads them, one per bundled package plus the descriptor; each package's
+    // licence and version are read from the install beside the package.
+    const metafile = planted();
+    const text = renderNotices(metafile, PACKAGE, { name: "@libredb/provider-milvus", license: "MIT" });
+    expect(text).toStartWith("Third-party notices for @libredb/provider-milvus\n");
+    const titles = text
+      .split(`\n${"-".repeat(80)}\n`)
+      .slice(1)
+      .map((entry) => entry.split("\n")[0]);
+    const installed = (name: string) =>
+      JSON.parse(readFileSync(path.join(PACKAGE, "../../node_modules", name, "package.json"), "utf8")) as {
+        version: string;
+        license: string;
+      };
+    expect(titles).toEqual([
+      ...DRIVER_PACKAGES.map((name) => `${name}@${installed(name).version} (${installed(name).license})`),
+      "milvus-io/milvus-proto go-api/v3.0.2 (Apache-2.0)",
+    ]);
+    expect(titles[0]).toBe("@grpc/grpc-js@1.14.7 (Apache-2.0)");
+    // The vendored API's entry carries the text of the LICENSE vendored beside the protos.
+    const license = readFileSync(path.join(PACKAGE, "src/proto/LICENSE"), "utf8").trimEnd();
+    expect(text).toEndWith(`milvus-io/milvus-proto go-api/v3.0.2 (Apache-2.0)\n\nLICENSE:\n\n${license}\n`);
+    // A bundle without the descriptor carries none of milvus-proto, so its notices do not name it.
+    delete metafile.inputs["src/proto/descriptor.ts"];
+    expect(renderNotices(metafile, PACKAGE, { name: "@libredb/provider-milvus", license: "MIT" })).not.toContain(
+      "milvus-proto",
     );
   });
 });
