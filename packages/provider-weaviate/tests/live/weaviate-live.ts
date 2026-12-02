@@ -19,7 +19,8 @@
  * with its two parts; the monitoring panels the manifest offers, and health; then the path parity: each request of
  * `PARITY_REQUESTS` on the anonymous 1.40.2 server, which answers it over REST search, and on 1.38.22 and 1.37.4,
  * which answer it over GraphQL, answered the same rows once each row set is sorted, since a grouped aggregate's groups
- * come in no defined order.
+ * come in no defined order, and without a search's distance or score, which REST and GraphQL write to other
+ * precisions.
  *
  * Studio's routes are a black box here: what each answers is written in ./live-support.ts.
  *
@@ -48,7 +49,16 @@
  * the file is no `*.test.ts`. It exits non-zero when any check fails.
  */
 import manifest from "../../libredb-provider.json" with { type: "json" };
-import { answered, must, Outcomes, refused, requireEnvironment, servedEngine, Studio } from "./live-support";
+import {
+  answered,
+  must,
+  Outcomes,
+  refused,
+  requireEnvironment,
+  rowSetText,
+  servedEngine,
+  Studio,
+} from "./live-support";
 
 const env = requireEnvironment([
   "LIBREDB_LIVE_BASE_URL",
@@ -105,24 +115,23 @@ const V16 = "[0.1, -0.2, 0.3, 0.4, -0.5, 0.6, 0.7, -0.8, 0.9, 0.1, 0.2, -0.3, 0.
  * The searches and aggregates the path parity sends to every server, each written in the REST shape: every search
  * kind the console runs, the where operators of each value type, and the aggregate with and without groupBy. A filter
  * by `WithinGeoRange` is left out, since 1.37 counts such an aggregate as 0 (docs/weaviate.md, "Known limitations").
+ * A search for `article`, which every title holds, scores its matches alike, and a limit below their number picks any
+ * of the ties on each server, so those two ask for every one of the 500 articles a filter admits.
  */
 const PARITY_REQUESTS: readonly string[] = [
   'POST /v1/search/Article/bm25 {"query": "vector", "limit": 5, "returnProperties": ["title", "wordCount"]}',
   'POST /v1/search/Article/bm25 {"query": "vector", "where": {"path": ["category"], "operator": "Equal", "valueText": "alpha"}, "limit": 5, "returnProperties": ["title"]}',
   'POST /v1/search/Article/hybrid {"query": "graph", "alpha": 0, "limit": 5, "returnProperties": ["title"]}',
   `POST /v1/search/Article/near-vector {"vector": ${V16}, "limit": 5, "returnProperties": ["title"], "returnMetadata": ["distance"]}`,
-  'POST /v1/search/Article/bm25 {"query": "article", "where": {"path": ["wordCount"], "operator": "GreaterThan", "valueInt": 400}, "limit": 10, "returnProperties": ["wordCount"]}',
-  'POST /v1/search/Article/bm25 {"query": "article", "where": {"path": ["tags"], "operator": "ContainsAny", "valueTextArray": ["graph", "shard"]}, "limit": 10, "returnProperties": ["title"]}',
+  'POST /v1/search/Article/bm25 {"query": "article", "where": {"path": ["wordCount"], "operator": "GreaterThan", "valueInt": 400}, "limit": 500, "returnProperties": ["wordCount"]}',
+  'POST /v1/search/Article/bm25 {"query": "article", "where": {"path": ["tags"], "operator": "ContainsAny", "valueTextArray": ["graph", "shard"]}, "limit": 500, "returnProperties": ["title"]}',
   'POST /v1/aggregate/Article {"where": {"path": ["published"], "operator": "Equal", "valueBoolean": false}}',
   'POST /v1/aggregate/Article {"groupBy": "category"}',
 ];
 
-/** A page's rows as one comparable text: each row's keys sorted, then the rows sorted. */
+/** A page's rows as one comparable text, without a search's measures (./live-support.ts, `rowSetText`). */
 function rowsText(page: Page): string {
-  const rows = page.rows.map((row) =>
-    JSON.stringify(Object.fromEntries(Object.entries(row).sort(([a], [b]) => a.localeCompare(b)))),
-  );
-  return JSON.stringify(rows.sort());
+  return rowSetText(page.rows);
 }
 
 async function main(): Promise<void> {

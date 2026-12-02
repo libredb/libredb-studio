@@ -57,6 +57,7 @@ import {
   Outcomes,
   requireEnvironment,
   resultText,
+  rowSetText,
   servedEngine,
   Studio,
   type ToolResult,
@@ -151,7 +152,10 @@ async function main(): Promise<void> {
   const read = (seed: string, statement: string): Promise<ToolResult> =>
     mcp.callTool(READ_TOOL, { connection_id: seed, statement });
 
-  /** The editor's view of the server as the root key, through Studio's console route: the state the run must keep. */
+  /**
+   * The editor's view of the server as the root key, through Studio's console route: the state the run must keep.
+   * Weaviate lists aliases and tenants in no defined order, so each list is compared as a set.
+   */
   const ROOT = {
     id: `live-weaviate-mcp-${crypto.randomUUID().slice(0, 8)}`,
     name: "weaviate live MCP check (state)",
@@ -168,9 +172,9 @@ async function main(): Promise<void> {
   const state = async (): Promise<string> =>
     JSON.stringify({
       schema: (await console_("GET /v1/schema")).map((row) => row.class).sort(),
-      aliases: await console_("GET /v1/aliases"),
-      tenants: await console_("GET /v1/schema/TenantNotes/tenants"),
-      autoTenants: await console_("GET /v1/schema/TenantNotesAuto/tenants"),
+      aliases: rowSetText(await console_("GET /v1/aliases")),
+      tenants: rowSetText(await console_("GET /v1/schema/TenantNotes/tenants")),
+      autoTenants: rowSetText(await console_("GET /v1/schema/TenantNotesAuto/tenants")),
     });
 
   try {

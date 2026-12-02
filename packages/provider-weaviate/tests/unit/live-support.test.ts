@@ -5,7 +5,7 @@
  * hand, so these rules, which decide whether a run starts, what it prints and what it compares, are held here.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mcpMessage, Outcomes, requireEnvironment, samePanels } from "../live/live-support";
+import { mcpMessage, Outcomes, requireEnvironment, rowSetText, samePanels } from "../live/live-support";
 
 describe("the live checks' environment", () => {
   test("a live check refuses to start without each environment variable it needs, naming every missing one, before any request", () => {
@@ -105,5 +105,30 @@ describe("the served panels", () => {
     expect(samePanels({ overview: "offered", storage: "not-offered", tables: "not-offered" }, manifest)).toBe(false);
     expect(samePanels({ overview: "offered", storage: "offered" }, manifest)).toBe(false);
     expect(samePanels({ ...manifest, indexes: "not-offered" }, manifest)).toBe(false);
+  });
+});
+
+describe("a row set", () => {
+  test("two answers holding the same rows read alike whatever the order of the rows and of their members", () => {
+    const first = [
+      { name: "umbrella", activityStatus: "COLD" },
+      { name: "hooli", activityStatus: "HOT" },
+    ];
+    const second = [
+      { activityStatus: "HOT", name: "hooli" },
+      { activityStatus: "COLD", name: "umbrella" },
+    ];
+    expect(rowSetText(first)).toBe(rowSetText(second));
+    expect(rowSetText(first)).not.toBe(rowSetText([{ name: "umbrella", activityStatus: "HOT" }, first[1]]));
+    expect(rowSetText(first)).not.toBe(rowSetText([first[0]]));
+  });
+
+  test("a search's measures of a row are not compared, its properties are", () => {
+    // REST answers a distance as a 32-bit float, GraphQL as a 64-bit one, so the last digits differ between the paths.
+    const rest = [{ $id: "a", title: "one", $distance: 0.23860073, $score: 1.5, $certainty: 0.88 }];
+    const graphql = [{ $id: "a", title: "one", $distance: 0.23860067, $score: 1.25, $certainty: 0.87 }];
+    expect(rowSetText(rest)).toBe(rowSetText(graphql));
+    expect(rowSetText(rest)).not.toBe(rowSetText([{ ...graphql[0], title: "two" }]));
+    expect(rowSetText(rest)).not.toBe(rowSetText([{ ...graphql[0], $id: "b" }]));
   });
 });

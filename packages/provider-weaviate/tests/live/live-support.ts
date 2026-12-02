@@ -272,6 +272,35 @@ export class Mcp {
 }
 
 // ============================================================================
+// Row sets
+// ============================================================================
+
+/**
+ * The measures a search answers beside a row, which are the server's arithmetic rather than the row: REST answers a
+ * distance as a 32-bit float and GraphQL as a 64-bit one, and a score or a time differs between runs.
+ */
+const SEARCH_MEASURES = /^\$(score|explainScore|creationTime|lastUpdateTime|distance|certainty)$/;
+
+/**
+ * An answer's rows as one comparable text: each row's members sorted, without a search's measures, then the rows
+ * sorted. Weaviate lists tenants, aliases and a grouped aggregate's groups in no defined order, so two answers that
+ * hold the same rows read alike whatever their order.
+ */
+export function rowSetText(rows: readonly Readonly<Record<string, unknown>>[]): string {
+  return JSON.stringify(
+    rows
+      .map((row) =>
+        JSON.stringify(
+          Object.entries(row)
+            .filter(([member]) => !SEARCH_MEASURES.test(member))
+            .sort(([a], [b]) => a.localeCompare(b)),
+        ),
+      )
+      .sort(),
+  );
+}
+
+// ============================================================================
 // The served engine
 // ============================================================================
 
