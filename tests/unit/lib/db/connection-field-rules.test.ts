@@ -5,8 +5,8 @@
  * M-33).
  */
 import { describe, expect, test } from "bun:test";
-import { builtinModules } from "node:module";
 import { randomUUID } from "node:crypto";
+import { builtinModules } from "node:module";
 import { CONNECTION_FORM, type FieldRuleSpec } from "@/lib/db/connection-form";
 import { connectionFieldRefusal, requiredSecretOf } from "@/lib/db/connection-field-rules";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -72,11 +72,14 @@ describe("src/lib/db/connection-field-rules.ts", () => {
   });
 
   test("a field holding null holds no value: its required rule refuses it and no other check reads it", () => {
-    // RabbitMQ's AMQP port and Path prefix are optional: null is no port and no prefix, as the provider reads it.
-    expect(
-      connectionFieldRefusal(CONNECTION_FORM.rabbitmq, withFields("rabbitmq", { amqpPort: null })),
-    ).toBeUndefined();
-    expect(connectionFieldRefusal(CONNECTION_FORM.rabbitmq, withFields("rabbitmq", { apiPath: null }))).toBeUndefined();
+    // A planted form whose one rule is an optional field's format: null is no value, so the format is never read.
+    const sentence = `Path prefix must be one lowercase segment (${randomUUID()}).`;
+    const planted = {
+      ...CONNECTION_FORM.postgres,
+      connectionFields: [...CONNECTION_FORM.postgres.connectionFields, "apiPath" as const],
+      fieldRules: { apiPath: { format: { pattern: /^\/[a-z]+$/, sentence } } },
+    };
+    expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: null }))).toBeUndefined();
     // A required field holding null is blank, so its required sentence answers, as the provider's does.
     expect(connectionFieldRefusal(CONNECTION_FORM.spark, withFields("spark", { host: null }))).toBe(
       CONNECTION_FORM.spark.fieldRules?.host?.required,
@@ -93,8 +96,6 @@ describe("src/lib/db/connection-field-rules.ts", () => {
       CONNECTION_FORM.snowflake.fieldRules?.password?.required,
     );
     // The control: a value that is text is still read by every check.
-    expect(connectionFieldRefusal(CONNECTION_FORM.rabbitmq, withFields("rabbitmq", { amqpPort: "null" }))).toBe(
-      CONNECTION_FORM.rabbitmq.fieldRules?.amqpPort?.format?.sentence,
-    );
+    expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: "null" }))).toBe(sentence);
   });
 });

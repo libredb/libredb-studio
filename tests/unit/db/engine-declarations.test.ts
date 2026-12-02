@@ -1256,7 +1256,11 @@ describe("the committed declarations", () => {
     expect(authored("libredb").location).toBe("embedded");
     expect(authored("libredb").connection.connectBudgetMs).toBeNull();
     expect(authored("opcua").connection.seedOnly).toEqual(declared("opcua").connection.seedOnly);
-    expect(authored("rabbitmq").connection.refused).toEqual(declared("rabbitmq").connection.refused);
+    // Every engine's refused list is authored as it is declared; vacuity: some engine refuses a field.
+    expect(
+      differing((type, declaration) => sameValue(authored(type).connection.refused, declaration.connection.refused)),
+    ).toEqual([]);
+    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).connection.refused.length > 0)).toBe(true);
     expect(authored("s3").connection.credentialWarnings).toEqual(declared("s3").connection.credentialWarnings);
     expect(authored("db2").connection.readsTrustMaterial).toBe(true);
     expect(authored("mongodb").connection.connectionString).toEqual({

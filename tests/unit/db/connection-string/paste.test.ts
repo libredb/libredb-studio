@@ -137,9 +137,13 @@ describe("the paste order", () => {
   });
 
   test("a listed row that reads no paste is refused by name", () => {
-    expect(() => pasteRows(["rabbitmq"], CONNECTION_STRING)).toThrow(
-      "the paste order lists rabbitmq, whose row reads no paste",
-    );
+    // A planted row: a row that reads a paste, with its paste taken away.
+    const planted = "acmenopaste" as BundledEngineId;
+    const rows = {
+      ...CONNECTION_STRING,
+      [planted]: { ...CONNECTION_STRING[CONNECTION_STRING_PASTE_ORDER[0]], paste: null },
+    };
+    expect(() => pasteRows([planted], rows)).toThrow("the paste order lists acmenopaste, whose row reads no paste");
   });
 
   test("a catch-all row comes after every row that claims its own spellings", () => {

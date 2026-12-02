@@ -65,6 +65,13 @@ const agentCredential = legacyAgentCredentialTable();
 
 const STAND_IN_MARKER = ["not", "a", "real", "marker"].join("-");
 
+/** Every published default pair the shared record declares with a password, with the engine that declares it. */
+const PUBLISHED_DEFAULT_PAIRS = Object.entries(CREDENTIAL_WARNINGS).flatMap(([type, entries]) =>
+  (entries ?? []).flatMap((entry) =>
+    entry.kind === "pair" && entry.password !== "" ? [{ type, user: entry.user, password: entry.password }] : [],
+  ),
+);
+
 /**
  * The fields a type's own load checks need beyond a generic entry (SF-038): a Snowflake entry is refused without a
  * user, a role and a key, so a loop over every engine gives it these and judges only what the loop is about.
@@ -1907,12 +1914,15 @@ describe("SeedConnectionSchema: an agent credential", () => {
         ]);
       }
     }
-    // The seed's own pair is the read-only refusal's to judge, never this one's.
-    expect(
-      issues("rabbitmq", { user: "guest", password: "guest", agentUser: "reader", agentPassword: "${P}" }),
-    ).toEqual([]);
-    // A reference in either field is unknown at load.
-    expect(issues("rabbitmq", { agentUser: "guest", agentPassword: "${RABBITMQ_AGENT_PASSWORD}" })).toEqual([]);
+    // The seed's own pair is the read-only refusal's to judge, never this one's; and a reference in either field is
+    // unknown at load. Vacuity: some engine declares a published default pair.
+    const pairs = PUBLISHED_DEFAULT_PAIRS;
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const { type, user, password } of pairs) {
+      expect(issues(type, { user, password, agentUser: "reader", agentPassword: "${P}" }), type).toEqual([]);
+      expect(issues(type, { agentUser: user, agentPassword: "${AGENT_PASSWORD}" }), type).toEqual([]);
+      expect(issues(type, { agentUser: "${AGENT_USER}", agentPassword: password }), type).toEqual([]);
+    }
   });
 
   it("refuses Databend's empty root password as half a pair, before the published-default check", () => {
@@ -1947,7 +1957,10 @@ describe("SeedConnectionSchema: an agent credential", () => {
     const found = JSON.stringify([
       issues("oxia", { agentPassword: STAND_IN_MARKER }),
       issues("postgres", { agentPassword: STAND_IN_MARKER }),
-      issues("rabbitmq", { agentUser: "guest", agentPassword: "guest" }),
+      issues(PUBLISHED_DEFAULT_PAIRS[0].type, {
+        agentUser: PUBLISHED_DEFAULT_PAIRS[0].user,
+        agentPassword: PUBLISHED_DEFAULT_PAIRS[0].password,
+      }),
     ]);
     expect(found).toContain("Seed connection");
     expect(found).not.toContain("not-a-real-marker");
