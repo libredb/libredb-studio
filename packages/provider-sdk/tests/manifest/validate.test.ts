@@ -7946,6 +7946,48 @@ describe("proxy variables", () => {
   });
 });
 
+describe("the runtime state directory", () => {
+  const purpose = `purpose-${randomUUID()}`;
+  const stated = (name: string, environment = "ACME_STATE_ROOT", env: string[] | null = ["ACME_STATE_ROOT"]) =>
+    manifest((m) => {
+      if (env !== null) m.runtime.env = env.map((variable) => ({ name: variable, purpose }));
+      m.runtime.stateDirectory = { name, environment };
+    });
+  const NAME = "/runtime/stateDirectory/name";
+
+  test("a runtime state directory names one segment and a variable the manifest declares", () => {
+    expect(refusalsFor(stated("acme-state"))).toEqual([]);
+    expect(refusalsFor(stated("a"))).toEqual([]);
+    expect(refusalsFor(stated("acme2-state-3"))).toEqual([]);
+    expect(refusalsFor(stated("a".repeat(64)))).toEqual([]);
+
+    for (const name of ["Acme-state", "acme.state", "acme/state", "acme\\state", "-acme", "acme-", "acme--state", ""]) {
+      expect(refusalsFor(stated(name))).toEqual([refusal("pattern-mismatch", NAME)]);
+    }
+    expect(refusalsFor(stated("a".repeat(65)))).toEqual([refusal("out-of-range", NAME)]);
+    expect(refusalsFor(stated("acme-state", "acme_state_root", ["ACME_STATE_ROOT"]))).toEqual([
+      refusal("pattern-mismatch", "/runtime/stateDirectory/environment"),
+    ]);
+
+    for (const key of ["name", "environment"]) {
+      const missing = stated("acme-state");
+      delete missing.runtime.stateDirectory[key];
+      expect(refusalsFor(missing)).toEqual([refusal("missing-key", "/runtime/stateDirectory", key)]);
+    }
+    const extra = stated("acme-state");
+    extra.runtime.stateDirectory.path = "/var/lib/acme";
+    expect(refusalsFor(extra)).toEqual([refusal("unknown-key", "/runtime/stateDirectory", "path")]);
+
+    const undeclared = refusal("state-directory-environment-undeclared", "/runtime/stateDirectory/environment");
+    expect(refusalsFor(stated("acme-state", "ACME_STATE_ROOT", ["ACME_HOME"]))).toEqual([undeclared]);
+    expect(refusalsFor(stated("acme-state", "ACME_STATE_ROOT", null))).toEqual([undeclared]);
+    expect(refusalSentence(undeclared)).toBe(
+      "The state directory variable at /runtime/stateDirectory/environment is not one the manifest declares in runtime.env.",
+    );
+    expect(JSON.stringify(refusalsFor(stated("acme-state", "ACME_STATE_ROOT", ["ACME_HOME"])))).not.toContain(purpose);
+  });
+});
+
 describe("the contract a manifest was built against", () => {
   test("a manifest built against another contract is refused as PROVIDER_CONTRACT_UNSUPPORTED without schema refusals", () => {
     const changed = manifest((m) => {

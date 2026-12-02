@@ -1059,6 +1059,7 @@ const openContext = record<ContextData<OpenContext>>({
   admittedHostPaths: optional(
     record<AdmittedHostPaths>({ clientCertificatePath: optional(text), clientPrivateKeyPath: optional(text) }),
   ),
+  stateDirectory: optional(text),
   tls: optional(
     record<TlsSettings>({
       mode: required(vocabulary(TLS_MODES)),

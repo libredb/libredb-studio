@@ -82,9 +82,31 @@
             "$ref": "#/$defs/envDeclaration"
           },
           "minItems": 1
+        },
+        "stateDirectory": {
+          "$ref": "#/$defs/stateDirectory"
         }
       },
       "required": ["entry"],
+      "additionalProperties": false
+    },
+    "stateDirectory": {
+      "description": "The one directory every engine of the package keeps its own state in across restarts. The host resolves its root at each open, as the variable's value where it is set and absolute, refused when relative, else the name under Studio's data directory, and hands the root on the open context; it creates nothing. The host honours it only for a package Studio's own distribution ships: any other package that states it is refused at every open.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "One path segment of lower-case letters, digits and single hyphens, opening and closing with a letter or digit.",
+          "type": "string",
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "maxLength": 64
+        },
+        "environment": {
+          "description": "The environment variable an operator sets to an absolute directory to place the root elsewhere; the manifest declares it in runtime.env.",
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{0,63}$"
+        }
+      },
+      "required": ["name", "environment"],
       "additionalProperties": false
     },
     "nativePackage": {
