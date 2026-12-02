@@ -12,8 +12,20 @@ import { qdrantDeclaredColumns, readQdrantCollection } from "../../src/schema";
 import { vectorNameOfColumn, vectorTargetOfType } from "../../src/type-spelling";
 import { checkDenseElements, checkMultiVector, vectorNumbers } from "@libredb/provider-sdk/vector";
 import { checkSparse, sparseFromIndicesValues } from "@libredb/provider-sdk/vector";
-import type { ColumnSchema } from "@libredb/provider-sdk/calls";
+import {
+  type ColumnSchema,
+  checkFunctionAnswer,
+  DIALECT_REQUEST_MAX_BYTES,
+  type DialectRequestFunction,
+  dialectRequestArguments,
+} from "@libredb/provider-sdk/calls";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import legacyGenerators from "../fixtures/legacy-generators.json" with { type: "json" };
 import { resultOf, SEEDED_COLLECTIONS, vectorCapture } from "../helpers/surface-fixtures";
+
+const [engine] = (manifestJson as unknown as ProviderManifest).engines;
 
 const parse = (text: string) => parseConsole(QDRANT_CONSOLE, QDRANT_ROUTES, text);
 const columnsOf = (collection: string) =>
@@ -145,5 +157,54 @@ describe("qdrantSelectQuery", () => {
     const request = parse(text);
     expect(request.route.op).toBe("query_points");
     expect((request.body as TaggedObject).using).toBe("a\nGET /collections");
+  });
+});
+
+describe("the request functions Studio calls through the function table", () => {
+  /** What Studio's server answers for a request function at `slot`: the function's text, held to the request form. */
+  function written(slot: "table" | "select", path: readonly string[], columns: readonly ColumnSchema[]): unknown {
+    const name = engine?.editor.dialect?.requestFunctions?.[slot];
+    if (name === undefined) throw new Error(`The manifest names no request function at ${slot}.`);
+    const args = dialectRequestArguments(path, columns);
+    const write = record.functions?.qdrant?.[name] as DialectRequestFunction | undefined;
+    if (write === undefined) throw new Error(`The function table serves no function ${name}.`);
+    return checkFunctionAnswer(`/editor/dialect/requestFunctions/${slot}`, write(...args), args);
+  }
+
+  test("the tree click and Generate Command are the legacy generators' texts for every captured collection", () => {
+    // tests/fixtures/legacy-generators.json holds what the legacy dialect generators wrote for each seeded collection
+    // of the captures, from the columns the legacy schema module declared for it, read from Studio's tree at the parent
+    // of the move by the lane's generator, never typed.
+    expect(legacyGenerators.collections.map((entry) => entry.collection)).toEqual([...SEEDED_COLLECTIONS]);
+    for (const { collection, columns, table, select } of legacyGenerators.collections) {
+      const declared = columnsOf(collection);
+      expect(declared.map(({ name, type }) => ({ name, type }))).toEqual(columns);
+      expect([collection, written("table", [collection], declared)]).toEqual([
+        collection,
+        { kind: "read", answer: table },
+      ]);
+      expect([collection, written("select", [collection], declared)]).toEqual([
+        collection,
+        { kind: "read", answer: select },
+      ]);
+    }
+  });
+
+  test("Studio hands an empty column list where it holds none, and Generate Command says no vector is declared", () => {
+    expect(written("select", ["docs"], [])).toEqual({ kind: "read", answer: qdrantSelectQuery(["docs"], []) });
+    expect(written("select", ["docs"], [])).toEqual({
+      kind: "read",
+      answer: '// Collection "docs" declares no vector to search.',
+    });
+  });
+
+  test("Generate Command at Qdrant's largest dense size fits the request form's bound", () => {
+    const columns: ColumnSchema[] = [
+      { name: "vector", type: "Dense(65536, float32, Cosine)", nullable: true, isPrimary: false },
+    ];
+    const answer = written("select", ["docs"], columns) as { kind: string; answer: string };
+    expect(answer.kind).toBe("read");
+    expect(Buffer.byteLength(answer.answer, "utf8")).toBeLessThanOrEqual(DIALECT_REQUEST_MAX_BYTES);
+    expect(answer.answer.split("\n").at(-1)).toStartWith('{"query": [');
   });
 });

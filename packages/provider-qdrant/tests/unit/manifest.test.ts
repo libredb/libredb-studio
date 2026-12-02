@@ -16,6 +16,7 @@ import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/ca
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import { qdrantSelectQuery, qdrantTableQuery } from "../../src/generators";
 import record from "../../src/index";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -51,9 +52,10 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its console's dialect and route
     // table, its grants, its object model and its presentation, the editor write path's proof, which names the
-    // package's own route table, and qdrantapi as data, which the legacy language leg stated in code. The dialect's
-    // request functions stay as the legacy declaration has them until the package names them.
+    // package's own route table, qdrantapi as data, which the legacy language leg stated in code, and the dialect's
+    // request functions, which the legacy generators held in code.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/dialect/requestFunctions (added)",
       "/editor/language/consoleData (added)",
       "/grants (added)",
       "/objects (added)",
@@ -89,11 +91,21 @@ describe("the manifest", () => {
     expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
   });
 
-  test("the function table holds the reader the language data names, and nothing else", () => {
+  test("the function table holds the reader the language data names and the dialect's two request functions, and nothing else", () => {
     const { names, unread } = readFunctionSlots(engine);
     expect(unread).toEqual([]);
-    expect(names).toEqual([{ slot: "/statementLanguageData/agent/request/reader", name: "qdrantAgentRequest" }]);
-    expect(Object.keys(record.functions?.qdrant ?? {})).toEqual(["qdrantAgentRequest"]);
+    expect(names).toEqual([
+      { slot: "/statementLanguageData/agent/request/reader", name: "qdrantAgentRequest" },
+      { slot: "/editor/dialect/requestFunctions/table", name: "qdrantTableQuery" },
+      { slot: "/editor/dialect/requestFunctions/select", name: "qdrantSelectQuery" },
+    ]);
+    expect(Object.keys(record.functions?.qdrant ?? {}).sort()).toEqual([
+      "qdrantAgentRequest",
+      "qdrantSelectQuery",
+      "qdrantTableQuery",
+    ]);
+    expect(record.functions?.qdrant?.qdrantTableQuery).toBe(qdrantTableQuery);
+    expect(record.functions?.qdrant?.qdrantSelectQuery).toBe(qdrantSelectQuery);
     expect(checkProviderModule(record)).toEqual([]);
   });
 

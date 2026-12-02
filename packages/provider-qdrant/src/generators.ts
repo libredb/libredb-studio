@@ -1,8 +1,8 @@
 /**
- * What a tree click and Generate Command write for a Qdrant collection (vector-family spec 6.7): package code with no
- * caller yet. The manifest states no request functions, since a request function is handed the object's path alone and
- * Generate Command writes from the collection's columns; these two are wired once the request functions take the
- * columns too (#2954).
+ * What a tree click and Generate Command write for a Qdrant collection (vector-family spec 6.7): the dialect's two
+ * request functions, which the manifest names at `editor.dialect.requestFunctions` and the function table serves
+ * (`functions.ts`). Studio calls each on its server with the object's path and its columns, each column's name and type
+ * as the tree holds them (an empty list where it holds none), and holds the answer to the request form.
  *
  * The click runs at once: a scroll of the collection's first 100 points with their payloads and without vectors,
  * an explicit limit, so the absent-limit rule does not apply. Generate Command opens without running: a query over
@@ -15,7 +15,7 @@
  * string, so a line break in a name stays an escape. Every probe number is written by `toJsonText`, so a float
  * element is a double and an index an integer. Pure and browser-safe.
  */
-import type { ColumnSchema } from "@libredb/provider-sdk/calls";
+import type { DialectRequestColumn } from "@libredb/provider-sdk/calls";
 import { taggedNumber, toJsonText } from "@libredb/provider-sdk/console";
 import { type ProbeVector, probeVector, type VectorTarget } from "@libredb/provider-sdk/vector";
 import { vectorNameOfColumn, vectorTargetOfType } from "./type-spelling";
@@ -43,7 +43,7 @@ interface DeclaredVector {
   readonly typeText: string;
 }
 
-function declaredVectors(columns: readonly ColumnSchema[]): readonly DeclaredVector[] {
+function declaredVectors(columns: readonly DialectRequestColumn[]): readonly DeclaredVector[] {
   return columns.flatMap((column) => {
     const name = vectorNameOfColumn(column.name);
     const target = name === null ? null : vectorTargetOfType(name, column.type);
@@ -69,7 +69,7 @@ function queryText(target: VectorTarget): string {
 }
 
 /** Generate Command: a query over the collection's first dense vector, or the first multivector, or the first sparse one. */
-export function qdrantSelectQuery(path: readonly string[], columns: readonly ColumnSchema[]): string {
+export function qdrantSelectQuery(path: readonly string[], columns: readonly DialectRequestColumn[]): string {
   const vectors = declaredVectors(columns);
   const chosen =
     vectors.find((vector) => vector.target.kind === "dense") ??

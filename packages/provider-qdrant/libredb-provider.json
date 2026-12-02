@@ -495,7 +495,11 @@
           "offersCountQuery": false,
           "offersSqlExport": false,
           "historyMask": null,
-          "generators": null
+          "generators": null,
+          "requestFunctions": {
+            "table": "qdrantTableQuery",
+            "select": "qdrantSelectQuery"
+          }
         },
         "language": {
           "queryLanguage": "json",
