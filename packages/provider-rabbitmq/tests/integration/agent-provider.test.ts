@@ -2,7 +2,8 @@
  * The agent read path of the record: a read-only execute on a session of the agent read-only profile, the request read with the editor's own parser and refused before anything is sent when it is not one read request or
  * asks for more rows than the budget, the type check before any frame, the AMQP read to a fake broker, and the answer
  * projected to offsets and body sizes, with every stop but the limit and the stream's own end refused rather than cut.
- * Also what an agent-mode session refuses on the editor's surfaces. Which session may be sent a read-only execute, and
+ * Also what an agent-mode session refuses on the editor's surfaces, and what each call takes from its context: the
+ * time it has left, which times every GET and read, and Studio's version, which the AMQP client properties name. Which session may be sent a read-only execute, and
  * the budget's own ranges, are the SDK's checks before the package is called, held by its own tests.
  *
  * Through the served record, as Studio's host calls it, with each legacy call named as it was: `queryReadOnly` is a
@@ -23,6 +24,7 @@ import manifest from "../../libredb-provider.json" with { type: "json" };
 import { RABBITMQ_AGENT_SENTENCES } from "../../src/agent-statement";
 import { type AmqpDial, type AmqpSocket, DialAborted, dialAmqp } from "../../src/amqp/dial";
 import { IDLE_WARNING, NEXT_EMPTY_WARNING, notAStream, unknownRequestKey } from "../../src/errors";
+import { type RabbitMQClock, SYSTEM_CLOCK } from "../../src/limits";
 import { rabbitmqProviderImpl } from "../../src/provider";
 import { routeTarget } from "../../src/management/routes";
 import { RABBITMQ_STREAM_COLUMNS } from "../../src/results";
@@ -35,7 +37,8 @@ import {
   serverFrames,
   startFakePeer,
 } from "../helpers/fake-peer";
-import { createManagementStub, type ManagementStub, manualDeadlines } from "../helpers/management-stub";
+import { ByteReader } from "../helpers/amqp091-reader";
+import { createManagementStub, hangUntilAbort, type ManagementStub, manualDeadlines } from "../helpers/management-stub";
 import {
   AGENT_METADATA,
   AGENT_STATEMENTS,
@@ -147,8 +150,18 @@ function markedDelivery(tag: number, offset: bigint, body = utf8(MARKERS.body)):
  * One opened session of the served record, called as the legacy provider was: each member is the record's call of
  * that name, its answer in the form the call carries and its refusal as the host throws it.
  */
-function face(record: ProviderImpl<ServedHandle>, handle: ServedHandle) {
+/** What each call of a face is handed besides its own members: the instant its deadline counts from, and Studio's version. */
+interface FaceContext {
+  readonly now: () => number;
+  readonly studioVersion?: string;
+}
+
+function face(record: ProviderImpl<ServedHandle>, handle: ServedHandle, context: FaceContext) {
   let closed = false;
+  const callContextOf = (deadlineMs?: number) => ({
+    ...callContext(deadlineMs, undefined, context.now()),
+    ...(context.studioVersion === undefined ? {} : { studioVersion: context.studioVersion }),
+  });
   return {
     queryReadOnly: async (statement: string, budget: Budget, mode?: "execute" | "estimate-plan") =>
       answered(
@@ -162,11 +175,15 @@ function face(record: ProviderImpl<ServedHandle>, handle: ServedHandle) {
               ...(mode === undefined ? {} : { mode }),
             },
           },
-          callContext(budget.statementTimeoutMs),
+          callContextOf(budget.statementTimeoutMs),
         ),
       ),
     query: async (statement: string) =>
-      answered(await record.console.execute(handle, { statement, page: { unlimited: true } }, callContext())),
+      answered(await record.console.execute(handle, { statement, page: { unlimited: true } }, callContextOf())),
+    /** The tree's virtual hosts, one management GET, under a call of `deadlineMs`. */
+    containers: (deadlineMs: number) =>
+      record.objects?.tree?.(handle, { action: "containers" }, callContextOf(deadlineMs)) ??
+      Promise.reject(new Error("no tree")),
     readObjectSource: (path: readonly string[], kind: string) =>
       record.objects?.source?.(handle, { path, kind }, callContext()) ?? Promise.reject(new Error("no source")),
     describeObject: async (path: readonly string[], kind: string) => {
@@ -199,6 +216,16 @@ async function peer(steps: readonly PeerStep[]): Promise<FakePeer> {
   return started;
 }
 
+/**
+ * A clock seam fixed at one instant a minute ahead of the process clock, so a call's deadline counted from it is
+ * exactly the time the package reads as left, and a deadline already past on it is still ahead on the process clock,
+ * which the host's own start check reads.
+ */
+function fixedClock(): RabbitMQClock {
+  const at = Date.now() + 60_000;
+  return { now: () => at, setTimer: SYSTEM_CLOCK.setTimer };
+}
+
 interface Handle {
   readonly provider: Face;
   readonly stub: ManagementStub;
@@ -210,7 +237,12 @@ interface Handle {
 /** A connected provider under `execution`, its AMQP port the peer's (or a dial that never connects). */
 async function handle(
   execution: OpenPolicy,
-  options: { readonly target?: FakePeer; readonly type?: string } = {},
+  options: {
+    readonly target?: FakePeer;
+    readonly type?: string;
+    readonly clock?: RabbitMQClock;
+    readonly studioVersion?: string;
+  } = {},
 ): Promise<Handle> {
   const stub = connectedStub(options.type);
   const deadlines = manualDeadlines();
@@ -232,6 +264,7 @@ async function handle(
       managementTransport: stub.factory,
       dial,
       deadlineSignal: deadlines.factory,
+      ...(options.clock === undefined ? {} : { clock: options.clock }),
     }) as ProviderImpl<unknown>,
   );
   const opened = await record.open(
@@ -240,7 +273,11 @@ async function handle(
       policy: execution,
     }),
   );
-  const provider = face(record, opened.handle);
+  const clock = options.clock;
+  const provider = face(record, opened.handle, {
+    now: clock === undefined ? () => Date.now() : () => clock.now(),
+    ...(options.studioVersion === undefined ? {} : { studioVersion: options.studioVersion }),
+  });
   providers.push(provider);
   return { provider, stub, dials: () => dials, deadlines, sockets };
 }
@@ -266,6 +303,29 @@ async function until(condition: () => boolean, what: string): Promise<void> {
 const READ = (from: unknown = "first", limit = 3) => JSON.stringify({ vhost: "/", stream: "orders", from, limit });
 const ACK = { classId: 60, methodId: 80 } as const;
 const CONNECTION_CLOSE = { classId: 10, methodId: 50 } as const;
+const START_OK = { classId: 10, methodId: 11 } as const;
+
+/** The `version` client property of a start-ok payload, or null where it names none. */
+function clientVersion(payload: Uint8Array): string | null {
+  const reader = new ByteReader(payload).skip(4);
+  const table = reader.longstr();
+  const properties = new ByteReader(table);
+  let read = 0;
+  while (read < table.length) {
+    const name = new TextDecoder().decode(properties.shortstr());
+    const tag = properties.u8();
+    if (tag === 0x46) {
+      const nested = properties.longstr();
+      read += 1 + Buffer.byteLength(name) + 1 + 4 + nested.length;
+      continue;
+    }
+    if (tag !== 0x53) throw new Error(`an unexpected client property tag ${tag}`);
+    const value = new TextDecoder().decode(properties.longstr());
+    if (name === "version") return value;
+    read += 1 + Buffer.byteLength(name) + 1 + 4 + Buffer.byteLength(value);
+  }
+  return null;
+}
 const frames = (target: FakePeer, method: { readonly classId: number; readonly methodId: number }) =>
   target.received.filter((frame) => frame.classId === method.classId && frame.methodId === method.methodId);
 
@@ -289,22 +349,84 @@ describe("who may call queryReadOnly", () => {
   });
 
   test("the read's time budget is the call's deadline, at most 30 seconds", async () => {
-    const short = await handle(AGENT);
-    // A 4 s budget the host spent 300 ms of before the call: D is the call's time left in whole seconds, as a legacy
-    // query timeout was, so neither D nor the refusal's sentence depends on how long the host took.
+    const short = await handle(AGENT, { clock: fixedClock() });
+    // A 4 s budget the host spent 300 ms of before the call: D is the call's exact time left, so the read never runs
+    // past the call's deadline, and the refusal names it rounded up to whole seconds, the budget the call was given.
     const pending = refusal(short.provider.queryReadOnly(READ(), { ...BUDGET, statementTimeoutMs: 3_700 }));
     await until(() => short.deadlines.asked.length > 0, "the read's deadline");
-    expect(short.deadlines.asked.at(-1)).toBe(4_000);
+    expect(short.deadlines.asked.at(-1)).toBe(3_700);
     short.deadlines.fire();
     const error = await pending;
     expect(errorKind(error)).toBe("time-budget-refusal");
     expect(error.message).toBe("Read-only execution exceeded the time budget: no answer within 4000ms");
-    const long = await handle(AGENT);
+    const long = await handle(AGENT, { clock: fixedClock() });
     const capped = refusal(long.provider.queryReadOnly(READ(), { ...BUDGET, statementTimeoutMs: 120_000 }));
     await until(() => long.deadlines.asked.length > 0, "the read's deadline");
     expect(long.deadlines.asked.at(-1)).toBe(30_000);
     long.deadlines.fire();
-    expect(errorKind(await capped)).toBe("time-budget-refusal");
+    const cappedError = await capped;
+    expect(errorKind(cappedError)).toBe("time-budget-refusal");
+    expect(cappedError.message).toBe("Read-only execution exceeded the time budget: no answer within 30000ms");
+  });
+
+  test("a call whose deadline has passed answers the time budget's refusal, never a TypeError", async () => {
+    // The package's clock reads the call's deadline 5 ms past: D is 0, never below it, which a deadline signal of the
+    // process (`AbortSignal.timeout`) refuses with a TypeError.
+    const h = await handle(AGENT, { clock: fixedClock() });
+    const pending = refusal(h.provider.queryReadOnly(READ(), { ...BUDGET, statementTimeoutMs: -5 }));
+    await until(() => h.deadlines.asked.length > 2, "the read's deadline");
+    expect(h.deadlines.asked.slice(2)).toEqual([0]);
+    h.deadlines.fire();
+    const error = await pending;
+    expect(errorKind(error)).toBe("time-budget-refusal");
+    expect(error.message).toBe("Read-only execution exceeded the time budget: no answer within 0ms");
+  });
+});
+
+describe("the call context", () => {
+  test("a GET's deadline is the call's exact time left, never past it and never below zero", async () => {
+    const h = await handle(EDITOR, { clock: fixedClock() });
+    h.stub.answer(stubKey(routeTarget("vhosts", {}, "")), hangUntilAbort());
+    // The open's two GETs asked their own deadlines first.
+    const opened = h.deadlines.asked.length;
+    const named: string[] = [];
+    for (const left of [9_600, 300, -5]) {
+      const pending = refusal(h.provider.containers(left) as Promise<unknown>);
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, each deadline read before the next.
+      await until(() => h.deadlines.asked.length > opened + named.length, "the GET's deadline");
+      h.deadlines.fire();
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time.
+      named.push((await pending).message);
+    }
+    expect(h.deadlines.asked.slice(opened)).toEqual([9_600, 300, 0]);
+    // A timeout names the call's time rounded up to whole seconds: never a fraction, never 0 while time was left.
+    expect(named.map((message) => /within (\d+) s\./.exec(message)?.[1])).toEqual(["10", "1", "0"]);
+  });
+
+  test("the AMQP client properties carry Studio's version, and a context without one names none", async () => {
+    const versions: (string | null)[] = [];
+    for (const [execution, studioVersion] of [
+      [EDITOR, "9.8.7"],
+      [AGENT, "9.8.7"],
+      [AGENT, undefined],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one broker at a time.
+      const target = await peer([...handshakeSteps(), { waitMs: 5_000 }]);
+      // oxlint-disable-next-line no-await-in-loop -- one session at a time.
+      const h = await handle(execution, { target, ...(studioVersion === undefined ? {} : { studioVersion }) });
+      // The editor's read answers the rows read by its deadline and the agent's is refused: either way it ends.
+      const pending = (execution === EDITOR ? h.provider.query(READ()) : h.provider.queryReadOnly(READ(), BUDGET)).then(
+        () => undefined,
+        () => undefined,
+      );
+      // oxlint-disable-next-line no-await-in-loop -- the start-ok arrives before the deadline is fired.
+      await until(() => frames(target, START_OK).length === 1, "start-ok");
+      h.deadlines.fire();
+      // oxlint-disable-next-line no-await-in-loop -- the read ends before the next one starts.
+      await pending;
+      versions.push(clientVersion((frames(target, START_OK)[0] as { payload: Uint8Array }).payload));
+    }
+    expect(versions).toEqual(["9.8.7", "9.8.7", null]);
   });
 });
 

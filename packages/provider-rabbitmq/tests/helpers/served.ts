@@ -40,11 +40,19 @@ export const AGENT_STATEMENTS: OpenPolicy = { ...EDITOR, readOnly: true, sendsSt
 /** The agent's read-only metadata session. */
 export const AGENT_METADATA: OpenPolicy = { ...EDITOR, readOnly: true, sendsStatements: false };
 
-/** A call's context: `deadlineMs` from now, the egress service a test hands (null for none). */
-export function callContext(deadlineMs = 60_000, socketEgress: SocketEgress | null = PASS_THROUGH_EGRESS): CallContext {
+/**
+ * A call's context: `deadlineMs` after `now`, the egress service a test hands (null for none). `now` is the process
+ * clock unless a test hands the instant of a fixed clock seam it gave the implementation, so the time the package
+ * reads as left is exactly `deadlineMs`; the call's signal still aborts at the deadline on the process clock.
+ */
+export function callContext(
+  deadlineMs = 60_000,
+  socketEgress: SocketEgress | null = PASS_THROUGH_EGRESS,
+  now: number = Date.now(),
+): CallContext {
   return {
-    deadline: Date.now() + deadlineMs,
-    signal: AbortSignal.timeout(deadlineMs),
+    deadline: now + deadlineMs,
+    signal: AbortSignal.timeout(Math.max(0, now + deadlineMs - Date.now())),
     env: envReader([], () => undefined),
     ...(socketEgress === null ? {} : { socketEgress }),
   };

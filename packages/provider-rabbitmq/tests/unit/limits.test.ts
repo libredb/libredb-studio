@@ -139,6 +139,19 @@ describe("the system clock and deadline signal", () => {
   });
 });
 
+describe("the time a sentence names", () => {
+  test("a time is named in whole seconds rounded up, never 0 for a call with time left", () => {
+    // The host's budget is whole seconds and the host spends part of it before the call, so the exact time left is
+    // named rounded up: the budget the call was given, never a fraction and never 0 while time is left.
+    expect(limits.namedMs(3_700)).toBe(4_000);
+    expect(limits.namedMs(9_600)).toBe(10_000);
+    expect(limits.namedMs(300)).toBe(1_000);
+    expect(limits.namedMs(1)).toBe(1_000);
+    expect(limits.namedMs(30_000)).toBe(30_000);
+    expect(limits.namedMs(0)).toBe(0);
+  });
+});
+
 /** Every RABBITMQ_ export of limits.ts but the clock and the deadline factory. */
 const CONSTANTS = Object.entries(limits).filter(
   ([name, value]) => name.startsWith("RABBITMQ_") && typeof value !== "function",

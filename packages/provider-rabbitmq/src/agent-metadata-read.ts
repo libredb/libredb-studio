@@ -40,7 +40,7 @@ import {
   TimeoutError,
   VhostAccessError,
 } from "./errors";
-import { RABBITMQ_READ_WIRE_BYTES, RABBITMQ_RESULT_BUDGET_BYTES } from "./limits";
+import { namedMs, RABBITMQ_READ_WIRE_BYTES, RABBITMQ_RESULT_BUDGET_BYTES } from "./limits";
 import type { AgentReadOutcome } from "./read";
 import type { ReadRequest } from "./request";
 import type { QueryResult } from "./results";
@@ -125,7 +125,7 @@ function stopRefusal(
     case "idle":
       return undefined;
     case "deadline":
-      return new TimeBudgetRefusal(RABBITMQ_AGENT_STOP_SENTENCES.deadline(deadlineMs));
+      return new TimeBudgetRefusal(RABBITMQ_AGENT_STOP_SENTENCES.deadline(namedMs(deadlineMs)));
     case "budget":
       return new QueryError(RABBITMQ_AGENT_STOP_SENTENCES.budget);
     case "wire":
@@ -193,7 +193,7 @@ export function rabbitmqAgentFailure(
     return new QueryError(rabbitmqAgentUnreadable(request.vhost, request.stream));
   }
   if (error instanceof TimeoutError) {
-    return new TimeBudgetRefusal(RABBITMQ_AGENT_STOP_SENTENCES.timeout(deadlineMs));
+    return new TimeBudgetRefusal(RABBITMQ_AGENT_STOP_SENTENCES.timeout(namedMs(deadlineMs)));
   }
   return undefined;
 }

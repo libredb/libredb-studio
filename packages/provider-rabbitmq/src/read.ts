@@ -38,7 +38,7 @@ import {
   REQUEST_PARAMS,
   VhostAccessError,
 } from "./errors";
-import { type DeadlineSignalFactory, type RabbitMQClock, RABBITMQ_READ_DEADLINE_MS } from "./limits";
+import { type DeadlineSignalFactory, namedMs, type RabbitMQClock, RABBITMQ_READ_DEADLINE_MS } from "./limits";
 import {
   LimiterFullError,
   type LimiterTicket,
@@ -106,7 +106,7 @@ async function read(
   try {
     const request = parseReadRequest(text);
     const outcome = await readRequest(request, run.signal, { ms: deadlineMs, at: startedAt + deadlineMs }, deps);
-    return buildReadResult(outcome, request, deps.clock.now() - startedAt, deadlineMs / 1000);
+    return buildReadResult(outcome, request, deps.clock.now() - startedAt, namedMs(deadlineMs) / 1000);
   } finally {
     run.end();
   }
@@ -135,7 +135,7 @@ export async function runAgentRead(request: ReadRequest, deps: ReadDependencies)
     try {
       outcome = await readRequest(request, signal, { ms: deadlineMs, at: startedAt + deadlineMs }, deps);
     } catch (error) {
-      throw await exchangeOfTheName(error, request, signal, deadlineMs / 1000, deps);
+      throw await exchangeOfTheName(error, request, signal, namedMs(deadlineMs) / 1000, deps);
     }
     return { outcome, executionTime: deps.clock.now() - startedAt, deadlineMs };
   } catch (error) {
@@ -178,7 +178,7 @@ async function readRequest(
 ): Promise<StreamReadOutcome> {
   const amqp = deps.endpoints.amqp;
   if (amqp === null) throw configError(AMQP_PORT_REQUIRED);
-  const seconds = deadline.ms / 1000;
+  const seconds = namedMs(deadline.ms) / 1000;
   const checked = await checkStreamType(deps, request, signal, seconds);
   if (checked.type !== "stream") throw notAStream(request.stream, checked.type);
   const ticket = await acquireReadSlot(deps.readLimiter, signal, {

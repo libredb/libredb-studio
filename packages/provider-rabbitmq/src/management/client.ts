@@ -56,6 +56,7 @@ import {
 } from "../errors";
 import {
   type DeadlineSignalFactory,
+  namedMs,
   RABBITMQ_BINDINGS_KEPT_BYTES,
   RABBITMQ_BINDINGS_LIMITS,
   RABBITMQ_BINDINGS_MAX_ROWS,
@@ -551,7 +552,7 @@ export function createManagementClient(options: ManagementClientOptions): Manage
       if (lifetime.aborted) return closedError();
       if (call.signal?.aborted === true) return call.signal.reason as Error;
       if (deadline?.aborted === true || call.within?.aborted === true)
-        return managementTimeout(context, getDeadlineMs / 1000);
+        return managementTimeout(context, namedMs(getDeadlineMs) / 1000);
       if (error instanceof LimiterFullError) return queryError(MANAGEMENT_SLOTS_FULL);
       if (error instanceof RabbitMQTransportFailure) {
         if (error.kind === "too-large") return managementTooLarge(context, route.maxResponseBytes);

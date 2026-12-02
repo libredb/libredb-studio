@@ -146,6 +146,8 @@ export interface RabbitMQSessionHandle {
   readonly readLimiter: ProviderLimiter;
   /** Opened under a read-only policy: any agent-mode session, whether it is sent statements or not. */
   readonly agentMode: boolean;
+  /** The implementation's clock seam, which reads the time each call of the session has left. */
+  readonly clock: RabbitMQClock;
 }
 
 /** The id of the caution an open answers for a connection whose AMQP port is empty (the manifest's `cautions`). */
@@ -169,16 +171,16 @@ const KIND_LISTING: ReadonlyMap<string, ManagementRouteId> = new Map([
 ]);
 
 /**
- * The time a call has left, in whole seconds as a legacy query timeout was, so a sentence that names it names a whole
- * number of seconds; the call's own signal still ends the call at its exact deadline.
+ * The time a call has left on the implementation's clock seam, exactly and never below 0, which times every GET and
+ * read of the call so none runs past its deadline; a sentence that names it rounds it up (`namedMs` in limits.ts).
  */
-function callTimeMs(ctx: CallContext): number {
-  return Math.max(0, Math.round((ctx.deadline - Date.now()) / 1_000) * 1_000);
+function callTimeMs(clock: RabbitMQClock, ctx: CallContext): number {
+  return Math.max(0, ctx.deadline - clock.now());
 }
 
 /** The session's management client with the call's bounds on every GET. */
 function clientOf(session: RabbitMQSessionHandle, ctx: CallContext): ManagementClient {
-  return withCallBounds(session.management, { within: ctx.signal, deadlineMs: callTimeMs(ctx) });
+  return withCallBounds(session.management, { within: ctx.signal, deadlineMs: callTimeMs(session.clock, ctx) });
 }
 
 /** The session's own closed sentence: the lifetime's reason when it is the package's own, else the closed sentence. */
@@ -237,7 +239,7 @@ async function open(
       egress: ctx.socketEgress,
       limiters: { management: providerLimiter(tables.management), bindings: providerLimiter(tables.bindings) },
     });
-    const client = withCallBounds(management, { within: ctx.signal, deadlineMs: callTimeMs(ctx) });
+    const client = withCallBounds(management, { within: ctx.signal, deadlineMs: callTimeMs(seams.clock, ctx) });
     await client.get("whoami", {}, { site: "connect" });
     supportedVersion((await client.get("overview-version", {}, { site: "connect" })).version);
   } catch (error) {
@@ -253,6 +255,7 @@ async function open(
     runs: createRunRegistry(),
     readLimiter: providerLimiter(tables.read),
     agentMode: ctx.policy.readOnly,
+    clock: seams.clock,
   };
   return { handle, ...(endpoints.amqp === null ? { cautions: [{ id: AMQP_PORT_EMPTY_CAUTION }] } : {}) };
 }
@@ -283,8 +286,8 @@ function readDependencies(
     clock: seams.clock,
     deadlineSignal: seams.deadlineSignal,
     ...(seams.onSkippedBytes === undefined ? {} : { onSkippedBytes: seams.onSkippedBytes }),
-    // Studio's version in the AMQP client properties waits for the call context to carry it.
-    studioVersion: null,
+    // Studio's version, which the AMQP client properties name when the call context carries it.
+    studioVersion: ctx.studioVersion ?? null,
   };
 }
 
@@ -313,7 +316,7 @@ function answerOf(result: QueryResult): ExecuteAnswer {
 /**
  * One agent read request, in the legacy provider's order: an estimating plan, a request the reader refuses and a limit
  * past the row budget are refused before anything is sent; then the read runs as the editor's does under D = min(the
- * call's time in whole seconds, 30 s), and its answer is the metadata-only projection, refused past the byte budget
+ * call's exact time left, 30 s), and its answer is the metadata-only projection, refused past the byte budget
  * and at every stop but the limit and the stream's own end.
  */
 async function readOnlyExecute(
@@ -331,7 +334,7 @@ async function readOnlyExecute(
   if (reading.plan.limit > readOnly.budget.maxRows) {
     throw toThrown(new RefusedBeforeSendError(rowBudgetSentence(reading.plan.limit, readOnly.budget.maxRows)));
   }
-  const deadlineMs = Math.min(callTimeMs(ctx), RABBITMQ_READ_DEADLINE_MS);
+  const deadlineMs = Math.min(callTimeMs(seams.clock, ctx), RABBITMQ_READ_DEADLINE_MS);
   try {
     const read = await runAgentRead(reading.plan, readDependencies(seams, session, ctx, deadlineMs));
     return answerOf(rabbitmqAgentResult(read, reading.plan, readOnly.budget));
@@ -359,7 +362,7 @@ async function execute(
       request.statement,
       params,
       request.runId,
-      readDependencies(seams, session, ctx, callTimeMs(ctx)),
+      readDependencies(seams, session, ctx, callTimeMs(seams.clock, ctx)),
     );
     return answerOf(result);
   } catch (error) {

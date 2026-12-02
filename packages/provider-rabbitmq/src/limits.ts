@@ -139,6 +139,20 @@ export const SYSTEM_CLOCK: RabbitMQClock = Object.freeze({
   },
 });
 
+// --- The time a call has ----------------------------------------------------------------------------------------
+// Every GET and read is timed to the call's exact time left, `ctx.deadline` less the clock seam's now, never below 0
+// (`AbortSignal.timeout` refuses a negative time) and capped where it was capped, so none runs past the call's deadline.
+// A sentence that names the time names it with `namedMs`.
+
+/**
+ * `ms` rounded up to whole seconds, the time a sentence names: the host's budget is whole seconds and the host spends
+ * part of it before the call, so rounding up names the budget the call was given, and a call with time left never
+ * names 0 s.
+ */
+export function namedMs(ms: number): number {
+  return Math.ceil(ms / 1_000) * 1_000;
+}
+
 /** A signal that aborts after `ms` with a reason that is not a QueryCancelledError. */
 export type DeadlineSignalFactory = (ms: number) => AbortSignal;
 
