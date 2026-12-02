@@ -1,19 +1,17 @@
 /**
- * The channel credentials of the shared gRPC transport (src/lib/db/grpc/credentials.ts): what the SSL / TLS mapping
- * hands grpc-js's `createSsl`, the IP-identity rule of backlog D132, and the closing wrapper that lets nothing
+ * The channel credentials of the SDK's grpc entry (packages/provider-sdk/src/grpc/credentials.ts): what the SSL / TLS
+ * mapping hands grpc-js's `createSsl`, the IP-identity rule of backlog D132, and the closing wrapper that lets nothing
  * of a channel outlive its close, a TLS handshake a peer never answers, a socket handed over after the close and a
  * connector made after it among them.
- * The connector cases moved here from the etcd provider's transport tests, their bodies unchanged; the Milvus
- * provider's copies of them asserted nothing these do not.
+ * The TLS material is made with openssl at test time (../helpers/tls-material.ts), so no key is committed.
  * Real handshakes under both runtimes stay in each provider's tls-handshake.test.ts.
  */
 import { describe, expect, spyOn, test } from "bun:test";
 import { X509Certificate } from "node:crypto";
 import net, { type AddressInfo } from "node:net";
 import { type ChannelCredentials, credentials, type experimental, type VerifyOptions } from "@grpc/grpc-js";
-import { ClosingCredentials, grpcChannelCredentials } from "@/lib/db/grpc/credentials";
-import type { GrpcTlsOptions } from "@/lib/db/grpc/tls";
-import { loadTlsFixtures } from "../../../helpers/tls-fixtures";
+import { ClosingCredentials, type GrpcTlsOptions, grpcChannelCredentials } from "@libredb/provider-sdk/grpc";
+import { ADDRESS_IDENTITY, makeNetTlsMaterial } from "../helpers/tls-material";
 
 /** The error a call rejects with; a call that answers fails the test. */
 async function failure(call: Promise<unknown>): Promise<unknown> {
@@ -252,7 +250,7 @@ describe("nothing of a channel outlives close()", () => {
 });
 
 describe("grpcChannelCredentials: the SSL / TLS mapping's credentials", () => {
-  const certificates = loadTlsFixtures();
+  const certificates = makeNetTlsMaterial();
   const TLS: GrpcTlsOptions = {
     mode: "verify-full",
     verify: true,
@@ -322,15 +320,15 @@ describe("grpcChannelCredentials: the SSL / TLS mapping's credentials", () => {
   });
 
   test("an IP identity checks the certificate against the IP, whatever host grpc-js passes", () => {
-    // tests/fixtures/tls/server.crt names DNS:localhost, IP:127.0.0.1 and IP:::1.
-    const certificate = new X509Certificate(certificates.server.cert).toLegacyObject();
+    // The by-address certificate names IP:192.0.2.7 alone.
+    const certificate = new X509Certificate(certificates.byAddress.cert).toLegacyObject();
     const check = (ip: string) => {
       const verify = recordedSsl(atIp(ip)).verify as VerifyOptions;
       expect(verify.rejectUnauthorized).toBe(true);
       // grpc-js hands the check the override name, never the dialled address (D132).
       return verify.checkServerIdentity?.(IP_SERVER_NAME, certificate);
     };
-    expect(check("127.0.0.1")).toBeUndefined();
+    expect(check(ADDRESS_IDENTITY)).toBeUndefined();
     const refused = check("10.0.0.5");
     expect(refused).toBeInstanceOf(Error);
     expect((refused as Error).message).toContain("IP: 10.0.0.5 is not in the cert's list");

@@ -1,6 +1,6 @@
 /**
- * The server-streaming call of the shared transport (src/lib/db/grpc/channel.ts), against a local grpc-js server with
- * one hand-made server-streaming method of identity serializers (tests/helpers/grpc-server-stream-cases.ts).
+ * The server-streaming call of the SDK's grpc entry (packages/provider-sdk/src/grpc/channel.ts), against a local grpc-js
+ * server with one hand-made server-streaming method of identity serializers (../helpers/grpc-server-stream-cases.ts).
  * Paused reading, which stops the server; the received-byte limit, which ends the call from inside the deserializer
  * and delivers exactly the messages it counted; the caller's cancel, an abort before and after the pick, the deadline,
  * the receive cap, a custom status, close(), a limit that is not a whole number, and a message deserialized after the
@@ -13,7 +13,7 @@ import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, type ClientReadableStream, type ServiceError } from "@grpc/grpc-js";
-import { type GrpcCall, openGrpcChannel } from "@/lib/db/grpc/channel";
+import { type GrpcCall, openGrpcChannel } from "@libredb/provider-sdk/grpc";
 import {
   runServerStreamCases,
   STREAM,
@@ -21,9 +21,9 @@ import {
   type StreamServer,
   scriptRequest,
   serveStreams,
-} from "../../../helpers/grpc-server-stream-cases";
+} from "../helpers/grpc-server-stream-cases";
 
-const HELPER = join(import.meta.dir, "../../../helpers/grpc-server-stream-cases.ts");
+const HELPER = join(import.meta.dir, "../helpers/grpc-server-stream-cases.ts");
 
 /** The error a call rejects with; a call that answers fails the test. */
 async function failure(call: Promise<unknown>): Promise<unknown> {
@@ -316,7 +316,13 @@ describe("the same cases in a Node child, the production runtime", () => {
       outdir: work,
     });
     if (!build.success) throw new Error(`Bun.build could not bundle the child: ${build.logs.join("\n")}`);
-    const child = Bun.spawn([node, join(work, "child.js")], { cwd: work, stdout: "pipe", stderr: "pipe" });
+    // A bounded heap and a spawn timeout, as every Node child of the SDK's tests has, so a regression fails in seconds.
+    const child = Bun.spawn([node, "--max-old-space-size=256", join(work, "child.js")], {
+      cwd: work,
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 120_000,
+    });
     const [stdout, stderr, exitCode] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),

@@ -54,12 +54,13 @@ const BINDING_CHANNEL = `${BINDING}/channel.ts`;
 const BINDING_CREDENTIALS = `${BINDING}/credentials.ts`;
 const BINDING_TLS = `${BINDING}/tls.ts`;
 const PROVIDERS = "src/lib/db/providers";
-const TRANSPORT_TESTS = "tests/unit/db/grpc";
+const TRANSPORT_TESTS = "packages/provider-sdk/tests/grpc";
 const CHANNEL_TEST = `${TRANSPORT_TESTS}/channel.test.ts`;
 const CREDENTIALS_TEST = `${TRANSPORT_TESTS}/credentials.test.ts`;
 const TLS_TEST = `${TRANSPORT_TESTS}/tls.test.ts`;
 const SERVER_STREAM_TEST = `${TRANSPORT_TESTS}/server-stream.test.ts`;
-const SERVER_STREAM_CASES = "tests/helpers/grpc-server-stream-cases.ts";
+const TRANSPORT_HELPERS = "packages/provider-sdk/tests/helpers/grpc-";
+const SERVER_STREAM_CASES = `${TRANSPORT_HELPERS}server-stream-cases.ts`;
 const REGISTRY = "tests/helpers/grpc-seam-holdings.ts";
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
 
@@ -386,7 +387,7 @@ const TEST_IMPORTERS: readonly (readonly [string, readonly string[]])[] = [
 const g6TestImporters: Rule = (root, env) => {
   const { files, paths } = repositoryOf(root, env);
   const tests = files.filter(
-    ({ path }) => path.startsWith(`${TRANSPORT_TESTS}/`) || path.startsWith("tests/helpers/grpc-"),
+    ({ path }) => path.startsWith(`${TRANSPORT_TESTS}/`) || path.startsWith(TRANSPORT_HELPERS),
   );
   return TEST_IMPORTERS.flatMap(([name, named]) =>
     exactly(
@@ -637,7 +638,7 @@ const HOLDING: Readonly<Record<string, string>> = {
   [BINDING_TLS]: `export type { GrpcTlsOptions } from "${SDK_ENTRY}";\n`,
   [CHANNEL_TEST]: `import { Server } from "${GRPC_JS}";\nimport { fromJSON } from "${PROTO_LOADER}";\n`,
   [CREDENTIALS_TEST]: `import { credentials } from "${GRPC_JS}";\n`,
-  [TLS_TEST]: 'import type { GrpcTlsOptions } from "@/lib/db/grpc/tls";\n',
+  [TLS_TEST]: `import type { GrpcTlsOptions } from "${SDK_ENTRY}";\n`,
   [SERVER_STREAM_TEST]: `import type { ServiceError } from "${GRPC_JS}";\n`,
   [SERVER_STREAM_CASES]: `import { Server } from "${GRPC_JS}";\n`,
   [REGISTRY]: "export const GRPC_SEAM_HOLDINGS = {};\n",
@@ -808,7 +809,7 @@ describe("planted violations: each rule fails by name", () => {
       expect(planted({ [TLS_TEST]: `import { credentials } from "${GRPC_JS}";\n` }, g6TestImporters)).toEqual([
         `@grpc/grpc-js importers among the transport's tests: ${TLS_TEST} imports @grpc/grpc-js, and the rule does not name it`,
       ]);
-      const helper = "tests/helpers/grpc-server.ts";
+      const helper = `${TRANSPORT_HELPERS}server.ts`;
       expect(planted({ [helper]: `import { fromJSON } from "${PROTO_LOADER}";\n` }, g6TestImporters)).toEqual([
         `@grpc/proto-loader importers among the transport's tests: ${helper} imports @grpc/proto-loader, and the rule does not name it`,
       ]);
@@ -1010,7 +1011,7 @@ describe("planted violations: each rule fails by name", () => {
         `${rule}: ${TLS} imports a descriptor, ${sibling}`,
       ]);
       const generator = "../../scripts/generate-third-descriptor.mjs";
-      const helper = "tests/helpers/grpc-server.ts";
+      const helper = `${TRANSPORT_HELPERS}server.ts`;
       expect(planted({ [helper]: `import { load } from "${generator}";\n` }, g13NoDescriptor)).toEqual([
         `${rule}: ${helper} imports a descriptor generator, ${generator}`,
       ]);

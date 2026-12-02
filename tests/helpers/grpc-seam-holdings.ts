@@ -26,6 +26,7 @@ export const GRPC_SEAM_HOLDINGS: Readonly<Record<string, GrpcSeamHolding>> = {
     held: [
       /^packages\/provider-sdk\/src\/grpc\//,
       /^packages\/provider-sdk\/tests\/grpc\//,
+      /^packages\/provider-sdk\/tests\/helpers\/grpc-/,
       /^src\/lib\/db\/grpc\//,
       /^tests\/unit\/db\/grpc\//,
       /^tests\/helpers\/grpc-/,

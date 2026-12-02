@@ -1,8 +1,9 @@
 /**
- * Throwaway TLS material for the net entry's real-socket tests, made with openssl when a test file asks for it.
+ * Throwaway TLS material for the SDK's TLS tests, the net entry's real-socket tests and the grpc entry's TLS reader and
+ * credentials tests, made with openssl when a test file asks for it.
  *
  * A CA, an unrelated CA, a server certificate for the name `far.test` alone and one for the address `192.0.2.7` alone,
- * all signed by the CA. Neither names 127.0.0.1, the address every listener here binds, so a request that passes
+ * and a client certificate, all signed by the CA. Neither names 127.0.0.1, the address every listener here binds, so a request that passes
  * proves the certificate was checked against the identity the caller stated and never against the address dialled.
  * The set is made into a temporary directory that is read and deleted at once, so the package commits no private key.
  * openssl reads only this file's own config, never the platform's default one, which the Windows and macOS runners
@@ -28,6 +29,8 @@ export interface NetTlsMaterial {
   readonly byName: TlsPair;
   /** IP:192.0.2.7 alone: a tunnel's far end by address. */
   readonly byAddress: TlsPair;
+  /** A client certificate (`extendedKeyUsage = clientAuth`) and its key. */
+  readonly client: TlsPair;
 }
 
 /** The identity `byName` is issued for. */
@@ -96,6 +99,12 @@ export function makeNetTlsMaterial(): NetTlsMaterial {
       otherCa: otherCa.cert,
       byName: make("by-name", NAME_IDENTITY, server(`DNS:${NAME_IDENTITY}`), "ca"),
       byAddress: make("by-address", "far-address", server(`IP:${ADDRESS_IDENTITY}`), "ca"),
+      client: make(
+        "client",
+        "provider-sdk-test-client",
+        ["basicConstraints = CA:FALSE", "extendedKeyUsage = clientAuth"],
+        "ca",
+      ),
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });

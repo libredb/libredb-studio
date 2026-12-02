@@ -1,11 +1,10 @@
 /**
- * The one gRPC channel of the shared transport (src/lib/db/grpc/channel.ts), against a local grpc-js server built
- * from a two-method definition this file loads itself: a unary `Echo` and a bidirectional `Chat`.
+ * The gRPC channel of the SDK's grpc entry (packages/provider-sdk/src/grpc/channel.ts), against a local grpc-js server
+ * built from a two-method definition this file loads itself: a unary `Echo` and a bidirectional `Chat`.
  * The option set, exactly, as each provider opens it; a channel that dials nothing until a call; a unary call with
  * its metadata, its deadline and its own abort, before and after grpc-js picked a transport; a stream read in order,
  * to its end or its error; close(), which cancels every open stream first; and the receive cap.
- * The options test moved here from the etcd provider's transport tests, where it asserted etcd's shape; the Milvus
- * provider's copy asserted its own, which is the "none" case below.
+ * The options test holds both retry stances: "transparent", and "none", the case below.
  */
 import { describe, expect, spyOn, test } from "bun:test";
 import net, { type AddressInfo } from "node:net";
@@ -20,8 +19,7 @@ import {
   type sendUnaryData,
 } from "@grpc/grpc-js";
 import { fromJSON, type MethodDefinition } from "@grpc/proto-loader";
-import { type GrpcCall, grpcChannelOptions, openGrpcChannel } from "@/lib/db/grpc/channel";
-import { ClosingCredentials } from "@/lib/db/grpc/credentials";
+import { ClosingCredentials, type GrpcCall, grpcChannelOptions, openGrpcChannel } from "@libredb/provider-sdk/grpc";
 
 /** The error a call rejects with; a call that answers fails the test. */
 async function failure(call: Promise<unknown>): Promise<unknown> {
