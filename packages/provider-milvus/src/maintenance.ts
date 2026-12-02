@@ -359,7 +359,9 @@ const PERCENTAGE = /^[0-9]+$/;
  * 0, 50 and 100, and continues a load after Studio stops watching it, or after a progress read fails: that Load was
  * accepted, so it reads as accepted, never as a failure to run again. A stop of the run's signal answers one way
  * wherever it lands, during a progress read or during the pause: the session's close and the caller's stop each in
- * their own sentence, and the deadline as the poll stopping watching.
+ * their own sentence, and the deadline as the poll stopping watching. A read that fails with no provider failure, and a
+ * pause that rejects with anything but the stop's own reason, are defects and are raised as themselves, a stop that
+ * lands with them or not.
  */
 async function watchLoad(
   client: MilvusMaintenanceClient,
@@ -392,10 +394,10 @@ async function watchLoad(
         client.getLoadingProgress({ collection_name: collection }, options),
       );
     } catch (error) {
+      // Anything that is not a provider failure is a defect and surfaces as itself, a stop that came with it or not.
+      if (!isProviderFailure(error)) throw error;
       if (context.budget.signal.aborted) return stopped(percent);
       // Milvus accepted the Load, so a progress read that fails is no failure of the Load and never invites a resend.
-      // Anything that is not a provider error is a defect and surfaces as itself.
-      if (!isProviderFailure(error)) throw error;
       return progressUnread(target);
     }
     if (!PERCENTAGE.test(answer.progress)) {
@@ -409,8 +411,10 @@ async function watchLoad(
     try {
       // oxlint-disable-next-line no-await-in-loop -- the pause between two progress reads, holding no permit.
       await context.sleep(MILVUS_LOAD_POLL_MS, context.budget.signal);
-    } catch {
-      // A sleep the deadline ended: the poll stops watching, as it would have before its next read.
+    } catch (error) {
+      // Only the run's stop ends the pause as a stop, the pause rejecting with the stop's own reason; any other
+      // rejection is a defect and surfaces as itself.
+      if (!(context.budget.signal.aborted && error === context.budget.signal.reason)) throw error;
       return stopped(percent);
     }
   }

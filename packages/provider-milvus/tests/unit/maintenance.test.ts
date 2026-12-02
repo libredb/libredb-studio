@@ -793,6 +793,45 @@ describe("Load", () => {
     );
   });
 
+  test("a package defect in a progress read is raised as itself, even when a stop of the run comes with it", async () => {
+    const client = createFakeMilvusClient(CATALOG);
+    const caller = new AbortController();
+    const defect = new TypeError("a defect of the package");
+    // The read fails with no provider failure while the caller's stop lands: the defect is what happened.
+    client.on("getLoadingProgress", () => {
+      caller.abort(new Error("the caller went"));
+      return defect;
+    });
+    const budget = callBudget({ deadline: 9_000, signal: caller.signal }, 10_000, () => 0);
+    const { context } = maintenance({ budget, now: () => 0 });
+    const error = await failure(runMilvusMaintenance(client, context, "load", "docs_int64", "default"));
+    expect(error).toBe(defect);
+    expect(context.lock.held).toBe(false);
+  });
+
+  test("a pause between progress reads that fails for anything but the run's stop is raised as itself, never worded as a stop", async () => {
+    const broken = new TypeError("the pause broke");
+    // No stop at all: the pause fails on its own.
+    const alone = maintenance({ sleep: async () => Promise.reject(broken) });
+    const client = createFakeMilvusClient({ ...CATALOG, progress: ["0"] });
+    expect(await failure(runMilvusMaintenance(client, alone.context, "load", "docs_int64", "default"))).toBe(broken);
+    expect(alone.context.lock.held).toBe(false);
+    // A stop lands while the pause fails with something other than the stop's own reason: the failure is raised.
+    const caller = new AbortController();
+    const budget = callBudget({ deadline: 9_000, signal: caller.signal }, 10_000, () => 0);
+    const stopping = maintenance({
+      budget,
+      now: () => 0,
+      sleep: async () => {
+        caller.abort(new Error("the caller went"));
+        return Promise.reject(broken);
+      },
+    });
+    const second = createFakeMilvusClient({ ...CATALOG, progress: ["0"] });
+    expect(await failure(runMilvusMaintenance(second, stopping.context, "load", "docs_int64", "default"))).toBe(broken);
+    expect(stopping.context.lock.held).toBe(false);
+  });
+
   test("a progress answer that is no percentage is refused, and the lock is released", async () => {
     const client = createFakeMilvusClient({ ...CATALOG, progress: ["soon"] });
     const { context } = maintenance();
