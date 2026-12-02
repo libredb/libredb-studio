@@ -6,12 +6,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns";
 import { createServer, type LookupFunction, type Server } from "node:net";
+import type { ReadAllowance } from "@libredb/provider-sdk/calls";
 import type { ModbusDevicePacer } from "../../src/agent-pacing";
 import {
   deviceRequestsOf,
   MODBUS_AGENT_FAILURE_SENTENCES,
   type ModbusAgentBudget,
-  type ModbusReadAllowance,
   runModbusAgentRead,
 } from "../../src/agent-read";
 import { dialModbus } from "../../src/client";
@@ -21,17 +21,19 @@ import type { ReadRequest } from "../../src/request";
 import { fakeModbusDevice, type FakeModbusDevice } from "../helpers/fake-device";
 
 /**
- * A run's ledger as the read sees it: what the run spent before this read, and each charge the read makes. The run's
- * own bound on the ledger is Studio's; here it is set far above the 64 requests the read keeps to.
+ * A run's ledger as the read sees it, the SDK's `ReadAllowance`: what the run spent before this read, and each charge
+ * the read makes. The run's own bound on the ledger is Studio's; here it is set far above the 64 requests the read keeps
+ * to.
  */
-class RunReadAllowance implements ModbusReadAllowance {
-  readonly charges: Array<{ readonly units: number; readonly label: string }> = [];
+class RunReadAllowance implements ReadAllowance {
+  /** Every call of `charge`, with every argument it was handed. */
+  readonly charges: unknown[][] = [];
   constructor(private alreadySpent = 0) {}
   spent(): number {
     return this.alreadySpent;
   }
-  charge(units: number, label: string): void {
-    this.charges.push({ units, label });
+  charge(units: number, ...rest: unknown[]): void {
+    this.charges.push([units, ...rest]);
     this.alreadySpent += units;
   }
 }
@@ -292,7 +294,8 @@ describe("the run's request bound", () => {
     );
     expect(outcome.rows.map((row) => row.point)).toEqual(["a", "c", "d"]);
     expect(chargedBeforeDial).toBe(true);
-    expect(allowance.charges).toEqual([{ units: 3, label: "a Modbus read of 3 device requests" }]);
+    // The SDK's charge takes the units alone: the words of a refusal are the host's.
+    expect(allowance.charges).toEqual([[3]]);
   });
 
   test("a read whose budget carries no run is refused before anything is sent", async () => {

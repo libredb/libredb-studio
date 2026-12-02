@@ -94,7 +94,7 @@ export async function opened(opening: Opening, provider: ProviderImpl<ServedHand
 }
 
 /** The one result of an execute answer: its columns, its rows keyed by column, its row count. */
-async function answered(answer: ExecuteAnswer) {
+export async function answered(answer: ExecuteAnswer) {
   const [result] = answer.results;
   const fields = result?.columns.map((column) => column.name) ?? [];
   const batch = await result?.next({ maxRows: 1_000_000, maxBytes: 256 * 1024 * 1024, measure: encodedRowBytes });

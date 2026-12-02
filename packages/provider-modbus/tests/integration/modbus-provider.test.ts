@@ -625,7 +625,7 @@ describe("a read reaches the device and comes back", () => {
 
 describe("agent mode on the record", () => {
   test("a read-only execute through the record without a run allowance is refused before anything is sent", async () => {
-    // The read-only execute carries no run ledger yet, so every agent read is refused by the read's own no-ledger rule,
+    // A call context that hands no run allowance has every agent read refused by the read's own no-ledger rule,
     // after the reader and the row bound, before its turn on the device and before any socket.
     const dev = await bankDevice([230, 12]);
     const { provider, handle } = await opened(dev, WIRED_MAP, AGENT_STATEMENTS);

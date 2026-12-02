@@ -223,9 +223,9 @@ async function editorRead(seams: ModbusSeams, session: ModbusSessionHandle, stat
 
 /**
  * One agent read, in the legacy provider's order: an estimating plan and a request the reader refuses are refused
- * before anything is sent, then the read runs within its budget, its time the call's deadline less its start. The
- * read-only execute carries no run ledger yet, so the read is refused before anything is sent by the read's own
- * no-ledger rule, after the row bound.
+ * before anything is sent, then the read runs within its budget, its time the call's deadline less its start, its
+ * device requests charged to the run's read allowance the call context hands (`ctx.readAllowance`). A context that
+ * hands none is refused before anything is sent by the read's own no-ledger rule, after the row bound.
  */
 async function readOnlyExecute(
   seams: ModbusSeams,
@@ -245,6 +245,7 @@ async function readOnlyExecute(
       maxResultRows: readOnly.budget.maxRows,
       maxResultBytes: readOnly.budget.maxBytes,
       statementTimeoutMs,
+      ...(ctx.readAllowance === undefined ? {} : { readAllowance: ctx.readAllowance }),
     };
     const read = await runModbusAgentRead(
       { plan: reading.plan, map, endpoint: endpointOf(session, ctx), unitId: unitIdOf(map), budget, startedAt },

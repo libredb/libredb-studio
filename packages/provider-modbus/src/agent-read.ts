@@ -15,9 +15,11 @@
  * WHAT IS BOUNDED BEFORE THE SOCKET. The rows a points or block read answers are known from the request, so a read
  * past the row budget is refused before anything is sent. Each read costs a known number of device requests (one per
  * planned block, one for a raw block, and the identification walk's most, `MAX_IDENTIFICATION_ROUNDS`), charged to the
- * run's ledger (`ModbusAgentBudget.readAllowance`, one unit per device request) once the read's turn on the device has
- * come and before it dials, and refused when the run would pass `MODBUS_AGENT_RUN_REQUESTS`. The ledger is the run's
- * own and survives a resume; a budget that carries none is refused before anything is sent.
+ * run's read allowance the call context hands (`ModbusAgentBudget.readAllowance`, the SDK's `ReadAllowance`, one unit
+ * per device request) once the read's turn on the device has come and before it dials, and refused when the run would
+ * pass `MODBUS_AGENT_RUN_REQUESTS`. The allowance is the run's own and survives a resume; a budget that carries none is
+ * refused before anything is sent. A refusal the allowance throws is the host's, passed on as the very object: the run
+ * spent nothing and the device saw no connection.
  *
  * WHAT IS BOUNDED AFTER. An identification answer's rows are the device's, so they are checked against the row budget
  * once read; a walk the round bound cuts short is refused rather than answered in part; every result is held to the
@@ -25,6 +27,7 @@
  * the read itself; past it the read is refused in Studio's words and its socket destroyed. A device's silence, its
  * exception and an answer that cannot be read are each worded by their category, never by the device's bytes.
  */
+import type { ReadAllowance } from "@libredb/provider-sdk/calls";
 import {
   ModbusBudgetRefusal,
   ModbusConfigError,
@@ -68,27 +71,21 @@ function measureResultBytes(rows: readonly unknown[]): number {
 }
 
 /**
- * The run's ledger of device requests, the operations the read uses of it: what the run has spent so far, and a charge
- * of `units` under a label. Its owner is the run, which keeps it across the run's reads and resumes.
+ * One agent read's budget: the row, byte and time bounds, and the run's read allowance where the call hands one. The
+ * allowance's owner is the run, which keeps it across the run's reads and resumes; its unit here is a device request.
  */
-export interface ModbusReadAllowance {
-  spent(): number;
-  charge(units: number, label: string): void;
-}
-
-/** One agent read's budget: the row, byte and time bounds, and the run's ledger where the read carries one. */
 export interface ModbusAgentBudget {
   readonly maxResultRows: number;
   readonly maxResultBytes: number;
   readonly statementTimeoutMs: number;
-  readonly readAllowance?: ModbusReadAllowance;
+  readonly readAllowance?: ReadAllowance;
 }
 
 /** How far past the session's request timer the socket's own timer is set on the agent path. */
 const SOCKET_TIMER_MARGIN_MS = 1000;
 
 /** The most device requests one agent run may send to Modbus devices, across all its reads and resumes. */
-const MODBUS_AGENT_RUN_REQUESTS = 64;
+export const MODBUS_AGENT_RUN_REQUESTS = 64;
 
 const STUDIO = "This is Studio's refusal, not the device's answer.";
 const NOTHING_SENT = "Nothing was sent.";
@@ -103,7 +100,7 @@ export const MODBUS_AGENT_FAILURE_SENTENCES = {
   /** The run's count of device requests would pass its bound. */
   requestBound: (cost: number, left: number): string =>
     `Read-only execution exceeded the device request bound: this read sends up to ${cost} requests to the device and this run has ${left} of the ${MODBUS_AGENT_RUN_REQUESTS} Studio allows one agent run on Modbus devices, so it was refused before anything was sent; read fewer points, one block, or answer from what the run has read. ${STUDIO}`,
-  /** A budget that carries no run ledger, so the request bound cannot be kept. */
+  /** A budget that carries no run allowance, so the request bound cannot be kept. */
   noLedger: `A Modbus agent read counts its device requests against the run it belongs to, and this read carries no run, so it was refused. ${NOTHING_SENT} ${STUDIO}`,
   /** The read's turn on the device would come after its time budget. */
   waited: (ms: number): string =>
@@ -248,7 +245,7 @@ export async function runModbusAgentRead(
       const remainingMs = deadlineAt - performance.now();
       if (remainingMs <= 0) refuse(F.waited(ms));
       if (cost > left()) refuse(F.requestBound(cost, left()));
-      allowance.charge(cost, `a Modbus read of ${cost} device requests`);
+      allowance.charge(cost);
       const turn = performance.now();
       const read = await readOnDevice(input, seams.dial, remainingMs);
       return { ...read, deviceMs: Math.round(performance.now() - turn) };

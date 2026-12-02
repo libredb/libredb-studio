@@ -12,8 +12,8 @@
  * In the capture (`tests/fixtures/2.3.0/agent-boundary/boundary.json`, a byte copy of the legacy suite's capture at
  * a2b360bb6, recorded by its run.sh against the pinned fixture image and a single-client libmodbus device), what the
  * agent's reads answered, the measured lockout the pacing rests on, and what a raw write, sent by the capture script and
- * never by Studio, does on the fixture. The read on the wire runs the agent's read itself, handed a run ledger, since
- * the record's read-only execute carries none yet.
+ * never by Studio, does on the fixture. The read on the wire runs the agent's read itself, handed a run allowance as
+ * the record's read-only execute hands it the call's own.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";

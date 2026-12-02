@@ -210,7 +210,8 @@ describe("the record's egress", () => {
         ),
       ).toBe(atRead);
       expect(await rejection(provider.health(handle, callContext(60_000, refusing)))).toBe(atRead);
-      // The agent's read, at the read itself: the record carries no run ledger yet, so the read is driven with one.
+      // The agent's read, at the read itself, handed a run allowance; the record hands it the call's own
+      // (tests/integration/agent-provider.test.ts).
       const atAgent = new Error(randomUUID());
       const agent = await runModbusAgentRead(
         {
