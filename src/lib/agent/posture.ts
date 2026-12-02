@@ -293,8 +293,8 @@ function sharedPlanCopy(catalog: ClientCatalog): AgentPostureCopy {
 
 /**
  * Plan mode, on every engine, with or without the hand-over ticked: the shared words, or the language's own where the
- * shared ones are not true of it (a module language's pack's `posture.plan`, Modbus's among them, or the plan words a
- * declared language's catalog entry carries). Safe either way, because plan mode never executes what it drafts.
+ * shared ones are not true of it (a module language's pack's `posture.plan`, or the plan words a declared language's
+ * catalog entry carries). Safe either way, because plan mode never executes what it drafts.
  */
 function planPosture(language: RailLanguage | null, catalog: ClientCatalog): AgentPosture {
   const own =
@@ -486,12 +486,13 @@ function readsPosture(language: RailLanguage): AgentPosture {
  *
  * Plan mode first, because the hand-over cannot widen it - there is no statement of the run's
  * to hand over. It is safe on every engine, in the shared words except where the engine's language pack
- * says its own, because the shared ones are not true of it (Modbus). Then the arms that know no bounds to
- * state: no connection, an engine with no statement language, and an engine whose language the review
- * record does not back. Only then does a refusal of this connection, and only then the hand-over, which
- * is why a ticked hand-over on an unsupported engine still reads as blocked rather than as widened. The
- * hand-over widens only in a language some of whose variants hand a statement over; elsewhere a tick
- * consents to nothing and the reading stays the reads one.
+ * says its own, because the shared ones are not true of it (an engine whose grounding sends no
+ * request). Then the arms that know no bounds to state: no connection, an engine with no statement
+ * language, and an engine whose language the review record does not back. Only then does a refusal
+ * of this connection, and only then the hand-over, which is why a ticked hand-over on an unsupported
+ * engine still reads as blocked rather than as widened. The hand-over widens only in a language some
+ * of whose variants hand a statement over; elsewhere a tick consents to nothing and the reading stays
+ * the reads one.
  *
  * Each arm decides its tone and its headline here; a language pack supplies the words of the plan,
  * reads and widened arms and nothing that ranks them: a module language's from Studio's code, a language declared as

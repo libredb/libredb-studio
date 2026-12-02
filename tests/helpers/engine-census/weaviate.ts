@@ -62,4 +62,6 @@ export const census = {
   credentialWarningKinds: ["no-secret"],
   consoleRefusal: "refusal and bound",
   editorLanguage: { id: "weaviate", accent: "border-hue-lime-alt/40", formats: true, console: true },
+  maskingExemptReach: null,
+  seedOnlyRefusals: null,
 } satisfies EngineCensus;

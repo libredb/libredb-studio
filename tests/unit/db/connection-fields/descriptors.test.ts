@@ -159,7 +159,11 @@ describe("the connection form layout", () => {
   });
 
   test("draws the login row, empty, after the address row of an engine that takes no credential", () => {
-    expect(bodyOf("modbus")).toEqual(["address", "login()", "registerMap"]);
+    expect(connectionFormLayout(spec(["host", "port", "database"]), {}).body.map(word)).toEqual([
+      "address",
+      "login()",
+      "database",
+    ]);
   });
 
   test("opens a form with no address row with the login row", () => {

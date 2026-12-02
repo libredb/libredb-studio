@@ -70,4 +70,6 @@ export const census = {
   credentialWarningKinds: null,
   consoleRefusal: null,
   editorLanguage: { id: "graph-cypher", accent: "border-hue-purple/40", formats: false, console: false },
+  maskingExemptReach: null,
+  seedOnlyRefusals: null,
 } satisfies EngineCensus;

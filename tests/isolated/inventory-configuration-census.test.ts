@@ -27,7 +27,6 @@ describe("the inventory's configuration question across the fleet", () => {
       (type) => (providers[ALL.indexOf(type)].getCapabilities().containerLevels ?? []).length === 0,
     );
 
-    expect(asking.length).toBeGreaterThan(0);
     expect(levelless).toEqual([]);
   });
 });

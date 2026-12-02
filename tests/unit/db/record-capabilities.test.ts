@@ -345,7 +345,6 @@ describe("record capabilities", () => {
     expect(answers.some((caps) => caps.queryDialect === undefined)).toBe(true);
     expect(answers.some((caps) => caps.supportsExplain)).toBe(true);
     expect(answers.some((caps) => !caps.supportsExplain)).toBe(true);
-    expect(legacyEngines().some(([, engine]) => engine.grants.maskingExemptColumns !== null)).toBe(true);
     expect(answers.some((caps) => (caps.containerLevels ?? []).length === 2)).toBe(true);
     expect(answers.some((caps) => caps.agentWalkScope !== undefined)).toBe(true);
     expect(answers.some((caps) => caps.machineRedaction !== undefined)).toBe(true);

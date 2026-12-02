@@ -83,4 +83,12 @@ export const census = {
   credentialWarningKinds: null,
   consoleRefusal: null,
   editorLanguage: null,
+  maskingExemptReach: null,
+  // One sentence for the pair, whichever field of it a seed carries.
+  seedOnlyRefusals: {
+    apiKeyId:
+      "apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password.",
+    apiKeySecret:
+      "apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password.",
+  },
 } satisfies EngineCensus;

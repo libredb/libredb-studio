@@ -2,17 +2,16 @@
  * The socket dials take the egress decision their provider was built with (FND-2 slice 2b-2, docs/SECURITY.md row
  * 0.6).
  *
- * NETCONF, Modbus and RabbitMQ's AMQP each open their own socket through the shared rule,
+ * NETCONF and RabbitMQ's AMQP each open their own socket through the shared rule,
  * `socketEgress` in `src/lib/db/http/egress-policy.ts`, which decides by the decision it is handed and reads no
  * setting. Each provider here is built directly, as a test or a live script builds it outside Studio's factory, with a
  * decision the test hands it, and dials a TCP listener on 127.0.0.1 that counts and closes every connection. Where the
  * variable is written, it is written to the opposite of the decision handed, so a dial that read it would fail the case.
  *
  * The agent read of an agent-mode handle dials through the same rule with the same decision, by a path of its own in
- * every provider but RabbitMQ, whose stream read is the one above: a fresh session per read for NETCONF, and a socket
- * per read for Modbus. Those reads are driven here too, and the last cases pin what the rule
- * refuses whatever decision is handed (a link-local literal), and that a name is checked at the lookup the socket dials
- * through.
+ * NETCONF (a fresh session per read), while RabbitMQ's stream read is the one above. That read is driven here too, and
+ * the last cases pin what the rule refuses whatever decision is handed (a link-local literal), and that a name is
+ * checked at the lookup the socket dials through.
  *
  * RabbitMQ dials AMQP only for a stream read, so its operation is `connect()` over a recorded management API, then the
  * stream read.
@@ -30,8 +29,6 @@ import {
   EGRESS_REFUSAL_SENTENCES,
   LINK_LOCAL_HOST,
 } from "@/lib/db/http/egress-policy";
-import { MODBUS_AGENT_FAILURE_SENTENCES } from "@/lib/db/providers/industrial/modbus/agent-read";
-import { ModbusProvider } from "@/lib/db/providers/industrial/modbus/index";
 import { NETCONF_AGENT_FAILURE_SENTENCES } from "@/lib/db/providers/network/netconf/agent-read";
 import { type DeviceReader, NetconfProvider } from "@/lib/db/providers/network/netconf/index";
 import { RabbitMQProvider } from "@/lib/db/providers/stream/rabbitmq/index";
@@ -158,7 +155,7 @@ function connectedStub(): ManagementStub {
 /** The build context a case hands: a decision, or none at all. */
 type Context = { readonly egress?: EgressDecision };
 
-/** A provider of one of the three, built directly with `context`, and the operation of it that dials. */
+/** A provider of one of the two, built directly with `context`, and the operation of it that dials. */
 interface Built {
   readonly provider: DatabaseProvider;
   readonly dial: () => Promise<unknown>;
@@ -183,13 +180,6 @@ const BUILDS: readonly [string, Build][] = [
         hostKeyFingerprint: pin,
       };
       const provider = new NetconfProvider(config, {}, context);
-      return { provider, dial: () => provider.connect() };
-    },
-  ],
-  [
-    "Modbus",
-    (host, port, context) => {
-      const provider = new ModbusProvider(connection("modbus", host, port), {}, context);
       return { provider, dial: () => provider.connect() };
     },
   ],
@@ -282,13 +272,6 @@ function netconfConfig(host: string, port: number): DatabaseConnection {
   };
 }
 
-function modbusConfig(host: string, port: number): DatabaseConnection {
-  const registerMap = JSON.stringify([
-    { name: "volts", unitId: 1, table: "holding_register", address: 0, type: "uint16" },
-  ]);
-  return { ...connection("modbus", host, port), registerMap };
-}
-
 const budget = (): ReadOnlyStatementBudget => ({
   statementTimeoutMs: 10_000,
   maxResultRows: 100,
@@ -297,9 +280,8 @@ const budget = (): ReadOnlyStatementBudget => ({
 });
 
 /**
- * An agent-mode handle of one of the two whose agent read dials a socket of its own, and that read.
- * `connects` is whether the read needs `connect()` first: it does for NETCONF, and not for Modbus, whose agent read
- * dials on its own.
+ * An agent-mode handle whose agent read dials a socket of its own, and that read.
+ * `connects` is whether the read needs `connect()` first, as NETCONF's does.
  */
 interface AgentHandle {
   readonly provider: DatabaseProvider;
@@ -311,7 +293,7 @@ type AgentBuild = (port: number, context: Context) => AgentHandle;
 
 /**
  * Each agent read with the handle that builds it. `connect()` makes no connection to the listener before the read:
- * NETCONF's device layer is the seam above, and Modbus's `connect()` is not called.
+ * NETCONF's device layer is the seam above.
  */
 const AGENT_READS: readonly [string, AgentBuild][] = [
   [
@@ -325,13 +307,6 @@ const AGENT_READS: readonly [string, AgentBuild][] = [
       );
       const read = '{"datastore": "running", "path": "ex-if:interfaces"}';
       return { provider, connects: true, read: () => provider.queryReadOnly(read, budget()) };
-    },
-  ],
-  [
-    "Modbus",
-    (port, context) => {
-      const provider = new ModbusProvider(modbusConfig("127.0.0.1", port), {}, { ...AGENT, ...context });
-      return { provider, connects: false, read: () => provider.queryReadOnly('{"read": ["volts"]}', budget()) };
     },
   ],
 ];
@@ -361,7 +336,6 @@ describe("an agent read dials by the egress decision its handle was built with (
       expect(EGRESS_REFUSAL_SENTENCES.has(message)).toBe(false);
       expect(message).not.toBe(EGRESS_DECISION_MISSING);
       expect(message).not.toBe(NETCONF_AGENT_FAILURE_SENTENCES.settings);
-      expect(message).not.toBe(MODBUS_AGENT_FAILURE_SENTENCES.settings);
       await listener.arrivals(1);
       expect(listener.accepted()).toBe(1);
     },
@@ -401,18 +375,6 @@ describe("where a socket dial may connect, whatever the decision allows or block
   });
 
   test.each([
-    [
-      "Modbus",
-      (port: number) => {
-        const provider = new ModbusProvider(
-          connection("modbus", "localhost", port),
-          {},
-          { egress: BLOCKS_PRIVATE_HOSTS },
-        );
-        return { provider, dial: () => provider.connect() };
-      },
-      BLOCKED_HOST,
-    ],
     [
       "RabbitMQ",
       (port: number) => {

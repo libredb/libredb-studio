@@ -4,7 +4,9 @@ import type { DatabaseType } from "@/lib/types";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusOf } from "../../helpers/engine-census";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 const maskingExemptColumns = legacyRegisterTable("maskingExemptColumns");
 
@@ -57,7 +59,7 @@ describe("the exemption guard measures reach rather than spelling", () => {
     expect(protectedNamesReachedBy(wide).length).toBe(PROTECTED_NAMES.length);
   });
 
-  test("the pattern Modbus needs reaches exactly one protected name", () => {
+  test("an anchored pattern naming one protected column reaches exactly that name", () => {
     expect(protectedNamesReachedBy("^address$")).toEqual(["address"]);
   });
 
@@ -86,10 +88,16 @@ describe("the exemption guard measures reach rather than spelling", () => {
  * The masking exemption of every shipped engine's legacy row in the grant register is the declaring set: Studio's
  * review of each engine's exemption, which its producers of client capabilities answer, as the engine's grant, in place
  * of the provider's own, held equal to every provider's declaration below. `REACH` is the reviewed reach: the protected names each exempting row was accepted
- * for, by name. The census fails when a provider starts declaring the field without its row being written down, and
- * `REACH` fails when a row starts touching a different protected name than the one it was accepted for.
+ * for, by name, which each legacy engine's census module states (`maskingExemptReach`, tests/helpers/engine-census/).
+ * The census fails when a provider starts declaring the field without its row being written down, and `REACH` fails
+ * when a row starts touching a different protected name than the one it was accepted for.
  */
-const REACH: Readonly<Record<string, readonly string[]>> = { modbus: ["address"] };
+const REACH: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  legacyEngineIds().flatMap((id) => {
+    const reach = censusOf(id).maskingExemptReach;
+    return reach === null ? [] : [[id, reach]];
+  }),
+);
 
 /** The legacy rows' exemptions that exempt something, by type id. */
 const exemptingRows = (): [DatabaseType, { readonly column: string; readonly reason: string }][] =>

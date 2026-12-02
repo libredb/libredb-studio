@@ -79,8 +79,8 @@ const PLANTED: Record<string, string> = {
     "",
   ].join("\n"),
   [`${P}/global-state.ts`]: [
-    "// From src/lib/db/providers/industrial/modbus/agent-pacing.ts, LANES_KEY, LanesHolder and processLanes.",
-    'const LANES_KEY = Symbol.for("libredb-studio.modbus-agent-lanes");',
+    "// A process-global map holder of the shape a provider's pacing lanes took, written for the test.",
+    'const LANES_KEY = Symbol.for("libredb-studio.acme-agent-lanes");',
     "type Lane = { readonly next: number };",
     "type LanesHolder = { [LANES_KEY]?: Map<string, Lane> };",
     "export function processLanes(): Map<string, Lane> {",

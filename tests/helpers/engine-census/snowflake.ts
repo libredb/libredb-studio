@@ -103,4 +103,6 @@ export const census = {
   credentialWarningKinds: null,
   consoleRefusal: null,
   editorLanguage: null,
+  maskingExemptReach: null,
+  seedOnlyRefusals: null,
 } satisfies EngineCensus;

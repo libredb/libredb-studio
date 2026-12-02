@@ -91,7 +91,6 @@ import { CassandraTransportError } from "@/lib/db/providers/sql/cassandra/transp
 import { CouchbaseError } from "@/lib/db/providers/document/couchbase/transport";
 import { DruidTransportError } from "@/lib/db/providers/sql/druid/transport";
 import { TrinoTransportError } from "@/lib/db/providers/sql/trino/transport";
-import { censusConnection } from "../helpers/census-connection";
 import { censusOf } from "../helpers/engine-census";
 import { legacyProviderBuild, legacyProviderRows } from "../helpers/legacy-provider-builds";
 import { legacyEngineIds } from "../helpers/shipped-engines";
@@ -100,11 +99,10 @@ import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../helpers/outsid
 import { markersReachableFrom } from "../helpers/reachable-markers";
 import { setEgressFlag } from "../helpers/egress-flag";
 import { sealVersionOne } from "../helpers/storage-envelope-v1";
-import { legacyAgentCredentialTable, legacyRegisterTable } from "../helpers/legacy-register";
+import { legacyAgentCredentialTable } from "../helpers/legacy-register";
 import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
-const maskingExemptColumns = legacyRegisterTable("maskingExemptColumns");
 const agentCredential = legacyAgentCredentialTable();
 
 const STAND_IN_AGENT_PASSWORD = ["not", "a", "real", "agent", "password"].join("-");
@@ -493,6 +491,7 @@ const {
 const { assertReadOnlyHonoured: assertReadOnlyOf } = await import("@/lib/db/open-check");
 const { legacyConnection, legacyProviderEngine, servedEngineRecord } = await import("@/lib/db/server-catalog");
 const { craftedCatalog, withCatalog } = await import("../helpers/package-catalog");
+const { PLANTED_MASKING_EXEMPTION } = await import("../helpers/package-engine-capabilities");
 /** `assertReadOnlyHonoured` of `connection`, read with its engine's record as the factory's entry points read it. */
 function assertReadOnlyHonoured(connection: DatabaseConnection): void {
   assertReadOnlyOf(legacyProviderEngine(connection.type), connection);
@@ -6085,13 +6084,15 @@ describe("the masking exemption a client is handed", () => {
     }
   });
 
-  test("the masking exemption Studio's record holds is read when the provider declares none: Modbus answers its address column", async () => {
-    const conn = censusConnection("modbus");
+  test("the masking exemption Studio's record holds is read when the provider declares none", async () => {
+    // The record is a crafted copy of postgres's, granting a planted exemption, since only the legacy arm reads it here.
+    const conn = makeConnection("postgres", { id: "pg-record-exemption" });
     const capabilities = await declaringExemption(conn, undefined);
     try {
-      const declarations = await readProviderDeclarations(conn);
+      const exempting = craftedCatalog({ postgres: { maskingExemptColumns: PLANTED_MASKING_EXEMPTION } });
+      const declarations = await withCatalog(exempting, () => readProviderDeclarations(conn));
 
-      expect(declarations.capabilities.maskingExemptColumns).toEqual(maskingExemptColumns.modbus!);
+      expect(declarations.capabilities.maskingExemptColumns).toEqual(PLANTED_MASKING_EXEMPTION);
     } finally {
       capabilities.mockRestore();
     }

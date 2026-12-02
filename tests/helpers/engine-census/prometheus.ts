@@ -75,4 +75,6 @@ export const census = {
   credentialWarningKinds: null,
   consoleRefusal: null,
   editorLanguage: { id: "promql", accent: "border-hue-indigo/40", formats: false, console: false },
+  maskingExemptReach: null,
+  seedOnlyRefusals: null,
 } satisfies EngineCensus;

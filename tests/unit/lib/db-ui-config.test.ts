@@ -172,23 +172,6 @@ describe("db-ui-config", () => {
       expect(getDBConfig("druid").connectionFields).toEqual(["host", "port", "user", "password"]);
     });
 
-    test("modbus offers Host, Port and the register map, and no credential at all", () => {
-      // The real config, not the modal's mirror of it. The modal's own case proves the box is drawn
-      // for an engine that declares the field; this proves the engine declares it. Removing it from
-      // `connectionFields` turns THIS red, which the mirrored case could not do.
-      expect(getDBConfig("modbus").connectionFields).toEqual(["host", "port", "registerMap"]);
-      // Modbus TCP defines no authentication, so a credential box would be a control with nothing
-      // behind it.
-      for (const credential of ["user", "password", "authMethod", "privateKey"]) {
-        expect(getDBConfig("modbus").connectionFields).not.toContain(credential);
-      }
-      // The map is named and explained, because an empty box on an engine with no discovery looks
-      // like a broken connection rather than an unnamed device.
-      expect(getDBConfig("modbus").fieldLabels?.registerMap).toBe("Register map");
-      expect(getDBConfig("modbus").fieldHints?.registerMap).toContain("zero-based PDU address");
-      expect(getDBConfig("modbus").fieldPlaceholders?.registerMap).toContain('"table": "holding_register"');
-    });
-
     test("druid offers no database field, because Druid has exactly one catalog", () => {
       // INFORMATION_SCHEMA.SCHEMATA reports exactly one catalog, always named `druid`
       // (issue #265, live-verified against Druid 37.0.0). A database selector would be
