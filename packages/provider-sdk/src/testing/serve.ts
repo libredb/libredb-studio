@@ -141,9 +141,10 @@ import type {
   TreeRequest,
 } from "../calls/types";
 import { decodeValue, encodeValue } from "../values/codec";
+import { sparseBatchOfFrame, sparseFrameOfBatch } from "./absent-cells";
 import { type FramePart, type FrameRefusal, FrameRefusalError, type ServedCall } from "./frames";
 import { roundTripRefusals } from "./round-trip";
-import { type BatchLimitData, type FramePartOf, readFrame } from "./shapes";
+import { type BatchLimitData, type FramePartOf, readFrame, type RowBatchFrame } from "./shapes";
 
 /** One frame, as the observer sees it before the other side reads it. */
 export interface ServedFrame {
@@ -542,13 +543,19 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     return facetCall<Answer>(call, check, fn, maintenanceImpl, handle, request, ctx);
   }
 
-  /** A served source over the provider's source `id`, with the columns and the row count its descriptor carried. */
+  /**
+   * A served source over the provider's source `id`, with the columns, the row count and the statement of sparse rows
+   * its descriptor carried. A batch of a source stating sparse rows crosses with its absent cells in their frame form
+   * (./absent-cells.ts), and every batch's frame is read back by `sparseBatchOfFrame`.
+   */
   function servedSource(id: string, descriptor: Readonly<Record<string, unknown>>): ResultSource {
     let open = true;
+    const sparse = descriptor.sparseRows === true;
     const notOpen = (call: ServedCall) => new FrameRefusalError([refused("result-not-open", call, "handle", "")]);
     return Object.freeze({
       columns: descriptor.columns as ResultSource["columns"],
       ...(descriptor.rowCount === undefined ? {} : { rowCount: descriptor.rowCount as number }),
+      ...(sparse ? { sparseRows: true as const } : {}),
       async next(limit: BatchLimit): Promise<RowBatch> {
         if (!open) throw notOpen("result.next");
         const sent = cross("result.next", "to-provider", {
@@ -558,9 +565,10 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
         });
         const decoded = receive("result.next", "request", sent.request, limit, ["measure"]) as BatchLimitData;
         const providerLimit: BatchLimit = Object.freeze({ ...freezeData(decoded), measure: limit.measure });
-        const batch = await (sources.get(id) as ResultSource).next(providerLimit);
-        const received = cross("result.next", "to-host", { answer: encodeValue(batch) });
-        return receive("result.next", "answer", received.answer, batch) as RowBatch;
+        const batch: unknown = await (sources.get(id) as ResultSource).next(providerLimit);
+        const framed = sparse ? sparseFrameOfBatch(batch) : batch;
+        const received = cross("result.next", "to-host", { answer: encodeValue(framed) });
+        return sparseBatchOfFrame(receive("result.next", "answer", received.answer, framed) as RowBatchFrame, sparse);
       },
       async close(): Promise<void> {
         if (!open) throw notOpen("result.close");
@@ -577,8 +585,8 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
 
   /**
    * The descriptors of the sources `results` holds, each registered in the provider's table under a new id pushed to
-   * `ids`, in order, before its `columns` and `rowCount` are read, so the caller closes it when a read throws; the walk
-   * stops at the first hole, accessor or item that is not an object, refused at its index.
+   * `ids`, in order, before its `columns`, `rowCount` and `sparseRows` are read, so the caller closes it when a read
+   * throws; the walk stops at the first hole, accessor or item that is not an object, refused at its index.
    */
   function registerSources(
     results: readonly unknown[],
@@ -600,7 +608,13 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       sources.set(id, source);
       ids.push(id);
       const rowCount = source.rowCount;
-      descriptors.push({ result: id, columns: source.columns, ...(rowCount === undefined ? {} : { rowCount }) });
+      const sparseRows = source.sparseRows;
+      descriptors.push({
+        result: id,
+        columns: source.columns,
+        ...(rowCount === undefined ? {} : { rowCount }),
+        ...(sparseRows === undefined ? {} : { sparseRows }),
+      });
     }
     return { descriptors };
   }

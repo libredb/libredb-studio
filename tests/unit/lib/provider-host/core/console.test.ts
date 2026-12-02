@@ -30,6 +30,7 @@ import {
   type ResultSource,
   rowsSource,
   type SocketEgress,
+  sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import type { Calls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import {
@@ -394,6 +395,43 @@ describe("executeCall", () => {
       warnings: [],
       release: expect.any(Function),
     });
+  });
+
+  test("a page record carries sparseRows only for a first result that stated it", async () => {
+    const { ports } = portsOf();
+    const columns = [{ name: "id" }, { name: "state" }];
+    const absent = ["a", undefined];
+    const run = (results: readonly ResultSource[]) =>
+      executeCall(sessionOf(async () => answerOf(results)).session, requestOf(), contextOf(), () => LIMITS, ports);
+
+    const sparse = await run([sparseRowsSource(columns, [absent, ["b", null]])]);
+    if (sparse.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(sparse)}`);
+    expect(sparse.sparseRows).toBe(true);
+    expect(sparse.page.rows[0]).toBe(absent);
+    expect(sparse.page.bytes).toBe(20);
+    sparse.release();
+
+    for (const results of [
+      [rowsSource(columns, [["a", null]])],
+      [rowsSource(columns, [["a", null]]), sparseRowsSource(columns, [])],
+      [],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one execute at a time, each record released before the next.
+      const record = await run(results);
+      if (record.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(record)}`);
+      expect("sparseRows" in record).toBe(false);
+      record.release();
+    }
+
+    // A first result whose statement is not true is refused before any pull, and every source is closed once.
+    const stated = counted([["a"]]);
+    const refused = await run([Object.assign(stated.source, { sparseRows: false })]);
+    expect(refused).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "execute-answer-unreadable", pointer: "/results/0/sparseRows" }],
+    });
+    expect(stated.seen).toEqual({ pulls: 0, closes: 1 });
   });
 
   test("a malformed execution time, row count or warning list is refused at the core as the package's defect", async () => {
@@ -909,6 +947,31 @@ describe("a package's metadata-only answer (clause M-62)", () => {
       expect(budget.state().held).toBe(0);
       expect(JSON.stringify(record)).not.toContain(planted);
     }
+
+    // An absent cell of a sparse result is no cell of its column's kind, so a held answer is refused at it.
+    const sparse = await run(
+      session(() =>
+        answerOf([
+          sparseRowsSource(
+            names.map((name) => ({ name })),
+            [
+              ["a", 1, true],
+              ["b", undefined, true],
+            ],
+          ),
+        ]),
+      ),
+      requestOf({ readOnly }),
+      contextOf(),
+      () => LIMITS,
+      ports,
+    );
+    expect(sparse).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "metadata-only-answer-unreadable", pointer: "/rows/1/1", name: "total" }],
+    });
+    expect(budget.state().held).toBe(0);
 
     // A session that states no metadata-only operation, and a plain execute on one that states some, answer as before.
     const unheld = await run(

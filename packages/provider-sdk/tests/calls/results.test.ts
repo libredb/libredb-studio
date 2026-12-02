@@ -23,11 +23,18 @@ import {
   type ResultSource,
   type RowBatch,
   rowsSource,
+  sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import { encodeValue, ValueCodecError } from "@libredb/provider-sdk/values";
 
 const ONE: readonly Column[] = Object.freeze([{ name: "v" }]);
 const TWO: readonly Column[] = Object.freeze([{ name: "a" }, { name: "b" }]);
+const THREE: readonly Column[] = Object.freeze([{ name: "id" }, { name: "state" }, { name: "value" }]);
+
+/** `width` columns, named by their index. */
+function columnsOf(width: number): readonly Column[] {
+  return Array.from({ length: width }, (_, index) => ({ name: `c${index}` }));
+}
 
 /** A one-cell row whose encoded JSON text, `["..."]`, is exactly `bytes` long. */
 function rowOf(bytes: number): unknown[] {
@@ -596,5 +603,140 @@ describe("pumpPage", () => {
     expect(callRefusalSentence({ rule: "row-over-page", pointer: "/rows/0", limit: 1000, size: 1001 })).toBe(
       'The row at "/rows/0" of a batch is 1001 bytes, over a whole page\'s limit of 1000 bytes, so no page can hold it.',
     );
+  });
+});
+
+describe("sparse rows", () => {
+  test("sparseRowsSource states sparseRows on its source, and rowsSource does not", async () => {
+    const rows = [
+      [randomUUID(), undefined, 1],
+      [randomUUID(), "Fault", undefined],
+    ];
+    const source = sparseRowsSource(THREE, rows, 2);
+
+    expect(Object.getOwnPropertyDescriptor(source, "sparseRows")).toEqual({
+      value: true,
+      writable: false,
+      enumerable: true,
+      configurable: false,
+    });
+    expect(source.columns).toBe(THREE);
+    expect(source.rowCount).toBe(2);
+    expect(Object.hasOwn(sparseRowsSource(THREE, rows), "rowCount")).toBe(false);
+    expect(Object.hasOwn(rowsSource(THREE, rows), "sparseRows")).toBe(false);
+    // A hand-made limit whose measure writes null in each absent place, as the pump's measure of a sparse pull does.
+    const nulled = (row: readonly unknown[]): number => encodedRowBytes(row.map((cell) => cell ?? null));
+    const batches = await drain(source, { maxRows: 1, maxBytes: BATCH_MAX_BYTES, measure: nulled });
+    expect(batches.flatMap((batch) => batch.rows)).toEqual(rows);
+    expect(batches[0].rows[0]).toBe(rows[0]);
+  });
+
+  test("a sparse result's absent cell is pumped as it is and measured as null", async () => {
+    const row = ["a", undefined, 1];
+    const page = await pumpPage(sparseRowsSource(THREE, [row]), SMALL, live());
+
+    expect(page.rows[0]).toBe(row);
+    expect(Object.hasOwn(page.rows[0], 1)).toBe(true);
+    expect(page.rows[0][1]).toBeUndefined();
+    expect(page.bytes).toBe(encodedRowBytes(["a", null, 1]));
+    expect(page.bytes).toBe(12);
+
+    // The pump reads the statement on the source, by its own data descriptor, whatever built the source.
+    const stated = scripted(THREE, () => ({ rows: [row], done: true }));
+    const page2 = await pumpPage(Object.assign(stated, { sparseRows: true }), SMALL, live());
+    expect(page2.rows).toEqual([row]);
+    expect(page2.bytes).toBe(12);
+  });
+
+  test("an undefined cell in a result that does not state sparseRows is refused by the codec's sentence", async () => {
+    const reads = { count: 0 };
+    const getter = scripted(THREE, () => ({ rows: [["a", undefined, 1]], done: true }));
+    Object.defineProperty(getter, "sparseRows", {
+      enumerable: true,
+      get() {
+        reads.count += 1;
+        return true;
+      },
+    });
+    const sources: Scripted[] = [
+      scripted(THREE, () => ({ rows: [["a", undefined, 1]], done: true })),
+      Object.assign(
+        scripted(THREE, () => ({ rows: [["a", undefined, 1]], done: true })),
+        { sparseRows: false },
+      ),
+      getter,
+    ];
+    for (const source of [rowsSource(THREE, [["a", undefined, 1]]), ...sources]) {
+      // oxlint-disable-next-line no-await-in-loop -- one source at a time, each pumped and closed before the next.
+      const error = await thrownBy(() => pumpPage(source, SMALL, live()));
+      expect(error).toBeInstanceOf(ValueCodecError);
+      expect((error as ValueCodecError).message).toBe('The value codec cannot encode undefined, at "/1".');
+    }
+    expect(reads.count).toBe(0);
+    expect(sources.map((source) => source.closes)).toEqual([1, 1, 1]);
+  });
+
+  test("a sparse result still refuses undefined inside a cell, an array hole and a row of another width", async () => {
+    const nested = await thrownBy(() => pumpPage(sparseRowsSource(THREE, [["a", [1, undefined], 1]]), SMALL, live()));
+    expect(nested).toBeInstanceOf(ValueCodecError);
+    expect((nested as ValueCodecError).message).toBe('The value codec cannot encode undefined, at "/1/1".');
+
+    const holed: unknown[] = new Array(3);
+    holed[0] = "a";
+    holed[2] = 1;
+    const hole = await thrownBy(() => pumpPage(sparseRowsSource(THREE, [holed]), SMALL, live()));
+    expect(hole).toBeInstanceOf(ValueCodecError);
+    expect((hole as ValueCodecError).message).toBe('The value codec cannot encode an array hole, at "/1".');
+
+    const short = await thrownBy(() => pumpPage(sparseRowsSource(THREE, [["a", undefined]]), SMALL, live()));
+    expect(short).toBeInstanceOf(CallRefusalError);
+    expect((short as CallRefusalError).refusals).toEqual([{ rule: "row-not-positional", pointer: "/rows/0" }]);
+  });
+
+  test("a row of absent cells never measures under five bytes a column and one", async () => {
+    for (const width of [1, 2, 5, 14]) {
+      const absent = Array.from({ length: width }, () => undefined);
+      const nulls = Array.from({ length: width }, () => null);
+      const sizes: number[] = [];
+      const source = Object.assign(
+        scripted(columnsOf(width), (_, limit) => {
+          sizes.push(limit.measure(absent));
+          return { rows: [absent], done: true };
+        }),
+        { sparseRows: true },
+      );
+
+      // oxlint-disable-next-line no-await-in-loop -- one width at a time, each source pumped on its own.
+      const page = await pumpPage(source, SMALL, live());
+
+      expect(sizes).toEqual([5 * width + 1]);
+      expect(page.bytes).toBe(5 * width + 1);
+      expect(page.bytes).toBe(encodedRowBytes(nulls));
+    }
+  });
+
+  test("a sparse pull's measure answers the size of the row with null in each absent place, within the page's limit", async () => {
+    const text = (): string => randomUUID();
+    const rows: unknown[][] = [
+      [text(), undefined, 1],
+      [undefined, { a: [text(), null] }, BigInt(2) ** BigInt(63)],
+      [undefined, undefined, `${text()}\u{1f600}`],
+      [new Uint8Array([1, 2]), new Date(86_400_000), undefined],
+      [undefined, "x".repeat(990), undefined],
+    ];
+    const sizes: number[] = [];
+    const source = Object.assign(
+      scripted(THREE, (_, limit) => {
+        for (const row of rows) sizes.push(limit.measure(row));
+        return { rows: [], done: true };
+      }),
+      { sparseRows: true },
+    );
+
+    await pumpPage(source, { maxRows: 100, maxBytes: 1000, batchMaxBytes: 1000 }, live());
+
+    const nulled = rows.map((row) => row.map((cell) => (cell === undefined ? null : cell)));
+    expect(sizes).toEqual([...nulled.slice(0, 4).map((row) => encodedRowBytes(row)), 1001]);
+    expect(encodedRowBytes(nulled[4])).toBeGreaterThan(1000);
   });
 });

@@ -136,11 +136,24 @@ export type ContextData<C extends CallContext> = Omit<C, "signal" | "env" | "soc
 /** The data a pull's limit carries in a frame: its numbers, without the host's measure. */
 export type BatchLimitData = Omit<BatchLimit, "measure">;
 
-/** A result source as its descriptor crosses in an execute answer: its id, its columns and the provider's row count. */
+/**
+ * A result source as its descriptor crosses in an execute answer: its id, its columns, the provider's row count and
+ * its statement of sparse rows.
+ */
 export interface ResultDescriptor {
   readonly result: string;
   readonly columns: readonly Column[];
   readonly rowCount?: number;
+  readonly sparseRows?: true;
+}
+
+/**
+ * A batch as it crosses in a `result.next` answer frame. JSON has no `undefined`, so a batch of a result that states
+ * sparse rows crosses with `null` in each absent place and `absent`, the `[row, cell]` index pair of each such place
+ * in ascending order, present only when the batch has one (./absent-cells.ts writes and reads it).
+ */
+export interface RowBatchFrame extends RowBatch {
+  readonly absent?: readonly (readonly number[])[];
 }
 
 /** An open answer in its frame: the handle stays with the provider's side. */
@@ -209,7 +222,7 @@ export interface FrameShapes {
     readonly context: ContextData<CallContext>;
     readonly answer: TestConnectionCheckAnswer;
   };
-  readonly "result.next": { readonly request: BatchLimitData; readonly answer: RowBatch };
+  readonly "result.next": { readonly request: BatchLimitData; readonly answer: RowBatchFrame };
   readonly "result.close": Readonly<Record<never, never>>;
 }
 
@@ -1138,6 +1151,7 @@ const executeAnswer = record<ExecuteAnswerFrame>({
         result: required(text),
         columns: required(listOf(column)),
         rowCount: optional(number),
+        sparseRows: optional(exactlyTrue),
       }),
     ),
   ),
@@ -1187,7 +1201,11 @@ const READERS = Object.freeze<{
   "testConnection.check": { context: callContext, answer: testConnectionCheck },
   "result.next": {
     request: record<BatchLimitData>({ maxRows: required(number), maxBytes: required(number) }),
-    answer: record<RowBatch>({ rows: required(listOf(listOf(anyValue))), done: required(boolean) }),
+    answer: record<RowBatchFrame>({
+      rows: required(listOf(listOf(anyValue))),
+      done: required(boolean),
+      absent: optional(listOf(listOf(number))),
+    }),
   },
   "result.close": {},
 });

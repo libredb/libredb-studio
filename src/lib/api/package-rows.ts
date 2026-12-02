@@ -20,6 +20,12 @@
  *
  * An object's `undefined` member is left out, as `JSON.stringify` leaves it out.
  *
+ * A page whose first result stated sparse rows (`ResultSource.sparseRows`, carried on the host's page record) may hold
+ * a row's own cell whose value is `undefined`: a member the row lacks, whose key is left out of the answered row, as a
+ * legacy document provider's row lacks it; a `null` cell stays a null member. Every reader then reads the row as it
+ * reads a legacy row that lacks the member: the grid and CSV export show it as they show null, and each JSON boundary,
+ * MCP and the agent's row text write nothing for it.
+ *
  * A JSON boundary then writes the text a legacy provider's rows are written as: a blob as `Buffer`'s JSON
  * (`{"type":"Buffer","data":[...]}`), an instant as what `toISOString` writes, a 64-bit integer as its digits, and a
  * non-finite number as its word where the boundary writes rows through `rowsWithNonFiniteWords`
@@ -31,9 +37,9 @@
  * objects are rebuilt, so no reader of an answer writes into a package's object. Objects are built through
  * `Object.fromEntries`, so a `__proto__` key stays a key. The module uses `Buffer`, so it is the server's only.
  *
- * A value outside the domain, or nested inside `MAX_VALUE_DEPTH` arrays and objects, is one the pump refuses, so
- * meeting one here is a defect of the host, or of a package that changed a row after the pump measured it; it is
- * refused by an `Error` naming its kind, never its value. The guard is looser than the codec's exact domain in two
+ * A value outside the domain, an `undefined` cell of a page not stated sparse included, or nested inside
+ * `MAX_VALUE_DEPTH` arrays and objects, is one the pump refuses, so meeting one here is a defect of the host, or of a
+ * package that changed a row after the pump measured it; it is refused by an `Error` naming its kind, never its value. The guard is looser than the codec's exact domain in two
  * ways, each a value the pump refuses first: it counts nesting from the cell, where the pump encodes the whole row, so
  * it admits a cell nested one level deeper; and it reads neither an array's holes nor a `bigint`'s width, so an array
  * hole stays a hole and a `bigint` past 64 bits becomes its digits.
@@ -91,14 +97,23 @@ function legacyCell(value: unknown, depth: number): unknown {
 
 /**
  * The rows of a provider package's page, `rows`, as records keyed by `fields`, the first result's column names, each
- * cell in a legacy provider's row form.
+ * cell in a legacy provider's row form. With `sparseRows`, the page's record stating that its first result stated
+ * sparse rows, a row's own cell whose value is `undefined` has its key left out of the row.
  *
- * @throws {Error} For a cell outside the value codec's domain or nested past `MAX_VALUE_DEPTH`: a defect, never a
- *   package's ordinary answer, since the pump refuses both.
+ * @throws {Error} For a cell outside the value codec's domain, an `undefined` cell of a page not stated sparse, or a
+ *   cell nested past `MAX_VALUE_DEPTH`: a defect, never a package's ordinary answer, since the pump refuses each.
  */
 export function packageRows(
   fields: readonly string[],
   rows: readonly (readonly unknown[])[],
+  options: { readonly sparseRows?: boolean } = {},
 ): Record<string, unknown>[] {
-  return rows.map((row) => Object.fromEntries(fields.map((field, index) => [field, legacyCell(row[index], 0)])));
+  const sparse = options.sparseRows === true;
+  return rows.map((row) =>
+    Object.fromEntries(
+      fields.flatMap((field, index) =>
+        sparse && row[index] === undefined ? [] : [[field, legacyCell(row[index], 0)]],
+      ),
+    ),
+  );
 }

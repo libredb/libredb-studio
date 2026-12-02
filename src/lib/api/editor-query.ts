@@ -654,7 +654,9 @@ export function packagePageBody(
     const probed = pumped.length > page.holds;
     const byteCut = record.page.end === "byte-limit";
     const hasMore = page.nextPage && (probed || byteCut);
-    const rows = rowsWithNonFiniteWords(packageRows(fields, pumped.slice(0, page.holds)));
+    const rows = rowsWithNonFiniteWords(
+      packageRows(fields, pumped.slice(0, page.holds), { sparseRows: record.sparseRows === true }),
+    );
     const warnings = packageWarningsByGrant(record.warnings, ownWords, scrub, route);
     return {
       body: {

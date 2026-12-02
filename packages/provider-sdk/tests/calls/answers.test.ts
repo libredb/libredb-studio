@@ -410,6 +410,31 @@ describe("checkExecuteAnswer", () => {
     expect(reads.count).toBe(0);
   });
 
+  test("a first result's sparseRows that is not true is refused at its pointer, and an accessor is never read", () => {
+    const reads = { count: 0 };
+    for (const sparseRows of [false, 1, "true", null, {}, marker()]) {
+      expect(executeRefusals(answerOf({ results: [{ ...sourceOf(), sparseRows }] }))).toEqual([
+        unreadable("/results/0/sparseRows"),
+      ]);
+    }
+    expect(executeRefusals(answerOf({ results: [withAccessor(sourceOf(), "sparseRows", reads, true)] }))).toEqual([
+      unreadable("/results/0/sparseRows"),
+    ]);
+    // A statement the first result inherits is one a reader of `source.sparseRows` would find and the check never read.
+    const inherited = Object.assign(Object.create({ sparseRows: true }) as object, sourceOf());
+    expect(executeRefusals(answerOf({ results: [inherited] }))).toEqual([unreadable("/results/0/sparseRows")]);
+    expect(reads.count).toBe(0);
+  });
+
+  test("a first result that states sparseRows true, or does not state it, is read", () => {
+    const stated = { ...sourceOf(), sparseRows: true };
+    for (const results of [[stated], [sourceOf()], [{ ...sourceOf(), sparseRows: undefined }], [sourceOf(), stated]]) {
+      expect(executeRefusals(answerOf({ results }))).toEqual([]);
+    }
+    // Only the first result is read, so a later result's statement is not.
+    expect(executeRefusals(answerOf({ results: [sourceOf(), { ...sourceOf(), sparseRows: false }] }))).toEqual([]);
+  });
+
   test("an optional execute answer member present with no value reads as absent, as it does in a tree answer", () => {
     const source = { ...sourceOf(), rowCount: undefined };
 
@@ -461,6 +486,7 @@ describe("checkExecuteAnswer", () => {
     expect(executeRefusals(answerOf({ results: [revoked()] }))).toEqual([
       unreadable("/results/0/columns"),
       unreadable("/results/0/rowCount"),
+      unreadable("/results/0/sparseRows"),
     ]);
     expect(executeRefusals(answerOf({ results: [sourceOf(revoked())] }))).toEqual([unreadable("/results/0/columns")]);
     expect(executeRefusals(answerOf({ results: [sourceOf([{ name: "a" }, revoked()])] }))).toEqual([

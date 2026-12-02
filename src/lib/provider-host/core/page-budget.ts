@@ -119,8 +119,8 @@ export function createPageBudget(slots: number): PageBudget {
  *
  * A wait for the slot that `ctx.signal` ends, the take rejecting with that signal's reason, throws `CallRefusalError`
  * with every refusal `checkCallStart` answers, the signal's reason as its cause, and the source is not pulled. Any other
- * failure of the take passes by reference, and the source is not pulled either. `columns`, `rowCount` and `close` are
- * the source's own.
+ * failure of the take passes by reference, and the source is not pulled either. `columns`, `rowCount`, `sparseRows` and
+ * `close` are the source's own.
  */
 export function withLargePageSlot(
   source: ResultSource,
@@ -132,6 +132,7 @@ export function withLargePageSlot(
   return Object.freeze({
     columns: source.columns,
     ...(source.rowCount === undefined ? {} : { rowCount: source.rowCount }),
+    ...(source.sparseRows === true ? { sparseRows: true as const } : {}),
     async next(limit: Parameters<ResultSource["next"]>[0]) {
       if (pulled && hold.slot === undefined) {
         hold.waiting = true;

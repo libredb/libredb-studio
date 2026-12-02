@@ -61,6 +61,7 @@ import {
   type RowBatch,
   rowsSource,
   SOURCE_CHARACTER_LIMIT,
+  sparseRowsSource,
   type SocketEgress,
   type SourceRequest,
   type TransactionAnswer,
@@ -2486,6 +2487,92 @@ describe("serve", () => {
       "to-host result.close",
     ]);
     expect(pumped).toHaveLength(12);
+  });
+
+  test("a sparse result crosses the frame with null in each absent place and its absent pairs, and arrives with the cells absent", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const columns = [{ name: "id" }, { name: "state" }, { name: "label" }];
+    const label = marker();
+    const rows = [
+      [1, undefined, label],
+      [2, "Fault", undefined],
+      [3, null, "x"],
+    ];
+    const full = [[4, "ok", marker()]];
+    const sources = [sparseRowsSource(columns, rows, 3), sparseRowsSource(columns, full)];
+    fx.answers.execute = () => ({ results: [sources.shift()], warnings: [], executionTimeMs: 0, pageApplied: false });
+    const opened = await impl.open(openContext());
+    const before = frames.length;
+
+    const answer = await impl.console.execute(opened.handle, request(), callContext());
+    const source = answer.results[0] as ResultSource;
+    const page = await pumpPage(source, { maxRows: 100, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: 1024 }, callContext());
+    const crossed = frames.slice(before);
+    const described = crossed.find((frame) => frame.direction === "to-host" && frame.call === "console.execute");
+    const batch = crossed.find((frame) => frame.direction === "to-host" && frame.call === "result.next");
+
+    expect(Object.getOwnPropertyDescriptor(source, "sparseRows")?.value).toBe(true);
+    expect(JSON.parse((described as ServedFrame).text).answer.results[0].sparseRows).toBe(true);
+    const nulled = [
+      [1, null, label],
+      [2, "Fault", null],
+      [3, null, "x"],
+    ];
+    expect(JSON.parse((batch as ServedFrame).text)).toEqual({
+      answer: {
+        rows: nulled,
+        done: true,
+        absent: [
+          [0, 1],
+          [1, 2],
+        ],
+      },
+    });
+    expect(page.rows.map((row) => row.map((cell) => (cell === undefined ? "absent" : cell)))).toEqual([
+      [1, "absent", label],
+      [2, "Fault", "absent"],
+      [3, null, "x"],
+    ]);
+    expect(page.bytes).toBe(nulled.reduce((sum, row) => sum + encodedRowBytes(row), 0));
+
+    // A batch with no absent cell carries no absent member.
+    const second = await impl.console.execute(opened.handle, request(), callContext());
+    const at = frames.length;
+    await pumpPage(
+      second.results[0] as ResultSource,
+      { maxRows: 100, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: 1024 },
+      callContext(),
+    );
+    const plain = frames.slice(at).find((frame) => frame.direction === "to-host" && frame.call === "result.next");
+    expect(JSON.parse((plain as ServedFrame).text)).toEqual({ answer: { rows: full, done: true } });
+  });
+
+  test("a batch member named absent on a served result not stated sparse is refused at its frame", async () => {
+    const fx = fixture();
+    const { impl } = served(fx);
+    const inner = rowsSource([{ name: "id" }, { name: "state" }], [[1, null]], 1);
+    fx.answers.execute = () => ({
+      results: [
+        {
+          columns: inner.columns,
+          next: async (limit: BatchLimit) => ({ ...(await inner.next(limit)), absent: [[0, 1]] }),
+          close: () => inner.close(),
+        },
+      ],
+      warnings: [],
+      executionTimeMs: 0,
+      pageApplied: false,
+    });
+    const opened = await impl.open(openContext());
+    const answer = await impl.console.execute(opened.handle, request(), callContext());
+
+    const error = await failure(() => (answer.results[0] as ResultSource).next(limitOf(10, 1024)));
+
+    expect(error).toBeInstanceOf(FrameRefusalError);
+    expect((error as FrameRefusalError).refusals).toEqual([
+      { rule: "frame-value-unreadable", call: "result.next", part: "answer", pointer: "/absent" },
+    ]);
   });
 
   test("a served source's provider receives the limit's numbers decoded and frozen with the host's measure by reference, and the frame carries the numbers only", async () => {

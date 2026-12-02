@@ -39,6 +39,7 @@ import {
   PAGE_MAX_BYTES,
   pumpPage,
   rowsSource,
+  sparseRowsSource,
   sessionCalls,
 } from "@libredb/provider-sdk/calls";
 
@@ -113,6 +114,7 @@ describe("the manifest schema digest", () => {
     expect(packageRoot.freezeData).toBe(freezeData);
     expect(packageRoot.pumpPage).toBe(pumpPage);
     expect(packageRoot.rowsSource).toBe(rowsSource);
+    expect(packageRoot.sparseRowsSource).toBe(sparseRowsSource);
     expect(packageRoot.encodedRowBytes).toBe(encodedRowBytes);
     expect(packageRoot.BATCH_MAX_BYTES).toBe(BATCH_MAX_BYTES);
     expect(packageRoot.PAGE_MAX_BYTES).toBe(PAGE_MAX_BYTES);

@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { sparseBatchOfFrame } from "../../src/testing/absent-cells";
 import {
   FRAME_REFUSAL_RULES,
   type FramePart,
@@ -73,6 +74,7 @@ function executeAnswer(change: (draft: Json) => void = () => {}): Json {
           },
         ],
         rowCount: 2,
+        sparseRows: true,
       },
     ],
     warnings: [
@@ -486,6 +488,7 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
       },
     ],
     ["result.next", "answer", { rows: [], done: false }],
+    ["result.next", "answer", { rows: [[1, null]], done: true, absent: [[0, 1]] }],
   ];
 }
 
@@ -1492,5 +1495,101 @@ describe("frameRefusalSentence", () => {
     expect(frameRefusalSentence(error.refusals[0] as FrameRefusal)).toBe(
       'The key "extra" at "/extra" of the context of the open frame is one its shape does not define.',
     );
+  });
+});
+
+describe("the absent cells of a sparse batch's frame", () => {
+  const unreadable = (pointer: string) => refusal("frame-value-unreadable", "result.next", "answer", pointer);
+
+  /** What reading `frame` as the batch of a result that states sparse rows, or not, threw. */
+  function refusedBy(frame: Json, sparseRows = true): readonly FrameRefusal[] {
+    try {
+      sparseBatchOfFrame(frame as Parameters<typeof sparseBatchOfFrame>[0], sparseRows);
+    } catch (error) {
+      if (error instanceof FrameRefusalError) return error.refusals;
+      throw error;
+    }
+    throw new Error("The frame was expected to be refused, and it was read.");
+  }
+
+  test("a batch frame's absent pairs restore an absent cell in each place, and a frame with none is read as it is", () => {
+    const label = marker();
+    const read = sparseBatchOfFrame(
+      {
+        rows: [
+          [1, null, label],
+          [2, "Fault", null],
+        ],
+        done: true,
+        absent: [
+          [0, 1],
+          [1, 2],
+        ],
+      },
+      true,
+    );
+
+    expect(Object.keys(read).sort()).toEqual(["done", "rows"]);
+    expect(read.done).toBe(true);
+    expect(read.rows.map((row) => row.map((cell) => (cell === undefined ? "absent" : cell)))).toEqual([
+      [1, "absent", label],
+      [2, "Fault", "absent"],
+    ]);
+    expect(Object.hasOwn(read.rows[0] as object, 1)).toBe(true);
+    // A null the frame does not name as absent stays a null.
+    expect(sparseBatchOfFrame({ rows: [[1, null]], done: false }, true)).toEqual({ rows: [[1, null]], done: false });
+    expect(sparseBatchOfFrame({ rows: [[1, null]], done: false }, false)).toEqual({ rows: [[1, null]], done: false });
+  });
+
+  test("an absent list the frame should not carry is refused: out of range, out of order, repeated, at a cell that is not null, on a result not stated sparse", () => {
+    const rows = (): unknown[][] => [
+      [1, null, null],
+      [2, null, marker()],
+    ];
+    const cases: readonly (readonly [Json, readonly FrameRefusal[]])[] = [
+      [{ rows: rows(), done: true, absent: [[2, 0]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [[0, 3]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [[0, -1]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [[0, 1.5]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [[0, 1, 2]] }, [unreadable("/absent/0")]],
+      [
+        {
+          rows: rows(),
+          done: true,
+          absent: [
+            [0, 2],
+            [0, 1],
+          ],
+        },
+        [unreadable("/absent/1")],
+      ],
+      [
+        {
+          rows: rows(),
+          done: true,
+          absent: [
+            [1, 1],
+            [0, 1],
+          ],
+        },
+        [unreadable("/absent/1")],
+      ],
+      [
+        {
+          rows: rows(),
+          done: true,
+          absent: [
+            [0, 1],
+            [0, 1],
+          ],
+        },
+        [unreadable("/absent/1")],
+      ],
+      [{ rows: rows(), done: true, absent: [[1, 2]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [[0, 0]] }, [unreadable("/absent/0")]],
+      [{ rows: rows(), done: true, absent: [] }, [unreadable("/absent")]],
+    ];
+    for (const [frame, refused] of cases) expect(refusedBy(frame)).toEqual(refused);
+    expect(refusedBy({ rows: rows(), done: true, absent: [[0, 1]] }, false)).toEqual([unreadable("/absent")]);
   });
 });

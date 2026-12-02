@@ -4,6 +4,7 @@
  * the form a legacy provider returns it, so every reader of a legacy result reads a package's with the code it has.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { packageRows } from "@/lib/api/package-rows";
 
 /** The one cell `value` is answered as, in a row of one column. */
@@ -112,5 +113,44 @@ describe("packageRows", () => {
     answered.list.push(3);
     answered.doc.k = "changed";
     expect(source).toEqual({ list: [1, 2], doc: { k: "v" } });
+  });
+
+  test("an absent cell of a sparse page leaves its key out of the row", () => {
+    const label = randomUUID();
+    const rows = packageRows(
+      ["id", "state", "value"],
+      [
+        ["a", undefined, 1],
+        [undefined, label, undefined],
+        [undefined, undefined, undefined],
+      ],
+      { sparseRows: true },
+    );
+
+    expect(rows).toEqual([{ id: "a", value: 1 }, { state: label }, {}]);
+    expect(Object.hasOwn(rows[0] ?? {}, "state")).toBe(false);
+    expect(Object.keys(rows[1] ?? {})).toEqual(["state"]);
+    expect(JSON.stringify(rows)).toBe(`[{"id":"a","value":1},{"state":"${label}"},{}]`);
+  });
+
+  test("a null cell stays a null member, in a sparse page and in any other", () => {
+    for (const options of [{ sparseRows: true }, { sparseRows: false }, undefined]) {
+      const rows = packageRows(["id", "state"], [["a", null]], options);
+
+      expect(rows).toEqual([{ id: "a", state: null }]);
+      expect(Object.hasOwn(rows[0] ?? {}, "state")).toBe(true);
+    }
+    // A nested object's undefined member is left out in either, as it is today.
+    expect(packageRows(["doc"], [[{ a: 1, b: undefined }]], { sparseRows: true })).toEqual([{ doc: { a: 1 } }]);
+  });
+
+  test("an undefined cell of a page not stated sparse is refused as a host defect", () => {
+    for (const options of [{ sparseRows: false }, undefined]) {
+      expect(() => packageRows(["id", "state"], [["a", undefined]], options)).toThrow(
+        "Studio cannot answer a value of type undefined in a provider package's result cell: the host's pump admits only the value codec's domain, so meeting one is a defect of the host, or of a package that changed a row after the pump measured it.",
+      );
+    }
+    // Inside a cell, an undefined element is refused in a sparse page too: only a row's own cell can be absent.
+    expect(() => packageRows(["list"], [[[1, undefined]]], { sparseRows: true })).toThrow("a value of type undefined");
   });
 });

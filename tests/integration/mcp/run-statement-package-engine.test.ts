@@ -34,8 +34,10 @@ import {
   type OpenContext,
   rowsSource,
   type SocketEgress,
+  sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import { PROVIDER_PROFILE_DENY_CODES, providerError } from "@libredb/provider-sdk/errors";
+import { encodeValue } from "@libredb/provider-sdk/values";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { getServerAuditBuffer } from "@/lib/audit";
@@ -57,6 +59,7 @@ import {
   MCP_ENGINE_ERROR_PREFIX,
   MCP_PROVIDER_BYTE_CAP,
   MCP_PROVIDER_ROW_CAP,
+  MCP_RESULT_CAP_BYTES,
   providerTextNotice,
 } from "@/lib/mcp/output";
 import {
@@ -87,6 +90,7 @@ import {
   setHooks,
 } from "../../helpers/package-session-fixture";
 import { CELL_BIG_DIGITS, CELL_INSTANT_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
+import { SPARSE_COLUMNS, sparseDocumentRows } from "../../helpers/package-sparse-rows";
 import { VECTOR_RESULT_COLUMNS, vectorResultRow } from "../../helpers/package-vector-result";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
@@ -1059,6 +1063,48 @@ describe("a provider package's engine on its own language's MCP statement tool",
     }
   });
 
+  test("a package engine's sparse rows reach an MCP client with each member a row lacks left out, byte equal to a legacy engine's encoding of the same rows", async () => {
+    const rows = sparseDocumentRows(40);
+    hooksFor(CODE, {
+      execute: () =>
+        Promise.resolve({
+          ...(answerOf([]) as Record<string, unknown>),
+          results: [sparseRowsSource(SPARSE_COLUMNS, rows.positional)],
+        }),
+    });
+    const answered = await call(CODE, listedOf(CODE), '{"read":"topics"}');
+
+    expect(answered.isError).toBeUndefined();
+    // A legacy engine cannot be put on a planted language's tool, so the oracle is the encoding of its rows.
+    const legacy = JSON.stringify(encodeValue(rows.keysAbsent));
+    expect(JSON.stringify(encodeValue(rows.keysUndefined))).toBe(legacy);
+    expect(JSON.stringify(answered.structuredContent?.rows)).toBe(legacy);
+    expect(answered.content.map((block) => block.text).join("\n")).toContain(legacy);
+    // A stored null stays a null member, and the columns still name every column the result declared.
+    expect(legacy).toContain('"c13":null');
+    expect(answered.structuredContent?.columns).toEqual(SPARSE_COLUMNS.map(({ name }) => ({ name })));
+    expect(answered.structuredContent).toMatchObject({ row_count: 40, truncated: false, truncated_by: null });
+  });
+
+  test("sparse rows that fit the result cap are answered whole where the same rows with nulls are cut by bytes", async () => {
+    const rows = sparseDocumentRows(100);
+    const answerWith = (source: unknown) => () =>
+      Promise.resolve({ ...(answerOf([]) as Record<string, unknown>), results: [source] });
+
+    hooksFor(CODE, { execute: answerWith(sparseRowsSource(SPARSE_COLUMNS, rows.positional)) });
+    const sparse = await call(CODE, listedOf(CODE), '{"read":"topics"}', { max_rows: 100 });
+    hooksFor(CODE, { execute: answerWith(rowsSource(SPARSE_COLUMNS, rows.nulled)) });
+    const nulled = await call(CODE, listedOf(CODE), '{"read":"topics"}', { max_rows: 100 });
+
+    expect(sparse.isError).toBeUndefined();
+    expect(sparse.structuredContent).toMatchObject({ row_count: 100, truncated: false, truncated_by: null });
+    expect(JSON.stringify(sparse.structuredContent?.rows)).toBe(JSON.stringify(encodeValue(rows.keysAbsent)));
+    expect(sparse.structuredContent?.byte_size as number).toBeLessThanOrEqual(MCP_RESULT_CAP_BYTES);
+    expect(nulled.isError).toBeUndefined();
+    expect(nulled.structuredContent).toMatchObject({ truncated: true, truncated_by: "result_bytes" });
+    expect(nulled.structuredContent?.row_count as number).toBeLessThan(100);
+  });
+
   test("a stopped wait releases the call at its deadline while the package's open runs on", async () => {
     const reached = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -1240,6 +1286,49 @@ describe("a provider package's SQL engine on run_read_query", () => {
         expect(answer.content.map(({ text }) => text)).toEqual(refusedOpenText(SQL, SQL_ARM(), code, words, secret));
       },
     );
+  });
+
+  test("a package SQL engine's null cell stays a null member on run_read_query", async () => {
+    const label = randomUUID();
+    hooksFor(SQL, {
+      execute: () =>
+        Promise.resolve({
+          results: [rowsSource([{ name: "n" }, { name: "m" }], [[label, null]])],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const answered = await call(SQL, listedOf(SQL), "VALUES (1)", {}, { arm: SQL_ARM() });
+
+    expect(answered.isError).toBeUndefined();
+    expect(answered.structuredContent?.rows).toEqual([{ n: label, m: null }]);
+    expect(answered.content.map((block) => block.text).join("\n")).toContain(`[{"n":"${label}","m":null}]`);
+  });
+
+  test("a package SQL engine's undefined cell is refused as it is today, and no row is answered", async () => {
+    hooksFor(SQL, {
+      execute: () =>
+        Promise.resolve({
+          results: [rowsSource([{ name: "n" }, { name: "m" }], [[randomUUID(), undefined]])],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const answered = await call(SQL, listedOf(SQL), "VALUES (1)", {}, { arm: SQL_ARM() });
+
+      expect(answered.isError).toBe(true);
+      expect(answered.structuredContent?.rows).toBeUndefined();
+      // The pump refuses the cell with the value codec's error, which the code-only grant answers by its code.
+      expect(answered.content.map((block) => block.text)).toEqual([
+        "The provider package's execute failed (INTERNAL_ERROR); the server's log holds its words.",
+      ]);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   test("a database named on a package engine's connection is refused before its session opens", async () => {
