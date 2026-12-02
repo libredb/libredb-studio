@@ -460,6 +460,29 @@ describe("the query path", () => {
     const whole = await provider.execute('POST /collections/docs/points/scroll\n{"limit": 2, "with_vector": false}');
     expect(whole.boundApplied).toBeUndefined();
   });
+
+  test("a scroll whose points hold different payload keys is served, a key a point lacks answered as null as the legacy provider answered it", async () => {
+    const answer = JSON.stringify({
+      result: {
+        points: [
+          { id: 1, payload: { alpha: 6, beta: null } },
+          { id: 2, payload: { gamma: "x" } },
+          { id: 3, payload: {} },
+        ],
+        next_page_offset: null,
+      },
+      status: "ok",
+      time: 0,
+    });
+    const { provider } = await connected(answering("scroll_points", json(200, answer)));
+    const served = await provider.query('POST /collections/docs/points/scroll\n{"limit": 3, "with_vector": false}');
+    expect(served.fields).toEqual(["id", "alpha", "beta", "gamma"]);
+    expect(served.rows.map((row) => Object.assign({}, row))).toEqual([
+      { id: "1", alpha: 6, beta: null, gamma: null },
+      { id: "2", alpha: null, beta: null, gamma: "x" },
+      { id: "3", alpha: null, beta: null, gamma: null },
+    ]);
+  });
 });
 
 describe("the call's time and its stop words", () => {
