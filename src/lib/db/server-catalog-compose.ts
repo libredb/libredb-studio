@@ -15,7 +15,7 @@
  * - `fence-alias`: a fence alias that is a bundled alias or engine id, another admitted package's alias, or another
  *   admitted package's engine id, the package serving that engine a claimant too;
  * - `query-dialect`, `tab-type` and `editor-language`: a query dialect row, a tab type's editor language or an editor
- *   language's accent and console stated otherwise than Studio's bundled catalog states it; a key the bundled catalog
+ *   language's accent, console and console data stated otherwise than Studio's bundled catalog states it; a key the bundled catalog
  *   does not state refuses every admitted claimant of it unless they all state it alike;
  * - `statement-language`: a statement language an admitted engine is granted as its own data's name (its register row
  *   reviewing that data) that a legacy engine of Studio's bundled catalog is granted or states as data, the module

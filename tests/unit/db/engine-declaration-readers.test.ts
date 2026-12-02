@@ -283,7 +283,7 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     path: "src/lib/db/editor-language/index.ts",
     members: ["editor.language"],
     reason:
-      "each editor language's accent and console, read from the generated editor language record and composed with Studio's code of each language",
+      "each editor language's accent, console and console data, read from the generated editor language record and composed with Studio's code of each language or, for a console stated as data, from that data",
   },
   {
     path: "src/lib/db/engine-catalog/catalog.generated.ts",

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import {
   EDITOR_LANGUAGES,
   type EditorLanguage,
+  declaredConsoleLanguages,
   formatterForLanguage,
   registerEditorCompletions,
   registerEditorLanguages,
@@ -565,10 +566,11 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     }, []);
 
     const handleBeforeMount = (monacoInstance: typeof Monaco) => {
-      // Every language Monaco does not ship, from the editor language registry, each idempotent, so a tab of any
-      // of them highlights as its own language instead of as JSON or SQL. The rows are the only input, so nothing
-      // here names a language.
+      // Every language Monaco does not ship, from the editor language registry, then each console a served package
+      // engine states as data in the page's catalog, each idempotent, so a tab of any of them highlights as its own
+      // language instead of as JSON or SQL. The rows are the only input, so nothing here names a language.
       registerEditorLanguages(monacoInstance);
+      registerEditorLanguages(monacoInstance, declaredConsoleLanguages(engineCatalog));
 
       // Suppress Monaco's "Canceled" errors in console (with cleanup tracking)
       if (!originalConsoleErrorRef.current) {

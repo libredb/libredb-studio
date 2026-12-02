@@ -4,7 +4,8 @@
  * that gives the name its meaning:
  *
  * - Monaco languages, the keys of `BUNDLED_EDITOR_LANGUAGES`, the server-safe table of the editor languages; the
- *   browser's `EDITOR_LANGUAGES` refuses at load every one it holds no code for;
+ *   browser's `EDITOR_LANGUAGES` refuses at load every one it holds neither code nor console data for, and a package's
+ *   Monaco id stated with its console as data is held by that data instead (`unheldNamePointers`);
  * - formatter languages, `FORMATTER_LANGUAGES`, the ones Studio's own engines state;
  * - explain formats, `EXPLAIN_FORMATS`, the formats Studio holds an explain strategy for;
  * - query languages, the keys of `QUERY_LANGUAGE_TAB_TYPES`, the languages Studio holds a tab type for.

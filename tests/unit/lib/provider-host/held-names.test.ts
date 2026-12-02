@@ -5,6 +5,7 @@
  * engine states a dialect, which no case's answer reads.
  */
 import { describe, expect, test } from "bun:test";
+import type { ConsoleData } from "@libredb/provider-sdk/manifest";
 import { type HeldNames, type NamingEngine, unheldNamePointers } from "@/lib/provider-host/held-names";
 
 const HELD: HeldNames = Object.freeze({
@@ -131,5 +132,31 @@ describe("unheldNamePointers", () => {
 
     expect(unheldNamePointers({ ...unheld, sqlText: null }, HELD)).toEqual(["/editor/explainFormat"]);
     expect(unheldNamePointers(unheld, HELD)).toEqual(["/editor/explainFormat", "/sqlText/grammar/formatterLanguage"]);
+  });
+
+  test("a Monaco id an engine states with its console as data is held by that data, and the same id with no data is not", () => {
+    const consoleData: ConsoleData = {
+      dialect: {
+        methods: ["GET"],
+        pathPrefix: "/",
+        shortForm: false,
+        commentMarkers: ["#"],
+        bodyComments: false,
+        maxTextBytes: 4096,
+        maxDepth: 32,
+        maxNodes: 4096,
+        maxNumericLeaves: 262_144,
+        maxScalarLeaves: 32_768,
+      },
+      routes: [{ method: "GET", template: "items", op: "items", class: "read", params: [], query: [], body: "none" }],
+    };
+    const unheldConsole = engine((draft) => (draft.monacoId = "unheld-console"));
+    const stating: NamingEngine = {
+      ...unheldConsole,
+      editor: { ...unheldConsole.editor, language: { ...unheldConsole.editor.language, consoleData } },
+    };
+
+    expect(unheldNamePointers(stating, HELD)).toEqual([]);
+    expect(unheldNamePointers(unheldConsole, HELD)).toEqual(["/editor/language/monacoId"]);
   });
 });

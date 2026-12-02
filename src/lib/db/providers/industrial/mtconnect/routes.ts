@@ -218,6 +218,20 @@ export const MTC_REFUSED_KEYS: Readonly<Record<string, string>> = Object.freeze(
  * The dialect the console editor declares. `shortForm` is false: a request line names a route from
  * the prefix, so there is one spelling of each route and no second one to parse.
  *
+ * THE EDITOR READS THE DECLARATION, NOT THIS CONSTANT (#2908). MTConnect's declaration states this
+ * dialect and `MTC_CONSOLE_ROUTES` as data, in `editor.language.consoleData`, and the editor
+ * language registry composes the console from that data; `console-view.test.ts` holds the data to
+ * these two constants byte for byte, so the editor still cannot offer a route the guard refuses.
+ *
+ * NO FORMATTER: the console formatter is the HTTP grammar's, which writes a method, a route and a
+ * JSON body, and this dialect has no body at all. The SQL and JSON formatters both rewrite a URL
+ * line.
+ *
+ * Its accent, which the declaration states in `editor.language.accent`, is the `-alt` step of the
+ * steel grey the `industrial/` family carries, its identity hue everywhere else in the product. Its
+ * nearest neighbour is kubectl's teal-alt at 0.086 in OKLab in light and Oxia's purple-alt at 0.111
+ * in dark, and it is none of the rail's three status hues.
+ *
  * `maxTextBytes` is not the path's own ceiling. MEASURED on the pinned agent with a raw socket: the
  * agent accepted a request whose whole header block was 8,153 bytes and answered nothing at all,
  * closing the connection with zero bytes written, at 8,216. The limit is on the header block, so a

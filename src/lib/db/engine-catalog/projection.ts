@@ -35,10 +35,11 @@
  * The query editor facts answer, per query dialect, the row its declarations state (`editor.dialect`), its tab type the
  * dialect's name; per tab type, the Monaco language its tabs render in (`editor.language.monacoId`), the tab type a
  * declaration's tabs open under being its dialect's name or, for a declaration with no dialect, its query language's
- * tab type; and per Monaco language, its accent and whether it is a console dialect (`editor.language.accent` and
- * `console`). Several declarations may state one dialect, one tab type or one language, and each must state it alike:
- * a dialect stated with different rows, a tab type stated in different languages and a language stated with a
- * different accent or console are refused by name, naming both engines, before any entry is built. The dialect, tab
+ * tab type; and per Monaco language, its accent, whether it is a console dialect and, where the declaration states it,
+ * the console's dialect and routes as data (`editor.language.accent`, `console` and `consoleData`). Several
+ * declarations may state one dialect, one tab type or one language, and each must state it alike: a dialect stated with
+ * different rows, a tab type stated in different languages and a language stated with a different accent, console or
+ * console data are refused by name, naming both engines, before any entry is built. The dialect, tab
  * type and Monaco language vocabularies are closed, so the SDK's validator refuses a value outside them.
  *
  * The SQL text answers, per engine, whether its statement text is SQL, its grammar facts, its update target words and
@@ -122,6 +123,7 @@
  */
 import type {
   ConnectBudget,
+  ConsoleData,
   CredentialWarning,
   DialectRequests,
   Editor,
@@ -424,10 +426,14 @@ export interface DialectEditorEntry {
   readonly monacoId: string;
 }
 
-/** One Monaco language's facts: the accent an agent answer's statement block takes, and whether it is a console. */
+/**
+ * One Monaco language's facts: the accent an agent answer's statement block takes, whether it is a console, and the
+ * console's dialect and routes where its declaration states them as data, a member absent otherwise.
+ */
 export interface EditorLanguageEntry {
   readonly accent: EditorAccent;
   readonly console: boolean;
+  readonly consoleData?: ConsoleData;
 }
 
 /**
@@ -725,8 +731,8 @@ function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEn
  * declaration authors.
  *
  * @throws {Error} When two declarations state the same `id`, naming it; and, declarations taken in ascending id order,
- * when a later one states a dialect with another row, a tab type in another language or a language with another accent
- * or console than an earlier one, naming the dialect, tab type or language and both engines; and when a declaration
+ * when a later one states a dialect with another row, a tab type in another language or a language with another accent,
+ * console or console data than an earlier one, naming the dialect, tab type or language and both engines; and when a declaration
  * with no dialect states a query language Studio holds no tab type for, naming the engine and the language.
  */
 export function projectQueryEditorFacts(declarations: readonly AuthoredDeclaration[]): QueryEditorFacts {
@@ -741,7 +747,11 @@ export function projectQueryEditorFacts(declarations: readonly AuthoredDeclarati
     const tabType = dialect === null ? languageTabType(id, language.queryLanguage) : dialect.name;
     const tabEditor = Object.freeze({ monacoId: language.monacoId });
     stateOnce(editors, { key: tabType, value: tabEditor, id }, "tab type", "in different editor languages");
-    const facts = Object.freeze({ accent: language.accent, console: language.console });
+    const facts = frozenCopy<EditorLanguageEntry>({
+      accent: language.accent,
+      console: language.console,
+      ...(language.consoleData === undefined ? {} : { consoleData: language.consoleData }),
+    });
     stateOnce(
       languages,
       { key: language.monacoId, value: facts, id },
