@@ -13,7 +13,7 @@ import {
 } from "@/lib/db/connection-fields";
 import type { ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import type { FieldName } from "@libredb/provider-sdk/manifest";
+import type { DialogFieldName } from "@libredb/provider-sdk/manifest";
 import type { EngineCatalog, EngineField, EngineForm } from "../protocol";
 
 const PLACEABLE: ReadonlySet<ConnectionField> = new Set(PLACEABLE_FIELDS);
@@ -41,7 +41,7 @@ function dialogField(id: string, field: string): ConnectionField {
  * "none declared" one way.
  */
 function declared(
-  list: readonly { readonly field: FieldName; readonly text: string }[],
+  list: readonly { readonly field: DialogFieldName; readonly text: string }[],
   field: ConnectionField,
 ): string | null {
   const text = list.find((entry) => entry.field === field)?.text;

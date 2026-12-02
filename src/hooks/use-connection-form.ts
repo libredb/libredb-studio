@@ -23,7 +23,14 @@ import {
   sslPanelOffered,
   type ConnectionField,
 } from "@/lib/db-ui-config";
-import { connectionFieldStarts, type ConnectionFormSpec } from "@/lib/db/connection-form";
+import {
+  connectionFieldStarts,
+  type ConnectionFormSpec,
+  declaredFieldStarts,
+  dialogFieldDescriptor,
+  isDeclaredField,
+  savedDeclaredValues,
+} from "@/lib/db/connection-form";
 import {
   BODY_CONNECTION_FIELDS,
   type BodyConnectionField,
@@ -32,7 +39,7 @@ import {
   isBodyConnectionField,
   savedFieldValue,
 } from "@/lib/db/connection-fields";
-import { connectionFormLayout } from "@/lib/db/connection-field-layout";
+import { connectionFormLayout, type DrawnField } from "@/lib/db/connection-field-layout";
 import { servedPasteRows } from "@/lib/db/connection-string";
 import type { ImportedContext, ImportedField, ImportedSsl } from "@/lib/connection-import";
 import { databendNotAppliedNotice, parsePaste } from "@/lib/connection-string-parser";
@@ -67,6 +74,11 @@ import { credentialWarningFor } from "@/lib/db/credential-warnings";
  * `edited` is not "always written" — the form omits a value it has none for, which is
  * how turning TLS or the tunnel off actually clears them. It means the FORM decides.
  * `conditional` is preserved only while the related form setting remains unchanged.
+ *
+ * A field an engine declares for itself (`declaredFields` of its form) is no member of `DatabaseConnection`, so it has
+ * no row here: the form owns every field the chosen engine declares, as `edited`, and writes it by its declared save
+ * rule (`buildConnection`); a key the target holds that its engine does not declare is not carried, as no key outside
+ * this record is.
  */
 type FieldOwnership = "edited" | "preserved" | "conditional";
 
@@ -76,8 +88,8 @@ const DRAWN_FIELDS_EDITED = Object.fromEntries(BODY_CONNECTION_FIELDS.map((field
 >;
 
 const FIELD_OWNERSHIP: Record<keyof DatabaseConnection, FieldOwnership> = {
-  // Every field the dialog's one renderer draws: its box owns it, so emptying the box, or choosing None, has to CLEAR
-  // it. `preserved` would go on sending a credential, a context or a choice the user took away.
+  // Every core field the dialog's one renderer draws: its box owns it, so emptying the box, or choosing None, has to
+  // CLEAR it. `preserved` would go on sending a credential, a context or a choice the user took away.
   ...DRAWN_FIELDS_EDITED,
   id: "edited",
   name: "edited",
@@ -205,7 +217,7 @@ export const CONNECTION_FORM_DEFAULTS = {
   sshPassword: "",
   sshPrivateKey: "",
   sshPassphrase: "",
-  // Every field the dialog's one renderer draws, as the empty box; choosing an engine starts its form from
+  // Every core field the dialog's one renderer draws, as the empty box; choosing an engine starts its form from
   // `connectionFieldStarts`. A leftover credential, context or choice would reach the next connection, another server,
   // as one nobody typed for it, so each is reset with the rest.
   ...initialFieldValues(),
@@ -219,7 +231,8 @@ type ConnectionFormDefaults = typeof CONNECTION_FORM_DEFAULTS;
  * to `CONNECTION_FORM_DEFAULTS` fails the typecheck until someone decides which it is; see `startNewTarget`.
  */
 const TARGET_SCOPED: Record<keyof ConnectionFormDefaults, boolean> = {
-  // Every field the dialog's one renderer draws is typed for the server in the Host box, or names how to sign in to it.
+  // Every core field the dialog's one renderer draws is typed for the server in the Host box, or names how to sign in
+  // to it.
   ...(Object.fromEntries(BODY_CONNECTION_FIELDS.map((field) => [field, true])) as Record<BodyConnectionField, true>),
   type: false,
   name: false,
@@ -294,6 +307,51 @@ interface TestOutcome {
 /** A refusal's fix statement, as a key of the result the dialog shows, or nothing when the probe carried none. */
 function fixStatementOf(result: TestOutcome): { fixStatement?: string } {
   return result.fixStatement ? { fixStatement: result.fixStatement } : {};
+}
+
+/** The declared values of a form whose engine declares no field of its own, and of a closed dialog. */
+const NO_DECLARED_VALUES: Readonly<Record<string, string>> = Object.freeze({});
+
+/** Why the dialog refuses to edit a target holding a declared field's value that is not text (`declaredValueRefusal`). */
+export interface DeclaredValueRefusal {
+  readonly reason: "declared-value-not-text";
+  readonly sentence: string;
+}
+
+/**
+ * Why the dialog cannot edit `connection`, whose engine's form is `config`: the first field the engine declares for
+ * itself that holds a value that is not text, such as a number or a list a client wrote through the storage API, which
+ * the dialog could neither draw nor save without changing; null where each declared field holds text or nothing
+ * (absent or null). The sentence names the field by its label, never its value.
+ */
+function declaredValueRefusal(config: ConnectionFormSpec, connection: DatabaseConnection): DeclaredValueRefusal | null {
+  const record = connection as unknown as Readonly<Record<string, unknown>>;
+  for (const field of Object.keys(config.declaredFields ?? {})) {
+    const value = record[field];
+    if (value === undefined || value === null || typeof value === "string") continue;
+    return {
+      reason: "declared-value-not-text",
+      sentence: `This connection holds a value in ${dialogFieldDescriptor(config, field).label} that is not text, which the connection dialog cannot draw or save.`,
+    };
+  }
+  return null;
+}
+
+/**
+ * The declared values the form holds for `connection`, whose engine's form is `config`: each field its engine declares
+ * for itself as the connection holds it where it holds text, its start (`declaredFieldStarts`) otherwise.
+ */
+function declaredValuesOf(
+  config: ConnectionFormSpec,
+  connection: DatabaseConnection,
+): Readonly<Record<string, string>> {
+  const record = connection as unknown as Readonly<Record<string, unknown>>;
+  return Object.fromEntries(
+    Object.entries(declaredFieldStarts(config)).map(([field, start]) => {
+      const value = record[field];
+      return [field, typeof value === "string" ? value : start];
+    }),
+  );
 }
 
 /**
@@ -584,15 +642,26 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   // The Advanced accordion, drawn for an engine that places a field there.
   const [showAdvanced, setShowAdvanced] = useState(D.showAdvanced);
   /**
-   * Every field the dialog's one renderer draws, in one record keyed by field, as typed: each is held, reset, loaded
-   * for an edit, imported and saved by its descriptor (src/lib/db/connection-fields.ts), so a new field is a
-   * descriptor row and never a new piece of state here. A value is stored as typed, because the field's `save` rule
+   * Every core field the dialog's one renderer draws, in one record keyed by field, as typed: each is held, reset,
+   * loaded for an edit, imported and saved by its descriptor (src/lib/db/connection-fields.ts), so a new core field is
+   * a descriptor row and never a new piece of state here. A value is stored as typed, because the field's `save` rule
    * and the provider decide what of it is sent, and a provider's refusal names the field.
    */
   const [fieldValues, setFieldValues] = useState<BodyFieldValues>(initialFieldValues);
   /** One field's setter, stable across renders as a state setter is. */
   const setField = useCallback((field: BodyConnectionField, value: string) => {
     setFieldValues((current) => (current[field] === value ? current : { ...current, [field]: value }));
+  }, []);
+  /**
+   * Every field the chosen engine declares for itself (`declaredFields` of its form), in one record keyed by name, as
+   * typed: held beside `fieldValues` and never in it, since its names are the engine's own. Started for each new target
+   * from the engine's form (`declaredFieldStarts`), loaded for an edit from the target, emptied with every other
+   * connection field, and saved by each field's declared save rule (`buildConnection`).
+   */
+  const [declaredValues, setDeclaredValues] = useState<Readonly<Record<string, string>>>(NO_DECLARED_VALUES);
+  /** One declared field's setter, stable across renders as a state setter is. */
+  const setDeclaredValue = useCallback((field: string, value: string) => {
+    setDeclaredValues((current) => (current[field] === value ? current : { ...current, [field]: value }));
   }, []);
   // The login, read by name for the credential warning.
   const { user, password } = fieldValues;
@@ -706,29 +775,47 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
    * to edit sets the record directly.
    */
   const applyFieldValue = useCallback(
-    (forType: string, field: BodyConnectionField, value: string) => {
-      setField(field, value);
+    (forType: string, field: DrawnField, value: string) => {
+      if (isBodyConnectionField(field)) setField(field, value);
+      else setDeclaredValue(field, value);
       const config = formOf(forType);
       const starts = connectionFieldStarts(config);
+      const declaredStarts = declaredFieldStarts(config);
       for (const [shown, condition] of Object.entries(config.fieldShownWhen ?? {})) {
-        if (condition.field !== field || condition.equals === value) continue;
+        if (condition === undefined || condition.field !== field || condition.equals === value) continue;
+        // A declared field goes back to its start, a select with no None choice to its declared one.
+        if (isDeclaredField(config, shown)) {
+          setDeclaredValue(shown, declaredStarts[shown]);
+          continue;
+        }
         resetField(shown as keyof ConnectionFormDefaults);
         // A select with no None choice goes back to its start rather than to an empty box it cannot draw.
         if (isBodyConnectionField(shown) && starts[shown] !== "") setField(shown, starts[shown]);
       }
     },
-    [setField, resetField, formOf],
+    [setField, setDeclaredValue, resetField, formOf],
   );
   /** A drawn field's setter as the dialog's renderer calls it, for the type the dialog shows. */
   const setFieldValue = useCallback(
-    (field: BodyConnectionField, value: string) => applyFieldValue(chosenType(type), field, value),
+    (field: DrawnField, value: string) => applyFieldValue(chosenType(type), field, value),
     [type, applyFieldValue],
   );
   const resetConnectionFields = useCallback(() => {
     for (const key of Object.keys(CONNECTION_FORM_DEFAULTS) as (keyof ConnectionFormDefaults)[]) {
       resetField(key);
     }
+    // No engine's declared field is a connection-scoped default: the record is emptied whole.
+    setDeclaredValues(NO_DECLARED_VALUES);
   }, [resetField]);
+  /**
+   * Why the dialog cannot edit `target`: the page's engine catalog does not serve its type (`engineRefusal`), or a field
+   * its engine declares for itself holds a value that is not text (`declaredValueRefusal`); null where it can.
+   */
+  const targetRefusal = useCallback(
+    (target: DatabaseConnection) =>
+      engineRefusal(engineCatalog, target.type) ?? declaredValueRefusal(formOf(target.type), target),
+    [engineCatalog, formOf],
+  );
 
   /**
    * Opens the Advanced accordion where a field the type places there holds a value, so a loaded or imported value is
@@ -792,7 +879,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       withdrawTransientState();
       resetConnectionFields();
     }
-    if (editConnection && engineRefusal(engineCatalog, editConnection.type) === null) {
+    if (editConnection && targetRefusal(editConnection) === null) {
       setType(editConnection.type);
       setName(editConnection.name);
       setHost(editConnection.host || "localhost");
@@ -808,6 +895,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       const loaded = connectionFieldStarts(formOf(editConnection.type));
       for (const field of BODY_CONNECTION_FIELDS) loaded[field] = editConnection[field] ?? loaded[field];
       setFieldValues(loaded);
+      setDeclaredValues(declaredValuesOf(formOf(editConnection.type), editConnection));
       revealAdvanced(editConnection.type, loaded);
       // Overwritten, not set only when true: a connection that reads its catalog has to
       // show an unticked box, or the previously edited connection's choice is saved onto
@@ -903,6 +991,8 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
     (next: string, nextHost: string) => {
       for (const key of TARGET_SCOPED_FIELDS) resetField(key);
       setFieldValues(connectionFieldStarts(formOf(next)));
+      // Every declared field is typed for the server and the engine it was typed for.
+      setDeclaredValues(declaredFieldStarts(formOf(next)));
       setType(next);
       setHost(nextHost);
       setPort(formOf(next).defaultPort);
@@ -1038,6 +1128,9 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       const saved = addressedFields.has(field) ? savedFieldValue(field, fieldValues[field]) : undefined;
       if (saved !== undefined) Object.assign(savedFields, { [field]: saved });
     }
+    // Every field the engine declares for itself, by its declared save rule. Its names are the engine's own, never a
+    // core field's, so neither writes the other's.
+    Object.assign(savedFields, savedDeclaredValues(config, declaredValues));
 
     // A field the type hides under the values below (`fieldShownWhen`) is dropped last, so one saved Snowflake
     // connection holds one credential.
@@ -1114,6 +1207,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
     readOnly,
     allowInsecureAuth,
     fieldValues,
+    declaredValues,
     engineCatalog,
     formOf,
   ]);
@@ -1511,6 +1605,8 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
         }
       }
       setFieldValues(imported);
+      // An import fills core's fields only; the engine's declared fields start as a new form's do.
+      setDeclaredValues(declaredFieldStarts(formOf(engine)));
       revealAdvanced(engine, imported);
       const ssl = entry.ssl;
       if (ssl?.mode !== undefined) {
@@ -1587,15 +1683,17 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   return {
     /**
      * Why the edit target cannot be edited: the page's engine catalog does not serve its type, which is missing, not
-     * text or names no engine (FND-1), or names an engine only refused packages name, with the server's sentence. Null
-     * without a target and for a target of an engine the catalog serves, a provider package's included. Derived on
-     * every render, never stored.
+     * text or names no engine (FND-1), or names an engine only refused packages name, with the server's sentence; or a
+     * field its engine declares for itself holds a value that is not text (`declaredValueRefusal`). Null without a
+     * target and for a target the dialog can edit, a provider package's engine's included. Derived on every render,
+     * never stored.
      */
-    editRefusal: editConnection ? engineRefusal(engineCatalog, editConnection.type) : null,
+    editRefusal: editConnection ? targetRefusal(editConnection) : null,
     // Connection fields
     type,
     setType: chooseType,
     fieldValues,
+    declaredValues,
     setFieldValue,
     ...fieldsByName,
     name,

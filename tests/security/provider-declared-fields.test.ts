@@ -22,7 +22,7 @@ import { join } from "node:path";
 import ts from "typescript";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { REFUSED_CONNECTION_FIELDS, type ConnectionField } from "@/lib/db/connection-fields";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { CONNECTION_FORM, type DialogField } from "@/lib/db/connection-form";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider, readProviderDeclarations } from "@/lib/db/factory";
 import { providerFields } from "@/lib/db/provider-connection";
@@ -285,10 +285,10 @@ describe("a field its engine refuses is refused by core, by name, before the pro
 
 interface RequiredSecret {
   readonly type: DatabaseType;
-  readonly field: ConnectionField;
+  readonly field: DialogField;
   readonly sentence: string;
   /** The field and value that show it, when a `fieldShownWhen` condition does. */
-  readonly shownWhen?: { readonly field: ConnectionField; readonly equals: string };
+  readonly shownWhen?: { readonly field: DialogField; readonly equals: string };
   /** Whether that value is the controlling field's declared default, so a record without the field shows it too. */
   readonly byDefault: boolean;
 }
@@ -297,7 +297,8 @@ interface RequiredSecret {
 const REQUIRED_SECRETS: readonly RequiredSecret[] = Object.entries(CONNECTION_FORM).flatMap(([type, config]) =>
   config.connectionFields.flatMap((field) => {
     const sentence = config.fieldRules?.[field]?.required;
-    if (sentence === undefined || FIELD_CLASS[field] !== "secret") return [];
+    // Every bundled engine's field is one of core's: no bundled declaration declares a field of its own.
+    if (sentence === undefined || FIELD_CLASS[field as ConnectionField] !== "secret") return [];
     const shownWhen = config.fieldShownWhen?.[field];
     const byDefault = shownWhen !== undefined && config.fieldDefaults?.[shownWhen.field] === shownWhen.equals;
     return [{ type: type as DatabaseType, field, sentence, shownWhen, byDefault }];

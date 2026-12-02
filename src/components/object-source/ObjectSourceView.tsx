@@ -24,6 +24,8 @@ import { SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";
 import { isSourcePartStatement, isSourcePartUnavailable } from "@/lib/db/object-kinds";
 import { pathKey } from "@/lib/db/object-path";
 import { connectionResolutionKey } from "@/hooks/use-connection-payload";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { type ClientCatalog, declaredFieldNames } from "@/lib/catalog/client-catalog";
 import type {
   ObjectEditConsequenceClass,
   ObjectEditOutcome,
@@ -46,9 +48,16 @@ import type { DatabaseConnection } from "@/lib/types";
 // `loader.config` is idempotent, so the second call rewrites the same path with the same value.
 configureMonacoLoader();
 
-/** What a Source read depends on besides its address: the connection's identity, reach and Read-only (#1443). */
-function sourceReadKey(connection: DatabaseConnection): string {
-  return JSON.stringify([connection.id, connectionResolutionKey(connection), connection.readOnly === true]);
+/**
+ * What a Source read depends on besides its address: the connection's identity, reach and Read-only (#1443), its reach
+ * read with the fields its engine declares for itself in `catalog`.
+ */
+function sourceReadKey(connection: DatabaseConnection, catalog: ClientCatalog): string {
+  return JSON.stringify([
+    connection.id,
+    connectionResolutionKey(connection, declaredFieldNames(catalog, connection.type)),
+    connection.readOnly === true,
+  ]);
 }
 
 /**
@@ -567,6 +576,7 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
   } = props;
   const theme = useEffectiveTheme();
   const baseId = useId();
+  const engineCatalog = useEngineCatalog();
 
   /**
    * EVERY patch this pane writes, with ONE rule added in Phase 3 (#789, discussion #778).
@@ -622,7 +632,7 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
    * a check on the document rather than a race the reader cannot see.
    */
   const asked = useRef<Set<string>>(new Set());
-  const readFor = connection === null ? undefined : sourceReadKey(connection);
+  const readFor = connection === null ? undefined : sourceReadKey(connection, engineCatalog);
   /*
    * Read under settings the connection no longer has (#1443). Absent `readFor` is not judged: every
    * read this viewer issues records one, so only a document a caller handed in arrives without it.
@@ -660,7 +670,7 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
      * this object changed.
      */
     const tokenAtRead = refreshToken;
-    const readForAtRead = sourceReadKey(connection);
+    const readForAtRead = sourceReadKey(connection, engineCatalog);
     /*
      * No cleanup, no mounted guard and NO DROP, deliberately. A viewer unmounted by a tab
      * switch still writes its answer through `onChange`, and that is wanted rather than
@@ -702,7 +712,7 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
     );
     // `path` and `connection` are read through `address`; `reader` and `onChange` are documented
     // as stable, and a change in either is answered by the address guard rather than a re-issue.
-  }, [address, needsRead, held, refreshToken, connection, path, kind, reader, onChange]);
+  }, [address, needsRead, held, refreshToken, connection, engineCatalog, path, kind, reader, onChange]);
 
   /**
    * The SECOND entry, and the one round 1 left unguarded (#789).

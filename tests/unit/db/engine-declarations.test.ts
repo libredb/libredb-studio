@@ -2647,7 +2647,9 @@ describe("the census", () => {
         fieldDefaults: byField(d.connection.dialog.absentValues, (entry) => entry.value),
       };
       const controllers = new Set<ConnectionField>([
-        ...Object.values(form.fieldShownWhen ?? {}).map((condition) => condition.field),
+        ...Object.values(form.fieldShownWhen ?? {}).flatMap((condition) =>
+          condition === undefined ? [] : [condition.field as ConnectionField],
+        ),
         ...d.connection.dialog.shownWhen.map(({ when }) => when.field as ConnectionField),
       ]);
       return [...controllers].every((controller) => {
@@ -2911,6 +2913,8 @@ describe("the census", () => {
       defaultHost: "connection.defaults",
       showConnectionStringToggle: "connection.connectionString",
       connectionFields: "connection.fields",
+      declaredFields: "connection.declaredFields",
+      fieldClasses: "connection.declaredFields",
       dialogOrder: "connection.dialog.order",
       fieldLabels: "connection.dialog.labels",
       fieldHints: "connection.dialog.hints",

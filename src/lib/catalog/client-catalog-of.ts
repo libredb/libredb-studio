@@ -37,6 +37,7 @@ function clientGrantsOf(record: EngineRecord): ClientEngineGrants {
     readsSqlText: grants.readsSqlText,
     reviewedGrammar: grants.reviewedGrammar,
     confirmExemptForms: grants.confirmExemptForms,
+    connectionFieldClasses: grants.connectionFieldClasses,
   });
 }
 

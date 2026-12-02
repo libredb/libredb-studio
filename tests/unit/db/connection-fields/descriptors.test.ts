@@ -18,7 +18,9 @@ import {
 } from "@/lib/db/connection-fields";
 import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connection-field-layout";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { engineConnectionForm } from "@/lib/db-ui-config";
 import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
+import { DECLARING_ENGINE, declaredFieldsCatalog } from "../../../helpers/planted-declared-fields";
 
 /**
  * Every field a published engine declares: the bundled declarations' and the listed provider packages' manifests', since
@@ -243,6 +245,43 @@ describe("the connection form layout", () => {
   test("draws a group's members once, however the entry spreads them", () => {
     const layout = connectionFormLayout(spec(["host", "user", "database", "password"]), {});
     expect(layout.body.map(word)).toEqual(["address", "login(user,password)", "database"]);
+  });
+
+  test("a declared field takes its place in the engine's field order and is never grouped or placed behind Advanced", () => {
+    const form = engineConnectionForm(declaredFieldsCatalog(), DECLARING_ENGINE);
+    // routeMap is drawn while tenantRegion is eu, its absent value too.
+    expect(connectionFormLayout(form, {}).body.map(word)).toEqual([
+      "address",
+      "login(user,password)",
+      "database",
+      "tenantRegion",
+      "tenantPhrase",
+      "routeMap",
+      "viewNote",
+      "planNote",
+    ]);
+    expect(connectionFormLayout(form, { tenantRegion: "us" }).body.map(word)).toEqual([
+      "address",
+      "login(user,password)",
+      "database",
+      "tenantRegion",
+      "tenantPhrase",
+      "viewNote",
+      "planNote",
+    ]);
+    // A dialog order places a declared field among the core ones, the address row included.
+    const ordered = { ...form, dialogOrder: ["viewNote", "host", "user", "tenantRegion"] };
+    expect(connectionFormLayout(ordered, {}).body.map(word)).toEqual([
+      "viewNote",
+      "address",
+      "login(user,password)",
+      "tenantRegion",
+      "database",
+      "tenantPhrase",
+      "routeMap",
+      "planNote",
+    ]);
+    expect(connectionFormLayout(form, {}).advanced).toEqual([]);
   });
 
   test("draws nothing but the login row for an entry that takes nothing the renderer draws", () => {

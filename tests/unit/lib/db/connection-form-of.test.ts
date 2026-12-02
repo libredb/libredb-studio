@@ -15,6 +15,7 @@ import {
   composeServedForm,
   connectionFieldStarts,
   connectionFormOf,
+  declaredFieldStarts,
   sslPanelOffered,
 } from "@/lib/db/connection-form";
 import { initialFieldValues } from "@/lib/db/connection-fields";
@@ -24,6 +25,12 @@ import type { DatabaseType } from "@/lib/types";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { withDialogFacts } from "../../../helpers/package-catalog";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import {
+  DECLARED_FIELD_NAMES,
+  DECLARING_ENGINE,
+  declaredFieldsCatalog,
+  PHRASE_REQUIRED,
+} from "../../../helpers/planted-declared-fields";
 
 /**
  * `form` as JSON text: every function member left out (JSON drops a function) and every pattern as its text, for a deep
@@ -171,6 +178,102 @@ describe("connectionFormOf", () => {
     expect(() => composeServedForm(drawn, CONNECTION_FORM_FUNCTIONS)).toThrow(
       "acmeform declares a connection form entry for agentReadRoots, which Studio's connection dialog does not draw.",
     );
+  });
+});
+
+describe("a field an engine declares for itself", () => {
+  /** The planted declaring engine, as the browser's copy of its catalog holds it. */
+  function declaringEngine(): ClientEngine {
+    const engine = declaredFieldsCatalog().engines.find(({ id }) => id === DECLARING_ENGINE);
+    if (engine === undefined) throw new Error(`the planted catalog serves no ${DECLARING_ENGINE}`);
+    return engine;
+  }
+
+  test("a package engine's declared field is composed with its declared control, save rule, label and icon, and masked exactly where its granted class is secret", () => {
+    const form = connectionFormOf(declaringEngine());
+    expect(form.connectionFields).toEqual(["host", "port", "user", "password", "database", ...DECLARED_FIELD_NAMES]);
+    expect(Object.keys(form.declaredFields ?? {})).toEqual([...DECLARED_FIELD_NAMES]);
+    expect(form.declaredFields).toEqual({
+      tenantRegion: {
+        slot: "body",
+        save: "always",
+        label: "Region",
+        placeholder: "",
+        icon: "globe",
+        control: { kind: "select", offerNone: false },
+      },
+      // Secret, granted or not: a masked box whatever its declared typing.
+      tenantPhrase: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Tenant phrase",
+        placeholder: "",
+        icon: "key",
+        control: { kind: "text", typing: "secret", monospace: true },
+      },
+      routeMap: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Route map",
+        placeholder: "",
+        control: { kind: "textarea", rows: 7 },
+      },
+      // Granted public: drawn with its declared typing.
+      viewNote: {
+        slot: "body",
+        save: "trimmed",
+        label: "View note",
+        placeholder: "",
+        control: { kind: "text", typing: "free" },
+      },
+      // Declared identity, never granted: stored as secret, so masked.
+      planNote: {
+        slot: "body",
+        save: "typed",
+        label: "Plan note",
+        placeholder: "",
+        control: { kind: "text", typing: "secret" },
+      },
+    });
+    expect(form.fieldClasses).toEqual({
+      tenantRegion: "identity",
+      tenantPhrase: "secret",
+      routeMap: "public",
+      viewNote: "public",
+      planNote: "secret",
+    });
+    // The dialog entries naming a declared field are read as a core field's are.
+    expect(form.fieldLabels).toMatchObject({ tenantRegion: "Region", routeMap: "Route map" });
+    expect(form.fieldHints).toEqual({ routeMap: "One route per line." });
+    expect(form.fieldPlaceholders).toEqual({ viewNote: "a note for this view" });
+    expect(form.fieldOptions?.tenantRegion).toEqual([
+      { value: "eu", label: "Europe" },
+      { value: "us", label: "United States" },
+    ]);
+    expect(form.fieldShownWhen).toEqual({ routeMap: { field: "tenantRegion", equals: "eu" } });
+    expect(form.fieldDefaults).toEqual({ tenantRegion: "eu" });
+    expect(form.fieldRules?.tenantPhrase?.required).toBe(PHRASE_REQUIRED);
+    expect(Object.isFrozen(form.declaredFields)).toBe(true);
+    // A new form starts a select that offers no None at its declared absent value, every other declared field empty.
+    expect(declaredFieldStarts(form)).toEqual({
+      tenantRegion: "eu",
+      tenantPhrase: "",
+      routeMap: "",
+      viewNote: "",
+      planNote: "",
+    });
+  });
+
+  test("no shipped engine's composed form declares a field", () => {
+    for (const engine of bundledClientCatalog().engines) {
+      const form = connectionFormOf(engine);
+      expect([engine.id, form.declaredFields, form.fieldClasses]).toEqual([engine.id, undefined, undefined]);
+      expect([engine.id, engine.client.connection.declaredFields, engine.grants.connectionFieldClasses]).toEqual([
+        engine.id,
+        [],
+        [],
+      ]);
+    }
   });
 });
 

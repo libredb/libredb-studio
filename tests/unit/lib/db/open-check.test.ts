@@ -37,6 +37,12 @@ import * as typeId from "@/lib/db/type-id";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { TUNNEL_FAR_END } from "@/lib/types";
 import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../../../helpers/package-catalog";
+import {
+  DECLARED_FIELD_GRANTS,
+  DECLARING_ENGINE,
+  PHRASE_REQUIRED,
+  withPlantedDeclaredFields,
+} from "../../../helpers/planted-declared-fields";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -388,6 +394,24 @@ describe("the one ordered open check", () => {
     expect(beforeTunnel(UNGRANTED, connectionOf(UNGRANTED, { sshTunnel: { enabled: false, host: 7 } }))).toEqual(
       refusal(UNGRANTED, TUNNEL_TEXT),
     );
+  });
+
+  test("the open check refuses a blank required declared secret of a package engine with its declared sentence", () => {
+    const pkg = admittedFor("acme-open-declared", admittedManifest(DECLARING_ENGINE, withPlantedDeclaredFields));
+    const catalog = composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, DECLARING_ENGINE, DECLARED_FIELD_GRANTS)]),
+    );
+    const DECLARING = catalog.engines.get(DECLARING_ENGINE) as EngineRecord;
+    const open = (fields: Record<string, unknown>) =>
+      connectionOf(DECLARING, { host: "db.internal", port: 5432, ...fields });
+
+    expect(openRefusal(DECLARING, open({ tenantPhrase: "   " }))).toEqual(refusal(DECLARING, PHRASE_REQUIRED));
+    expect(openRefusal(DECLARING, open({}))).toEqual(refusal(DECLARING, PHRASE_REQUIRED));
+    expect(() => assertOpenable(DECLARING, open({ tenantPhrase: randomUUID() }), {}, "connect")).not.toThrow();
+    // A read of declarations never connects, so it is not refused for a blank secret.
+    expect(() => assertOpenable(DECLARING, open({}), {}, "declarations")).not.toThrow();
   });
 
   test("a check never reads typeIdRow", () => {

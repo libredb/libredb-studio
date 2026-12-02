@@ -125,6 +125,7 @@ import type {
   ConnectBudget,
   ConsoleData,
   CredentialWarning,
+  DeclaredConnectionField,
   DialectRequests,
   Editor,
   EditorAccent,
@@ -889,6 +890,8 @@ export interface ClientFactsSource {
   readonly catalog: CatalogEntry;
   readonly form: ConnectionFormEntry;
   readonly fields: EngineDeclaration["connection"]["fields"];
+  /** The fields the engine declares for itself, as its declaration states them; empty for every legacy engine. */
+  readonly declaredFields: EngineDeclaration["connection"]["declaredFields"];
   readonly refused: Readonly<Partial<Record<FieldName, string>>>;
   readonly credentialWarnings: readonly CredentialWarning[];
   readonly connectionStringAccepted: boolean;
@@ -916,11 +919,22 @@ export interface LanguageConfirmationEntry {
 }
 
 /**
+ * A field an engine declares for itself as the browser reads it: its name and how the connection dialog draws and saves
+ * it, never the class its declaration asks for, which is a claim. The class the browser reads is Studio's grant, served
+ * as the engine's `connectionFieldClasses` grant (`ClientEngineGrants` in src/lib/catalog/client-catalog.ts).
+ */
+export interface ClientDeclaredField {
+  readonly name: DeclaredConnectionField["name"];
+  readonly dialog: DeclaredConnectionField["dialog"];
+}
+
+/**
  * One engine's client facts: what the browser reads of the engine, every member declared data, frozen to its leaves and
  * JSON-serialisable.
  * - `displayName` and `location`: the engine's name and where it lives;
  * - `connection`: its connection form (`ConnectionFormEntry`) and its data-only connection tables a browser reads, the
- *   fields, the refused fields with their sentences, the credential warnings and the connection string flags;
+ *   fields, the fields it declares for itself with their dialogs (`ClientDeclaredField`, in declaration order), the
+ *   refused fields with their sentences, the credential warnings and the connection string flags;
  * - `connectionString`: its connection string offer, each function as its name;
  * - `editor`: its execution UI, its fence aliases, its query language, its explain format, its query dialect's name and
  *   row or null for each, the tab type its tabs open under (the dialect's name, else its query language's tab type,
@@ -950,6 +964,7 @@ export interface ClientFactsEntry {
   readonly connection: {
     readonly form: ConnectionFormEntry;
     readonly fields: EngineDeclaration["connection"]["fields"];
+    readonly declaredFields: readonly ClientDeclaredField[];
     readonly refused: Readonly<Partial<Record<FieldName, string>>>;
     readonly credentialWarnings: readonly CredentialWarning[];
     readonly connectionStringAccepted: boolean;
@@ -1026,6 +1041,9 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
     connection: Object.freeze({
       form: source.form,
       fields: source.fields,
+      declaredFields: Object.freeze(
+        source.declaredFields.map(({ name, dialog }) => Object.freeze({ name, dialog: frozenCopy(dialog) })),
+      ),
       refused: source.refused,
       credentialWarnings: source.credentialWarnings,
       connectionStringAccepted: source.connectionStringAccepted,
@@ -1071,12 +1089,13 @@ export function projectClientFacts(declarations: readonly ClientDeclaration[]): 
   const queryEditor = projectQueryEditorFacts(ordered);
   const languageData = projectStatementLanguageData(ordered);
   const sqlGenerators = projectSqlGenerators(ordered);
-  return recordOf(ordered, ({ id, editor, sqlWriting, migrationDdl, objects, facets }) =>
+  return recordOf(ordered, ({ id, connection, editor, sqlWriting, migrationDdl, objects, facets }) =>
     clientFactsOf({
       id,
       catalog: catalog[id],
       form: forms[id],
       fields: tables.fields[id],
+      declaredFields: connection.declaredFields,
       refused: tables.refused[id],
       // The projection holds a row only for an engine that declares a warning.
       credentialWarnings: tables.credentialWarnings[id] ?? Object.freeze([]),

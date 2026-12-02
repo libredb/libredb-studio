@@ -80,9 +80,12 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "declared-field-reserved",
   "declared-field-duplicate",
   "declared-field-unlisted",
+  "declared-field-label-missing",
+  "declared-secret-control",
   "dialog-entry-duplicate",
   "placement-missing",
   "options-missing",
+  "options-not-select",
   "option-value-duplicate",
   "shown-when-chained",
   "shown-when-value-not-an-option",
@@ -364,10 +367,11 @@ interface FieldVocabularies {
 /**
  * The rules of an engine's connection dialog the schema cannot state, at pointers under `at`. Every entry names a field
  * the engine takes, once per list. Every placeable and every select field the engine takes has its placement and its
- * choices, and no two choices of a field share a value. A condition reads a field with no condition of its own, and on
- * a field with choices names one of them. An absent value is for a field a condition reads and, where the field has
- * choices, is one of them; every select field a condition reads has one. Where an entry is repeated, the first is the
- * one the other rules read.
+ * choices, a select field being one of the contract's or a field the engine declares for itself with a select control,
+ * only a select field has choices, and no two choices of a field share a value. A condition reads a field with no
+ * condition of its own, and on a field with choices names one of them. An absent value is for a field a condition reads
+ * and, where the field has choices, is one of them; every select field a condition reads has one. Where an entry is
+ * repeated, the first is the one the other rules read.
  */
 function dialogRuleRefusals(
   connection: EngineDeclaration["connection"],
@@ -378,6 +382,10 @@ function dialogRuleRefusals(
   const { dialog } = connection;
   const base = `${at}/connection/dialog`;
   const fields = new Set<string>(connection.fields);
+  const declaredSelects = new Set<string>(
+    connection.declaredFields.filter((entry) => entry.dialog.control.kind === "select").map(({ name }) => name),
+  );
+  const isSelect = (field: string) => vocabularies.select.has(field) || declaredSelects.has(field);
   const entryLists = [
     ["labels", dialog.labels],
     ["hints", dialog.hints],
@@ -411,12 +419,15 @@ function dialogRuleRefusals(
       values.add(choice.value);
     });
     if (!choicesOf.has(entry.field)) choicesOf.set(entry.field, values);
+    if (fields.has(entry.field) && !isSelect(entry.field)) {
+      refusals.push(schemaRefusal("options-not-select", `${base}/options/${index}/field`));
+    }
   });
   connection.fields.forEach((field, index) => {
     if (vocabularies.placeable.has(field) && !placed.has(field)) {
       refusals.push(schemaRefusal("placement-missing", `${at}/connection/fields/${index}`));
     }
-    if (vocabularies.select.has(field) && !choicesOf.has(field)) {
+    if (isSelect(field) && !choicesOf.has(field)) {
       refusals.push(schemaRefusal("options-missing", `${at}/connection/fields/${index}`));
     }
   });
@@ -432,7 +443,7 @@ function dialogRuleRefusals(
     if (choices !== undefined && !choices.has(when.equals)) {
       refusals.push(schemaRefusal("shown-when-value-not-an-option", `${pointer}/equals`));
     }
-    if (vocabularies.select.has(when.field) && !absent.has(when.field)) {
+    if (isSelect(when.field) && !absent.has(when.field)) {
       refusals.push(schemaRefusal("absent-value-missing", `${pointer}/field`));
     }
   });
@@ -1845,7 +1856,11 @@ const PROTOTYPE_NAMES: readonly string[] = Object.freeze(Object.getOwnPropertyNa
  * core reads itself (the server markers it sets on a listed connection in code included) and the names of
  * `Object.prototype` (`declared-field-reserved`), and is declared once
  * (`declared-field-duplicate`); every declared name is one of the engine's `fields` (`declared-field-unlisted`), and
- * every name of `fields` outside the contract's field names has an entry (`field-not-declared`).
+ * every name of `fields` outside the contract's field names has an entry (`field-not-declared`). Every declared field
+ * has a label in the engine's dialog, since the dialog has no word of its own for it
+ * (`declared-field-label-missing`), and a field declared secret is drawn by a text box, the one control the dialog
+ * masks (`declared-secret-control`); a field declared public or identity may take any control, and is drawn unmasked
+ * where Studio grants its class, masked where Studio stores it as secret and its control is a text box.
  */
 function declaredFieldRefusals(
   connection: EngineDeclaration["connection"],
@@ -1855,8 +1870,14 @@ function declaredFieldRefusals(
   const refusals: SchemaRefusal[] = [];
   const fields = new Set<string>(connection.fields);
   const declared = new Set<string>();
-  connection.declaredFields.forEach(({ name }, index) => {
-    const pointer = `${at}/connection/declaredFields/${index}/name`;
+  const labelled = new Set<string>(connection.dialog.labels.map(({ field }) => field));
+  connection.declaredFields.forEach(({ name, dialog, class: declaredClass }, index) => {
+    const entry = `${at}/connection/declaredFields/${index}`;
+    if (!labelled.has(name)) refusals.push(schemaRefusal("declared-field-label-missing", entry));
+    if (declaredClass === "secret" && dialog.control.kind !== "text") {
+      refusals.push(schemaRefusal("declared-secret-control", `${entry}/dialog/control`));
+    }
+    const pointer = `${entry}/name`;
     const reserved =
       vocabularies.fieldNames.has(name) ||
       vocabularies.seedOnly.has(name) ||
@@ -2247,12 +2268,18 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The declared field name at ${at} is declared by an earlier entry.`;
     case "declared-field-unlisted":
       return `The declared field at ${at} is not one of the engine's connection fields.`;
+    case "declared-field-label-missing":
+      return `The declared field at ${at} has no label in the engine's connection dialog, and the dialog has no word of its own for it.`;
+    case "declared-secret-control":
+      return `The declared field at ${at} is declared secret and drawn by a control other than a text box, which the dialog cannot mask.`;
     case "dialog-entry-duplicate":
       return `The field named at ${at} already has an entry earlier in its list.`;
     case "placement-missing":
       return `The placeable field at ${at} has no placement in the engine's connection dialog.`;
     case "options-missing":
       return `The select field at ${at} has no choices in the engine's connection dialog.`;
+    case "options-not-select":
+      return `The field named at ${at} is not drawn as a select, so it takes no choices.`;
     case "option-value-duplicate":
       return `The choice value at ${at} repeats the value of an earlier choice of its field.`;
     case "shown-when-chained":

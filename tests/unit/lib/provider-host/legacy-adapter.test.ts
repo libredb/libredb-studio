@@ -196,7 +196,7 @@ describe("the legacy adapter's records", () => {
         dialogOffersUri: tables.dialogOffersUri[id],
       } as never);
 
-      const packaged = packageFieldRules(id, form, tables.fields[id] as readonly FieldName[]);
+      const packaged = packageFieldRules(id, form, tables.fields[id] as readonly FieldName[], []);
       const ruled = packaged.connectionFields;
       expect(engine.fieldRules.connectionFields.filter((field) => ruled.includes(field))).toEqual([...ruled]);
       expect(Object.keys(engine.fieldRules.fieldRules ?? {})).toEqual(Object.keys(packaged.fieldRules ?? {}));

@@ -7208,7 +7208,7 @@ describe("a seed configuration the server could not read (B37)", () => {
     });
     const seeds = hook.result.current.servedSeeds;
     hook.unmount();
-    const resolved = resolveAgentRunConnectionId(LOCAL_COPY, seeds);
+    const resolved = resolveAgentRunConnectionId(LOCAL_COPY, seeds, []);
     const view = render(<AgentRail connectionId={resolved} connectionName={LOCAL_COPY.name} />);
     return { view, seeds, resolved };
   };

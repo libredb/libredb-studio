@@ -977,29 +977,46 @@ describe("single-consumer contract members", () => {
     });
   });
 
-  test("the walk reads the declared field name branch as no contract member and refuses any other free-string branch", () => {
+  test("the walk reads a declared name branch at the fields and at a dialog list's field as no contract member", () => {
     const connectionNode = CONTRACT_SCHEMA.$defs.engineDeclaration.properties.connection;
-    const withFieldItems = (items: unknown, defs: Record<string, unknown> = {}) => ({
+    const declaredName = { type: "string", pattern: "^[a-z][A-Za-z0-9]{0,63}$" };
+    const DECLARED = { $ref: "#/$defs/declaredFieldName" };
+    /** The contract schema with `items` at the connection's fields and `label` at a dialog label's field. */
+    const withConnection = (items: unknown, label: unknown, defs: Record<string, unknown> = {}) => ({
       ...CONTRACT_SCHEMA,
       $defs: {
         ...CONTRACT_SCHEMA.$defs,
+        declaredFieldName: declaredName,
         ...defs,
         engineDeclaration: {
           ...CONTRACT_SCHEMA.$defs.engineDeclaration,
           properties: {
             ...CONTRACT_SCHEMA.$defs.engineDeclaration.properties,
-            connection: { ...connectionNode, properties: { fields: { type: "array", items } } },
+            connection: {
+              ...connectionNode,
+              properties: {
+                fields: { type: "array", items },
+                dialog: {
+                  type: "object",
+                  properties: {
+                    labels: {
+                      type: "array",
+                      items: { type: "object", properties: { field: label }, required: ["field"] },
+                    },
+                  },
+                  required: ["labels"],
+                },
+              },
+            },
           },
         },
       },
     });
-    const declaredName = { type: "string", pattern: "^[a-z][A-Za-z0-9]{0,63}$" };
-    const declaring = withFieldItems(
-      { anyOf: [{ $ref: "#/$defs/fieldName" }, { $ref: "#/$defs/declaredFieldName" }] },
-      { declaredFieldName: declaredName },
-    );
+    const either = { anyOf: [{ $ref: "#/$defs/fieldName" }, DECLARED] };
+    const declaring = withConnection(either, either);
 
-    // A name an engine declares for itself is no contract member: only the closed vocabulary's names count.
+    // A name an engine declares for itself is no contract member: only the closed vocabulary's names count, at the
+    // fields and at a dialog list's field alike, and the branch adds no optional member.
     const measured = measureFiles(
       {},
       {},
@@ -1009,22 +1026,70 @@ describe("single-consumer contract members", () => {
       ),
     );
     expect(measured.singleConsumers).toEqual({ "engines[].connection.fields=region": "alpha" });
-    // Any other free-string branch is refused, inline or behind a reference of another name.
-    const noEnum = `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches engines[].connection.fields[] and finds no string enum of field names there`;
-    expect(contractRefusal({}, withFieldItems({ anyOf: [{ $ref: "#/$defs/fieldName" }, { type: "string" }] }))).toBe(
-      noEnum,
+    expect(measured.branchForms).toEqual({});
+    const plain = measureFiles(
+      {},
+      {},
+      contractTree(
+        { ...declaration("alpha", ["host", "region", "brokerMode"]), ...declaration("gamma", ["host", "tenantNote"]) },
+        withConnection({ $ref: "#/$defs/fieldName" }, { $ref: "#/$defs/fieldName" }),
+      ),
     );
-    expect(
-      contractRefusal(
-        {},
-        withFieldItems(
+    expect(measured.baseline).toEqual(plain.baseline);
+
+    const LABEL = "engines[].connection.dialog.labels[].field";
+    const FIELDS = "engines[].connection.fields[]";
+
+    // At the fields, any other free-string branch is refused, inline or behind a reference of another name, and so is
+    // an empty anyOf, which reaches no name; the branch beside the declared name is still read.
+    const noEnum = `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches ${FIELDS} and finds no string enum of field names there`;
+    const freeStrings: unknown[] = [
+      { anyOf: [{ $ref: "#/$defs/fieldName" }, { type: "string" }] },
+      { anyOf: [{ $ref: "#/$defs/fieldName" }, { $ref: "#/$defs/otherName" }] },
+      { anyOf: [] },
+      { anyOf: [{ $ref: "#/$defs/otherName" }, DECLARED] },
+    ];
+    for (const other of freeStrings) {
+      expect({ other, at: contractRefusal({}, withConnection(other, either, { otherName: declaredName })) }).toEqual({
+        other,
+        at: noEnum,
+      });
+    }
+
+    // At a dialog list's field, any other anyOf holds branch forms, named as every other branching node's are.
+    const forms = measureFiles(
+      {},
+      {},
+      contractTree(
+        { ...declaration("alpha", ["host", "region", "brokerMode"]), ...declaration("gamma", ["host", "tenantNote"]) },
+        withConnection(
+          either,
           { anyOf: [{ $ref: "#/$defs/fieldName" }, { $ref: "#/$defs/otherName" }] },
-          { otherName: declaredName },
+          {
+            otherName: declaredName,
+          },
         ),
       ),
-    ).toBe(noEnum);
-    // An empty anyOf reaches no name.
-    expect(contractRefusal({}, withFieldItems({ anyOf: [] }))).toBe(noEnum);
+    );
+    expect(Object.keys(forms.branchForms)).toEqual([`${LABEL}|fieldName`, `${LABEL}|otherName`]);
+
+    // A declared name beside a branch that is not a reference alone is refused by name, at the fields and at a dialog
+    // list's field, in a oneOf as in an anyOf, since a branch form there would go uncounted.
+    const refusedAt = (keyword: string, at: string) =>
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk holds a ${keyword} at ${at} with a branch beside #/$defs/declaredFieldName that is not a reference alone, so a branch form there would go uncounted`;
+    for (const keyword of ["oneOf", "anyOf"]) {
+      for (const beside of [{ type: "string" }, { $ref: "#/$defs/fieldName", description: "a core name" }]) {
+        const node = { [keyword]: [DECLARED, beside] };
+        expect({ node, at: contractRefusal({}, withConnection(either, node)) }).toEqual({
+          node,
+          at: refusedAt(keyword, LABEL),
+        });
+        expect({ node, at: contractRefusal({}, withConnection(node, either)) }).toEqual({
+          node,
+          at: refusedAt(keyword, FIELDS),
+        });
+      }
+    }
   });
 
   const measureSchema = (extra: Files, schema: unknown, pending: readonly SecondConsumerPending[] = []) =>

@@ -994,6 +994,25 @@ function signInShaped(m: Json): void {
   connection.dialog.absentValues = [{ field: "authMethod", value: "keypair" }];
 }
 
+/** How the dialog draws a declared field the cases below do not look at: a free text box, saved as typed, no icon. */
+const TEXT_DIALOG = {
+  control: { kind: "text", typing: "free", monospace: false, numeric: false },
+  save: "typed",
+  icon: null,
+};
+
+/**
+ * The fixture with `entries` declared for its engine alone, each name appended to its fields and, unless `labelled` is
+ * false, labelled in its dialog.
+ */
+function declaringFields(entries: Json[], labelled = true): Json {
+  return manifest((m) => {
+    connectionOf(m).fields.push(...entries.map(({ name }) => name));
+    connectionOf(m).declaredFields = entries;
+    if (labelled) connectionOf(m).dialog.labels = entries.map(({ name }) => ({ field: name, text: `The ${name}` }));
+  });
+}
+
 describe("schema refusals", () => {
   test.each([
     ["at the top level", (m: Json) => (m.bogus = 1), ""],
@@ -1578,13 +1597,13 @@ describe("schema refusals", () => {
     ]);
   });
 
-  test("choices for a field that is not a select are refused as value-not-allowed", () => {
+  test("choices for a field that is not a select are refused as options-not-select", () => {
     const changed = manifest(
       (m) => (connectionOf(m).dialog.options = [{ field: "database", choices: [{ value: "a", label: "A" }] }]),
     );
 
     expect(refusalsFor(changed)).toEqual([
-      refusal("value-not-allowed", "/engines/0/connection/dialog/options/0/field"),
+      refusal("options-not-select", "/engines/0/connection/dialog/options/0/field"),
     ]);
   });
 
@@ -4421,7 +4440,8 @@ describe("rules the schema cannot state", () => {
     const declaring = (entries: Json[]) =>
       manifest((m) => {
         m.engines[0].connection.fields.push(...entries.map(({ name }) => name));
-        m.engines[0].connection.declaredFields = entries;
+        m.engines[0].connection.declaredFields = entries.map((entry) => ({ dialog: TEXT_DIALOG, ...entry }));
+        m.engines[0].connection.dialog.labels = entries.map(({ name }) => ({ field: name, text: name }));
       });
     const DECLARED = "/engines/0/connection/declaredFields";
 
@@ -4440,7 +4460,8 @@ describe("rules the schema cannot state", () => {
       refusalsFor(
         manifest((m) => {
           m.engines[0].connection.fields.push("brokerMode");
-          m.engines[0].connection.declaredFields = [{ name: "brokerMode" }];
+          m.engines[0].connection.declaredFields = [{ name: "brokerMode", dialog: TEXT_DIALOG }];
+          m.engines[0].connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
         }),
       ),
     ).toEqual([refusal("missing-key", `${DECLARED}/0`, "class")]);
@@ -4454,7 +4475,7 @@ describe("rules the schema cannot state", () => {
       refusalsFor(
         manifest((m) => {
           m.engines[0].connection.fields.push("Broker_mode");
-          m.engines[0].connection.declaredFields = [{ name: "Broker_mode", class: "public" }];
+          m.engines[0].connection.declaredFields = [{ name: "Broker_mode", class: "public", dialog: TEXT_DIALOG }];
         }),
       ),
     ).toEqual([
@@ -4478,7 +4499,7 @@ describe("rules the schema cannot state", () => {
     ]) {
       const reserved = manifest((m) => {
         if (!m.engines[0].connection.fields.includes(name)) m.engines[0].connection.fields.push(name);
-        m.engines[0].connection.declaredFields = [{ name, class: "public" }];
+        m.engines[0].connection.declaredFields = [{ name, class: "public", dialog: TEXT_DIALOG }];
       });
       const refusals = refusalsFor(reserved).filter(
         (found) => "rule" in found && found.rule === "declared-field-reserved",
@@ -4497,9 +4518,10 @@ describe("rules the schema cannot state", () => {
         manifest((m) => {
           m.engines[0].connection.fields.push("brokerMode");
           m.engines[0].connection.declaredFields = [
-            { name: "brokerMode", class: "public" },
-            { name: "brokerMode", class: "identity" },
+            { name: "brokerMode", class: "public", dialog: TEXT_DIALOG },
+            { name: "brokerMode", class: "identity", dialog: TEXT_DIALOG },
           ];
+          m.engines[0].connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
         }),
       ),
     ).toEqual([refusal("declared-field-duplicate", `${DECLARED}/1/name`)]);
@@ -4510,15 +4532,17 @@ describe("rules the schema cannot state", () => {
 
   test("a declared name in fields needs one declaration and a declaration needs its name in fields", () => {
     const undeclared = manifest((m) => m.engines[0].connection.fields.push("brokerMode"));
-    const unlisted = manifest(
-      (m) => (m.engines[0].connection.declaredFields = [{ name: "brokerMode", class: "identity" }]),
-    );
+    const unlisted = manifest((m) => {
+      m.engines[0].connection.declaredFields = [{ name: "brokerMode", class: "identity", dialog: TEXT_DIALOG }];
+    });
 
     expect(refusalsFor(undeclared)).toEqual([refusal("field-not-declared", "/engines/0/connection/fields/5")]);
     expect(refusalSentence(refusal("field-not-declared", "/engines/0/connection/fields/5"))).toBe(
       "The connection field at /engines/0/connection/fields/5 is not a field of the provider contract and no entry of the engine's declaredFields declares it.",
     );
+    // An unlisted entry has no label either, since a label may name only a field the engine takes.
     expect(refusalsFor(unlisted)).toEqual([
+      refusal("declared-field-label-missing", "/engines/0/connection/declaredFields/0"),
       refusal("declared-field-unlisted", "/engines/0/connection/declaredFields/0/name"),
     ]);
     expect(refusalSentence(refusal("declared-field-unlisted", "/engines/0/connection/declaredFields/0/name"))).toBe(
@@ -4527,6 +4551,209 @@ describe("rules the schema cannot state", () => {
     // A core field needs no declaration, and the fixture states none.
     expect(refusalsFor(manifest())).toEqual([]);
     expect(manifest().engines[0].connection.declaredFields).toEqual([]);
+  });
+
+  test("a declared field names how the dialog draws and saves it", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const select = { control: { kind: "select", offerNone: true }, save: "trimmed", icon: "globe" };
+    const textarea = { control: { kind: "textarea", rows: 8 }, save: "nonEmpty", icon: null };
+    const admitted = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("tenantRegion", "tenantPhrase", "routeMap");
+      connection.declaredFields = [
+        { name: "tenantRegion", class: "identity", dialog: select },
+        {
+          name: "tenantPhrase",
+          class: "secret",
+          dialog: {
+            control: { kind: "text", typing: "verbatim", monospace: true, numeric: false },
+            save: "nonEmpty",
+            icon: "key",
+          },
+        },
+        { name: "routeMap", class: "public", dialog: textarea },
+      ];
+      connection.dialog.labels = [
+        { field: "tenantRegion", text: "Region" },
+        { field: "tenantPhrase", text: "Phrase" },
+        { field: "routeMap", text: "Route map" },
+      ];
+      connection.dialog.options = [{ field: "tenantRegion", choices: [{ value: "eu", label: "Europe" }] }];
+    });
+    // Admitted: a declared field of each control, a select with its choices, every field labelled.
+    expect(refusalsFor(admitted)).toEqual([]);
+
+    // The dialog member is required, and each of its members.
+    expect(refusalsFor(declaringFields([{ name: "brokerMode", class: "public" }]))).toEqual([
+      refusal("missing-key", `${DECLARED}/0`, "dialog"),
+    ]);
+    const { save: _save, ...withoutSave } = TEXT_DIALOG;
+    expect(refusalsFor(declaringFields([{ name: "brokerMode", class: "public", dialog: withoutSave }]))).toEqual([
+      refusal("missing-key", `${DECLARED}/0/dialog`, "save"),
+    ]);
+    // A control outside the three, a text box asking to be masked, a compact text box (the smaller box with no label
+    // association, which would draw a declared secret unmasked), and a text area of one row or of 21 rows.
+    for (const control of [
+      { kind: "toggle", choices: ["a"], unset: "a" },
+      { ...TEXT_DIALOG.control, typing: "secret" },
+      { ...TEXT_DIALOG.control, compact: true },
+      { kind: "textarea", rows: 1 },
+      { kind: "textarea", rows: 21 },
+    ]) {
+      const refusals = refusalsFor(
+        declaringFields([{ name: "brokerMode", class: "public", dialog: { ...TEXT_DIALOG, control } }]),
+      );
+      expect({ control, refusals }).toEqual({
+        control,
+        refusals: [refusal("no-variant", `${DECLARED}/0/dialog/control`)],
+      });
+    }
+    // A save rule and an icon outside the dialog's own.
+    expect(
+      refusalsFor(
+        declaringFields([{ name: "brokerMode", class: "public", dialog: { ...TEXT_DIALOG, save: "upper" } }]),
+      ),
+    ).toEqual([refusal("value-not-allowed", `${DECLARED}/0/dialog/save`)]);
+    expect(
+      refusalsFor(
+        declaringFields([{ name: "brokerMode", class: "public", dialog: { ...TEXT_DIALOG, icon: "rocket" } }]),
+      ),
+    ).toEqual([refusal("value-not-allowed", `${DECLARED}/0/dialog/icon`)]);
+  });
+
+  test("a declared field needs a label, a declared select needs its choices, and a declared secret is a text box", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const select = { control: { kind: "select", offerNone: false }, save: "always", icon: null };
+    const textarea = { control: { kind: "textarea", rows: 4 }, save: "nonEmpty", icon: null };
+
+    const unlabelled = declaringFields([{ name: "brokerMode", class: "public", dialog: TEXT_DIALOG }], false);
+    expect(refusalsFor(unlabelled)).toEqual([refusal("declared-field-label-missing", `${DECLARED}/0`)]);
+    expect(refusalSentence(refusal("declared-field-label-missing", `${DECLARED}/0`))).toBe(
+      `The declared field at ${DECLARED}/0 has no label in the engine's connection dialog, and the dialog has no word of its own for it.`,
+    );
+
+    const choiceless = declaringFields([{ name: "brokerMode", class: "public", dialog: select }]);
+    expect(refusalsFor(choiceless)).toEqual([refusal("options-missing", "/engines/0/connection/fields/5")]);
+    const textWithChoices = manifest((m) => {
+      connectionOf(m).fields.push("brokerMode");
+      connectionOf(m).declaredFields = [{ name: "brokerMode", class: "public", dialog: TEXT_DIALOG }];
+      connectionOf(m).dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
+      connectionOf(m).dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+    });
+    expect(refusalsFor(textWithChoices)).toEqual([
+      refusal("options-not-select", "/engines/0/connection/dialog/options/0/field"),
+    ]);
+    expect(refusalSentence(refusal("options-not-select", "/engines/0/connection/dialog/options/0/field"))).toBe(
+      "The field named at /engines/0/connection/dialog/options/0/field is not drawn as a select, so it takes no choices.",
+    );
+
+    // A select a condition reads needs its absent value, as a core select does.
+    const conditioned = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("brokerMode");
+      connection.declaredFields = [{ name: "brokerMode", class: "public", dialog: select }];
+      connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
+      connection.dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+      connection.dialog.shownWhen = [{ field: "database", when: { field: "brokerMode", equals: "a" } }];
+    });
+    expect(refusalsFor(conditioned)).toEqual([
+      refusal("absent-value-missing", "/engines/0/connection/dialog/shownWhen/0/when/field"),
+    ]);
+
+    // A field declared secret is a text box the dialog can mask; a readable one may be any control.
+    for (const dialog of [select, textarea]) {
+      const secret = manifest((m) => {
+        const connection = connectionOf(m);
+        connection.fields.push("brokerMode");
+        connection.declaredFields = [{ name: "brokerMode", class: "secret", dialog }];
+        connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
+        connection.dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+      });
+      const refusals = refusalsFor(secret).filter(
+        (found) => "rule" in found && found.rule === "declared-secret-control",
+      );
+      expect({ dialog, refusals }).toEqual({
+        dialog,
+        refusals: [refusal("declared-secret-control", `${DECLARED}/0/dialog/control`)],
+      });
+    }
+    expect(refusalSentence(refusal("declared-secret-control", `${DECLARED}/0/dialog/control`))).toBe(
+      `The declared field at ${DECLARED}/0/dialog/control is declared secret and drawn by a control other than a text box, which the dialog cannot mask.`,
+    );
+    expect(refusalsFor(declaringFields([{ name: "brokerMode", class: "identity", dialog: textarea }]))).toEqual([]);
+  });
+
+  test("the dialog's labels, hints, placeholders, choices, rules and conditions may name a declared field the engine takes and no other", () => {
+    const select = { control: { kind: "select", offerNone: false }, save: "always", icon: null };
+    const declaring = (change: (connection: Json) => void) =>
+      manifest((m) => {
+        const connection = connectionOf(m);
+        connection.fields.push("brokerMode", "tenantNote");
+        connection.declaredFields = [
+          { name: "brokerMode", class: "public", dialog: select },
+          { name: "tenantNote", class: "public", dialog: TEXT_DIALOG },
+        ];
+        connection.dialog.labels = [
+          { field: "brokerMode", text: "Broker mode" },
+          { field: "tenantNote", text: "Note" },
+        ];
+        connection.dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
+        change(connection);
+      });
+
+    const admitted = declaring((connection) => {
+      connection.dialog.order = ["tenantNote", "host", "brokerMode"];
+      connection.dialog.hints = [{ field: "tenantNote", text: "A note." }];
+      connection.dialog.placeholders = [{ field: "tenantNote", text: "note" }];
+      connection.dialog.shownWhen = [{ field: "tenantNote", when: { field: "brokerMode", equals: "a" } }];
+      connection.dialog.absentValues = [{ field: "brokerMode", value: "a" }];
+      connection.fieldRules = [
+        { field: "tenantNote", required: "Note is required.", format: null, charRange: null, check: null },
+      ];
+    });
+    expect(refusalsFor(admitted)).toEqual([]);
+
+    // Each list naming a declared-form name the engine does not take is refused as field-undeclared.
+    const DIALOG = "/engines/0/connection/dialog";
+    const cases: [string, (connection: Json) => void, string][] = [
+      ["a label", (c) => c.dialog.labels.push({ field: "otherNote", text: "Other" }), `${DIALOG}/labels/2/field`],
+      ["a hint", (c) => (c.dialog.hints = [{ field: "otherNote", text: "h" }]), `${DIALOG}/hints/0/field`],
+      [
+        "a placeholder",
+        (c) => (c.dialog.placeholders = [{ field: "otherNote", text: "" }]),
+        `${DIALOG}/placeholders/0/field`,
+      ],
+      [
+        "an options entry",
+        (c) => c.dialog.options.push({ field: "otherNote", choices: [{ value: "a", label: "A" }] }),
+        `${DIALOG}/options/1/field`,
+      ],
+      ["an order item", (c) => (c.dialog.order = ["otherNote"]), `${DIALOG}/order/0`],
+      [
+        "a condition",
+        (c) => (c.dialog.shownWhen = [{ field: "otherNote", when: { field: "brokerMode", equals: "a" } }]),
+        `${DIALOG}/shownWhen/0/field`,
+      ],
+      [
+        "a field rule",
+        (c) => (c.fieldRules = [{ field: "otherNote", required: "r", format: null, charRange: null, check: null }]),
+        "/engines/0/connection/fieldRules/0/field",
+      ],
+    ];
+    for (const [name, change, pointer] of cases) {
+      const refusals = refusalsFor(declaring(change)).filter(
+        (found) => "rule" in found && found.rule === "field-undeclared",
+      );
+      expect({ name, refusals }).toEqual({ name, refusals: [refusal("field-undeclared", pointer)] });
+    }
+    // A name of neither form is refused by the schema at the entry's field.
+    expect(refusalsFor(declaring((c) => (c.dialog.hints = [{ field: "Other_note", text: "h" }])))).toEqual([
+      refusal("no-variant", `${DIALOG}/hints/0/field`),
+    ]);
+    // A placement stays a placeable field of core's: a declared field is drawn in the open.
+    expect(refusalsFor(declaring((c) => (c.dialog.placement = [{ field: "tenantNote", where: "advanced" }])))).toEqual([
+      refusal("value-not-allowed", `${DIALOG}/placement/0/field`),
+    ]);
   });
 
   test("a host path field that is not a seed-only field of its engine is refused as host-path-field-undeclared", () => {

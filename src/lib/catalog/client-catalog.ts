@@ -42,7 +42,9 @@ import {
  * (`GateGrants` in src/lib/db/statement-language-row.ts): whether the engine's statement language decides the gate's
  * answer alone and whether its text is read as SQL, which stand beside the declared confirmation part of its client facts
  * (`languageConfirmation`), whether its register row reviewed the grammar it declares, and the exempt forms it grants,
- * empty for every engine whose grammar no register row reviewed.
+ * empty for every engine whose grammar no register row reviewed; and the storage class granted to each field the engine
+ * declares for itself (`connectionFieldClasses`, in declaration order), which the connection dialog reads to mask and
+ * require a declared secret, empty for an engine that declares none.
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,
@@ -56,6 +58,7 @@ export type ClientEngineGrants = Pick<
   | "readsSqlText"
   | "reviewedGrammar"
   | "confirmExemptForms"
+  | "connectionFieldClasses"
 >;
 
 /**
@@ -266,6 +269,18 @@ export function servedEngine(catalog: ClientCatalog, value: unknown): ClientEngi
   const engine = engineOf(catalog, value);
   if (engine !== null) return engine;
   throw engineRefusalError(unservedRefusal(catalog, value));
+}
+
+/**
+ * The names of the connection fields the engine `value` names in `catalog` declares for itself
+ * (`client.connection.declaredFields`), in declaration order: what a connection of that engine holds beside core's
+ * fields that decides where it reaches, so the payload's resolution key reads them (`connectionResolutionKey` in
+ * src/hooks/use-connection-payload.ts). Empty for an engine that declares none, every bundled engine among them, and
+ * for a value `catalog` does not serve, whose connection is read by core's fields alone.
+ */
+export function declaredFieldNames(catalog: ClientCatalog, value: unknown): readonly string[] {
+  const engine = engineOf(catalog, value);
+  return engine === null ? [] : engine.client.connection.declaredFields.map(({ name }) => name);
 }
 
 /**

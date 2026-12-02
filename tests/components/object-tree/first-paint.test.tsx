@@ -2,8 +2,11 @@ import "../../setup-dom";
 import "../../helpers/mock-navigation";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+  renderHookWithEngineCatalog as renderHook,
+  renderWithEngineCatalog as render,
+} from "../../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
 import { ObjectTree } from "@/components/object-tree";
 import { BILLED_COMPUTE_HOLD } from "@/components/object-tree/ObjectTree";

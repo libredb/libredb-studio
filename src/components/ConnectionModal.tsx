@@ -39,8 +39,9 @@ import {
   sslPanelOffered,
   type ConnectionField,
 } from "@/lib/db-ui-config";
-import { type BodyConnectionField, savedFieldValues } from "@/lib/db/connection-fields";
-import { connectionFormLayout } from "@/lib/db/connection-field-layout";
+import { isBodyConnectionField, savedFieldValues } from "@/lib/db/connection-fields";
+import { connectionFormLayout, type DrawnField } from "@/lib/db/connection-field-layout";
+import { savedDeclaredValues } from "@/lib/db/connection-form";
 import {
   ConnectionFieldControl,
   ConnectionFieldGroupRow,
@@ -717,6 +718,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
     mongoConnectionMode,
     setMongoConnectionMode,
     fieldValues,
+    declaredValues,
     setFieldValue,
     isEditMode,
     showSSL,
@@ -765,7 +767,10 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
    * form's values as a save writes them meet it (`savedFieldValues`), the rule `buildConnection` writes by, so a select
    * left at None reads as its declared absent value in the dialog as in the saved connection.
    */
-  const layout = connectionFormLayout(uiConfig, savedFieldValues(fieldValues));
+  const layout = connectionFormLayout(uiConfig, {
+    ...savedFieldValues(fieldValues),
+    ...savedDeclaredValues(uiConfig, declaredValues),
+  });
   const takesInsecureAuthConsent = layout.takesInsecureAuthConsent;
   /** Whether this engine takes an SSH tunnel: Studio's grant, read from the engine's entry in the page's catalog. */
   const offersTunnel = offersSshTunnel(engineCatalog, type);
@@ -796,13 +801,13 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
     cn("text-xs font-medium text-fg-muted", isRequired(field) && "after:ml-0.5 after:text-danger after:content-['*']");
   const requiredProps = (field: ConnectionField) => (isRequired(field) ? { "aria-required": true as const } : {});
 
-  /** One field the engine declares, drawn by its descriptor. */
-  const fieldControl = (field: BodyConnectionField) => (
+  /** One field the engine takes, drawn by its descriptor: a core field's, or one the engine declares for itself. */
+  const fieldControl = (field: DrawnField) => (
     <ConnectionFieldControl
       key={field}
       config={uiConfig}
       field={field}
-      value={fieldValues[field]}
+      value={isBodyConnectionField(field) ? fieldValues[field] : (declaredValues[field] ?? "")}
       onChange={setFieldValue}
       credentialWarning={credentialWarning}
     />

@@ -8,7 +8,7 @@
  * Kept apart from ./engine-catalog, which every reader test imports, so those tests load no admission or composer.
  */
 import { randomUUID } from "node:crypto";
-import type { RegisterPackageRow } from "@libredb/grant-register";
+import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
@@ -23,6 +23,7 @@ import {
   admittedManifest,
   type EditableEngine,
   type EditableManifest,
+  packageRow,
   VALIDATOR,
 } from "./package-catalog";
 import { publishedPackageRegisterRows } from "./published-engines";
@@ -44,13 +45,16 @@ export interface PlantedClientCatalog {
  * per id of `unavailable`, each naming that engine and refused with `PLANTED_REFUSAL_CODE`. `edits` holds, by served
  * id, the edit applied to that engine's minimal manifest before it is admitted (`admittedManifest`), so its entry is
  * still composed from its declaration; `manifestEdits` holds, by served id, the edit applied to that package's whole
- * manifest, such as a declared relative (`withDeclaredRelative`).
+ * manifest, such as a declared relative (`withDeclaredRelative`); `rows` holds, by served id, the grants of a register
+ * row Studio's register gains for that engine's package (`packageRow`), such as the classes of its declared fields, and
+ * a served id it holds none for has no row.
  */
 export function plantedClientCatalog(
   served: readonly string[],
   unavailable: readonly string[] = [],
   edits: Readonly<Record<string, (engine: EditableEngine) => void>> = {},
   manifestEdits: Readonly<Record<string, (manifest: EditableManifest) => void>> = {},
+  rows: Readonly<Record<string, Partial<RegisterGrants>>> = {},
 ): PlantedClientCatalog {
   const refused = unavailable.map(
     (id): RefusedForCatalog => ({
@@ -60,21 +64,24 @@ export function plantedClientCatalog(
       code: PLANTED_REFUSAL_CODE,
     }),
   );
-  const server = composeServerCatalog(
-    served.map((id) =>
-      admittedFor(
-        `acme-served-${id}`,
-        admittedManifest(
-          id,
-          Object.hasOwn(edits, id) ? edits[id] : undefined,
-          [],
-          Object.hasOwn(manifestEdits, id) ? manifestEdits[id] : undefined,
-        ),
+  const admitted = served.map((id) =>
+    admittedFor(
+      `acme-served-${id}`,
+      admittedManifest(
+        id,
+        Object.hasOwn(edits, id) ? edits[id] : undefined,
+        [],
+        Object.hasOwn(manifestEdits, id) ? manifestEdits[id] : undefined,
       ),
     ),
-    refused,
-    STUDIO_GRANT_REGISTER,
   );
+  const register = STUDIO_GRANT_REGISTER.withPackageRows(
+    admitted.flatMap((pkg, index) => {
+      const id = served[index];
+      return Object.hasOwn(rows, id) ? [packageRow(pkg, id, rows[id])] : [];
+    }),
+  );
+  const server = composeServerCatalog(admitted, refused, register);
   const client: ClientCatalog = JSON.parse(
     canonicalJsonText(
       clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),

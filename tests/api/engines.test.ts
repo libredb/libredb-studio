@@ -67,6 +67,7 @@ const CLIENT_GRANT_KEYS = [
   "agentExecution",
   "agentReadings",
   "confirmExemptForms",
+  "connectionFieldClasses",
   "decidesAlone",
   "maskingExemptColumns",
   "readsSqlText",

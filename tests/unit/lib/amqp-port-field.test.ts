@@ -108,10 +108,10 @@ describe("classification and identity of the AMQP port", () => {
   });
 
   test("a copy differing only in the port does not resolve to the same connection", () => {
-    const plain = connectionResolutionKey(base);
-    expect(connectionResolutionKey({ ...base, amqpPort: "5672" })).not.toBe(plain);
-    expect(connectionResolutionKey({ ...base, amqpPort: "5672" })).not.toBe(
-      connectionResolutionKey({ ...base, amqpPort: "5671" }),
+    const plain = connectionResolutionKey(base, []);
+    expect(connectionResolutionKey({ ...base, amqpPort: "5672" }, [])).not.toBe(plain);
+    expect(connectionResolutionKey({ ...base, amqpPort: "5672" }, [])).not.toBe(
+      connectionResolutionKey({ ...base, amqpPort: "5671" }, []),
     );
   });
 

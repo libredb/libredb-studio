@@ -3,7 +3,11 @@ import "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
 import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
+import {
+  renderHookWithEngineCatalog as renderHook,
+  renderWithEngineCatalog as render,
+} from "../helpers/engine-catalog";
 import React from "react";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 

@@ -5,6 +5,8 @@ import { useCallback, useState, useEffect, useRef } from "react";
 import type { DatabaseConnection } from "@/lib/types";
 import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
+import { declaredFieldNames } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "./use-client-catalog";
 import { buildConnectionPayload, connectionResolutionKey } from "./use-connection-payload";
 
 export interface ProviderMetadata {
@@ -90,6 +92,7 @@ export interface ProviderMetadataState {
 }
 
 export function useProviderMetadata(connection: DatabaseConnection | null): ProviderMetadataState {
+  const engineCatalog = useEngineCatalog();
   const [metadataState, setMetadata] = useState<ProviderMetadata | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +124,10 @@ export function useProviderMetadata(connection: DatabaseConnection | null): Prov
    * (a provider answers `resumesBilledCompute` from the connection's own settings), so an edit of the same
    * connection is read again, while a rename, which changes no such field, is not.
    */
-  const readKey = connection === null ? null : `${attempt}:${connection.id}:${connectionResolutionKey(connection)}`;
+  const readKey =
+    connection === null
+      ? null
+      : `${attempt}:${connection.id}:${connectionResolutionKey(connection, declaredFieldNames(engineCatalog, connection.type))}`;
 
   /**
    * Clear the previous answer for the render readKey changes ON, not the one after.

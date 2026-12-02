@@ -107,13 +107,15 @@
  *   outside `engines[].connection.fields[]`, its consumers the engines or packages, by the same rule, holding at its
  *   path a value the branch accepts. A branch form's discriminator is the `const` of its `properties.kind`, read on the
  *   branch and through its `$ref` chain, else the definition its `$ref` names, else `#<index>`; a node one of whose
- *   branches references `#/$defs/declaredFieldName` only admits an engine's own name beside a core one and holds no
- *   branch form. Whether a branch accepts a value is the validator's answer: the schema compiled with ajv's 2020-12
+ *   branches references `#/$defs/declaredFieldName` only admits an engine's own name beside a core one, so it holds no
+ *   branch form and the walk follows its other branches only, at the connection's fields and at each dialog list's
+ *   field alike. Whether a branch accepts a value is the validator's answer: the schema compiled with ajv's 2020-12
  *   entry in strict mode, as `compileManifestValidator` compiles it, and each branch as a reference into it by its JSON
  *   Pointer under the schema's `$id`. Stating is holding the member with a value other than null, so `"not-offered"`,
  *   `false` and `[]` state it. The walk refuses by name a recursive definition, a reference not of the form
  *   `#/$defs/<name>` or naming no member, a node holding an applicator keyword it does not read (`UNREAD_KEYWORDS`),
- *   two branches of one node with one name, two `oneOf` or `anyOf` nodes at one path, a schema it never reaches
+ *   two branches of one node with one name, two `oneOf` or `anyOf` nodes at one path, a declared name branch beside a
+ *   branch that is not a reference alone, a schema it never reaches
  *   `engines[]` or `engines[].connection.fields[]` in (a schema change that moves either updates the walk in the same
  *   pull request), a node at `engines[].connection.fields[]`, a `oneOf` or `anyOf` branch included, holding no string
  *   enum and no `$ref`, `oneOf` or `anyOf` it follows to nodes that do, a schema holding a branch form with no string
@@ -1422,10 +1424,38 @@ const FIELD_NAME_PATH = "engines[].connection.fields[]";
 const FIELD_NAME_MEMBER = "engines[].connection.fields=";
 
 /**
- * The reference of the branch at `FIELD_NAME_PATH` that holds a field an engine declares for itself, a free name of a
- * pattern: such a name is the engine's own, no member of the contract, so the walk counts none there.
+ * The reference of the `oneOf` or `anyOf` branch that holds a field an engine declares for itself, a free name of a
+ * pattern: such a name is the engine's own, no member of the contract, so the walk follows every other branch of that
+ * node and never this one (`declaredNameBranches`).
  */
 const DECLARED_FIELD_NAME_REFERENCE = "#/$defs/declaredFieldName";
+
+/**
+ * The branches the walk follows of `node`'s `oneOf` or `anyOf` (`keyword`) where one of them references
+ * `DECLARED_FIELD_NAME_REFERENCE`: every branch but that one, since a name an engine declares for itself is no contract
+ * member, so such a node holds no branch form, wherever it stands (the connection's fields and the field of each dialog
+ * list alike); undefined where no branch references it. Refused by name, `at` the node's path, where a branch is not a
+ * reference alone, since a branch form beside the declared name would go uncounted.
+ */
+function declaredNameBranches(
+  node: Record<string, unknown>,
+  keyword: "oneOf" | "anyOf",
+  at: string,
+): readonly unknown[] | undefined {
+  const branches = node[keyword];
+  if (!Array.isArray(branches)) return undefined;
+  const declares = (branch: unknown) => isObject(branch) && branch.$ref === DECLARED_FIELD_NAME_REFERENCE;
+  if (!branches.some(declares)) return undefined;
+  const referencesAlone = branches.every(
+    (branch) => isObject(branch) && Object.keys(branch).length === 1 && typeof branch.$ref === "string",
+  );
+  if (!referencesAlone) {
+    refuseWalk(
+      `holds a ${keyword} at ${at} with a branch beside ${DECLARED_FIELD_NAME_REFERENCE} that is not a reference alone, so a branch form there would go uncounted`,
+    );
+  }
+  return branches.filter((branch) => !declares(branch));
+}
 
 /** Refuses the contract member walk by name. */
 function refuseWalk(problem: string): never {
@@ -1503,13 +1533,14 @@ function branchDiscriminator(branch: unknown, index: number, definitions: Record
  * A `oneOf` or `anyOf` node elsewhere holds branch forms: each branch but a null one is a member named
  * `<path>|<discriminator>` (`branchDiscriminator`). A node of exactly one form and null is instead the nullable member
  * at its path, counted once with the optional member of that path, and a node one of whose branches references
- * `DECLARED_FIELD_NAME_REFERENCE` only admits an engine's own name beside a core one, so it holds no branch form. The
- * branches at `FIELD_NAME_PATH` are read for field names only; the one there that references
- * `DECLARED_FIELD_NAME_REFERENCE` holds the names an engine declares for itself, which are no contract member, so the
- * walk counts none of them.
+ * `DECLARED_FIELD_NAME_REFERENCE` only admits an engine's own name beside a core one, so it holds no branch form and
+ * the walk follows its other branches only (`declaredNameBranches`), wherever it stands: at `FIELD_NAME_PATH` and at
+ * the field of each dialog list alike. The branches at `FIELD_NAME_PATH` are read for field names only, and the names
+ * an engine declares for itself are no contract member, so the walk counts none of them.
  * Refused by name, so a schema the walk cannot read never counts as fewer members: a recursive definition, a reference
  * not of the form `#/$defs/<name>` or naming no member, a keyword of `UNREAD_KEYWORDS`, two branches of one node with
- * one name or two branching nodes at one path (a stated value could not be told apart), a walk that never reaches
+ * one name or two branching nodes at one path (a stated value could not be told apart), a declared name branch beside
+ * a branch that is not a reference alone, a walk that never reaches
  * `ENGINE_MEMBER_ROOT` or `FIELD_NAME_PATH` (a schema change that moves either updates the walk in the same pull
  * request), and a node at `FIELD_NAME_PATH` that holds no string enum and no `$ref`, `oneOf` or `anyOf` the walk
  * follows to nodes that do, so a branch with a free string name is refused even beside a branch holding an enum, but
@@ -1528,7 +1559,6 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
     pointer: string,
   ): void => {
     const branches = node[keyword] as unknown[];
-    if (branches.some((branch) => isObject(branch) && branch.$ref === DECLARED_FIELD_NAME_REFERENCE)) return;
     const name = memberName(steps);
     const earlier = branchNodes.get(name);
     if (earlier !== undefined) {
@@ -1560,15 +1590,20 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
     const name = memberName(steps);
     const at = name === "" ? "the root" : name;
     const atFieldNames = name === FIELD_NAME_PATH;
+    const declaredOneOf = declaredNameBranches(node, "oneOf", at);
+    const declaredAnyOf = declaredNameBranches(node, "anyOf", at);
+    const oneOf = declaredOneOf ?? (Array.isArray(node.oneOf) ? node.oneOf : undefined);
+    const anyOf = declaredAnyOf ?? (Array.isArray(node.anyOf) ? node.anyOf : undefined);
     for (const keyword of UNREAD_KEYWORDS) {
       if (Object.hasOwn(node, keyword)) refuseWalk(`does not read the keyword ${keyword}, at ${at}`);
     }
     reached.add(name);
-    if (atFieldNames && node.$ref === DECLARED_FIELD_NAME_REFERENCE) return;
     if (atFieldNames) {
       const values = node.enum;
-      const branches = (keyword: "oneOf" | "anyOf") => Array.isArray(node[keyword]) && node[keyword].length > 0;
-      const follows = Object.hasOwn(node, "$ref") || branches("oneOf") || branches("anyOf");
+      const follows =
+        Object.hasOwn(node, "$ref") ||
+        (oneOf !== undefined && oneOf.length > 0) ||
+        (anyOf !== undefined && anyOf.length > 0);
       if (Array.isArray(values) && values.length > 0 && values.every((value) => typeof value === "string")) {
         for (const value of values) fieldNames.add(value);
       } else if (Object.hasOwn(node, "enum") || !follows) {
@@ -1591,11 +1626,14 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
       }
       walk(definitions[definition], steps, `/$defs/${pointerStep(definition)}`, new Set([...onPath, definition]));
     }
-    for (const keyword of ["oneOf", "anyOf"] as const) {
-      if (!Array.isArray(node[keyword])) continue;
-      if (!atFieldNames) recordBranches(node, keyword, steps, pointer);
-      node[keyword].forEach((branch: unknown, index: number) => {
-        walk(branch, steps, `${pointer}/${keyword}/${index}`, onPath);
+    for (const [keyword, followed, declared] of [
+      ["oneOf", oneOf, declaredOneOf],
+      ["anyOf", anyOf, declaredAnyOf],
+    ] as const) {
+      if (followed === undefined) continue;
+      if (!atFieldNames && declared === undefined) recordBranches(node, keyword, steps, pointer);
+      (node[keyword] as unknown[]).forEach((branch: unknown, index: number) => {
+        if (followed.includes(branch)) walk(branch, steps, `${pointer}/${keyword}/${index}`, onPath);
       });
     }
     if (isObject(node.items)) walk(node.items, [...steps, "[]"], `${pointer}/items`, onPath);

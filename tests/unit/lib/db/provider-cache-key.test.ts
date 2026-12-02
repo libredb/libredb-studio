@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { UnknownProviderError } from "@/lib/db/errors";
@@ -13,7 +14,20 @@ import {
 import { type DatabaseConnection, type DatabaseType, LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
 import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy, shapeOfRefusal } from "../../../helpers/outside-the-union";
-import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import {
+  admittedFor,
+  admittedManifest,
+  craftedCatalog,
+  packageRow,
+  withCatalog,
+} from "../../../helpers/package-catalog";
+import {
+  DECLARED_FIELD_GRANTS,
+  DECLARING_ENGINE,
+  withPlantedDeclaredFields,
+} from "../../../helpers/planted-declared-fields";
 
 /**
  * The read-only mode in the provider cache key, and in nothing else (#1089).
@@ -405,6 +419,60 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
         );
       }
     }
+  });
+});
+
+describe("providerCacheKey frames each field a package engine declares that Studio stores as secret", () => {
+  /** The planted declaring engine's catalog, its register row granting three of its declared fields a looser class. */
+  const declaringCatalog = () => {
+    const pkg = admittedFor("acme-cache-declared", admittedManifest(DECLARING_ENGINE, withPlantedDeclaredFields));
+    return composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, DECLARING_ENGINE, DECLARED_FIELD_GRANTS)]),
+    );
+  };
+  const declaring = {
+    id: "declared",
+    name: "Declared",
+    type: DECLARING_ENGINE,
+    host: "db.internal",
+    port: 7000,
+    createdAt: new Date(0),
+  } as unknown as DatabaseConnection;
+  const keyOf = (fields: Record<string, unknown>) =>
+    providerCacheKey({ ...declaring, ...fields } as unknown as DatabaseConnection);
+
+  test("two connections differing only in a declared secret answer different keys, and a readable declared field changes none", async () => {
+    await withCatalog(declaringCatalog(), async () => {
+      const phrase = randomUUID();
+      const none = await keyOf({});
+      // tenantPhrase is declared secret; planNote is declared identity and never granted, so it is stored as secret.
+      expect(await keyOf({ tenantPhrase: phrase })).not.toBe(none);
+      expect(await keyOf({ tenantPhrase: phrase })).not.toBe(await keyOf({ tenantPhrase: randomUUID() }));
+      expect(await keyOf({ planNote: phrase })).not.toBe(none);
+      // Framed by name, so one value in either secret answers two keys.
+      expect(await keyOf({ planNote: phrase })).not.toBe(await keyOf({ tenantPhrase: phrase }));
+      // A value that is not text is framed as what it is, never read as no value.
+      expect(await keyOf({ tenantPhrase: 7 })).not.toBe(none);
+      expect(await keyOf({ tenantPhrase: 7 })).not.toBe(await keyOf({ tenantPhrase: "7" }));
+      // An empty or null secret is no secret: the key without one.
+      expect(await keyOf({ tenantPhrase: "" })).toBe(none);
+      expect(await keyOf({ tenantPhrase: null })).toBe(none);
+      // Granted public and identity fields decide no credential.
+      expect(await keyOf({ viewNote: randomUUID(), tenantRegion: "us", routeMap: "a -> b" })).toBe(none);
+    });
+  });
+
+  test("a connection that sets no declared secret keeps the key it had, byte for byte", async () => {
+    // The pinned key of `base`, which the owner case above pins too: no legacy engine declares a field.
+    expect(await providerCacheKey(base)).toBe(
+      "7:cluster64:e2db789313b86b9d6312f61cf097d28ccb162834df6429c22d049c2d64f138c564:a955208a182148bc3f483b9983aab19b4d188b568948e46de77efd445e57d7c210:read-write",
+    );
+    // A declared name on a connection of an engine that does not declare it is no field of that engine.
+    expect(await providerCacheKey({ ...base, tenantPhrase: randomUUID() } as DatabaseConnection)).toBe(
+      await providerCacheKey(base),
+    );
   });
 });
 

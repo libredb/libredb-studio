@@ -130,7 +130,8 @@ mock.module("@monaco-editor/react", () => ({
 }));
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
 // Imported from the BARREL and not by path, deliberately: `index.ts` had no runtime importer
 // anywhere in the tree, so its re-export lines produced no `DA:` record at all and the 100
