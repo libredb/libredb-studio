@@ -1936,6 +1936,78 @@
       "legacy": "The legacy provider had no stop of a run by its caller other than the run registry's cancel (src/lib/db/providers/vector/qdrant/execute.ts@3752206fa), so no stop of the caller's own reached a running request.",
       "now": "A caller's stop of the call's signal before the deadline answers cancelled, on the console run and the agent read, and the request in flight is aborted.",
       "why": "The host hands every call a signal, and the package tells a stop before the deadline from the deadline itself (PP232, PP239)."
+    },
+    {
+      "id": "qdrant/enginesCatalog",
+      "engine": "qdrant",
+      "surface": "enginesCatalog",
+      "openedBy": "#2934",
+      "legacy": "Qdrant's row of GET /api/engines from src/lib/db/engine-declarations/qdrant.json@3752206fa, which declares no object model, no console data, no request functions and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no requestFunctions and its language held no consoleData, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model, the console data, the request functions, the language confirmation row (reader console-route), the agent rail and the presentation the package declares, and explainReading either, a package record's.",
+      "why": "The package states each as manifest data; the confirmation gate reads Qdrant's statements by its statement language row, which decides alone, so the explain claim's reading reaches no Qdrant statement."
+    },
+    {
+      "id": "qdrant/engineListOrder",
+      "engine": "qdrant",
+      "surface": "engineListOrder",
+      "openedBy": "#2934",
+      "legacy": "Qdrant was listed in the bundled catalog's order, after Prometheus and before RabbitMQ: GET /api/engines and MCP's read tool names (list_connections' read_tool enum ..., run_opcua_read, run_qdrant_read, run_rabbitmq_read, ...), from src/lib/db/engine-declarations/qdrant.json@3752206fa among the bundled declarations.",
+      "now": "Qdrant is listed among the provider package engines, after MQTT and before Sparkplug B: ..., run_mqtt_read, run_qdrant_read, run_sparkplug_read, run_weaviate_read.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order."
+    },
+    {
+      "id": "qdrant/providerMetaCapabilities",
+      "engine": "qdrant",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2934",
+      "legacy": "QdrantProvider.getCapabilities in src/lib/db/providers/vector/qdrant/index.ts@3752206fa: supportsInlineRowEdit, supportsTestDataGeneration and supportsResultPagination false, statementTerminator none, containerLevels [], writeReach, agentCredential token and metadataOnly, and getLabels' statementLanguage, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, statementTerminator, containerLevels, writeReach, agentCredential, metadataOnly and the statementLanguage label left out, supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls.",
+      "why": "Every reader of the false members asks === true; statementTerminator is read only for SQL forms and an SQL editor language (query-generators.ts terminator, run-target.ts), neither of which Qdrant has, its tree click and Generate Request being its request functions; write reach, the agent credential and the metadata-only columns are the record's grants and statement language data, which the browser reads from GET /api/engines, and the agent's statement sentence is the statement language data's."
+    },
+    {
+      "id": "qdrant/providerMetaDefaultPort",
+      "engine": "qdrant",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2934",
+      "legacy": "QdrantProvider.getCapabilities defaultPort 6333 (QDRANT_DEFAULT_PORT) in src/lib/db/providers/vector/qdrant/index.ts@3752206fa, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), not from provider-meta."
+    },
+    {
+      "id": "qdrant/mcpProvenance",
+      "engine": "qdrant",
+      "surface": "mcpProvenance",
+      "openedBy": "#2934",
+      "legacy": "MCP's untrusted-data notice named the Qdrant provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@3752206fa for the legacy provider.",
+      "now": "The notice names the Qdrant provider, from the provider package @libredb/provider-qdrant and its version, so each answer's byte_size grows by the longer notice (37 bytes at 0.1.0, measured).",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "qdrant/consoleColumnTypes",
+      "engine": "qdrant",
+      "surface": "consoleColumnTypes",
+      "openedBy": "#2934",
+      "legacy": "A console read whose columns state no type, the root, collection list, collection, exists, alias, optimization, snapshot and cluster reads, answered columnTypes {} (the results builder in src/lib/db/providers/vector/qdrant/results.ts@3752206fa).",
+      "now": "Such a read answers no columnTypes member: packageColumnChannels in src/lib/api/package-result-columns.ts states it only where a column states a type.",
+      "why": "Every reader reads an absent map and an empty one alike, as no declared type: declaredTypeOf in src/components/results-grid/ResultsGridView.tsx, in src/hooks/use-inline-editing.ts and in src/lib/export/result-export.ts with its sqlTypeOf, the MCP read's columns in src/lib/mcp/tools/run-statement.ts (raw.columnTypes?.[name]), the multi-query route and the result export source in src/components/Studio.tsx and src/workspace/StudioWorkspace.tsx, which pass the member on as given, and the VS Code results protocol, which checks it as optional (vscode-extension/src/results-protocol.ts)."
+    },
+    {
+      "id": "qdrant/generateRequestRoute",
+      "engine": "qdrant",
+      "surface": "generateRequestRoute",
+      "openedBy": "#2934",
+      "legacy": "POST /api/db/objects/request refused Qdrant with 400 and NOT_WRITTEN_ON_SERVER_SENTENCE (src/app/api/db/objects/request/route.ts@3752206fa), since its dialect row named no request functions; no Studio caller asked it, because the browser wrote the tree click's and Generate Query's text itself with QDRANT_GENERATORS (src/lib/db/providers/vector/qdrant/generators.ts@3752206fa, through src/lib/db/query-generators/index.ts@3752206fa).",
+      "now": "The route answers 200 with the text the package's qdrantTableQuery and qdrantSelectQuery write, the same text QDRANT_GENERATORS wrote in the browser (both forms measured byte-equal for the same path and columns on the pinned server's run).",
+      "why": "Its one consumer is httpServerRequestWriter in src/hooks/server-request.ts, which Studio.tsx hands useTabManager as writeServerRequest, and whose fetchServerRequest (src/hooks/use-tab-manager.ts) asks it only where requestWrittenOnServer (src/lib/db/query-generators/index.ts) holds, that is where the dialect row names request functions; src/lib/provider-host/dialect-requests.ts documents the route as the standalone shell's way to a provider package's request text."
+    },
+    {
+      "id": "qdrant/mcpEgressRefusal",
+      "engine": "qdrant",
+      "surface": "mcpEgressRefusal",
+      "openedBy": "#2934",
+      "legacy": "MCP answered a connection the egress rule refuses (DB_HTTP_BLOCK_PRIVATE_HOSTS) as the legacy provider's failure: the untrusted-data notice naming the Qdrant provider, then MCP_ENGINE_ERROR_PREFIX and BLOCKED_HOST, raised by httpOrigin through buildQdrantConnectionOptions (src/lib/db/providers/vector/qdrant/connection-options.ts@3752206fa).",
+      "now": "Studio answers it in its own words, BLOCKED_HOST alone with no notice and no prefix (studioFailure in src/lib/mcp/output.ts), on run_qdrant_read and inspect_schema; the structured error, config, CONFIG_ERROR and not-sent, is unchanged.",
+      "why": "The refusal is core's socket egress service's (packageSocketEgress in src/lib/provider-host/open-context.ts), recorded when raised and answered from that record (recordedSocketEgressRefusal in src/lib/provider-host/socket-egress-refusals.ts, through studioFailureAnswer in src/lib/api/package-errors.ts), whose sentence is one of the three constants of EGRESS_REFUSAL_SENTENCES in src/lib/db/http/egress-policy.ts, so it carries no text of the seed, the agent or the package."
     }
   ]
 }
