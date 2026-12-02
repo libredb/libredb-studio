@@ -2,12 +2,13 @@
 
 import { useState, useCallback, useMemo } from "react";
 import type { DatabaseConnection } from "@/lib/types";
+import type { ObjectRequestInput } from "@/lib/db/types";
 import { schemaContextOf, type DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { ObjectSource } from "@/components/object-tree";
 import type { ObjectSourceApplier, ObjectSourceReader } from "@/components/object-source";
 import { EDIT_PLAN_EXECUTABLE_LIMIT } from "@/lib/db/object-edit";
-import { SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";
+import { checkFunctionAnswer, SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";
 import { useReadGeneration } from "@/hooks/use-read-generation";
 import { defaultConnection, unavailableConnectionNotice, type UnavailableNotice } from "@/lib/connection-availability";
 import { engineRefusal } from "@/lib/catalog/client-catalog";
@@ -72,6 +73,18 @@ const UNREADABLE_BUILD_ANSWER =
  */
 const UNREADABLE_APPLY_ANSWER =
   "The apply was sent and the host answered with more text than LibreDB can read, so LibreDB cannot say whether this change landed. Re-read this definition before trying again.";
+
+/** OURS: the host answered a request that is not of the request form, so nothing is opened and nothing quoted. */
+const UNREADABLE_REQUEST_ANSWER = "This host answered no request this workspace can open for this object.";
+
+/** OURS: the host's request writer rejected with no `Error` sentence of its own to draw. */
+const REQUEST_WRITER_FAILED = "This host's request writer failed without a sentence.";
+
+/**
+ * Asks the host for the request of a provider package engine's object: the text its `writeObjectRequest` answered for
+ * `connection` and `input`. Always rejects with an `Error` whose message is a sentence the user reads.
+ */
+type ObjectRequestWriter = (connection: DatabaseConnection, input: ObjectRequestInput) => Promise<string>;
 
 /**
  * The host's answer, COPIED as it is counted, and the copy is what everything downstream reads.
@@ -526,6 +539,41 @@ export function useConnectionAdapter({
   }, [onObjectsFetch]);
 
   /**
+   * The REQUEST seam, built beside `sourceReader` and for its reasons: what the shell asks for the text of a tree click
+   * or of Generate Query on an engine whose provider package writes its own requests (`WorkspaceObjectReader`'s
+   * `writeObjectRequest`).
+   *
+   * `undefined` when the host declared no `writeObjectRequest`, which is B76's answer: the shell then offers no such
+   * request and says why, rather than asking a method that is not there.
+   *
+   * BOUND: the method is called with `.call(onObjectsFetch, ...)`, so a host class whose method reaches `this` is
+   * answered as it would be called on the object. `async` IS LOAD-BEARING, as it is on `sourceReader`: a method that
+   * throws before returning becomes a rejection, and one that returns no promise answers a value the check below
+   * refuses. The host is handed a frozen input whose path is a frozen copy, so it cannot write into the shell's own.
+   *
+   * The answer is held to the request form with the SDK's own check, the one the server holds a package's answer to
+   * (`checkFunctionAnswer` at a request slot), whatever backend the host has; a decline (null) is not a text either.
+   * Anything else rejects with `UNREADABLE_REQUEST_ANSWER`, quoting nothing. A rejection is the host's own `Error`
+   * where it carries a sentence, else `REQUEST_WRITER_FAILED`, so the shell always has a sentence to draw.
+   */
+  const requestWriter = useMemo<ObjectRequestWriter | undefined>(() => {
+    const write = onObjectsFetch.writeObjectRequest;
+    if (write === undefined) return undefined;
+    return async (connection, input) => {
+      const handed: ObjectRequestInput = Object.freeze({ form: input.form, path: Object.freeze([...input.path]) });
+      let answer: unknown;
+      try {
+        answer = await write.call(onObjectsFetch, connection.id, handed);
+      } catch (error) {
+        throw error instanceof Error && error.message !== "" ? error : new Error(REQUEST_WRITER_FAILED);
+      }
+      const check = checkFunctionAnswer("/editor/dialect/requestFunctions/table", answer, []);
+      if (check.kind === "refused" || check.answer === null) throw new Error(UNREADABLE_REQUEST_ANSWER);
+      return check.answer;
+    };
+  }, [onObjectsFetch]);
+
+  /**
    * The APPLY seam, built beside `sourceReader` and for all of its reasons (#789 Phase 3).
    *
    * `undefined` when the host declared no `objectEditor`, which is what withholds `onApply` from
@@ -611,6 +659,8 @@ export function useConnectionAdapter({
     sourceReader,
     /** The host's own object editor, or `undefined` where it declared none. */
     sourceApplier,
+    /** The host's own request writer, held to the request form, or `undefined` where it declared none. */
+    requestWriter,
     schemaContext,
     clearSchema,
     /**
