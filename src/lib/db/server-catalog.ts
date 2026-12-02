@@ -243,6 +243,13 @@ export interface EngineConnectionTables {
   readonly readsTrustMaterial: boolean;
   readonly connectionStringAccepted: boolean;
   readonly dialogOffersUri: boolean;
+  /**
+   * The fields the engine declares for itself that the provider cache key frames (`credentialDigest` in
+   * ./provider-cache-key), in declaration order: each Studio stores as secret, whatever its declaration states, and
+   * each whose declaration states `cacheKey: true`. Composed once with the record from the declaration and Studio's
+   * grant of its classes, frozen; empty for an engine that declares none, every legacy engine among them.
+   */
+  readonly cacheKeyFields: readonly string[];
 }
 
 /**

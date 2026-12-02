@@ -4603,7 +4603,7 @@ describe("the vocabularies", () => {
       Equal<ManifestCredentialWarning["kind"], CredentialWarning["kind"]>,
       Equal<JwtAccessClaim, Extract<CredentialWarning, { kind: "jwt" }>["access"][number]>,
       Equal<PlaceableFieldName, PlaceableField>,
-      Equal<SelectFieldName, "saslMechanism" | "authMethod">,
+      Equal<SelectFieldName, "authMethod">,
       Equal<HashRule, HashGrammar>,
       Equal<BracketRule, BracketGrammar>,
       Equal<BlockCommentRule, BlockCommentGrammar>,

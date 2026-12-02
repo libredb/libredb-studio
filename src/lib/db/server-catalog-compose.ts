@@ -95,6 +95,7 @@ import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import {
   type ConnectionFieldRequest,
   type EngineGrants,
+  type GrantedFieldClass,
   grantEngineClaims,
   hostFilesGranted,
   type LanguageDataRequest,
@@ -692,6 +693,20 @@ function declaredConnectionFieldRequest(engine: EngineDeclaration): ConnectionFi
   return { declaredFields: engine.connection.declaredFields };
 }
 
+/**
+ * The fields admitted declaration `engine` declares for itself that the provider cache key frames, in declaration
+ * order, frozen: each `granted` stores as secret, whatever the entry's `cacheKey` states, since a field Studio stores as
+ * secret is a credential, and each whose entry states `cacheKey: true`.
+ */
+function declaredCacheKeyFields(engine: EngineDeclaration, granted: readonly GrantedFieldClass[]): readonly string[] {
+  const secret = new Set(granted.filter((entry) => entry.class === "secret").map(({ field }) => field));
+  return Object.freeze(
+    engine.connection.declaredFields
+      .filter(({ name, cacheKey }) => cacheKey || secret.has(name))
+      .map(({ name }) => name),
+  );
+}
+
 /** The route the composition's log lines name. */
 const COMPOSE_ROUTE = "server-catalog";
 
@@ -826,6 +841,7 @@ export function composeServerCatalog(
           readsTrustMaterial: tables.readsTrustMaterial[id],
           connectionStringAccepted: tables.connectionStringAccepted[id],
           dialogOffersUri: tables.dialogOffersUri[id],
+          cacheKeyFields: declaredCacheKeyFields(engine, grants.connectionFieldClasses),
         }),
         fieldRules: packageFieldRules(id, forms[id], fields, grants.connectionFieldClasses),
         grants,

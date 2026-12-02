@@ -4,12 +4,13 @@
  * class looser than secret. The tests of the connection dialog, its field rules and the payload's resolution key read
  * it, so each holds the same engine.
  *
- * - `tenantRegion`: a select with no None choice, identity, granted identity; a condition reads it, so it declares its
- *   absent value, `eu`, which is also where a new form starts it.
+ * - `tenantRegion`: a select with no None choice, identity, granted identity, framed in the provider cache key; a
+ *   condition reads it, so it declares its absent value, `eu`, which is also where a new form starts it.
  * - `tenantPhrase`: a verbatim monospace text box, secret, required by a field rule.
  * - `routeMap`: a text area, public, granted public, drawn only while `tenantRegion` is `eu`.
  * - `viewNote`: a free text box, public, granted public.
- * - `planNote`: a free text box, identity, not granted, so Studio stores it, and the dialog masks it, as secret.
+ * - `planNote`: a free text box, identity, not granted, so Studio stores it, and the dialog masks it, as secret, and
+ *   the provider cache key frames it as secret although its declaration states the key does not.
  */
 import type { RegisterGrants } from "@libredb/grant-register";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
@@ -35,12 +36,14 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
     {
       name: "tenantRegion",
       class: "identity",
+      cacheKey: true,
       label: "Region",
       dialog: { control: { kind: "select", offerNone: false }, save: "always", icon: "globe" },
     },
     {
       name: "tenantPhrase",
       class: "secret",
+      cacheKey: true,
       label: "Tenant phrase",
       dialog: {
         control: { kind: "text", typing: "verbatim", monospace: true, numeric: false },
@@ -51,12 +54,14 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
     {
       name: "routeMap",
       class: "public",
+      cacheKey: false,
       label: "Route map",
       dialog: { control: { kind: "textarea", rows: 7 }, save: "nonEmpty", icon: null },
     },
     {
       name: "viewNote",
       class: "public",
+      cacheKey: false,
       label: "View note",
       dialog: {
         control: { kind: "text", typing: "free", monospace: false, numeric: false },
@@ -67,6 +72,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
     {
       name: "planNote",
       class: "identity",
+      cacheKey: false,
       label: "Plan note",
       dialog: {
         control: { kind: "text", typing: "free", monospace: false, numeric: false },

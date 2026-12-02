@@ -26,6 +26,31 @@ describe("the manifest", () => {
     expect(manifest.runtime.entry).toBe("dist/index.mjs");
   });
 
+  test("Kafka declares its SASL mechanism, identity, granted in its manifest, and framed in the provider cache key", () => {
+    // A field of its own, which Studio's field vocabulary does not name: stored readable and bound into every sealed
+    // value of its record, framed in the provider cache key, and drawn as a select of its three mechanisms.
+    expect(engine.connection.fields).toContain("saslMechanism");
+    expect(engine.connection.declaredFields).toEqual([
+      {
+        name: "saslMechanism",
+        class: "identity",
+        cacheKey: true,
+        dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
+      },
+    ]);
+    expect(engine.connection.dialog.options).toEqual([
+      {
+        field: "saslMechanism",
+        choices: ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"].map((mechanism) => ({
+          value: mechanism,
+          label: mechanism,
+        })),
+      },
+    ]);
+    // A class looser than secret holds only under Studio's grant, which a bundled package states in its manifest.
+    expect(engine.grants?.grants.connectionFieldClasses).toEqual([{ field: "saslMechanism", class: "identity" }]);
+  });
+
   test("the manifest states the object model the tree serves, kind by kind", () => {
     const objects = engine.objects;
     expect(objects).toBeDefined();

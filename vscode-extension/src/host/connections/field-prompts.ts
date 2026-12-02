@@ -1,15 +1,18 @@
 // How the add-connection flow asks each connection field (part 2, "The add-connection flow"): the extension's word for
 // it and its input kind. Masking is not in the table: it follows P7's classification, so a secret field is masked
 // whatever its input kind. A field an engine declares for itself is asked as engines/list describes it
-// (`EngineField.declared`): by its engine's label, the input kind its control reads as, masked where Studio grants it
-// the class secret.
+// (`EngineField.declared`): by its engine's label, the input kind its control reads as, a select as a pick of its
+// choices, masked where Studio grants it the class secret.
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import { CONNECTION_FIELDS as SECRET_CLASS } from "@/lib/storage/secret-fields";
 import type { SSLMode } from "@/lib/types";
 import type { EngineField } from "../../protocol";
 
-/** text and port are asked in a box; none is never asked in a box (connectionString only through the paste step). */
-export type FieldInput = "text" | "port" | "none";
+/**
+ * text and port are asked in a box; none is never asked in a box (connectionString only through the paste step); select
+ * is asked as a pick of a declared select's choices.
+ */
+export type FieldInput = "text" | "port" | "none" | "select";
 
 /**
  * How v0 asks each field: the extension's word for it and its input kind. Exhaustive, so a field LibreDB adds fails
@@ -32,7 +35,6 @@ export const FIELD_PROMPTS: Readonly<Record<ConnectionField, { readonly label: s
     authSource: { label: "Authentication database", input: "text" },
     apiKeyId: { label: "API key ID", input: "text" },
     apiKeySecret: { label: "API key secret", input: "text" },
-    saslMechanism: { label: "SASL mechanism", input: "text" },
     // A checkbox in the web dialog.
     allowInsecureAuth: { label: "Allow credentials without TLS", input: "none" },
     dataServers: { label: "Data servers", input: "text" },

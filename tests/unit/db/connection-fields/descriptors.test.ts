@@ -23,15 +23,22 @@ import { publishedPackageEngineDeclarations } from "../../../helpers/published-e
 import { DECLARING_ENGINE, declaredFieldsCatalog } from "../../../helpers/planted-declared-fields";
 
 /**
- * Every field a published engine declares: the bundled declarations' and the listed provider packages' manifests', since
- * a packaged engine's dialog draws its fields through the same descriptors.
+ * Every core field a published engine takes: the bundled declarations' and the listed provider packages' manifests',
+ * since a packaged engine's dialog draws its core fields through the same descriptors, and a field a package engine
+ * declares for itself through the descriptor its declaration composes.
  */
 const EVERY_DECLARED_FIELD = [
   ...new Set([
     ...Object.values(CONNECTION_FIELDS).flat(),
-    ...publishedPackageEngineDeclarations().flatMap(
-      (engine) => (engine.connection as { fields: readonly string[] }).fields,
-    ),
+    // A package engine's fields, but each it declares for itself, which no core descriptor describes.
+    ...publishedPackageEngineDeclarations().flatMap((engine) => {
+      const { fields, declaredFields } = engine.connection as {
+        fields: readonly string[];
+        declaredFields: readonly { name: string }[];
+      };
+      const declared = new Set(declaredFields.map(({ name }) => name));
+      return fields.filter((field) => !declared.has(field));
+    }),
   ]),
 ].sort();
 
@@ -105,7 +112,7 @@ describe("what a field's descriptor says about its value", () => {
   });
 
   test("reads the form's values as a save writes them, each field a save leaves out absent", () => {
-    const values = { ...initialFieldValues(), saslMechanism: "", authMethod: "", region: " ", location: " eu " };
+    const values = { ...initialFieldValues(), authSource: "", authMethod: "", region: " ", location: " eu " };
     expect(savedFieldValues(values)).toEqual({
       ...Object.fromEntries(
         BODY_CONNECTION_FIELDS.filter((field) => savedFieldValue(field, "") === "").map((field) => [field, ""]),
@@ -113,7 +120,7 @@ describe("what a field's descriptor says about its value", () => {
       region: " ",
       location: "eu",
     });
-    expect(savedFieldValues(values)).not.toHaveProperty("saslMechanism");
+    expect(savedFieldValues(values)).not.toHaveProperty("authSource");
   });
 
   test("hands out a fresh record each time, so one form cannot change another's start", () => {
@@ -156,8 +163,8 @@ describe("the connection form layout", () => {
   });
 
   test("keeps a select the engine declares before the login fields ahead of the login row", () => {
-    const layout = connectionFormLayout(spec(["host", "port", "saslMechanism", "user", "password"]), {});
-    expect(layout.body.map(word)).toEqual(["address", "saslMechanism", "login(user,password)"]);
+    const layout = connectionFormLayout(spec(["host", "port", "authMethod", "user", "password"]), {});
+    expect(layout.body.map(word)).toEqual(["address", "authMethod", "login(user,password)"]);
   });
 
   test("draws the login row, empty, after the address row of an engine that takes no credential", () => {

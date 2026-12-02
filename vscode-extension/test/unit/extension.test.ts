@@ -350,7 +350,7 @@ describe("activate's editors", () => {
 });
 
 const INITIALIZED: InitializeResult = {
-  protocolVersion: 4,
+  protocolVersion: 5,
   runtime: { node: "24.21.0", electron: "43.7.7", modules: "148", platform: "linux", arch: "x64" },
   enabledProviders: ["postgres", "mssql", "mysql", "mongodb"],
 };

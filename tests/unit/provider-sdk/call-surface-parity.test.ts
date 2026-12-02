@@ -323,7 +323,6 @@ const CONNECTION_CENSUS = {
   instanceName: connectionField(),
   localDataCenter: connectionField(),
   authSource: connectionField(),
-  saslMechanism: connectionField(),
   allowInsecureAuth: connectionField(),
   dataServers: connectionField(),
   warehouse: connectionField(),

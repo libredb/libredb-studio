@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { UnknownProviderError } from "@/lib/db/errors";
@@ -246,7 +246,6 @@ describe("providerCacheKey frames every public field that decides who a connecti
     ["ssl.caCert", { ...base, ssl: { ...ssl, caCert: "other-ca" } }, { ...base, ssl }],
     ["ssl.clientCert", { ...base, ssl: { ...ssl, clientCert: "other-cert" } }, { ...base, ssl }],
     ["ssl.rejectUnauthorized", { ...base, ssl: { ...ssl, rejectUnauthorized: false } }, { ...base, ssl }],
-    ["saslMechanism", { ...base, saslMechanism: "SCRAM-SHA-256" }, { ...base, saslMechanism: "SCRAM-SHA-512" }],
     ["authSource", { ...base, authSource: "admin" }, { ...base, authSource: "app" }],
     ["allowInsecureAuth", { ...base, allowInsecureAuth: true }, base],
     ["dataServers", { ...base, dataServers: "a.internal:6648" }, { ...base, dataServers: "b.internal:6648" }],
@@ -422,7 +421,7 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
   });
 });
 
-describe("providerCacheKey frames each field a package engine declares that Studio stores as secret", () => {
+describe("providerCacheKey frames each field a package engine declares that the key frames", () => {
   /** The planted declaring engine's catalog, its register row granting three of its declared fields a looser class. */
   const declaringCatalog = () => {
     const pkg = admittedFor("acme-cache-declared", admittedManifest(DECLARING_ENGINE, withPlantedDeclaredFields));
@@ -443,24 +442,57 @@ describe("providerCacheKey frames each field a package engine declares that Stud
   const keyOf = (fields: Record<string, unknown>) =>
     providerCacheKey({ ...declaring, ...fields } as unknown as DatabaseConnection);
 
-  test("two connections differing only in a declared secret answer different keys, and a readable declared field changes none", async () => {
+  test("a declared field stored as secret or stating cacheKey true splits the key, and a granted readable one stating false does not", async () => {
     await withCatalog(declaringCatalog(), async () => {
       const phrase = randomUUID();
       const none = await keyOf({});
-      // tenantPhrase is declared secret; planNote is declared identity and never granted, so it is stored as secret.
+      // tenantPhrase is declared secret; planNote is declared identity and never granted, so it is stored as secret
+      // and framed although its declaration states cacheKey false.
       expect(await keyOf({ tenantPhrase: phrase })).not.toBe(none);
       expect(await keyOf({ tenantPhrase: phrase })).not.toBe(await keyOf({ tenantPhrase: randomUUID() }));
       expect(await keyOf({ planNote: phrase })).not.toBe(none);
-      // Framed by name, so one value in either secret answers two keys.
+      // tenantRegion is granted identity and states cacheKey true: readable, and framed.
+      expect(await keyOf({ tenantRegion: "us" })).not.toBe(none);
+      expect(await keyOf({ tenantRegion: "us" })).not.toBe(await keyOf({ tenantRegion: "eu" }));
+      // Framed by name, so one value in either field answers two keys.
       expect(await keyOf({ planNote: phrase })).not.toBe(await keyOf({ tenantPhrase: phrase }));
+      expect(await keyOf({ tenantRegion: phrase })).not.toBe(await keyOf({ tenantPhrase: phrase }));
       // A value that is not text is framed as what it is, never read as no value.
       expect(await keyOf({ tenantPhrase: 7 })).not.toBe(none);
       expect(await keyOf({ tenantPhrase: 7 })).not.toBe(await keyOf({ tenantPhrase: "7" }));
-      // An empty or null secret is no secret: the key without one.
+      // An empty or null value is no value: the key without one.
       expect(await keyOf({ tenantPhrase: "" })).toBe(none);
-      expect(await keyOf({ tenantPhrase: null })).toBe(none);
-      // Granted public and identity fields decide no credential.
-      expect(await keyOf({ viewNote: randomUUID(), tenantRegion: "us", routeMap: "a -> b" })).toBe(none);
+      expect(await keyOf({ tenantRegion: null })).toBe(none);
+      // Granted public fields that state cacheKey false decide no provider.
+      expect(await keyOf({ viewNote: randomUUID(), routeMap: "a -> b" })).toBe(none);
+    });
+  });
+
+  test("the engine record holds the fields its key frames, in declaration order", () => {
+    const engine = declaringCatalog().engines.get(DECLARING_ENGINE);
+    expect(engine?.connection.cacheKeyFields).toEqual(["tenantRegion", "tenantPhrase", "planNote"]);
+    expect(Object.isFrozen(engine?.connection.cacheKeyFields)).toBe(true);
+  });
+
+  test("a connection that sets no declared cache-key field keeps its key byte for byte, and a declared one is framed in the mechanism's place", async () => {
+    await withCatalog(declaringCatalog(), async () => {
+      const connection = { ...declaring, tenantRegion: "us" } as unknown as DatabaseConnection;
+      // The credential digest's eleventh of its 27 fixed parts holds each declared key field the connection sets,
+      // <name>=<JSON value> length-framed; every other part is empty here, and no optional part follows.
+      const piece = 'tenantRegion="us"';
+      const slot = `${piece.length}:${piece}`;
+      const framed = `${"0:".repeat(10)}${slot.length}:${slot}${"0:".repeat(16)}`;
+      const digest = createHash("sha256").update(framed, "utf8").digest("hex");
+      const server = await connectionFingerprint(connection);
+      const frame = (value: string) => `${value.length}:${value}`;
+      expect(await providerCacheKey(connection)).toBe(
+        `${frame("declared")}${frame(server)}${frame(digest)}${frame("read-write")}`,
+      );
+      // No declared key field set: the slot is empty, as it is for every engine that declares none.
+      const none = createHash("sha256").update("0:".repeat(27), "utf8").digest("hex");
+      expect(await providerCacheKey(declaring)).toBe(
+        `${frame("declared")}${frame(await connectionFingerprint(declaring))}${frame(none)}${frame("read-write")}`,
+      );
     });
   });
 

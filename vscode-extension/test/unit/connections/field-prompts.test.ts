@@ -56,7 +56,6 @@ describe("FIELD_PROMPTS", () => {
       authSource: "Authentication database",
       apiKeyId: "API key ID",
       apiKeySecret: "API key secret",
-      saslMechanism: "SASL mechanism",
       allowInsecureAuth: "Allow credentials without TLS",
       dataServers: "Data servers",
       warehouse: "Warehouse",
@@ -130,8 +129,9 @@ describe("isMaskedField", () => {
       user: ["User", "text", false],
       password: ["Password", "text", true],
       database: ["Database", "text", false],
-      // A select is asked as text; masked only where the granted class is secret, whatever the declared class.
-      tenantRegion: ["Region", "text", false],
+      // A select is asked as a pick of its choices; masked only where the granted class is secret, whatever the
+      // declared class.
+      tenantRegion: ["Region", "select", false],
       tenantPhrase: ["Tenant phrase", "text", true],
       routeMap: ["Route map", "none", false],
       viewNote: ["View note", "text", false],

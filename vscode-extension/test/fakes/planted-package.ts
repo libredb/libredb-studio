@@ -64,10 +64,15 @@ export interface PlantedPackage {
    */
   readonly requests?: "walk" | "decline";
   /**
-   * Connection fields the engine declares for itself, each a text box declared secret with its label, listed after the
-   * minimal manifest's fields; absent, it declares none.
+   * Connection fields the engine declares for itself, listed after the minimal manifest's fields, each with its label:
+   * a text box declared secret, or, with `choices`, a select declared identity that offers None, framed in the provider
+   * cache key, which no row grants, so Studio stores it as secret; absent, it declares none.
    */
-  readonly declaredFields?: readonly { readonly name: string; readonly label: string }[];
+  readonly declaredFields?: readonly {
+    readonly name: string;
+    readonly label: string;
+    readonly choices?: readonly { readonly value: string; readonly label: string }[];
+  }[];
 }
 
 /** The names a planted dialect row states for its request functions. */
@@ -214,15 +219,29 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   const declared = pkg.declaredFields ?? [];
   const connection = engine.connection as Record<string, unknown> & { dialog: Record<string, unknown[]> };
   connection.fields = [...(connection.fields as string[]), ...declared.map(({ name }) => name)];
-  connection.declaredFields = declared.map(({ name }) => ({
-    name,
-    class: "secret",
-    dialog: {
-      control: { kind: "text", typing: "verbatim", monospace: false, numeric: false },
-      save: "typed",
-      icon: null,
-    },
-  }));
+  connection.declaredFields = declared.map(({ name, choices }) =>
+    choices === undefined
+      ? {
+          name,
+          class: "secret",
+          cacheKey: true,
+          dialog: {
+            control: { kind: "text", typing: "verbatim", monospace: false, numeric: false },
+            save: "typed",
+            icon: null,
+          },
+        }
+      : {
+          name,
+          class: "identity",
+          cacheKey: true,
+          dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
+        },
+  );
+  connection.dialog.options = [
+    ...connection.dialog.options,
+    ...declared.flatMap(({ name, choices }) => (choices === undefined ? [] : [{ field: name, choices }])),
+  ];
   connection.dialog.labels = [
     ...connection.dialog.labels,
     ...declared.map(({ name, label }) => ({ field: name, text: label })),

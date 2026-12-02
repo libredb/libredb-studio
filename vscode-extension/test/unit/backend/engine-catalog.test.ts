@@ -27,6 +27,7 @@ import {
   DECLARED_FIELD_GRANTS,
   DECLARED_FIELDS,
   declaresFields,
+  type Editable,
   PACKAGE_ENGINE,
   PACKAGE_FORM,
   plantedPackageCatalog,
@@ -155,7 +156,18 @@ describe("engines/list's projection", () => {
       [null, null, null, null, null],
     );
     assert.deepEqual(form.fields.slice(5), [
-      declaredField("tenantRegion", { declared: { class: "identity", input: "text" } }),
+      // A select is asked as a pick of the engine's choices, in their order.
+      declaredField("tenantRegion", {
+        declared: {
+          class: "identity",
+          input: "select",
+          choices: [
+            { value: "eu", label: "Europe" },
+            { value: "us", label: "United States" },
+          ],
+          offerNone: false,
+        },
+      }),
       declaredField("tenantPhrase", { declared: { class: "secret", input: "text" } }),
       // A text area is never asked in a box, as the web dialog's multi-line core fields are not.
       declaredField("routeMap", { hint: DECLARED_FIELDS.routeMapHint, declared: { class: "public", input: "none" } }),
@@ -171,6 +183,32 @@ describe("engines/list's projection", () => {
     assert.deepEqual(
       ungranted.fields.slice(5).map((field) => field.declared?.class),
       ["secret", "secret", "secret", "secret", "secret"],
+    );
+  });
+
+  it("a declared select is listed with its choices and whether it offers none", () => {
+    // The planted engine's Region, declared as a select that offers None, as Kafka's SASL mechanism is.
+    const offeringNone = (engine: Editable) => {
+      declaresFields(engine);
+      const [region] = engine.connection.declaredFields as Record<string, unknown>[];
+      region.dialog = { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" };
+    };
+    const form = engineForm(
+      plantedPackageCatalog(offeringNone, DECLARED_FIELD_GRANTS).engines.get(PACKAGE_ENGINE) as EngineRecord,
+    );
+    assert.deepEqual(form.fields.find((field) => field.name === "tenantRegion")?.declared, {
+      class: "identity",
+      input: "select",
+      choices: [
+        { value: "eu", label: "Europe" },
+        { value: "us", label: "United States" },
+      ],
+      offerNone: true,
+    });
+    // The text fields beside it are asked as text, the text area never.
+    assert.deepEqual(
+      form.fields.slice(6).map((field) => field.declared?.input),
+      ["text", "none", "text", "text"],
     );
   });
 

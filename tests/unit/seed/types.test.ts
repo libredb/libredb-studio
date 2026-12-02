@@ -57,6 +57,7 @@ import {
   withLoosestClaims,
   withSaslMechanismField,
   SASL_MECHANISMS,
+  SASL_MECHANISM_GRANTS,
 } from "../../helpers/package-catalog";
 import { counting } from "../../helpers/planted-request-readers";
 import {
@@ -710,8 +711,8 @@ describe("SeedConnectionSchema: Db2's consent to a cleartext password (#786)", (
 describe("SeedConfigSchema: a field a package engine declares for itself", () => {
   beforeEach(() => {
     const declaring = withDeclaredFields([
-      { name: "plannedRoute", class: "identity" },
-      { name: "tenantToken", class: "secret" },
+      { name: "plannedRoute", class: "identity", cacheKey: false },
+      { name: "tenantToken", class: "secret", cacheKey: true },
     ]);
     const pkg = admittedFor("acme-seedfields", admittedManifest("acmeseedfields", declaring));
     const granted = { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] } as const;
@@ -765,22 +766,25 @@ describe("SeedConfigSchema: a field a package engine declares for itself", () =>
   });
 });
 
+/** The SASL mechanism a parsed seed connection holds, a field its engine declares and no core type names. */
+const mechanismOf = (connection: object | undefined): unknown =>
+  (connection as Readonly<Record<string, unknown>> | undefined)?.saslMechanism;
+
 /**
- * Core's SASL mechanism field, held on a planted package engine whose manifest declares it with three choices (neutral
- * ids of tests/helpers/package-catalog.ts).
+ * A SASL mechanism field a planted package engine declares for itself with three choices, as Kafka's manifest does, its
+ * row granting it identity (neutral ids of tests/helpers/package-catalog.ts).
  */
 describe("SeedConfigSchema: the SASL mechanism field of an engine that declares it", () => {
   beforeEach(() => {
+    const pkg = admittedFor(
+      "acme-seedsasl",
+      admittedManifest("acmeseedsasl", (engine) => withSaslMechanismField(engine)),
+    );
     installServerCatalog(
       composeServerCatalog(
-        [
-          admittedFor(
-            "acme-seedsasl",
-            admittedManifest("acmeseedsasl", (engine) => withSaslMechanismField(engine)),
-          ),
-        ],
+        [pkg],
         [],
-        STUDIO_GRANT_REGISTER,
+        STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmeseedsasl", SASL_MECHANISM_GRANTS)]),
       ),
     );
   });
@@ -811,14 +815,14 @@ describe("SeedConfigSchema: the SASL mechanism field of an engine that declares 
   it.each([...SASL_MECHANISMS])("carries the %s mechanism through validation", (mechanism) => {
     const result = parsed({ ...entry(), saslMechanism: mechanism });
     expect(result.success).toBe(true);
-    expect(result.data?.connections[0]?.saslMechanism).toBe(mechanism);
+    expect(mechanismOf(result.data?.connections[0])).toBe(mechanism);
   });
 
   it("leaves the mechanism absent when the seed names none", () => {
     const result = parsed({ ...entry(), user: undefined, password: undefined });
 
     expect(result.success).toBe(true);
-    expect(result.data?.connections[0]?.saslMechanism).toBeUndefined();
+    expect(mechanismOf(result.data?.connections[0])).toBeUndefined();
   });
 
   it.each([
@@ -876,6 +880,7 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
             admittedManifest("acmeseedmethod", (engine) => {
               withSaslMechanismField(engine);
               engine.connection.fields = ["host", "port", "authMethod", "user", "password"];
+              engine.connection.declaredFields = [];
               engine.connection.dialog = {
                 ...(engine.connection.dialog as Record<string, unknown>),
                 labels: [],
@@ -908,7 +913,7 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
   it("a select field's value is checked against the engine's declared choices", () => {
     const declared = SeedConfigSchema.safeParse(file(entry("acmeseedchoice", { saslMechanism: first })));
     expect(declared.success).toBe(true);
-    expect(declared.data?.connections[0]?.saslMechanism).toBe(first);
+    expect(mechanismOf(declared.data?.connections[0])).toBe(first);
 
     const undeclared = SeedConfigSchema.safeParse(file(entry("acmeseedchoice", { saslMechanism: "SCRAM-SHA-512" })));
     expect(undeclared.success).toBe(false);

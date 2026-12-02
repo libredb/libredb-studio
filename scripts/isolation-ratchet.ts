@@ -882,6 +882,12 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     reason:
       "each legacy console language holds its dialect and route table as code, the data this member states when it moves: MILVUS_CONSOLE and MILVUS_ROUTES (vector/milvus/routes.ts), QDRANT_CONSOLE and QDRANT_ROUTES (vector/qdrant/routes.ts), and WEAVIATE_CONSOLE and WEAVIATE_ROUTES (languages/weaviateapi/routes.ts), each composed in its editor-language.ts",
   },
+  {
+    member: "engines[].connection.declaredFields[].dialog.control|select",
+    engines: ["snowflake"],
+    reason:
+      "Snowflake alone takes authMethod, which core draws as a select of its own descriptor (CONNECTION_FIELD_DESCRIPTORS.authMethod in src/lib/db/connection-fields.ts, control kind select), so its move declares the field for itself as a select",
+  },
 ];
 
 /** The code extensions of core source: `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. */

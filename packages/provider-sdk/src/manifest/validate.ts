@@ -82,6 +82,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "declared-field-unlisted",
   "declared-field-label-missing",
   "declared-secret-control",
+  "declared-secret-cache-key",
   "dialog-entry-duplicate",
   "placement-missing",
   "options-missing",
@@ -1901,7 +1902,9 @@ const PROTOTYPE_NAMES: readonly string[] = Object.freeze(Object.getOwnPropertyNa
  * has a label in the engine's dialog, since the dialog has no word of its own for it
  * (`declared-field-label-missing`), and a field declared secret is drawn by a text box, the one control the dialog
  * masks (`declared-secret-control`); a field declared public or identity may take any control, and is drawn unmasked
- * where Studio grants its class, masked where Studio stores it as secret and its control is a text box.
+ * where Studio grants its class, masked where Studio stores it as secret and its control is a text box. A field
+ * declared secret states that the provider cache key frames it (`declared-secret-cache-key`), since Studio frames every
+ * field it stores as secret whatever the declaration says, and a declaration does not state what Studio overrides.
  */
 function declaredFieldRefusals(
   connection: EngineDeclaration["connection"],
@@ -1912,11 +1915,14 @@ function declaredFieldRefusals(
   const fields = new Set<string>(connection.fields);
   const declared = new Set<string>();
   const labelled = new Set<string>(connection.dialog.labels.map(({ field }) => field));
-  connection.declaredFields.forEach(({ name, dialog, class: declaredClass }, index) => {
+  connection.declaredFields.forEach(({ name, dialog, class: declaredClass, cacheKey }, index) => {
     const entry = `${at}/connection/declaredFields/${index}`;
     if (!labelled.has(name)) refusals.push(schemaRefusal("declared-field-label-missing", entry));
     if (declaredClass === "secret" && dialog.control.kind !== "text") {
       refusals.push(schemaRefusal("declared-secret-control", `${entry}/dialog/control`));
+    }
+    if (declaredClass === "secret" && !cacheKey) {
+      refusals.push(schemaRefusal("declared-secret-cache-key", `${entry}/cacheKey`));
     }
     const pointer = `${entry}/name`;
     const reserved =
@@ -2317,6 +2323,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The declared field at ${at} has no label in the engine's connection dialog, and the dialog has no word of its own for it.`;
     case "declared-secret-control":
       return `The declared field at ${at} is declared secret and drawn by a control other than a text box, which the dialog cannot mask.`;
+    case "declared-secret-cache-key":
+      return `The declared field at ${at} is declared secret and states that the provider cache key does not frame it, but Studio frames every field it stores as secret.`;
     case "dialog-entry-duplicate":
       return `The field named at ${at} already has an entry earlier in its list.`;
     case "placement-missing":

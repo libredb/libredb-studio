@@ -26,6 +26,7 @@ All four codecs, gzip, snappy, lz4 and zstd, decode with no native addon: snappy
 ## Connection
 
 The connection's fields are the manifest's `connection.fields`: `host`, `port`, `saslMechanism`, `user` and `password`, with port 9092 by default.
+`saslMechanism` is a field the package declares for itself (`connection.declaredFields`): Studio stores it readable and bound into every sealed value of its record, the `identity` class the manifest's grant gives it, frames it in the provider cache key, and draws it as a select that offers None.
 One bootstrap address is enough: the client learns every broker from the metadata the cluster answers.
 The form of the host and the port is checked by Studio before every open; a host written in brackets, the URL form of an IPv6 literal, is passed to the client without them.
 No connection string is accepted, since a Kafka client takes a bootstrap address and no URI convention is read.

@@ -1260,7 +1260,7 @@
     "selectFieldName": {
       "description": "The fields the dialog draws as a select, whose choices each engine that takes one declares.",
       "type": "string",
-      "enum": ["saslMechanism", "authMethod"]
+      "enum": ["authMethod"]
     },
     "fieldOptions": {
       "description": "The choices of one select field, in the order the dialog lists them.",
@@ -1708,7 +1708,6 @@
         "allowInsecureAuth",
         "user",
         "password",
-        "saslMechanism",
         "authMethod",
         "privateKey",
         "privateKeyPassphrase",
@@ -1745,7 +1744,7 @@
       "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
     },
     "declaredConnectionField": {
-      "description": "One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. dialog: how the connection dialog draws and saves the field.",
+      "description": "One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. dialog: how the connection dialog draws and saves the field.",
       "type": "object",
       "properties": {
         "name": {
@@ -1755,11 +1754,14 @@
           "type": "string",
           "enum": ["secret", "public", "identity"]
         },
+        "cacheKey": {
+          "type": "boolean"
+        },
         "dialog": {
           "$ref": "#/$defs/declaredFieldDialog"
         }
       },
-      "required": ["name", "class", "dialog"],
+      "required": ["name", "class", "cacheKey", "dialog"],
       "additionalProperties": false
     },
     "declaredFieldDialog": {
@@ -1864,7 +1866,7 @@
       ]
     },
     "connectionRecordMember": {
-      "description": "The members of a stored or listed connection that are no connection field: names core reads itself, the server markers core sets on a listed connection in code included, which no engine declares as a field of its own.",
+      "description": "The members of a stored or listed connection that are no connection field: names core reads itself, the server markers core sets on a listed connection in code included, and the member the VS Code extension's stored entry lists its secret fields in, which no engine declares as a field of its own.",
       "type": "string",
       "enum": [
         "id",
@@ -1889,7 +1891,8 @@
         "kubernetesSecret",
         "sharedWithNonAdminRoles",
         "access",
-        "grantLevel"
+        "grantLevel",
+        "secretFields"
       ]
     },
     "seedOnlyFieldName": {
@@ -1910,7 +1913,6 @@
         "port",
         "allowInsecureAuth",
         "user",
-        "saslMechanism",
         "hostKeyFingerprint",
         "database",
         "dataServers",

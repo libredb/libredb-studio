@@ -253,7 +253,8 @@ function getDefaultForm() {
     setApiKeyId: mockSetApiKeyId,
     apiKeySecret: "",
     setApiKeySecret: mockSetApiKeySecret,
-    saslMechanism: "",
+    // The value of each field the engine declares for itself, Kafka's mechanism among them.
+    declaredValues: {},
     setSaslMechanism: mockSetSaslMechanism,
     showSSH: false,
     setShowSSH: mockSetShowSSH,
@@ -405,6 +406,8 @@ interface MockFieldCopy {
   readonly showSslPanel?: false;
   readonly fieldShownWhen?: Readonly<Record<string, { readonly field: string; readonly equals: string }>>;
   readonly hostHint?: (host: string) => string | undefined;
+  readonly declaredFields?: Readonly<Record<string, unknown>>;
+  readonly fieldClasses?: Readonly<Record<string, "secret" | "public" | "identity">>;
 }
 
 /**
@@ -474,7 +477,18 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
     fieldLabels: { user: "User", password: "Password or token" },
     fieldHints: { password: "Leave User empty to send this as a bearer token." },
   },
+  // Kafka's mechanism is a field it declares for itself, granted identity.
   kafka: {
+    declaredFields: {
+      saslMechanism: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "SASL mechanism",
+        icon: "key",
+        control: { kind: "select", offerNone: true },
+      },
+    },
+    fieldClasses: { saslMechanism: "identity" },
     fieldLabels: { saslMechanism: "SASL mechanism" },
     fieldHints: { saslMechanism: "PLAIN and SCRAM require TLS" },
     fieldOptions: {
@@ -1729,7 +1743,7 @@ describe("ConnectionModal", () => {
   });
 
   test("the select shows the mechanism the form holds", () => {
-    mockFormOverrides = { type: "kafka", saslMechanism: "SCRAM-SHA-256" };
+    mockFormOverrides = { type: "kafka", declaredValues: { saslMechanism: "SCRAM-SHA-256" } };
     const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
 
     expect((container.querySelector("#saslMechanism") as HTMLSelectElement).value).toBe("SCRAM-SHA-256");

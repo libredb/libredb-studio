@@ -339,30 +339,11 @@ describe("getOrCreateProvider cache isolation", () => {
     expect(rows.rows).toHaveLength(1);
   });
 
-  test("two connections that differ only in their SASL mechanism are never handed one provider", async () => {
-    // Kafka keeps a SCRAM credential per mechanism, so the mechanism decides which stored secret
-    // the broker checks the password against: it changes who a connection authenticates as, and
-    // `credentialDigest` frames it. The field is inert on the fake, which is what lets it stand in
-    // here: only the cache key can tell these records apart.
-    const password = randomUUID();
-    const record = (saslMechanism: DatabaseConnection["saslMechanism"]) =>
-      standIn({ id: "seed:events", database: "sasl-mechanism", user: "reader", password, saslMechanism });
-
-    const none = await getOrCreateProvider(record(undefined));
-    const sha256 = await getOrCreateProvider(record("SCRAM-SHA-256"));
-    const sha512 = await getOrCreateProvider(record("SCRAM-SHA-512"));
-
-    expect(new Set([none, sha256, sha512]).size).toBe(3);
-    // The control that the cache is still a cache: the same record asked for twice is one provider.
-    expect(await getOrCreateProvider(record("SCRAM-SHA-512"))).toBe(sha512);
-    expect(await getOrCreateProvider(record(undefined))).toBe(none);
-  });
-
   test("two connections that differ only in their API key pair are never handed one provider", async () => {
     // An Elasticsearch connection sends `Authorization: ApiKey` built from the pair in preference to
     // its user and password, so the pair decides who it authenticates as, and `credentialDigest`
-    // frames both halves. The fields are inert on the fake, as the mechanism is above: only the cache
-    // key can tell these records apart.
+    // frames both halves. The fields are inert on the fake: only the cache key can tell these records
+    // apart.
     const password = randomUUID();
     const [first, second, shared, swapped] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     const record = (pair: Pick<DatabaseConnection, "apiKeyId" | "apiKeySecret"> = {}) =>

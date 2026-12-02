@@ -2000,7 +2000,7 @@ async function openPackageEntry(
   const owner = engine.grants.singleWriterFile ? undefined : execution.owner;
   const frame = await frameCacheKey(connection, {
     readsPosture: engine.grants.readsFileAccessPosture,
-    fieldClasses: engine.grants.connectionFieldClasses,
+    declaredKeyFields: engine.connection.cacheKeyFields,
     allowExternalFileAccess,
     owner,
   });

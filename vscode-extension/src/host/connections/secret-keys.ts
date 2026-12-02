@@ -80,6 +80,7 @@ const RECORD_MEMBERS: Readonly<Record<ConnectionRecordMember, true>> = Object.fr
   sharedWithNonAdminRoles: true,
   access: true,
   grantLevel: true,
+  secretFields: true,
 });
 
 /**

@@ -90,14 +90,14 @@ describe("startBackend", () => {
   it("answers initialize over the IPC channel with its runtime and its enabled providers", async () => {
     const proc = new FakeProcess();
     const connection = startBackend(proc, fakeFactory(async () => {}).factory, ">=24.0.0", ADMITTED);
-    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 4 } });
+    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 5 } });
     await settle();
     assert.deepEqual(proc.sent, [
       {
         jsonrpc: "2.0",
         id: 1,
         result: {
-          protocolVersion: 4,
+          protocolVersion: 5,
           runtime: { node: "24.21.0", electron: "43.7.7", modules: "148", platform: "linux", arch: "x64" },
           enabledProviders: ["postgres", "mssql", "mysql", "mongodb"],
         },
@@ -308,7 +308,7 @@ describe("the backend's admission", () => {
       await held;
       return admitChannelEngines();
     });
-    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 4 } });
+    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 5 } });
     await settle();
     // Sent before the admission settled: not answered until it has.
     assert.deepEqual(proc.sent, []);
@@ -347,7 +347,7 @@ describe("the backend's admission", () => {
     const connection = startBackend(proc, fakeFactory(async () => {}).factory, ">=24.0.0", () =>
       Promise.reject(failure),
     );
-    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 4 } });
+    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 5 } });
     await settle();
     assert.deepEqual(proc.exits, [1]);
     assert.deepEqual(sentAtExit, [0]);
