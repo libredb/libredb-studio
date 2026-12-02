@@ -2,6 +2,7 @@
  * The comparator of two snapshot records (tests/live/support/compare.ts; vector-family spec 4.2):
  * stable fields must be equal outside the harness prefix, volatile fields are recorded only, the scratch
  * collections are compared on schema, configuration, aliases and load state only, and anything unclassified fails.
+ * The engines are planted: "alpha" keeps its collections in databases and "beta" keeps none.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -21,7 +22,7 @@ const CLASSES: FieldClasses = {
 };
 
 function collection(name: string, fields: Record<string, FieldReading>): CollectionSnapshot {
-  return { engine: "milvus", database: "default", name, fields };
+  return { engine: "alpha", database: "default", name, fields };
 }
 
 const DOCS = collection("docs_int64", {
@@ -39,7 +40,7 @@ function record(collections: readonly CollectionSnapshot[]): SnapshotRecord {
     harness: "test",
     takenAt: "2026-10-03T12:00:00.000Z",
     prefix: "libredb_live_",
-    scratch: ["milvus:default/scratch"],
+    scratch: ["alpha:default/scratch"],
     collections,
   };
 }
@@ -49,7 +50,7 @@ describe("compareSnapshots", () => {
     const comparison = compareSnapshots(record([DOCS, SCRATCH]), record([DOCS, SCRATCH]), CLASSES);
     expect(comparison.differences).toEqual([]);
     expect(comparison.volatile).toContainEqual({
-      collection: "milvus:default/docs_int64",
+      collection: "alpha:default/docs_int64",
       field: "memory",
       before: { value: 271 },
       after: { value: 271 },
@@ -59,7 +60,7 @@ describe("compareSnapshots", () => {
   test("a changed stable field outside the prefix is a difference naming the collection and the field", () => {
     const changed = collection("docs_int64", { ...DOCS.fields, rowCount: { value: 2001 } });
     expect(compareSnapshots(record([DOCS]), record([changed]), CLASSES).differences).toEqual([
-      { collection: "milvus:default/docs_int64", field: "rowCount", before: { value: 2000 }, after: { value: 2001 } },
+      { collection: "alpha:default/docs_int64", field: "rowCount", before: { value: 2000 }, after: { value: 2001 } },
     ]);
   });
 
@@ -68,7 +69,7 @@ describe("compareSnapshots", () => {
     const comparison = compareSnapshots(record([DOCS]), record([changed]), CLASSES);
     expect(comparison.differences).toEqual([]);
     expect(comparison.volatile).toEqual([
-      { collection: "milvus:default/docs_int64", field: "memory", before: { value: 271 }, after: { value: 512 } },
+      { collection: "alpha:default/docs_int64", field: "memory", before: { value: 271 }, after: { value: 512 } },
     ]);
   });
 
@@ -81,10 +82,10 @@ describe("compareSnapshots", () => {
 
   test("a collection that disappears or appears outside the prefix is a difference", () => {
     expect(compareSnapshots(record([DOCS]), record([]), CLASSES).differences).toEqual([
-      { collection: "milvus:default/docs_int64", field: null, before: { value: "present" }, after: "absent" },
+      { collection: "alpha:default/docs_int64", field: null, before: { value: "present" }, after: "absent" },
     ]);
     expect(compareSnapshots(record([]), record([DOCS]), CLASSES).differences).toEqual([
-      { collection: "milvus:default/docs_int64", field: null, before: "absent", after: { value: "present" } },
+      { collection: "alpha:default/docs_int64", field: null, before: "absent", after: { value: "present" } },
     ]);
   });
 
@@ -94,7 +95,7 @@ describe("compareSnapshots", () => {
     const rows = compareSnapshots(record([SCRATCH]), record([moreRows]), CLASSES);
     expect(rows.differences).toEqual([]);
     expect(rows.volatile).toContainEqual({
-      collection: "milvus:default/scratch",
+      collection: "alpha:default/scratch",
       field: "rowCount",
       before: { value: 0 },
       after: { value: 40 },
@@ -115,7 +116,7 @@ describe("compareSnapshots", () => {
     const released = collection("scratch", { ...SCRATCH.fields, loadState: { value: "NotLoad" } });
     expect(compareSnapshots(record([loaded]), record([released]), loadVolatile).differences).toEqual([
       {
-        collection: "milvus:default/scratch",
+        collection: "alpha:default/scratch",
         field: "loadState",
         before: { value: "Loaded" },
         after: { value: "NotLoad" },
@@ -127,20 +128,20 @@ describe("compareSnapshots", () => {
     const elsewhere: CollectionSnapshot = { ...SCRATCH, database: "probe_db" };
     const written: CollectionSnapshot = { ...elsewhere, fields: { ...SCRATCH.fields, rowCount: { value: 1 } } };
     expect(compareSnapshots(record([elsewhere]), record([written]), CLASSES).differences).toEqual([
-      { collection: "milvus:probe_db/scratch", field: "rowCount", before: { value: 0 }, after: { value: 1 } },
+      { collection: "alpha:probe_db/scratch", field: "rowCount", before: { value: 0 }, after: { value: 1 } },
     ]);
-    const qdrant: CollectionSnapshot = { ...SCRATCH, engine: "qdrant", database: null };
-    const qdrantWritten: CollectionSnapshot = { ...qdrant, fields: { ...SCRATCH.fields, rowCount: { value: 1 } } };
-    expect(compareSnapshots(record([qdrant]), record([qdrantWritten]), CLASSES).differences).toHaveLength(1);
+    const beta: CollectionSnapshot = { ...SCRATCH, engine: "beta", database: null };
+    const betaWritten: CollectionSnapshot = { ...beta, fields: { ...SCRATCH.fields, rowCount: { value: 1 } } };
+    expect(compareSnapshots(record([beta]), record([betaWritten]), CLASSES).differences).toHaveLength(1);
   });
 
   test("a record that holds the same collection twice cannot be compared", () => {
     const again = collection("docs_int64", { ...DOCS.fields, rowCount: { value: 1 } });
     expect(() => compareSnapshots(record([DOCS, again]), record([DOCS]), CLASSES)).toThrow(
-      "the record taken before the run holds milvus:default/docs_int64 twice",
+      "the record taken before the run holds alpha:default/docs_int64 twice",
     );
     expect(() => compareSnapshots(record([DOCS]), record([again, DOCS]), CLASSES)).toThrow(
-      "the record taken after the run holds milvus:default/docs_int64 twice",
+      "the record taken after the run holds alpha:default/docs_int64 twice",
     );
   });
 
@@ -157,7 +158,7 @@ describe("compareSnapshots", () => {
     const loaded = collection("unloaded_big", { rowCount: { value: 50000 } });
     expect(compareSnapshots(record([notLoaded]), record([loaded]), CLASSES).differences).toEqual([
       {
-        collection: "milvus:default/unloaded_big",
+        collection: "alpha:default/unloaded_big",
         field: "rowCount",
         before: { unavailable: "not-loaded" },
         after: { value: 50000 },
@@ -168,7 +169,7 @@ describe("compareSnapshots", () => {
   test("a field present on one side only is a difference", () => {
     const fewer = collection("docs_int64", { schema: DOCS.fields.schema, memory: DOCS.fields.memory });
     expect(compareSnapshots(record([DOCS]), record([fewer]), CLASSES).differences).toEqual([
-      { collection: "milvus:default/docs_int64", field: "rowCount", before: { value: 2000 }, after: "absent" },
+      { collection: "alpha:default/docs_int64", field: "rowCount", before: { value: 2000 }, after: "absent" },
     ]);
   });
 
@@ -183,7 +184,7 @@ describe("compareSnapshots", () => {
   test("a field classified neither stable nor volatile fails loudly", () => {
     const extra = collection("docs_int64", { ...DOCS.fields, indexState: { value: "Finished" } });
     expect(() => compareSnapshots(record([extra]), record([extra]), CLASSES)).toThrow(
-      "milvus:default/docs_int64 holds the field indexState, which is classified neither stable nor volatile",
+      "alpha:default/docs_int64 holds the field indexState, which is classified neither stable nor volatile",
     );
   });
 
@@ -206,7 +207,7 @@ describe("compareSnapshots", () => {
 describe("assertUnchanged", () => {
   test("passes a comparison with no difference, however many volatile readings it records", () => {
     const reading: VolatileReading = {
-      collection: "milvus:default/docs_int64",
+      collection: "alpha:default/docs_int64",
       field: "memory",
       before: { value: 271 },
       after: { value: 512 },
@@ -217,20 +218,20 @@ describe("assertUnchanged", () => {
 
   test("a whole collection that appeared is listed as the collection", () => {
     const difference: SnapshotDifference = {
-      collection: "qdrant:/docs",
+      collection: "beta:/docs",
       field: null,
       before: "absent",
       after: { value: "present" },
     };
     expect(() => assertUnchanged({ differences: [difference], volatile: [] })).toThrow(
-      'qdrant:/docs (the collection): "absent" -> {"value":"present"}',
+      'beta:/docs (the collection): "absent" -> {"value":"present"}',
     );
   });
 
   test("throws, listing every difference", () => {
     const changed = collection("docs_int64", { ...DOCS.fields, rowCount: { value: 2001 } });
     expect(() => assertUnchanged(compareSnapshots(record([DOCS, SCRATCH]), record([changed]), CLASSES))).toThrow(
-      'The live run changed what it does not own:\nmilvus:default/docs_int64 rowCount: {"value":2000} -> {"value":2001}\nmilvus:default/scratch (the collection): {"value":"present"} -> "absent"',
+      'The live run changed what it does not own:\nalpha:default/docs_int64 rowCount: {"value":2000} -> {"value":2001}\nalpha:default/scratch (the collection): {"value":"present"} -> "absent"',
     );
   });
 });

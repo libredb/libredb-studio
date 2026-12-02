@@ -1,7 +1,9 @@
 /**
  * The record a vector live harness writes when it snapshots every collection outside its own prefix, before and
- * after a run (vector-family spec 4.2 and 3.9). It holds no provider code: the Milvus and Qdrant providers'
- * collectors fill it through their own admin clients, with read calls only, and `compare.ts` judges two of them.
+ * after a run (vector-family spec 4.2 and 3.9). It holds no provider code and names no engine: each engine's live
+ * check fills it through its own admin client, with read calls only, and `compare.ts` judges two of them. A record
+ * names its engines as data, and a reader states which engines it takes and whether each keeps its collections in
+ * databases.
  *
  * A field that cannot be read without a state change is recorded as `{ unavailable: reason }`, from a closed set
  * of reasons; any other read error fails the run loudly, with no silent skip and no retry.
@@ -25,11 +27,13 @@ export interface Unavailable {
 
 export type FieldReading = { readonly value: SnapshotJson } | Unavailable;
 
-export type SnapshotEngine = "milvus" | "qdrant";
+/** What a reader states of each engine a record may name, by id: whether it keeps its collections in databases. */
+export type SnapshotEngines = Readonly<Record<string, { readonly databases: boolean }>>;
 
 export interface CollectionSnapshot {
-  readonly engine: SnapshotEngine;
-  /** The database a Milvus collection lives in; null on Qdrant, which has none. */
+  /** The engine's id, as the live check that took the record names it. */
+  readonly engine: string;
+  /** The database the collection lives in; null on an engine that keeps no databases. */
   readonly database: string | null;
   readonly name: string;
   readonly fields: Readonly<Record<string, FieldReading>>;
@@ -41,8 +45,9 @@ export interface SnapshotRecord {
   /** Every collection whose name starts with it is the harness's own and is not snapshotted. */
   readonly prefix: string;
   /**
-   * The shared writable collections, each named by its `collectionKey` (`milvus:default/scratch`, `qdrant:/scratch`),
-   * compared on schema, configuration, aliases and load state only.
+   * The shared writable collections, each named by its `collectionKey` (`alpha:default/scratch` on an engine that
+   * keeps databases, `beta:/scratch` on one that keeps none), compared on schema, configuration, aliases and load
+   * state only.
    */
   readonly scratch: readonly string[];
   readonly collections: readonly CollectionSnapshot[];
@@ -126,14 +131,22 @@ function fieldReading(value: unknown, where: string): FieldReading {
   throw new Error(`${where} must be exactly { value } or { unavailable }`);
 }
 
-function databaseOf(engine: SnapshotEngine, value: unknown, where: string): string | null {
-  if (engine === "milvus") return text(value, where);
-  if (value !== null) throw new Error(`${where} must be null on Qdrant, which has no databases`);
+function databaseOf(engine: string, engines: SnapshotEngines, value: unknown, where: string): string | null {
+  if (engines[engine].databases) {
+    if (typeof value !== "string")
+      throw new Error(`${where} must be a string: ${engine} keeps its collections in databases`);
+    return value;
+  }
+  if (value !== null) throw new Error(`${where} must be null: ${engine} keeps no databases`);
   return null;
 }
 
-/** Parses a written record, refusing anything the schema above does not allow, and names where. */
-export function parseSnapshotRecord(json: string): SnapshotRecord {
+/**
+ * Parses a written record, refusing anything the schema above does not allow, and names where. `engines` is the
+ * caller's statement of every engine the record may name: a collection of any other engine is refused, naming the
+ * stated ones, and a collection names a database exactly when its engine keeps them.
+ */
+export function parseSnapshotRecord(json: string, engines: SnapshotEngines): SnapshotRecord {
   const record = object(JSON.parse(json) as unknown, "the record");
   const prefix = text(record.prefix, "prefix");
   if (prefix === "") throw new Error("prefix must not be empty");
@@ -142,8 +155,12 @@ export function parseSnapshotRecord(json: string): SnapshotRecord {
   const collections = array(record.collections, "collections").map((entry, index) => {
     const where = `collections[${index}]`;
     const raw = object(entry, where);
-    if (raw.engine !== "milvus" && raw.engine !== "qdrant")
-      throw new Error(`${where}.engine must be "milvus" or "qdrant"`);
+    const engine = raw.engine;
+    if (typeof engine !== "string" || !Object.hasOwn(engines, engine)) {
+      throw new Error(
+        `${where}.engine must be one of the engines the caller states: ${Object.keys(engines).join(", ")}`,
+      );
+    }
     const fields = Object.fromEntries(
       Object.entries(object(raw.fields, `${where}.fields`)).map(([field, reading]) => [
         field,
@@ -151,8 +168,8 @@ export function parseSnapshotRecord(json: string): SnapshotRecord {
       ]),
     );
     const snapshot: CollectionSnapshot = {
-      engine: raw.engine,
-      database: databaseOf(raw.engine, raw.database, `${where}.database`),
+      engine,
+      database: databaseOf(engine, engines, raw.database, `${where}.database`),
       name: text(raw.name, `${where}.name`),
       fields,
     };
