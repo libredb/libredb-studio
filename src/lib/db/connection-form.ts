@@ -55,6 +55,7 @@ import {
 } from "@/lib/db/connection-fields";
 import { CREDENTIAL_WARNINGS, type CredentialWarning } from "@/lib/db/credential-warnings";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-form.generated";
 import type { ClientDeclaredField, ClientFactsEntry, ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
 import {
@@ -469,6 +470,8 @@ interface FormMembers {
   readonly fields: readonly DialogField[];
   readonly offersUri: boolean;
   readonly declared: readonly ClientDeclaredField[];
+  /** The names of the fields the engine declares for itself, which its dialog entries and field rules may name. */
+  readonly declaredNames: readonly string[];
   readonly classes: readonly GrantedFieldClass[];
 }
 
@@ -479,11 +482,11 @@ interface FormMembers {
  */
 function composedForm(
   id: string,
-  { entry, fields, offersUri, declared, classes }: FormMembers,
+  { entry, fields, offersUri, declared, declaredNames, classes }: FormMembers,
   bind: FormBinding,
 ): ConnectionFormSpec {
   const { dialog, defaults } = entry;
-  const names = new Set(declared.map(({ name }) => name));
+  const names = new Set(declaredNames);
   const fieldLabels = perField(id, dialog.labels, ({ text }) => text, names);
   const fieldHints = perField(id, dialog.hints, ({ text }) => text, names);
   const fieldPlaceholders = perField(id, dialog.placeholders, ({ text }) => text, names);
@@ -555,7 +558,10 @@ function composedForm(
  * empty; each field rule's pattern compiled once; `showSslPanel: false` only where `tls` lists no mode, and `tlsModes`
  * the modes it lists; the Host box's schemes only where it takes any; each named function bound through `functions`;
  * and `credentialWarnings` a getter onto `CREDENTIAL_WARNINGS`, so the dialog's warning and the seed loader's refusal
- * read one record. The entry and every record in it are frozen.
+ * read one record. The entry and every record in it are frozen. `declaredNames` are the names of the fields the
+ * engine declares for itself, which its dialog entries and field rules may name: the entry composes no descriptor and
+ * no class of them, since this module reaches the browser and holds no grant, and a bundled engine's served form
+ * (`composeServedForm`) carries both.
  *
  * @throws {Error} Naming the engine and the name, for a function name `functions` holds none for at its slot; naming
  * the engine and the field, for a dialog entry or a field rule of a field the connection dialog does not draw.
@@ -564,12 +570,18 @@ export function composeConnectionForm(
   id: BundledEngineId,
   entry: ConnectionFormEntry,
   functions: ConnectionFormFunctions,
+  declaredNames: readonly string[],
 ): ConnectionFormSpec {
   const spec = composedForm(
     id,
-    // The generator refuses a bundled declaration that declares a field of its own (`legacyDeclaredFields` in
-    // scripts/generate-engine-catalog.ts).
-    { entry, fields: CONNECTION_FIELDS[id], offersUri: CONNECTION_FORM_URI_MODE[id], declared: [], classes: [] },
+    {
+      entry,
+      fields: CONNECTION_FIELDS[id],
+      offersUri: CONNECTION_FORM_URI_MODE[id],
+      declared: [],
+      declaredNames,
+      classes: [],
+    },
     strictBinding(id, functions),
   );
   Object.defineProperty(spec, "credentialWarnings", { get: () => CREDENTIAL_WARNINGS[id], enumerable: true });
@@ -613,6 +625,7 @@ export function composeServedForm(engine: FormSource, functions: ConnectionFormF
       fields: Object.freeze(connection.fields.map((field) => dialogField(id, field, declared))),
       offersUri: connection.dialogOffersUri,
       declared: connection.declaredFields,
+      declaredNames: connection.declaredFields.map(({ name }) => name),
       classes: engine.grants.connectionFieldClasses,
     },
     catalogBinding(id, functions),
@@ -724,7 +737,12 @@ export const CONNECTION_FORM: Readonly<Record<BundledEngineId, ConnectionFormSpe
   Object.fromEntries(
     (Object.keys(BUNDLED_CONNECTION_FORMS) as BundledEngineId[]).map((id) => [
       id,
-      composeConnectionForm(id, BUNDLED_CONNECTION_FORMS[id], CONNECTION_FORM_FUNCTIONS),
+      composeConnectionForm(
+        id,
+        BUNDLED_CONNECTION_FORMS[id],
+        CONNECTION_FORM_FUNCTIONS,
+        BUNDLED_DECLARED_FIELDS[id].map(({ name }) => name),
+      ),
     ]),
   ) as Record<BundledEngineId, ConnectionFormSpec>,
 );

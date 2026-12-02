@@ -152,6 +152,7 @@ import { SHIPPED_DATABASE_TYPES } from "./compatibility";
 import { BODY_CONNECTION_FIELDS, SEED_ONLY_FIELDS, type SeedAgentCredential } from "./connection-fields";
 import type { BundledEngineId } from "./engine-catalog/catalog.generated";
 import { BUNDLED_CLAIM_REQUESTS } from "./engine-catalog/claims.generated";
+import { BUNDLED_DECLARED_FIELDS } from "./engine-catalog/connection.generated";
 import { BUNDLED_SQL_TEXT } from "./engine-catalog/sql-text.generated";
 import type { AgentClaims, ClaimRequestEntry, ConnectionClaims, FacetClaims } from "./engine-catalog/projection";
 import type { AgentCredentialForm, ProviderCapabilities } from "./types";
@@ -838,18 +839,21 @@ export interface LanguageDataRequest {
 /**
  * The connection fields one engine declares for itself as `grantEngineClaims` reads them, each its name and the class
  * it asks to be stored as: `connection.declaredFields` of the declaration. The server catalog's composer hands a
- * package engine's from its admitted declaration; a legacy engine's is `LEGACY_CONNECTION_FIELD_REQUEST`.
+ * package engine's from its admitted declaration; a legacy engine's is its projected declaration's
+ * (`legacyConnectionFieldRequest`).
  */
 export interface ConnectionFieldRequest {
   readonly declaredFields: readonly { readonly name: string; readonly class: GrantedFieldClass["class"] }[];
 }
 
 /**
- * Every legacy engine's connection field request: it declares no field of its own, since the engine catalog's generator
- * refuses a bundled declaration whose `connection.declaredFields` is not empty (`legacyDeclaredFields` in
- * scripts/generate-engine-catalog.ts), the catalog projecting no declared field of a bundled engine.
+ * Legacy engine `id`'s connection field request: the fields its committed declaration declares for itself, as the
+ * engine catalog's generator projects them (`BUNDLED_DECLARED_FIELDS`), each its name and the class it asks for, which
+ * its legacy register row grants or not, as a package engine's manifest grants are read against its row.
  */
-const LEGACY_CONNECTION_FIELD_REQUEST: ConnectionFieldRequest = Object.freeze({ declaredFields: Object.freeze([]) });
+function legacyConnectionFieldRequest(id: BundledEngineId): ConnectionFieldRequest {
+  return { declaredFields: BUNDLED_DECLARED_FIELDS[id] };
+}
 
 /**
  * The redaction a SQL text claim is read at where no grant covers it: the query event log's redacted capture keeps
@@ -1105,7 +1109,7 @@ const LEGACY_ENGINE_GRANTS: ReadonlyMap<string, EngineGrants> = new Map(
       BUNDLED_CLAIM_REQUESTS[id],
       legacySqlTextRequest(id),
       legacyLanguageDataRequest(id),
-      LEGACY_CONNECTION_FIELD_REQUEST,
+      legacyConnectionFieldRequest(id),
       LEGACY_GRANT_ROWS[id],
       SEED_ONLY_FIELDS,
       LEGACY_STATE_DIRECTORY_CLAIM,
@@ -1116,7 +1120,7 @@ const LEGACY_ENGINE_GRANTS: ReadonlyMap<string, EngineGrants> = new Map(
 /**
  * Studio's grant of each claim of legacy engine `id`: `grantEngineClaims` with its bundled request, its SQL text
  * request (`legacySqlTextRequest`), its language data request (`legacyLanguageDataRequest`), its connection field
- * request (`LEGACY_CONNECTION_FIELD_REQUEST`) and its legacy row, which
+ * request (`legacyConnectionFieldRequest`) and its legacy row, which
  * the legacy adapter's record of the engine holds (src/lib/provider-host/legacy-adapter/records.ts). The browser's
  * confirmation gate reads the grants the engine's catalog entry carries, composed from the record's
  * (src/lib/catalog/client-catalog-of.ts).

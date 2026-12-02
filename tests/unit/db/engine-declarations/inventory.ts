@@ -165,6 +165,11 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
   },
   {
     module: CONNECTION_MODULE,
+    name: "BUNDLED_DECLARED_FIELDS",
+    destination: projected("connection.declaredFields"),
+  },
+  {
+    module: CONNECTION_MODULE,
     name: "BUNDLED_REFUSED_FIELDS",
     destination: projected("connection.refused"),
   },

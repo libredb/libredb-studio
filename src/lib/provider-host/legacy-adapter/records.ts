@@ -55,6 +55,7 @@
 import type { CredentialWarning } from "@libredb/provider-sdk/manifest";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { CONNECTION_FORM, type FieldRuleSpec } from "@/lib/db/connection-form";
+import { composeDeclaredFieldRoles } from "@/lib/db/declared-field-roles";
 import { codeStatementLanguageRow } from "@/lib/db/destructive-commands";
 import { BUNDLED_CATALOG, type BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import {
@@ -80,6 +81,7 @@ import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import {
   BUNDLED_CONNECTION_FIELDS,
   BUNDLED_CREDENTIAL_WARNINGS,
+  BUNDLED_DECLARED_FIELDS,
   BUNDLED_REFUSED_FIELDS,
   BUNDLED_SEED_ONLY,
 } from "@/lib/db/engine-catalog/connection.generated";
@@ -135,14 +137,24 @@ const LEGACY_SOURCE = Object.freeze({
   package: null,
 });
 
-/** The members of engine `id`'s form entry the field rule readers read, each only where the entry states it. */
+/**
+ * The members of engine `id`'s form entry the field rule readers read, each only where the entry states it, and, where
+ * the engine declares fields of its own, the class Studio grants each (`fieldClasses`), which its legacy register row
+ * decides (`legacyEngineGrants`): the static form entry holds no grant, since the browser reaches it.
+ */
 function fieldRulesOf(id: BundledEngineId): FieldRuleSpec {
   const { connectionFields, fieldRules, fieldShownWhen, fieldDefaults } = CONNECTION_FORM[id];
+  const granted = legacyEngineGrants(id).connectionFieldClasses;
   return Object.freeze({
     connectionFields,
     ...(fieldRules === undefined ? {} : { fieldRules }),
     ...(fieldShownWhen === undefined ? {} : { fieldShownWhen }),
     ...(fieldDefaults === undefined ? {} : { fieldDefaults }),
+    ...(granted.length === 0
+      ? {}
+      : {
+          fieldClasses: Object.freeze(Object.fromEntries(granted.map(({ field, class: stored }) => [field, stored]))),
+        }),
   });
 }
 
@@ -163,21 +175,16 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     readsTrustMaterial: BUNDLED_READS_TRUST_MATERIAL[id],
     connectionStringAccepted: BUNDLED_CONNECTION_STRING_ACCEPTED[id],
     dialogOffersUri: BUNDLED_DIALOG_OFFERS_URI[id],
-    // The generator refuses a legacy declaration that declares a field of its own (`legacyDeclaredFields` in
-    // scripts/generate-engine-catalog.ts), so no legacy engine has a declared field for any role to read.
-    cacheKeyFields: Object.freeze([]),
-    fingerprintFields: Object.freeze([]),
-    agentIdentityFields: Object.freeze([]),
-    resolvableFields: Object.freeze([]),
+    // The roles of the fields its declaration declares for itself, under its legacy register row's grant of their
+    // classes, composed as a package engine's are.
+    ...composeDeclaredFieldRoles(BUNDLED_DECLARED_FIELDS[id], legacyEngineGrants(id).connectionFieldClasses),
   });
   const client = clientFactsOf({
     id,
     catalog: BUNDLED_CATALOG[id],
     form: BUNDLED_CONNECTION_FORMS[id],
     fields: connection.fields,
-    // The generator refuses a legacy declaration that declares a field of its own (`legacyDeclaredFields` in
-    // scripts/generate-engine-catalog.ts).
-    declaredFields: Object.freeze([]),
+    declaredFields: BUNDLED_DECLARED_FIELDS[id],
     refused: connection.refused,
     credentialWarnings: connection.credentialWarnings,
     connectionStringAccepted: connection.connectionStringAccepted,

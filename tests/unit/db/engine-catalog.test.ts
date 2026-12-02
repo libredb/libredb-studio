@@ -97,11 +97,12 @@ import {
   renderLegacyServerOverlays,
 } from "../../../scripts/legacy-module-index";
 import { EXTERNAL_DATABASE_TYPES, isExternalDatabaseType, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { BUNDLED_CATALOG } from "@/lib/db/engine-catalog/catalog.generated";
+import { BUNDLED_CATALOG, type BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_CLAIM_REQUESTS } from "@/lib/db/engine-catalog/claims.generated";
 import {
   BUNDLED_CONNECTION_FIELDS,
   BUNDLED_CREDENTIAL_WARNINGS,
+  BUNDLED_DECLARED_FIELDS,
   BUNDLED_REFUSED_FIELDS,
   BUNDLED_SEED_ONLY,
 } from "@/lib/db/engine-catalog/connection.generated";
@@ -1377,6 +1378,68 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(ADMITTED.length).toBe(SHIPPED_DATABASE_TYPES.length);
   });
 
+  /** The planted declaration `acmedecl` declaring `entry` for itself, its name among its fields and labelled. */
+  function declaringText(entry: Record<string, unknown>): string {
+    const declaration = JSON.parse(plantedDeclarationText("acmedecl"));
+    declaration.connection.fields = [...declaration.connection.fields, entry.name];
+    declaration.connection.declaredFields = [entry];
+    declaration.connection.dialog.labels = [{ field: entry.name, text: "Broker port" }];
+    return JSON.stringify(declaration);
+  }
+
+  /** A declared field of the planted declaration: identity, in the fingerprint and the agent identity, resolvable. */
+  const BROKER_PORT = {
+    name: "brokerPort",
+    class: "identity",
+    cacheKey: false,
+    resolvable: true,
+    fingerprint: true,
+    agentIdentity: true,
+    dialog: {
+      control: { kind: "text", typing: "unchecked", monospace: true, numeric: true },
+      save: "typed",
+      icon: "server",
+    },
+  } as const;
+
+  test("a legacy declaration's declared fields are projected", () => {
+    const scratch = scratchDirectory();
+    try {
+      writeFileSync(path.join(scratch.directory, "acmedecl.json"), declaringText(BROKER_PORT));
+      const admitted = admittedDeclarations(scratch.directory);
+      const tables = projectConnectionTables(admitted);
+      // Each entry as the declaration states it, frozen at every level, beside every committed engine's list.
+      expect(tables.declaredFields.acmedecl).toEqual([BROKER_PORT]);
+      expect(Object.isFrozen(tables.declaredFields.acmedecl[0].dialog.control)).toBe(true);
+      expect(tables.fields.acmedecl).toContain("brokerPort");
+      for (const { id } of ADMITTED)
+        expect([id, tables.declaredFields[id]]).toEqual([id, BUNDLED_DECLARED_FIELDS[id as BundledEngineId]]);
+      // The authored members read it too, where the generator refused a non-empty list before.
+      expect(
+        authoredDeclarations(scratch.directory).find(({ id }) => id === "acmedecl")?.connection.declaredFields,
+      ).toEqual([BROKER_PORT]);
+      // And the connection module renders it.
+      expect(renderConnectionTables(tables)).toContain("acmedecl: Object.freeze([");
+    } finally {
+      scratch.remove();
+    }
+  });
+
+  test("a legacy declaration whose declared field lacks a role is refused by file", () => {
+    const scratch = scratchDirectory();
+    try {
+      for (const role of ["resolvable", "fingerprint", "agentIdentity"]) {
+        const without = Object.fromEntries(Object.entries(BROKER_PORT).filter(([key]) => key !== role));
+        writeFileSync(path.join(scratch.directory, "acmedecl.json"), declaringText(without));
+        expect(() => admittedDeclarations(scratch.directory)).toThrow(
+          /^acmedecl\.json is refused by the provider manifest schema: /,
+        );
+      }
+    } finally {
+      scratch.remove();
+    }
+  });
+
   test("a declaration the schema refuses, one whose id is not its file name, and a stray entry are each refused by name", () => {
     const scratch = scratchDirectory();
     try {
@@ -1517,6 +1580,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const tables = projectConnectionTables(ADMITTED);
     const bundled: ConnectionTables = {
       fields: BUNDLED_CONNECTION_FIELDS,
+      declaredFields: BUNDLED_DECLARED_FIELDS,
       seedOnly: BUNDLED_SEED_ONLY,
       refused: BUNDLED_REFUSED_FIELDS,
       credentialWarnings: BUNDLED_CREDENTIAL_WARNINGS as ConnectionTables["credentialWarnings"],
@@ -1535,10 +1599,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(committed).toContain("bun run engines:generate");
     expect(flags).toContain("bun run engines:generate");
     // Each record is written into exactly one of the two modules: the flags module holds the three compatibility.ts
-    // reads, the connection module the other four.
+    // reads, the connection module the other five.
     const exported = (text: string) => [...text.matchAll(/^export const (\w+)/gm)].map((match) => match[1]);
     expect(exported(committed)).toEqual([
       "BUNDLED_CONNECTION_FIELDS",
+      "BUNDLED_DECLARED_FIELDS",
       "BUNDLED_SEED_ONLY",
       "BUNDLED_REFUSED_FIELDS",
       "BUNDLED_CREDENTIAL_WARNINGS",
@@ -1904,7 +1969,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       ["connection-flags", renderConnectionFlags(projectConnectionTables(rest)), 3],
       ["connection-form", renderConnectionForms(projectConnectionForms(rest)), 1],
       ["connection-string", renderConnectionStrings(projectConnectionStrings(rest)), 1],
-      ["connection", renderConnectionTables(projectConnectionTables(rest)), 4],
+      ["connection", renderConnectionTables(projectConnectionTables(rest)), 5],
       ["editor", renderEditorFacts(projectEditorFacts(rest)), 1],
       ["migration-ddl", renderMigrationDdl(projectMigrationDdl(rest)), 1],
       ["sql-generators", renderSqlGenerators(projectSqlGenerators(rest)), 1],

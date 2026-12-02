@@ -95,14 +95,18 @@ export const REGISTRIES: readonly Listed[] = [
     reason:
       "each engine's policy and MCP claim requests, generated from the declarations and compile-enforced over the bundled ids",
   },
-  ...["BUNDLED_CONNECTION_FIELDS", "BUNDLED_SEED_ONLY", "BUNDLED_REFUSED_FIELDS", "BUNDLED_CREDENTIAL_WARNINGS"].map(
-    (declaration) => ({
-      path: "src/lib/db/engine-catalog/connection.generated.ts",
-      declaration,
-      count: 1,
-      reason: "a data-only connection table, generated from the declarations and compile-enforced over the bundled ids",
-    }),
-  ),
+  ...[
+    "BUNDLED_CONNECTION_FIELDS",
+    "BUNDLED_DECLARED_FIELDS",
+    "BUNDLED_SEED_ONLY",
+    "BUNDLED_REFUSED_FIELDS",
+    "BUNDLED_CREDENTIAL_WARNINGS",
+  ].map((declaration) => ({
+    path: "src/lib/db/engine-catalog/connection.generated.ts",
+    declaration,
+    count: 1,
+    reason: "a data-only connection table, generated from the declarations and compile-enforced over the bundled ids",
+  })),
   {
     path: "src/lib/db/engine-catalog/connection-form.generated.ts",
     declaration: "BUNDLED_CONNECTION_FORMS",
