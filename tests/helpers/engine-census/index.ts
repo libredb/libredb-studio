@@ -23,6 +23,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AgentEngineServerDialect } from "@/lib/agent/languages/pack";
 import type { AgentToolName } from "@/lib/agent/tools";
+import type { ConnectionField } from "@/lib/db/connection-fields";
 import type { CredentialWarning } from "@/lib/db/credential-warnings";
 import type { SharedSqlWritingFunction } from "@libredb/provider-sdk/sql";
 import type { ExportSpec, InferredKind } from "@/lib/db/sql-writing/types";
@@ -405,6 +406,14 @@ export interface EngineCensus {
    * tests/unit/db/connection-fields/census.test.ts).
    */
   readonly seedOnlyRefusals: Readonly<Record<string, string>> | null;
+  /**
+   * What the field rule corpus base adds to the engine's census connection so the base passes its own field rules and,
+   * on loopback, its provider's checks, `{}` where it adds nothing; null where the engine's declaration states no field
+   * rule (tests/helpers/field-rule-corpus.ts, tests/unit/db/connection-field-rules/provider-acceptance.test.ts,
+   * tests/api/db/test-connection-field-rules.test.ts, tests/unit/db/engine-declarations.test.ts,
+   * tests/unit/lib/db-ui-config.test.ts).
+   */
+  readonly fieldRuleBaseOverrides: Readonly<Partial<Record<ConnectionField, unknown>>> | null;
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -466,6 +475,7 @@ const KEYS = {
   editorLanguage: true,
   maskingExemptReach: true,
   seedOnlyRefusals: true,
+  fieldRuleBaseOverrides: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

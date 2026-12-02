@@ -62,4 +62,5 @@ export const census = {
   editorLanguage: { id: "redis", accent: "border-hue-fuchsia/40", formats: false, console: false },
   maskingExemptReach: null,
   seedOnlyRefusals: null,
+  fieldRuleBaseOverrides: null,
 } satisfies EngineCensus;

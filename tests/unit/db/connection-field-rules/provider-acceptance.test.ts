@@ -24,7 +24,9 @@ import { readClusterEndpoint } from "@/lib/db/providers/platform/kubernetes/conn
 import { buildSparkConnectionOptions } from "@/lib/db/providers/sql/spark/connection-options";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
+import { censusOf } from "../../../helpers/engine-census";
 import { fieldRuleBase, fieldRuleCorpus, fieldRuleEngines } from "../../../helpers/field-rule-corpus";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const LOOPBACK_PLAINTEXT = "KUBERNETES_ALLOW_LOOPBACK_PLAINTEXT";
 const previousLoopbackPlaintext = process.env[LOOPBACK_PLAINTEXT];
@@ -64,7 +66,12 @@ async function providerAnswer(connection: DatabaseConnection): Promise<string> {
 
 describe("the shared field rules against their providers", () => {
   test("each engine's base connection passes its provider's checks and reaches the loopback socket", async () => {
-    expect(DIALLED).toEqual(["databend", "kubernetes", "rabbitmq", "s3", "spark"]);
+    // The engines whose census states a field rule base, but Snowflake.
+    expect([...DIALLED].sort()).toEqual(
+      legacyEngineIds()
+        .filter((id) => censusOf(id).fieldRuleBaseOverrides !== null && id !== "snowflake")
+        .sort(),
+    );
     for (const type of DIALLED) {
       // oxlint-disable-next-line no-await-in-loop -- one dial at a time, so each answer is its own connection's.
       const answer = await providerAnswer(fieldRuleBase(type));

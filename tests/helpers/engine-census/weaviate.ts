@@ -64,4 +64,5 @@ export const census = {
   editorLanguage: { id: "weaviate", accent: "border-hue-lime-alt/40", formats: true, console: true },
   maskingExemptReach: null,
   seedOnlyRefusals: null,
+  fieldRuleBaseOverrides: null,
 } satisfies EngineCensus;

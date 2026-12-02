@@ -59,12 +59,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("oxia", BUNDLED_FENCE_TAGS)).toBe("oxia");
   });
 
-  test("rabbitread names rabbitmq, the agent's name for the only read request language RabbitMQ runs", () => {
-    expect(fenceTagEngine("rabbitread", BUNDLED_FENCE_TAGS)).toBe("rabbitmq");
-    expect(isQueryFenceTag("rabbitread", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("rabbitmq", BUNDLED_FENCE_TAGS)).toBe("rabbitmq");
-  });
-
   test("s3api names s3, the agent's name for the only metadata read command language S3 runs", () => {
     expect(fenceTagEngine("s3api", BUNDLED_FENCE_TAGS)).toBe("s3");
     expect(isQueryFenceTag("s3api", BUNDLED_FENCE_TAGS)).toBe(true);

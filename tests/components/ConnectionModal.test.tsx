@@ -2178,22 +2178,6 @@ describe("ConnectionModal", () => {
         },
         MOCK_FIELD_COPY.kubernetes.fieldHints ?? {},
       ],
-      // The Host row's two boxes under the words the provider's sentences use, and the AMQP port and Path prefix boxes;
-      // every declared hint, the consent box's among them, because the default form's SSL Mode is disable.
-      [
-        "rabbitmq",
-        "rabbitmq",
-        {},
-        {
-          host: "Host",
-          port: "Management port",
-          user: "Username",
-          password: "Password",
-          amqpPort: "AMQP port",
-          apiPath: "Path prefix",
-        },
-        MOCK_FIELD_COPY.rabbitmq.fieldHints ?? {},
-      ],
       // No User box: every request uses one fixed Spark Connect user id. Host, Port, Token, Catalog and Namespace under
       // their declared labels, with every declared hint.
       [

@@ -74,4 +74,5 @@ export const census = {
   editorLanguage: { id: "s3", accent: "border-hue-indigo-alt/40", formats: false, console: false },
   maskingExemptReach: null,
   seedOnlyRefusals: null,
+  fieldRuleBaseOverrides: {},
 } satisfies EngineCensus;

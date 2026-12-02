@@ -105,4 +105,6 @@ export const census = {
   editorLanguage: null,
   maskingExemptReach: null,
   seedOnlyRefusals: null,
+  // Snowflake's Account must be an account identifier and its role a word.
+  fieldRuleBaseOverrides: { host: "myorg-myaccount", role: "analyst" },
 } satisfies EngineCensus;

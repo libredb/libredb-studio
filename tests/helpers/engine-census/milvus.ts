@@ -70,4 +70,5 @@ export const census = {
   editorLanguage: { id: "milvus", accent: "border-hue-teal/40", formats: true, console: true },
   maskingExemptReach: null,
   seedOnlyRefusals: null,
+  fieldRuleBaseOverrides: null,
 } satisfies EngineCensus;

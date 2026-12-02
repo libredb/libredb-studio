@@ -95,4 +95,5 @@ export const census = {
     agentReadRoots:
       "agentReadRoots is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove agentReadRoots from this connection.",
   },
+  fieldRuleBaseOverrides: null,
 } satisfies EngineCensus;

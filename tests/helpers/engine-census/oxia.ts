@@ -77,4 +77,5 @@ export const census = {
   editorLanguage: { id: "oxia", accent: "border-hue-purple-alt/40", formats: false, console: false },
   maskingExemptReach: null,
   seedOnlyRefusals: null,
+  fieldRuleBaseOverrides: null,
 } satisfies EngineCensus;

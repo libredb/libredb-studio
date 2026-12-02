@@ -20,14 +20,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "b
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { connectionFieldRefusal, getDBConfig, RABBITMQ_FIELD_RULES } from "@/lib/db-ui-config";
+import { connectionFieldRefusal, getDBConfig } from "@/lib/db-ui-config";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { providerTextScrub, withheldProviderError } from "@/lib/db/operations/provider-text";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import { fieldRuleBase, fieldRuleCorpus } from "../../helpers/field-rule-corpus";
+import { censusOf } from "../../helpers/engine-census";
+import { fieldRuleCorpus } from "../../helpers/field-rule-corpus";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 const mockGetSession = mock(async () => ({ role: "admin", username: "admin" }));
 
@@ -163,38 +165,11 @@ describe("POST /api/db/test-connection and the connection dialog's field rules",
       }
     }
     expect(disagreements).toEqual([]);
-    expect([...passedTypes]).toEqual(["databend", "kubernetes", "rabbitmq", "s3", "snowflake", "spark"]);
-  });
-
-  test("a Path prefix the RabbitMQ provider refuses by its exact shape is answered with the dialog's sentence on Test Connection", async () => {
-    const sentence = RABBITMQ_FIELD_RULES.apiPath?.format?.sentence;
-    expect(sentence).toBeString();
-    const paths = [
-      "a b",
-      "UPPER_case!",
-      "../x",
-      "/api",
-      "%41",
-      "-x-",
-      "0",
-      "70000",
-      "a".repeat(300),
-      "x\u0001y",
-      "a.b",
-      "é",
-      "`",
-      "  ",
-      "x,,y",
-      "a/b/",
-    ];
-    const answers: unknown[] = [];
-    for (const apiPath of paths) {
-      // oxlint-disable-next-line no-await-in-loop -- as above.
-      const { status, body } = await routeAnswer(roundTripped({ ...fieldRuleBase("rabbitmq"), apiPath }));
-      answers.push({ apiPath, status, error: body.error, outcome: body.outcome });
-    }
-    expect(answers).toEqual(paths.map((apiPath) => ({ apiPath, status: 400, error: sentence, outcome: "not-sent" })));
-    expect(tunnelled).toEqual([]);
-    expect(built).toEqual([]);
+    // The control that every engine whose census states a field rule base passes the dialog somewhere in the corpus.
+    expect([...passedTypes].sort()).toEqual(
+      legacyEngineIds()
+        .filter((id) => censusOf(id).fieldRuleBaseOverrides !== null)
+        .sort(),
+    );
   });
 });

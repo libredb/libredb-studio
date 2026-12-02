@@ -75,4 +75,5 @@ export const census = {
   editorLanguage: null,
   maskingExemptReach: null,
   seedOnlyRefusals: null,
+  fieldRuleBaseOverrides: {},
 } satisfies EngineCensus;

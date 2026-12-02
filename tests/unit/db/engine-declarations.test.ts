@@ -2731,7 +2731,9 @@ describe("the census", () => {
       );
 
     expect(differing((type, d) => sameValue(fromDeclaration(d), fromForm(type)))).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.fieldRules.length > 0).length).toBe(6);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.fieldRules.length > 0).length).toBe(
+      legacyEngineIds().filter((id) => censusOf(id).fieldRuleBaseOverrides !== null).length,
+    );
   });
 
   test("a form whose rules are read from the declaration refuses exactly what the connection form refuses", () => {
