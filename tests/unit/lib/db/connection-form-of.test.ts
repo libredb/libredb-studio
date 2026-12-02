@@ -307,7 +307,6 @@ describe("a field an engine declares for itself", () => {
     const own: Record<string, { readonly classes: Record<string, string>; readonly controls: Record<string, string> }> =
       {
         netconf: { classes: { hostKeyFingerprint: "identity" }, controls: { hostKeyFingerprint: "text" } },
-        rabbitmq: { classes: { amqpPort: "identity" }, controls: { amqpPort: "text" } },
       };
     for (const engine of bundledClientCatalog().engines) {
       const form = connectionFormOf(engine);

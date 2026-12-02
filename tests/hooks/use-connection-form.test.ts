@@ -5099,17 +5099,20 @@ describe("the form's values and setters by field, for the dialog's one field ren
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
     const onTestConnection = async () => ({ success: true });
     const { result } = renderHook(() => useConnectionForm({ ...props, onConnect, onTestConnection }));
-    act(() => result.current.setType("rabbitmq"));
-    act(() => result.current.setFieldValue("user", " reader "));
+    // Kubernetes: its token is saved as typed, a blank API path is left out, and a user it does not take is never
+    // written.
+    const token = ` ${crypto.randomUUID()} `;
+    act(() => result.current.setType("kubernetes"));
+    act(() => result.current.setFieldValue("password", token));
     act(() => result.current.setFieldValue("apiPath", "   "));
-    act(() => result.current.setFieldValue("namespaces", "not taken by rabbitmq"));
+    act(() => result.current.setFieldValue("user", "not taken by kubernetes"));
     await act(async () => {
       await result.current.handleConnect();
     });
     const saved = onConnect.mock.calls[0]?.[0] as DatabaseConnection;
-    expect(saved.user).toBe(" reader ");
+    expect(saved.password).toBe(token);
     expect(saved).not.toHaveProperty("apiPath");
-    expect(saved).not.toHaveProperty("namespaces");
+    expect(saved).not.toHaveProperty("user");
   });
 
   test("the Sign-in setter by field clears the credential the other method draws, as the select's own does", () => {

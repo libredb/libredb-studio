@@ -7,10 +7,13 @@
  * The committed templates replaced generator functions a provider directory held. Their answers for every path the
  * generator tests used were captured from those functions before they were deleted, into
  * tests/fixtures/dialect-templates/replaced-generator-requests.json, keyed by dialect, so the committed rows are held
- * to the replaced functions' bytes through each served engine's catalog entry and through the dispatcher. The served
- * engines are the published catalog's (`publishedClientCatalog`): the bundled engines and the bundled packages, each
- * admitted from its committed manifest, so a package's templates are held as a declaration's are. The dialects and the
- * engines are read from that catalog at run time, so this file names none.
+ * to the replaced functions' bytes through each served engine's catalog entry and through the dispatcher. A dialect
+ * whose switch into its package stated an answer change against those bytes keeps no rows here: its package's tests
+ * hold its templates to the legacy requests with the change named, as tests/unit/lib/dialect-request-captures.test.ts's
+ * rows leave with such a switch. The served engines are the published catalog's (`publishedClientCatalog`): the
+ * bundled engines and the bundled packages, each admitted from its committed manifest, so a package's templates are
+ * held as a declaration's are. The dialects and the engines are read from that catalog at run time, so this file names
+ * none.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -141,9 +144,12 @@ describe("a dialect's request templates", () => {
     const templated = publishedClientCatalog().engines.filter(
       ({ client: { editor } }) => editor.dialect !== null && editor.dialect.generators !== null,
     );
-    const dialects = [...new Set(templated.map(({ client }) => client.editor.queryDialect))];
+    const dialects = new Set(templated.map(({ client }) => client.editor.queryDialect));
 
-    expect(dialects.sort()).toEqual(Object.keys(CAPTURED).sort());
+    // Every captured dialect is one a served engine states templates for; a templated dialect with no rows here is one
+    // whose switch stated an answer change.
+    expect(Object.keys(CAPTURED).length).toBeGreaterThan(0);
+    expect(Object.keys(CAPTURED).filter((dialect) => !dialects.has(dialect))).toEqual([]);
     for (const [dialect, captured] of Object.entries(CAPTURED)) {
       const engines = templated.filter(({ client }) => client.editor.queryDialect === dialect);
       const capabilities = { queryLanguage: "json", queryDialect: dialect } as ProviderCapabilities;

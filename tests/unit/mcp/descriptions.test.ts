@@ -48,7 +48,6 @@ const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
-const RUN_RABBITMQ_READ_ARM = mcpStatementArm("run_rabbitmq_read");
 const RUN_REDIS_READ_ARM = mcpStatementArm("run_redis_read");
 
 afterEach(async () => {
@@ -232,14 +231,6 @@ describe("the tool descriptions", () => {
     expect(RUN_ETCD_READ_ARM.description).toContain("Runs on etcd; other engines refuse it.");
     expect(RUN_ETCD_READ_ARM.description).toContain("names, counts and sizes only");
     expect(RUN_ETCD_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_rabbitmq_read names RabbitMQ, the one engine its handler gates on, and says what it withholds", () => {
-    expect(RUN_RABBITMQ_READ_ARM.description).toContain("Runs on RabbitMQ; other engines refuse it.");
-    expect(RUN_RABBITMQ_READ_ARM.description).toContain(
-      "a message's body, headers, properties and routing key are withheld",
-    );
-    expect(RUN_RABBITMQ_READ_ARM.description).toContain("this tool takes no offset");
   });
 
   test("run_redis_read names Redis, the one engine its handler gates on, and says its answer never repeats the key", () => {
