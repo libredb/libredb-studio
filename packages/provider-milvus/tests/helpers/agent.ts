@@ -9,7 +9,7 @@ import type { MilvusRpc } from "../../src/grpc-client";
 import { capturedAnswer, capturedFailure, type MilvusCapture, milvusCapture, reviveMilvusFixture } from "./fixtures";
 import { type RecordedMilvusAnswer, type RecordedMilvusWire, recordedMilvusWire } from "./wire";
 
-export const MILVUS_AGENT_CAPTURES = posix.join(
+const MILVUS_AGENT_CAPTURES = posix.join(
   import.meta.dir.replaceAll("\\", "/"),
   "..",
   "fixtures",
@@ -134,7 +134,7 @@ export function agentMilvusWire(principal: string, options: AgentWireOptions = {
   return recordedMilvusWire(answers);
 }
 
-export const MILVUS_SCOPE_CAPTURES = posix.join(
+const MILVUS_SCOPE_CAPTURES = posix.join(
   import.meta.dir.replaceAll("\\", "/"),
   "..",
   "fixtures",
@@ -156,14 +156,6 @@ export type MilvusScopePrincipal = keyof typeof MILVUS_SCOPE_PRINCIPALS;
 export function milvusScopeCapture(surface: string, principal: MilvusScopePrincipal | "root"): MilvusAgentCapture {
   const text = readFileSync(posix.join(MILVUS_SCOPE_CAPTURES, `${surface}-${principal}.json`), "utf8");
   return reviveMilvusFixture(JSON.parse(text)) as MilvusAgentCapture;
-}
-
-/** Every data-scope capture's file name, without `.json`. */
-export function milvusScopeCaptureNames(): readonly string[] {
-  return readdirSync(MILVUS_SCOPE_CAPTURES)
-    .filter((file) => file.endsWith(".json"))
-    .map((file) => file.slice(0, -".json".length))
-    .sort();
 }
 
 /** The tag a data-scope capture names each collection position by, for a principal of `default`. */

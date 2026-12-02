@@ -17,6 +17,7 @@ import { toMilvusError, toProviderError } from "../../src/error-table";
 import { DatabaseConfigError } from "../../src/errors";
 import { allowlistedService, createGrpcMilvusClient } from "../../src/grpc-client";
 import { handingEgress, loopbackEgress, throwingEgress } from "../helpers/egress";
+import { openContext, served } from "../helpers/served";
 
 const OK = { code: 0, error_code: "Success", reason: "", retriable: false, detail: "", extra_info: {} };
 
@@ -131,6 +132,24 @@ describe("the call's socket egress service", () => {
     expect((thrown as MilvusError).cause).toBe(refusal);
     expect(toProviderError(thrown, context(server.port))).toBe(refusal);
     expect(egress.resolved.length).toBeGreaterThan(0);
+    expect(server.hits()).toBe(0);
+  });
+
+  test("a refusal of the service reaches the record's open as the very object, thrown or handed, and the open sends nothing", async () => {
+    // A gRPC channel asks its lookup when it opens and dials once, so the open is where a refusal of the service lands:
+    // thrown for the literal before any channel exists, or handed the channel, which rejects GetVersion with it.
+    const server = await versionServer();
+    for (const [refusal, egress] of [
+      [new Error("refused by the egress rule"), (error: Error) => throwingEgress(error)],
+      [new Error("refused by the egress rule after resolving"), (error: Error) => handingEgress(error)],
+    ] as const) {
+      const record = served();
+      // oxlint-disable-next-line no-await-in-loop -- one open at a time, each through its own service.
+      const thrown = await rejection(
+        record.open(openContext({ connection: { host: "milvus.invalid", port: server.port } }, egress(refusal))),
+      );
+      expect(thrown).toBe(refusal);
+    }
     expect(server.hits()).toBe(0);
   });
 });

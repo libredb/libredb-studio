@@ -293,7 +293,7 @@ export interface FakeCatalog {
 }
 
 /** The grants of the role public on Milvus 3.0.2 (tests/fixtures/milvus/3.0.2/agent-boundary/select-grant-public-*). */
-export const PUBLIC_GRANTS: readonly string[] = ["IndexDetail", "DescribeCollection", "ListAliases"];
+const PUBLIC_GRANTS: readonly string[] = ["IndexDetail", "DescribeCollection", "ListAliases"];
 
 export type FakeMethod = Exclude<keyof MilvusClient, "close">;
 

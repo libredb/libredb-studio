@@ -38,12 +38,13 @@ const HANDSHAKE_CASES = "tests/helpers/handshake-cases.ts";
 const DESCRIPTOR_TEST = "tests/unit/descriptor.test.ts";
 const WIRE_FIELDS_TEST = "tests/unit/wire-fields.test.ts";
 const BUILD_TEST = "tests/unit/build.test.ts";
+const NODE_RUNTIME_TEST = "tests/integration/node-runtime.test.ts";
 /** Holds the hand-written PlaceholderGroup encoder to protobufjs's bytes. */
 const PLACEHOLDER_TEST = "tests/unit/placeholder-group.test.ts";
 const THIS_FILE = "tests/unit/seam-guard.test.ts";
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
 
-const GRPC_IMPORTERS = [ADAPTER_TEST, TLS_TEST, EGRESS_TEST, HANDSHAKE_CASES];
+const GRPC_IMPORTERS = [ADAPTER_TEST, TLS_TEST, EGRESS_TEST, HANDSHAKE_CASES, NODE_RUNTIME_TEST];
 const PROTO_LOADER_IMPORTERS = [ADAPTER, DESCRIPTOR, GENERATOR, ADAPTER_TEST, HANDSHAKE_CASES, DESCRIPTOR_TEST];
 /** The SDK's gRPC entry imports grpc-js, so a module that imports it is on the driver's side. */
 const SDK_GRPC_IMPORTERS = [ADAPTER, CONNECTION];
@@ -54,11 +55,8 @@ const GENERATOR_IMPORTERS = [DESCRIPTOR_TEST];
 /** The modules that may value-import the driver's side: the wire, the one module the record imports it by. */
 const DRIVER_SIDE = [ADAPTER, CONNECTION];
 const DRIVER_SIDE_IMPORTERS = [WIRE];
-/**
- * The modules that reach the wire, each by one literal `import("./wire")`: the record, src/provider.ts, which the
- * port's round C adds, joins this list then; until it exists no module reaches the wire.
- */
-const WIRE_IMPORTERS: readonly string[] = [];
+/** The modules that reach the wire, each by one literal `import("./wire")`: the record alone. */
+const WIRE_IMPORTERS: readonly string[] = ["src/provider.ts"];
 
 interface RepositoryFile {
   readonly path: string;
@@ -330,12 +328,15 @@ describe("the lazy boundary: one door to the driver's side", () => {
     expect(
       wireFindings(replaced("src/routes.ts", 'import { type MilvusConnectionOptions } from "./connection-options";\n')),
     ).toEqual([]);
-    // The wire in any form but a literal import() is a static import, which would put the driver in the entry.
+    // The wire in any form but a literal import() is a static import, which would put the driver in the entry; the
+    // record that imports it so no longer reaches it by the one door.
     expect(wireFindings(replaced("src/provider.ts", 'import * as wire from "./wire";\n'))).toEqual([
       `src/provider.ts imports ${WIRE} statically`,
+      `src/provider.ts is the record and does not reach ${WIRE}`,
     ]);
     expect(wireFindings(replaced("src/provider.ts", 'export { createGrpcMilvusClient } from "./wire";\n'))).toEqual([
       `src/provider.ts imports ${WIRE} statically`,
+      `src/provider.ts is the record and does not reach ${WIRE}`,
     ]);
     // A literal import() from a module the list does not name, and a computed one, which the guard cannot read.
     expect(wireFindings(replaced("src/routes.ts", 'export const open = () => import("./wire");\n'))).toEqual([
