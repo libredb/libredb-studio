@@ -217,6 +217,7 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   connection.declaredFields = declared.map(({ name }) => ({
     name,
     class: "secret",
+    cacheKey: true,
     dialog: {
       control: { kind: "text", typing: "verbatim", monospace: false, numeric: false },
       save: "typed",

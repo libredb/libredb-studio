@@ -535,13 +535,14 @@ export function withSaslMechanismField(
 }
 
 /**
- * One connection field a planted engine declares for itself: its name, the class it asks to be stored as, how the
- * dialog draws and saves it (a free text box saved as typed, with no icon, where left out), and its label (its name
- * where left out).
+ * One connection field a planted engine declares for itself: its name, the class it asks to be stored as, whether the
+ * provider cache key frames it, how the dialog draws and saves it (a free text box saved as typed, with no icon, where
+ * left out), and its label (its name where left out).
  */
 export interface PlantedDeclaredField {
   readonly name: string;
   readonly class: "secret" | "public" | "identity";
+  readonly cacheKey: boolean;
   readonly dialog?: DeclaredFieldDialog;
   readonly label?: string;
 }
@@ -563,6 +564,7 @@ export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (
     engine.connection.declaredFields = declared.map((entry) => ({
       name: entry.name,
       class: entry.class,
+      cacheKey: entry.cacheKey,
       dialog: entry.dialog ?? PLANTED_TEXT_DIALOG,
     }));
     const dialog = engine.connection.dialog as { labels: readonly unknown[] };

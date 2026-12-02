@@ -200,7 +200,10 @@ describe("the classes of each connection's engine", () => {
   test("the store reads each record's classes from its engine and names a record of an unserved engine once", async () => {
     const pkg = admittedFor(
       "acme-storeclasses",
-      admittedManifest("acmestoreclasses", withDeclaredFields([{ name: "plannedRoute", class: "identity" }])),
+      admittedManifest(
+        "acmestoreclasses",
+        withDeclaredFields([{ name: "plannedRoute", class: "identity", cacheKey: false }]),
+      ),
     );
     const register = STUDIO_GRANT_REGISTER.withPackageRows([
       packageRow(pkg, "acmestoreclasses", { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] }),
@@ -243,8 +246,8 @@ describe("the classes of each connection's engine", () => {
       admittedManifest(
         "acmestoreclasses",
         withDeclaredFields([
-          { name: "plannedRoute", class: "identity" },
-          { name: "tenantToken", class: "secret" },
+          { name: "plannedRoute", class: "identity", cacheKey: false },
+          { name: "tenantToken", class: "secret", cacheKey: true },
         ]),
       ),
     );

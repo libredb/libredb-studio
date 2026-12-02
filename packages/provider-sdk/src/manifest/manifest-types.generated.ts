@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "6d3657678e1a73376790f14fb6cb8acf901e239b4aaae6a3b9c0467f340fec4a";
+export const MANIFEST_SCHEMA_SHA256 = "79740a9fb26f2f4d069285306c5f9e88ccf9e8d63fe4698246bdc4226ecf8698";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -661,10 +661,11 @@ export type FieldName =
 /** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is none of fieldName, seedOnlyFieldName and connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
 export type DeclaredFieldName = string;
 
-/** One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. dialog: how the connection dialog draws and saves the field. */
+/** One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. dialog: how the connection dialog draws and saves the field. */
 export interface DeclaredConnectionField {
   readonly name: DeclaredFieldName;
   readonly class: "secret" | "public" | "identity";
+  readonly cacheKey: boolean;
   readonly dialog: DeclaredFieldDialog;
 }
 
@@ -701,7 +702,7 @@ export type DialogFieldName = FieldName | DeclaredFieldName;
 /** A field whose choices a connection dialog entry lists: a select field of the contract's closed vocabulary, or a field the engine declares for itself and draws as a select. */
 export type DialogSelectFieldName = SelectFieldName | DeclaredFieldName;
 
-/** The members of a stored or listed connection that are no connection field: names core reads itself, the server markers core sets on a listed connection in code included, which no engine declares as a field of its own. */
+/** The members of a stored or listed connection that are no connection field: names core reads itself, the server markers core sets on a listed connection in code included, and the member the VS Code extension's stored entry lists its secret fields in, which no engine declares as a field of its own. */
 export type ConnectionRecordMember =
   | "id"
   | "name"
@@ -725,7 +726,8 @@ export type ConnectionRecordMember =
   | "kubernetesSecret"
   | "sharedWithNonAdminRoles"
   | "access"
-  | "grantLevel";
+  | "grantLevel"
+  | "secretFields";
 
 /** The field names only a seed file or an embedder's own code sets, which no connection dialog draws. */
 export type SeedOnlyFieldName =

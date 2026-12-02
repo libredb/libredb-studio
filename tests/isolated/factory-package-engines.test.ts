@@ -375,7 +375,7 @@ describe("the factory's editor cache and a provider package's engine", () => {
     expect(getProviderCacheStats().connections.toSorted()).toEqual([connection.id, standIn.id].toSorted());
     const frame = await frameCacheKey(connection, {
       readsPosture: engine.grants.readsFileAccessPosture,
-      fieldClasses: engine.grants.connectionFieldClasses,
+      declaredKeyFields: engine.connection.cacheKeyFields,
       allowExternalFileAccess: true,
       owner: undefined,
     });

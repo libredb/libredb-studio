@@ -1311,6 +1311,7 @@ describe("what the catalog composes", () => {
     expect(engine.client.migrationDdl).toStrictEqual(admittedManifest("acmekeys").engines[0].migrationDdl);
     expect(Object.keys(engine.fieldRules).sort()).toEqual(["connectionFields"]);
     expect(Object.keys(engine.connection).sort()).toEqual([
+      "cacheKeyFields",
       "connectionStringAccepted",
       "credentialWarnings",
       "dialogOffersUri",
@@ -2484,10 +2485,10 @@ describe("a package engine's register row", () => {
       admittedManifest(
         "acmefields",
         withDeclaredFields([
-          { name: "plannedRoute", class: "identity" },
-          { name: "shownNote", class: "public" },
-          { name: "ungrantedRoute", class: "identity" },
-          { name: "tenantToken", class: "secret" },
+          { name: "plannedRoute", class: "identity", cacheKey: false },
+          { name: "shownNote", class: "public", cacheKey: false },
+          { name: "ungrantedRoute", class: "identity", cacheKey: false },
+          { name: "tenantToken", class: "secret", cacheKey: true },
         ]),
       ),
     );
@@ -2528,9 +2529,9 @@ describe("a package engine's register row", () => {
     } as const);
     const manifest = admittedManifest("acmedialog", (engine) => {
       withDeclaredFields([
-        { name: "tenantRegion", class: "identity", dialog: select, label: "Region" },
-        { name: "tenantPhrase", class: "secret" },
-        { name: "routeMap", class: "public", dialog: textarea, label: "Route map" },
+        { name: "tenantRegion", class: "identity", cacheKey: false, dialog: select, label: "Region" },
+        { name: "tenantPhrase", class: "secret", cacheKey: true },
+        { name: "routeMap", class: "public", cacheKey: false, dialog: textarea, label: "Route map" },
       ])(engine);
       (engine.connection.dialog as { options: unknown[] }).options = [
         { field: "tenantRegion", choices: [{ value: "eu", label: "Europe" }] },

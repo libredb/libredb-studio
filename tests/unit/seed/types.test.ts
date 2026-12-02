@@ -710,8 +710,8 @@ describe("SeedConnectionSchema: Db2's consent to a cleartext password (#786)", (
 describe("SeedConfigSchema: a field a package engine declares for itself", () => {
   beforeEach(() => {
     const declaring = withDeclaredFields([
-      { name: "plannedRoute", class: "identity" },
-      { name: "tenantToken", class: "secret" },
+      { name: "plannedRoute", class: "identity", cacheKey: false },
+      { name: "tenantToken", class: "secret", cacheKey: true },
     ]);
     const pkg = admittedFor("acme-seedfields", admittedManifest("acmeseedfields", declaring));
     const granted = { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] } as const;

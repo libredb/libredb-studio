@@ -422,7 +422,7 @@ describe("providerCacheKey frames the owner of a per-user provider", () => {
   });
 });
 
-describe("providerCacheKey frames each field a package engine declares that Studio stores as secret", () => {
+describe("providerCacheKey frames each field a package engine declares that the key frames", () => {
   /** The planted declaring engine's catalog, its register row granting three of its declared fields a looser class. */
   const declaringCatalog = () => {
     const pkg = admittedFor("acme-cache-declared", admittedManifest(DECLARING_ENGINE, withPlantedDeclaredFields));
@@ -443,25 +443,36 @@ describe("providerCacheKey frames each field a package engine declares that Stud
   const keyOf = (fields: Record<string, unknown>) =>
     providerCacheKey({ ...declaring, ...fields } as unknown as DatabaseConnection);
 
-  test("two connections differing only in a declared secret answer different keys, and a readable declared field changes none", async () => {
+  test("a declared field stored as secret or stating cacheKey true splits the key, and a granted readable one stating false does not", async () => {
     await withCatalog(declaringCatalog(), async () => {
       const phrase = randomUUID();
       const none = await keyOf({});
-      // tenantPhrase is declared secret; planNote is declared identity and never granted, so it is stored as secret.
+      // tenantPhrase is declared secret; planNote is declared identity and never granted, so it is stored as secret
+      // and framed although its declaration states cacheKey false.
       expect(await keyOf({ tenantPhrase: phrase })).not.toBe(none);
       expect(await keyOf({ tenantPhrase: phrase })).not.toBe(await keyOf({ tenantPhrase: randomUUID() }));
       expect(await keyOf({ planNote: phrase })).not.toBe(none);
-      // Framed by name, so one value in either secret answers two keys.
+      // tenantRegion is granted identity and states cacheKey true: readable, and framed.
+      expect(await keyOf({ tenantRegion: "us" })).not.toBe(none);
+      expect(await keyOf({ tenantRegion: "us" })).not.toBe(await keyOf({ tenantRegion: "eu" }));
+      // Framed by name, so one value in either field answers two keys.
       expect(await keyOf({ planNote: phrase })).not.toBe(await keyOf({ tenantPhrase: phrase }));
+      expect(await keyOf({ tenantRegion: phrase })).not.toBe(await keyOf({ tenantPhrase: phrase }));
       // A value that is not text is framed as what it is, never read as no value.
       expect(await keyOf({ tenantPhrase: 7 })).not.toBe(none);
       expect(await keyOf({ tenantPhrase: 7 })).not.toBe(await keyOf({ tenantPhrase: "7" }));
-      // An empty or null secret is no secret: the key without one.
+      // An empty or null value is no value: the key without one.
       expect(await keyOf({ tenantPhrase: "" })).toBe(none);
-      expect(await keyOf({ tenantPhrase: null })).toBe(none);
-      // Granted public and identity fields decide no credential.
-      expect(await keyOf({ viewNote: randomUUID(), tenantRegion: "us", routeMap: "a -> b" })).toBe(none);
+      expect(await keyOf({ tenantRegion: null })).toBe(none);
+      // Granted public fields that state cacheKey false decide no provider.
+      expect(await keyOf({ viewNote: randomUUID(), routeMap: "a -> b" })).toBe(none);
     });
+  });
+
+  test("the engine record holds the fields its key frames, in declaration order", () => {
+    const engine = declaringCatalog().engines.get(DECLARING_ENGINE);
+    expect(engine?.connection.cacheKeyFields).toEqual(["tenantRegion", "tenantPhrase", "planNote"]);
+    expect(Object.isFrozen(engine?.connection.cacheKeyFields)).toBe(true);
   });
 
   test("a connection that sets no declared secret keeps the key it had, byte for byte", async () => {

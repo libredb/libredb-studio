@@ -163,6 +163,9 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     readsTrustMaterial: BUNDLED_READS_TRUST_MATERIAL[id],
     connectionStringAccepted: BUNDLED_CONNECTION_STRING_ACCEPTED[id],
     dialogOffersUri: BUNDLED_DIALOG_OFFERS_URI[id],
+    // The generator refuses a legacy declaration that declares a field of its own (`legacyDeclaredFields` in
+    // scripts/generate-engine-catalog.ts), so no legacy engine has a declared field to frame.
+    cacheKeyFields: Object.freeze([]),
   });
   const client = clientFactsOf({
     id,

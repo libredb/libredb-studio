@@ -898,17 +898,17 @@ describe("declared connection fields", () => {
   const ENGINE = "acmestore";
   /** The fields it declares: two granted a looser class, one asking identity with no grant, one secret. */
   const DECLARED = [
-    { name: "plannedRoute", class: "identity" },
-    { name: "shownNote", class: "public" },
-    { name: "ungrantedRoute", class: "identity" },
-    { name: "tenantToken", class: "secret" },
+    { name: "plannedRoute", class: "identity", cacheKey: false },
+    { name: "shownNote", class: "public", cacheKey: false },
+    { name: "ungrantedRoute", class: "identity", cacheKey: false },
+    { name: "tenantToken", class: "secret", cacheKey: true },
   ] as const;
   const STATE = "v1-accepted" as const;
 
   /** Installs a catalog serving the planted engine, under a row granting `granted` (none when null). */
   function serve(
     granted: readonly { field: string; class: "public" | "identity" }[] | null,
-    declared: readonly { name: string; class: "secret" | "public" | "identity" }[] = DECLARED,
+    declared: readonly { name: string; class: "secret" | "public" | "identity"; cacheKey: boolean }[] = DECLARED,
   ): void {
     const pkg = admittedFor("acme-store", admittedManifest(ENGINE, withDeclaredFields(declared)));
     const register =
@@ -1141,7 +1141,7 @@ describe("declared connection fields", () => {
   test("a record of an unserved engine whose identity field holds a value that is not text is kept as stored, opened by nobody and named", () => {
     // A declared identity field a typed save stores as a number is bound into every sealed value of its record, so the
     // record cannot be opened while its engine is away, whatever the type of that field's value.
-    const declared = [{ name: "plannedPort", class: "identity" }] as const;
+    const declared = [{ name: "plannedPort", class: "identity", cacheKey: false }] as const;
     serve([{ field: "plannedPort", class: "identity" }], declared);
     const record = {
       ...fullConnection(),

@@ -131,11 +131,15 @@ export function declaresFields(engine: Editable): void {
   };
   const { names, labels } = DECLARED_FIELDS;
   engine.connection.fields = [...(engine.connection.fields as string[]), ...names];
-  engine.connection.declaredFields = names.map((name) => ({
-    name,
-    class: Object.hasOwn(classes, name) ? classes[name as keyof typeof classes] : "identity",
-    dialog: Object.hasOwn(dialogs, name) ? dialogs[name] : TEXT_BOX,
-  }));
+  engine.connection.declaredFields = names.map((name) => {
+    const declared = Object.hasOwn(classes, name) ? classes[name as keyof typeof classes] : "identity";
+    return {
+      name,
+      class: declared,
+      cacheKey: declared === "secret",
+      dialog: Object.hasOwn(dialogs, name) ? dialogs[name] : TEXT_BOX,
+    };
+  });
   const { dialog } = engine.connection;
   dialog.labels = [
     ...(dialog.labels as unknown[]),

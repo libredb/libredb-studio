@@ -23,8 +23,8 @@ describe("storedFieldClasses", () => {
       admittedManifest(
         ENGINE,
         withDeclaredFields([
-          { name: "plannedRoute", class: "identity" },
-          { name: "tenantToken", class: "secret" },
+          { name: "plannedRoute", class: "identity", cacheKey: false },
+          { name: "tenantToken", class: "secret", cacheKey: true },
         ]),
       ),
     );

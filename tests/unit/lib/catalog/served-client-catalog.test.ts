@@ -383,10 +383,10 @@ describe("served client catalog", () => {
     const manifest = admittedManifest(
       "acmecatfields",
       withDeclaredFields([
-        { name: "plannedRoute", class: "identity" },
-        { name: "shownNote", class: "public" },
-        { name: "ungrantedNote", class: "public" },
-        { name: "tenantPhrase", class: "secret" },
+        { name: "plannedRoute", class: "identity", cacheKey: false },
+        { name: "shownNote", class: "public", cacheKey: false },
+        { name: "ungrantedNote", class: "public", cacheKey: false },
+        { name: "tenantPhrase", class: "secret", cacheKey: true },
       ]),
     );
     const pkg = admittedFor("acme-cat-fields", manifest);
