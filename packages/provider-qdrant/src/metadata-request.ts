@@ -22,11 +22,21 @@
  * the server proves before every agent request (`metadata-read.ts`); this is what lets the model read why it was
  * refused, before anything is sent.
  */
-import { kindOf, RequestRefusal } from "@libredb/provider-sdk/console";
+import { ConsoleRefusal, type ConsoleRefusalCode, kindOf } from "@libredb/provider-sdk/console";
 import type { QdrantOp } from "./client";
-import { parseQdrantRequest, type QdrantPhase0, qdrantPhase0 } from "./request";
+import {
+  parseQdrantRequest,
+  type QdrantPhase0,
+  type QdrantPhase0Rule,
+  QdrantRuleRefusal,
+  qdrantPhase0,
+} from "./request";
 
-export type QdrantAgentRefusalCode = "request" | "metadata-only" | "count-shape";
+/**
+ * The code a refused agent request is answered by: the rule it broke, the grammar's (`ConsoleRefusalCode`) or phase
+ * 0's (`QdrantPhase0Rule`), or one of agent mode's two.
+ */
+export type QdrantAgentRefusalCode = ConsoleRefusalCode | QdrantPhase0Rule | "metadata-only" | "count-shape";
 
 export type QdrantAgentReading =
   | { readonly ok: true; readonly plan: QdrantPhase0 }
@@ -62,14 +72,20 @@ export const QDRANT_AGENT_SENTENCES = {
     `An agent's count takes "exact" as true or false; it was given ${kind}. Nothing was sent.`,
 } as const;
 
-/** One agent request read: the console's own reading, then the agent's rules. Never sends anything. */
+/**
+ * One agent request read: the console's own reading, then the agent's rules. Never sends anything. A refusal answers
+ * the code of the rule it broke and that rule's own sentence, which may name the part of the request it refuses: the
+ * record raises the sentence, while Studio's admission answers the code with the sentence the manifest declares for it.
+ */
 export function readQdrantAgentStatement(text: string): QdrantAgentReading {
   let plan: QdrantPhase0;
   try {
     plan = qdrantPhase0(parseQdrantRequest(text));
   } catch (error) {
-    if (!(error instanceof RequestRefusal)) throw error;
-    return { ok: false, code: "request", message: error.message };
+    // A refusal that names no rule, or any other throw, is a defect of the package, never a verdict.
+    if (error instanceof ConsoleRefusal) return { ok: false, code: error.reason, message: error.message };
+    if (error instanceof QdrantRuleRefusal) return { ok: false, code: error.rule, message: error.message };
+    throw error;
   }
   const route = plan.route;
   if (!QDRANT_AGENT_OPS.has(route.op)) {

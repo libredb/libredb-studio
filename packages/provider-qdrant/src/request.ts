@@ -226,11 +226,73 @@ const POINT_ROUTES: ReadonlySet<QdrantOp> = new Set([
   "query_points_groups",
 ]);
 
-function refuse(message: string, key: string | null = null): never {
-  throw new RequestRefusal(message, 0, key);
+/**
+ * The rules of phase 0, each the code of every refusal that rule raises: the agent's reader answers a refused request
+ * by it (`metadata-request.ts`), and the manifest declares each with a sentence that quotes no part of a request.
+ * - `unknown-key`, `missing-key`: an object of the body holds a key its schema does not declare, or leaves out one
+ *   it requires.
+ * - `value-type`, `integer`, `word`: a value is not of its key's type, not an integer within its bounds (a match's
+ *   and an order's signed 64-bit range included), or not one of its key's words.
+ * - `point-id`, `collection-name`, `vector-name`, `shard-key`: an id, a name or a shard key is not one Qdrant takes.
+ * - `filter-size`, `filter-depth`, `filter-condition`: the filters hold too many bytes, conditions or list entries,
+ *   nest too deep, or write a condition or a match in no form Qdrant reads.
+ * - `formula-size`: a formula nests too deep or holds too many expressions.
+ * - `query-vector`, `inference`, `query-form`: a query vector is empty or holds a value no vector holds, an inference
+ *   input is anything but a text for the local BM25 model (or a key `options` appears at any depth), or a query is in
+ *   no form, or in two.
+ * - `oversampling`, `prefetch-size`, `candidate-bound`, `row-bound`, `batch-size`: a request asks for more than the
+ *   console's bounds.
+ * - `alias-key`: a search writes `with_vectors` and `with_vector` both.
+ * - `payload-key`: a facet's key or a grouped query's `group_by` is empty.
+ * The version gates are no rule of this set: they need the server's version, so the agent's reader never runs them,
+ * and they refuse with a plain phase 0 `RequestRefusal`.
+ */
+export type QdrantPhase0Rule =
+  | "unknown-key"
+  | "missing-key"
+  | "value-type"
+  | "integer"
+  | "word"
+  | "point-id"
+  | "collection-name"
+  | "vector-name"
+  | "filter-size"
+  | "filter-depth"
+  | "filter-condition"
+  | "formula-size"
+  | "query-vector"
+  | "inference"
+  | "query-form"
+  | "shard-key"
+  | "oversampling"
+  | "prefetch-size"
+  | "candidate-bound"
+  | "row-bound"
+  | "alias-key"
+  | "payload-key"
+  | "batch-size";
+
+/** A phase 0 refusal, with the rule that raised it beside the sentence that names the part of the request it refuses. */
+export class QdrantRuleRefusal extends RequestRefusal {
+  constructor(
+    public readonly rule: QdrantPhase0Rule,
+    message: string,
+    key: string | null = null,
+  ) {
+    super(message, 0, key);
+    this.name = "QdrantRuleRefusal";
+    Object.setPrototypeOf(this, QdrantRuleRefusal.prototype);
+  }
 }
 
-const { objectAt, listAt, stringAt, integerAt, numberAt, wordAt } = taggedReaders(refuse);
+function refuse(rule: QdrantPhase0Rule, message: string, key: string | null = null): never {
+  throw new QdrantRuleRefusal(rule, message, key);
+}
+
+/** The SDK's readers of a tagged value, each refusal raised under the rule its reader checks. */
+const { objectAt, listAt, stringAt, numberAt } = taggedReaders((message, key) => refuse("value-type", message, key));
+const { integerAt } = taggedReaders((message, key) => refuse("integer", message, key));
+const { wordAt } = taggedReaders((message, key) => refuse("word", message, key));
 
 /** The object's keys against the closed set of its schema: an unknown key and a missing required key by name. */
 function closed(object: TaggedObject, name: QdrantObjectName, where: string): void {
@@ -238,11 +300,15 @@ function closed(object: TaggedObject, name: QdrantObjectName, where: string): vo
   const keys: readonly string[] = set.keys;
   for (const key of Object.keys(object)) {
     if (!keys.includes(key)) {
-      refuse(`${where} takes no key ${shownText(key)}: Qdrant reads ${keys.join(", ")} there and nothing else.`, key);
+      refuse(
+        "unknown-key",
+        `${where} takes no key ${shownText(key)}: Qdrant reads ${keys.join(", ")} there and nothing else.`,
+        key,
+      );
     }
   }
   for (const key of set.required) {
-    if (!hasValue(object, key)) refuse(`${where} needs the key ${key}.`, key);
+    if (!hasValue(object, key)) refuse("missing-key", `${where} needs the key ${key}.`, key);
   }
 }
 
@@ -250,7 +316,11 @@ function closed(object: TaggedObject, name: QdrantObjectName, where: string): vo
 function pointIdAt(value: TaggedJson | undefined, where: string): void {
   if (value !== undefined && isTaggedInt(value)) {
     if (!checkIntRange(value, "uint64")) {
-      refuse(`${where} is ${value.digits}, outside the range of a point id, 0 to 18446744073709551615.`, where);
+      refuse(
+        "point-id",
+        `${where} is ${value.digits}, outside the range of a point id, 0 to 18446744073709551615.`,
+        where,
+      );
     }
     return;
   }
@@ -258,13 +328,18 @@ function pointIdAt(value: TaggedJson | undefined, where: string): void {
     if (UUID.test(value)) return;
     if (DIGITS.test(value)) {
       refuse(
+        "point-id",
         `${where} is the string ${shownText(value)}: write the id as a bare number, because Qdrant refuses a digit string.`,
         where,
       );
     }
-    refuse(`${where} is ${shownText(value)}, which is neither an unsigned integer nor a UUID.`, where);
+    refuse("point-id", `${where} is ${shownText(value)}, which is neither an unsigned integer nor a UUID.`, where);
   }
-  refuse(`${where} must be a point id, an unsigned integer or a UUID string, found ${kindOf(value)}.`, where);
+  refuse(
+    "point-id",
+    `${where} must be a point id, an unsigned integer or a UUID string, found ${kindOf(value)}.`,
+    where,
+  );
 }
 
 /**
@@ -302,13 +377,13 @@ export function qdrantVectorNameRefusal(name: string): string | undefined {
 function collectionNameAt(value: TaggedJson | undefined, where: string): string {
   const name = stringAt(value, where);
   const refusal = qdrantCollectionNameRefusal(name);
-  return refusal === undefined ? name : refuse(`${where}: ${refusal}`, where);
+  return refusal === undefined ? name : refuse("collection-name", `${where}: ${refusal}`, where);
 }
 
 function vectorNameAt(value: TaggedJson | undefined, where: string): string {
   const name = stringAt(value, where);
   const refusal = qdrantVectorNameRefusal(name);
-  return refusal === undefined ? name : refuse(`${where}: ${refusal}`, where);
+  return refusal === undefined ? name : refuse("vector-name", `${where}: ${refusal}`, where);
 }
 
 /** What phase 0 gathers while it walks one request. */
@@ -329,6 +404,7 @@ class Walk {
     this.filterBytes += utf8ByteLength(toJsonText(value));
     if (this.filterBytes > QDRANT_BOUNDS.maxFilterBytes) {
       refuse(
+        "filter-size",
         `The request's filters are ${this.filterBytes} bytes together, above the bound of ${QDRANT_BOUNDS.maxFilterBytes} bytes.`,
         where,
       );
@@ -348,6 +424,7 @@ class Walk {
     this.candidates += count;
     if (this.candidates > QDRANT_BOUNDS.maxCandidates) {
       refuse(
+        "candidate-bound",
         `The request asks its searches for ${this.candidates} candidates in all (each stage's offset plus limit, times its oversampling), above the bound of ${QDRANT_BOUNDS.maxCandidates}: lower a limit, an offset or an oversampling at or before ${where}.`,
         where,
       );
@@ -357,7 +434,11 @@ class Walk {
   row(count: number, what: string): void {
     this.rows += count;
     if (this.rows > QDRANT_BOUNDS.maxRows) {
-      refuse(`The request asks for ${this.rows} rows (${what}), above the bound of ${QDRANT_BOUNDS.maxRows}.`, "limit");
+      refuse(
+        "row-bound",
+        `The request asks for ${this.rows} rows (${what}), above the bound of ${QDRANT_BOUNDS.maxRows}.`,
+        "limit",
+      );
     }
   }
 }
@@ -395,13 +476,18 @@ function readCondition(walk: Walk, value: TaggedJson, where: string, count: Filt
   if (form === undefined) {
     const filterKeys: readonly string[] = QDRANT_KEYS.Filter.keys;
     const stray = keys.find((key) => !filterKeys.includes(key));
-    if (stray !== undefined) refuse(`${where} takes no key ${shownText(stray)}: ${CONDITION_FORMS}.`, stray);
+    if (stray !== undefined)
+      refuse("filter-condition", `${where} takes no key ${shownText(stray)}: ${CONDITION_FORMS}.`, stray);
     readFilter(walk, condition, where, count, nested);
     return;
   }
   count.conditions += 1;
   if (count.conditions > QDRANT_BOUNDS.maxFilterConditions) {
-    refuse(`The filter holds more than ${QDRANT_BOUNDS.maxFilterConditions} conditions, the console's bound.`, where);
+    refuse(
+      "filter-size",
+      `The filter holds more than ${QDRANT_BOUNDS.maxFilterConditions} conditions, the console's bound.`,
+      where,
+    );
   }
   if (form === "key") {
     readFieldCondition(walk, condition, where);
@@ -415,6 +501,7 @@ function readCondition(walk: Walk, value: TaggedJson, where: string, count: Filt
     const ids = listAt(condition.has_id, `${where}.has_id`);
     if (ids.length > QDRANT_BOUNDS.maxFilterListEntries) {
       refuse(
+        "filter-size",
         `${where}.has_id holds ${ids.length} ids, above the bound of ${QDRANT_BOUNDS.maxFilterListEntries}.`,
         "has_id",
       );
@@ -441,6 +528,7 @@ function readCondition(walk: Walk, value: TaggedJson, where: string, count: Filt
     stringAt(inner.key, `${where}.nested.key`);
     if (nested + 1 > QDRANT_BOUNDS.maxNestedLevels) {
       refuse(
+        "filter-depth",
         `${where}.nested is more than ${QDRANT_BOUNDS.maxNestedLevels} nested conditions deep, the console's bound.`,
         "nested",
       );
@@ -473,7 +561,11 @@ function readFieldCondition(walk: Walk, condition: TaggedObject, where: string):
       const value = range[bound];
       if (value === null || typeof value === "string" || isTaggedFloat(value)) continue;
       if (!isTaggedInt(value)) {
-        refuse(`${where}.range.${bound} must be a number or a date-time string, found ${kindOf(value)}.`, bound);
+        refuse(
+          "value-type",
+          `${where}.range.${bound} must be a number or a date-time string, found ${kindOf(value)}.`,
+          bound,
+        );
       }
       if (!checkIntRange(value, "safe")) walk.rangeBound(`${where}.range.${bound}`);
     }
@@ -507,7 +599,7 @@ function readFieldCondition(walk: Walk, condition: TaggedObject, where: string):
 /** An integer a match compares: Qdrant matches payload integers as signed 64-bit values. */
 function matchInteger(value: TaggedJson, where: string): void {
   if (isTaggedInt(value) && !checkIntRange(value, "int64")) {
-    refuse(`${where} is ${value.digits}, outside the signed 64-bit range a match compares.`, where);
+    refuse("integer", `${where} is ${value.digits}, outside the signed 64-bit range a match compares.`, where);
   }
 }
 
@@ -517,6 +609,7 @@ function readMatch(walk: Walk, value: TaggedJson, where: string): void {
   const form = keys.length === 1 ? MATCH_FORMS[keys[0]] : undefined;
   if (form === undefined || !Object.hasOwn(MATCH_FORMS, keys[0])) {
     refuse(
+      "filter-condition",
       `${where} takes exactly one of ${Object.keys(MATCH_FORMS).join(", ")}; found ${keys.length === 0 ? "no key" : keys.map(shownText).join(", ")}.`,
       keys[0] ?? "match",
     );
@@ -527,6 +620,7 @@ function readMatch(walk: Walk, value: TaggedJson, where: string): void {
     const entries = listAt(match[key], `${where}.${key}`);
     if (entries.length > QDRANT_BOUNDS.maxFilterListEntries) {
       refuse(
+        "filter-size",
         `${where}.${key} holds ${entries.length} entries, above the bound of ${QDRANT_BOUNDS.maxFilterListEntries}.`,
         key,
       );
@@ -553,13 +647,18 @@ function readExpression(
 ): void {
   if (depth > QDRANT_BOUNDS.maxFormulaDepth) {
     refuse(
+      "formula-size",
       `${where} is more than ${QDRANT_BOUNDS.maxFormulaDepth} expressions deep, the console's bound for a formula.`,
       "formula",
     );
   }
   count.nodes += 1;
   if (count.nodes > QDRANT_BOUNDS.maxFormulaNodes) {
-    refuse(`The formula holds more than ${QDRANT_BOUNDS.maxFormulaNodes} expressions, the console's bound.`, "formula");
+    refuse(
+      "formula-size",
+      `The formula holds more than ${QDRANT_BOUNDS.maxFormulaNodes} expressions, the console's bound.`,
+      "formula",
+    );
   }
   if (typeof value === "string" || (value !== undefined && (isTaggedInt(value) || isTaggedFloat(value)))) return;
   const expression = objectAt(value, where);
@@ -611,13 +710,14 @@ function checkLiteralNumbers(values: readonly TaggedJson[], where: string, using
   const empty = values.indexOf(null);
   if (empty !== -1) {
     refuse(
+      "query-vector",
       `${where}: element ${empty} is null. Qdrant prints a float16 element that overflowed as null, and a vector with one cannot be sent back as a query.`,
       where,
     );
   }
   const numbers = vectorNumbers(target, values);
   const refused = "sentence" in numbers ? numbers : checkDenseElements(target, numbers);
-  if (refused !== null) refuse(`${where}: ${(refused as VectorRefusal).sentence}`, where);
+  if (refused !== null) refuse("query-vector", `${where}: ${(refused as VectorRefusal).sentence}`, where);
 }
 
 /**
@@ -626,11 +726,16 @@ function checkLiteralNumbers(values: readonly TaggedJson[], where: string, using
  */
 function readVectorInput(walk: Walk, value: TaggedJson | undefined, where: string, using: string): void {
   if (Array.isArray(value)) {
-    if (value.length === 0) refuse(`${where} is an empty list: a query vector holds at least one number.`, where);
+    if (value.length === 0)
+      refuse("query-vector", `${where} is an empty list: a query vector holds at least one number.`, where);
     if (value.every((row) => Array.isArray(row))) {
       (value as readonly (readonly TaggedJson[])[]).forEach((row, index) => {
         if (row.length === 0)
-          refuse(`${where}[${index}] is an empty row: a multivector row holds at least one number.`, where);
+          refuse(
+            "query-vector",
+            `${where}[${index}] is an empty row: a multivector row holds at least one number.`,
+            where,
+          );
         checkLiteralNumbers(row, `${where}[${index}]`, using);
       });
       walk.literals.push({ where, using, node: value, kind: "multi" });
@@ -649,11 +754,15 @@ function readVectorInput(walk: Walk, value: TaggedJson | undefined, where: strin
     if (typeof model !== "string" || !QDRANT_LOCAL_MODELS.includes(model)) {
       const named =
         typeof model === "string" ? `names the model ${shownText(model)}` : "is an inference input with no model name";
-      refuse(`${where} ${named}, which this console does not send. ${INFERENCE_RULE}`, "model");
+      refuse("inference", `${where} ${named}, which this console does not send. ${INFERENCE_RULE}`, "model");
     }
-    if (Object.hasOwn(value, "options")) refuse(`${where} holds options. ${INFERENCE_RULE}`, "options");
+    if (Object.hasOwn(value, "options")) refuse("inference", `${where} holds options. ${INFERENCE_RULE}`, "options");
     if (Object.hasOwn(value, "image") || Object.hasOwn(value, "object")) {
-      refuse(`${where} hands the local model an image or an object, and it reads a text. ${INFERENCE_RULE}`, "model");
+      refuse(
+        "inference",
+        `${where} hands the local model an image or an object, and it reads a text. ${INFERENCE_RULE}`,
+        "model",
+      );
     }
     closed(value, "Document", where);
     stringAt(value.text, `${where}.text`);
@@ -667,7 +776,7 @@ function readVectorInput(walk: Walk, value: TaggedJson | undefined, where: strin
     listAt(value.values, `${where}.values`),
     QDRANT_BOUNDS.sparseIndexBoundExclusive,
   );
-  if ("sentence" in sparse) refuse(`${where}: ${sparse.sentence}`, where);
+  if ("sentence" in sparse) refuse("query-vector", `${where}: ${sparse.sentence}`, where);
   walk.literals.push({ where, using, node: value, kind: "sparse" });
 }
 
@@ -690,7 +799,7 @@ function readOrderBy(value: TaggedJson | undefined, where: string): void {
   if (hasValue(order, "direction")) wordAt(order.direction, `${where}.direction`, QDRANT_ENUMS.Direction);
   const start = order.start_from;
   if (start !== undefined && isTaggedInt(start) && !checkIntRange(start, "int64")) {
-    refuse(`${where}.start_from is ${start.digits}, outside the signed 64-bit range.`, "start_from");
+    refuse("integer", `${where}.start_from is ${start.digits}, outside the signed 64-bit range.`, "start_from");
   }
 }
 
@@ -717,6 +826,7 @@ function readQuery(walk: Walk, value: TaggedJson | undefined, where: string, usi
     const stray = Object.keys(value).find((key) => !vectorKeys.includes(key));
     if (stray !== undefined || Object.keys(value).length === 0) {
       refuse(
+        "query-form",
         `${where} is not a query Qdrant reads: a query is a vector, a point id, {"indices", "values"}, or one of ${QUERY_FORMS.join(", ")}${stray === undefined ? "" : `; found the key ${shownText(stray)}`}.`,
         stray ?? "query",
       );
@@ -724,7 +834,8 @@ function readQuery(walk: Walk, value: TaggedJson | undefined, where: string, usi
     readVectorInput(walk, value, where, using);
     return { form: "vector", mmrCandidates: null };
   }
-  if (forms.length > 1) refuse(`${where} holds ${forms.join(" and ")}: a query takes one form.`, forms[1]);
+  if (forms.length > 1)
+    refuse("query-form", `${where} holds ${forms.join(" and ")}: a query takes one form.`, forms[1]);
   const form = forms[0];
   const inner = `${where}.${form}`;
   let mmrCandidates: number | null = null;
@@ -830,7 +941,11 @@ function readShardKey(value: TaggedJson, where: string): void {
   const one = (key: TaggedJson | undefined, at: string): void => {
     if (typeof key === "string") return;
     if (key === undefined || !isTaggedInt(key) || !checkIntRange(key, "uint64")) {
-      refuse(`${at} must be a shard key, a string or an unsigned integer, found ${kindOf(key)}.`, "shard_key");
+      refuse(
+        "shard-key",
+        `${at} must be a shard key, a string or an unsigned integer, found ${kindOf(key)}.`,
+        "shard_key",
+      );
     }
   };
   if (Array.isArray(value)) {
@@ -888,6 +1003,7 @@ function readParams(walk: Walk, value: TaggedJson, where: string): number {
   const oversampling = numberAt(quantization.oversampling, `${where}.quantization.oversampling`);
   if (!(oversampling >= 1 && oversampling <= QDRANT_BOUNDS.maxOversampling)) {
     refuse(
+      "oversampling",
       `${where}.quantization.oversampling is ${oversampling}; it takes a number from 1 to ${QDRANT_BOUNDS.maxOversampling}.`,
       "oversampling",
     );
@@ -920,6 +1036,7 @@ function readStage(
   if (hasValue(stage, "prefetch")) {
     if (depth + 1 > QDRANT_BOUNDS.maxPrefetchDepth) {
       refuse(
+        "prefetch-size",
         `${at("prefetch")} nests prefetch more than ${QDRANT_BOUNDS.maxPrefetchDepth} levels deep, the console's bound.`,
         "prefetch",
       );
@@ -927,6 +1044,7 @@ function readStage(
     const entries = Array.isArray(stage.prefetch) ? (stage.prefetch as readonly TaggedJson[]) : [stage.prefetch];
     if (entries.length > QDRANT_BOUNDS.maxPrefetchPerList) {
       refuse(
+        "prefetch-size",
         `${at("prefetch")} holds ${entries.length} entries, above the bound of ${QDRANT_BOUNDS.maxPrefetchPerList} in one list.`,
         "prefetch",
       );
@@ -938,6 +1056,7 @@ function readStage(
       walk.prefetchNodes += 1;
       if (walk.prefetchNodes > QDRANT_BOUNDS.maxPrefetchNodes) {
         refuse(
+          "prefetch-size",
           `The request holds more than ${QDRANT_BOUNDS.maxPrefetchNodes} prefetch entries in all, every search counted together, the console's bound.`,
           "prefetch",
         );
@@ -998,6 +1117,7 @@ function readSearch(walk: Walk, search: TaggedObject, where: string, rows: strin
   if (Object.hasOwn(search, QDRANT_QUERY_ALIAS.alias)) {
     if (Object.hasOwn(search, QDRANT_QUERY_ALIAS.key)) {
       refuse(
+        "alias-key",
         `${prefix}${QDRANT_QUERY_ALIAS.alias} and ${QDRANT_QUERY_ALIAS.key} are one key to Qdrant: write one of them.`,
         QDRANT_QUERY_ALIAS.alias,
       );
@@ -1035,7 +1155,7 @@ function refuseOptions(body: TaggedObject): void {
       for (const item of value) pending.push(item);
     } else if (isTaggedObject(value)) {
       if (Object.hasOwn(value, "options")) {
-        refuse(`A request holds no key "options", at any depth. ${INFERENCE_RULE}`, "options");
+        refuse("inference", `A request holds no key "options", at any depth. ${INFERENCE_RULE}`, "options");
       }
       for (const key of Object.keys(value)) pending.push(value[key]);
     }
@@ -1057,14 +1177,14 @@ export function parseQdrantRequest(text: string): ConsoleRequest<QdrantOp> {
 }
 
 /**
- * Every rule that needs neither the schema nor the server's version. Throws a phase 0 `RequestRefusal` naming the
- * first rule the request breaks; makes no call.
+ * Every rule that needs neither the schema nor the server's version. Throws a phase 0 `QdrantRuleRefusal` naming the
+ * first rule the request breaks, its key and its own sentence; makes no call.
  */
 export function qdrantPhase0(request: ConsoleRequest<QdrantOp>): QdrantPhase0 {
   const route = QDRANT_ROUTES.find((entry) => entry.op === request.route.op) as QdrantRoute;
   if (Object.hasOwn(request.params, "collection_name")) {
     const refusal = qdrantCollectionNameRefusal(request.params.collection_name);
-    if (refusal !== undefined) refuse(refusal, "collection_name");
+    if (refusal !== undefined) refuse("collection-name", refusal, "collection_name");
   }
   const walk = new Walk();
   const original = request.body;
@@ -1093,7 +1213,7 @@ export function qdrantPhase0(request: ConsoleRequest<QdrantOp>): QdrantPhase0 {
     body = withDefaults(original, { exact: true });
   } else if (route.op === "facet") {
     if (stringAt(original.key, "key") === "")
-      refuse("key names the payload field to count by; it cannot be empty.", "key");
+      refuse("payload-key", "key names the payload field to count by; it cannot be empty.", "key");
     if (hasValue(original, "limit")) integerAt(original.limit, "limit", 1, QDRANT_BOUNDS.maxFacetLimit);
     if (hasValue(original, "filter")) walk.filter(original.filter, "filter");
     if (hasValue(original, "shard_key")) readShardKey(original.shard_key, "shard_key");
@@ -1105,6 +1225,7 @@ export function qdrantPhase0(request: ConsoleRequest<QdrantOp>): QdrantPhase0 {
     const searches = listAt(original.searches, "searches");
     if (searches.length === 0 || searches.length > QDRANT_BOUNDS.maxBatchSearches) {
       refuse(
+        "batch-size",
         `searches holds ${searches.length} searches; a batch takes 1 to ${QDRANT_BOUNDS.maxBatchSearches}.`,
         "searches",
       );
@@ -1117,7 +1238,7 @@ export function qdrantPhase0(request: ConsoleRequest<QdrantOp>): QdrantPhase0 {
     body = Object.freeze(copy);
   } else if (route.op === "query_points_groups") {
     if (stringAt(original.group_by, "group_by") === "") {
-      refuse("group_by names the payload field to group by; it cannot be empty.", "group_by");
+      refuse("payload-key", "group_by names the payload field to group by; it cannot be empty.", "group_by");
     }
     readSelectors(original);
     const size = hasValue(original, "group_size")
@@ -1173,7 +1294,8 @@ function atLeast(version: string, needs: string): boolean {
 
 /**
  * The version gates: a key newer than the server is refused by name with the version it needs, with no call. A
- * version that is missing or is not a plain `major.minor.patch` refuses every gated key.
+ * version that is missing or is not a plain `major.minor.patch` refuses every gated key. A gate's refusal is a phase 0
+ * `RequestRefusal` of no `QdrantPhase0Rule`: only the record, which holds the version, runs the gates.
  */
 export function qdrantVersionGates(plan: QdrantPhase0, version: string | null): void {
   const plain = version !== null && PLAIN_VERSION.test(version);
@@ -1183,8 +1305,9 @@ export function qdrantVersionGates(plan: QdrantPhase0, version: string | null): 
     const server = plain
       ? `this server is ${version}`
       : `this server reported ${version === null ? "no version" : `the version ${shownText(version)}, which is not a plain major.minor.patch`}`;
-    refuse(
+    throw new RequestRefusal(
       `${gate.key} needs Qdrant ${gate.needs} or later, and ${server}. An older server ignores the key or answers an error that names no key, so Studio refuses it.`,
+      0,
       gate.key,
     );
   }

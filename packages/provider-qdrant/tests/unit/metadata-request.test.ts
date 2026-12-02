@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { QDRANT_AGENT_OPS, QDRANT_AGENT_SENTENCES, readQdrantAgentStatement } from "../../src/metadata-request";
 import { QDRANT_ROUTES } from "../../src/routes";
+import { RULE_EXAMPLES } from "../helpers/rule-examples";
 
 describe("the routes an agent request may name", () => {
   test("are the version, collection, alias, count and cluster reads, nothing else", () => {
@@ -108,7 +109,7 @@ describe("what is refused before anything is sent", () => {
     ]) {
       const reading = readQdrantAgentStatement(`POST /collections/plain/points/query ${body}`);
       expect(reading.ok).toBe(false);
-      if (!reading.ok) expect(["metadata-only", "request"]).toContain(reading.code);
+      if (!reading.ok) expect(["metadata-only", "inference"]).toContain(reading.code);
     }
   });
 
@@ -157,31 +158,47 @@ describe("what is refused before anything is sent", () => {
     if (!reading.ok) expect(reading.message).not.toContain("stored-secret");
   });
 
-  const grammar = [
-    "PUT /collections/plain/points",
-    "DELETE /collections/plain",
-    "POST /collections/aliases",
-    "POST /collections/plain/points/delete",
-    "POST /collections/plain/snapshots",
-    "GET /cluster",
-    "GET /telemetry",
-    "GET /collections/plain/points/count",
-    'POST /collections/plain/points/count {"exakt": true}',
-    "POST /collections/plain/points/count?wait=true",
-    "POST /collections/plain/points/count?consistency=one",
-    "POST /collections/plain/points/count?timeout=0",
-    "GET /collections?timeout=1",
-    "GET /collections/..",
-    "GET /collections/plain\nGET /collections/other",
-    "",
+  // Each refused by the rule it breaks, the grammar's own code (the SDK's ConsoleRefusalCode) or phase 0's
+  // (QdrantPhase0Rule), where the legacy reader answered every one as "request".
+  const grammar: readonly (readonly [string, string])[] = [
+    ["PUT /collections/plain/points", "unknown-method"],
+    ["DELETE /collections/plain", "unknown-method"],
+    ["POST /collections/aliases", "unknown-route"],
+    ["POST /collections/plain/points/delete", "unknown-route"],
+    ["POST /collections/plain/snapshots", "unknown-route"],
+    ["GET /cluster", "unknown-route"],
+    ["GET /telemetry", "unknown-route"],
+    ["GET /collections/plain/points/count", "path-param"],
+    ['POST /collections/plain/points/count {"exakt": true}', "unknown-key"],
+    ["POST /collections/plain/points/count?wait=true", "query-key"],
+    ["POST /collections/plain/points/count?consistency=one", "query-value"],
+    ["POST /collections/plain/points/count?timeout=0", "query-value"],
+    ["GET /collections?timeout=1", "query-key"],
+    ["GET /collections/..", "collection-name"],
+    ["GET /collections/plain\nGET /collections/other", "second-request"],
+    ["", "empty"],
   ];
-  for (const text of grammar) {
+  for (const [text, code] of grammar) {
     test(`${JSON.stringify(text)}: the console's own grammar refuses it`, () => {
       const reading = readQdrantAgentStatement(text);
       expect(reading.ok).toBe(false);
-      if (!reading.ok) expect(reading.code).toBe("request");
+      if (!reading.ok) expect(reading.code).toBe(code as never);
     });
   }
+
+  test("every grammar and phase 0 rule is answered by its own code, with the rule's own sentence", () => {
+    for (const [code, text] of RULE_EXAMPLES) {
+      const reading = readQdrantAgentStatement(text);
+      expect([code, reading.ok ? "admitted" : reading.code]).toEqual([code, code]);
+    }
+    // The sentence is the rule's own, which names the part of the request it refuses: the record raises it, and only
+    // Studio's admission answers the code with the sentence the manifest declares for it.
+    expect(readQdrantAgentStatement('POST /collections/plain/points/count {"Qx7": 1}')).toEqual({
+      ok: false,
+      code: "unknown-key",
+      message: 'The body takes no key "Qx7": Qdrant reads shard_key, filter, exact there and nothing else.',
+    });
+  });
 
   test("a refusal's sentence never repeats the request's own text", () => {
     const reading = readQdrantAgentStatement('POST /collections/stored-secret-name/facet {"key": "stored-secret-key"}');
