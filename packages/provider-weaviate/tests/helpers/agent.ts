@@ -32,7 +32,7 @@ export function agentCapture(name: string): WeaviateAgentCapture {
 }
 
 /** One data-scope capture by its file name, without `.json`: `<read>-viewer` or `<read>-scoped`. */
-export function scopeCapture(name: string): WeaviateAgentCapture {
+function scopeCapture(name: string): WeaviateAgentCapture {
   return JSON.parse(readFileSync(posix.join(SCOPE_DIRECTORY, `${name}.json`), "utf8")) as WeaviateAgentCapture;
 }
 

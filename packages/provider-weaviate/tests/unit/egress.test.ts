@@ -8,15 +8,18 @@
  * 127.0.0.1 for any name, so a name no resolver knows reaches the server only through the service's lookup.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { createTextTransport } from "@libredb/provider-sdk/net";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { buildWeaviateConnectionOptions } from "../../src/connection-options";
 import { WEAVIATE_NO_EGRESS_SERVICE } from "../../src/egress";
 import { toProviderError, type WeaviateErrorContext } from "../../src/error-table";
 import { DatabaseConfigError } from "../../src/errors";
-import { createRestWeaviateClient } from "../../src/rest-client";
+import { createRestWeaviateClient, type WeaviateTransportFactory } from "../../src/rest-client";
 import { WEAVIATE_CLIENT_ROUTES } from "../../src/routes";
-import { handingEgress, loopbackEgress, throwingEgress } from "../helpers/egress";
+import { agentAnswer } from "../helpers/agent";
+import { handingEgress, loopbackEgress, type RecordingEgress, throwingEgress } from "../helpers/egress";
+import { AGENT_STATEMENTS, EDITOR, rejection, servedProvider } from "../helpers/served";
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -128,4 +131,81 @@ describe("the call's socket egress service", () => {
     expect(egress.resolved).toEqual(["weaviate.invalid"]);
     expect(server.hits()).toBe(0);
   });
+
+  test("a refusal the service throws reaches the caller as the very object, on the open, the editor read, the tree and the agent read", async () => {
+    // A local server that closes every connection after its answer, so each request dials anew through the lookup.
+    let hits = 0;
+    const server = createServer((request, response) => {
+      hits += 1;
+      response.setHeader("content-type", "application/json");
+      response.setHeader("connection", "close");
+      response.end(request.url === "/v1/users/own-info" ? agentAnswer("own-info-viewer").text : '{"version":"1.40.2"}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    servers.push(server);
+    const port = (server.address() as AddressInfo).port;
+    // A loopback name, which may carry the key in the clear; it still resolves only through the service's lookup.
+    const connection = { host: "localhost", port, password: crypto.randomUUID() };
+
+    // The open: the service throws its refusal for the host before any socket.
+    const refusal = new Error("refused by the egress rule");
+    const closed = servedProvider({ connection, socketEgress: throwingEgress(refusal) }, createTextTransportForTest);
+    expect(await rejection(closed.connect())).toBe(refusal);
+
+    // After an open the service admitted, it hands the next sockets its refusal of the resolved address.
+    const later = new Error("refused by the egress rule after resolving");
+    const switching = switchingEgress(later);
+    const editor = servedProvider(
+      { connection, policy: EDITOR, socketEgress: switching.egress },
+      createTextTransportForTest,
+    );
+    const agent = servedProvider(
+      { connection, policy: AGENT_STATEMENTS, socketEgress: switching.egress },
+      createTextTransportForTest,
+    );
+    await editor.connect();
+    await agent.connect();
+    const admitted = hits;
+    switching.refuse();
+    expect(await rejection(editor.query("GET /v1/meta"))).toBe(later);
+    expect(await rejection(editor.countObjects([]))).toBe(later);
+    expect(
+      await rejection(
+        agent.queryReadOnly("GET /v1/meta", { statementTimeoutMs: 10_000, maxResultRows: 10, maxResultBytes: 65_536 }),
+      ),
+    ).toBe(later);
+    expect(hits).toBe(admitted);
+    await editor.disconnect();
+    await agent.disconnect();
+  });
 });
+
+/** The SDK's own text transport, which the record builds by default. */
+const createTextTransportForTest: WeaviateTransportFactory = (transportOptions) =>
+  createTextTransport(transportOptions);
+
+/**
+ * A service that answers 127.0.0.1 for every name until `refuse()`, and from then hands every socket `refusal`, as the
+ * service does once its rule refuses the address a name resolved to.
+ */
+function switchingEgress(refusal: Error): { readonly egress: RecordingEgress; refuse(): void } {
+  const loopback = loopbackEgress();
+  let refusing = false;
+  const egress: RecordingEgress = {
+    asked: loopback.asked,
+    resolved: loopback.resolved,
+    lookup(host) {
+      const admitted = loopback.lookup(host) as unknown as (...args: unknown[]) => void;
+      return ((hostname: string, lookupOptions: unknown, callback: (error: Error | null) => void) => {
+        if (refusing) callback(refusal);
+        else admitted(hostname, lookupOptions, callback);
+      }) as ReturnType<RecordingEgress["lookup"]>;
+    },
+  };
+  return {
+    egress,
+    refuse() {
+      refusing = true;
+    },
+  };
+}

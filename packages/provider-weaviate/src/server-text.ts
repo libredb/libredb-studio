@@ -110,7 +110,7 @@ function* readings(raw: string): Generator<string> {
  * between its characters, is found. A tab, a line feed or a carriage return is read as written, as the logger keeps
  * it. The one predicate `serverText` applies.
  */
-export function holdsSecretForm(raw: string, forms: readonly string[]): boolean {
+function holdsSecretForm(raw: string, forms: readonly string[]): boolean {
   const present = forms.filter((form) => form !== "");
   if (present.length === 0) return false;
   for (const reading of readings(raw)) if (present.some((form) => reading.includes(form))) return true;

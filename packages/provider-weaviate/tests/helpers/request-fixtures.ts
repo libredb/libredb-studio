@@ -47,7 +47,7 @@ interface RecordedExchange {
 
 const FIXTURES = join(import.meta.dir, "..", "fixtures");
 
-export function recordedExchanges(service: string, file: string): readonly RecordedExchange[] {
+function recordedExchanges(service: string, file: string): readonly RecordedExchange[] {
   return (
     JSON.parse(readFileSync(join(FIXTURES, service, `${file}.json`), "utf8")) as { exchanges: RecordedExchange[] }
   ).exchanges;

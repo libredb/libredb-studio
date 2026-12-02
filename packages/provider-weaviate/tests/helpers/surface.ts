@@ -42,10 +42,10 @@ export interface WeaviateExchange {
 }
 
 /** The fields of a plain connection to 127.0.0.1:8080. */
-export const WEAVIATE_TEST_CONNECTION = Object.freeze({ host: "127.0.0.1", port: 8080 });
+const WEAVIATE_TEST_CONNECTION = Object.freeze({ host: "127.0.0.1", port: 8080 });
 
 /** The options a plain connection to 127.0.0.1:8080 is built with. */
-export function testOptions(): WeaviateConnectionOptions {
+function testOptions(): WeaviateConnectionOptions {
   return buildWeaviateConnectionOptions({ connection: WEAVIATE_TEST_CONNECTION, refuseWrites: false });
 }
 
@@ -116,7 +116,7 @@ export function overriding(base: Answering, answers: Partial<Record<WeaviateRequ
  * the request's method whose template matches its path, a literal segment before a parameter, its parameters
  * percent-decoded, its query keys and its body.
  */
-export function requestOf(sent: TextRequest): WeaviateRequest {
+function requestOf(sent: TextRequest): WeaviateRequest {
   const url = new URL(sent.url);
   const segments = url.pathname.split("/").slice(1);
   const matches: { readonly op: WeaviateOp; readonly params: Record<string, string> }[] = [];

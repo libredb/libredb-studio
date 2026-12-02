@@ -24,7 +24,7 @@ export class WeaviateTransportFailure extends ConnectionError {
 }
 
 /** A wait as Studio's sentences word it: tenths of a second below ten seconds, whole seconds from there. */
-export function waitedSeconds(ms: number): string {
+function waitedSeconds(ms: number): string {
   const seconds = ms < 9_950 ? Math.max(0.1, Math.round(ms / 100) / 10) : Math.round(ms / 1000);
   return seconds === 1 ? "1 second" : `${seconds} seconds`;
 }
