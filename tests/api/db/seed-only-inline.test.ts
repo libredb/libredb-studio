@@ -12,6 +12,17 @@ import * as actualFactory from "@/lib/db/factory";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
+import { parseGrantRegister } from "@libredb/grant-register";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import {
+  admittedFor,
+  admittedManifest,
+  packageRow,
+  PLANTED_HOST_PATH_FIELDS,
+  withCatalog,
+  withHostPathFields,
+} from "../../helpers/package-catalog";
 
 /** Test Connection's one-shot open, answering a legacy record's provider built and not connected. */
 const mockOpenEngineOnce = mock(async (...args: unknown[]) => {
@@ -72,5 +83,41 @@ describe("Test Connection refuses an inline connection that sets a seed-only fie
       createMockRequest("/api/db/test-connection", { method: "POST", body: { connection } }) as never,
     );
     expect(mockOpenEngineOnce).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Test Connection refuses a provider package's engine's host path field on an inline connection", () => {
+  test("an inline connection of a provider package's engine that sets a host path field is refused before any open", async () => {
+    const pkg = admittedFor("acme-hostfiles", admittedManifest("acmehostgranted", withHostPathFields()));
+    const catalog = composeServerCatalog(
+      [pkg],
+      [],
+      parseGrantRegister(
+        [packageRow(pkg, "acmehostgranted", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] })],
+        LEGACY_ENGINE_IDS,
+      ),
+    );
+    for (const field of PLANTED_HOST_PATH_FIELDS) {
+      const connection = {
+        id: "inline-acme",
+        name: "Acme",
+        type: "acmehostgranted",
+        host: "acme.internal",
+        [field]: join(workDir, "c.pem"),
+      };
+      // oxlint-disable-next-line no-await-in-loop -- each answer is read before the next request.
+      const response = await withCatalog(catalog, () =>
+        testConnectionPost(
+          createMockRequest("/api/db/test-connection", { method: "POST", body: { connection } }) as never,
+        ),
+      );
+      expect(response.status).toBe(400);
+      // oxlint-disable-next-line no-await-in-loop -- each answer is read before the next request.
+      expect(await parseResponseJSON<Record<string, unknown>>(response)).toMatchObject({
+        error: `${field} is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove ${field} from this connection.`,
+        statusCode: 400,
+      });
+    }
+    expect(mockOpenEngineOnce).not.toHaveBeenCalled();
   });
 });

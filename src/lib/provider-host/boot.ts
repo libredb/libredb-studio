@@ -69,11 +69,11 @@
  * import that settles after its deadline is logged at warn by its package and stays refused. A synchronous hang at
  * import blocks the boot (C-37). For each package of the operator's directory the set rules keep, each claim its lock
  * grants loosen (`loosenedClaims` in src/lib/db/server-catalog-compose.ts) is logged once at warn, `An operator grant
- * loosens a claim of a provider package`, with the package, the engine and the claim's member name, never its value;
- * a bundled package's grants are LibreDB's review shipped with Studio and are not named. Each package of the operator's
- * directory the set rules keep whose manifest states `grants` on any engine is logged once at warn, `A provider
- * package's manifest grants are not read`, with the package and the advice that its grant is written with providers
- * lock --grants, never a value.
+ * loosens a claim of a provider package`, with the package, the engine and the claim's member name, never its value,
+ * `hostPathFields` among them where the grant makes Studio admit the engine's host files; a bundled package's grants
+ * are LibreDB's review shipped with Studio and are not named. Each package of the operator's directory the set rules
+ * keep whose manifest states `grants` on any engine is logged once at warn, `A provider package's manifest grants are
+ * not read`, with the package and the advice that its grant is written with providers lock --grants, never a value.
  */
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";

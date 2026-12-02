@@ -62,10 +62,12 @@
  * (`declaredRelatives`), and gives each the
  * package's source, its digest and the session its declaration states, and the offers of an engine served through the
  * provider contract (`packageOffers`: a read-only statement session exactly where its package's console execute honours
- * `readOnly`, an SSH tunnel exactly where its composed grant takes one, the key scan exactly where its package offers
- * `objects.keyScan`, Test Connection's cautions exactly where its declaration states `cautions`, the unbounded page
- * exactly where Studio writes its pages for the editor, a plan exactly where `packagePlanOffer` offers one, the column
- * profile exactly where `packageProfileOffer` offers it, `PACKAGE_OFFERS` otherwise), logging once that a declared
+ * `readOnly`, an SSH tunnel exactly where its composed grant takes one, host files exactly where its declaration
+ * names a host path field and its register row names every one its grant holds (`hostFilesGranted` in
+ * ./claim-grants), the key scan exactly where its package offers `objects.keyScan`, Test Connection's cautions exactly
+ * where its declaration states `cautions`, the unbounded page exactly where Studio writes its pages for the editor, a
+ * plan exactly where `packagePlanOffer` offers one, the column profile exactly where `packageProfileOffer` offers it,
+ * `PACKAGE_OFFERS` otherwise), logging once that a declared
  * explain format is withheld a plan for a reason an operator can read (`PLAN_NOT_OFFERED`), and composes once whether Studio
  * writes its pages (`composeHostPaging` in ./host-paging: where its declaration states `sqlText.paging`, its row reviewed
  * the grammar it declares and its grants read its text as SQL), logging once that it does not where the engine states
@@ -87,6 +89,7 @@ import {
   type ConnectionFieldRequest,
   type EngineGrants,
   grantEngineClaims,
+  hostFilesGranted,
   type LanguageDataRequest,
   type SqlTextRequest,
 } from "./claim-grants";
@@ -126,8 +129,9 @@ import type {
 
 /**
  * What an engine an admitted package serves offers where its package takes no read-only execute, offers no key scan and
- * runs no editor statement, its composed grant takes no SSH tunnel, its declaration states no caution and its package
- * offers no Test Connection check, Studio writes none of its pages and offers it no plan and no column profile: nothing beyond the provider contract's own calls.
+ * runs no editor statement, its composed grant takes no SSH tunnel, its register row grants it no host file, its
+ * declaration states no caution and its package offers no Test Connection check, Studio writes none of its pages and
+ * offers it no plan and no column profile: nothing beyond the provider contract's own calls.
  */
 const PACKAGE_OFFERS: EngineOffers = Object.freeze({
   legacyProvider: false,
@@ -151,10 +155,10 @@ const PACKAGE_OFFERS: EngineOffers = Object.freeze({
  * Every package engine's offers, keyed by whether its package's console execute honours `readOnly`, whether its composed
  * grant takes an SSH tunnel, whether its package offers `objects.keyScan`, whether its console execute serves the
  * editor's session, whether its declaration states cautions or its package offers a Test Connection check, whether
- * Studio writes its pages for the editor, whether
- * Studio offers it a plan and whether Studio offers it the column profile: `PACKAGE_OFFERS` with a read-only statement
- * session, an SSH tunnel, the key scan, the editor statement, Test Connection's cautions, the unbounded page, the plan
- * and the column profile where each holds, each frozen once.
+ * Studio writes its pages for the editor, whether Studio offers it a plan, whether Studio offers it the column profile
+ * and whether its register row grants it host files: `PACKAGE_OFFERS` with a read-only statement session, an SSH
+ * tunnel, the key scan, the editor statement, Test Connection's cautions, the unbounded page, the plan, the column
+ * profile and host files where each holds, each frozen once.
  */
 const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
   [false, true].flatMap((readOnlyStatements) =>
@@ -164,20 +168,23 @@ const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
           [false, true].flatMap((testCautions) =>
             [false, true].flatMap((unboundedPage) =>
               [false, true].flatMap((explain) =>
-                [false, true].map((columnProfile): [string, EngineOffers] => [
-                  `${readOnlyStatements}/${sshTunnel}/${keyScan}/${editorStatements}/${testCautions}/${unboundedPage}/${explain}/${columnProfile}`,
-                  Object.freeze({
-                    ...PACKAGE_OFFERS,
-                    readOnlyStatements,
-                    sshTunnel,
-                    keyScan,
-                    editorStatements,
-                    testCautions,
-                    unboundedPage,
-                    explain,
-                    columnProfile,
-                  }),
-                ]),
+                [false, true].flatMap((columnProfile) =>
+                  [false, true].map((hostFiles): [string, EngineOffers] => [
+                    `${readOnlyStatements}/${sshTunnel}/${keyScan}/${editorStatements}/${testCautions}/${unboundedPage}/${explain}/${columnProfile}/${hostFiles}`,
+                    Object.freeze({
+                      ...PACKAGE_OFFERS,
+                      readOnlyStatements,
+                      sshTunnel,
+                      keyScan,
+                      editorStatements,
+                      testCautions,
+                      unboundedPage,
+                      explain,
+                      columnProfile,
+                      hostFiles,
+                    }),
+                  ]),
+                ),
               ),
             ),
           ),
@@ -263,8 +270,11 @@ function packageProfileOffer(
  * `cautions` (clause C-120) or its package offering `testConnection.check`, and the unbounded page where `hostPaged`,
  * its record stating that Studio writes its pages
  * (`EngineRecord.paging`, clause S-25), and its execute serves the editor's session, the plan where `planOffered`
- * (`packagePlanOffer`), and the column profile where `profileOffered` (`packageProfileOffer`). Each answer is one of
- * two hundred and fifty-six frozen objects, so the engines with the same facets share one offers object.
+ * (`packagePlanOffer`), the column profile where `profileOffered` (`packageProfileOffer`), and host files where
+ * `hostFiles`, its declaration naming a host path field and its register row every one its grant holds
+ * (`hostFilesGranted` in ./claim-grants), so core admits each file a connection's host path field names as it admits a
+ * legacy engine's. Each answer is one of five hundred and twelve frozen objects, so the engines with the same facets
+ * share one offers object.
  */
 function packageOffers(
   calls: Calls,
@@ -273,6 +283,7 @@ function packageOffers(
   hostPaged: boolean,
   planOffered: boolean,
   profileOffered: boolean,
+  hostFiles: boolean,
 ): EngineOffers {
   const { honours } = calls.console.execute;
   const readOnly = honours.includes("readOnly");
@@ -280,7 +291,7 @@ function packageOffers(
   const editorStatements = executeServesEditor(calls);
   const unboundedPage = hostPaged && editorStatements;
   const offers = PACKAGE_OFFERS_BY_FACET.get(
-    `${readOnly}/${tunnelGranted}/${keyScan}/${editorStatements}/${testCautions}/${unboundedPage}/${planOffered}/${profileOffered}`,
+    `${readOnly}/${tunnelGranted}/${keyScan}/${editorStatements}/${testCautions}/${unboundedPage}/${planOffered}/${profileOffered}/${hostFiles}`,
   );
   if (offers === undefined) throw new Error("every facet combination has a package offers object");
   return offers;
@@ -405,11 +416,12 @@ function editorFactClaimants(
  * exactly what a projection over the whole set grants.
  */
 function packageEngineGrants(claim: Claim, register: GrantRegister): EngineGrants {
-  const { pkg, engine } = claim;
-  return grantsUnderRow(
-    claim,
-    register.rowFor({ package: { name: pkg.name, version: pkg.version, digest: pkg.digest }, engine: engine.id }),
-  );
+  return grantsUnderRow(claim, claimRow(claim, register));
+}
+
+/** The row of `register` for engine `engine` of admitted package `pkg`, keyed by its name, version and digest. */
+function claimRow({ pkg, engine }: Claim, register: GrantRegister): RegisterRow | null {
+  return register.rowFor({ package: { name: pkg.name, version: pkg.version, digest: pkg.digest }, engine: engine.id });
 }
 
 /** The grants of admitted engine `engine` under `row`, or at every claim's restrictive value where `row` is null. */
@@ -431,9 +443,11 @@ const NO_GRANT_MEMBERS: ReadonlySet<string> = new Set(["reviewedGrammar", "reque
 /**
  * The claims of engine `engineId` of admitted package `pkg` that its row of `register` loosens: each member of its
  * grants, `packageEngineGrants`' reading, whose value differs, compared as JSON, from the value it reads with no row,
- * by name in code-unit order, the two members that grant nothing (`reviewedGrammar`, `requestsStatementLanguage`) left
- * out. Boot names each claim an operator's lock grant loosens by it
- * (src/lib/provider-host/boot.ts); it answers names only, never a value.
+ * the two members that grant nothing (`reviewedGrammar`, `requestsStatementLanguage`) left out, and `hostPathFields`
+ * where the row grants the engine host files (`hostFilesGranted` in ./claim-grants), which the comparison cannot see,
+ * since the grant is the same union with the row and without it; by name in code-unit order, each name once. Boot names
+ * each claim an operator's lock grant loosens by it (src/lib/provider-host/boot.ts); it answers names only, never a
+ * value.
  *
  * @throws {Error} When `pkg` declares no engine `engineId`.
  */
@@ -441,16 +455,18 @@ export function loosenedClaims(pkg: AdmittedForCatalog, engineId: string, regist
   const engine = pkg.manifest.engines.find(({ id }) => id === engineId);
   if (engine === undefined) throw new Error(`${pkg.name} ${pkg.version} declares no engine ${engineId}`);
   const claim = { pkg, engine };
-  const granted: Readonly<Record<string, unknown>> = packageEngineGrants(claim, register);
+  const row = claimRow(claim, register);
+  const grants = grantsUnderRow(claim, row);
+  const granted: Readonly<Record<string, unknown>> = grants;
   const restrictive: Readonly<Record<string, unknown>> = grantsUnderRow(claim, null);
-  return Object.freeze(
-    Object.keys(granted)
-      .filter(
-        (member) =>
-          !NO_GRANT_MEMBERS.has(member) && JSON.stringify(granted[member]) !== JSON.stringify(restrictive[member]),
-      )
-      .sort(byText),
+  const loosened = new Set(
+    Object.keys(granted).filter(
+      (member) =>
+        !NO_GRANT_MEMBERS.has(member) && JSON.stringify(granted[member]) !== JSON.stringify(restrictive[member]),
+    ),
   );
+  if (hostFilesGranted(engine.connection.hostPathFields, grants.hostPathFields, row)) loosened.add("hostPathFields");
+  return Object.freeze([...loosened].sort(byText));
 }
 
 /**
@@ -701,8 +717,10 @@ export function composeServerCatalog(
     const { pkg, engine } = claim;
     const { id } = engine;
     const fields = tables.fields[id];
-    // Read once: the record's grants, and its tunnel offer, which follows the tunnel grant.
-    const grants = packageEngineGrants(claim, register);
+    // Read once: the engine's register row, the record's grants under it, its tunnel offer, which follows the tunnel
+    // grant, and its host files offer, which follows the row's review of the host path fields the grant names.
+    const row = claimRow(claim, register);
+    const grants = grantsUnderRow(claim, row);
     // The grammar the query route's confirmation gate and the query event log read the engine's statements under,
     // compiled once here; the gate counts only the exempt forms its record grants (docs/providers/CONTRACT.md,
     // clause S-8). An engine that states no SQL text has none (clause S-3).
@@ -826,6 +844,7 @@ export function composeServerCatalog(
             executeServesEditor(pkg.manifest.calls),
             engine.sqlGenerators,
           ),
+          hostFilesGranted(engine.connection.hostPathFields, grants.hostPathFields, row),
         ),
       }) as EngineRecord,
     );
