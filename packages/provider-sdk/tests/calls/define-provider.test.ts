@@ -1392,6 +1392,29 @@ describe("the function table", () => {
     ]);
   });
 
+  test("a seed check an engine names is a function of its table", () => {
+    const SEED_CHECK_AT = "/manifest/engines/0/connection/connectionString/seedCheck";
+    const withSeedCheck = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].connection.connectionString.seedCheck = "checkSeed";
+        });
+        r.functions = { exampledb: { checkSeed: () => [] } };
+        change(r);
+      });
+
+    expect(checkProviderModule(withSeedCheck())).toEqual([]);
+    expect(checkProviderModule(withSeedCheck((r) => delete r.functions.exampledb.checkSeed))).toEqual([
+      refusal("function-missing", SEED_CHECK_AT),
+    ]);
+    expect(checkProviderModule(withSeedCheck((r) => (r.functions.exampledb.checkSeed = "checkSeed")))).toEqual([
+      refusal("function-not-a-function", "/functions/exampledb/checkSeed"),
+    ]);
+    expect(
+      checkProviderModule(withSeedCheck((r) => (r.manifest.engines[0].connection.connectionString.seedCheck = null))),
+    ).toEqual([refusal("function-undeclared", "/functions/exampledb/checkSeed", { key: "checkSeed" })]);
+  });
+
   test("a function inherited from an object's prototype is never the export of a name the manifest states", () => {
     const named = sqlRecord((r) => {
       r.manifest.engines[0].agent.overlay.dialect.catalogRead.declaredSchema = "toString";

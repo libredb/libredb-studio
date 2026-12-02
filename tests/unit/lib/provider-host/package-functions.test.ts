@@ -13,6 +13,10 @@
  * alone, an admitted answer is passed through, a refusal by a declared code answers that refusal, and every failure
  * answers the language's generic refusal, logged once by engine, slot and kind.
  *
+ * `checkPackageSeed` runs a seed check through the same entry: its refusals of a field the engine's seed entry may write
+ * are passed through, and every failure, a refusal of any other field among them, answers failed, logged once by
+ * engine, slot and kind.
+ *
  * Engines are planted (`acme<case>` ids), built from the SDK's minimal manifest with an SQL overlay naming eight of the
  * nine overlay functions, and the capture builder where a case states one, or with a text language read by its
  * package's reader (tests/helpers/declared-agent-language.ts, `acmetextData`) and granted under its digest, served
@@ -30,6 +34,7 @@ import { logger } from "@/lib/logger";
 import {
   callCaptureBuilder,
   callPackageFunction,
+  checkPackageSeed,
   PackageFunctionError,
   readPackageRequest,
 } from "@/lib/provider-host/package-functions";
@@ -37,6 +42,7 @@ import { mcpPackageLanguageCatalog, offByOneByte } from "../../../helpers/agent-
 import { acmetextData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
 import { counting, readAcmeText } from "../../../helpers/planted-request-readers";
+import { namingSeedCheck, PLANTED_SEED_CHECK, refusing, throwing } from "../../../helpers/planted-seed-checks";
 
 const COLUMNS = "/agent/overlay/dialect/catalogRead/compose/columns";
 const RELATIONS = "/agent/overlay/dialect/catalogRead/compose/relations";
@@ -668,6 +674,107 @@ describe("readPackageRequest", () => {
         expect(JSON.stringify([logged.mock.calls, answer])).not.toContain(marker);
       }
       expect(getterCalls).toBe(0);
+      // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+});
+
+const SEED_CHECK = "/connection/connectionString/seedCheck";
+
+/** A planted package engine whose manifest names `PLANTED_SEED_CHECK`, exported as `check`. */
+function seedCheckEngine(check: ProviderFunction): EngineRecord {
+  counter += 1;
+  const id = `acmeseedcheck${counter}`;
+  const manifest = admittedManifest(id, namingSeedCheck);
+  const catalog = composeServerCatalog(
+    [admittedFor(`acme-${id}`, manifest, { functions: { [id]: { [PLANTED_SEED_CHECK]: check } } })],
+    [],
+    STUDIO_GRANT_REGISTER,
+  );
+  return catalog.engines.get(id) as EngineRecord;
+}
+
+/** What a seed check is handed for an entry writing `host`, and the members its engine's seed entry may write. */
+const SEED_ENTRY = Object.freeze({
+  fields: Object.freeze({ host: "acme.internal" }),
+  unjudged: Object.freeze([]),
+  nonBlankSecrets: Object.freeze(["password"]),
+});
+const SEED_MEMBERS = Object.freeze(["host", "port", "user", "password", "database", "mcp", "agentUser"]);
+
+describe("checkPackageSeed", () => {
+  test("a seed check is handed the entry alone, and its refusals of the engine's seed members are passed through", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const refusals = [
+        { field: "host", sentence: "Enter the host." },
+        { field: "port", sentence: "The port is absent." },
+      ];
+      const counted = counting(refusing(...refusals) as ProviderFunction);
+      const engine = seedCheckEngine(counted.reader as ProviderFunction);
+      expect(checkPackageSeed(engine, SEED_ENTRY, SEED_MEMBERS)).toEqual({ kind: "read", refusals });
+      expect(counted.calls).toEqual([{ self: undefined, args: [SEED_ENTRY] }]);
+      expect(logged).not.toHaveBeenCalled();
+
+      // An engine no package serves is a host defect, and no check is called.
+      const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
+      expect(() => checkPackageSeed(legacy, SEED_ENTRY, SEED_MEMBERS)).toThrow(TypeError);
+      expect(counted.calls).toHaveLength(1);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a seed check's failure is logged once by engine, slot and kind, and nothing it wrote", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    const refusal = (field: string, sentence = `${marker} is refused.`) => ({ field, sentence });
+    try {
+      const cases: [string, ProviderFunction, string][] = [
+        ["an Error", throwing(new Error(marker)), "threw"],
+        ["a text thrown", throwing(marker), "threw"],
+        [
+          "a composed SQL reason code",
+          throwing(Object.assign(new Error(marker), { reasonCode: "INVALID_SELECTOR" })),
+          "threw",
+        ],
+        ["a promise", () => Promise.reject(new Error(marker)), "thenable"],
+        ["a text", () => marker, "wrong-form"],
+        ["a proxy", () => new Proxy([refusal("host")], {}), "wrong-form"],
+        ["a field the engine does not declare", refusing(refusal("acmeUndeclared")), "undeclared-field"],
+        [
+          "a field among others it does not declare",
+          refusing(refusal("host"), refusal("agentPassword")),
+          "undeclared-field",
+        ],
+        ["65 refusals", () => Array.from({ length: 65 }, () => refusal("host")), "over-bound"],
+        ["a sentence past the bound", refusing(refusal("host", `${marker}${"x".repeat(2_000)}`)), "over-bound"],
+        ["an empty sentence", refusing(refusal("host", "")), "empty"],
+        ["a sentence on two lines", refusing(refusal("host", `${marker}\nhere.`)), "control-character"],
+        ["a sentence with a format character", refusing(refusal("host", `${marker}\u202ehere.`)), "format-character"],
+      ];
+      for (const [name, check, kind] of cases) {
+        logged.mockClear();
+        const engine = seedCheckEngine(check);
+        const answer = checkPackageSeed(engine, SEED_ENTRY, SEED_MEMBERS);
+        expect({ name, answer }).toEqual({ name, answer: { kind: "failed" } });
+        expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
+        expect({ name, line: logged.mock.calls[0]?.[0], named: logged.mock.calls[0]?.[1] }).toEqual({
+          name,
+          line: "[seed] A provider package's seed check failed, so Studio did not load the connection.",
+          named: { engine: engine.id, slot: SEED_CHECK, kind },
+        });
+        expect(JSON.stringify([logged.mock.calls, answer])).not.toContain(marker);
+      }
       // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
       await Promise.resolve();
       await Promise.resolve();

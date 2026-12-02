@@ -45,6 +45,12 @@
  * data, under the digest its engine's grant reviewed, so the reader is read only for an engine whose grant names its
  * language.
  *
+ * A connection string's seed check is called through `checkPackageSeed`, never `callPackageFunction`: its failure ends
+ * no call but refuses the seed entry it was handed (src/lib/seed/types.ts). It is handed what the seed load reads of
+ * one entry (`SeedCheckEntry`, a deep-frozen copy), and answers its refusals, each of a field the engine's seed entry may
+ * write; any failure, a throw of any value, an answer the check refuses or a refusal of any other field, is answered
+ * as failed and logged once by engine, slot and kind, nothing the package wrote among them.
+ *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
  * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
@@ -65,6 +71,8 @@ import {
   type FunctionAnswer,
   type FunctionAnswerRefusal,
   readFunctionSlots,
+  type SeedCheckEntry,
+  type SeedRefusal,
 } from "@libredb/provider-sdk/calls";
 import type { AgentRequestRefusal } from "@libredb/provider-sdk/manifest";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -94,13 +102,17 @@ export interface PackageFunctionArguments {
   readonly "/statementLanguageData/agent/request/reader": readonly [text: string];
   readonly "/editor/dialect/requestFunctions/table": readonly [path: readonly string[]];
   readonly "/editor/dialect/requestFunctions/select": readonly [path: readonly string[]];
+  readonly "/connection/connectionString/seedCheck": readonly [entry: SeedCheckEntry];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
 const READER_SLOT = "/statementLanguageData/agent/request/reader";
 
-/** A slot `callPackageFunction` binds: every bound slot but the request reader's. */
-export type ComposingFunctionSlot = Exclude<AnsweredFunctionSlot, typeof READER_SLOT>;
+/** The slot of a connection string's seed check, read through `checkPackageSeed` alone. */
+const SEED_CHECK_SLOT = "/connection/connectionString/seedCheck";
+
+/** A slot `callPackageFunction` binds: every bound slot but the request reader's and the seed check's. */
+export type ComposingFunctionSlot = Exclude<AnsweredFunctionSlot, typeof READER_SLOT | typeof SEED_CHECK_SLOT>;
 
 /** How a package's function failed: it threw, or its answer was refused. */
 export type PackageFunctionFailure = "threw" | FunctionAnswerRefusal;
@@ -110,6 +122,12 @@ export type PackageFunctionFailure = "threw" | FunctionAnswerRefusal;
  * language does not declare.
  */
 export type PackageReadingFailure = PackageFunctionFailure | "undeclared-refusal";
+
+/**
+ * How a seed check failed: as a function fails, or, read by Studio past the answer's form, a refusal of a field the
+ * engine's seed entry may not write.
+ */
+export type PackageSeedFailure = PackageFunctionFailure | "undeclared-field";
 
 /** The line an agent overlay function's failure is logged under. */
 const AGENT_FAILURE_LINE = "[agent] A provider package's function failed, so Studio composed nothing from it.";
@@ -121,6 +139,9 @@ const READER_FAILURE_LINE =
 /** The line a dialect request function's failure is logged under. */
 const EDITOR_FAILURE_LINE =
   "[editor] A provider package's request function failed, so Studio wrote no request from it.";
+
+/** The line a seed check's failure is logged under. */
+const SEED_FAILURE_LINE = "[seed] A provider package's seed check failed, so Studio did not load the connection.";
 
 /** What each bound slot is for, in Studio's words. */
 const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
@@ -136,6 +157,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/statementLanguageData/agent/request/reader": "its request reader",
   "/editor/dialect/requestFunctions/table": "its tree click request",
   "/editor/dialect/requestFunctions/select": "its Generate Query request",
+  "/connection/connectionString/seedCheck": "its seed check",
 });
 
 /** How a function failed, in Studio's words. */
@@ -151,8 +173,8 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
 
 /**
  * The line a failure is logged under, by slot: an editor's request functions are not the agent's, so they are logged
- * under their own prefix, every slot of the agent overlay under the agent's, and the request reader under the agent's
- * with the refusal Studio answered in its place.
+ * under their own prefix, every slot of the agent overlay under the agent's, the request reader under the agent's
+ * with the refusal Studio answered in its place, and the seed check under the seed load's.
  */
 const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
@@ -167,6 +189,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/statementLanguageData/agent/request/reader": READER_FAILURE_LINE,
   "/editor/dialect/requestFunctions/table": EDITOR_FAILURE_LINE,
   "/editor/dialect/requestFunctions/select": EDITOR_FAILURE_LINE,
+  "/connection/connectionString/seedCheck": SEED_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */
@@ -225,7 +248,11 @@ function thrownReasonCode(thrown: unknown): AgentComposedSqlDenyCode | undefined
  * Logs the failure of the function at `slot` of `engine` once, by engine, slot and kind and nothing it wrote: the one
  * log line of every failed package function.
  */
-function logFailure(engine: string, slot: AnsweredFunctionSlot, kind: PackageReadingFailure): void {
+function logFailure(
+  engine: string,
+  slot: AnsweredFunctionSlot,
+  kind: PackageReadingFailure | PackageSeedFailure,
+): void {
   const named = { engine, slot, kind };
   logger.error(FAILURE_LINES[slot], named);
 }
@@ -372,6 +399,44 @@ export function readPackageRequest(engine: EngineRecord, text: string): PackageR
   }
   logFailure(engine.id, READER_SLOT, kind);
   return { admitted: false, refusal: readerRefusals.failed };
+}
+
+/** What a seed check came to: the refusals it answered, none where it admits the entry, or its failure. */
+export type PackageSeedCheck =
+  | { readonly kind: "read"; readonly refusals: readonly SeedRefusal[] }
+  | { readonly kind: "failed" };
+
+/**
+ * Runs the seed check the package serving `engine` exports for its connection string
+ * (`connection.connectionString.seedCheck`) on `entry`, through the same entry as `callPackageFunction`: the check is
+ * called synchronously in Studio's process, with `this` undefined and `entry` as its one argument, and its answer is
+ * held to the slot's form. Its refusals are answered, as Studio's frozen copy, where each names one of `members`, the
+ * members the engine's seed entry may write, whether or not the entry writes it; every failure, a throw of any value,
+ * an answer the check refuses, or a refusal of any other field, answers failed, logged once by engine, slot and kind
+ * and nothing the check wrote.
+ *
+ * No worker runs it and no timeout bounds it: a check that never returns blocks the process, as any in-process package
+ * code can.
+ *
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, it states no seed
+ * check, or admission copied no function by that name.
+ */
+export function checkPackageSeed(
+  engine: EngineRecord,
+  entry: SeedCheckEntry,
+  members: readonly string[],
+): PackageSeedCheck {
+  const invoked = invokePackageFunction(engine, SEED_CHECK_SLOT, [entry]);
+  let kind: PackageSeedFailure;
+  if (invoked.kind === "read") {
+    const refusals = invoked.answer;
+    if (refusals.every(({ field }) => members.includes(field))) return { kind: "read", refusals };
+    kind = "undeclared-field";
+  } else {
+    kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
+  }
+  logFailure(engine.id, SEED_CHECK_SLOT, kind);
+  return { kind: "failed" };
 }
 
 /** The slot of a catalog capture's builder. */

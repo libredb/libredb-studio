@@ -1,14 +1,16 @@
-import { afterEach, beforeEach, describe, it, expect } from "bun:test";
+import { afterEach, beforeEach, describe, it, expect, spyOn } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import type { ProviderFunction, SeedCheckEntry } from "@libredb/provider-sdk/calls";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
 import { ETCD_MCP_ROOT_REFUSAL } from "@/lib/db/providers/keyvalue/etcd/connection-string";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { admittedFile } from "@/lib/db/provider-files";
 import {
   beginServerCatalogBoot,
@@ -20,6 +22,7 @@ import {
   servedEngineRecord,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { logger } from "@/lib/logger";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { filterByRoles, withoutListedSecrets } from "@/lib/seed/connection-filter";
 import type { ManagedConnection } from "@/lib/seed/types";
@@ -55,6 +58,15 @@ import {
   withSaslMechanismField,
   SASL_MECHANISMS,
 } from "../../helpers/package-catalog";
+import { counting } from "../../helpers/planted-request-readers";
+import {
+  admitting,
+  namingSeedCheck,
+  PLANTED_SEED_CHECK,
+  refusing,
+  throwing,
+  writingInto,
+} from "../../helpers/planted-seed-checks";
 import { takeReservedScratch } from "../../helpers/reserved-file-paths";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
@@ -2493,7 +2505,7 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     expect(literal([entry])).toEqual([]);
   });
 
-  it("a field rule's check and a seed check of a package refuse at load, since Studio binds no package function", () => {
+  it("a field rule's check of a package refuses at load, since Studio binds no function for a field rule", () => {
     install("acmeseedcheck", withFieldRules);
     const entry = {
       id: "acme",
@@ -2513,17 +2525,250 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
       ]);
       expect(JSON.stringify(refused)).not.toContain(password);
     }
+  });
 
-    forgetServerCatalog();
-    install("acmeseedfn", (engine) => {
-      (engine.connection.connectionString as Record<string, unknown>).seedCheck = "acmeseedcheck";
+  /**
+   * Installs a catalog serving the planted engine `acmeseedcheck` (tests/helpers/planted-seed-checks.ts), whose seed
+   * check is `check`, beside `others`: its manifest declares the minimal manifest's fields, the seed-only name
+   * `agentReadRoots` and an agent credential pair, and its register row grants that pair and `grants`, or no row
+   * exists where `grants` is null.
+   */
+  const installSeedCheck = (
+    check: ProviderFunction,
+    grants: Partial<RegisterGrants> | null = { ownWords: "scrubbed" },
+    others: readonly ReturnType<typeof admittedFor>[] = [],
+  ): void => {
+    const pair = plantedAgentCredential("pair");
+    const manifest = admittedManifest("acmeseedcheck", (engine) => {
+      namingSeedCheck(engine);
+      pair.edit(engine);
+      engine.connection.seedOnly = {
+        fields: ["agentReadRoots"],
+        scope: "each",
+        refusal: "{field} is read only by the Acme engine.",
+        projectionRefusal: null,
+      };
     });
-    expect(issues([{ ...entry, type: "acmeseedfn" }])).toEqual([
+    const pkg = admittedFor("acme-seedcheck", manifest, {
+      functions: { acmeseedcheck: { [PLANTED_SEED_CHECK]: check } },
+    });
+    const register =
+      grants === null
+        ? STUDIO_GRANT_REGISTER
+        : parseGrantRegister([packageRow(pkg, "acmeseedcheck", { ...pair.row, ...grants })], LEGACY_ENGINE_IDS);
+    installServerCatalog(composeServerCatalog([pkg, ...others], [], register));
+  };
+  const seedEntry = { id: "acme", name: "Acme", type: "acmeseedcheck", host: "acme.internal", roles: ["admin"] };
+  const literalIssues = (connections: readonly Record<string, unknown>[]) =>
+    (LiteralSeedConfigSchema.safeParse({ version: "1", connections }).error?.issues ?? []).map((issue) => [
+      issue.path.join("."),
+      issue.message,
+    ]);
+  const failedSentence =
+    "Seed connection \"acme\" is refused: the acmeseedcheck engine's provider package's seed check failed, so this LibreDB Studio cannot check the connection before it opens and does not load it.";
+
+  it("a package's seed check runs at load and its refusals name a declared field", () => {
+    // A check that admits: the entry loads with the other entries of the file.
+    installSeedCheck(admitting as ProviderFunction);
+    const second = { ...seedEntry, id: "acme2", name: "Acme 2" };
+    const loaded = parsed([seedEntry, second]);
+    expect(loaded.success).toBe(true);
+    expect(loaded.data?.connections).toEqual([seedEntry, second]);
+
+    // Each refusal is one issue at its field, in the check's order, a field the entry does not write among them.
+    forgetServerCatalog();
+    installSeedCheck(
+      refusing(
+        { field: "host", sentence: "Enter the host as a name the Acme engine resolves." },
+        { field: "database", sentence: "Name the database." },
+      ) as ProviderFunction,
+    );
+    const refused = [
       [
-        "connections.0.type",
-        'Seed connection "acme" is refused: the acmeseedfn engine\'s provider package names a seed check, and this LibreDB Studio runs no function of a provider package, so it cannot check the connection before it opens and does not load it.',
+        "connections.0.host",
+        'Seed connection "acme": host is refused: Enter the host as a name the Acme engine resolves.',
+      ],
+      ["connections.0.database", 'Seed connection "acme": database is refused: Name the database.'],
+    ];
+    expect(issues([seedEntry])).toEqual(refused);
+    expect(literalIssues([seedEntry])).toEqual(refused);
+
+    // A sentence ending in "Nothing was sent." loses the ending, as every load refusal does.
+    forgetServerCatalog();
+    installSeedCheck(refusing({ field: "host", sentence: "Enter the host. Nothing was sent." }) as ProviderFunction);
+    expect(issues([seedEntry])).toEqual([
+      ["connections.0.host", 'Seed connection "acme": host is refused: Enter the host.'],
+    ]);
+
+    // The check is handed a deep-frozen copy of the members it may read, a reference by name alone, and each secret
+    // only by whether it is set; in literal mode a reference is a value as written.
+    forgetServerCatalog();
+    const counted = counting(admitting as ProviderFunction);
+    installSeedCheck(counted.reader as ProviderFunction);
+    const password = randomUUID();
+    const agentPassword = randomUUID();
+    const written = {
+      ...seedEntry,
+      user: "${ACME_USER}",
+      password,
+      mcp: true,
+      agentUser: "agent",
+      agentPassword,
+      agentReadRoots: ["acme-root"],
+    };
+    const resolved = parsed([written]);
+    expect(resolved.success).toBe(true);
+    expect(counted.calls).toHaveLength(1);
+    const handed = counted.calls[0]?.args[0] as SeedCheckEntry & { readonly fields: Record<string, unknown> };
+    expect(counted.calls[0]?.self).toBeUndefined();
+    expect(handed).toEqual({
+      fields: { host: "acme.internal", agentReadRoots: ["acme-root"], mcp: true, agentUser: "agent" },
+      unjudged: ["user"],
+      nonBlankSecrets: ["password", "agentPassword"],
+    });
+    expect([handed, handed.fields, handed.fields.agentReadRoots, handed.unjudged].map(Object.isFrozen)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    const kept = resolved.data?.connections[0] as Record<string, unknown>;
+    expect(handed.fields.agentReadRoots).not.toBe(kept.agentReadRoots);
+    expect(JSON.stringify(counted.calls)).not.toContain(password);
+    expect(JSON.stringify(counted.calls)).not.toContain(agentPassword);
+
+    counted.calls.length = 0;
+    const reference = { ...written, password: "${ACME_PASSWORD}", agentPassword: " " };
+    expect(literalIssues([reference])).toEqual([]);
+    expect(counted.calls[0]?.args[0]).toEqual({
+      fields: {
+        host: "acme.internal",
+        user: "${ACME_USER}",
+        agentReadRoots: ["acme-root"],
+        mcp: true,
+        agentUser: "agent",
+      },
+      unjudged: [],
+      nonBlankSecrets: ["password"],
+    });
+    counted.calls.length = 0;
+    expect(issues([reference])).toEqual([]);
+    expect(counted.calls[0]?.args[0]).toEqual({
+      fields: { host: "acme.internal", agentReadRoots: ["acme-root"], mcp: true, agentUser: "agent" },
+      unjudged: ["user", "password"],
+      nonBlankSecrets: ["password"],
+    });
+
+    // A check that writes into what it was handed throws there, and the entry is refused as failed.
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const part of ["record", "fields", "list"] as const) {
+        forgetServerCatalog();
+        installSeedCheck(writingInto(part, "agentReadRoots") as ProviderFunction);
+        expect({ part, issues: issues([written]) }).toEqual({ part, issues: [["connections.0.type", failedSentence]] });
+      }
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("a seed check runs only for an entry of its engine", () => {
+    const counted = counting(admitting as ProviderFunction);
+    const plain = admittedFor("acme-seedplain", admittedManifest("acmeseedplain"));
+    installSeedCheck(counted.reader as ProviderFunction, { ownWords: "scrubbed" }, [plain]);
+    const result = parsed([
+      { id: "pg", name: "PG", type: "postgres", host: "db", roles: ["*"] },
+      { ...seedEntry, id: "plain", type: "acmeseedplain" },
+      seedEntry,
+    ]);
+    expect(result.success).toBe(true);
+    expect(counted.calls).toHaveLength(1);
+    expect((counted.calls[0]?.args[0] as { readonly fields: unknown } | undefined)?.fields).toEqual({
+      host: "acme.internal",
+    });
+  });
+
+  it("a seed check that throws or answers outside its form refuses the entry, naming the engine and never the value", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    const refusal = (field: string, sentence = `${marker} is refused.`) => ({ field, sentence });
+    try {
+      const cases: [string, ProviderFunction, string][] = [
+        ["an Error", throwing(new Error(marker)) as ProviderFunction, "threw"],
+        ["a text thrown", throwing(marker) as ProviderFunction, "threw"],
+        ["a promise", (() => Promise.reject(new Error(marker))) as ProviderFunction, "thenable"],
+        [
+          "a field the engine does not declare",
+          refusing(refusal("acmeUndeclared")) as ProviderFunction,
+          "undeclared-field",
+        ],
+        ["65 refusals", (() => Array.from({ length: 65 }, () => refusal("host"))) as ProviderFunction, "over-bound"],
+        [
+          "a sentence past the bound",
+          refusing(refusal("host", `${marker}${"x".repeat(2_000)}`)) as ProviderFunction,
+          "over-bound",
+        ],
+        [
+          "a sentence on two lines",
+          refusing(refusal("host", `${marker}\nhere.`)) as ProviderFunction,
+          "control-character",
+        ],
+      ];
+      for (const [name, check, kind] of cases) {
+        forgetServerCatalog();
+        logged.mockClear();
+        installSeedCheck(check);
+        const refused = issues([{ ...seedEntry, password: marker }]);
+        expect({ name, refused }).toEqual({ name, refused: [["connections.0.type", failedSentence]] });
+        expect({ name, named: logged.mock.calls.map((call) => call[1]) }).toEqual({
+          name,
+          named: [{ engine: "acmeseedcheck", slot: "/connection/connectionString/seedCheck", kind }],
+        });
+        expect(JSON.stringify([refused, logged.mock.calls])).not.toContain(marker);
+      }
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  it("a seed check's sentence reaches the load's refusal only under the grant of its package's own words, and never with a credential of the entry", () => {
+    // With no register row the package's own words are not granted: Studio's sentence names the field alone.
+    installSeedCheck(refusing({ field: "host", sentence: "Enter the host." }) as ProviderFunction, null);
+    expect(servedEngineRecord("acmeseedcheck").grants.ownWords).toBe("code-only");
+    const codeOnly = issues([seedEntry]);
+    expect(codeOnly).toEqual([
+      [
+        "connections.0.host",
+        "Seed connection \"acme\": host is refused by the acmeseedcheck engine's provider package's seed check.",
       ],
     ]);
+    expect(JSON.stringify(codeOnly)).not.toContain("Enter the host");
+
+    // Under the grant, a sentence holding a credential of the entry is withheld whole, in either file mode.
+    for (const field of ["password", "agentPassword"] as const) {
+      const secret = randomUUID();
+      forgetServerCatalog();
+      installSeedCheck(refusing({ field, sentence: `The value ${secret} is refused.` }) as ProviderFunction);
+      const pair = { password: randomUUID(), agentUser: "agent", agentPassword: randomUUID() };
+      const entry = { ...seedEntry, user: "reader", ...pair, [field]: secret };
+      for (const read of [issues, literalIssues]) {
+        const withheld = read([entry]);
+        expect({ field, withheld }).toEqual({
+          field,
+          withheld: [
+            [`connections.0.${field}`, `Seed connection "acme": ${field} is refused: ${PROVIDER_TEXT_WITHHELD}`],
+          ],
+        });
+        expect(JSON.stringify(withheld)).not.toContain(secret);
+      }
+    }
   });
 
   it("a read-only seed of a package's engine is refused for a credential its declaration warns about", () => {

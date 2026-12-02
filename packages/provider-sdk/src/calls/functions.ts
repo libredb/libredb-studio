@@ -4,16 +4,17 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the sixteen function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of an
- * engine's agent overlay, the reader of its statement language's request form and the two request functions of its
- * editor's dialect row; every other function name a declaration states (its connection string readers, seed check,
- * hints, field rule checks, import, SQL writing and migration DDL, among them) is decided elsewhere and is never looked
- * up in the table. `checkProviderModule` holds the table to the names both ways.
+ * value a function. The table serves exactly the seventeen function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of an
+ * engine's agent overlay, the reader of its statement language's request form, the two request functions of its
+ * editor's dialect row and its connection string's seed check; every other function name a declaration states (its
+ * connection string readers, hints, field rule checks, import, SQL writing and migration DDL, among them) is decided
+ * elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names both ways.
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
- * container (a statistics read's estimates, a catalog capture's tables). It reads every value by its own property descriptors, so a getter is never called but refused, and no
- * refusal carries a value of the answer.
+ * container (a statistics read's estimates, a catalog capture's tables, a seed check's refusals). It reads every value
+ * by its own property descriptors, so a getter is never called but refused, and no refusal carries a value of the
+ * answer.
  */
 import type { CapturedTable } from "../agent/catalog-rows";
 import { MAX_CATALOG_SELECTOR_LENGTH } from "../agent/composed-sql";
@@ -26,8 +27,8 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema } from "./types";
  * The function slots of an engine declaration the table serves, each a JSON Pointer relative to the engine, in the
  * order the schema states them: the four catalog composers, the schema fold, the retry's two functions, the row mapper,
  * the two profile shape tests, the statistics builder, the capture builder and the grounding derivation of the agent
- * overlay, the reader of a request the statement language's declared form admits, then the two functions a dialect row
- * names for its requests: the tree click's and Generate Query's.
+ * overlay, the reader of a request the statement language's declared form admits, the two functions a dialect row
+ * names for its requests, the tree click's and Generate Query's, then the seed check its connection string offer names.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -46,6 +47,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/statementLanguageData/agent/request/reader",
   "/editor/dialect/requestFunctions/table",
   "/editor/dialect/requestFunctions/select",
+  "/connection/connectionString/seedCheck",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -171,10 +173,50 @@ export type RequestReading =
  */
 export const DIALECT_REQUEST_MAX_BYTES = 4_096;
 
+/** The most refusals a seed check may answer for one seed entry. */
+export const SEED_REFUSALS_MAX = 64;
+
+/**
+ * The most UTF-16 code units a seed check's refusal sentence may hold, as `String.length` counts them: the bound the
+ * manifest schema gives a seed-only refusal sentence, which a load refusal shows as a seed check's sentence is shown.
+ */
+export const SEED_REFUSAL_SENTENCE_MAX_CHARACTERS = 2_000;
+
+/** The pattern of the field a seed check refuses: the form of a connection field's name. */
+const SEED_REFUSAL_FIELD = /^[a-z][A-Za-z0-9]{0,63}$/;
+
+/**
+ * What a seed check is handed, once per seed entry of its engine at each seed load, as Studio's own deep-frozen copy.
+ * The members it reads are its engine's seed members: its declared connection fields, its declared seed-only names, its
+ * connection string where its grant reads one, then `mcp`, `agentUser` and `agentPassword`; each list below is in that
+ * order.
+ * - `fields`: each of those members the entry writes whose value the file holds and that is not of the secret class,
+ *   as the file writes it;
+ * - `unjudged`: the names of those members the entry writes whose value the file does not hold, a credential reference
+ *   Studio resolves after the load; a reference's text is never handed;
+ * - `nonBlankSecrets`: the names of those members of the secret class (a password, a private key, a connection string,
+ *   an agent password, a declared field Studio grants the secret class) the entry writes as a text that is not blank,
+ *   absent or only white space being blank, a reference among them; a secret's value is never handed.
+ */
+export interface SeedCheckEntry {
+  readonly fields: Readonly<Record<string, unknown>>;
+  readonly unjudged: readonly string[];
+  readonly nonBlankSecrets: readonly string[];
+}
+
+/**
+ * One refusal a seed check answers: the field it refuses, one of the members its engine's seed entry may write,
+ * whether or not the entry writes it, and a sentence of one line that never quotes a value of the entry.
+ */
+export interface SeedRefusal {
+  readonly field: string;
+  readonly sentence: string;
+}
+
 /**
  * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
- * name, the estimates of a statistics read, the tables of a catalog capture, a request reading, or a dialect's request,
- * a text or null where the function writes no request for the object it was handed.
+ * name, the estimates of a statistics read, the tables of a catalog capture, a request reading, a dialect's request,
+ * a text or null where the function writes no request for the object it was handed, or a seed check's refusals.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -189,6 +231,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/statementLanguageData/agent/request/reader": "request-reading",
   "/editor/dialect/requestFunctions/table": "request",
   "/editor/dialect/requestFunctions/select": "request",
+  "/connection/connectionString/seedCheck": "seed-refusals",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -203,6 +246,7 @@ interface AnswerForms {
   readonly tables: ReadonlyMap<string, CapturedTable>;
   readonly "request-reading": RequestReading;
   readonly request: string | null;
+  readonly "seed-refusals": readonly SeedRefusal[];
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -210,8 +254,9 @@ export type FunctionAnswer<Slot extends AnsweredFunctionSlot> = AnswerForms[(typ
 
 /**
  * Why an answer is refused: a promise, where every slot answers synchronously; a value of another form; an empty text;
- * a text, a list or a map past its bound; a request holding a control character other than a line feed; or a request
- * holding a format character or a line or paragraph separator.
+ * a text, a list or a map past its bound; a request holding a control character other than a line feed, or a seed
+ * refusal's sentence holding any control character; or either holding a format character or a line or paragraph
+ * separator.
  */
 export type FunctionAnswerRefusal =
   | "thenable"
@@ -540,14 +585,54 @@ function readingOf(answer: unknown): RequestReading | FunctionAnswerRefusal {
 }
 
 /**
+ * A control character of Unicode category Cc, the line feed included: a seed refusal's sentence is shown as one line of
+ * a load refusal, which the server log and the admin seed report show as written.
+ */
+const SENTENCE_CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
+
+/**
+ * A seed check's refusals, held to their form and copied into Studio's own frozen list of frozen records: an `Array`
+ * whose prototype is `Array.prototype`, of at most `SEED_REFUSALS_MAX` items, each index an own data property, no hole;
+ * each item a plain record whose own keys are exactly `field` and `sentence`, each an own data property: `field` a text
+ * of the connection field name form, and `sentence` a text of 1 to `SEED_REFUSAL_SENTENCE_MAX_CHARACTERS` code units
+ * holding no control character, no format character and no line or paragraph separator. Whether the field is one the
+ * engine's seed entry may write is its caller's to read, since the check's engine is not handed here.
+ */
+function seedRefusalsOf(answer: unknown): readonly SeedRefusal[] | FunctionAnswerRefusal {
+  if (!Array.isArray(answer) || Object.getPrototypeOf(answer) !== Array.prototype) return "wrong-form";
+  const list: unknown[] = answer;
+  if (list.length > SEED_REFUSALS_MAX) return "over-bound";
+  const copy: SeedRefusal[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const item = readOwn(list, String(index));
+    if (item.kind !== "data" || !isPlainRecord(item.value)) return "wrong-form";
+    const keys = Reflect.ownKeys(item.value);
+    if (keys.length !== 2 || !keys.includes("field") || !keys.includes("sentence")) return "wrong-form";
+    const field = readOwn(item.value, "field");
+    const sentence = readOwn(item.value, "sentence");
+    if (field.kind !== "data" || typeof field.value !== "string" || !SEED_REFUSAL_FIELD.test(field.value)) {
+      return "wrong-form";
+    }
+    if (sentence.kind !== "data") return "wrong-form";
+    const refusal = textRefusal(sentence.value, SEED_REFUSAL_SENTENCE_MAX_CHARACTERS, true);
+    if (refusal !== undefined) return refusal;
+    const text = sentence.value as string;
+    if (SENTENCE_CONTROL_CHARACTER.test(text)) return "control-character";
+    if (REQUEST_FORMAT_CHARACTER.test(text)) return "format-character";
+    copy.push(Object.freeze({ field: field.value, sentence: text }));
+  }
+  return Object.freeze(copy);
+}
+
+/**
  * `answer`, what the function at `slot` answered when it was called with copies of `args`, held to the slot's form and
  * bound: a composed statement, a text of at least one and at most `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a shape
  * test, a text of at least one and at most `SHAPE_TEST_MAX_BYTES` bytes; a schema name, a text of at least one and at
  * most `MAX_CATALOG_SELECTOR_LENGTH` characters; a statistics read's estimates as `estimatesOf` reads them, against the
  * rows the builder was called with, `args[0]`; a catalog capture's tables as `tablesOf` reads them, against the
  * rows of every kind the builder was called with, `args[0]`, a map of lists; a request reading as `readingOf` reads it;
- * and a dialect's request as `requestRefusal` reads it, null read as the function's decline. `args` are the caller's
- * own arguments,
+ * a dialect's request as `requestRefusal` reads it, null read as the function's decline; and a seed check's refusals
+ * as `seedRefusalsOf` reads them. `args` are the caller's own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
  * answer, and never throws for an answer that holds no Proxy, whose traps are the package's own code.
@@ -574,6 +659,11 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
     const reading = readingOf(answer);
     if (typeof reading === "string") return { kind: "refused", refusal: reading };
     return { kind: "read", answer: reading as FunctionAnswer<Slot> };
+  }
+  if (form === "seed-refusals") {
+    const refusals = seedRefusalsOf(answer);
+    if (typeof refusals === "string") return { kind: "refused", refusal: refusals };
+    return { kind: "read", answer: refusals as FunctionAnswer<Slot> };
   }
   const refusal =
     form === "statement"
