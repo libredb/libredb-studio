@@ -3444,6 +3444,157 @@
       "required": ["queryLanguage", "monacoId", "accent", "console"],
       "additionalProperties": false
     },
+    "editorTokenizer": {
+      "description": "How an editor language's text is coloured, stated as data in a bounded subset of Monaco's Monarch form, which the tokenizer entry of the SDK (@libredb/provider-sdk/tokenizer) states in full and runs: never as a JavaScript regular expression, so no pattern backtracks, and within a step budget per line, past which the rest of the line is drawn in the editor's foreground. ignoreCase: whether patterns and word lists read letters case-blind; only ASCII letters fold. wordLists: the lists a rule's words read the matched text against, each name and each word once, compared lower-cased under ignoreCase. states: the states a line is read in; the first is where a text starts. A state some rule pushes is a nested state, every other a main state; a main state's rule may push a nested state or switch to a main state, a nested state's rule may pop, and a main state may name the main state the next line starts in. lineComment: the marker the editor's comment command writes, or null for none. autoClosingPairs: the pairs the editor closes as their opening is typed.",
+      "type": "object",
+      "properties": {
+        "ignoreCase": {
+          "type": "boolean"
+        },
+        "wordLists": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/editorTokenizerWordList"
+          },
+          "maxItems": 4
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/editorTokenizerState"
+          },
+          "minItems": 1,
+          "maxItems": 12
+        },
+        "lineComment": {
+          "type": ["string", "null"],
+          "pattern": "^[!-~]{1,4}$"
+        },
+        "autoClosingPairs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/editorTokenizerPair"
+          },
+          "maxItems": 8
+        }
+      },
+      "required": ["ignoreCase", "wordLists", "states", "lineComment", "autoClosingPairs"],
+      "additionalProperties": false
+    },
+    "editorTokenizerName": {
+      "description": "The name of a tokenizer's state or word list: a lower-case letter, then up to 31 letters or digits.",
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]{0,31}$"
+    },
+    "editorTokenName": {
+      "description": "A token a tokenizer's rule draws its match as: one of the theme's token names, or plain, the editor's foreground.",
+      "enum": ["comment", "function", "identifier", "invalid", "keyword", "number", "operator", "plain", "string"]
+    },
+    "editorTokenizerWordList": {
+      "description": "A list of words a rule's matched text is read against: each word 1 to 64 printable ASCII characters without a space.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/editorTokenizerName"
+        },
+        "words": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[!-~]{1,64}$"
+          },
+          "minItems": 1,
+          "maxItems": 256
+        }
+      },
+      "required": ["name", "words"],
+      "additionalProperties": false
+    },
+    "editorTokenizerState": {
+      "description": "One state of a tokenizer: its rules, tried in order at each position of the line, and for a main state the main state the next line starts in when a line ends in it, lineEnd.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/editorTokenizerName"
+        },
+        "lineEnd": {
+          "$ref": "#/$defs/editorTokenizerName"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/editorTokenizerRule"
+          },
+          "minItems": 1,
+          "maxItems": 24
+        }
+      },
+      "required": ["name", "rules"],
+      "additionalProperties": false
+    },
+    "editorTokenizerRule": {
+      "description": "One rule of a state: a pattern of the tokenizer entry's subset, matched against the rest of the line, a leading ^ trying it only at the start of a line; the token its match is drawn as, or, where words are stated, the token of a match in none of their lists, the lists read in order; and at most one of push, a nested state, pop, back to the main state that pushed, and switchTo, a main state.",
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "token": {
+          "$ref": "#/$defs/editorTokenName"
+        },
+        "words": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/editorTokenizerWordCase"
+          },
+          "minItems": 1,
+          "maxItems": 4
+        },
+        "push": {
+          "$ref": "#/$defs/editorTokenizerName"
+        },
+        "pop": {
+          "const": true
+        },
+        "switchTo": {
+          "$ref": "#/$defs/editorTokenizerName"
+        }
+      },
+      "required": ["pattern", "token"],
+      "additionalProperties": false
+    },
+    "editorTokenizerWordCase": {
+      "description": "A word list a rule's matched text is read against, and the token a match in it is drawn as.",
+      "type": "object",
+      "properties": {
+        "list": {
+          "$ref": "#/$defs/editorTokenizerName"
+        },
+        "token": {
+          "$ref": "#/$defs/editorTokenName"
+        }
+      },
+      "required": ["list", "token"],
+      "additionalProperties": false
+    },
+    "editorTokenizerPair": {
+      "description": "A pair the editor closes: the opening and the closing text, each 1 or 2 printable ASCII characters without a space.",
+      "type": "object",
+      "properties": {
+        "open": {
+          "type": "string",
+          "pattern": "^[!-~]{1,2}$"
+        },
+        "close": {
+          "type": "string",
+          "pattern": "^[!-~]{1,2}$"
+        }
+      },
+      "required": ["open", "close"],
+      "additionalProperties": false
+    },
     "consoleData": {
       "description": "A console dialect and its route table, stated as data: the request grammar Studio's shared console draws, completes and parses a tab's text by. The dialect's id is the engine's Monaco id, so none is stated here.",
       "type": "object",

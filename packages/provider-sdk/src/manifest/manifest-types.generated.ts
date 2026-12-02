@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "9d53104e0156460ed709e0f52ba86531944d77de2377e83c0acd4835d8a5e3bb";
+export const MANIFEST_SCHEMA_SHA256 = "ccf7cf3c0325704dff1f5f9015b40d6d7647bcd341ea4027816a30eca6081552";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1310,6 +1310,65 @@ export interface EditorLanguageFacts {
   readonly accent: EditorAccent;
   readonly console: boolean;
   readonly consoleData?: ConsoleData;
+}
+
+/** How an editor language's text is coloured, stated as data in a bounded subset of Monaco's Monarch form, which the tokenizer entry of the SDK (@libredb/provider-sdk/tokenizer) states in full and runs: never as a JavaScript regular expression, so no pattern backtracks, and within a step budget per line, past which the rest of the line is drawn in the editor's foreground. ignoreCase: whether patterns and word lists read letters case-blind; only ASCII letters fold. wordLists: the lists a rule's words read the matched text against, each name and each word once, compared lower-cased under ignoreCase. states: the states a line is read in; the first is where a text starts. A state some rule pushes is a nested state, every other a main state; a main state's rule may push a nested state or switch to a main state, a nested state's rule may pop, and a main state may name the main state the next line starts in. lineComment: the marker the editor's comment command writes, or null for none. autoClosingPairs: the pairs the editor closes as their opening is typed. */
+export interface EditorTokenizer {
+  readonly ignoreCase: boolean;
+  readonly wordLists: readonly EditorTokenizerWordList[];
+  readonly states: readonly EditorTokenizerState[];
+  readonly lineComment: string | null;
+  readonly autoClosingPairs: readonly EditorTokenizerPair[];
+}
+
+/** The name of a tokenizer's state or word list: a lower-case letter, then up to 31 letters or digits. */
+export type EditorTokenizerName = string;
+
+/** A token a tokenizer's rule draws its match as: one of the theme's token names, or plain, the editor's foreground. */
+export type EditorTokenName =
+  | "comment"
+  | "function"
+  | "identifier"
+  | "invalid"
+  | "keyword"
+  | "number"
+  | "operator"
+  | "plain"
+  | "string";
+
+/** A list of words a rule's matched text is read against: each word 1 to 64 printable ASCII characters without a space. */
+export interface EditorTokenizerWordList {
+  readonly name: EditorTokenizerName;
+  readonly words: readonly string[];
+}
+
+/** One state of a tokenizer: its rules, tried in order at each position of the line, and for a main state the main state the next line starts in when a line ends in it, lineEnd. */
+export interface EditorTokenizerState {
+  readonly name: EditorTokenizerName;
+  readonly lineEnd?: EditorTokenizerName;
+  readonly rules: readonly EditorTokenizerRule[];
+}
+
+/** One rule of a state: a pattern of the tokenizer entry's subset, matched against the rest of the line, a leading ^ trying it only at the start of a line; the token its match is drawn as, or, where words are stated, the token of a match in none of their lists, the lists read in order; and at most one of push, a nested state, pop, back to the main state that pushed, and switchTo, a main state. */
+export interface EditorTokenizerRule {
+  readonly pattern: string;
+  readonly token: EditorTokenName;
+  readonly words?: readonly EditorTokenizerWordCase[];
+  readonly push?: EditorTokenizerName;
+  readonly pop?: true;
+  readonly switchTo?: EditorTokenizerName;
+}
+
+/** A word list a rule's matched text is read against, and the token a match in it is drawn as. */
+export interface EditorTokenizerWordCase {
+  readonly list: EditorTokenizerName;
+  readonly token: EditorTokenName;
+}
+
+/** A pair the editor closes: the opening and the closing text, each 1 or 2 printable ASCII characters without a space. */
+export interface EditorTokenizerPair {
+  readonly open: string;
+  readonly close: string;
 }
 
 /** A console dialect and its route table, stated as data: the request grammar Studio's shared console draws, completes and parses a tab's text by. The dialect's id is the engine's Monaco id, so none is stated here. */
