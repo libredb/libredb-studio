@@ -5,7 +5,9 @@
  *
  * - Monaco languages, the keys of `BUNDLED_EDITOR_LANGUAGES`, the server-safe table of the editor languages; the
  *   browser's `EDITOR_LANGUAGES` refuses at load every one it holds neither code nor console data for, and a package's
- *   Monaco id stated with its console as data is held by that data instead (`unheldNamePointers`);
+ *   Monaco id stated with its console or tokenizer as data is held by that data instead (`unheldNamePointers`);
+ * - the installed editor's own Monaco languages, `MONACO_OWN_LANGUAGES`, generated from the installed monaco-editor
+ *   (`bun run editor:languages`), which a language stated as data may not take, since Monaco's own would draw it;
  * - formatter languages, `FORMATTER_LANGUAGES`, the ones Studio's own engines state;
  * - explain formats, `EXPLAIN_FORMATS`, the formats Studio holds an explain strategy for;
  * - query languages, the keys of `QUERY_LANGUAGE_TAB_TYPES`, the languages Studio holds a tab type for.
@@ -22,6 +24,7 @@
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import { FORMATTER_LANGUAGES } from "@/lib/db/sql-grammar";
+import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { EXPLAIN_FORMATS } from "@/lib/explain";
 import type { HeldNames } from "@/lib/provider-host/held-names";
 
@@ -30,5 +33,6 @@ export const STUDIO_HELD_NAMES: HeldNames = Object.freeze({
   explainFormats: EXPLAIN_FORMATS,
   queryLanguages: Object.freeze(Object.keys(QUERY_LANGUAGE_TAB_TYPES)),
   monacoLanguages: Object.freeze(Object.keys(BUNDLED_EDITOR_LANGUAGES)),
+  editorOwnLanguages: MONACO_OWN_LANGUAGES,
   formatterLanguages: FORMATTER_LANGUAGES,
 });

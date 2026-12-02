@@ -446,9 +446,15 @@ export const STATEMENT_LANGUAGE_PROJECTION = "src/lib/db/engine-catalog/statemen
 /**
  * The generated core modules that project no engine data, which no counter reads: the distribution channels
  * (`bun run channels:generate` from distribution/channels.yaml), the places Studio is published. A published channel is
- * not engine knowledge, and the word `kubernetes` there names a deployment platform, not the engine.
+ * not engine knowledge, and the word `kubernetes` there names a deployment platform, not the engine. And the Monaco
+ * languages the installed editor registers itself (`bun run editor:languages` from the installed monaco-editor), the
+ * editor package's vocabulary: an id there spelled like an engine id (`redis`, `mysql`) names Monaco's own language,
+ * no engine's fact.
  */
-export const NON_ENGINE_GENERATED: readonly string[] = ["src/lib/distribution/channels.generated.ts"];
+export const NON_ENGINE_GENERATED: readonly string[] = [
+  "src/lib/distribution/channels.generated.ts",
+  "src/lib/editor/monaco-languages.generated.ts",
+];
 
 /** The engine-neutral modules that serve a statement language declared as data, counted by the language machinery report. */
 export const LANGUAGE_MACHINERY_MODULES = [
