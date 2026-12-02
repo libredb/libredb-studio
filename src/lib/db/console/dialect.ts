@@ -7,7 +7,9 @@ import { QueryError } from "@/lib/db/errors";
  * A console text is one HTTP-shaped request: comment lines, one request line (a method and a route, with an
  * optional query string), and one JSON object as its body. The dialect says which methods, which prefix, which
  * comment markers and which bounds; the route table says which routes, with their parameters, query keys and body
- * rule. No published capability declares a dialect: each provider holds its own and hands it to these modules.
+ * rule. A provider holds its own dialect and hands it to these modules, or its declaration states the dialect and
+ * routes as data (`editor.language.consoleData`), which the editor language registry reads into these shapes
+ * (src/lib/db/editor-language/declared-console.ts).
  */
 
 /** What a path parameter holds: a name, checked here as non-empty, or a point id, unsigned 64-bit digits or a UUID. */

@@ -41,7 +41,8 @@ export interface EditorCompletionContext {
 
 /**
  * One Monaco language the query editor renders, declared by whoever owns it: the provider whose console language it
- * is, or the shared SQL layer for `sql`. The registry in `./index.ts` collects them, and the editor reads nothing else.
+ * is, or the shared SQL layer for `sql`; or composed from a console a declaration states as data. The registry in
+ * `./index.ts` collects them, and the editor reads nothing else.
  */
 export interface EditorLanguageContribution {
   /** The Monaco language id, which is also this contribution's key in the registry. */

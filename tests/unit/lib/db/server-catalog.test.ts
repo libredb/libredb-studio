@@ -80,7 +80,12 @@ import { assertDatabaseType, isDatabaseType, typeIdRefusal, typeIdRow } from "@/
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import type { EngineDeclaration, GrammarFacts, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type {
+  ConsoleData,
+  EngineDeclaration,
+  GrammarFacts,
+  StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import {
   codeStatementLanguageRow,
   consoleTextByteLimit,
@@ -1584,6 +1589,55 @@ describe("the set rules", () => {
       "acme-dialect-c 1.0.0 query-dialect",
     ]);
     expect(named([studioRow])).toEqual([]);
+  });
+
+  test("a package engine's console stated as data reaches its client entry, and a bundled console language stated with other data is refused as editor-language", () => {
+    const stated = BUNDLED_EDITOR_LANGUAGES.mtconnect.consoleData;
+    if (stated === undefined) throw new Error("MTConnect states no console data");
+    const consoleOf = (monacoId: string, accent: string, consoleData: ConsoleData) => (engine: EditableEngine) => {
+      (engine.editor as Record<string, unknown>).dialect = {
+        name: `${engine.id}tab`,
+        offersColumnProfiling: false,
+        offersCodeGeneration: false,
+        offersCountQuery: false,
+        offersSqlExport: false,
+        historyMask: null,
+        generators: null,
+      };
+      (engine.editor as Record<string, unknown>).language = {
+        queryLanguage: "json",
+        monacoId,
+        accent,
+        console: true,
+        consoleData: structuredClone(consoleData),
+      };
+      (engine as Record<string, unknown>).sqlText = null;
+      (engine as Record<string, unknown>).sqlWriting = null;
+      (engine as Record<string, unknown>).migrationDdl = null;
+    };
+    const accent = BUNDLED_EDITOR_LANGUAGES.mtconnect.accent;
+    const alike = admittedFor("acme-alike", admittedManifest("acmealike", consoleOf("mtconnect", accent, stated)));
+    const changed: ConsoleData = {
+      ...stated,
+      routes: stated.routes.map((route, index) => (index === 0 ? Object.assign({}, route, { op: "changed" }) : route)),
+    };
+    const other = admittedFor("acme-other", admittedManifest("acmeother", consoleOf("mtconnect", accent, changed)));
+    const own = admittedFor(
+      "acme-own",
+      admittedManifest("acmeown", consoleOf("acme-console", "border-hue-teal/40", changed)),
+    );
+
+    expect(named([alike, other, own])).toEqual(["acme-other 1.0.0 editor-language"]);
+    const served = composeServerCatalog([alike, own], [], STUDIO_GRANT_REGISTER).engines;
+    expect(served.get("acmeown")?.client.editor.language).toEqual({
+      accent: "border-hue-teal/40",
+      console: true,
+      consoleData: changed,
+    });
+    expect(served.get("acmeown")?.client.editor.tabEditor).toEqual({ monacoId: "acme-console" });
+    expect(served.get("acmealike")?.client.editor.language).toEqual(BUNDLED_EDITOR_LANGUAGES.mtconnect);
+    // An engine stating no console data carries no member for it, as every bundled language but MTConnect's.
+    expect(Object.keys(BUNDLED_EDITOR_LANGUAGES.milvus)).toEqual(["accent", "console"]);
   });
 
   test("a dialect's request templates are part of its row: a package stating Studio's is admitted, and one stating others or none is refused as query-dialect", () => {

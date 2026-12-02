@@ -3285,7 +3285,7 @@
       "pattern": "^[a-z][A-Za-z0-9_]{0,63}$"
     },
     "editorLanguageFacts": {
-      "description": "The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages. accent: that language's accent. console: whether the language is a console dialect, registered under its Monaco id, which is also its dialect id, so no second id is stated.",
+      "description": "The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages or the console this engine states as data. accent: that language's accent. console: whether the language is a console dialect, registered under its Monaco id, which is also its dialect id, so no second id is stated. consoleData: the console dialect and its route table, stated as data, only where console is true; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language.",
       "type": "object",
       "properties": {
         "queryLanguage": {
@@ -3299,10 +3299,201 @@
         },
         "console": {
           "type": "boolean"
+        },
+        "consoleData": {
+          "$ref": "#/$defs/consoleData"
         }
       },
       "required": ["queryLanguage", "monacoId", "accent", "console"],
       "additionalProperties": false
+    },
+    "consoleData": {
+      "description": "A console dialect and its route table, stated as data: the request grammar Studio's shared console draws, completes and parses a tab's text by. The dialect's id is the engine's Monaco id, so none is stated here.",
+      "type": "object",
+      "properties": {
+        "dialect": {
+          "$ref": "#/$defs/consoleDialect"
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/consoleRoute"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      },
+      "required": ["dialect", "routes"],
+      "additionalProperties": false
+    },
+    "consoleDialect": {
+      "description": "A console's grammar facts and bounds. methods: the methods a request line may name, each once. pathPrefix: the prefix a route is written after, a slash, then segments each closed by a slash. shortForm: whether a route may be written without the prefix. commentMarkers: the markers a line before the request line may start with, each once. bodyComments: whether // opens a comment to the end of the line after the request line, outside strings. maxTextBytes: the bound on the whole text in UTF-8 bytes. maxDepth: the deepest nesting of objects and arrays the body may hold, the body object counting as one. maxNodes: the objects, the arrays that are neither all numbers nor all strings, and every value outside such arrays. maxNumericLeaves: the numbers inside arrays whose elements are all numbers. maxScalarLeaves: the strings inside arrays whose elements are all strings.",
+      "type": "object",
+      "properties": {
+        "methods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/consoleMethod"
+          },
+          "minItems": 1,
+          "maxItems": 7,
+          "uniqueItems": true
+        },
+        "pathPrefix": {
+          "type": "string",
+          "pattern": "^/(?:[A-Za-z0-9_.~-]+/)*$",
+          "maxLength": 64
+        },
+        "shortForm": {
+          "type": "boolean"
+        },
+        "commentMarkers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["#", "//"]
+          },
+          "maxItems": 2,
+          "uniqueItems": true
+        },
+        "bodyComments": {
+          "type": "boolean"
+        },
+        "maxTextBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "maxDepth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "maxNodes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "maxNumericLeaves": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 262144
+        },
+        "maxScalarLeaves": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32768
+        }
+      },
+      "required": [
+        "methods",
+        "pathPrefix",
+        "shortForm",
+        "commentMarkers",
+        "bodyComments",
+        "maxTextBytes",
+        "maxDepth",
+        "maxNodes",
+        "maxNumericLeaves",
+        "maxScalarLeaves"
+      ],
+      "additionalProperties": false
+    },
+    "consoleMethod": {
+      "description": "An HTTP method a console's request line names, one of the methods the shared console's parser reads.",
+      "type": "string",
+      "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+    },
+    "consoleRoute": {
+      "description": "One route of a console's table. method: one of the dialect's methods. template: the route after the dialect's prefix, empty for the prefix itself, or segments joined by single slashes, each a literal segment or a path parameter written as {name}, at most 128 characters; no method and template appear twice in one table. op: the engine's own word for what the route does, which Studio answers with a parsed request and reads for nothing else. class: what the route does, read, write, destructive or admin; Studio's editor reads it, and no confirmation path reads a class stated here. params: the route's path parameters, exactly the names its template writes, each once. query: the query keys the route takes, each once. body: whether the route takes a JSON body, none, optional (an absent body is read as {}) or required.",
+      "type": "object",
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/consoleMethod"
+        },
+        "template": {
+          "type": "string",
+          "pattern": "^(?:(?:[A-Za-z0-9_.~-]+|\\{[a-z][A-Za-z0-9_]{0,31}\\})(?:/(?:[A-Za-z0-9_.~-]+|\\{[a-z][A-Za-z0-9_]{0,31}\\}))*)?$",
+          "maxLength": 128
+        },
+        "op": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_./-]{0,63}$"
+        },
+        "class": {
+          "type": "string",
+          "enum": ["read", "write", "destructive", "admin"]
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/consoleRouteParam"
+          },
+          "maxItems": 8
+        },
+        "query": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/consoleQueryKey"
+          },
+          "maxItems": 16
+        },
+        "body": {
+          "type": "string",
+          "enum": ["none", "optional", "required"]
+        }
+      },
+      "required": ["method", "template", "op", "class", "params", "query", "body"],
+      "additionalProperties": false
+    },
+    "consoleRouteParam": {
+      "description": "One path parameter of a console route: its name, as its template writes it, and what it holds, name (a non-empty segment) or point-id (unsigned 64-bit digits or a UUID).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/consoleKeyName"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["name", "point-id"]
+        }
+      },
+      "required": ["name", "kind"],
+      "additionalProperties": false
+    },
+    "consoleQueryKey": {
+      "description": "One query key of a console route: its name, the values it takes, and the words it takes. kind: positive-int, a positive safe integer; positive-int-or-words, one of those or one of the words; word-list, a comma-separated list of the words; text, any non-empty value up to the dialect's maxTextBytes. words: stated exactly for positive-int-or-words and word-list, each once.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/consoleKeyName"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["positive-int", "positive-int-or-words", "word-list", "text"]
+        },
+        "words": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/consoleWord"
+          },
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true
+        }
+      },
+      "required": ["name", "kind"],
+      "additionalProperties": false
+    },
+    "consoleKeyName": {
+      "description": "A console route's path parameter or query key name: a lower-case letter, then up to 31 letters, digits or underscores, so it is never an array index or __proto__ and the table Studio builds from it holds it as its own member.",
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9_]{0,31}$"
+    },
+    "consoleWord": {
+      "description": "A word a console query key takes: a lower-case letter, then up to 31 lower-case letters, digits or underscores, so a comma never falls inside one.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
     },
     "queryLanguage": {
       "description": "A query language Studio's editor reads: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a query language it holds a tab type for.",
@@ -3310,7 +3501,7 @@
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
     "monacoLanguageId": {
-      "description": "A Monaco language Studio's query editor renders a tab in: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a language it holds its own registration, completion and formatting code for, until Studio's browser catalog reads them. graph-cypher and not cypher, which Monaco's own bundle registers.",
+      "description": "A Monaco language Studio's query editor renders a tab in: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a language it holds its own registration, completion and formatting code for, or a console the engine states as data in consoleData. graph-cypher and not cypher, which Monaco's own bundle registers.",
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
       "maxLength": 32

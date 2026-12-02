@@ -182,7 +182,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/editor-language.ts",
       "embedded/libredb-editor-language.ts",
       "graph/neo4j/editor-language.ts",
-      "industrial/mtconnect/editor-language.ts",
       "keyvalue/etcd/editor-language.ts",
       "keyvalue/oxia/editor-language.ts",
       "keyvalue/redis-editor-language.ts",

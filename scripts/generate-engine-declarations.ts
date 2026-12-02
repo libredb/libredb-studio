@@ -152,7 +152,8 @@
  * editors and editor languages (scripts/generate-engine-catalog.ts, clause M-77), which hold every declaration of one
  * dialect, tab type or language to one statement. A language's registration, completion source and formatter, and a
  * console's grammar and routes, stay browser code Studio's editor reads, composed with the accent and console the
- * declarations state (src/lib/db/editor-language/index.ts).
+ * declarations state (src/lib/db/editor-language/index.ts), except a console whose grammar and routes the declaration
+ * states as data (`editor.language.consoleData`), which the editor reads from that data.
  *
  * Every built declaration is held to the names Studio holds, `STUDIO_HELD_NAMES` (src/lib/db/studio-held-names.ts),
  * the four tables admission and this script share: a declaration stating an explain format, query language, Monaco
@@ -163,7 +164,8 @@
  * strategies and the tab types. The dialects, the Monaco languages and the formatter languages are projected from the
  * committed declarations themselves, so for those the check holds a declaration to the committed projection, and
  * Studio's code holds the names further: a dialect by the provider's typed capabilities, a Monaco language by the type
- * of `DIALECT_EDITORS` and by `EDITOR_LANGUAGES`' refusal at load of a language it holds no code for, and a formatter
+ * of `DIALECT_EDITORS` and by `EDITOR_LANGUAGES`' refusal at load of a language it holds neither code nor console data
+ * for, and a formatter
  * language by the SQL formatter, which refuses a language sql-formatter does not format.
  *
  * Run: bun scripts/generate-engine-declarations.ts --write | --check [--out <directory>]

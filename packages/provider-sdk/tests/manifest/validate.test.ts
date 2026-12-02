@@ -3532,6 +3532,175 @@ describe("schema refusals", () => {
     expect(refusalsFor(flag)).toEqual([refusal("wrong-type", `${LANGUAGE}/console`)]);
   });
 
+  test("an editor language may state its console dialect and routes, within bounds", () => {
+    const CONSOLE_DATA = `${LANGUAGE}/consoleData`;
+    const ROUTES = `${CONSOLE_DATA}/routes`;
+    const text = (...names: string[]) => names.map((name) => ({ name, kind: "text" }));
+    const named = (...names: string[]) => names.map((name) => ({ name, kind: "name" }));
+    const route = (method: string, template: string, op: string, rest: Json = {}): Json => ({
+      method,
+      template,
+      op,
+      class: "read",
+      params: named(...[...template.matchAll(/\{([^}]*)\}/g)].map((match) => match[1] ?? "")),
+      query: [],
+      body: "none",
+      ...rest,
+    });
+    // MTConnect's table as Studio's legacy declaration states it: one method, every route a read with no body.
+    const readTable = (): Json => ({
+      dialect: {
+        methods: ["GET"],
+        pathPrefix: "/",
+        shortForm: false,
+        commentMarkers: ["#"],
+        bodyComments: false,
+        maxTextBytes: 4096,
+        maxDepth: 32,
+        maxNodes: 4096,
+        maxNumericLeaves: 262_144,
+        maxScalarLeaves: 32_768,
+      },
+      routes: [
+        route("GET", "probe", "probe", { query: text("deviceType") }),
+        route("GET", "{device}/probe", "probe", { query: text("deviceType") }),
+        route("GET", "{device}/sample", "sample", { query: text("path", "from", "to", "count", "deviceType") }),
+        route("GET", "asset/{assetIds}", "asset"),
+      ],
+    });
+    // A Qdrant-shaped table: two methods, a point id, word kinds with their words, bodies, and body comments.
+    const wordTable = (): Json => ({
+      dialect: {
+        methods: ["GET", "POST"],
+        pathPrefix: "/",
+        shortForm: true,
+        commentMarkers: ["#", "//"],
+        bodyComments: true,
+        maxTextBytes: 1_048_576,
+        maxDepth: 32,
+        maxNodes: 4096,
+        maxNumericLeaves: 262_144,
+        maxScalarLeaves: 32_768,
+      },
+      routes: [
+        route("GET", "", "telemetry"),
+        route("POST", "collections/{collection_name}/points/{id}", "retrieve", {
+          params: [
+            { name: "collection_name", kind: "name" },
+            { name: "id", kind: "point-id" },
+          ],
+          query: [
+            { name: "consistency", kind: "positive-int-or-words", words: ["majority", "quorum", "all"] },
+            { name: "with", kind: "word-list", words: ["queued", "completed", "idle_segments"] },
+            { name: "timeout", kind: "positive-int" },
+          ],
+          body: "optional",
+        }),
+        route("POST", "collections/{collection_name}/points/search", "points/search", {
+          class: "destructive",
+          body: "required",
+        }),
+      ],
+    });
+    const stating = (data: Json, change: (data: Json) => void = () => {}) =>
+      manifest((m) => {
+        change(data);
+        Object.assign(languageOf(m), {
+          queryLanguage: "json",
+          monacoId: "exampleconsole",
+          console: true,
+          consoleData: data,
+        });
+      });
+
+    expect(refusalsFor(stating(readTable()))).toEqual([]);
+    expect(refusalsFor(stating(wordTable()))).toEqual([]);
+
+    // The schema's bounds, each refused at its own pointer.
+    const schemaCases: [(data: Json) => void, SchemaRefusal][] = [
+      [(d) => (d.routes[0].class = "admin-only"), refusal("value-not-allowed", `${ROUTES}/0/class`)],
+      [
+        (d) => (d.routes = Array.from({ length: 65 }, (_, index) => route("GET", `r${index}`, "read"))),
+        refusal("too-many", ROUTES),
+      ],
+      [(d) => (d.routes = []), refusal("too-few", ROUTES)],
+      [(d) => Object.assign(d.routes[0], { template: "a//b" }), refusal("pattern-mismatch", `${ROUTES}/0/template`)],
+      [(d) => Object.assign(d.routes[0], { template: "{a" }), refusal("pattern-mismatch", `${ROUTES}/0/template`)],
+      [(d) => (d.routes[0].method = "FETCH"), refusal("value-not-allowed", `${ROUTES}/0/method`)],
+      [(d) => (d.dialect.methods = ["FETCH"]), refusal("value-not-allowed", `${CONSOLE_DATA}/dialect/methods/0`)],
+      [(d) => (d.dialect.maxTextBytes = 1_048_577), refusal("out-of-range", `${CONSOLE_DATA}/dialect/maxTextBytes`)],
+      [(d) => (d.dialect.maxDepth = 0), refusal("out-of-range", `${CONSOLE_DATA}/dialect/maxDepth`)],
+      [(d) => (d.dialect.pathPrefix = "v1"), refusal("pattern-mismatch", `${CONSOLE_DATA}/dialect/pathPrefix`)],
+      [
+        (d) => (d.dialect.commentMarkers = [";"]),
+        refusal("value-not-allowed", `${CONSOLE_DATA}/dialect/commentMarkers/0`),
+      ],
+      [(d) => (d.dialect.id = "exampleconsole"), refusal("unknown-key", `${CONSOLE_DATA}/dialect`, "id")],
+      [(d) => (d.routes[0].op = `a${"b".repeat(64)}`), refusal("pattern-mismatch", `${ROUTES}/0/op`)],
+      [
+        (d) => Object.assign(d.routes[3], { template: "asset/{__proto__}", params: named("__proto__") }),
+        refusal("pattern-mismatch", `${ROUTES}/3/params/0/name`),
+      ],
+      [(d) => (d.routes[0].schema = {}), refusal("unknown-key", `${ROUTES}/0`, "schema")],
+      [(d) => (d.routes[0].query[0].kind = "uint64"), refusal("value-not-allowed", `${ROUTES}/0/query/0/kind`)],
+      [(d) => (d.routes[0].body = "maybe"), refusal("value-not-allowed", `${ROUTES}/0/body`)],
+    ];
+    for (const [change, expected] of schemaCases) {
+      expect(refusalsFor(stating(readTable(), change))).toContainEqual(expected);
+    }
+    expect(refusalsFor(stating(readTable(), (d) => (d.routes[0].class = "admin-only")))).toEqual([
+      refusal("value-not-allowed", `${ROUTES}/0/class`),
+    ]);
+
+    // The rules the schema cannot state, each at its own pointer.
+    expect(
+      refusalsFor(
+        manifest((m) =>
+          Object.assign(languageOf(m), { queryLanguage: "json", monacoId: "exampleconsole", consoleData: readTable() }),
+        ),
+      ),
+    ).toEqual([refusal("console-data-not-console", CONSOLE_DATA)]);
+    const codeCases: [(data: Json) => void, SchemaRefusal[]][] = [
+      [(d) => (d.routes[0].method = "POST"), [refusal("console-route-method-undeclared", `${ROUTES}/0/method`)]],
+      [(d) => d.routes.push(route("GET", "probe", "again")), [refusal("console-route-duplicate", `${ROUTES}/4`)]],
+      [(d) => (d.routes[1].params = []), [refusal("console-route-params-mismatch", `${ROUTES}/1/params`)]],
+      [(d) => (d.routes[0].params = named("device")), [refusal("console-route-params-mismatch", `${ROUTES}/0/params`)]],
+      [
+        (d) => Object.assign(d.routes[3], { template: "asset/{a}/{a}", params: named("a") }),
+        [refusal("console-route-params-mismatch", `${ROUTES}/3/params`)],
+      ],
+      [
+        (d) => (d.routes[3].params = named("assetIds", "assetIds")),
+        [refusal("console-key-duplicate", `${ROUTES}/3/params/1/name`)],
+      ],
+      [
+        (d) => (d.routes[2].query = text("path", "to", "path")),
+        [refusal("console-key-duplicate", `${ROUTES}/2/query/2/name`)],
+      ],
+      [
+        (d) => (d.routes[0].query = [{ name: "deviceType", kind: "word-list" }]),
+        [refusal("console-query-words", `${ROUTES}/0/query/0`)],
+      ],
+      [
+        (d) => (d.routes[0].query = [{ name: "deviceType", kind: "text", words: ["a"] }]),
+        [refusal("console-query-words", `${ROUTES}/0/query/0`)],
+      ],
+    ];
+    for (const [change, expected] of codeCases) {
+      expect(refusalsFor(stating(readTable(), change))).toEqual(expected);
+    }
+    for (const rule of [
+      "console-data-not-console",
+      "console-route-method-undeclared",
+      "console-route-duplicate",
+      "console-route-params-mismatch",
+      "console-key-duplicate",
+      "console-query-words",
+    ] as const) {
+      expect(refusalSentence(refusal(rule, `${ROUTES}/0`))).toContain(`${ROUTES}/0`);
+    }
+  });
+
   test("a connect budget of null or within 30,000 to 300,000 ms is admitted", () => {
     const budgeting = (budget: unknown) => manifest((m) => (connectionOf(m).connectBudgetMs = budget));
 

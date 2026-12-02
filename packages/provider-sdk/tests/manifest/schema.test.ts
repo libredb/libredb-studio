@@ -246,6 +246,8 @@ describe("the manifest schema", () => {
     expect(optional("sqlWriting")).toEqual(["forms"]);
     expect(optional("exportFacts")).toEqual(["compositeLiterals"]);
     expect(optional("editor")).toEqual(["schemaRefresh"]);
+    expect(optional("editorLanguageFacts")).toEqual(["consoleData"]);
+    expect(optional("consoleQueryKey")).toEqual(["words"]);
     expect(optional("objectModel")).toEqual(["declaresForeignKeys", "keyScan"]);
     expect(optional("iconCircle")).toEqual(["fill", "stroke"]);
     expect(optional("iconEllipse")).toEqual(["fill", "stroke"]);
@@ -270,6 +272,10 @@ describe("the manifest schema", () => {
       "columnRestatement",
       "columnRestatementFacts",
       "droppedDefaultRemoval",
+      "consoleData",
+      "consoleDialect",
+      "consoleRoute",
+      "consoleRouteParam",
     ]) {
       expect([name, optional(name)]).toEqual([name, []]);
     }

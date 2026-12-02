@@ -23,7 +23,7 @@ import { shippedStatementLanguages } from "../../helpers/declared-language-censu
 import { ACME_LANGUAGE_DATA } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { providerTriad } from "../../helpers/provider-layout";
-import { valueImportClosure } from "../../helpers/value-import-closure";
+import { valueImportClosure, valueImportsOf } from "../../helpers/value-import-closure";
 import { shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.join(import.meta.dir, "..", "..", "..");
@@ -163,6 +163,45 @@ describe("the confirmation gate's imports", () => {
     }
     expect(valueImportClosure("src/lib/provider-host/legacy-adapter/records.ts").modules).toContain(data);
   }, 30_000); // Eleven walks of the browser's module graph, each a few hundred modules read and scanned.
+
+  test("no confirmation gate module reads a console stated as data", () => {
+    const modules = new Set(gateClosure());
+    for (const entry of BROWSER_GATE_MODULES) {
+      const closure = valueImportClosure(entry);
+      expect([entry, closure.unresolved]).toEqual([entry, []]);
+      for (const reached of closure.modules) modules.add(reached);
+    }
+    const closure = [...modules].sort();
+    // A console an engine states as data is read under src/lib/db/editor-language/ and registered by the editor's
+    // console language; no gate module reaches either.
+    expect(
+      closure.filter(
+        (member) => member.startsWith("src/lib/db/editor-language/") || member === "src/lib/editor/console-language.ts",
+      ),
+    ).toEqual([]);
+    // The gate modules that parse or classify a console text, each over the route table its own code holds: Milvus's
+    // guard and request reader over MILVUS_ROUTES, Qdrant's over QDRANT_ROUTES, weaviateapi's over WEAVIATE_ROUTES, and
+    // the shared guard, which classifies by the table its caller passes. A module added here is read for where its
+    // table comes from: a route class stated as data reaches confirmation only under a language's grant and digest.
+    const consoleReaders = closure.filter(
+      (member) =>
+        /\.tsx?$/.test(member) &&
+        valueImportsOf(member).some(
+          (imported) => imported === "src/lib/db/console/guard.ts" || imported === "src/lib/db/console/parser.ts",
+        ),
+    );
+    expect(consoleReaders).toEqual([
+      "src/lib/db/console/guard.ts",
+      "src/lib/db/providers/vector/milvus/guard.ts",
+      "src/lib/db/providers/vector/milvus/request.ts",
+      "src/lib/db/providers/vector/qdrant/request.ts",
+      "src/lib/languages/weaviateapi/request.ts",
+    ]);
+    // Vacuity: the editor, which is no gate module, reaches the reader of a console stated as data.
+    expect(valueImportClosure("src/components/QueryEditor.tsx").modules).toContain(
+      "src/lib/db/editor-language/declared-console.ts",
+    );
+  }, 30_000); // Twelve walks of the module graph, each a few hundred modules read and scanned.
 
   test("the check names a gate module of a crafted declared language", () => {
     const closure = gateClosure();

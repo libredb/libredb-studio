@@ -187,6 +187,12 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "request-template-unaddressed",
   "dialect-requests-twice",
   "dialect-request-count",
+  "console-data-not-console",
+  "console-route-method-undeclared",
+  "console-route-duplicate",
+  "console-route-params-mismatch",
+  "console-key-duplicate",
+  "console-query-words",
   "execute-sessions-honours-mismatch",
   "caution-id-duplicate",
   "caution-value-duplicate",
@@ -785,13 +791,64 @@ function tlsModeRuleRefusals(
 }
 
 /**
+ * The rules of a console an engine states as data that the schema cannot state, at pointers under `at`, the editor
+ * language: the data stands only beside `console: true`; each route names one of the dialect's methods and repeats no
+ * earlier route's method and template; its params are exactly the `{name}` placeholders its template writes, none
+ * written twice; its params and its query keys each name no key twice; and a query key states words exactly where its
+ * kind takes them, `positive-int-or-words` and `word-list`.
+ */
+function consoleDataRuleRefusals(language: EngineDeclaration["editor"]["language"], at: string): SchemaRefusal[] {
+  const { consoleData } = language;
+  if (consoleData === undefined) return [];
+  const prefix = `${at}/consoleData`;
+  if (!language.console) return [schemaRefusal("console-data-not-console", prefix)];
+  const refusals: SchemaRefusal[] = [];
+  const methods = new Set<string>(consoleData.dialect.methods);
+  const routesSeen = new Set<string>();
+  consoleData.routes.forEach((route, index) => {
+    const pointer = `${prefix}/routes/${index}`;
+    if (!methods.has(route.method))
+      refusals.push(schemaRefusal("console-route-method-undeclared", `${pointer}/method`));
+    const identity = `${route.method} ${route.template}`;
+    if (routesSeen.has(identity)) refusals.push(schemaRefusal("console-route-duplicate", pointer));
+    routesSeen.add(identity);
+    const placeholders = [...route.template.matchAll(/\{([^}]*)\}/g)].map((match) => match[1] as string);
+    const written = new Set(placeholders);
+    const declared = new Set(route.params.map(({ name }) => name));
+    if (
+      written.size !== placeholders.length ||
+      written.size !== declared.size ||
+      [...written].some((name) => !declared.has(name))
+    ) {
+      refusals.push(schemaRefusal("console-route-params-mismatch", `${pointer}/params`));
+    }
+    for (const member of ["params", "query"] as const) {
+      const named = new Set<string>();
+      route[member].forEach(({ name }, keyIndex) => {
+        if (named.has(name))
+          refusals.push(schemaRefusal("console-key-duplicate", `${pointer}/${member}/${keyIndex}/name`));
+        named.add(name);
+      });
+    }
+    route.query.forEach((key, keyIndex) => {
+      const takesWords = key.kind === "positive-int-or-words" || key.kind === "word-list";
+      if (takesWords !== (key.words !== undefined)) {
+        refusals.push(schemaRefusal("console-query-words", `${pointer}/query/${keyIndex}`));
+      }
+    });
+  });
+  return refusals;
+}
+
+/**
  * The rules of one engine's editor the schema cannot state, at pointers under `at`: the engine's id, always a fence tag
  * naming it, is never a generic fence tag, which names no engine; a fence alias is never the engine's own id and never
  * a generic fence tag; and a request template of its dialect names no member twice across its object member, its
  * segments and its members, in that order, since the object it writes would hold one member where the template lists
  * two, and names an object member or states segments, since a template with neither writes no member from the clicked
  * object. A dialect row naming request functions states no request templates, since a dialect's requests have one
- * writer, and offers no count, since a request function writes none.
+ * writer, and offers no count, since a request function writes none; and a console its language states as data keeps
+ * the rules of `consoleDataRuleRefusals`.
  */
 function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -826,6 +883,7 @@ function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
       }
     }
   }
+  refusals.push(...consoleDataRuleRefusals(engine.editor.language, `${at}/editor/language`));
   return refusals;
 }
 
@@ -2395,6 +2453,18 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The request functions at ${at} are named beside request templates, and a dialect's requests have one writer.`;
     case "dialect-request-count":
       return `The request functions at ${at} are named on a row that offers Generate Count Query, and a request function writes no count.`;
+    case "console-data-not-console":
+      return `The console data at ${at} is stated for an editor language whose console is false, so Studio never registers it.`;
+    case "console-route-method-undeclared":
+      return `The console route's method at ${at} is not one of its dialect's methods, so no request line could name the route.`;
+    case "console-route-duplicate":
+      return `The console route at ${at} repeats the method and template of an earlier route of its table.`;
+    case "console-route-params-mismatch":
+      return `The console route's params at ${at} are not exactly the names its template writes in braces, each written once.`;
+    case "console-key-duplicate":
+      return `The console key name at ${at} repeats an earlier name of its list.`;
+    case "console-query-words":
+      return `The console query key at ${at} states words where its kind takes none, or states none where its kind takes them.`;
     case "execute-sessions-honours-mismatch":
       return `The statement sessions at ${at} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`;
     case "caution-id-duplicate":

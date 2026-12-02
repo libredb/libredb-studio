@@ -111,7 +111,237 @@
       "queryLanguage": "json",
       "monacoId": "mtconnect",
       "accent": "border-hue-slate-alt/40",
-      "console": true
+      "console": true,
+      "consoleData": {
+        "dialect": {
+          "methods": [
+            "GET"
+          ],
+          "pathPrefix": "/",
+          "shortForm": false,
+          "commentMarkers": [
+            "#"
+          ],
+          "bodyComments": false,
+          "maxTextBytes": 4096,
+          "maxDepth": 32,
+          "maxNodes": 4096,
+          "maxNumericLeaves": 262144,
+          "maxScalarLeaves": 32768
+        },
+        "routes": [
+          {
+            "method": "GET",
+            "template": "probe",
+            "op": "probe",
+            "class": "read",
+            "params": [],
+            "query": [
+              {
+                "name": "deviceType",
+                "kind": "text"
+              }
+            ],
+            "body": "none"
+          },
+          {
+            "method": "GET",
+            "template": "{device}/probe",
+            "op": "probe",
+            "class": "read",
+            "params": [
+              {
+                "name": "device",
+                "kind": "name"
+              }
+            ],
+            "query": [
+              {
+                "name": "deviceType",
+                "kind": "text"
+              }
+            ],
+            "body": "none"
+          },
+          {
+            "method": "GET",
+            "template": "current",
+            "op": "current",
+            "class": "read",
+            "params": [],
+            "query": [
+              {
+                "name": "path",
+                "kind": "text"
+              },
+              {
+                "name": "at",
+                "kind": "text"
+              },
+              {
+                "name": "deviceType",
+                "kind": "text"
+              }
+            ],
+            "body": "none"
+          },
+          {
+            "method": "GET",
+            "template": "{device}/current",
+            "op": "current",
+            "class": "read",
+            "params": [
+              {
+                "name": "device",
+                "kind": "name"
+              }
+            ],
+            "query": [
+              {
+                "name": "path",
+                "kind": "text"
+              },
+              {
+                "name": "at",
+                "kind": "text"
+              },
+              {
+                "name": "deviceType",
+                "kind": "text"
+              }
+            ],
+            "body": "none"
+          },
+          {
+            "method": "GET",
+            "template": "sample",
+            "op": "sample",
+            "class": "read",
+            "params": [],
+            "query": [
+              {
+                "name": "path",
+                "kind": "text"
+              },
+              {
+                "name": "from",
+                "kind": "text"
+              },
+              {
+                "name": "to",
+                "kind": "text"
+              },
+              {
+                "name": "count",
+                "kind": "text"
+              },
+              {
+                "name": "deviceType",
+                "kind": "text"
+              }
+            ],
+            "body": "none"
+          },
+          {
+            "method": "GET",
+            "template": "{device}/sample",
+            "op": "sample",
+            "class": "read",
+            "params": [
+              {
+                "name": "device",
+                "kind": "name"
+              }
+            ],
+            "query": [
+              {
+                "name": "path",
+                "kind": "text"
+              },
+              {
+                "name": "from",
+                "kind": "text"
+              },
+              {
+                "name": "to",
+                "kind": "text"
+              },
+              {
+                "name": "count",
+                "kind": "text"
+              },
+              {
+                "name": "deviceType",
+                "kind": "text"
+              }
+            ],
+            "body": "none"
+          },
+          {
+            "method": "GET",
+            "template": "assets",
+            "op": "assets",
+            "class": "read",
+            "params": [],
+            "query": [
+              {
+                "name": "type",
+                "kind": "text"
+              },
+              {
+                "name": "count",
+                "kind": "text"
+              },
+              {
+                "name": "removed",
+                "kind": "text"
+              }
+            ],
+            "body": "none"
+          },
+          {
+            "method": "GET",
+            "template": "{device}/assets",
+            "op": "assets",
+            "class": "read",
+            "params": [
+              {
+                "name": "device",
+                "kind": "name"
+              }
+            ],
+            "query": [
+              {
+                "name": "type",
+                "kind": "text"
+              },
+              {
+                "name": "count",
+                "kind": "text"
+              },
+              {
+                "name": "removed",
+                "kind": "text"
+              }
+            ],
+            "body": "none"
+          },
+          {
+            "method": "GET",
+            "template": "asset/{assetIds}",
+            "op": "asset",
+            "class": "read",
+            "params": [
+              {
+                "name": "assetIds",
+                "kind": "name"
+              }
+            ],
+            "query": [],
+            "body": "none"
+          }
+        ]
+      }
     }
   },
   "sqlText": {

@@ -3,7 +3,6 @@ import { MONGODB_JSON_COMPLETIONS } from "@/lib/db/providers/document/mongodb/ed
 import { FIRESTORE_EDITOR_LANGUAGE } from "@/lib/db/providers/document/firestore/editor-language";
 import { LIBREDB_EDITOR_LANGUAGE } from "@/lib/db/providers/embedded/libredb-editor-language";
 import { CYPHER_EDITOR_LANGUAGE } from "@/lib/db/providers/graph/neo4j/editor-language";
-import { MTCONNECT_EDITOR_LANGUAGE } from "@/lib/db/providers/industrial/mtconnect/editor-language";
 import { ETCD_EDITOR_LANGUAGE } from "@/lib/db/providers/keyvalue/etcd/editor-language";
 import { OXIA_EDITOR_LANGUAGE } from "@/lib/db/providers/keyvalue/oxia/editor-language";
 import { REDIS_EDITOR_LANGUAGE } from "@/lib/db/providers/keyvalue/redis-editor-language";
@@ -16,20 +15,25 @@ import { QDRANT_EDITOR_LANGUAGE } from "@/lib/db/providers/vector/qdrant/editor-
 import { WEAVIATE_EDITOR_LANGUAGE } from "@/lib/db/providers/vector/weaviate/editor-language";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
+import type { ConsoleData } from "@libredb/provider-sdk/manifest";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { registerConsoleLanguage } from "@/lib/editor/console-language";
+import { declaredConsoleLanguage } from "./declared-console";
 import { JSON_EDITOR_LANGUAGE } from "./json";
 import { SQL_EDITOR_LANGUAGE } from "./sql";
 import type { EditorCompletionContext, EditorLanguageCode, EditorLanguageContribution } from "./types";
 
 /**
- * Studio's code of every Monaco language a query tab renders in, each declared beside its owner, keyed by its Monaco
- * id: how the editor registers, completes and formats it, and a console dialect's grammar and routes.
+ * Studio's code of the Monaco languages a query tab renders in, each declared beside its owner, keyed by its Monaco id:
+ * how the editor registers, completes and formats it, and a console dialect's grammar and routes. A console whose
+ * declaration states its dialect and routes as data (`editor.language.consoleData`) has no row here: the registry
+ * composes it from that data.
  *
- * `EditorLanguage` is its key set, and the editor registers, completes and formats from these rows alone, so a new
- * language is one row here and its code beside its provider. `sql` and `json`, which Monaco ships and no one engine
- * owns, are declared in this directory, and an engine's completion source joins the shared row here. The order is the
- * order the languages register in before an editor mounts, the custom languages first, then the console dialects,
- * which no registration depends on.
+ * The editor registers, completes and formats from the composed rows alone, so a new language is one row here and its
+ * code beside its provider, or a console its declaration states as data. `sql` and `json`, which Monaco ships and no
+ * one engine owns, are declared in this directory, and an engine's completion source joins the shared row here. The
+ * order is the order the languages register in before an editor mounts, the custom languages first, then the console
+ * dialects, which no registration depends on, and after them the consoles stated as data.
  */
 const EDITOR_LANGUAGE_CODE = Object.freeze({
   sql: SQL_EDITOR_LANGUAGE,
@@ -47,19 +51,35 @@ const EDITOR_LANGUAGE_CODE = Object.freeze({
   milvus: MILVUS_EDITOR_LANGUAGE,
   qdrant: QDRANT_EDITOR_LANGUAGE,
   weaviate: WEAVIATE_EDITOR_LANGUAGE,
-  mtconnect: MTCONNECT_EDITOR_LANGUAGE,
 } satisfies Readonly<Record<string, EditorLanguageCode>>);
 
-/** The Monaco language ids a query tab renders in, `QueryEditor`'s `language` prop: the keys of Studio's code. */
-export type EditorLanguage = keyof typeof EDITOR_LANGUAGE_CODE;
+/** The Monaco ids of the consoles the admitted declarations state as data (`editor.language.consoleData`). */
+type DeclaredConsoleLanguage = {
+  [Id in keyof typeof BUNDLED_EDITOR_LANGUAGES]: (typeof BUNDLED_EDITOR_LANGUAGES)[Id] extends {
+    readonly consoleData: ConsoleData;
+  }
+    ? Id
+    : never;
+}[keyof typeof BUNDLED_EDITOR_LANGUAGES];
 
-/** Throws an error naming the first Monaco id `facts` states that `code` holds no row for. */
+/**
+ * The Monaco language ids a query tab renders in, `QueryEditor`'s `language` prop: the keys of Studio's code and the
+ * consoles the admitted declarations state as data, the two sources `EDITOR_LANGUAGES` composes. Keying it by Studio's
+ * code keeps that code's row type, and with it `EditorCompletionContext`, in the published declarations, as they were
+ * before a console could be stated as data (tests/unit/exports-database-type.test.ts).
+ */
+export type EditorLanguage = keyof typeof EDITOR_LANGUAGE_CODE | DeclaredConsoleLanguage;
+
+/**
+ * Throws an error naming the first Monaco id `facts` states that `code` holds no row for, a console stated as data
+ * needing none.
+ */
 function refuseStatedWithoutCode(
   facts: Readonly<Record<string, EditorLanguageEntry>>,
   code: Readonly<Record<string, EditorLanguageCode>>,
 ): void {
-  for (const monacoId of Object.keys(facts)) {
-    if (!Object.hasOwn(code, monacoId)) {
+  for (const [monacoId, stated] of Object.entries(facts)) {
+    if (stated.consoleData === undefined && !Object.hasOwn(code, monacoId)) {
       throw new Error(
         `The editor language ${JSON.stringify(monacoId)} is stated by an admitted declaration, and Studio holds no code for it.`,
       );
@@ -96,6 +116,11 @@ function statedFactsOf(
     );
   }
   const stated = facts[key];
+  if (stated.consoleData !== undefined) {
+    throw new Error(
+      `The editor language ${JSON.stringify(key)} is stated as console data, and Studio's code holds a row for it too.`,
+    );
+  }
   if (stated.console && row.console === undefined) {
     throw new Error(
       `The editor language ${JSON.stringify(key)} is stated as a console dialect, and Studio's code for it registers none.`,
@@ -111,16 +136,19 @@ function statedFactsOf(
 
 /**
  * Each language of Studio's `code`, in the code's order, composed with the accent the admitted declarations state for
- * it in `facts` (docs/providers/CONTRACT.md, clause M-77): each row frozen, the code's own functions and console as
- * they are. There is no default: every language must have both its code and its stated facts.
+ * it in `facts` (docs/providers/CONTRACT.md, clause M-77), each row frozen, the code's own functions and console as
+ * they are; then, in the order of `facts`, each console a declaration states as data
+ * (`editor.language.consoleData`), composed by `declaredConsoleLanguage` under its Monaco id with its accent. There is
+ * no default: every language must have its stated facts and either its code or its console data.
  *
- * @throws {Error} Before answering, naming the language: for a language `facts` states that `code` holds no row for, a
- * code row whose Monaco id is not its key, a console registering under another id than its key, a code row no
- * declaration states, and a console the declarations state that the code does not register, or the reverse.
+ * @throws {Error} Before answering, naming the language: for a language `facts` states that `code` holds no row for
+ * and states no console data for, a code row whose Monaco id is not its key, a console registering under another id
+ * than its key, a code row no declaration states, a console the declarations state that the code does not register,
+ * or the reverse, and a language stated as console data that the code holds a row for too.
  */
 export function composeEditorLanguages<Id extends string>(
-  facts: Readonly<Record<string, EditorLanguageEntry>>,
-  code: Readonly<Record<Id, EditorLanguageCode>>,
+  facts: Readonly<Record<Id, EditorLanguageEntry>>,
+  code: Readonly<Record<string, EditorLanguageCode>>,
 ): Readonly<Record<Id, Readonly<EditorLanguageContribution>>> {
   refuseStatedWithoutCode(facts, code);
   const rows = Object.entries<EditorLanguageCode>(code).map(([key, row]) => {
@@ -128,13 +156,34 @@ export function composeEditorLanguages<Id extends string>(
     const { accent } = statedFactsOf(facts, key, row);
     return [key, Object.freeze<EditorLanguageContribution>({ ...row, accent })] as const;
   });
-  return Object.freeze(Object.fromEntries(rows)) as Readonly<Record<Id, Readonly<EditorLanguageContribution>>>;
+  const declared = Object.entries<EditorLanguageEntry>(facts).flatMap(([key, stated]) =>
+    stated.consoleData === undefined || Object.hasOwn(code, key)
+      ? []
+      : [[key, declaredContribution(key, stated.consoleData, stated.accent)] as const],
+  );
+  return Object.freeze(Object.fromEntries([...rows, ...declared])) as Readonly<
+    Record<Id, Readonly<EditorLanguageContribution>>
+  >;
+}
+
+/** The frozen row of a console stated as data under `monacoId`: its console language and its accent, no code. */
+function declaredContribution(
+  monacoId: string,
+  data: ConsoleData,
+  accent: string,
+): Readonly<EditorLanguageContribution> {
+  return Object.freeze<EditorLanguageContribution>({
+    monacoId,
+    console: declaredConsoleLanguage(monacoId, data),
+    accent,
+  });
 }
 
 /**
  * Every Monaco language a query tab renders in, keyed by its Monaco id: Studio's code of each, composed when this module
- * loads with the accent and console the admitted declarations state, projected into the generated query editor module.
- * A language either side lacks, or a console they disagree on, stops this module from loading, naming it.
+ * loads with the accent and console the admitted declarations state, projected into the generated query editor module,
+ * and each console a declaration states as data. A language either side lacks, or a console they disagree on, stops
+ * this module from loading, naming it.
  */
 export const EDITOR_LANGUAGES: Readonly<Record<EditorLanguage, Readonly<EditorLanguageContribution>>> =
   composeEditorLanguages(BUNDLED_EDITOR_LANGUAGES, EDITOR_LANGUAGE_CODE);
@@ -152,6 +201,43 @@ export function registerEditorLanguages(
     language.register?.(monaco);
     if (language.console !== undefined) registerConsoleLanguage(monaco, language.console);
   }
+}
+
+/**
+ * The consoles the served engines of `catalog` state as data, as rows `registerEditorLanguages` registers, keyed by
+ * Monaco id in catalog order: each served engine whose entry states `editor.language.consoleData`, under its tab
+ * editor's Monaco id, where `EDITOR_LANGUAGES` holds no row for that id. A held id's row is composed from the same
+ * declaration, and the server's catalog refuses a package that states it otherwise. A package console has no formatter
+ * and no completion row: its route completion is registered with its console language.
+ *
+ * @throws {Error} Naming the id and both engines, where two served engines state one console id with different facts,
+ * which the server's catalog refuses before it serves them, so a host defect.
+ */
+export function declaredConsoleLanguages(catalog: ClientCatalog): Readonly<Record<string, EditorLanguageContribution>> {
+  const stated = new Map<
+    string,
+    { readonly engine: string; readonly language: EditorLanguageEntry; readonly data: ConsoleData }
+  >();
+  for (const { id, client } of catalog.engines) {
+    const { language, tabEditor } = client.editor;
+    const data = language.consoleData;
+    if (data === undefined || Object.hasOwn(EDITOR_LANGUAGES, tabEditor.monacoId)) continue;
+    const earlier = stated.get(tabEditor.monacoId);
+    if (earlier === undefined) stated.set(tabEditor.monacoId, { engine: id, language, data });
+    else if (JSON.stringify(earlier.language) !== JSON.stringify(language)) {
+      throw new Error(
+        `The console ${JSON.stringify(tabEditor.monacoId)} is stated with different data by ${earlier.engine} and ${id}.`,
+      );
+    }
+  }
+  return Object.freeze(
+    Object.fromEntries(
+      [...stated].map(([monacoId, { language, data }]) => [
+        monacoId,
+        declaredContribution(monacoId, data, language.accent),
+      ]),
+    ),
+  );
 }
 
 /**

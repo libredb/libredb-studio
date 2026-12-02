@@ -24,7 +24,8 @@ export type BundledTabType = keyof typeof BUNDLED_DIALECT_EDITORS;
  * declaration of one tab type to one language. Tab types that render in one language share its formatter, since the
  * formatter is the language's. Each engine's reasons for its tab type's language are in its provider document. The
  * generated record carries no annotation and keeps each value's literal type, so this record's type holds it: a Monaco
- * id the editor language registry holds no code for fails the typecheck here. It is keyed by the tab types the bundled
+ * id no bundled declaration states as an editor language fails the typecheck here, and the editor language registry
+ * refuses at load a stated one it holds neither code nor console data for. It is keyed by the tab types the bundled
  * declarations state, the generated record's own keys, so every one of them has a row by construction.
  */
 export const DIALECT_EDITORS: Readonly<Record<BundledTabType, DialectEditor>> = BUNDLED_DIALECT_EDITORS;

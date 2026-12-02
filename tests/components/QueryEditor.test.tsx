@@ -266,6 +266,7 @@ import { ProviderUnavailableError } from "@/lib/db/errors";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { FORMATTER_LANGUAGES, sqlTextOf } from "@/lib/db/sql-grammar";
@@ -2173,6 +2174,33 @@ describe("QueryEditor", () => {
     expect(capturedLanguageRegistrations.findIndex((id) => consoles.has(id))).toBe(
       capturedLanguageRegistrations.length - consoles.size,
     );
+  });
+
+  test("registers a console a served package engine states as data before the editor mounts, after the registry's languages", () => {
+    const consoleData = BUNDLED_EDITOR_LANGUAGES.mtconnect.consoleData;
+    if (consoleData === undefined) throw new Error("MTConnect states no console data");
+    const { catalog } = plantedEditorEngine({
+      console: { monacoId: "acme-console", accent: "border-hue-teal/40", consoleData },
+    });
+    render(React.createElement(QueryEditor, createDefaultProps({ language: "sql", value: "SELECT 1" })), { catalog });
+
+    expect(capturedLanguageRegistrations).toEqual([
+      "libredb",
+      "redis",
+      "promql",
+      "etcd",
+      "oxia",
+      "s3",
+      "kubectl",
+      "firestore",
+      "graph-cypher",
+      "influxql",
+      "milvus",
+      "qdrant",
+      "weaviate",
+      "mtconnect",
+      "acme-console",
+    ]);
   });
 
   describe("the Cypher completion provider registers for a graph-cypher editor only", () => {

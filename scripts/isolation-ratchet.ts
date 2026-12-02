@@ -874,6 +874,12 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     reason:
       "each legacy statement language's MCP facet words how to read past a cut result around the number of rows it returned, a text of parts with the shown fill when it moves: readPast of RABBITREAD_MCP_FACET, REDISCLI_MCP_FACET and WEAVIATEAPI_MCP_FACET, in each language's mcp.ts under src/lib/agent/languages/",
   },
+  {
+    member: "engines[].editor.language.consoleData",
+    engines: ["milvus", "qdrant", "weaviate"],
+    reason:
+      "each legacy console language holds its dialect and route table as code, the data this member states when it moves: MILVUS_CONSOLE and MILVUS_ROUTES (vector/milvus/routes.ts), QDRANT_CONSOLE and QDRANT_ROUTES (vector/qdrant/routes.ts), and WEAVIATE_CONSOLE and WEAVIATE_ROUTES (languages/weaviateapi/routes.ts), each composed in its editor-language.ts",
+  },
 ];
 
 /** The code extensions of core source: `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. */
