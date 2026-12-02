@@ -266,11 +266,11 @@ function StudioWorkspaceView({
   const requestingConnection = conn.activeConnection;
   const writeServerRequest = useMemo<ServerRequestWriter | undefined>(() => {
     if (requestingConnection === null || requestWriter === undefined) return undefined;
-    return async (form, path) => {
+    return async (form, path, columns) => {
       setRequestRefusal(null);
       let text: string;
       try {
-        text = await requestWriter(requestingConnection, { form, path });
+        text = await requestWriter(requestingConnection, { form, path, columns });
       } catch (error) {
         // The seam rejects with an `Error` only; anything else is raised as it came.
         if (!(error instanceof Error)) throw error;

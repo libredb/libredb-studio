@@ -191,8 +191,9 @@ export interface WorkspaceObjectReader {
    * never for another: the workspace writes every other engine's tree click and Generate Query text in the browser. A
    * package's code never runs in the browser, so the workspace asks its host, and the host's server answers with
    * `writeObjectRequest` of `@libredb/studio/providers`, which calls the package's function as Studio's own server does.
-   * What this answers is that text, unchanged. Two lines are the whole of a host's part: in the browser, forward
-   * `connectionId` and `input` whole to the host's server; on the server,
+   * `input` is the request's form, the object's path and its columns as the workspace's tree holds them, each column's
+   * name and type alone (`ObjectRequestInput`). What this answers is that text, unchanged. Two lines are the whole of a
+   * host's part: in the browser, forward `connectionId` and `input` whole to the host's server; on the server,
    * `writeObjectRequest(connectionOf(connectionId), input)`. Forwarding `input` whole is what lets a later input a
    * dialect needs reach the server with no change to the host.
    *
@@ -203,7 +204,7 @@ export interface WorkspaceObjectReader {
    * THE ADAPTER CALLS IT BOUND, for the reason `describeObject` above states. The declared type is not a runtime
    * guarantee and the seam does not assume it is: a method that throws before returning, or returns anything but a
    * promise, is turned into a refusal; and the answer is held to the request form, the form the server holds a
-   * package's answer to (a text of 1 to 4,096 UTF-8 bytes holding no control character but a line feed, no format
+   * package's answer to (a text of 1 to 2,097,152 UTF-8 bytes holding no control character but a line feed, no format
    * character and no line or paragraph separator), and refused otherwise. A rejection's `Error` message is drawn to the
    * user, so a host relays the server export's sentence; any other rejection is drawn as the seam's own sentence. See
    * `requestWriter` in `src/workspace/hooks/use-connection-adapter.ts`.

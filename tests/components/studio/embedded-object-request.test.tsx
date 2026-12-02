@@ -66,6 +66,7 @@ mock.module("@/components/ui/resizable", () => {
 
 import type {
   DatabaseConnection,
+  DetailedObject,
   ObjectEditBuild,
   ObjectEditOutcome,
   ObjectEditPlan,
@@ -152,7 +153,7 @@ function writingReader(write: (input: ObjectRequestInput) => Promise<string>) {
   const reader: WorkspaceObjectReader = {
     ...treeReader(),
     writeObjectRequest: (connectionId, input) => {
-      asked.push([connectionId, { form: input.form, path: [...input.path] }]);
+      asked.push([connectionId, { form: input.form, path: [...input.path], columns: [...input.columns] }]);
       return write(input);
     },
   };
@@ -191,7 +192,12 @@ afterEach(() => {
 
 type Ran = [string, string, unknown][];
 
-function workspace(reader: WorkspaceObjectReader, ran: Ran, connections = [hostConnection()]) {
+function workspace(
+  reader: WorkspaceObjectReader,
+  ran: Ran,
+  connections = [hostConnection()],
+  schema: readonly DetailedObject[] = [],
+) {
   return (
     <StudioWorkspace
       connections={connections}
@@ -199,7 +205,7 @@ function workspace(reader: WorkspaceObjectReader, ran: Ran, connections = [hostC
         ran.push([connectionId, query, options]);
         return { rows: [], fields: [], rowCount: 0, executionTime: 1 };
       }}
-      onSchemaFetch={async () => []}
+      onSchemaFetch={async () => schema}
       onObjectsFetch={reader}
     />
   );
@@ -240,7 +246,7 @@ describe("the embedded workspace asks its host for a package engine's requests",
     fireEvent.click(screen.getByText("orders"));
 
     await waitFor(() => expect(ran).toHaveLength(1), { timeout: 3000 });
-    expect(asked).toEqual([["host-conn-1", { form: "table", path: ["app", "orders"] }]]);
+    expect(asked).toEqual([["host-conn-1", { form: "table", path: ["app", "orders"], columns: [] }]]);
     expect(ran[0]).toEqual(["host-conn-1", text, { limit: 50 }]);
     expect(tabNames()).toContain("orders");
   });
@@ -258,7 +264,50 @@ describe("the embedded workspace asks its host for a package engine's requests",
 
     await waitFor(() => expect(tabNames()).toContain("Query: orders"));
     expect(screen.getByTestId("query-editor").textContent).toBe(text);
-    expect(asked).toEqual([["host-conn-1", { form: "select", path: ["app", "orders"] }]]);
+    expect(asked).toEqual([["host-conn-1", { form: "select", path: ["app", "orders"], columns: [] }]]);
+    expect(ran).toEqual([]);
+  });
+
+  test("the workspace hands its host the columns the tree holds", async () => {
+    const marker = randomUUID();
+    const inputs: ObjectRequestInput[] = [];
+    const { reader } = writingReader(async (input) => {
+      inputs.push(input);
+      return `read ${marker}`;
+    });
+    // The host's schema holds the table's columns, each with more members than a request reads.
+    const orders: DetailedObject = {
+      name: "orders",
+      kind: "table",
+      path: ["app", "orders"],
+      columns: [
+        { name: `v${marker}`, type: "Vector(3)", nullable: true, isPrimary: false, provenance: "sampled" },
+        { name: "id", type: "text", nullable: false, isPrimary: true },
+      ],
+      indexes: [],
+    };
+    const ran: Ran = [];
+    render(workspace(reader, ran, [hostConnection()], [orders]));
+    await openTables();
+
+    await userEvent.click(generateQueryItem());
+    await waitFor(() => expect(tabNames()).toContain("Query: orders"));
+    expect(inputs).toEqual([
+      {
+        form: "select",
+        path: ["app", "orders"],
+        columns: [
+          { name: `v${marker}`, type: "Vector(3)" },
+          { name: "id", type: "text" },
+        ],
+      },
+    ]);
+    const [input] = inputs;
+    expect(input?.columns.map((column) => Object.keys(column))).toEqual([
+      ["name", "type"],
+      ["name", "type"],
+    ]);
+    expect([input, input?.columns, ...(input?.columns ?? [])].every((value) => Object.isFrozen(value))).toBe(true);
     expect(ran).toEqual([]);
   });
 

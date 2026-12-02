@@ -16,7 +16,8 @@
 // with a plain `Error`. An open whose connection's user is `PLANTED_HOST_THREAD_USER` answers a refinement that
 // withdraws `console.cancel` and states that its statements run on the host's own thread. A package that says how
 // (`requests`) states a query dialect of its own, speaking json in the editor of the bundled engine that speaks json with
-// no dialect, whose row names two request functions its entry exports: each writes `walk <object>`, or declines.
+// no dialect, whose row names two request functions its entry exports: each writes `walk <object> <column count>`, or
+// declines.
 // The repository's own helpers (tests/helpers/provider-artifacts.ts, package-session-fixture.ts) read import.meta.dir
 // or the lock command's Bun-run scanner, so the unit and integration legs, which run under Node, have this one. The
 // import record of an entry that imports nothing is empty, which is what the lock command's scanner answers for it.
@@ -57,7 +58,7 @@ export interface PlantedPackage {
   readonly presentation?: Readonly<Record<string, unknown>>;
   /**
    * Where set, the engine states a query dialect of its own whose row names request functions, each writing
-   * `walk <the object's name>` (`walk`) or declining every object (`decline`).
+   * `walk <the object's name> <the number of columns it was handed>` (`walk`) or declining every object (`decline`).
    */
   readonly requests?: "walk" | "decline";
 }
@@ -240,7 +241,8 @@ function withRequestDialect(engine: Record<string, unknown>, id: string): void {
 /** The function table a package of `pkg` exports, as entry source: none, or its two request functions. */
 function functionsSource(pkg: PlantedPackage): string {
   if (pkg.requests === undefined) return "";
-  const write = pkg.requests === "walk" ? "(path) => `walk ${path[path.length - 1]}`" : "() => null";
+  const write =
+    pkg.requests === "walk" ? "(path, columns) => `walk ${path[path.length - 1]} ${columns.length}`" : "() => null";
   return `, functions: { ${JSON.stringify(pkg.engine)}: { ${REQUEST_FUNCTIONS.table}: ${write}, ${REQUEST_FUNCTIONS.select}: ${write} } }`;
 }
 

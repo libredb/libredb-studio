@@ -1,10 +1,13 @@
+import type { DialectRequestColumn } from "@libredb/provider-sdk/calls";
 import { NextRequest } from "next/server";
 import { handleObjectRequest, ObjectRouteError, requireObjectPath } from "@/lib/api/object-route";
 import { GeneratorRefusedError, requestWrittenOnServer } from "@/lib/db/query-generators";
 import {
   DIALECT_REQUEST_FORMS,
   type DialectRequestForm,
+  isRequestColumnList,
   NOT_WRITTEN_ON_SERVER_SENTENCE,
+  REQUEST_COLUMNS_SENTENCE,
   writePackageRequest,
 } from "@/lib/provider-host/dialect-requests";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
@@ -19,10 +22,20 @@ function requireRequestForm(body: Record<string, unknown>): DialectRequestForm {
 }
 
 /**
+ * The body's `columns`, required: the object's columns as the browser holds them for the tree, each a record of a name
+ * and a type alone (an empty list where it holds none). A row holding any other member is refused, never trimmed.
+ */
+function requireRequestColumns(body: Record<string, unknown>): readonly DialectRequestColumn[] {
+  if (!isRequestColumnList(body.columns)) throw new ObjectRouteError(REQUEST_COLUMNS_SENTENCE, 400);
+  return body.columns;
+}
+
+/**
  * The request a provider package engine's tree click runs (`form: "table"`) or Generate Query writes (`form: "select"`)
  * for the object at `path`, answered as `{ text }`: the text the function the engine's dialect row names for that form
- * answered, called on this server with the object's path alone (`writePackageRequest`,
- * src/lib/provider-host/dialect-requests.ts). The browser never runs a package's code, so it fetches the text here.
+ * answered, called on this server with the object's path and the `columns` the body carries, each column's name and
+ * type alone (`writePackageRequest`, src/lib/provider-host/dialect-requests.ts). The form, the path and the columns are
+ * read before anything else, so a malformed body calls nothing. The browser never runs a package's code, so it fetches the text here.
  *
  * The engine is the record the body's connection resolves to (`{ resolves: "engine" }`), never an id the client names,
  * and nothing is opened: the function is handed no connection. An engine whose row names no request functions is
@@ -37,9 +50,10 @@ export async function POST(req: NextRequest) {
     async (engine, body) => {
       const form = requireRequestForm(body);
       const path = requireObjectPath(body);
+      const columns = requireRequestColumns(body);
       if (!requestWrittenOnServer(engine)) throw new ObjectRouteError(NOT_WRITTEN_ON_SERVER_SENTENCE, 400);
       try {
-        return { text: writePackageRequest(engine, form, path) };
+        return { text: writePackageRequest(engine, form, path, columns) };
       } catch (error) {
         if (error instanceof GeneratorRefusedError) throw new ObjectRouteError(error.message, 422);
         if (error instanceof PackageFunctionError) throw new ObjectRouteError(error.message, 502);

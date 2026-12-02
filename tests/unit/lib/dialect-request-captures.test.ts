@@ -42,7 +42,10 @@ const CAPTURED = JSON.parse(
 /** What `engine`'s request writer answers for `at`: its package's functions where they write it, else the dispatcher. */
 function writtenBy(engine: EngineRecord, at: readonly string[]): { readonly table: string; readonly select: string } {
   if (requestWrittenOnServer(engine)) {
-    return { table: writePackageRequest(engine, "table", at), select: writePackageRequest(engine, "select", at) };
+    return {
+      table: writePackageRequest(engine, "table", at, []),
+      select: writePackageRequest(engine, "select", at, []),
+    };
   }
   // A dialect's arm reads no capability; the language is the record's own.
   const capabilities = { queryLanguage: engine.client.editor.queryLanguage } as ProviderCapabilities;

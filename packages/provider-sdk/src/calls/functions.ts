@@ -166,12 +166,48 @@ export type RequestReading =
 
 /**
  * The most UTF-8 bytes a dialect's request function may answer: a request a tree click runs or Generate Query writes.
- * It is the bound the provider packages' declared agent request forms state for a request of the same kind
- * (`maxCharacters` 4,096), about 25 times the longest request the six legacy generators of Studio's industrial and
- * network engines wrote over their captured paths, 159 bytes, measured 2026-12-02
- * (tests/fixtures/dialect-requests/legacy-generator-requests.json).
+ * A Generate Query request written from a vector column carries a probe vector of the column's dimension, so its size
+ * grows with it: the largest such request Studio's legacy vector generators wrote, over every dimension their engines
+ * admit, is 1,507,505 bytes (Weaviate at 65,531 dimensions; Qdrant's largest 1,507,384, Milvus's 458,975), measured
+ * 2026-12-02. The bound is the next power of two above it, so every request those generators write is answered as it
+ * is written.
  */
-export const DIALECT_REQUEST_MAX_BYTES = 4_096;
+export const DIALECT_REQUEST_MAX_BYTES = 2_097_152;
+
+/**
+ * What a dialect's request function reads of one of the object's columns: its name and the type its column reader
+ * answered (`ColumnSchema.name` and `ColumnSchema.type`), and nothing else, since a request is written from those two
+ * alone.
+ */
+export interface DialectRequestColumn {
+  readonly name: string;
+  readonly type: string;
+}
+
+/**
+ * The form of a function at either request slot of a dialect row (`editor.dialect.requestFunctions`): handed the
+ * object's path and its columns as the caller holds them (an empty list where it holds none), it answers the request's
+ * text, or null where it writes no request for the object. A package types its function table's request functions
+ * with it.
+ */
+export type DialectRequestFunction = (
+  path: readonly string[],
+  columns: readonly DialectRequestColumn[],
+) => string | null;
+
+/**
+ * The arguments Studio hands a dialect's request function: a frozen copy of `path`, and a frozen list of a frozen
+ * `{ name, type }` record per column, each built from those two members alone, so no other member of a column row
+ * reaches the package. Studio calls it for every request function call; a package's own test calls it to hand its
+ * functions what Studio hands.
+ */
+export function dialectRequestArguments(
+  path: readonly string[],
+  columns: readonly Pick<ColumnSchema, "name" | "type">[],
+): readonly [path: readonly string[], columns: readonly DialectRequestColumn[]] {
+  const handedColumns = Object.freeze(columns.map(({ name, type }) => Object.freeze({ name, type })));
+  return Object.freeze([Object.freeze([...path]), handedColumns] as const);
+}
 
 /** The most refusals a seed check may answer for one seed entry. */
 export const SEED_REFUSALS_MAX = 64;

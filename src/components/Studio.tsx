@@ -177,8 +177,8 @@ export default function Studio() {
   const writeServerRequest = useMemo<ServerRequestWriter | undefined>(() => {
     if (conn.activeConnection === null) return undefined;
     const write = httpServerRequestWriter(conn.activeConnection);
-    return async (form, path) => {
-      const text = await write(form, path);
+    return async (form, path, columns) => {
+      const text = await write(form, path, columns);
       if (applyInFlightNow.current) throw new Error(REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE);
       return text;
     };

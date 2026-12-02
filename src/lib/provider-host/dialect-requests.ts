@@ -1,11 +1,13 @@
 /**
  * The requests a provider package engine's own functions write for its query dialect: where an engine's dialect row
  * names request functions (`editor.dialect.requestFunctions` in its manifest) in place of request templates, a tree
- * click runs, and Generate Query writes into a tab, the text the function the row names answers for the object's path.
+ * click runs, and Generate Query writes into a tab, the text the function the row names answers for the object's path
+ * and columns.
  *
  * The function is called on Studio's server only, through Studio's one entry into the package's function table
- * (`callPackageFunction`, ./package-functions), synchronously, with a frozen copy of the object's path and nothing else:
- * no connection, column or scope is handed, so the request is the package's composition from the path alone. Its answer
+ * (`callPackageFunction`, ./package-functions), synchronously, with a frozen copy of the object's path and of its
+ * columns' names and types as the caller holds them (the SDK's `dialectRequestArguments`), and nothing else: no
+ * connection or scope is handed, so the request is the package's composition from the path and the columns. Its answer
  * is held to the request form by the SDK's `checkFunctionAnswer`: a text of 1 to `DIALECT_REQUEST_MAX_BYTES` UTF-8 bytes
  * holding no control character but a line feed, no format character and no line or paragraph separator, or null where
  * the function writes no request for that object.
@@ -16,9 +18,11 @@
  * in its own process. Which engines are written here is
  * the engine's catalog entry, `requestWrittenOnServer` (src/lib/db/query-generators/index.ts), never a type.
  */
+import { ANSWER_LIST_MAX, type DialectRequestColumn, dialectRequestArguments } from "@libredb/provider-sdk/calls";
 import { GeneratorRefusedError } from "@/lib/db/query-generators";
 import { objectSegment } from "@/lib/db/query-generators/shared";
 import type { EngineRecord } from "@/lib/db/server-catalog";
+import type { ColumnSchema } from "@/lib/types";
 import { callPackageFunction } from "./package-functions";
 
 /** The request a dialect writes: a tree click's (`table`) or Generate Query's (`select`). */
@@ -48,8 +52,35 @@ export const NOT_WRITTEN_ON_SERVER_SENTENCE =
   "Studio writes this engine's requests in the browser: its query dialect names no request functions.";
 
 /**
+ * The sentence a request's columns are refused with where they are not a list of at most `ANSWER_LIST_MAX.columns`
+ * records, each holding a name and a type, both texts, and nothing else. The route and the library's writer both
+ * refuse with it, each as its own error.
+ */
+export const REQUEST_COLUMNS_SENTENCE = `"columns" must be a list of at most ${ANSWER_LIST_MAX.columns} columns, each a record of a name and a type, both texts`;
+
+/**
+ * Whether `value` is the columns a request is written from, as a caller outside Studio's process sends them: a list of
+ * at most `ANSWER_LIST_MAX.columns` (the bound a tree answer's columns are read to) plain records whose own members
+ * are exactly `name` and `type`, both texts. A record holding any other member is not one: it is refused, never
+ * trimmed.
+ */
+export function isRequestColumnList(value: unknown): value is readonly DialectRequestColumn[] {
+  if (!Array.isArray(value) || value.length > ANSWER_LIST_MAX.columns) return false;
+  return value.every((column: unknown) => {
+    if (typeof column !== "object" || column === null) return false;
+    const prototype: unknown = Object.getPrototypeOf(column);
+    if (prototype !== Object.prototype && prototype !== null) return false;
+    const keys = Reflect.ownKeys(column);
+    if (keys.length !== 2 || !keys.includes("name") || !keys.includes("type")) return false;
+    const { name, type } = column as Record<string, unknown>;
+    return typeof name === "string" && typeof type === "string";
+  });
+}
+
+/**
  * The request the package serving `engine` writes for the object at `path`, in `form`: the text the function its
- * dialect row names for that form answered, called with a frozen copy of `path` alone.
+ * dialect row names for that form answered, called with a frozen copy of `path` and of `columns`' names and types
+ * alone, the columns the caller holds for the object (an empty list where it holds none).
  *
  * @throws {Error} `objectSegment`'s sentence, for a path of no segments, before the package is called.
  * @throws {GeneratorRefusedError} With `PACKAGE_REQUEST_DECLINED_SENTENCE`, where the function answered null.
@@ -58,9 +89,14 @@ export const NOT_WRITTEN_ON_SERVER_SENTENCE =
  * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, or its row names no
  * function for `form`.
  */
-export function writePackageRequest(engine: EngineRecord, form: DialectRequestForm, path: readonly string[]): string {
+export function writePackageRequest(
+  engine: EngineRecord,
+  form: DialectRequestForm,
+  path: readonly string[],
+  columns: readonly Pick<ColumnSchema, "name" | "type">[],
+): string {
   objectSegment(path);
-  const request = callPackageFunction(engine, REQUEST_SLOTS[form], [path]);
+  const request = callPackageFunction(engine, REQUEST_SLOTS[form], dialectRequestArguments(path, columns));
   if (request === null) throw new GeneratorRefusedError(PACKAGE_REQUEST_DECLINED_SENTENCE);
   return request;
 }
