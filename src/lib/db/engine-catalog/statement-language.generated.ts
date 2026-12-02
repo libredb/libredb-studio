@@ -41,5 +41,4 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   snowflake: null,
   spark: null,
   trino: null,
-  weaviate: null,
 });

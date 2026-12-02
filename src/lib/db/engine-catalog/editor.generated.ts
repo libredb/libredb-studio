@@ -41,7 +41,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   snowflake: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   spark: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   trino: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  weaviate: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
 });
 
 /** Each fence alias, `editor.fenceAliases`, mapped to its engine, read by the legacy records and set rules (M-75). */
@@ -74,5 +73,4 @@ export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = 
   rediscli: "redis",
   s3api: "s3",
   snmpget: "snmp",
-  weaviateapi: "weaviate",
 });

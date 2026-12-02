@@ -28,7 +28,6 @@ export interface LegacyLanguageFamilies {
   readonly rediscli: ModuleLanguageFamily<"rediscli">;
   readonly s3api: ModuleLanguageFamily<"s3api">;
   readonly snmpget: ModuleLanguageFamily<"snmpget">;
-  readonly weaviateapi: ModuleLanguageFamily<"weaviateapi">;
 }
 
 /** The module languages besides Studio's reference language, one directory each under src/lib/agent/languages. */

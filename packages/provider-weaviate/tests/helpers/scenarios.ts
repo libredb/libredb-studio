@@ -1,11 +1,12 @@
 /**
  * The Weaviate provider's scenarios (#1566 spec 7.3): what the evidence harness drove through the legacy provider
- * against the live servers of docker/weaviate/README.md, and what the integration test replays from the captures it
- * wrote, under the package's tests/fixtures/.
+ * against the live servers of tests/fixtures/docker/README.md, and what the integration test replays from the captures
+ * it wrote, under the package's tests/fixtures/.
  *
  * A copy of Studio's tests/live/weaviate-scenarios.ts at the move's base, the data alone: a scenario is a service, a
- * credential and the calls to make, in order, each named by the legacy provider's member the capture recorded. Stage 2
- * of the move re-points the live harness here or replaces it. Pure data: importing this file opens nothing.
+ * credential and the calls to make, in order, each named by the legacy provider's member the capture recorded. The
+ * captures are kept as that harness wrote them (tests/fixtures/README.md), and a live server is checked through a
+ * built Studio by tests/live/. Pure data: importing this file opens nothing.
  */
 
 /** The live servers, as the compose file publishes them. */

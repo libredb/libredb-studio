@@ -106,3 +106,24 @@ test("a type-id whose statement language is declared as data has no agent leg fi
   expect(redis).not.toBeNull();
   expect(existsSync(redis?.overlay ?? "")).toBe(true);
 });
+
+test("weaviate lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-weaviate", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["weaviate", "weaviateapi"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("weaviate");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["weaviate"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "weaviate")).toMatchObject({
+    type: "weaviate",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "weaviateapi"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "weaviateapi"))).toBe(false);
+});

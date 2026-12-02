@@ -162,8 +162,8 @@
                 "sentence": "The request is longer than 4096 characters, the most an agent read takes: shorten it. Nothing was sent."
               },
               "empty": {
-                "code": "request",
-                "sentence": "The console text is empty: write a request line, a method and a route, and its JSON body. (line 1, column 1)"
+                "code": "empty",
+                "sentence": "The console text is empty: write a request line, a method and a route, and its JSON body. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
               }
             },
             "reader": "weaviateAgentRequest",
@@ -1298,17 +1298,17 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "e2ca14f982613014d599e49259f6fbbb8e25e05c2501cc5f5d0ca5510fadc752",
+          "languageSha256": "c581cdd972268516fb251c6d727a6aa0cedbaff7c162f1c6aec28ec9a9aac555",
           "connectionFieldClasses": []
         },
         "reasons": {
           "writeReach": "As Qdrant (#1566 spec 3.5): every console request is a read, the provider has no maintenance operation, and it refuses every route that is not a read, and every request that would wake a cold tenant, before any request.",
           "agentCredentialForm": "The agent's API key, sent instead of the connection's own.",
           "exposable": "As Milvus and Qdrant (#1566 spec 3.5): offered for the metadata tools, and for `run_weaviate_read`, which reads one metadata request under the agent's own boundary; inspect_schema lists a collection's properties and vectors and never its tenants or aliases.",
-          "statementRead": "Opened on its own: run_weaviate_read runs under the boundary agent mode uses, the provider's closed table of read requests and a key the server proves before every read to hold the viewer role's read actions only, answered through the metadata-only projection (docs/providers/weaviate.md section 15).",
+          "statementRead": "Opened on its own: run_weaviate_read runs under the boundary agent mode uses, the provider's closed table of read requests and a key the server proves before every read to hold the viewer role's read actions only, answered through the metadata-only projection (packages/provider-weaviate/docs/weaviate.md, \"Agent mode and MCP\").",
           "agentExecution": "The boundary is the provider's closed table of read requests, which can name no write, with a key the server proves a viewer before every request, so a connection with no key, an admin key, a role that writes and a server with RBAC off are refused; Studio's reader admits the meta, schema, shard, tenant, alias and node reads and a bare aggregate count, a COLD tenant is refused rather than woken, and every answer carries names, counts and flags only.",
           "readsSqlText": "A Weaviate console request is a request line and one JSON body, parsed by the shared console parser (#1566, spec 5.1).",
-          "decidesAlone": "The provider's guard.ts reads a console request with the parser the provider runs, and a v1 request only reads (#1566, spec 3.4).",
+          "decidesAlone": "Studio's confirmation gate reads the one route a console request matches, with the console's own grammar over the console data this manifest states, and every one of its 17 routes is a read, so no request asks (#1566, spec 3.4).",
           "languageSha256": "Weaviate: the provider's structural closed route table: 17 routes, every one a read (src/routes.ts), each request read by the console's own grammar and phase 0 before anything is sent (src/request.ts), so no write, batch, backup, user or role request, no GraphQL written by hand and no search that sends text or media to a model can be sent. Agent mode's reader admits the meta, schema, shard, tenant, alias and node reads and a bare aggregate count (src/metadata-request.ts); before every agent request the server proves the key holds only the viewer role's read actions, a COLD tenant is refused rather than woken, every answer is projected to names, counts and flags (src/metadata-read.ts), and a result past the row or byte budget is refused, never truncated."
         }
       },

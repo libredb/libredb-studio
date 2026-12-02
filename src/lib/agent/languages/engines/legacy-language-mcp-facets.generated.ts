@@ -15,7 +15,6 @@ import { RABBITREAD_MCP_FACET } from "@/lib/agent/languages/rabbitread/mcp";
 import { REDISCLI_MCP_FACET } from "@/lib/agent/languages/rediscli/mcp";
 import { S3API_MCP_FACET } from "@/lib/agent/languages/s3api/mcp";
 import { SNMPGET_MCP_FACET } from "@/lib/agent/languages/snmpget/mcp";
-import { WEAVIATEAPI_MCP_FACET } from "@/lib/agent/languages/weaviateapi/mcp";
 
 /** Each module language's MCP facet, or null where it has no MCP statement tool, read by `languages/mcp.ts`. */
 export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
@@ -38,5 +37,4 @@ export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
   rediscli: REDISCLI_MCP_FACET,
   s3api: S3API_MCP_FACET,
   snmpget: SNMPGET_MCP_FACET,
-  weaviateapi: WEAVIATEAPI_MCP_FACET,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageMcpFacet | null>>);

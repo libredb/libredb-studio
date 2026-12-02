@@ -3,6 +3,8 @@ import {
   ConsoleRefusal,
   consoleTokens,
   hasValue,
+  isTaggedFloat,
+  isTaggedInt,
   parseConsole,
   RequestRefusal,
   shownText,
@@ -182,10 +184,20 @@ function refuseLater(message: string, key: string | null = null): never {
 }
 
 /** The SDK's readers of a tagged value, each refusal raised under the rule its reader checks. */
-const { objectAt, listAt, stringAt, booleanAt, numberAt } = taggedReaders((message, key) =>
-  refuse("value-type", message, key),
-);
-const { integerAt } = taggedReaders((message, key) => refuse("integer", message, key));
+const typed = taggedReaders((message, key) => refuse("value-type", message, key));
+const { objectAt, listAt, stringAt, booleanAt, numberAt } = typed;
+const bounded = taggedReaders((message, key) => refuse("integer", message, key));
+
+/**
+ * An integer key's value: a value that is no number at all (a string, a boolean, a list, an object or null) is not of
+ * the key's type and is refused under `value-type`, as every other key's wrongly typed value is; a number written as a
+ * fraction, or an integer outside `min` to `max`, is refused under `integer`. Both refusals carry the SDK reader's own
+ * sentence.
+ */
+function integerAt(value: TaggedJson | undefined, where: string, min: number, max: number): number {
+  const reader = value !== undefined && !isTaggedInt(value) && !isTaggedFloat(value) ? typed : bounded;
+  return reader.integerAt(value, where, min, max);
+}
 const { wordAt } = taggedReaders((message, key) => refuse("word", message, key));
 
 /** The object's keys against the closed set of its schema: a refused key with its reason, an unknown key and a missing required key, each by name. */

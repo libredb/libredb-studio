@@ -1,7 +1,7 @@
 /**
  * The Weaviate record over what live servers answered (#1566 spec 7.3). Each capture under the package's
  * tests/fixtures/ is one scenario of tests/helpers/scenarios.ts, written by Studio's evidence harness against the
- * servers of docker/weaviate/README.md through the legacy provider: every request it sent, the answer it got, and what
+ * servers of tests/fixtures/docker/README.md through the legacy provider: every request it sent, the answer it got, and what
  * each call returned or threw.
  *
  * Here the served record is opened over a transport that answers from the capture (tests/helpers/scenario.ts) and

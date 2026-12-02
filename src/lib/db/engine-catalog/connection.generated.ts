@@ -72,7 +72,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   ] as const),
   spark: Object.freeze(["host", "port", "password", "database", "schema"] as const),
   trino: Object.freeze(["host", "port", "user", "password", "database", "schema"] as const),
-  weaviate: Object.freeze(["host", "port", "password"] as const),
 }) satisfies Readonly<Record<BundledEngineId, readonly FieldName[]>>;
 
 /** Each engine's own fields, `connection.declaredFields`, read by the legacy records and the grant reader. */
@@ -113,7 +112,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   snowflake: Object.freeze([] as const),
   spark: Object.freeze([] as const),
   trino: Object.freeze([] as const),
-  weaviate: Object.freeze([] as const),
 });
 
 /** Each engine's seed-only fields, `connection.seedOnly`, read by `SEED_ONLY_FIELDS` (CONTRACT.md, M-71). */
@@ -186,7 +184,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   snowflake: null,
   spark: null,
   trino: null,
-  weaviate: null,
 });
 
 /** Each engine's refused fields, `connection.refused`, read by `REFUSED_CONNECTION_FIELDS` (CONTRACT.md, M-71). */
@@ -245,9 +242,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
     user: "Apache Spark connections take no user: every Studio request uses one fixed Spark Connect user id, and Token is the credential. Clear User. Nothing was sent.",
   }),
   trino: Object.freeze({}),
-  weaviate: Object.freeze({
-    user: "Weaviate takes no user name: clear the connection's user, and put the API key or OIDC access token in the password. Nothing was sent.",
-  }),
 });
 
 /** Each engine's credential warnings, `connection.credentialWarnings`, read by `CREDENTIAL_WARNINGS` (M-71). */
@@ -335,13 +329,6 @@ export const BUNDLED_CREDENTIAL_WARNINGS = Object.freeze({
       password: "rustfsadmin",
       message:
         "This is the documented default credential a RustFS server starts with when RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY are not set, so anyone who knows RustFS can sign in with it. Set both on the server, or connect with an access key of your own.",
-    }),
-  ] as const),
-  weaviate: Object.freeze([
-    Object.freeze({
-      kind: "no-secret",
-      message:
-        "A Weaviate server with anonymous access on, its default, answers a request that carries no key and grants it every write, so a read-only seed without a key promises a boundary the server does not keep.",
     }),
   ] as const),
 }) satisfies Readonly<Partial<Record<BundledEngineId, readonly CredentialWarning[]>>>;

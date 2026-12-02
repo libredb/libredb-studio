@@ -72,7 +72,7 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data", () => {
+  test("the grants equal the legacy register row, and the reasons but the statementRead doc path and the decidesAlone reader, but the digest of the package's own language data", () => {
     const stated = engine?.grants;
     const consoleData = engine?.editor.language.consoleData;
     if (stated === undefined || engine?.statementLanguageData == null || consoleData === undefined)
@@ -87,10 +87,22 @@ describe("the manifest", () => {
       .digest("hex");
     expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
-    // The reasons keep the legacy paths until the switch rewrites them with the package's doc; the digest's own reason
-    // names what its review covered.
+    // The reasons are the legacy row's but two: statementRead names the package's doc in place of the legacy one, and
+    // decidesAlone names what decides confirmation under the console-route reader, the route a request matches in the
+    // console data, where the legacy reason named the legacy provider's guard.ts. The digest's own reason names what its
+    // review covered.
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons);
+    expect(reasons).toEqual({
+      ...legacyRow.reasons,
+      statementRead: legacyRow.reasons.statementRead.replace(
+        "docs/providers/weaviate.md section 15",
+        'packages/provider-weaviate/docs/weaviate.md, "Agent mode and MCP"',
+      ),
+      decidesAlone:
+        "Studio's confirmation gate reads the one route a console request matches, with the console's own grammar over the console data this manifest states, and every one of its 17 routes is a read, so no request asks (#1566, spec 3.4).",
+    });
+    expect(reasons.statementRead).not.toBe(legacyRow.reasons.statementRead);
+    expect(legacyRow.reasons.decidesAlone).toContain("guard.ts");
     expect(reviewed).toStartWith("Weaviate: the provider's structural closed route table: 17 routes, every one a read");
     expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
   });

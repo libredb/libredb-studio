@@ -468,13 +468,4 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "Trino SQL has no primary-key constraint.",
     ] as const),
   }),
-  weaviate: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Weaviate: Cannot generate table DDL. A collection's properties and vectors are declared through Weaviate's own schema API, not SQL DDL, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A collection's properties and vectors are declared through Weaviate's own schema API, not SQL DDL, so there is no column definition to change.",
-    ] as const),
-  }),
 });

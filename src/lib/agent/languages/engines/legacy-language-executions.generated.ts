@@ -27,5 +27,4 @@ export const LEGACY_LANGUAGE_EXECUTIONS = Object.freeze({
   rediscli: NO_TOOL_EXECUTION,
   s3api: NO_TOOL_EXECUTION,
   snmpget: NO_TOOL_EXECUTION,
-  weaviateapi: NO_TOOL_EXECUTION,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageExecutionPack>>);

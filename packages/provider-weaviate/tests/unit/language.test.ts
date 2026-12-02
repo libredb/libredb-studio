@@ -217,15 +217,16 @@ describe("the request form and its reader", () => {
       return same ? [] : [{ request, legacy: verdict, reading }];
     });
     expect(differing).toEqual([]);
-    // The form's own steps keep the legacy codes and sentences: past the bound, and blank.
+    // The form's bound keeps the legacy code and sentence. A blank request is refused by the form under the code and
+    // the sentence the reader declares for blank text, where the legacy admission answered `request`, so one code names
+    // one sentence whichever step refuses it.
     expect(form.refusals.tooLong).toEqual({
       code: legacy.admission.tooLong.code,
       sentence: legacy.admission.tooLong.message,
     });
-    expect(form.refusals.empty).toEqual({
-      code: legacy.admission.empty.code,
-      sentence: legacy.admission.empty.message,
-    });
+    expect(legacy.admission.empty.code).toBe("request");
+    expect(form.refusals.empty).toEqual(form.readerRefusals?.answered.find(({ code }) => code === "empty") as never);
+    expect(admit(" \n")).toEqual({ admitted: false, refusal: "empty" });
     expect(admit(`GET /v1/meta ${"/".repeat(form.maxCharacters)}`)).toEqual({
       admitted: false,
       refusal: "agent-too-large",
@@ -287,6 +288,16 @@ describe("the request form and its reader", () => {
       message:
         'The body takes no key "Qx7": Weaviate reads where, tenant, groupBy, limit, returnMetrics there and nothing else.',
     });
+  });
+
+  test("a value of the wrong type for an integer key is the value-type rule, and a number that is no integer within its bounds the integer rule", () => {
+    const search = (limit: string) => `POST /v1/search/Note/bm25 {"query": "x", "limit": ${limit}}`;
+    expect(admit(search('"5"'))).toEqual({ admitted: false, refusal: "value-type" });
+    expect(admit(search("true"))).toEqual({ admitted: false, refusal: "value-type" });
+    expect(admit(search("[5]"))).toEqual({ admitted: false, refusal: "value-type" });
+    expect(admit(search("0"))).toEqual({ admitted: false, refusal: "integer" });
+    expect(admit(search("1.5"))).toEqual({ admitted: false, refusal: "integer" });
+    expect(admit(search("1001"))).toEqual({ admitted: false, refusal: "integer" });
   });
 
   test("a declared sentence quotes no part of the request and ends as the legacy refusals of agent mode did", () => {

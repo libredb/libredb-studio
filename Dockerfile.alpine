@@ -54,6 +54,7 @@ COPY packages/provider-libsql/package.json ./packages/provider-libsql/
 COPY packages/provider-mqtt/package.json ./packages/provider-mqtt/
 COPY packages/provider-sparkplug/package.json ./packages/provider-sparkplug/
 COPY packages/provider-sqlite/package.json ./packages/provider-sqlite/
+COPY packages/provider-weaviate/package.json ./packages/provider-weaviate/
 RUN bun install --frozen-lockfile
 
 # Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers

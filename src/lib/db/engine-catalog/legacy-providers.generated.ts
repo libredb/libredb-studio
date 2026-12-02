@@ -49,5 +49,4 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
   snowflake: () => import("@/lib/db/providers/sql/snowflake/index").then((loaded) => loaded.SNOWFLAKE_LEGACY_PROVIDER),
   spark: () => import("@/lib/db/providers/sql/spark/index").then((loaded) => loaded.SPARK_LEGACY_PROVIDER),
   trino: () => import("@/lib/db/providers/sql/trino/index").then((loaded) => loaded.TRINO_LEGACY_PROVIDER),
-  weaviate: () => import("@/lib/db/providers/vector/weaviate/index").then((loaded) => loaded.WEAVIATE_LEGACY_PROVIDER),
 });

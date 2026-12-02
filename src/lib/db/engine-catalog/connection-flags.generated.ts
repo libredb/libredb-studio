@@ -40,7 +40,6 @@ export const BUNDLED_READS_TRUST_MATERIAL: Readonly<Record<BundledEngineId, bool
   snowflake: false,
   spark: false,
   trino: false,
-  weaviate: false,
 });
 
 /** Whether each engine's provider opens a connection string, `connection.connectionString.accepted` (M-71). */
@@ -81,7 +80,6 @@ export const BUNDLED_CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId
   snowflake: false,
   spark: false,
   trino: false,
-  weaviate: false,
 });
 
 /** Whether each engine's dialog offers a URI mode, `connection.connectionString.dialogOffersUri` (M-71). */
@@ -122,5 +120,4 @@ export const BUNDLED_DIALOG_OFFERS_URI: Readonly<Record<BundledEngineId, boolean
   snowflake: false,
   spark: false,
   trino: false,
-  weaviate: false,
 });
