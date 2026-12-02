@@ -1,8 +1,9 @@
 /**
  * One implementation: the row helpers, the shared SQL writing functions core exports and binds, the composed
  * statement primitives and catalog rows module of agent mode, the declared column types collector the legacy SQL
- * providers import, Studio's SQL span and word readers with the grammar compiler, the console's tagged JSON values and
- * the vector family's pure layer are the SDK's own, by identity,
+ * providers import, Studio's SQL span and word readers with the grammar compiler, the console's tagged JSON values, its
+ * bounds, lexer, refused route sentences and body readers, and the vector family's pure layer are the SDK's own, by
+ * identity,
  * so Studio and a provider package built on the same SDK version compute one answer, and core's `keyRowsByPosition`
  * adds only its error class to the SDK's rule.
  */
@@ -16,7 +17,11 @@ import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
 import * as catalogRows from "@/lib/agent/catalog-rows";
 import * as primitives from "@/lib/agent/composed-sql-primitives";
 import * as canonicalJson from "@/lib/db/canonical-json";
+import * as consoleBounds from "@/lib/db/console/bounds";
+import * as consoleLexer from "@/lib/db/console/lexer";
+import * as consoleRoutePattern from "@/lib/db/console/route-pattern";
 import * as taggedJson from "@/lib/db/console/tagged-json";
+import * as taggedReaders from "@/lib/db/console/tagged-readers";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { QueryError } from "@/lib/db/errors";
 import * as columnTypes from "@/lib/db/providers/sql/column-types";
@@ -195,6 +200,28 @@ describe("core's shared helpers are the SDK's", () => {
     }
     // The readers of a typed number check its tag by class, so a tag core's parser builds is the SDK's tag.
     expect(sdkConsole.isTaggedInt(taggedJson.taggedNumber("7"))).toBe(true);
+  });
+
+  test("each name core's bounds, lexer, route-pattern and tagged-readers modules export is the SDK's console entry's binding of that name", () => {
+    const modules: [string, Record<string, unknown>, readonly string[]][] = [
+      ["bounds", consoleBounds, ["exceedsUtf8Bytes", "utf8ByteLength"]],
+      ["lexer", consoleLexer, ["INITIAL_CONSOLE_STATE", "consoleLineStatesEqual", "tokenizeLine"]],
+      ["route-pattern", consoleRoutePattern, ["refusedRouteSentenceFor", "routePatternMatches"]],
+      ["tagged-readers", taggedReaders, ["hasValue", "isTaggedObject", "kindOf", "shownText", "taggedReaders"]],
+    ];
+    for (const [module, exported, expected] of modules) {
+      const names = Object.keys(exported).sort();
+      expect({ module, names }).toEqual({ module, names: [...expected] });
+      for (const name of names) {
+        const sdk = (sdkConsole as Record<string, unknown>)[name];
+        expect({ module, name, defined: sdk !== undefined, same: exported[name] === sdk }).toEqual({
+          module,
+          name,
+          defined: true,
+          same: true,
+        });
+      }
+    }
   });
 
   test("each name core's vector modules export is the SDK's vector entry's binding of that name", () => {

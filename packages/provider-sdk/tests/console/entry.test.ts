@@ -1,15 +1,38 @@
 /**
  * The console entry, `@libredb/provider-sdk/console`: the JSON values a console body is read into, each number kept
- * as the text it was typed as, each also exported by the package root.
+ * as the text it was typed as, and the console grammar, each also exported by the package root.
  */
 import { describe, expect, test } from "bun:test";
 import * as packageRoot from "@libredb/provider-sdk";
 import * as consoleEntry from "@libredb/provider-sdk/console";
 
 describe("the console entry", () => {
-  test("the console entry exports exactly its tagged JSON values, and the package root exports each by identity", () => {
+  test("the console entry exports exactly its tagged JSON values and its grammar, and the package root exports each by identity", () => {
     const names = Object.keys(consoleEntry).sort();
-    expect(names).toEqual(["checkIntRange", "isTaggedFloat", "isTaggedInt", "taggedNumber", "toJsonText"]);
+    expect(names).toEqual([
+      "ConsoleRefusal",
+      "INITIAL_CONSOLE_STATE",
+      "RequestRefusal",
+      "checkIntRange",
+      "consoleLineStatesEqual",
+      "consoleTokens",
+      "exceedsUtf8Bytes",
+      "hasValue",
+      "isTaggedFloat",
+      "isTaggedInt",
+      "isTaggedObject",
+      "kindOf",
+      "parseConsole",
+      "readConsoleBody",
+      "refusedRouteSentenceFor",
+      "routePatternMatches",
+      "shownText",
+      "taggedNumber",
+      "taggedReaders",
+      "toJsonText",
+      "tokenizeLine",
+      "utf8ByteLength",
+    ]);
     for (const name of names) {
       expect({
         name,

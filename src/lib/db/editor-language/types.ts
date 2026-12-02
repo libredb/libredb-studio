@@ -65,6 +65,7 @@ export interface EditorLanguageContribution {
   /**
    * What Format writes for the editor's text; absent, the tab has no Format button and the shortcut does nothing.
    * `grammar` is the connection's SQL grammar, which the SQL formatter reads its language from; the others ignore it.
+   * A console composed from data has the console formatter bound to its dialect where a route of it takes a body.
    */
   readonly format?: (text: string, grammar?: SqlGrammar) => string;
   /**

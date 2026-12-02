@@ -267,6 +267,8 @@ import { bundledClientCatalog, renderWithEngineCatalog as render } from "../help
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { formatConsole } from "@/lib/db/console/format";
+import { consoleDataOf, QDRANT_ROUTES as QDRANT_STAND_IN_ROUTES, QDRANT_STAND_IN } from "../helpers/console-stand-ins";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { FORMATTER_LANGUAGES, sqlTextOf } from "@/lib/db/sql-grammar";
@@ -859,6 +861,33 @@ describe("QueryEditor", () => {
     const formatBtn = queryByText("Format")!.closest("button");
     expect(formatBtn?.getAttribute("title")).toContain("Format Qdrant request");
     expect(formatBtn?.getAttribute("title")).not.toContain("SQL");
+  });
+
+  test("a served package engine's console stated as data offers Format, and formats as the console formatter", () => {
+    const monacoId = "acme-request";
+    const spec = { ...QDRANT_STAND_IN, maxTextBytes: 1_048_576 };
+    const { catalog } = plantedEditorEngine({
+      console: {
+        monacoId,
+        accent: "border-hue-teal/40",
+        consoleData: consoleDataOf(spec, QDRANT_STAND_IN_ROUTES),
+      },
+    });
+    const typed =
+      'POST /collections/docs/points/scroll\n{"limit":1,"filter":{"must":[{"key":"a","match":{"value":2}}]}}';
+    const onChange = mock(() => {});
+    const { queryByText, queryByTestId } = render(
+      React.createElement(QueryEditor, createDefaultProps({ onChange, language: monacoId as "sql", value: typed })),
+      { catalog },
+    );
+    const formatBtn = queryByText("Format")?.closest("button");
+    expect(formatBtn?.getAttribute("title")).toContain("Format Acme-request request");
+
+    fireEvent.click(queryByText("Format")!);
+    const formatted = formatConsole({ ...spec, id: monacoId }, typed);
+    expect(formatted).not.toBe(typed);
+    expect((queryByTestId("mock-monaco-editor") as HTMLTextAreaElement).value).toBe(formatted);
+    expect(onChange).toHaveBeenCalledWith(formatted);
   });
 
   // -----------------------------------------------------------------------
