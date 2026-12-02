@@ -20,6 +20,10 @@
  * `readPackageKeptStatement` runs a command redaction reader through the same entry: the reader is handed the statement
  * alone and its text is passed through, and every failure answers failed, logged once by engine, slot and kind.
  *
+ * `readPackageConfirmation` runs a statement language's confirmation reader through the same entry: the reader is
+ * handed the statement alone and its reading is passed through as Studio's frozen copy, and every failure, an operation
+ * its language does not declare among them, reads unreadable, logged once by engine, slot and kind.
+ *
  * Engines are planted (`acme<case>` ids), built from the SDK's minimal manifest with an SQL overlay naming eight of the
  * nine overlay functions, and the capture builder where a case states one, or with a text language read by its
  * package's reader (tests/helpers/declared-agent-language.ts, `acmetextData`) and granted under its digest, served
@@ -28,7 +32,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { CatalogRows, ComposedKindResolver } from "@libredb/provider-sdk/agent";
-import type { ProviderFunction } from "@libredb/provider-sdk/calls";
+import type { ConfirmationReading, ProviderFunction } from "@libredb/provider-sdk/calls";
 import { AgentComposedSqlError } from "@/lib/agent/composed-sql-primitives";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -39,6 +43,7 @@ import {
   callPackageFunction,
   checkPackageSeed,
   PackageFunctionError,
+  readPackageConfirmation,
   readPackageKeptStatement,
   readPackageRequest,
 } from "@/lib/provider-host/package-functions";
@@ -51,6 +56,7 @@ import {
   echoing,
   PLANTED_REDACTION_READER,
 } from "../../../helpers/planted-redaction-readers";
+import { confirmationCatalog, namingDrop } from "../../../helpers/planted-confirmation-readers";
 import { counting, readAcmeText } from "../../../helpers/planted-request-readers";
 import { namingSeedCheck, PLANTED_SEED_CHECK, refusing, throwing } from "../../../helpers/planted-seed-checks";
 
@@ -888,6 +894,155 @@ describe("readPackageKeptStatement", () => {
     ).toThrow(TypeError);
     const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
     expect(() => readPackageKeptStatement(legacy, "GET k")).toThrow(TypeError);
+    expect(counted.calls).toEqual([]);
+  });
+});
+
+const CONFIRMATION_READER = "/statementLanguageData/confirmation/function";
+
+/**
+ * A planted package engine whose statement language data names `PLANTED_CONFIRMATION_FUNCTION` as its confirmation
+ * reader, exported as `reader`, its language data reviewed by its register row.
+ */
+function confirmationEngine(reader: ProviderFunction): EngineRecord {
+  counter += 1;
+  return confirmationCatalog(`acmeconfirmation${counter}`, reader).record;
+}
+
+describe("readPackageConfirmation", () => {
+  test("a confirmation reader is handed the statement alone, and its reading is Studio's frozen copy", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const statement = `drop ${randomUUID()}`;
+      const answered = { kind: "operations", operations: ["drop"], typed: { type: "text", text: "all" } };
+      const counted = counting(answering(answered) as ProviderFunction);
+      const engine = confirmationEngine(counted.reader as ProviderFunction);
+      const reading = readPackageConfirmation(engine, statement);
+      expect(reading).toEqual(answered as ConfirmationReading);
+      expect(reading).not.toBe(answered);
+      expect(Object.isFrozen(reading)).toBe(true);
+      expect(counted.calls).toEqual([{ self: undefined, args: [statement] }]);
+      for (const other of [
+        { kind: "operations", operations: [] },
+        { kind: "unreadable" },
+        { kind: "refusal", sentence: "Send one statement per run." },
+      ]) {
+        expect(readPackageConfirmation(confirmationEngine(answering(other) as ProviderFunction), statement)).toEqual(
+          other as ConfirmationReading,
+        );
+      }
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a confirmation reader's failure reads unreadable, logged once by engine, slot and kind, and nothing it wrote", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const statement = `drop ${marker}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    const accessor = { kind: "operations" };
+    Object.defineProperty(accessor, "operations", { enumerable: true, get: () => [marker] });
+    const operations = (names: unknown, typed?: unknown) =>
+      answering(
+        typed === undefined
+          ? { kind: "operations", operations: names }
+          : { kind: "operations", operations: names, typed },
+      ) as ProviderFunction;
+    try {
+      const cases: [string, ProviderFunction, string][] = [
+        ["an Error", throwing(new Error(marker)), "threw"],
+        ["a text thrown", throwing(marker), "threw"],
+        [
+          "a composed SQL reason code",
+          throwing(Object.assign(new Error(marker), { reasonCode: "INVALID_STATEMENT" })),
+          "threw",
+        ],
+        ["a number", answering(42) as ProviderFunction, "wrong-form"],
+        ["null", answering(null) as ProviderFunction, "wrong-form"],
+        ["undefined", answering(undefined) as ProviderFunction, "wrong-form"],
+        ["a list", answering([{ kind: "unreadable" }]) as ProviderFunction, "wrong-form"],
+        ["a String object", answering(new String(marker)) as ProviderFunction, "wrong-form"],
+        ["a proxy", answering(new Proxy({ kind: "unreadable" }, {})) as ProviderFunction, "wrong-form"],
+        ["a resolved promise of a reading", () => Promise.resolve({ kind: "unreadable" }), "thenable"],
+        ["a rejected promise", () => Promise.reject(new Error(marker)), "thenable"],
+        ["an unknown kind", answering({ kind: marker }) as ProviderFunction, "wrong-form"],
+        ["an extra key", answering({ kind: "unreadable", note: marker }) as ProviderFunction, "wrong-form"],
+        ["an accessor member", answering(accessor) as ProviderFunction, "wrong-form"],
+        ["an undeclared operation", operations(["drop", "truncate"]), "undeclared-operation"],
+        ["a repeated operation", operations(["drop", "drop"]), "wrong-form"],
+        ["an operation off the form", operations([`drop ${marker}!`]), "wrong-form"],
+        ["257 operations", operations(Array.from({ length: 257 }, () => "drop")), "over-bound"],
+        ["a typed ask beside no operation", operations([], { type: "text", text: marker }), "wrong-form"],
+        [
+          "a typed text past its bound",
+          operations(["drop"], { type: "text", text: marker.padEnd(65_537, "x") }),
+          "over-bound",
+        ],
+        [
+          "257 targets",
+          operations(["drop"], { type: "connection-name", targets: Array.from({ length: 257 }, () => marker) }),
+          "over-bound",
+        ],
+        ["an empty sentence", answering({ kind: "refusal", sentence: "" }) as ProviderFunction, "empty"],
+        [
+          "a sentence past its bound",
+          answering({ kind: "refusal", sentence: marker.padEnd(2_001, "x") }) as ProviderFunction,
+          "over-bound",
+        ],
+        [
+          "a sentence holding a right-to-left override",
+          answering({ kind: "refusal", sentence: `${marker}\u202e` }) as ProviderFunction,
+          "format-character",
+        ],
+        [
+          "a sentence holding a line feed",
+          answering({ kind: "refusal", sentence: `${marker}\n` }) as ProviderFunction,
+          "control-character",
+        ],
+      ];
+      for (const [name, reader, kind] of cases) {
+        logged.mockClear();
+        const engine = confirmationEngine(reader);
+        const answer = readPackageConfirmation(engine, statement);
+        expect({ name, answer }).toEqual({ name, answer: { kind: "unreadable" } });
+        expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
+        expect({ name, line: logged.mock.calls[0]?.[0], named: logged.mock.calls[0]?.[1] }).toEqual({
+          name,
+          line: "[confirmation] A provider package's confirmation reader failed, so Studio asks for a confirmation of the statement.",
+          named: { engine: engine.id, slot: CONFIRMATION_READER, kind },
+        });
+        expect(JSON.stringify([logged.mock.calls, answer])).not.toContain(marker);
+      }
+      // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("a host defect is thrown before the reader is called", () => {
+    const counted = counting(namingDrop as ProviderFunction);
+    const engine = confirmationEngine(counted.reader as ProviderFunction);
+    // An engine no package serves, one whose language names another reader, and one whose row did not review its
+    // language data.
+    const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
+    expect(() => readPackageConfirmation(legacy, "drop x")).toThrow(TypeError);
+    const data = engine.statementLanguageData;
+    if (data === null) throw new Error("the planted engine states no language data");
+    const otherReader = {
+      ...engine,
+      statementLanguageData: { ...data, confirmation: { ...data.confirmation, reader: "names-no-operation" } },
+    } as EngineRecord;
+    expect(() => readPackageConfirmation(otherReader, "drop x")).toThrow(TypeError);
+    const unreviewed = { ...engine, grants: { ...engine.grants, reviewedLanguage: false } } as EngineRecord;
+    expect(() => readPackageConfirmation(unreviewed, "drop x")).toThrow(TypeError);
     expect(counted.calls).toEqual([]);
   });
 });

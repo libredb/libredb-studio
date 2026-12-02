@@ -29,6 +29,7 @@ import {
 } from "@/lib/db/engine-catalog/projection";
 import { BUNDLED_CLAIM_REQUESTS } from "@/lib/db/engine-catalog/claims.generated";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
+import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { composeDeclaredFieldRoles } from "@/lib/db/declared-field-roles";
 import { boundFunction } from "@/lib/db/function-table";
@@ -110,6 +111,14 @@ const EVERY_GRAMMAR_REVIEWED = Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id
 >;
 
 /**
+ * Whether each shipped engine's statement language data, where its declaration states some, is the data its legacy row
+ * reviewed: true exactly where it states data, by construction, as its grammar is.
+ */
+const LANGUAGE_REVIEWED = Object.fromEntries(
+  SHIPPED_DATABASE_TYPES.map((id) => [id, BUNDLED_STATEMENT_LANGUAGE_DATA[id as BundledEngineId] !== null]),
+) as Readonly<Record<DatabaseType, boolean>>;
+
+/**
  * Each member of an engine's grants, for every shipped engine: the register's legacy rows of the member where the grant
  * is the row, and, for a member the grant reader derives, that derivation written here from the rows.
  */
@@ -166,6 +175,7 @@ const GRANT_TABLES: Readonly<Record<keyof EngineRecord["grants"], Readonly<Recor
   confirmExemptForms: legacyRegisterTable("confirmExemptForms"),
   decidesAlone: legacyRegisterTable("decidesAlone"),
   reviewedGrammar: EVERY_GRAMMAR_REVIEWED,
+  reviewedLanguage: LANGUAGE_REVIEWED,
 };
 
 /** The grant members the grant reader builds as a new value rather than handing on its row's own. */

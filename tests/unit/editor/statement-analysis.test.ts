@@ -16,10 +16,12 @@ import {
   typedConfirmationExpected,
 } from "@/lib/editor/statement-analysis";
 import { editorLanguageOf } from "@/lib/editor/tab-language";
-import type { GateGrants } from "@/lib/db/statement-language-row";
+import { type GateGrants, rowRefusal } from "@/lib/db/statement-language-row";
+import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import {
   grantsWithoutGrammarDefect,
   readingOfEngine,
+  readingOfRecord,
   type StatementReading,
   statementAsks,
   unreadableRun,
@@ -45,6 +47,9 @@ import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
 import { TRIGGER_BODY_SCRIPT } from "../../helpers/planted-sql-grammar";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
+import { confirmationCatalog, DROP_CONFIRMATION } from "../../helpers/planted-confirmation-readers";
+import { answering } from "../../helpers/planted-redaction-readers";
+import { counting } from "../../helpers/planted-request-readers";
 
 /**
  * One row per acceptance case of #2204, section 5 (the HTTP rows aside), with its expected answer as the issue states
@@ -1180,5 +1185,36 @@ describe("confirmationVerdict of a package engine's reading", () => {
         ]);
       }
     }
+  });
+});
+
+describe("the browser's reading of an engine whose confirmation reader is its package's", () => {
+  test("the browser's row of a package-function engine asks about every statement and states no ask and no refusal", () => {
+    // The server's reader names nothing for any text, so every difference below is the browser's row asking.
+    const counted = counting(answering({ kind: "operations", operations: [] }) as ProviderFunction);
+    const { record, entry } = confirmationCatalog("acmebrowserconfirm", counted.reader as ProviderFunction, {
+      confirmation: { ...DROP_CONFIRMATION, maxTextBytes: 4096 },
+    });
+    const browser = readingOfEngine(entry);
+    const server = readingOfRecord(record);
+    for (const text of ["read x", "drop x", "SELECT 1", ""]) {
+      expect([text, confirmationVerdict(text, browser, "Keys")]).toEqual([
+        text,
+        { decision: "confirm", unreadable: false, typedConfirmation: null },
+      ]);
+      expect([text, rowRefusal(browser.row, text)]).toEqual([text, undefined]);
+      expect([text, browser.row?.typedConfirmation, browser.row?.refuse, browser.row?.refusesOnServer]).toEqual([
+        text,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      // The server's reading of the same record runs it.
+      expect([text, confirmationVerdict(text, server, "Keys").decision]).toEqual([text, "run"]);
+    }
+    // The declared bound is the browser's as well, so an oversize text is refused before it is sent.
+    expect(rowRefusal(browser.row, "x".repeat(4097))).toStartWith("The statement is 4097 bytes");
+    // The browser's reading never called the package's reader: only the server's did.
+    expect(counted.calls).toHaveLength(4);
   });
 });

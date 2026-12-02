@@ -2452,6 +2452,7 @@ describe("a package engine's register row", () => {
     confirmExemptForms: [],
     decidesAlone: false,
     reviewedGrammar: false,
+    reviewedLanguage: false,
   };
 
   /**
@@ -2534,6 +2535,7 @@ describe("a package engine's register row", () => {
       confirmExemptForms: [],
       decidesAlone: false,
       reviewedGrammar: false,
+      reviewedLanguage: false,
     });
     expect(Object.isFrozen(granted)).toBe(true);
 
@@ -2882,7 +2884,9 @@ describe("a package engine's register row", () => {
     expect(declaredLanguageSha256(changedManifest)).not.toBe(reviewed);
     const unreviewed = grantsOf([changed], rowOf(changed, reviewed), "acmedata");
     expect(looseningOf(unreviewed)).toEqual(NONE);
-    expect({ ...unreviewed, ...looseningOf(granted) }).toEqual(granted);
+    // The fact that the row reviewed the data, no grant, follows the data too.
+    expect([granted.reviewedLanguage, unreviewed.reviewedLanguage]).toEqual([true, false]);
+    expect({ ...unreviewed, ...looseningOf(granted), reviewedLanguage: true }).toEqual(granted);
     // A row stating the digest of other data: none of the three.
     expect(looseningOf(grantsOf([data], rowOf(data, declaredLanguageSha256(changedManifest)), "acmedata"))).toEqual(
       NONE,

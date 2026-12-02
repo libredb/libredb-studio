@@ -769,6 +769,7 @@ describe("each projection of the admitted declarations, built with and without a
       confirmExemptForms: [],
       decidesAlone: false,
       reviewedGrammar: false,
+      reviewedLanguage: false,
     });
     // Every shipped engine's declared grammar is the one its row reviewed.
     expect(SHIPPED_DATABASE_TYPES.filter((id) => !shipped[id]?.reviewedGrammar)).toEqual([]);

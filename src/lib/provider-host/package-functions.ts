@@ -60,6 +60,20 @@
  * a register row keyed by the package's name, version and digest gives under the grammar it reviewed, so the reader
  * called is the code that row reviewed.
  *
+ * A statement language's confirmation reader is called through `readPackageConfirmation`, never `callPackageFunction`:
+ * its failure ends no call but asks for a confirmation of the statement. It is handed the statement's text alone, and
+ * answers a reading of the SDK's `confirmation-reading` form: the operations the statement runs, each one its language
+ * declares, unreadable, or a refusal's sentence. Any failure, a throw of any value, a composed SQL reason code among
+ * them, an answer the check refuses or an operation its language does not declare, reads as unreadable, so the gate
+ * asks, logged once by engine, slot and kind, nothing the package wrote or the statement held among them; no failure is
+ * read as a run or as a refusal. It is called only for an engine whose register row, keyed by the package's name,
+ * version and digest, reviewed the statement language data that names the reader (`EngineGrants.reviewedLanguage`), so
+ * the reader called is the code that row reviewed and is trusted as the package's provider code is: a reviewed reader
+ * that names no operation for a statement that destroys data runs it with no prompt, as a reviewed `names-no-operation`
+ * language that decides alone does, and only the grant of `decidesAlone` lets its reading stand without the SQL reading
+ * in front of it. It runs on Studio's server only, through the engine record's statement language row
+ * (src/lib/db/statement-language-row.ts), which hands it a text only within its bound; the browser never runs it.
+ *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
  * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
@@ -77,6 +91,7 @@ import {
 import {
   type AnsweredFunctionSlot,
   checkFunctionAnswer,
+  type ConfirmationReading,
   type DialectRequestColumn,
   type FunctionAnswer,
   type FunctionAnswerRefusal,
@@ -117,6 +132,7 @@ export interface PackageFunctionArguments {
   readonly "/editor/dialect/requestFunctions/select": PackageFunctionArguments["/editor/dialect/requestFunctions/table"];
   readonly "/connection/connectionString/seedCheck": readonly [entry: SeedCheckEntry];
   readonly "/sqlText/redaction/reader": readonly [text: string];
+  readonly "/statementLanguageData/confirmation/function": readonly [text: string];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -128,13 +144,16 @@ const SEED_CHECK_SLOT = "/connection/connectionString/seedCheck";
 /** The slot of a command redaction reader, read through `readPackageKeptStatement` alone. */
 const REDACTION_SLOT = "/sqlText/redaction/reader";
 
+/** The slot of a statement language's confirmation reader, read through `readPackageConfirmation` alone. */
+const CONFIRMATION_SLOT = "/statementLanguageData/confirmation/function";
+
 /**
- * A slot `callPackageFunction` binds: every bound slot but the request reader's, the seed check's and the command
- * redaction reader's.
+ * A slot `callPackageFunction` binds: every bound slot but the request reader's, the seed check's, the command
+ * redaction reader's and the confirmation reader's.
  */
 export type ComposingFunctionSlot = Exclude<
   AnsweredFunctionSlot,
-  typeof READER_SLOT | typeof SEED_CHECK_SLOT | typeof REDACTION_SLOT
+  typeof READER_SLOT | typeof SEED_CHECK_SLOT | typeof REDACTION_SLOT | typeof CONFIRMATION_SLOT
 >;
 
 /** How a package's function failed: it threw, or its answer was refused. */
@@ -151,6 +170,12 @@ export type PackageReadingFailure = PackageFunctionFailure | "undeclared-refusal
  * engine's seed entry may not write.
  */
 export type PackageSeedFailure = PackageFunctionFailure | "undeclared-field";
+
+/**
+ * How a confirmation reading failed: as a function fails, or, read by Studio past the answer's form, an operation its
+ * language does not declare.
+ */
+export type PackageConfirmationFailure = PackageFunctionFailure | "undeclared-operation";
 
 /** The line an agent overlay function's failure is logged under. */
 const AGENT_FAILURE_LINE = "[agent] A provider package's function failed, so Studio composed nothing from it.";
@@ -170,6 +195,10 @@ const SEED_FAILURE_LINE = "[seed] A provider package's seed check failed, so Stu
 const REDACTION_FAILURE_LINE =
   "[query-events] A provider package's command redaction reader failed, so the query event log kept nothing of the statement.";
 
+/** The line a confirmation reader's failure is logged under. */
+const CONFIRMATION_FAILURE_LINE =
+  "[confirmation] A provider package's confirmation reader failed, so Studio asks for a confirmation of the statement.";
+
 /** What each bound slot is for, in Studio's words. */
 const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "its catalog read of columns",
@@ -186,6 +215,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/editor/dialect/requestFunctions/select": "its Generate Query request",
   "/connection/connectionString/seedCheck": "its seed check",
   "/sqlText/redaction/reader": "its command redaction reader",
+  "/statementLanguageData/confirmation/function": "its confirmation reader",
 });
 
 /** How a function failed, in Studio's words. */
@@ -202,8 +232,8 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
 /**
  * The line a failure is logged under, by slot: an editor's request functions are not the agent's, so they are logged
  * under their own prefix, every slot of the agent overlay under the agent's, the request reader under the agent's
- * with the refusal Studio answered in its place, the seed check under the seed load's, and the command redaction reader
- * under the query event log's.
+ * with the refusal Studio answered in its place, the seed check under the seed load's, the command redaction reader
+ * under the query event log's, and the confirmation reader under the confirmation gate's.
  */
 const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
@@ -220,6 +250,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/editor/dialect/requestFunctions/select": EDITOR_FAILURE_LINE,
   "/connection/connectionString/seedCheck": SEED_FAILURE_LINE,
   "/sqlText/redaction/reader": REDACTION_FAILURE_LINE,
+  "/statementLanguageData/confirmation/function": CONFIRMATION_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */
@@ -281,7 +312,7 @@ function thrownReasonCode(thrown: unknown): AgentComposedSqlDenyCode | undefined
 function logFailure(
   engine: string,
   slot: AnsweredFunctionSlot,
-  kind: PackageReadingFailure | PackageSeedFailure,
+  kind: PackageReadingFailure | PackageSeedFailure | PackageConfirmationFailure,
 ): void {
   const named = { engine, slot, kind };
   logger.error(FAILURE_LINES[slot], named);
@@ -320,7 +351,7 @@ type Invocation<Slot extends AnsweredFunctionSlot> =
  * states no name at it, or admission copied no function under that name.
  */
 function invokePackageFunction<Slot extends AnsweredFunctionSlot>(
-  engine: EngineRecord,
+  engine: Pick<EngineRecord, "id" | "source">,
   slot: Slot,
   args: PackageFunctionArguments[Slot],
 ): Invocation<Slot> {
@@ -510,6 +541,61 @@ export function readPackageKeptStatement(engine: EngineRecord, text: string): Pa
   if (invoked.kind === "read") return { kind: "read", statement: invoked.answer };
   logFailure(engine.id, REDACTION_SLOT, invoked.kind === "threw" ? "threw" : invoked.refusal);
   return { kind: "failed" };
+}
+
+/** The reading of a statement a confirmation reader failed to read: Studio asks for a confirmation of it. */
+const UNREADABLE: ConfirmationReading = Object.freeze({ kind: "unreadable" });
+
+/**
+ * Reads the statement `text` of `engine`'s statement language with the confirmation reader its package exports, the
+ * function its language data names (`statementLanguageData.confirmation.function`, under the `package-function`
+ * reader), through the same entry as `callPackageFunction`: the reader is called synchronously in Studio's process,
+ * with `this` undefined and the text as its one argument, and its answer is held to the slot's form. A reading whose
+ * operations are each one its language declares (`confirmation.operations`), an unreadable reading and a refusal are
+ * answered as Studio's frozen copy; every failure, a throw of any value, a composed SQL reason code among them, an
+ * answer the check refuses, or an operation the language does not declare, answers unreadable, logged once by engine,
+ * slot and kind and nothing the reader wrote or the statement held, so the gate asks and never runs or refuses on it.
+ *
+ * `engine` is the record's identity, source, grants and language data, so the server's composer binds the reader before
+ * it freezes the record. It is called only where the engine's register row reviewed the language data that names the
+ * reader (`grants.reviewedLanguage`), and only through the record's statement language row, which hands it a text of at
+ * most `CONFIRMATION_TEXT_MAX_BYTES` UTF-8 bytes and within its language's own bound.
+ *
+ * No worker runs it and no timeout bounds it: a reader that never returns blocks the process, as any in-process package
+ * code can; its cost is held by the text bound above, and it is called once per statement a run or an analysis reads.
+ *
+ * @throws {TypeError} A host defect: `engine` is served by no package, its language data names another reader or none,
+ * its register row did not review that data, or, as `callPackageFunction`'s, it states no name at the slot or admission
+ * copied no function by that name.
+ */
+export function readPackageConfirmation(
+  engine: Pick<EngineRecord, "id" | "source" | "grants" | "statementLanguageData">,
+  text: string,
+): ConfirmationReading {
+  if (engine.source.package === null) {
+    throw new TypeError(`readPackageConfirmation: the engine ${engine.id} is served by no provider package`);
+  }
+  const data = engine.statementLanguageData;
+  if (data === null || data.confirmation.reader !== "package-function") {
+    throw new TypeError(`readPackageConfirmation: the engine ${engine.id} names no package confirmation reader`);
+  }
+  if (!engine.grants.reviewedLanguage) {
+    throw new TypeError(
+      `readPackageConfirmation: the engine ${engine.id}'s register row did not review the language data that names its reader`,
+    );
+  }
+  const invoked = invokePackageFunction(engine, CONFIRMATION_SLOT, [text]);
+  let kind: PackageConfirmationFailure;
+  if (invoked.kind === "read") {
+    const reading = invoked.answer;
+    const declared: readonly string[] = data.confirmation.operations;
+    if (reading.kind !== "operations" || reading.operations.every((name) => declared.includes(name))) return reading;
+    kind = "undeclared-operation";
+  } else {
+    kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
+  }
+  logFailure(engine.id, CONFIRMATION_SLOT, kind);
+  return UNREADABLE;
 }
 
 /** The slot of a catalog capture's builder. */

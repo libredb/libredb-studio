@@ -171,6 +171,17 @@ describe("client modules reach no server module", () => {
     for (const file of READER_MODULES) expect(descriptors).toContain(file);
   });
 
+  test("no client module reaches a bound confirmation reader", () => {
+    const ENTRY_MODULE = "src/lib/provider-host/package-functions.ts";
+    // The browser's gate compiles its rows with the same resolver the server's composer calls: neither reaches the
+    // entry that calls a package's reader, so the browser holds no reader to call.
+    for (const entry of [...ENTRIES, "src/lib/db/statement-language-row.ts", "src/lib/db/destructive-commands.ts"]) {
+      expect({ entry, reached: walk(entry).includes(ENTRY_MODULE) }).toEqual({ entry, reached: false });
+    }
+    // The control: the server catalog's composer, which binds the reader into a record's row, reaches it.
+    expect(walk("src/lib/db/server-catalog-compose.ts")).toContain(ENTRY_MODULE);
+  });
+
   test("a type-only edge is erased, in both of its spellings", () => {
     expect(valueSpecifiers('import type { A } from "x";')).toEqual([]);
     expect(valueSpecifiers('import { type A, type B } from "x";')).toEqual([]);

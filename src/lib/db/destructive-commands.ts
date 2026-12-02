@@ -34,8 +34,10 @@ import type { DatabaseType } from "@/lib/types";
  *
  * An engine whose declaration states its statement language as data (`statementLanguageData`) has its row compiled
  * from that data instead, and no row in the table below: the browser compiles it from the confirmation part the
- * engine's catalog entry carries (`engineStatementLanguageRow`), and the server's records from the declared data. The
- * browser's readers take the engine's catalog entry (`ClientEngine` in src/lib/catalog/client-catalog.ts), never a
+ * engine's catalog entry carries (`engineStatementLanguageRow`), and the server's records from the declared data. A
+ * language whose reader is its package's own (`package-function`) is read on the server only: the browser holds no
+ * package code, so the row it compiles cannot tell what any text runs, asks about every statement and states no typed
+ * ask and no refusal, and the server's run gate answers the verdict. The browser's readers take the engine's catalog entry (`ClientEngine` in src/lib/catalog/client-catalog.ts), never a
  * type, so this module reads no statement language data of its own.
  *
  * Each engine's row is declared in its statement language's core family module, `destructive.ts` under
@@ -129,7 +131,14 @@ export function engineStatementLanguageRow(engine: ClientEngine): DestructiveVoc
   const compiled = COMPILED_ROWS.get(engine);
   if (compiled !== undefined && codeRow === null) return compiled;
   const { tabEditor, language } = engine.client.editor;
-  const row = statementLanguageRow(engine.id, part, statedConsole(tabEditor.monacoId, language.consoleData), codeRow);
+  // The browser holds no package code, so a language whose reader is its package's compiles to a row that asks.
+  const row = statementLanguageRow(
+    engine.id,
+    part,
+    statedConsole(tabEditor.monacoId, language.consoleData),
+    codeRow,
+    null,
+  );
   COMPILED_ROWS.set(engine, row);
   return row;
 }

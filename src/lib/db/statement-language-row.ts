@@ -1,4 +1,5 @@
-import type { ConsoleData, OperationReaderKind, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import { CONFIRMATION_TEXT_MAX_BYTES, type ConfirmationReading } from "@libredb/provider-sdk/calls";
+import type { ConsoleData, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { consoleRouteReader } from "@/lib/db/console-route-reader";
 import type { DestructiveVocabulary, OperationReader } from "@/lib/db/destructive-vocabulary";
@@ -15,11 +16,21 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
  * `statementLanguageRow` is the one answer to which row an engine has: the row compiled from the statement language
  * data its declaration states, else Studio's code row of a legacy engine whose language is still a module of Studio's,
  * else none. Both composers of the server's engine records call it, so a record holds its row (`EngineRecord` in
- * `./server-catalog.ts`), and the browser's gate compiles its own copy from the engine's catalog entry. This module
- * imports types and core's engine-neutral `console-route` reader (`./console-route-reader.ts`) only, and names no
- * engine and no language, so the gate reads every engine's row through the same steps, in the browser and on the
- * server.
+ * `./server-catalog.ts`), and the browser's gate compiles its own copy from the engine's catalog entry. A language
+ * whose reader is its package's own (`package-function`) is read by that reader on the server only: the server's
+ * composer hands the row the bound reader, and the browser, which holds no package code, compiles a row that cannot
+ * tell what any text runs, so its gate asks about every statement and the server's run gate gives the verdict. This
+ * module imports types, the SDK's bound of a confirmation reader's text and core's engine-neutral `console-route`
+ * reader (`./console-route-reader.ts`) only, and names no engine and no language, so the gate reads every engine's row
+ * through the same steps, in the browser and on the server.
  */
+
+/**
+ * A package's confirmation reader as the server's composer binds it: handed a statement's text alone, it answers the
+ * reading Studio holds to its form, every failure of the package's function read as `unreadable`
+ * (`readPackageConfirmation` in src/lib/provider-host/package-functions.ts).
+ */
+export type PackageConfirmationReader = (text: string) => ConfirmationReading;
 
 /** The confirmation part of statement language data, the one member a row is compiled from. */
 type ConfirmationPart = Pick<NonNullable<StatementLanguageData>, "confirmation">;
@@ -41,25 +52,96 @@ export function statedConsole(monacoId: string, data: ConsoleData | undefined): 
   return data === undefined ? null : Object.freeze({ monacoId, data });
 }
 
-/** A reader's two functions: what it names of a text, and, where it states one, why it refuses a text. */
+/**
+ * A reader's functions: what it names of a text and, where it states them, what it asks the person to type, why it
+ * refuses a text, and that the server's run gate reads that refusal.
+ */
 interface CompiledReader {
   readonly read: OperationReader;
+  readonly typedConfirmation?: (text: string) => TypedConfirmationAsk | undefined;
   readonly refuse?: (text: string) => string | undefined;
+  readonly refusesOnServer?: true;
+}
+
+/** The reading of a text no package reader is handed: Studio cannot tell what it runs, so the gate asks. */
+const UNREADABLE: ConfirmationReading = Object.freeze({ kind: "unreadable" });
+
+/**
+ * The reader of a `package-function` language over `packageReader`, the package's confirmation reader as the server's
+ * composer binds it: each of the row's readers reads one reading of a text, `read` its operations (none where it is
+ * unreadable or a refusal, so the gate asks about it), `typedConfirmation` its typed ask, and `refuse` its refusal's
+ * sentence, which the server's run gate reads (`refusesOnServer`).
+ *
+ * The reader is handed a text only where its UTF-8 length is at most `maxTextBytes`, the language's declared bound,
+ * and at most `CONFIRMATION_TEXT_MAX_BYTES`, the SDK's ceiling, which bounds the one call no worker or timeout bounds; a
+ * longer text is read as unreadable, so the gate asks and nothing is typed or refused by the reader. Because the bound
+ * is here, no caller's order (a route that reads its own text bound after the gate) can hand the reader a longer text.
+ *
+ * The three readers of one verdict share one call: the last text the row read, for any caller, and its reading are
+ * kept, and a text equal to it is answered from them, so `read`, `typedConfirmation` and `refuse` of one statement
+ * call the reader once and log one failure, and the same text read again at once is not read twice. The key is the text alone, which is right only because the reader is handed the text alone: a change
+ * that hands the reader anything else must add it to the key. A text that misses calls the reader again, so no answer
+ * depends on what was kept.
+ */
+function packageFunctionReader(maxTextBytes: number | null, packageReader: PackageConfirmationReader): CompiledReader {
+  const bound =
+    maxTextBytes === null ? CONFIRMATION_TEXT_MAX_BYTES : Math.min(maxTextBytes, CONFIRMATION_TEXT_MAX_BYTES);
+  let last: { readonly text: string; readonly reading: ConfirmationReading } | null = null;
+  const readingOf = (text: string): ConfirmationReading => {
+    if (last !== null && last.text === text) return last.reading;
+    // Every UTF-16 code unit encodes to at least one byte, so a longer text is past the bound uncounted.
+    const handed = text.length <= bound && utf8Bytes(text) <= bound;
+    const reading = handed ? packageReader(text) : UNREADABLE;
+    last = { text, reading };
+    return reading;
+  };
+  return {
+    read: (text) => {
+      const reading = readingOf(text);
+      return reading.kind === "operations" ? reading.operations : undefined;
+    },
+    typedConfirmation: (text) => {
+      const reading = readingOf(text);
+      return reading.kind === "operations" ? reading.typed : undefined;
+    },
+    refuse: (text) => {
+      const reading = readingOf(text);
+      return reading.kind === "refusal" ? reading.sentence : undefined;
+    },
+    refusesOnServer: true,
+  };
 }
 
 /**
- * Core's engine-neutral reader of the kind `reader` (`OperationReaderKind` of the manifest schema), for engine `engine`
- * stating `console`:
+ * The reader of the kind the confirmation part `confirmation` of engine `engine` names (`OperationReaderKind` of the
+ * manifest schema), stating `console`, with `packageReader` the package's bound confirmation reader or null:
  * - `names-no-operation` reads a request language whose statements name no operation, so it names none for any text
  *   and reads no console;
  * - `console-route` reads the console the engine states as data (`consoleRouteReader`), naming the class of the route
- *   a text matches and refusing a text its grammar refuses with the grammar's sentence.
+ *   a text matches and refusing a text its grammar refuses with the grammar's sentence;
+ * - `package-function` reads with the package's own reader where the server's composer binds one
+ *   (`packageFunctionReader`); with none, in the browser or for an engine whose register row did not review the
+ *   language data, it cannot tell what any text runs: it names nothing, so the gate asks about every statement, and it
+ *   asks nothing typed and refuses nothing.
  *
  * @throws {Error} Naming the engine, a host defect, for `console-route` with no console: admission refuses that
- * declaration (`console-route-without-console`). Naming the engine and the kind, for a kind core does not hold: the
- * manifest schema's enum holds only core's kinds, so an admitted declaration never names another.
+ * declaration (`console-route-without-console`). Naming the engine and the kind, for a package reader handed for a
+ * kind other than `package-function`: only the server's composer binds one, for that kind alone. Naming the engine and
+ * the kind, for a kind core does not hold: the manifest schema's enum holds only these kinds, so an admitted
+ * declaration never names another.
  */
-function readerOf(engine: string, reader: OperationReaderKind, console: StatedConsole | null): CompiledReader {
+function readerOf(
+  engine: string,
+  confirmation: ConfirmationPart["confirmation"],
+  console: StatedConsole | null,
+  packageReader: PackageConfirmationReader | null,
+): CompiledReader {
+  const { reader } = confirmation;
+  if (packageReader !== null && reader !== "package-function") {
+    throw new Error(
+      `The engine ${JSON.stringify(engine)} is handed a package confirmation reader for the operation reader kind ${JSON.stringify(reader)}: a host defect, since only the package-function reader is bound to one.`,
+    );
+  }
   switch (reader) {
     case "names-no-operation":
       return { read: () => [] };
@@ -70,6 +152,10 @@ function readerOf(engine: string, reader: OperationReaderKind, console: StatedCo
         );
       }
       return consoleRouteReader(console.monacoId, console.data);
+    case "package-function":
+      return packageReader === null
+        ? { read: () => undefined }
+        : packageFunctionReader(confirmation.maxTextBytes, packageReader);
     default:
       throw new Error(
         `The engine ${JSON.stringify(engine)} declares the operation reader kind ${JSON.stringify(reader)}, which core does not hold: a host defect, since admission validates the kind against the manifest schema.`,
@@ -78,21 +164,34 @@ function readerOf(engine: string, reader: OperationReaderKind, console: StatedCo
 }
 
 /**
- * The row compiled from statement language data `data` engine `engine` declares beside `console`: its operations as a
- * frozen set, core's reader of the kind it names (`readerOf`) with that reader's refusal where it states one, its
- * decides-alone claim as declared, `safetyAnalysis: false` only where it declares false, since the row's shape reads an
- * absent key as sending, and `maxTextBytes` only where it states a bound. The row states no typed confirmation, which
- * the data cannot state. A frozen `Set` still answers `add`: its type is `ReadonlySet` and no reader writes it.
+ * The row compiled from statement language data `data` engine `engine` declares beside `console`, with `packageReader`
+ * its package's bound confirmation reader or null: its operations as a frozen set, the reader of the kind it names
+ * (`readerOf`) with that reader's typed ask, refusal and server refusal where it states them, its decides-alone claim as
+ * declared, `safetyAnalysis: false` only where it declares false, since the row's shape reads an absent key as
+ * sending, and `maxTextBytes` only where it states a bound. Only a package's own reader states a typed ask, which the
+ * data itself cannot state. A frozen `Set` still answers `add`: its type is `ReadonlySet` and no reader writes it.
  *
  * @throws {Error} `readerOf`'s host defects.
  */
-function compiledRow(engine: string, data: ConfirmationPart, console: StatedConsole | null): DestructiveVocabulary {
-  const { operations, reader, decidesAlone, safetyAnalysis, maxTextBytes } = data.confirmation;
-  const { read, refuse } = readerOf(engine, reader, console);
+function compiledRow(
+  engine: string,
+  data: ConfirmationPart,
+  console: StatedConsole | null,
+  packageReader: PackageConfirmationReader | null,
+): DestructiveVocabulary {
+  const { operations, decidesAlone, safetyAnalysis, maxTextBytes } = data.confirmation;
+  const { read, typedConfirmation, refuse, refusesOnServer } = readerOf(
+    engine,
+    data.confirmation,
+    console,
+    packageReader,
+  );
   return Object.freeze({
     operations: Object.freeze(new Set(operations)),
     read,
+    ...(typedConfirmation === undefined ? {} : { typedConfirmation }),
     ...(refuse === undefined ? {} : { refuse }),
+    ...(refusesOnServer === undefined ? {} : { refusesOnServer }),
     decidesAlone,
     ...(safetyAnalysis ? {} : { safetyAnalysis: false as const }),
     ...(maxTextBytes === null ? {} : { maxTextBytes }),
@@ -102,30 +201,33 @@ function compiledRow(engine: string, data: ConfirmationPart, console: StatedCons
 /**
  * Engine `engine`'s statement language row: the row compiled from `declared`, the confirmation part of the statement
  * language data its declaration states, with `console`, the console the same declaration states as data or null
- * (`statedConsole`), where that is not null; else `codeRow`, Studio's code row of a legacy engine
- * whose language is still a module of Studio's (`codeStatementLanguageRow` in `./destructive-commands.ts`); else null,
- * where the engine's statements are SQL or it states no SQL text.
+ * (`statedConsole`), and `packageReader`, its package's bound confirmation reader or null, where that is not null; else
+ * `codeRow`, Studio's code row of a legacy engine whose language is still a module of Studio's
+ * (`codeStatementLanguageRow` in `./destructive-commands.ts`); else null, where the engine's statements are SQL or it
+ * states no SQL text.
  *
- * The legacy composer hands its declared data, projected, its client facts' console and Studio's code row of its id;
- * the package composer, its declaration's console and no code row; the browser's gate, the confirmation part and the
- * console the engine's catalog entry carries (`engineStatementLanguageRow` in `./destructive-commands.ts`). What the row's claims count for is the engine's grants
- * (`rowDecidesAlone`).
+ * The legacy composer hands its declared data, projected, its client facts' console, Studio's code row of its id and no
+ * package reader; the package composer, its declaration's console, no code row and, for a `package-function` language
+ * whose register row reviewed its data, the package's reader; the browser's gate, the confirmation part and the console
+ * the engine's catalog entry carries and no package reader (`engineStatementLanguageRow` in
+ * `./destructive-commands.ts`). What the row's claims count for is the engine's grants (`rowDecidesAlone`).
  *
- * @throws {Error} Naming the engine, a host defect, where both are present: Studio holds a code row only for an engine
- * whose declaration states no data. `readerOf`'s host defects.
+ * @throws {Error} Naming the engine, a host defect, where both data and a code row are present: Studio holds a code row
+ * only for an engine whose declaration states no data. `readerOf`'s host defects.
  */
 export function statementLanguageRow(
   engine: string,
   declared: ConfirmationPart | null,
   console: StatedConsole | null,
   codeRow: DestructiveVocabulary | null,
+  packageReader: PackageConfirmationReader | null,
 ): DestructiveVocabulary | null {
   if (declared !== null && codeRow !== null) {
     throw new Error(
       `The engine ${JSON.stringify(engine)} declares its statement language as data and Studio also holds a code row for it: a host defect, since the change that writes a language as data deletes its code row.`,
     );
   }
-  if (declared !== null) return compiledRow(engine, declared, console);
+  if (declared !== null) return compiledRow(engine, declared, console, packageReader);
   return codeRow;
 }
 

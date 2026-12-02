@@ -69,9 +69,19 @@ export interface DestructiveVocabulary {
    *
    * Absent means the editor sends every statement, as it does for every engine today. A row declares it where the
    * dialect has a browser-safe verdict of its own, and a statement it refuses is never sent to any route or host
-   * callback and never written to query history, on every path either shell can take (`statementRefusal`).
+   * callback and never written to query history, on every path either shell can take (`statementRefusal`). A row read
+   * on the server only (`refusesOnServer`) has no verdict in the browser: there the statement reaches Studio's server,
+   * which refuses it before anything is sent to the engine.
    */
   readonly refuse?: (text: string) => string | undefined;
+  /**
+   * True where this row's `refuse` is read by the server's confirmation gate on every run path, in every mode and
+   * before anything else (`gateRun` in src/lib/api/run-confirmation.ts): a row compiled on the server with a package's
+   * confirmation reader, whose refusal the browser cannot read, since the reader runs on the server only.
+   *
+   * Absent means the gate reads no refusal of the row: a refusal the browser reads is the editor's and the provider's.
+   */
+  readonly refusesOnServer?: true;
   /**
    * The bound on a statement's text in UTF-8 bytes, the same constant the provider's own dialect declares.
    *

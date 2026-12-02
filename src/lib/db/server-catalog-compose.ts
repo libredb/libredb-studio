@@ -92,6 +92,7 @@ import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
 import type { Calls, EngineDeclaration, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { CATALOG_CONFLICT_RULES, type CatalogConflictRule } from "@/lib/provider-host/provider-refusals";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { readPackageConfirmation } from "@/lib/provider-host/package-functions";
 import {
   type ConnectionFieldRequest,
   type EngineGrants,
@@ -451,12 +452,16 @@ function grantsUnderRow({ pkg, engine }: Claim, row: RegisterRow | null): Engine
 }
 
 /** The members of `EngineGrants` that grant nothing: what the row reviewed, and what the declaration requests. */
-const NO_GRANT_MEMBERS: ReadonlySet<string> = new Set(["reviewedGrammar", "requestsStatementLanguage"]);
+const NO_GRANT_MEMBERS: ReadonlySet<string> = new Set([
+  "reviewedGrammar",
+  "reviewedLanguage",
+  "requestsStatementLanguage",
+]);
 
 /**
  * The claims of engine `engineId` of admitted package `pkg` that its row of `register` loosens: each member of its
  * grants, `packageEngineGrants`' reading, whose value differs, compared as JSON, from the value it reads with no row,
- * the two members that grant nothing (`reviewedGrammar`, `requestsStatementLanguage`) left out, and `hostPathFields`
+ * the three members that grant nothing (`reviewedGrammar`, `reviewedLanguage`, `requestsStatementLanguage`) left out, and `hostPathFields`
  * where the row grants the engine host files (`hostFilesGranted` in ./claim-grants), which the comparison cannot see,
  * since the grant is the same union with the row and without it; by name in code-unit order, each name once. Boot names
  * each claim an operator's lock grant loosens by it (src/lib/provider-host/boot.ts); it answers names only, never a
@@ -784,38 +789,47 @@ export function composeServerCatalog(
         reason: plan.withheld,
       });
     }
+    const source: EngineRecord["source"] = Object.freeze({
+      name: pkg.name,
+      version: pkg.version,
+      digest: pkg.digest,
+      package: Object.freeze({
+        name: pkg.name,
+        version: pkg.version,
+        digest: pkg.digest,
+        directory: pkg.directory,
+        bundled: pkg.bundled,
+        manifest: pkg.manifest as ProviderManifest,
+        record: pkg.record,
+        // What the host core checks each call of the engine's sessions against
+        // (src/lib/provider-host/core/contract-session.ts).
+        session: Object.freeze({
+          calls: pkg.manifest.calls,
+          maintenance: Object.freeze({
+            maintenance: engine.facets.maintenance,
+            maintenanceSpecs: engine.facets.maintenanceSpecs,
+          }),
+          panels: engine.facets.monitoring,
+          ...(engine.objects === undefined ? {} : { objectModel: engine.objects }),
+          ...(engine.safeguards.metadataOnly === null ? {} : { metadataOnly: engine.safeguards.metadataOnly }),
+          ...(engine.cautions === undefined ? {} : { cautions: engine.cautions }),
+        }),
+      }),
+    });
+    // The package's confirmation reader, bound only where its language data names one and the engine's register row
+    // reviewed that data (`grants.reviewedLanguage`); otherwise none, and the row compiled below asks about every
+    // statement (src/lib/db/statement-language-row.ts).
+    const statementLanguageData = engine.statementLanguageData;
+    const confirmationReader =
+      statementLanguageData?.confirmation.reader === "package-function" && grants.reviewedLanguage
+        ? (text: string) => readPackageConfirmation({ id: id as EngineId, source, grants, statementLanguageData }, text)
+        : null;
     engines.set(
       id,
       Object.freeze({
         id: id as EngineId,
         displayName: engine.displayName,
-        source: Object.freeze({
-          name: pkg.name,
-          version: pkg.version,
-          digest: pkg.digest,
-          package: Object.freeze({
-            name: pkg.name,
-            version: pkg.version,
-            digest: pkg.digest,
-            directory: pkg.directory,
-            bundled: pkg.bundled,
-            manifest: pkg.manifest as ProviderManifest,
-            record: pkg.record,
-            // What the host core checks each call of the engine's sessions against
-            // (src/lib/provider-host/core/contract-session.ts).
-            session: Object.freeze({
-              calls: pkg.manifest.calls,
-              maintenance: Object.freeze({
-                maintenance: engine.facets.maintenance,
-                maintenanceSpecs: engine.facets.maintenanceSpecs,
-              }),
-              panels: engine.facets.monitoring,
-              ...(engine.objects === undefined ? {} : { objectModel: engine.objects }),
-              ...(engine.safeguards.metadataOnly === null ? {} : { metadataOnly: engine.safeguards.metadataOnly }),
-              ...(engine.cautions === undefined ? {} : { cautions: engine.cautions }),
-            }),
-          }),
-        }),
+        source,
         catalog: catalog[id],
         connection: Object.freeze({
           fields,
@@ -854,13 +868,15 @@ export function composeServerCatalog(
         // admission refuses any other name, so one reaching this composer is a host defect, thrown by name.
         sqlWriting: engine.sqlWriting === null ? null : composeSharedSqlWriting(engine.id, engine.sqlWriting),
         // The row compiled from the statement language data the declaration states, beside the console it states as
-        // data, which the gate counts only as the grants above grant it, under the digest that covers both; Studio holds
-        // no code row of a package's engine, whose id is never a legacy id.
+        // data and with the package's confirmation reader bound above, which the gate counts only as the grants above
+        // grant it, under the digest that covers all three; Studio holds no code row of a package's engine, whose id is
+        // never a legacy id.
         statementLanguageRow: statementLanguageRow(
           id,
-          engine.statementLanguageData,
+          statementLanguageData,
           statedConsole(engine.editor.language.monacoId, engine.editor.language.consoleData),
           null,
+          confirmationReader,
         ),
         // The data itself, by reference, which the agent's registries compose only where the grants above name it.
         statementLanguageData: engine.statementLanguageData,

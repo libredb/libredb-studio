@@ -930,8 +930,11 @@ function grantSqlText(
  * statement language data it reviewed, or for the language data alone for an engine that states no SQL text:
  * - `decidesAlone`: whether the engine's statement vocabulary may decide the confirmation gate's answer alone, false
  *   where no grant covers it; a vocabulary row's own flag is its request;
- * and two members that are no grant:
+ * and three members that are no grant:
  * - `reviewedGrammar`: whether the row reviewed the grammar the request carries the digest of;
+ * - `reviewedLanguage`: whether the engine states statement language data and the row reviewed the digest of exactly
+ *   that data, which is what binds a package's confirmation reader the data names (`readPackageConfirmation` in
+ *   src/lib/provider-host/package-functions.ts);
  * - `requestsStatementLanguage`: whether the declaration requests a statement language, whatever the row grants, which
  *   workflow availability reads to tell an engine whose requested language Studio has not reviewed from one that states
  *   none.
@@ -968,6 +971,7 @@ export type EngineGrants = EngineGrant & {
   readonly confirmExemptForms: readonly (readonly string[])[];
   readonly decidesAlone: boolean;
   readonly reviewedGrammar: boolean;
+  readonly reviewedLanguage: boolean;
 };
 
 /** One engine's records of every claim, each holding no row: every claim is read at its restrictive value. */
@@ -1069,6 +1073,7 @@ export function grantEngineClaims(
     servesOneSession: row === null ? null : row.grants.servesOneSession,
     agentExecution: row === null ? false : row.grants.agentExecution,
     requestsStatementLanguage: requested.agent.statementLanguage !== null,
+    reviewedLanguage: reviewedLanguage && languageSha256 !== null,
     ...grantSqlText(engine, sqlText, row, reviewedLanguage, languageSha256 !== null),
   });
 }

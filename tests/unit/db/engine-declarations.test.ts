@@ -2086,6 +2086,8 @@ const UNCLAIMED_GRANT_MEMBERS: Readonly<Record<string, string>> = {
   decidesAlone:
     "a host fact the grant reader reads from no declaration yet, a statement vocabulary row's own flag being its request",
   reviewedGrammar: "no grant: whether the row reviewed the grammar the request carries the digest of",
+  reviewedLanguage:
+    "no grant: whether the row reviewed the statement language data the request carries the digest of, which binds a package's confirmation reader",
   requestsStatementLanguage:
     "no grant: whether the declaration requests a statement language, whatever the row grants, which workflow availability reads",
 };
