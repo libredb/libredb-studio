@@ -8,7 +8,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
+import { CREDENTIAL_WARNINGS, type CredentialWarning } from "@/lib/db/credential-warnings";
 import { ETCD_MCP_ROOT_REFUSAL } from "@/lib/db/providers/keyvalue/etcd/connection-string";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { admittedFile } from "@/lib/db/provider-files";
@@ -1233,9 +1233,9 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
 
   it("accepts readOnly: true on every engine whose write reach is not open, none and guarded alike", () => {
     const keeping = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] !== "open");
-    // Vacuity, by name: one engine of each value, so an empty or one-sided population fails.
+    // Vacuity: one engine of each reach, so an empty or one-sided population fails.
     expect(keeping).toContain("etcd");
-    expect(keeping).toContain("qdrant");
+    expect(keeping.some((type) => writeReach[type] === "none")).toBe(true);
     // A secret reference, so the credential refusal below, which judges only what the file shows, stays out of it.
     const secret = ["${SEED", "SECRET}"].join("_");
     const refused = keeping.filter(
@@ -1257,8 +1257,22 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
       schema(reach)
         .safeParse({ ...validConn, type, password: ["${SEED", "SECRET}"].join("_"), readOnly: true })
         .error?.issues.map((issue) => [issue.path.join("."), issue.message]);
-    expect(issuesOf({ ...writeReach, qdrant: "open" }, "qdrant")).toEqual([["readOnly", unenforced("qdrant")]]);
     expect(issuesOf({ ...writeReach, etcd: "open" }, "etcd")).toEqual([["readOnly", unenforced("etcd")]]);
+    // The installed record says none and the handed reader says open: the reader is what the rule reads.
+    const none = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+      ...engine,
+      grants: Object.freeze({ ...engine.grants, writeReach: "none" }),
+    }));
+    installServerCatalog(none);
+    try {
+      expect(issuesOf({ ...writeReach, postgres: "open" }, "postgres")).toEqual([["readOnly", unenforced("postgres")]]);
+      expect(
+        SeedConnectionSchema.safeParse({ ...validConn, password: ["${SEED", "SECRET}"].join("_"), readOnly: true })
+          .success,
+      ).toBe(true);
+    } finally {
+      forgetServerCatalog();
+    }
     expect(
       schema({ ...writeReach, postgres: "none" }).safeParse({ ...validConn, readOnly: true }).error?.issues.length,
     ).toBe(1);
@@ -1267,13 +1281,14 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
   /**
    * A read-only seed is a promise about the host as much as about Studio's code, so an engine with no write path
    * does not discharge the credential refusal: a keyless read-only seed stays refused wherever the type declares
-   * that no secret leaves the server open, the vector engines included.
+   * that no secret leaves the server open, whatever its family.
    */
   it("keeps the no-secret refusal on every engine whose write reach is none and that declares one", () => {
     const declaring = SHIPPED_DATABASE_TYPES.filter(
       (type) => writeReach[type] === "none" && CREDENTIAL_WARNINGS[type]?.some((entry) => entry.kind === "no-secret"),
     );
-    expect(declaring).toContain("qdrant");
+    // Vacuity: an empty population would refuse nothing and pass.
+    expect(declaring.length).toBeGreaterThan(0);
     for (const type of declaring) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type, readOnly: true });
       expect({ type, paths: result.error?.issues.map((issue) => issue.path.join(".")) }).toEqual({
@@ -1285,7 +1300,8 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
 
   it("keeps the managed: false refusal on every engine whose write reach is not open", () => {
     const keeping = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] !== "open");
-    expect(keeping).toContain("qdrant");
+    // Vacuity: an empty population would refuse nothing and pass.
+    expect(keeping.length).toBeGreaterThan(0);
     for (const type of keeping) {
       const result = SeedConfigSchema.safeParse({
         version: "1",
@@ -1816,6 +1832,32 @@ describe("SeedConnectionSchema: Snowflake's static checks (SF-038)", () => {
 });
 
 /**
+ * Studio's own catalog with the postgres record crafted to take the agent's credential as a token alone (the token
+ * form, its secret superseded by nothing) and to state `warnings` as its credential warnings: the holder of the rules a
+ * seed reads from an engine of that form, on the file's own PostgreSQL stand-in.
+ */
+const tokenFormPostgres = (warnings: readonly CredentialWarning[] = []): ServerCatalog =>
+  withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+    ...engine,
+    grants: Object.freeze({
+      ...engine.grants,
+      agentCredentialForm: "token",
+      agentCredential: Object.freeze({ form: "secret", supersededBy: Object.freeze([]) }),
+    }),
+    connection: Object.freeze({ ...engine.connection, credentialWarnings: Object.freeze(warnings) }),
+  }));
+
+/** Runs `read` with `catalog` installed, and forgets it whatever `read` does. */
+const installedWhile = <T>(catalog: ServerCatalog, read: () => T): T => {
+  installServerCatalog(catalog);
+  try {
+    return read();
+  } finally {
+    forgetServerCatalog();
+  }
+};
+
+/**
  * A seed's agent credential, `agentUser` and `agentPassword`: the principal its agent execution profiles and its MCP
  * calls sign in as. Which fields an engine's seed may carry is Studio's grant of its agent credential claim, and every
  * refusal names the connection and the field, never the value. A reference is unknown at load, so only what the file
@@ -1839,7 +1881,6 @@ describe("SeedConnectionSchema: an agent credential", () => {
 
   it.each([
     ["postgres", { user: "owner", agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" }],
-    ["qdrant", { agentPassword: "${QDRANT_AGENT_KEY}" }],
     ["kubernetes", { agentPassword: "${KUBERNETES_AGENT_TOKEN}" }],
     ["bigquery", { agentPassword: "${BIGQUERY_AGENT_KEY}" }],
   ])("keeps the agent credential on a %s seed through validation", (type, fields) => {
@@ -1881,12 +1922,15 @@ describe("SeedConnectionSchema: an agent credential", () => {
   );
 
   it("refuses agentUser on an engine that takes the agent's secret alone", () => {
-    expect(issues("qdrant", { agentUser: "agent", agentPassword: "${QDRANT_AGENT_KEY}" })).toEqual([
-      [
-        "agentUser",
-        'Seed connection "store": agentUser is refused: the qdrant provider takes the agent\'s credential as agentPassword alone. Remove agentUser from this connection.',
-      ],
-    ]);
+    installedWhile(tokenFormPostgres(), () => {
+      expect(issues("postgres", { agentUser: "agent", agentPassword: "${AGENT_KEY}" })).toEqual([
+        [
+          "agentUser",
+          'Seed connection "store": agentUser is refused: the postgres provider takes the agent\'s credential as agentPassword alone. Remove agentUser from this connection.',
+        ],
+      ]);
+      expect(issues("postgres", { agentPassword: "${AGENT_KEY}" })).toEqual([]);
+    });
   });
 
   it("refuses half a pair at the field that is set, an empty field counting as absent", () => {
@@ -1946,9 +1990,15 @@ describe("SeedConnectionSchema: an agent credential", () => {
     ]);
   });
 
-  it("does not refuse a Qdrant agent key that is a token without expiry, a caution and not a published default", () => {
+  it("does not refuse an agent key that is a token without expiry on an engine that declares a JWT warning, a caution and not a published default", () => {
     const token = `e30.${Buffer.from(JSON.stringify({ access: "r" })).toString("base64url")}.sig`;
-    expect(issues("qdrant", { agentPassword: token })).toEqual([]);
+    const jwt: CredentialWarning = {
+      kind: "jwt",
+      noExp: true,
+      access: ["m", "absent"],
+      message: "Acme: this token declares no expiry.",
+    };
+    expect(installedWhile(tokenFormPostgres([jwt]), () => issues("postgres", { agentPassword: token }))).toEqual([]);
   });
 
   it("refuses an agent credential beside a field the provider signs in with in preference, and not without it", () => {
@@ -2087,11 +2137,14 @@ describe("SeedDefaultsSchema and SeedConfigSchema: an agent credential", () => {
     expect(issuesOf({ connections: [{ ...conn, managed: false }] })).toEqual([
       ["connections.0.agentUser", unmanaged("managed: false")],
     ]);
-    const qdrant = { ...conn, type: "qdrant", agentUser: undefined };
-    expect(issuesOf({ defaults: { managed: false }, connections: [qdrant] })).toEqual([
-      ["connections.0.agentPassword", unmanaged("managed: false from defaults.managed")],
-    ]);
-    expect(issuesOf({ defaults: { managed: false }, connections: [{ ...qdrant, managed: true }] })).toEqual([]);
+    // The agent password alone, on the token form of a crafted postgres record.
+    const token = { ...conn, agentUser: undefined };
+    installedWhile(tokenFormPostgres(), () => {
+      expect(issuesOf({ defaults: { managed: false }, connections: [token] })).toEqual([
+        ["connections.0.agentPassword", unmanaged("managed: false from defaults.managed")],
+      ]);
+      expect(issuesOf({ defaults: { managed: false }, connections: [{ ...token, managed: true }] })).toEqual([]);
+    });
   });
 });
 
@@ -2304,13 +2357,12 @@ describe("SeedConnectionSchema: the grants it reads", () => {
   const agentPassword = `\${AGENT_${randomUUID().replaceAll("-", "_").toUpperCase()}}`;
   const pg = { id: "store", name: "Store", type: "postgres", host: "db.internal", roles: ["*"] };
   const mysql = { ...pg, type: "mysql" };
-  const qdrant = { ...pg, type: "qdrant", password: "${QDRANT_SECRET}" };
   const pair = { agentUser: "agent", agentPassword };
 
   it("the seed schema reads each refusal's grant from the engine record its type names, not Studio's table", () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
     expect(SeedConnectionSchema.safeParse({ ...pg, mcp: true }).success).toBe(true);
-    expect(SeedConnectionSchema.safeParse({ ...qdrant, readOnly: true }).success).toBe(true);
+    expect(SeedConnectionSchema.safeParse({ ...pg, password: "${PG_SECRET}", readOnly: true }).success).toBe(false);
     expect(SeedConnectionSchema.safeParse({ ...pg, ...pair }).success).toBe(true);
     expect(SeedConnectionSchema.safeParse({ ...mysql, password: "${MYSQL_SECRET}", ...pair }).success).toBe(true);
 
@@ -2320,12 +2372,13 @@ describe("SeedConnectionSchema: the grants it reads", () => {
         "mcp is not offered for postgres: the product does not expose this engine to MCP clients. Remove mcp from this connection.",
       ],
     ]);
-    expect(issuesUnder(craftedCatalog({ qdrant: { writeReach: "open" } }), { ...qdrant, readOnly: true })).toEqual([
-      [
-        "readOnly",
-        "readOnly is not offered for qdrant: its provider does not enforce a read-only mode, so the connection would be listed as read-only and still write. Remove readOnly from this connection, or connect with a database role that cannot write.",
-      ],
-    ]);
+    expect(
+      issuesUnder(craftedCatalog({ postgres: { writeReach: "none" } }), {
+        ...pg,
+        password: "${PG_SECRET}",
+        readOnly: true,
+      }),
+    ).toEqual([]);
     expect(issuesUnder(craftedCatalog({ postgres: { agentCredential: null } }), { ...pg, ...pair })).toEqual(
       ["agentUser", "agentPassword"].map((field) => [
         field,

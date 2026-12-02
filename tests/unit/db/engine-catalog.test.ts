@@ -182,6 +182,30 @@ function planted(id: string, edit: (engine: EditableEngine) => void = () => unde
   return admittedManifest(id, edit).engines[0] as BundledDeclaration;
 }
 
+/** The refused-field sentence `plantedWarned` states for `user`. */
+const PLANTED_USER_REFUSAL = "Acme has no user name. Nothing was sent.";
+
+/**
+ * A planted engine `acmewarned` that refuses `user` by name (dropped from its fields, which the validator requires of a
+ * refused field) and states a credential warning of each member shape: a JWT warning with its expiry and access
+ * members, then a no-secret one.
+ */
+function plantedWarned(): BundledDeclaration {
+  return planted("acmewarned", (engine) => {
+    engine.connection.fields = (engine.connection.fields as string[]).filter((field) => field !== "user");
+    engine.connection.refused = [{ field: "user", refusal: PLANTED_USER_REFUSAL }];
+    engine.connection.credentialWarnings = [
+      { kind: "jwt", noExp: true, access: ["m", "absent"], message: "Acme: a token with no expiry." },
+      { kind: "no-secret", message: "Acme: a server without a key." },
+    ];
+  });
+}
+
+/** The admitted set with {@link plantedWarned} beside it, the set the renderer cases below project. */
+function withPlantedWarned(): readonly BundledDeclaration[] {
+  return [...ADMITTED, plantedWarned()];
+}
+
 /** The request templates `plantedDialect` states: a click reading one bound, Generate Query naming a part and a flag. */
 const PLANTED_GENERATORS = {
   table: { objectMember: "stream", members: [{ name: "bound", value: 10 }] },
@@ -406,7 +430,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         ],
       } as never;
     });
-    const rows = projectConnectionTables([refusing, admitted("elasticsearch"), admitted("qdrant")]);
+    const warned = plantedWarned();
+    const rows = projectConnectionTables([warned, admitted("elasticsearch"), refusing]);
     expect(Object.entries(rows.refused.acmerefused)).toEqual(
       refusing.connection.refused.map(({ field, refusal }) => [field, refusal]),
     );
@@ -420,11 +445,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       projectionRefusal: seedOnly.projectionRefusal,
     });
     expect(rows.seedOnly.elasticsearch?.projectionRefusal).toContain('"{id}" of type "{type}"');
+    expect(rows.refused.acmewarned).toEqual({ user: PLANTED_USER_REFUSAL });
     expect(rows.credentialWarnings).toEqual({
       acmerefused: refusing.connection.credentialWarnings,
-      qdrant: admitted("qdrant").connection.credentialWarnings,
+      acmewarned: warned.connection.credentialWarnings,
     });
-    expect(rows.credentialWarnings.qdrant?.map((warning) => Object.keys(warning))).toEqual([
+    expect(Object.keys(rows.credentialWarnings)).toEqual(["acmerefused", "acmewarned"]);
+    expect(rows.credentialWarnings.acmewarned?.map((warning) => Object.keys(warning))).toEqual([
       ["kind", "noExp", "access", "message"],
       ["kind", "message"],
     ]);
@@ -1887,27 +1914,27 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the renderer writes a backslash, a character outside ASCII, a control character and a number as the formatter leaves them", () => {
-    const tables = projectConnectionTables(ADMITTED);
-    const refusal = (text: string) => ({ ...tables, refused: { ...tables.refused, qdrant: { user: text } } });
-    const forms = projectConnectionForms(ADMITTED);
+    const tables = projectConnectionTables(withPlantedWarned());
+    const refusal = (text: string) => ({ ...tables, refused: { ...tables.refused, acmewarned: { user: text } } });
+    const forms = projectConnectionForms(withPlantedWarned());
     const withPort = (port: number) => ({
       ...forms,
-      qdrant: { ...(forms.qdrant as ConnectionFormEntry), defaults: { port } },
+      acmewarned: { ...(forms.acmewarned as ConnectionFormEntry), defaults: { port } },
     });
 
     // A backslash is written doubled, so the module's string is the declaration's text.
     expect(renderConnectionTables(refusal("A back\\slash."))).toContain(
-      'qdrant: Object.freeze({ user: "A back\\\\slash." }),',
+      'acmewarned: Object.freeze({ user: "A back\\\\slash." }),',
     );
     // A printable character outside ASCII is written as itself.
     expect(renderConnectionTables(refusal("Caf\u00e9\u2026"))).toContain(
-      'qdrant: Object.freeze({ user: "Caf\u00e9\u2026" }),',
+      'acmewarned: Object.freeze({ user: "Caf\u00e9\u2026" }),',
     );
     // An integer is written as its decimal text.
     expect(renderConnectionForms(withPort(6334))).toContain("defaults: Object.freeze({ port: 6334 }),");
     // A control character is written as its four-digit escape, which the formatter leaves as it is.
     expect(renderConnectionTables(refusal("A tab\tand a delete\u007f."))).toContain(
-      String.raw`qdrant: Object.freeze({ user: "A tab\u0009and a delete\u007f." }),`,
+      String.raw`acmewarned: Object.freeze({ user: "A tab\u0009and a delete\u007f." }),`,
     );
     // A number that is not an integer is refused by name.
     expect(() => renderConnectionForms(withPort(6334.5))).toThrow(
@@ -1926,8 +1953,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
   /** The renderer's refusal of `text` in a refused-field sentence, the one it gives every character it does not quote. */
   function expectUnquoted(text: string): void {
-    const tables = projectConnectionTables(ADMITTED);
-    const planted = { ...tables, refused: { ...tables.refused, qdrant: { user: text } } };
+    const tables = projectConnectionTables(withPlantedWarned());
+    const planted = { ...tables, refused: { ...tables.refused, acmewarned: { user: text } } };
     expect(() => renderConnectionTables(planted)).toThrow(
       `The generated module cannot write ${JSON.stringify(text)}: it holds a character it does not quote`,
     );
@@ -1952,14 +1979,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("the renderer refuses a lone surrogate by name, and writes a surrogate pair as itself", () => {
     expectUnquoted("A lone high\ud83d.");
     expectUnquoted("A lone low\ude00.");
-    const tables = projectConnectionTables(ADMITTED);
-    const planted = { ...tables, refused: { ...tables.refused, qdrant: { user: "A pair\ud83d\ude00." } } };
-    expect(renderConnectionTables(planted)).toContain('qdrant: Object.freeze({ user: "A pair\ud83d\ude00." }),');
+    const tables = projectConnectionTables(withPlantedWarned());
+    const planted = { ...tables, refused: { ...tables.refused, acmewarned: { user: "A pair\ud83d\ude00." } } };
+    expect(renderConnectionTables(planted)).toContain('acmewarned: Object.freeze({ user: "A pair\ud83d\ude00." }),');
   });
 
   test("the connection module refuses by name a value it cannot write as the formatter lays it out", () => {
-    const tables = projectConnectionTables(ADMITTED);
-    const refusal = (text: string) => ({ ...tables, refused: { ...tables.refused, qdrant: { user: text } } });
+    const tables = projectConnectionTables(withPlantedWarned());
+    const refusal = (text: string) => ({ ...tables, refused: { ...tables.refused, acmewarned: { user: text } } });
     const planted = (table: Partial<ConnectionTables>) => () => renderConnectionTables({ ...tables, ...table });
     const plantedFlag = (table: Partial<ConnectionTables>) => () => renderConnectionFlags({ ...tables, ...table });
 
@@ -1971,12 +1998,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(plantedFlag({ readsTrustMaterial: { ...tables.readsTrustMaterial, "acme\u2028foo": true } })).toThrow(
       "it holds a character it does not quote",
     );
-    expect(plantedFlag({ dialogOffersUri: { ...tables.dialogOffersUri, qdrant: 1.5 as unknown as boolean } })).toThrow(
-      `The generated module ${ENGINE_CONNECTION_FLAGS_MODULE} cannot write 1.5`,
-    );
+    expect(
+      plantedFlag({ dialogOffersUri: { ...tables.dialogOffersUri, acmewarned: 1.5 as unknown as boolean } }),
+    ).toThrow(`The generated module ${ENGINE_CONNECTION_FLAGS_MODULE} cannot write 1.5`);
     // A sentence holding more double quotes than single ones is written in single quotes, as the formatter writes it.
     expect(renderConnectionTables(refusal('Say "no" and "yes", it\'s fine.'))).toContain(
-      `qdrant: Object.freeze({ user: 'Say "no" and "yes", it\\'s fine.' }),`,
+      `acmewarned: Object.freeze({ user: 'Say "no" and "yes", it\\'s fine.' }),`,
     );
   });
 

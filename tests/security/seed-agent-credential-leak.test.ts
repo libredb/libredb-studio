@@ -235,7 +235,7 @@ describe("a seed's agent secret", () => {
     const refused = [
       { ...AGENT_SEED, type: "oxia", user: undefined },
       { ...AGENT_SEED, agentUser: undefined },
-      { ...AGENT_SEED, type: "qdrant", user: undefined },
+      { ...AGENT_SEED, type: PLANTED_FORM_ENGINE, user: undefined },
       { ...AGENT_SEED, connectionString: "${LEAK_TEST_URL}" },
       {
         ...AGENT_SEED,

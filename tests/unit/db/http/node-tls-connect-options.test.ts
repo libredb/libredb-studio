@@ -98,10 +98,10 @@ describe("the options object", () => {
 describe("the HTTPS Agent and tls.connect take the same object and agree", () => {
   test("a DNS identity: both reach the far end's certificate and send its name", async () => {
     const listener = await httpsListener(certificates.farName, jsonAnswer(200, "{}"));
-    const options = optionsFor(verifyFull(certificates.ca), "qdrant.test");
+    const options = optionsFor(verifyFull(certificates.ca), "far-name.test");
     expect(await getOverAgent(listener, options)).toBe("200");
     expect(await getOverTlsConnect(listener, options)).toBe("HTTP/1.1 200 OK");
-    expect(listener.seen.map((seen) => seen.servername)).toEqual(["qdrant.test", "qdrant.test"]);
+    expect(listener.seen.map((seen) => seen.servername)).toEqual(["far-name.test", "far-name.test"]);
   });
 
   test("an IP identity: both check the certificate's IP SAN against the identity and send no server name", async () => {

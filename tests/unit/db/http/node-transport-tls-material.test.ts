@@ -108,7 +108,7 @@ describe("nodeTlsMaterial: the PEM fields and the identity", () => {
   });
 
   test.each([
-    ["a DNS name", "qdrant.example.com", "qdrant.example.com"],
+    ["a DNS name", "db.example.com", "db.example.com"],
     ["an IPv4 literal", "10.0.0.5", "10.0.0.5"],
     ["an IPv6 literal in the brackets httpOrigin writes", "[::1]", "::1"],
     ["an IPv6 literal without brackets", "fd00::5", "fd00::5"],

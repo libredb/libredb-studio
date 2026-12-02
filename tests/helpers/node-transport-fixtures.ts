@@ -57,7 +57,7 @@ export interface TransportCertificates {
   readonly local: Pair;
   /** DNS:localhost, signed by `secondCa`. */
   readonly second: Pair;
-  /** DNS:qdrant.test: a tunnel's far end by name. */
+  /** DNS:far-name.test: a tunnel's far end by name. */
   readonly farName: Pair;
   /** IP:10.0.0.5: a tunnel's far end by address. */
   readonly farAddress: Pair;
@@ -224,7 +224,7 @@ export function makeCertificates(): TransportCertificates {
       secondCa: secondCa.cert,
       local: make("local", "localhost", server("DNS:localhost, IP:127.0.0.1, IP:::1"), "ca"),
       second: make("second", "localhost", server("DNS:localhost"), "second-ca"),
-      farName: make("far-name", "qdrant.test", server("DNS:qdrant.test"), "ca"),
+      farName: make("far-name", "far-name.test", server("DNS:far-name.test"), "ca"),
       farAddress: make("far-address", "far-address", server("IP:10.0.0.5"), "ca"),
       farDatabase: make("far-database", "db.far.test", server("DNS:db.far.test"), "ca"),
       guarded: make("guarded", "guard.test", server("DNS:guard.test"), "ca"),

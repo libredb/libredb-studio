@@ -295,7 +295,7 @@ async function runCases(deps: Deps, plan: Plan): Promise<Report> {
   );
   // A tunnel-shaped connection: the socket dials the local forward, and the certificate must name the far end.
   await record("tunnel: a far end by name", () =>
-    once("https", "127.0.0.1", ports.farName, material(plan.ca, "qdrant.test"), "/far-name"),
+    once("https", "127.0.0.1", ports.farName, material(plan.ca, "far-name.test"), "/far-name"),
   );
   await record("tunnel: a far end by address", () =>
     once("https", "127.0.0.1", ports.farAddress, material(plan.ca, "10.0.0.5"), "/far-address"),
@@ -1365,7 +1365,7 @@ for (const [label, binary] of RUNTIMES) {
       expect(servername(secure, run?.from.secure, "/localhost")).toBe("localhost");
       expect(servername(secure, run?.from.secure, "/ip")).toBe(false);
       expect(servername(secure, run?.from.secure, "/override")).toBe("localhost");
-      expect(servername(farName, run?.from.farName, "/far-name")).toBe("qdrant.test");
+      expect(servername(farName, run?.from.farName, "/far-name")).toBe("far-name.test");
       expect(servername(farAddress, run?.from.farAddress, "/far-address")).toBe(false);
     });
 

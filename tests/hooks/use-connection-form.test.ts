@@ -26,7 +26,6 @@ const DEFAULT_PORTS: Record<string, string> = {
   mssql: "1433",
   etcd: "2379",
   milvus: "19530",
-  qdrant: "6333",
   influxdb: "8086",
   influxdb3: "8181",
   oxia: "6648",
@@ -63,8 +62,6 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   etcd: ["host", "port", "user", "password"],
   // The consent to a cleartext password is a field of Db2's own (#786).
   db2: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
-  // No User and no Database: Qdrant has neither, and the key or JWT is the password (vector-family spec 6.2).
-  qdrant: ["host", "port", "password"],
   // The consent to a cleartext password or token is both InfluxDB types' too; InfluxDB 3 takes no user name,
   // its token being the password (InfluxDB spec A.3).
   influxdb: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
@@ -2756,12 +2753,16 @@ describe("useConnectionForm", () => {
     expect(sshTunnelCatalogs.length).toBeGreaterThan(0);
     expect(sshTunnelCatalogs.every((handed) => handed === catalog)).toBe(true);
 
-    // Inside the bundled catalog postgres is open and qdrant has no write path, as their entries say.
+    // Inside the bundled catalog postgres is open, as its entry says; inside a catalog that grants it no write path,
+    // the same type draws the fixed label.
     const bundled = renderHook(() => useConnectionForm(props));
     act(() => bundled.result.current.setType("postgres"));
     expect(bundled.result.current.readOnlyControl).toBe("none");
-    act(() => bundled.result.current.setType("qdrant"));
-    expect(bundled.result.current.readOnlyControl).toBe("fixed");
+    const none = renderHook(() => useConnectionForm(props), {
+      catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }),
+    });
+    act(() => none.result.current.setType("postgres"));
+    expect(none.result.current.readOnlyControl).toBe("fixed");
   });
 
   test("draws no read-only control on an engine whose reach is open", () => {
@@ -2779,7 +2780,8 @@ describe("useConnectionForm", () => {
     const { result } = renderHook(() => useConnectionForm(defaultProps));
     const none = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "none");
     const guarded = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "guarded");
-    expect(none).toContain("qdrant");
+    // Vacuity: an empty population would draw nothing and pass.
+    expect(none.length).toBeGreaterThan(0);
     expect(guarded).toContain("etcd");
     for (const type of none) {
       act(() => result.current.setType(type));
@@ -2813,27 +2815,30 @@ describe("useConnectionForm", () => {
     }
   });
 
-  test("saving a stored read-only Qdrant connection drops the field, which keys one new read-write provider", async () => {
+  test("saving a stored read-only connection to an engine Studio has no write path on drops the field, which keys one new read-write provider", async () => {
     // A stored connection holding readOnly: true still loads, since the server accepts it on every engine whose
     // reach is not open; saved from the form it loses the field, so its cache key moves from read-only to
-    // read-write once, the same key an absent field already has. Qdrant has no write path either way.
+    // read-write once, the same key an absent field already has. The engine has no write path either way: the
+    // catalog grants the stored type none.
     const stored: DatabaseConnection = {
-      id: "c-qdrant",
-      name: "Vectors",
-      type: "qdrant",
-      host: "qdrant.internal",
-      port: 6333,
+      id: "c-reach-none",
+      name: "Store",
+      type: "postgres",
+      host: "db.internal",
+      port: 5432,
       readOnly: true,
       createdAt: new Date(0),
     };
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
-    const { result } = renderHook(() =>
-      useConnectionForm({
-        ...defaultProps,
-        editConnection: stored,
-        onConnect,
-        onTestConnection: async () => ({ success: true }),
-      }),
+    const { result } = renderHook(
+      () =>
+        useConnectionForm({
+          ...defaultProps,
+          editConnection: stored,
+          onConnect,
+          onTestConnection: async () => ({ success: true }),
+        }),
+      { catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }) },
     );
     expect(result.current.readOnly).toBe(true);
     expect(result.current.readOnlyControl).toBe("fixed");
@@ -2900,18 +2905,20 @@ describe("useConnectionForm", () => {
     expect(result.current.readOnlyControl).toBe("none");
   });
 
-  test("a copy of a Qdrant seed draws the fixed Read-only label, which states a fact the operator cannot change", () => {
+  test("a copy of a seed on an engine Studio has no write path on draws the fixed Read-only label, which states a fact the operator cannot change", () => {
     const seedCopy: DatabaseConnection = {
-      id: "seed:prod-qdrant",
-      seedId: "prod-qdrant",
-      name: "Prod Qdrant",
-      type: "qdrant",
-      host: "qdrant.internal",
-      port: 6333,
+      id: "seed:prod-store",
+      seedId: "prod-store",
+      name: "Prod store",
+      type: "postgres",
+      host: "db.internal",
+      port: 5432,
       createdAt: new Date(0),
     };
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: seedCopy }));
-    expect(result.current.type).toBe("qdrant");
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: seedCopy }), {
+      catalog: withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" }),
+    });
+    expect(result.current.type).toBe("postgres");
     expect(result.current.readOnlyControl).toBe("fixed");
   });
 

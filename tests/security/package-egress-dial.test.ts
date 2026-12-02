@@ -2,6 +2,8 @@
  * A provider package dials its sockets through core's egress service (docs/providers/CONTRACT.md, clauses C-11 and
  * C-109), built from the egress decision core took, as the legacy socket dialers of
  * tests/security/provider-egress-decision.test.ts are built with it.
+ * A third package's open sends one request through the SDK's text transport, whose lookup is the same service, as an
+ * HTTP provider package does, against the same listener answering one HTTP response.
  *
  * Two packages are planted in a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), one whose engine is granted its own words and one with no row, and Test
@@ -26,6 +28,7 @@ import {
   type Socket as TcpSocket,
 } from "node:net";
 import type { OpenContext, SocketEgress } from "@libredb/provider-sdk/calls";
+import { createTextTransport, httpOrigin, type TextTransport } from "@libredb/provider-sdk/net";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
 import { DatabaseConfigError } from "@/lib/db/errors";
@@ -58,13 +61,16 @@ interface Accepted {
   readonly peerPort: number;
 }
 
+/** One HTTP answer with an empty JSON body, which the listener writes on an accepted socket's first bytes. */
+const HTTP_ANSWER = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}";
+
 /**
  * A TCP listener on 127.0.0.1 that records every connection it accepts and holds it until `close`, with a twin on ::1
  * at the same port recording into the same list, so a dial to the name localhost reaches it whichever family the name
  * resolves to first. `acceptedFrom` answers the accept of the connection a client dialled from `peerPort`, once the
- * listener has accepted it.
+ * listener has accepted it. With `answersHttp`, each accepted socket answers its first bytes with {@link HTTP_ANSWER}.
  */
-async function countingTcpListener(): Promise<{
+async function countingTcpListener(answersHttp = false): Promise<{
   port: number;
   accepted: () => readonly Accepted[];
   acceptedFrom: (peerPort: number) => Promise<Accepted>;
@@ -78,6 +84,7 @@ async function countingTcpListener(): Promise<{
     accepted.push(connection);
     sockets.add(socket);
     socket.on("error", () => undefined);
+    if (answersHttp) socket.once("data", () => socket.write(HTTP_ANSWER));
     awaited.get(connection.peerPort)?.(connection);
     awaited.delete(connection.peerPort);
   };
@@ -123,6 +130,8 @@ async function countingTcpListener(): Promise<{
 /** An engine whose register row grants no words, and one whose row grants its words through core's scrub. */
 const DIAL_CODE_ONLY = "acmedialcode";
 const DIAL_GRANTED = "acmedialwords";
+/** An engine whose open sends its request through the SDK's text transport. */
+const DIAL_TEXT = "acmedialtext";
 
 /** What one package's open did with the socket it dialled through the egress service. */
 interface Dial {
@@ -198,6 +207,58 @@ function dialHooks(engine: string, dials: Dial[], decorate?: (error: Error & { c
   });
 }
 
+/** What one text transport open did: the error it rejected with; absent where it answered. */
+interface TextDial {
+  failure?: unknown;
+}
+
+/**
+ * Hooks of {@link DIAL_TEXT}'s package whose open builds the SDK's text transport for the connection's origin, its
+ * lookup the egress service of its context, and sends one GET with the open's signal, as an HTTP provider package
+ * does; the transport's failure wraps the runtime's error as its cause. Each open's dial is pushed to `dials`.
+ */
+function textDialHooks(dials: TextDial[]): void {
+  setHooks(DIAL_TEXT, {
+    open: async (...args: unknown[]) => {
+      const ctx = args[0] as OpenContext;
+      const dial: TextDial = {};
+      dials.push(dial);
+      const refusal = (message: string) => new Error(message);
+      const transport = createTextTransport({
+        origin: httpOrigin("http", ctx.connection.host, ctx.connection.port, refusal),
+        tls: null,
+        maxSockets: 1,
+        headers: {},
+        lookup: (host) => (ctx.socketEgress as SocketEgress).lookup(host),
+        failures: {
+          refusal,
+          failure: (_kind, message, detail) => new Error(message, { cause: detail?.cause }),
+          unreachable: (endpoint) => new Error(`unreachable ${endpoint}`),
+        },
+      });
+      try {
+        await transport.request({
+          method: "GET",
+          url: `http://${ctx.connection.host}:${ctx.connection.port}/`,
+          signal: ctx.signal,
+          maxResponseBytes: 65_536,
+        });
+      } catch (error) {
+        dial.failure = error;
+        transport.close();
+        throw error;
+      }
+      return { handle: transport };
+    },
+    close: (...args: unknown[]) => {
+      (args[0] as TextTransport).close();
+      return Promise.resolve();
+    },
+    health: () => Promise.resolve({ databaseSize: "1 MB", cacheHitRatio: "99%", slowQueries: [], activeSessions: [] }),
+    execute: () => Promise.reject(new Error("no execute was planned")),
+  });
+}
+
 /** The status and body Test Connection answers for a connection of `engine` at `host` and `port`. */
 async function testConnection(
   engine: string,
@@ -227,6 +288,7 @@ describe("a provider package dials its sockets through core's egress service (N4
       [
         { name: "acme-dial-code", engine: DIAL_CODE_ONLY },
         { name: "acme-dial-words", engine: DIAL_GRANTED },
+        { name: "acme-dial-text", engine: DIAL_TEXT },
       ],
       { [DIAL_GRANTED]: { ownWords: "scrubbed" } },
     );
@@ -296,6 +358,42 @@ describe("a provider package dials its sockets through core's egress service (N4
         expect(dials[0]?.closeService).toBe(dials[0]?.service as SocketEgress);
       }
       expect(listener.accepted()).toHaveLength(2);
+    } finally {
+      error.mockRestore();
+      await listener.close();
+    }
+  });
+
+  test("a package's request through the SDK text transport, its lookup the egress service, is refused at that lookup for localhost under the flag, and the listener accepts no connection", async () => {
+    const listener = await countingTcpListener(true);
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      // `localhost` is a name, which the origin lets through, so the refusal is the egress service's lookup.
+      setEgressFlag("true");
+      const dials: TextDial[] = [];
+      textDialHooks(dials);
+      const answer = await testConnection(DIAL_TEXT, "localhost", listener.port);
+      expect([answer.status, answer.body.code, answer.body.outcome, answer.body.error]).toEqual([
+        400,
+        "CONFIG_ERROR",
+        "not-sent",
+        BLOCKED_HOST,
+      ]);
+      expect(dials).toHaveLength(1);
+      const failure = dials[0]?.failure;
+      expect(failure).toBeInstanceOf(DatabaseConfigError);
+      expect([errorKind(failure), errorOutcome(failure)]).toEqual(["config", "not-sent"]);
+      expect(listener.accepted()).toEqual([]);
+      expect(error.mock.calls.filter(([line]) => line === "A provider package's open failed")).toEqual([]);
+
+      // With the flag unset the same open's request reaches the listener, which accepted it before it answered.
+      setEgressFlag(undefined);
+      const reached: TextDial[] = [];
+      textDialHooks(reached);
+      const control = await testConnection(DIAL_TEXT, "localhost", listener.port);
+      expect([control.status, control.body.success]).toEqual([200, true]);
+      expect(reached).toEqual([{}]);
+      expect(listener.accepted()).toHaveLength(1);
     } finally {
       error.mockRestore();
       await listener.close();
