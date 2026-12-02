@@ -467,7 +467,8 @@ describe("OIDC_PUBLIC_URL", () => {
     expect(next.tokenRequests).toHaveLength(0);
 
     const logoutRes = await logout(new NextRequest(`${STUDIO}/api/auth/logout`, { method: "POST" }));
-    expect(logoutRes.status).toBe(500);
-    expect((await logoutRes.json()).redirectUrl).toBeUndefined();
+    expect(logoutRes.status).toBe(200);
+    expect(await logoutRes.json()).toEqual({ success: true });
+    expect(printed.some((line) => line.includes("OIDC_PUBLIC_URL must be"))).toBe(true);
   });
 });
