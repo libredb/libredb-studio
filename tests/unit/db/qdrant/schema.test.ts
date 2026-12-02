@@ -20,6 +20,7 @@ import {
 import { vectorNameOfColumn, vectorTargetOfType } from "@/lib/db/providers/vector/qdrant/type-spelling";
 import type { VectorFieldInfo } from "@/lib/db/vector/types";
 import { resultOf, SEEDED_COLLECTIONS, vectorCapture } from "../../../helpers/qdrant-surface-fixtures";
+import { QDRANT_VECTOR_FIXTURES } from "../../../helpers/qdrant-vector-fixtures";
 import { allFields } from "../../../helpers/vector-fixtures";
 
 const seeded = (collection: string) =>
@@ -38,7 +39,7 @@ const byName = (a: { readonly name: string }, b: { readonly name: string }) => a
 
 describe("qdrantVectorFields", () => {
   test.each([...SEEDED_COLLECTIONS])("%s: the fields derived from the seed's manifest are reproduced", (collection) => {
-    const expected: VectorFieldInfo[] = allFields("qdrant")
+    const expected: VectorFieldInfo[] = allFields(QDRANT_VECTOR_FIXTURES)
       .filter((entry) => entry.collection === collection)
       .map((entry) => entry.field);
     expect([...qdrantVectorFields(seeded(collection))].sort(byName)).toEqual([...expected].sort(byName));

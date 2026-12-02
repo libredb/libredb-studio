@@ -1,6 +1,6 @@
 # Vector fixtures
 
-The vector family's test data, which the shared vector suites read instead of a live server: the vector types and functions of `src/lib/db/vector/`, the console grammar's corpus test, and the results grid's renderer and copy-loop tests.
+The vector family's test data, read instead of a live server by each engine's own unit tests, which hold the vector types and functions of `src/lib/db/vector/`, the console grammar and the results grid's renderer and copy over that engine's captures, and by the tests of the shared live writers that derive them.
 Each section below names its files, the source they come from and the command that writes them; no file is edited by hand.
 
 ## `milvus/`, `qdrant/` and `expected-scores.json`
