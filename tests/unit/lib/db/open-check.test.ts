@@ -31,7 +31,11 @@ import {
   forgetServerCatalog,
   installServerCatalog,
 } from "@/lib/db/server-catalog";
-import { STUDIO_GRANT_REGISTER, UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
+import {
+  STUDIO_GRANT_REGISTER,
+  UNGRANTED_SSH_TUNNEL_SENTENCE,
+  UNGRANTED_STATE_DIRECTORY_SENTENCE,
+} from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import * as typeId from "@/lib/db/type-id";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
@@ -45,6 +49,7 @@ import {
   packageRow,
   PLANTED_HOST_PATH_FIELDS,
   withHostPathFields,
+  withStateDirectory,
 } from "../../../helpers/package-catalog";
 import {
   DECLARED_FIELD_GRANTS,
@@ -420,6 +425,32 @@ describe("the one ordered open check", () => {
     expect(() => assertOpenable(DECLARING, open({ tenantPhrase: randomUUID() }), {}, "connect")).not.toThrow();
     // A read of declarations never connects, so it is not refused for a blank secret.
     expect(() => assertOpenable(DECLARING, open({}), {}, "declarations")).not.toThrow();
+  });
+
+  test("a package that states a state directory and is not one Studio's distribution ships is refused at the claims step", () => {
+    const stated = admittedManifest(
+      "acmeopenstated",
+      undefined,
+      [],
+      withStateDirectory("acme-state", "ACME_STATE_ROOT"),
+    );
+    const recordOf = (bundled: boolean) =>
+      composeServerCatalog(
+        [admittedFor("acme-open-stated", stated, { bundled })],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ).engines.get("acmeopenstated") as EngineRecord;
+    const operator = recordOf(false);
+
+    expect(openRefusal(operator, connectionOf(operator))).toEqual(
+      refusal(operator, UNGRANTED_STATE_DIRECTORY_SENTENCE),
+    );
+    // Step 3 answers before step 4, so a connection that is not plain data is refused with the claim's sentence.
+    expect(openRefusal(operator, new NotPlain() as unknown as EngineConnection)).toEqual(
+      refusal(operator, UNGRANTED_STATE_DIRECTORY_SENTENCE),
+    );
+    const shipped = recordOf(true);
+    expect(() => assertOpenable(shipped, connectionOf(shipped), {}, "connect")).not.toThrow();
   });
 
   test("a check never reads typeIdRow", () => {

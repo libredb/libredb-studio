@@ -30,7 +30,12 @@
  *   readers are walked first, but a form that is no catch-all is walked before the bundled catch-all and would take
  *   its pastes, and a form the walk never reached would still put its format in the Paste URL box and its scheme on the
  *   login page; a paste that names a reader is not read, since no package reader runs.
- * A conflict carries the package's name, version and rule, never an alias, dialect, language, tool, scheme or id.
+ * - `state-directory`: a state directory name or variable an admitted package's manifest states
+ *   (`runtime.stateDirectory`) that a legacy record declares (`EngineRecord.stateDirectory`) or another admitted
+ *   package states, names compared as written; every admitted package that states one is a claimant, whether or not
+ *   Studio's distribution ships it and so hands it the directory.
+ * A conflict carries the package's name, version and rule, never an alias, dialect, language, tool, scheme, id, or
+ * state directory name or variable.
  *
  * `moduleMcpToolConflicts(admitted, register, moduleMcpTools)` reads the `mcp-tool` rule against the module languages'
  * MCP statement tools, the agent's facets (`MODULE_MCP_TOOLS` in src/lib/agent/languages/mcp.ts), which src/lib/db does
@@ -60,7 +65,9 @@
  * writing from the shared SQL writing functions its declaration names (`composeSharedSqlWriting` in ./sql-writing),
  * takes each its relatives, the compatibility entries for it whose product is not its display name
  * (`declaredRelatives`), and gives each the
- * package's source, its digest and the session its declaration states, and the offers of an engine served through the
+ * package's source, its digest and the session its declaration states, the state directory its manifest states
+ * (`runtime.stateDirectory`) where Studio's own distribution ships the package and none otherwise, its grants then
+ * refusing every open of an engine of any other package that states one, and the offers of an engine served through the
  * provider contract (`packageOffers`: a read-only statement session exactly where its package's console execute honours
  * `readOnly`, an SSH tunnel exactly where its composed grant takes one, host files exactly where its declaration
  * names a host path field and its register row names every one its grant holds (`hostFilesGranted` in
@@ -424,8 +431,12 @@ function claimRow({ pkg, engine }: Claim, register: GrantRegister): RegisterRow 
   return register.rowFor({ package: { name: pkg.name, version: pkg.version, digest: pkg.digest }, engine: engine.id });
 }
 
-/** The grants of admitted engine `engine` under `row`, or at every claim's restrictive value where `row` is null. */
-function grantsUnderRow({ engine }: Claim, row: RegisterRow | null): EngineGrants {
+/**
+ * The grants of admitted engine `engine` of package `pkg` under `row`, or at every claim's restrictive value where
+ * `row` is null, with its package's state directory claim: whether its manifest states one, and whether Studio's own
+ * distribution ships the package.
+ */
+function grantsUnderRow({ pkg, engine }: Claim, row: RegisterRow | null): EngineGrants {
   return grantEngineClaims(
     engine.id,
     projectClaimRequests([engine])[engine.id],
@@ -434,6 +445,7 @@ function grantsUnderRow({ engine }: Claim, row: RegisterRow | null): EngineGrant
     declaredConnectionFieldRequest(engine),
     row,
     projectConnectionTables([engine]).seedOnly,
+    { stated: pkg.manifest.runtime.stateDirectory !== undefined, shipped: pkg.bundled },
   );
 }
 
@@ -533,6 +545,27 @@ export function sortedConflicts(conflicts: Iterable<CatalogConflict>): readonly 
   );
 }
 
+/**
+ * Each admitted package of `admitted` whose manifest states a state directory name or variable that a legacy record
+ * declares or another admitted package states, in `admitted`'s order.
+ */
+function stateDirectoryClaimants(admitted: readonly AdmittedForCatalog[]): AdmittedForCatalog[] {
+  const legacy = [...LEGACY_ENGINES.values()].flatMap(({ stateDirectory }) =>
+    stateDirectory === null ? [] : [stateDirectory],
+  );
+  const stating = admitted.flatMap((pkg) => {
+    const declared = pkg.manifest.runtime.stateDirectory;
+    return declared === undefined ? [] : [{ pkg, declared }];
+  });
+  return stating
+    .filter(({ pkg, declared }) =>
+      [...legacy, ...stating.filter((other) => other.pkg !== pkg).map((other) => other.declared)].some(
+        (other) => other.name === declared.name || other.environment === declared.environment,
+      ),
+    )
+    .map(({ pkg }) => pkg);
+}
+
 /** A refusal of `pkg` by `rule` into `found`, keyed so each package and rule is held once. */
 function refuseInto(found: Map<string, CatalogConflict>, pkg: AdmittedForCatalog, rule: CatalogConflictRule): void {
   found.set(`${pkg.name}\u0000${rule}`, Object.freeze({ name: pkg.name, version: pkg.version, rule }));
@@ -589,6 +622,7 @@ export function catalogConflicts(
     const statedElsewhere = granted.some((other) => other.claim !== claim && other.tool === tool);
     if (bundledTools.has(tool) || statedElsewhere) refuse(claim.pkg, "mcp-tool");
   }
+  for (const pkg of stateDirectoryClaimants(admitted)) refuse(pkg, "state-directory");
   return sortedConflicts(found.values());
 }
 
@@ -826,8 +860,12 @@ export function composeServerCatalog(
         explainReading: "either",
         // The frozen manifest's list, the one the session's declared maintenance above holds by reference.
         maintenance: engine.facets.maintenance,
-        // The provider manifest states no state directory, so a package engine declares none.
-        stateDirectory: null,
+        // The state directory its manifest states, only where Studio's own distribution ships the package; any other
+        // package that states one is refused at every open by the grants above.
+        stateDirectory:
+          pkg.bundled && pkg.manifest.runtime.stateDirectory !== undefined
+            ? Object.freeze({ ...pkg.manifest.runtime.stateDirectory })
+            : null,
         client: clientFacts[id],
         relatives: declaredRelatives(pkg.manifest, engine),
         // The declaration's presentation by reference, frozen with the admitted manifest (clause M-92).

@@ -675,6 +675,19 @@ export function withHostPathFields(
 }
 
 /**
+ * A manifest edit that states `runtime.stateDirectory` as `{ name, environment }` and declares `environment` in
+ * `runtime.env`, the only form the SDK's validator admits a state directory in.
+ */
+export function withStateDirectory(name: string, environment: string): (manifest: EditableManifest) => void {
+  return (manifest) => {
+    const runtime = manifest.runtime as Record<string, unknown>;
+    const env = (runtime.env as Record<string, unknown>[] | undefined) ?? [];
+    runtime.env = [...env, { name: environment, purpose: "The root of the package's state directory, where set." }];
+    runtime.stateDirectory = { name, environment };
+  };
+}
+
+/**
  * `catalog` with the record of each engine `legacyProvider` names replaced by a frozen copy whose offer of the legacy
  * provider surface is the value given: a crafted catalog, which no composition answers and `installServerCatalog`
  * refuses, for the test that holds the install to refuse a record whose offer disagrees with its id.

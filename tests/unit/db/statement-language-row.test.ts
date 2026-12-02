@@ -331,6 +331,7 @@ describe("a statement language row's readers", () => {
           { declaredFields: [] },
           row,
           SEED_ONLY_FIELDS,
+          { stated: false, shipped: true },
         );
       // Vacuity: the committed data grants exactly the legacy record's grants.
       expect(grantFor(declared)).toEqual(grants);

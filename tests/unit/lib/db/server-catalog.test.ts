@@ -20,6 +20,7 @@ import {
   UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
   UNGRANTED_SINGLE_WRITER_FILE_SENTENCE,
   UNGRANTED_SSH_TUNNEL_SENTENCE,
+  UNGRANTED_STATE_DIRECTORY_SENTENCE,
 } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
@@ -124,6 +125,7 @@ import {
   withHostPathFields,
   withReadQueryForms,
   withSchemaRefresh,
+  withStateDirectory,
   withPlan,
   providerMarkerPlanFormat,
   withStatementLanguageData,
@@ -1247,13 +1249,63 @@ describe("one engine record for every engine", () => {
 });
 
 describe("what the catalog composes", () => {
+  test("a package engine's record declares its manifest's state directory only where Studio's distribution ships the package", () => {
+    const STATED = { name: "acme-state", environment: "ACME_STATE_ROOT" };
+    /** A manifest of the engines `ids`, one package stating the planted state directory, each changed by `edit`. */
+    const stating = (ids: readonly string[], edit: (engine: EditableEngine) => void = () => undefined) =>
+      admittedManifest(ids[0] as string, edit, [], (manifest) => {
+        withStateDirectory(STATED.name, STATED.environment)(manifest);
+        const compatibility = manifest.compatibility as Record<string, unknown>[];
+        for (const id of ids.slice(1)) {
+          manifest.engines.push({ ...structuredClone(manifest.engines[0] as EditableEngine), id } as EditableEngine);
+          compatibility.push({ ...structuredClone(compatibility[0]), engine: id });
+        }
+      });
+    /** The record of each engine of `pkg`, composed alone. */
+    const recordsOf = (pkg: AdmittedForCatalog): EngineRecord[] => {
+      const { engines } = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER);
+      return pkg.manifest.engines.map(({ id }) => engines.get(id) as EngineRecord);
+    };
+
+    // Studio's distribution ships it: the bundled providers directory's package, and the library's composed one.
+    const shipped = admittedFor("acme-stated", stating(["acmestated", "acmestatedtwo"]), { bundled: true });
+    const library = admittedFor("acme-stated-library", stating(["acmestatedlib"]), { bundled: true, directory: null });
+    for (const pkg of [shipped, library]) {
+      for (const record of recordsOf(pkg)) {
+        expect(record.stateDirectory).toEqual(STATED);
+        expect(Object.isFrozen(record.stateDirectory)).toBe(true);
+        expect(record.grants.ungrantedRefusals).toBeNull();
+      }
+    }
+    expect(recordsOf(shipped)).toHaveLength(2);
+
+    // An operator's package that states one declares none, and every open of its engine is refused by its grants.
+    const [operator] = recordsOf(admittedFor("acme-stated-operator", stating(["acmestatedop"])));
+    expect(operator?.stateDirectory).toBeNull();
+    expect(operator?.grants.ungrantedRefusals).toBe(UNGRANTED_STATE_DIRECTORY_SENTENCE);
+
+    // A package that states none declares none and is refused nothing, shipped or not.
+    for (const bundled of [true, false]) {
+      const [quiet] = recordsOf(admittedFor("acme-quiet", admittedManifest("acmequiet"), { bundled }));
+      expect(quiet?.stateDirectory).toBeNull();
+      expect(quiet?.grants.ungrantedRefusals).toBeNull();
+    }
+
+    // A single-writer claim Studio did not grant keeps its own sentence first.
+    const writer = stating(["acmestatedwriter"], (engine) => {
+      engine.policy.singleWriterFile = true;
+    });
+    const [refusedTwice] = recordsOf(admittedFor("acme-stated-writer", writer));
+    expect(refusedTwice?.grants.ungrantedRefusals).toBe(UNGRANTED_SINGLE_WRITER_FILE_SENTENCE);
+  });
+
   test("the composed catalog holds no engine knowledge the declaration did not state: only its SQL writing in shared names, no grammar or generator row, and its connection form, connection string and migration DDL only as its declared client facts", () => {
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-keys", admittedManifest("acmekeys"))], [], STUDIO_GRANT_REGISTER),
     );
     const engine = servedRecord("acmekeys");
     expect(Object.keys(engine).sort()).toEqual(RECORD_KEYS);
-    // No state directory: the provider manifest states none.
+    // No state directory: its manifest states none.
     expect(engine.stateDirectory).toBeNull();
     // Its migration DDL is its declaration's, as declared data the browser composes, never a composed row.
     expect(engine.client.migrationDdl).toStrictEqual(admittedManifest("acmekeys").engines[0].migrationDdl);
@@ -2183,6 +2235,48 @@ describe("the set rules", () => {
     expect(named([form, reader])).toEqual([]);
     const catalog = composeServerCatalog([form, reader], [], STUDIO_GRANT_REGISTER);
     expect([...catalog.engines.keys()]).toContain("acmeurlkept");
+  });
+
+  test("two claims of one state directory name or variable refuse every claimant as state-directory, whatever the order", () => {
+    /** Package `name` of engine `id` stating the state directory `directory` under variable `environment`. */
+    const stating = (name: string, id: string, directory: string, environment: string, bundled = true) =>
+      admittedFor(name, admittedManifest(id, undefined, [], withStateDirectory(directory, environment)), { bundled });
+    const first = stating("acme-stated", "acmestated", "acme-state", "ACME_STATE_ROOT");
+    const twin = stating("acme-stated-twin", "acmestatedtwin", "acme-state", "ACME_TWIN_ROOT");
+    const variable = stating("acme-stated-variable", "acmestatedvar", "acme-other-state", "ACME_STATE_ROOT");
+    const own = stating("acme-stated-own", "acmestatedown", "acme-own-state", "ACME_OWN_ROOT");
+    const quiet = admittedFor("acme-quiet", admittedManifest("acmequiet"));
+
+    for (const order of permutations([first, twin, quiet])) {
+      expect(named(order)).toEqual(["acme-stated 1.0.0 state-directory", "acme-stated-twin 1.0.0 state-directory"]);
+    }
+    for (const order of permutations([variable, first, quiet])) {
+      expect(named(order)).toEqual(["acme-stated 1.0.0 state-directory", "acme-stated-variable 1.0.0 state-directory"]);
+    }
+    expect(named([first, own, quiet])).toEqual([]);
+    // An operator's package is a claimant too, though it is handed no directory.
+    const operator = stating("acme-stated-operator", "acmestatedop", "acme-state", "ACME_OPERATOR_ROOT", false);
+    expect(named([operator, first])).toEqual([
+      "acme-stated 1.0.0 state-directory",
+      "acme-stated-operator 1.0.0 state-directory",
+    ]);
+    // A legacy record's declaration is claimed by its name and by its variable, each alone.
+    const legacy = [...LEGACY_ENGINES.values()].find((engine) => engine.stateDirectory !== null)?.stateDirectory;
+    if (legacy === undefined || legacy === null) throw new Error("no legacy record declares a state directory");
+    const legacyName = stating("acme-stated-legacy-name", "acmestatedln", legacy.name, "ACME_STATE_ROOT");
+    const legacyVariable = stating("acme-stated-legacy-variable", "acmestatedlv", "acme-state", legacy.environment);
+    expect(named([legacyName, quiet])).toEqual(["acme-stated-legacy-name 1.0.0 state-directory"]);
+    expect(named([quiet, legacyVariable])).toEqual(["acme-stated-legacy-variable 1.0.0 state-directory"]);
+    expect(() => composeServerCatalog([first, twin], [], STUDIO_GRANT_REGISTER)).toThrow(
+      "the admitted packages still conflict",
+    );
+    // The refusal names the package and the rule, and neither it nor its sentence holds the variable.
+    const [conflict] = catalogConflicts([first, variable], STUDIO_GRANT_REGISTER);
+    const refusal = catalogConflictRefusal(conflict as NonNullable<typeof conflict>, "state-directory");
+    expect(refusal.sentence).toBe(
+      "PROVIDER_CATALOG_CONFLICT: acme-stated 1.0.0: it states a state directory name or variable that an engine bundled with Studio or another package states",
+    );
+    expect(`${JSON.stringify(conflict)} ${refusal.sentence}`).not.toContain("ACME_STATE_ROOT");
   });
 
   test("a set rule refusal carries the package's name, version and rule and no value of its declaration", () => {

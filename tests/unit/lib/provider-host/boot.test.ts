@@ -65,8 +65,10 @@ import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import {
   type EditableEngine,
+  type EditableManifest,
   packageRow,
   rawManifest,
+  withStateDirectory,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
 
@@ -110,6 +112,8 @@ interface Spec {
   readonly source?: string;
   /** A change to the manifest's one engine. */
   readonly engine?: (engine: Record<string, Record<string, unknown>>) => void;
+  /** A change to the whole manifest, after the engine's. */
+  readonly manifest?: (manifest: EditableManifest) => void;
   /** The engine id the package serves, in place of the case's own. */
   readonly id?: string;
   /** A grant its lock entry holds for its engine: these members, every other at `packageRow`'s restrictive value. */
@@ -153,6 +157,7 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
     const id = spec.id ?? `acmeboot${counter}`;
     const manifest = rawManifest(id);
     spec.engine?.(manifest.engines[0] as Record<string, Record<string, unknown>>);
+    spec.manifest?.(manifest);
     if (spec.manifestGrants !== undefined) {
       const { grants } = packageRow({ name, version: "1.0.0", digest: "" }, id, spec.manifestGrants);
       (manifest.engines[0] as Record<string, unknown>).grants = { grants };
@@ -1126,6 +1131,39 @@ describe("boot admission", () => {
         `${named("PROVIDER_CATALOG_CONFLICT", second)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
       ]);
       expect(lines.join(" ")).not.toContain(alias);
+    } finally {
+      logs.restore();
+    }
+    for (const pkg of [first, second]) {
+      expect<unknown>(serverEngine(pkg.id)).toEqual({
+        kind: "unavailable",
+        id: pkg.id,
+        codes: ["PROVIDER_CATALOG_CONFLICT"],
+      });
+    }
+    expect(servedBy(quiet.id)).toBe(quiet.name);
+  });
+
+  test("two packages that state one state directory are refused by name", async () => {
+    const providers = freshProviders();
+    const directory = `acme-state-${randomUUID().slice(0, 8)}`;
+    const [first, second, quiet] = writePackages(providers, [
+      { manifest: withStateDirectory(directory, "ACME_FIRST_ROOT") },
+      { manifest: withStateDirectory(directory, "ACME_SECOND_ROOT") },
+      {},
+    ]) as [Written, Written, Written];
+    process.env.LIBREDB_PROVIDERS_DIR = providers;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
+      expect(lines).toEqual(
+        [first, second].map(
+          (pkg) =>
+            `${named("PROVIDER_CATALOG_CONFLICT", pkg)}it states a state directory name or variable that an engine bundled with Studio or another package states`,
+        ),
+      );
+      expect(lines.join(" ")).not.toContain(directory);
     } finally {
       logs.restore();
     }
