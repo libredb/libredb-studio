@@ -195,6 +195,9 @@ describe("the legacy adapter's records", () => {
         connectionStringAccepted: tables.connectionStringAccepted[id],
         dialogOffersUri: tables.dialogOffersUri[id],
         cacheKeyFields: [],
+        fingerprintFields: [],
+        agentIdentityFields: [],
+        resolvableFields: [],
       } as never);
 
       const packaged = packageFieldRules(id, form, tables.fields[id] as readonly FieldName[], []);

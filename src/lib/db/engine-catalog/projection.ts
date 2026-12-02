@@ -324,7 +324,8 @@ export type EngineCatalog = Readonly<Record<string, CatalogEntry>>;
  * declaration's `connection.seedOnly`, its `scope` read as `kind`, and both sentences as the templates it states.
  */
 export interface SeedOnlyTemplate {
-  readonly fields: readonly FieldName[];
+  /** Each field a seed of another type may not carry, of the contract's closed vocabulary or one the engine declares. */
+  readonly fields: NonNullable<EngineDeclaration["connection"]["seedOnly"]>["fields"];
   /** "each": one refusal per present field; "set": one refusal for the whole set, at the first present field. */
   readonly kind: "each" | "set";
   /** The refusal sentence, in which `{field}` stands for the field refused. */

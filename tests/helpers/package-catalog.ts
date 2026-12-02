@@ -521,6 +521,9 @@ const SASL_MECHANISM_DECLARATION = Object.freeze({
   name: "saslMechanism",
   class: "identity",
   cacheKey: true,
+  resolvable: false,
+  fingerprint: false,
+  agentIdentity: false,
   dialog: { control: { kind: "select", offerNone: true }, save: "nonEmpty", icon: "key" },
 });
 
@@ -555,13 +558,17 @@ export function withSaslMechanismField(
 
 /**
  * One connection field a planted engine declares for itself: its name, the class it asks to be stored as, whether the
- * provider cache key frames it, how the dialog draws and saves it (a free text box saved as typed, with no icon, where
- * left out), and its label (its name where left out).
+ * provider cache key frames it, whether a seed reference written in it is resolved, the server fingerprint frames it
+ * and the agent identity frames it (each false where left out), how the dialog draws and saves it (a free text box
+ * saved as typed, with no icon, where left out), and its label (its name where left out).
  */
 export interface PlantedDeclaredField {
   readonly name: string;
   readonly class: "secret" | "public" | "identity";
   readonly cacheKey: boolean;
+  readonly resolvable?: boolean;
+  readonly fingerprint?: boolean;
+  readonly agentIdentity?: boolean;
   readonly dialog?: DeclaredFieldDialog;
   readonly label?: string;
 }
@@ -584,6 +591,9 @@ export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (
       name: entry.name,
       class: entry.class,
       cacheKey: entry.cacheKey,
+      resolvable: entry.resolvable ?? false,
+      fingerprint: entry.fingerprint ?? false,
+      agentIdentity: entry.agentIdentity ?? false,
       dialog: entry.dialog ?? PLANTED_TEXT_DIALOG,
     }));
     const dialog = engine.connection.dialog as { labels: readonly unknown[] };

@@ -137,6 +137,9 @@ export function declaresFields(engine: Editable): void {
       name,
       class: declared,
       cacheKey: declared === "secret",
+      resolvable: false,
+      fingerprint: false,
+      agentIdentity: false,
       dialog: Object.hasOwn(dialogs, name) ? dialogs[name] : TEXT_BOX,
     };
   });

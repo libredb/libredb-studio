@@ -4449,9 +4449,30 @@ describe("rules the schema cannot state", () => {
     expect(
       refusalsFor(
         declaring([
-          { name: "brokerMode", class: "identity", cacheKey: false },
-          { name: "shownNote", class: "public", cacheKey: false },
-          { name: "tenantToken", class: "secret", cacheKey: true },
+          {
+            name: "brokerMode",
+            class: "identity",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+          },
+          {
+            name: "shownNote",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+          },
+          {
+            name: "tenantToken",
+            class: "secret",
+            cacheKey: true,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+          },
         ]),
       ),
     ).toEqual([]);
@@ -4460,23 +4481,63 @@ describe("rules the schema cannot state", () => {
       refusalsFor(
         manifest((m) => {
           m.engines[0].connection.fields.push("brokerMode");
-          m.engines[0].connection.declaredFields = [{ name: "brokerMode", cacheKey: false, dialog: TEXT_DIALOG }];
+          m.engines[0].connection.declaredFields = [
+            {
+              name: "brokerMode",
+              cacheKey: false,
+              resolvable: false,
+              fingerprint: false,
+              agentIdentity: false,
+              dialog: TEXT_DIALOG,
+            },
+          ];
           m.engines[0].connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
         }),
       ),
     ).toEqual([refusal("missing-key", `${DECLARED}/0`, "class")]);
-    expect(refusalsFor(declaring([{ name: "brokerMode", class: "nested", cacheKey: false }]))).toEqual([
-      refusal("value-not-allowed", `${DECLARED}/0/class`),
-    ]);
-    expect(refusalsFor(declaring([{ name: "brokerMode", class: "public", cacheKey: false, roles: [] }]))).toEqual([
-      refusal("unknown-key", `${DECLARED}/0`, "roles"),
-    ]);
+    expect(
+      refusalsFor(
+        declaring([
+          {
+            name: "brokerMode",
+            class: "nested",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+          },
+        ]),
+      ),
+    ).toEqual([refusal("value-not-allowed", `${DECLARED}/0/class`)]);
+    expect(
+      refusalsFor(
+        declaring([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            roles: [],
+          },
+        ]),
+      ),
+    ).toEqual([refusal("unknown-key", `${DECLARED}/0`, "roles")]);
     expect(
       refusalsFor(
         manifest((m) => {
           m.engines[0].connection.fields.push("Broker_mode");
           m.engines[0].connection.declaredFields = [
-            { name: "Broker_mode", class: "public", cacheKey: false, dialog: TEXT_DIALOG },
+            {
+              name: "Broker_mode",
+              class: "public",
+              cacheKey: false,
+              resolvable: false,
+              fingerprint: false,
+              agentIdentity: false,
+              dialog: TEXT_DIALOG,
+            },
           ];
         }),
       ),
@@ -4501,7 +4562,17 @@ describe("rules the schema cannot state", () => {
     ]) {
       const reserved = manifest((m) => {
         if (!m.engines[0].connection.fields.includes(name)) m.engines[0].connection.fields.push(name);
-        m.engines[0].connection.declaredFields = [{ name, class: "public", cacheKey: false, dialog: TEXT_DIALOG }];
+        m.engines[0].connection.declaredFields = [
+          {
+            name,
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+        ];
       });
       const refusals = refusalsFor(reserved).filter(
         (found) => "rule" in found && found.rule === "declared-field-reserved",
@@ -4520,8 +4591,24 @@ describe("rules the schema cannot state", () => {
         manifest((m) => {
           m.engines[0].connection.fields.push("brokerMode");
           m.engines[0].connection.declaredFields = [
-            { name: "brokerMode", class: "public", cacheKey: false, dialog: TEXT_DIALOG },
-            { name: "brokerMode", class: "identity", cacheKey: false, dialog: TEXT_DIALOG },
+            {
+              name: "brokerMode",
+              class: "public",
+              cacheKey: false,
+              resolvable: false,
+              fingerprint: false,
+              agentIdentity: false,
+              dialog: TEXT_DIALOG,
+            },
+            {
+              name: "brokerMode",
+              class: "identity",
+              cacheKey: false,
+              resolvable: false,
+              fingerprint: false,
+              agentIdentity: false,
+              dialog: TEXT_DIALOG,
+            },
           ];
           m.engines[0].connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
         }),
@@ -4536,7 +4623,15 @@ describe("rules the schema cannot state", () => {
     const undeclared = manifest((m) => m.engines[0].connection.fields.push("brokerMode"));
     const unlisted = manifest((m) => {
       m.engines[0].connection.declaredFields = [
-        { name: "brokerMode", class: "identity", cacheKey: false, dialog: TEXT_DIALOG },
+        {
+          name: "brokerMode",
+          class: "identity",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: TEXT_DIALOG,
+        },
       ];
     });
 
@@ -4565,18 +4660,37 @@ describe("rules the schema cannot state", () => {
       const connection = connectionOf(m);
       connection.fields.push("tenantRegion", "tenantPhrase", "routeMap");
       connection.declaredFields = [
-        { name: "tenantRegion", class: "identity", cacheKey: false, dialog: select },
+        {
+          name: "tenantRegion",
+          class: "identity",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: select,
+        },
         {
           name: "tenantPhrase",
           class: "secret",
           cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
           dialog: {
             control: { kind: "text", typing: "verbatim", monospace: true, numeric: false },
             save: "nonEmpty",
             icon: "key",
           },
         },
-        { name: "routeMap", class: "public", cacheKey: false, dialog: textarea },
+        {
+          name: "routeMap",
+          class: "public",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: textarea,
+        },
       ];
       connection.dialog.labels = [
         { field: "tenantRegion", text: "Region" },
@@ -4589,12 +4703,35 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(admitted)).toEqual([]);
 
     // The dialog member is required, and each of its members.
-    expect(refusalsFor(declaringFields([{ name: "brokerMode", class: "public", cacheKey: false }]))).toEqual([
-      refusal("missing-key", `${DECLARED}/0`, "dialog"),
-    ]);
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+          },
+        ]),
+      ),
+    ).toEqual([refusal("missing-key", `${DECLARED}/0`, "dialog")]);
     const { save: _save, ...withoutSave } = TEXT_DIALOG;
     expect(
-      refusalsFor(declaringFields([{ name: "brokerMode", class: "public", cacheKey: false, dialog: withoutSave }])),
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: withoutSave,
+          },
+        ]),
+      ),
     ).toEqual([refusal("missing-key", `${DECLARED}/0/dialog`, "save")]);
     // A control outside the three, a text box asking to be masked, a compact text box (the smaller box with no label
     // association, which would draw a declared secret unmasked), and a text area of one row or of 21 rows.
@@ -4607,7 +4744,15 @@ describe("rules the schema cannot state", () => {
     ]) {
       const refusals = refusalsFor(
         declaringFields([
-          { name: "brokerMode", class: "public", cacheKey: false, dialog: { ...TEXT_DIALOG, control } },
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: { ...TEXT_DIALOG, control },
+          },
         ]),
       );
       expect({ control, refusals }).toEqual({
@@ -4619,14 +4764,30 @@ describe("rules the schema cannot state", () => {
     expect(
       refusalsFor(
         declaringFields([
-          { name: "brokerMode", class: "public", cacheKey: false, dialog: { ...TEXT_DIALOG, save: "upper" } },
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: { ...TEXT_DIALOG, save: "upper" },
+          },
         ]),
       ),
     ).toEqual([refusal("value-not-allowed", `${DECLARED}/0/dialog/save`)]);
     expect(
       refusalsFor(
         declaringFields([
-          { name: "brokerMode", class: "public", cacheKey: false, dialog: { ...TEXT_DIALOG, icon: "rocket" } },
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: { ...TEXT_DIALOG, icon: "rocket" },
+          },
         ]),
       ),
     ).toEqual([refusal("value-not-allowed", `${DECLARED}/0/dialog/icon`)]);
@@ -4638,7 +4799,17 @@ describe("rules the schema cannot state", () => {
     const textarea = { control: { kind: "textarea", rows: 4 }, save: "nonEmpty", icon: null };
 
     const unlabelled = declaringFields(
-      [{ name: "brokerMode", class: "public", cacheKey: false, dialog: TEXT_DIALOG }],
+      [
+        {
+          name: "brokerMode",
+          class: "public",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: TEXT_DIALOG,
+        },
+      ],
       false,
     );
     expect(refusalsFor(unlabelled)).toEqual([refusal("declared-field-label-missing", `${DECLARED}/0`)]);
@@ -4646,11 +4817,31 @@ describe("rules the schema cannot state", () => {
       `The declared field at ${DECLARED}/0 has no label in the engine's connection dialog, and the dialog has no word of its own for it.`,
     );
 
-    const choiceless = declaringFields([{ name: "brokerMode", class: "public", cacheKey: false, dialog: select }]);
+    const choiceless = declaringFields([
+      {
+        name: "brokerMode",
+        class: "public",
+        cacheKey: false,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: select,
+      },
+    ]);
     expect(refusalsFor(choiceless)).toEqual([refusal("options-missing", "/engines/0/connection/fields/5")]);
     const textWithChoices = manifest((m) => {
       connectionOf(m).fields.push("brokerMode");
-      connectionOf(m).declaredFields = [{ name: "brokerMode", class: "public", cacheKey: false, dialog: TEXT_DIALOG }];
+      connectionOf(m).declaredFields = [
+        {
+          name: "brokerMode",
+          class: "public",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: TEXT_DIALOG,
+        },
+      ];
       connectionOf(m).dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
       connectionOf(m).dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
     });
@@ -4665,7 +4856,17 @@ describe("rules the schema cannot state", () => {
     const conditioned = manifest((m) => {
       const connection = connectionOf(m);
       connection.fields.push("brokerMode");
-      connection.declaredFields = [{ name: "brokerMode", class: "public", cacheKey: false, dialog: select }];
+      connection.declaredFields = [
+        {
+          name: "brokerMode",
+          class: "public",
+          cacheKey: false,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: select,
+        },
+      ];
       connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
       connection.dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
       connection.dialog.shownWhen = [{ field: "database", when: { field: "brokerMode", equals: "a" } }];
@@ -4679,7 +4880,17 @@ describe("rules the schema cannot state", () => {
       const secret = manifest((m) => {
         const connection = connectionOf(m);
         connection.fields.push("brokerMode");
-        connection.declaredFields = [{ name: "brokerMode", class: "secret", cacheKey: true, dialog }];
+        connection.declaredFields = [
+          {
+            name: "brokerMode",
+            class: "secret",
+            cacheKey: true,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog,
+          },
+        ];
         connection.dialog.labels = [{ field: "brokerMode", text: "Broker mode" }];
         connection.dialog.options = [{ field: "brokerMode", choices: [{ value: "a", label: "A" }] }];
       });
@@ -4695,7 +4906,19 @@ describe("rules the schema cannot state", () => {
       `The declared field at ${DECLARED}/0/dialog/control is declared secret and drawn by a control other than a text box, which the dialog cannot mask.`,
     );
     expect(
-      refusalsFor(declaringFields([{ name: "brokerMode", class: "identity", cacheKey: false, dialog: textarea }])),
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "identity",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: textarea,
+          },
+        ]),
+      ),
     ).toEqual([]);
   });
 
@@ -4705,26 +4928,97 @@ describe("rules the schema cannot state", () => {
     expect(
       refusalsFor(
         declaringFields([
-          { name: "brokerMode", class: "identity", cacheKey: true, dialog: TEXT_DIALOG },
-          { name: "shownNote", class: "public", cacheKey: false, dialog: TEXT_DIALOG },
-          { name: "planNote", class: "identity", cacheKey: false, dialog: TEXT_DIALOG },
-          { name: "tenantToken", class: "secret", cacheKey: true, dialog: TEXT_DIALOG },
+          {
+            name: "brokerMode",
+            class: "identity",
+            cacheKey: true,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+          {
+            name: "shownNote",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+          {
+            name: "planNote",
+            class: "identity",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+          {
+            name: "tenantToken",
+            class: "secret",
+            cacheKey: true,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
         ]),
       ),
     ).toEqual([]);
     // The member is required, and a boolean.
-    expect(refusalsFor(declaringFields([{ name: "brokerMode", class: "public", dialog: TEXT_DIALOG }]))).toEqual([
-      refusal("missing-key", `${DECLARED}/0`, "cacheKey"),
-    ]);
     expect(
-      refusalsFor(declaringFields([{ name: "brokerMode", class: "public", cacheKey: "yes", dialog: TEXT_DIALOG }])),
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+        ]),
+      ),
+    ).toEqual([refusal("missing-key", `${DECLARED}/0`, "cacheKey")]);
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: "yes",
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+        ]),
+      ),
     ).toEqual([refusal("wrong-type", `${DECLARED}/0/cacheKey`)]);
     // Studio frames every field it stores as secret, so a secret field that says otherwise is refused.
     expect(
       refusalsFor(
         declaringFields([
-          { name: "brokerMode", class: "public", cacheKey: false, dialog: TEXT_DIALOG },
-          { name: "tenantToken", class: "secret", cacheKey: false, dialog: TEXT_DIALOG },
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+          {
+            name: "tenantToken",
+            class: "secret",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
         ]),
       ),
     ).toEqual([refusal("declared-secret-cache-key", `${DECLARED}/1/cacheKey`)]);
@@ -4733,8 +5027,117 @@ describe("rules the schema cannot state", () => {
     );
   });
 
+  test("a declared field names its class and roles, and an undeclared role is refused", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const roles = { cacheKey: false, resolvable: false, fingerprint: false, agentIdentity: false };
+    // Admitted: each role either way on a readable field, and seed resolution on a secret one.
+    expect(
+      refusalsFor(
+        declaringFields([
+          {
+            name: "brokerPort",
+            class: "identity",
+            ...roles,
+            resolvable: true,
+            fingerprint: true,
+            agentIdentity: true,
+            dialog: TEXT_DIALOG,
+          },
+          { name: "shownNote", class: "public", ...roles, fingerprint: true, dialog: TEXT_DIALOG },
+          { name: "planNote", class: "identity", ...roles, agentIdentity: true, dialog: TEXT_DIALOG },
+          { name: "tenantToken", class: "secret", ...roles, cacheKey: true, resolvable: true, dialog: TEXT_DIALOG },
+        ]),
+      ),
+    ).toEqual([]);
+    // Each role is required, so a declaration with no decision on one is refused by the schema, and each is a boolean.
+    for (const role of ["resolvable", "fingerprint", "agentIdentity"]) {
+      const without = Object.fromEntries(Object.entries(roles).filter(([key]) => key !== role));
+      expect({
+        role,
+        refusals: refusalsFor(
+          declaringFields([{ name: "brokerMode", class: "public", ...without, dialog: TEXT_DIALOG }]),
+        ),
+      }).toEqual({ role, refusals: [refusal("missing-key", `${DECLARED}/0`, role)] });
+      expect({
+        role,
+        refusals: refusalsFor(
+          declaringFields([{ name: "brokerMode", class: "public", ...roles, [role]: "yes", dialog: TEXT_DIALOG }]),
+        ),
+      }).toEqual({ role, refusals: [refusal("wrong-type", `${DECLARED}/0/${role}`)] });
+    }
+    // A role the contract does not name is refused as an unknown member.
+    expect(
+      refusalsFor(
+        declaringFields([{ name: "brokerMode", class: "public", ...roles, auditTrail: true, dialog: TEXT_DIALOG }]),
+      ),
+    ).toEqual([refusal("unknown-key", `${DECLARED}/0`, "auditTrail")]);
+  });
+
+  test("a field declared secret states that neither the fingerprint nor the agent identity frames it", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const secret = { class: "secret", cacheKey: true, resolvable: false, fingerprint: false, agentIdentity: false };
+
+    expect(
+      refusalsFor(
+        declaringFields([
+          { name: "tenantToken", ...secret, fingerprint: true, dialog: TEXT_DIALOG },
+          { name: "tenantPhrase", ...secret, agentIdentity: true, dialog: TEXT_DIALOG },
+          { name: "tenantSeal", ...secret, fingerprint: true, agentIdentity: true, dialog: TEXT_DIALOG },
+        ]),
+      ),
+    ).toEqual([
+      refusal("declared-secret-fingerprint", `${DECLARED}/0/fingerprint`),
+      refusal("declared-secret-agent-identity", `${DECLARED}/1/agentIdentity`),
+      refusal("declared-secret-agent-identity", `${DECLARED}/2/agentIdentity`),
+      refusal("declared-secret-fingerprint", `${DECLARED}/2/fingerprint`),
+    ]);
+    expect(refusalSentence(refusal("declared-secret-fingerprint", `${DECLARED}/0/fingerprint`))).toBe(
+      `The declared field at ${DECLARED}/0/fingerprint is declared secret and states that the server fingerprint frames it, but Studio frames no field it stores as secret in the fingerprint.`,
+    );
+    expect(refusalSentence(refusal("declared-secret-agent-identity", `${DECLARED}/1/agentIdentity`))).toBe(
+      `The declared field at ${DECLARED}/1/agentIdentity is declared secret and states that the agent's connection identity frames it, but Studio frames no field it stores as secret in the agent identity.`,
+    );
+  });
+
+  test("an engine's seed-only list may name a field it declares for itself", () => {
+    const declaring = (seedOnlyFields: string[]) =>
+      manifest((m) => {
+        const connection = connectionOf(m);
+        connection.fields.push("registerPlan");
+        connection.declaredFields = [
+          {
+            name: "registerPlan",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
+        ];
+        connection.dialog.labels = [{ field: "registerPlan", text: "Register plan" }];
+        connection.seedOnly = { ...SEED_ONLY, fields: seedOnlyFields };
+      });
+
+    expect(refusalsFor(declaring(["registerPlan"]))).toEqual([]);
+    // A declared name of the right form that the engine does not declare is no field of it.
+    expect(refusalsFor(declaring(["registerPlan", "otherPlan"]))).toEqual([
+      refusal("seed-only-field-undeclared", "/engines/0/connection/seedOnly/fields/1"),
+    ]);
+  });
+
   test("secretFields is no name an engine declares", () => {
-    const reserved = declaringFields([{ name: "secretFields", class: "public", cacheKey: false, dialog: TEXT_DIALOG }]);
+    const reserved = declaringFields([
+      {
+        name: "secretFields",
+        class: "public",
+        cacheKey: false,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: TEXT_DIALOG,
+      },
+    ]);
 
     expect(refusalsFor(reserved)).toEqual([
       refusal("declared-field-reserved", "/engines/0/connection/declaredFields/0/name"),
@@ -4748,8 +5151,24 @@ describe("rules the schema cannot state", () => {
         const connection = connectionOf(m);
         connection.fields.push("brokerMode", "tenantNote");
         connection.declaredFields = [
-          { name: "brokerMode", class: "public", cacheKey: false, dialog: select },
-          { name: "tenantNote", class: "public", cacheKey: false, dialog: TEXT_DIALOG },
+          {
+            name: "brokerMode",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: select,
+          },
+          {
+            name: "tenantNote",
+            class: "public",
+            cacheKey: false,
+            resolvable: false,
+            fingerprint: false,
+            agentIdentity: false,
+            dialog: TEXT_DIALOG,
+          },
         ];
         connection.dialog.labels = [
           { field: "brokerMode", text: "Broker mode" },

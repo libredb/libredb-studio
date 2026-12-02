@@ -1311,13 +1311,16 @@ describe("what the catalog composes", () => {
     expect(engine.client.migrationDdl).toStrictEqual(admittedManifest("acmekeys").engines[0].migrationDdl);
     expect(Object.keys(engine.fieldRules).sort()).toEqual(["connectionFields"]);
     expect(Object.keys(engine.connection).sort()).toEqual([
+      "agentIdentityFields",
       "cacheKeyFields",
       "connectionStringAccepted",
       "credentialWarnings",
       "dialogOffersUri",
       "fields",
+      "fingerprintFields",
       "readsTrustMaterial",
       "refused",
+      "resolvableFields",
       "seedOnly",
       "tlsModes",
     ]);
@@ -2514,6 +2517,80 @@ describe("a package engine's register row", () => {
     ]);
     // The row loosens a claim, so boot names it when an operator's lock grants it.
     expect(loosenedClaims(declared, "acmefields", registerOf(row))).toContain("connectionFieldClasses");
+  });
+
+  test("the engine record holds the fields its fingerprint, its agent identity and its seed resolution read, and none Studio stores as secret in the first two", () => {
+    const declared = admittedFor(
+      "acme-roles",
+      admittedManifest(
+        "acmeroles",
+        withDeclaredFields([
+          // Granted identity: read by every role it states.
+          {
+            name: "brokerPort",
+            class: "identity",
+            cacheKey: false,
+            resolvable: true,
+            fingerprint: true,
+            agentIdentity: true,
+          },
+          // Granted public: in the agent identity, not the fingerprint, not resolved.
+          { name: "shownNote", class: "public", cacheKey: false, agentIdentity: true },
+          // Asks identity with no grant, so Studio stores it as secret: framed in the cache key, resolved as declared,
+          // and in neither digest that leaves the server, whatever its declaration states.
+          {
+            name: "ungrantedRoute",
+            class: "identity",
+            cacheKey: false,
+            resolvable: true,
+            fingerprint: true,
+            agentIdentity: true,
+          },
+          // Declared secret: resolved as declared, in no digest.
+          { name: "tenantToken", class: "secret", cacheKey: true, resolvable: true },
+          // Granted identity, in the fingerprint alone, after another fingerprint field in declaration order.
+          { name: "brokerLane", class: "identity", cacheKey: false, fingerprint: true },
+        ]),
+      ),
+    );
+    const row = packageRow(declared, "acmeroles", {
+      connectionFieldClasses: [
+        { field: "brokerPort", class: "identity" },
+        { field: "shownNote", class: "public" },
+        { field: "brokerLane", class: "identity" },
+      ],
+    });
+    installServerCatalog(composeServerCatalog([declared], [], registerOf(row)));
+    const { connection } = servedRecord("acmeroles");
+
+    expect(connection.cacheKeyFields).toEqual(["ungrantedRoute", "tenantToken"]);
+    expect(connection.fingerprintFields).toEqual(["brokerPort", "brokerLane"]);
+    expect(connection.agentIdentityFields).toEqual(["brokerPort", "shownNote"]);
+    expect(connection.resolvableFields).toEqual(["brokerPort", "ungrantedRoute", "tenantToken"]);
+    for (const list of [
+      connection.cacheKeyFields,
+      connection.fingerprintFields,
+      connection.agentIdentityFields,
+      connection.resolvableFields,
+    ]) {
+      expect(Object.isFrozen(list)).toBe(true);
+    }
+    // A legacy engine that declares no field of its own has four empty lists.
+    const undeclaring = legacyEngineIds().filter(
+      (id) => servedRecord(id).client.connection.declaredFields.length === 0,
+    );
+    expect(undeclaring.length).toBeGreaterThan(0);
+    for (const id of undeclaring) {
+      const record = servedRecord(id).connection;
+      expect([
+        id,
+        record.cacheKeyFields,
+        record.fingerprintFields,
+        record.agentIdentityFields,
+        record.resolvableFields,
+      ]).toEqual([id, [], [], [], []]);
+    }
+    forgetServerCatalog();
   });
 
   test("a package engine's client facts carry each declared field's dialog, and no class", () => {

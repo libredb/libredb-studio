@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "a31bd7f41199be4ae14f15fb13a20e5e135bbb9ac59e72655eeb6212b09321eb";
+export const MANIFEST_SCHEMA_SHA256 = "9d53104e0156460ed709e0f52ba86531944d77de2377e83c0acd4835d8a5e3bb";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -540,9 +540,9 @@ export interface ConnectionDefaults {
   readonly host?: string;
 }
 
-/** The fields only this engine's provider reads, and how a seed of another type that carries one is refused; null where a seed of another type may carry every field this engine reads. */
+/** The fields only this engine's provider reads, each a field of the contract's closed vocabulary or one the engine declares for itself, and how a seed of another type that carries one is refused; null where a seed of another type may carry every field this engine reads. */
 export type SeedOnly = {
-  readonly fields: readonly FieldName[];
+  readonly fields: readonly DialogFieldName[];
   /** each: one refusal per present field. set: one refusal for the whole set. */
   readonly scope: "each" | "set";
   /** The refusal sentence, in which {field} stands for the field refused. */
@@ -660,11 +660,14 @@ export type FieldName =
 /** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is none of fieldName, seedOnlyFieldName and connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
 export type DeclaredFieldName = string;
 
-/** One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. dialog: how the connection dialog draws and saves the field. */
+/** One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: whether a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field. */
 export interface DeclaredConnectionField {
   readonly name: DeclaredFieldName;
   readonly class: "secret" | "public" | "identity";
   readonly cacheKey: boolean;
+  readonly resolvable: boolean;
+  readonly fingerprint: boolean;
+  readonly agentIdentity: boolean;
   readonly dialog: DeclaredFieldDialog;
 }
 
