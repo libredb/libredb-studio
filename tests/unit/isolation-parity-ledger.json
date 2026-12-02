@@ -1747,6 +1747,60 @@
       "legacy": "An agent read on a provider not opened under the agent read-only profile was refused by the provider with Read-only execution requires a provider opened under the agent read-only profile (src/lib/db/providers/vector/weaviate/index.ts@31403c4a4).",
       "now": "The host refuses an agent read on a session not opened as a read-only statement session (request-read-only-not-opened) before the package is called, in Studio's own sentence.",
       "why": "Studio's host opens the session an agent read takes and holds every call to the kind of session it opened."
+    },
+    {
+      "id": "weaviate/enginesCatalog",
+      "engine": "weaviate",
+      "surface": "enginesCatalog",
+      "openedBy": "#2933",
+      "legacy": "Weaviate's row of GET /api/engines from src/lib/db/engine-declarations/weaviate.json@31403c4a4, which declares no object model, no console data, no request functions and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no requestFunctions and its language held no consoleData, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model, the console data, the request functions, the language confirmation row (reader console-route), the agent rail and the presentation the package declares, and explainReading either, a package record's.",
+      "why": "The package states each as manifest data; the confirmation gate reads Weaviate's statements by its statement language row, which decides alone, so the explain claim's reading reaches no Weaviate statement."
+    },
+    {
+      "id": "weaviate/engineListOrder",
+      "engine": "weaviate",
+      "surface": "engineListOrder",
+      "openedBy": "#2933",
+      "legacy": "Weaviate was listed in the bundled catalog's order, after Trino and before the provider package engines: GET /api/engines and MCP's read tool names (list_connections' read_tool enum ..., run_snmp_read, run_weaviate_read, run_kafka_read, run_mqtt_read, run_sparkplug_read), from src/lib/db/engine-declarations/weaviate.json@31403c4a4 among the bundled declarations.",
+      "now": "Weaviate is listed among the provider package engines, after SQLite: ..., run_sparkplug_read, run_weaviate_read.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order."
+    },
+    {
+      "id": "weaviate/providerMetaCapabilities",
+      "engine": "weaviate",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2933",
+      "legacy": "WeaviateProvider.getCapabilities in src/lib/db/providers/vector/weaviate/index.ts@31403c4a4: supportsInlineRowEdit, supportsTestDataGeneration and supportsResultPagination false, statementTerminator none, containerLevels [], writeReach, agentCredential token and metadataOnly, and getLabels' statementLanguage, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, statementTerminator, containerLevels, writeReach, agentCredential, metadataOnly and the statementLanguage label left out, supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls.",
+      "why": "Every reader of the false members asks === true; statementTerminator is read only for SQL forms and an SQL editor language (query-generators.ts terminator, run-target.ts), neither of which Weaviate has, its tree click and Generate Request being its request functions; write reach, the agent credential and the metadata-only columns are the record's grants and statement language data, which the browser reads from GET /api/engines, and the agent's statement sentence is the statement language data's."
+    },
+    {
+      "id": "weaviate/providerMetaDefaultPort",
+      "engine": "weaviate",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2933",
+      "legacy": "WeaviateProvider.getCapabilities defaultPort 8080 in src/lib/db/providers/vector/weaviate/index.ts@31403c4a4, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), not from provider-meta."
+    },
+    {
+      "id": "weaviate/mcpProvenance",
+      "engine": "weaviate",
+      "surface": "mcpProvenance",
+      "openedBy": "#2933",
+      "legacy": "MCP's untrusted-data notice named the Weaviate provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@31403c4a4 for the legacy provider.",
+      "now": "The notice names the Weaviate provider, from the provider package @libredb/provider-weaviate and its version, so each answer's byte_size grows by the longer notice.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "weaviate/consoleColumnTypes",
+      "engine": "weaviate",
+      "surface": "consoleColumnTypes",
+      "openedBy": "#2933",
+      "legacy": "A console read whose columns state no type, the meta, schema, shard, tenant, alias and node reads, answered columnTypes {} (the results builder in src/lib/db/providers/vector/weaviate/results.ts@31403c4a4).",
+      "now": "Such a read answers no columnTypes member: packageColumnChannels in src/lib/api/package-result-columns.ts states it only where a column states a type.",
+      "why": "Every reader reads an absent map and an empty one alike, as no declared type: declaredTypeOf in src/components/results-grid/ResultsGridView.tsx, in src/hooks/use-inline-editing.ts and in src/lib/export/result-export.ts with its sqlTypeOf, the MCP read's columns in src/lib/mcp/tools/run-statement.ts (raw.columnTypes?.[name]), the multi-query route and the result export source in src/components/Studio.tsx and src/workspace/StudioWorkspace.tsx, which pass the member on as given, and the VS Code results protocol, which checks it as optional (vscode-extension/src/results-protocol.ts)."
     }
   ]
 }
