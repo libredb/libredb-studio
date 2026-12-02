@@ -148,8 +148,6 @@ export interface RabbitMQSessionHandle {
   readonly readLimiter: ProviderLimiter;
   /** Opened under a read-only policy: any agent-mode session, whether it is sent statements or not. */
   readonly agentMode: boolean;
-  /** The implementation's clock seam, which reads the time each call of the session has left. */
-  readonly clock: RabbitMQClock;
 }
 
 /** The id of the caution an open answers for a connection whose AMQP port is empty (the manifest's `cautions`). */
@@ -180,9 +178,9 @@ function callTimeMs(clock: RabbitMQClock, ctx: CallContext): number {
   return Math.max(0, ctx.deadline - clock.now());
 }
 
-/** The session's management client with the call's bounds on every GET. */
-function clientOf(session: RabbitMQSessionHandle, ctx: CallContext): ManagementClient {
-  return withCallBounds(session.management, { within: ctx.signal, deadlineMs: callTimeMs(session.clock, ctx) });
+/** The session's management client with the call's bounds on every GET, its time read on the implementation's clock. */
+function clientOf(clock: RabbitMQClock, session: RabbitMQSessionHandle, ctx: CallContext): ManagementClient {
+  return withCallBounds(session.management, { within: ctx.signal, deadlineMs: callTimeMs(clock, ctx) });
 }
 
 /** The session's own closed sentence: the lifetime's reason when it is the package's own, else the closed sentence. */
@@ -193,6 +191,7 @@ function closedError(session: RabbitMQSessionHandle): Error {
 
 /** One call's work on the session's management client, ending in the one boundary and leaving as the record throws. */
 async function browse<T>(
+  clock: RabbitMQClock,
   session: RabbitMQSessionHandle,
   ctx: CallContext,
   route: string,
@@ -201,7 +200,7 @@ async function browse<T>(
 ): Promise<T> {
   if (session.lifetime.signal.aborted) throw toThrown(closedError(session));
   try {
-    return await work(clientOf(session, ctx));
+    return await work(clientOf(clock, session, ctx));
   } catch (error) {
     throw toThrown(rabbitmqBoundary(error, { site, endpoint: session.endpoints.management.display, route }));
   }
@@ -257,7 +256,6 @@ async function open(
     runs: createRunRegistry(),
     readLimiter: providerLimiter(tables.read),
     agentMode: ctx.policy.readOnly,
-    clock: seams.clock,
   };
   return { handle, ...(endpoints.amqp === null ? { cautions: [{ id: AMQP_PORT_EMPTY_CAUTION }] } : {}) };
 }
@@ -373,26 +371,39 @@ async function execute(
 }
 
 /** One tree request, as the legacy provider's members answered it. */
-function tree(session: RabbitMQSessionHandle, request: TreeRequest, ctx: CallContext): Promise<TreeAnswer> {
+function tree(
+  seams: RabbitMQSeams,
+  session: RabbitMQSessionHandle,
+  request: TreeRequest,
+  ctx: CallContext,
+): Promise<TreeAnswer> {
   // A stream's columns as this session describes them: the agent read's on an agent-mode session.
   const columns = session.agentMode ? RABBITMQ_AGENT_STREAM_COLUMNS : undefined;
   switch (request.action) {
     case "containers":
-      return browse(session, ctx, label("vhosts"), async (client) => ({ containers: await listVhosts(client) }));
+      return browse(seams.clock, session, ctx, label("vhosts"), async (client) => ({
+        containers: await listVhosts(client),
+      }));
     case "count":
-      return browse(session, ctx, label("queues-page"), async (client) => ({
+      return browse(seams.clock, session, ctx, label("queues-page"), async (client) => ({
         counts: await countKinds(client, RABBITMQ_OBJECT_MODEL, request.container),
       }));
     case "list":
-      return browse(session, ctx, label(KIND_LISTING.get(request.kind) ?? "streams-page"), async (client) => ({
-        objects: await listKind(client, RABBITMQ_OBJECT_MODEL, session.streams, request.container, request.kind),
-      }));
+      return browse(
+        seams.clock,
+        session,
+        ctx,
+        label(KIND_LISTING.get(request.kind) ?? "streams-page"),
+        async (client) => ({
+          objects: await listKind(client, RABBITMQ_OBJECT_MODEL, session.streams, request.container, request.kind),
+        }),
+      );
     case "describe":
-      return browse(session, ctx, label("streams-page"), async () => ({
+      return browse(seams.clock, session, ctx, label("streams-page"), async () => ({
         detail: describeKind(RABBITMQ_OBJECT_MODEL, request.path, request.kind, columns),
       }));
     case "describeMany":
-      return browse(session, ctx, label("streams-page"), (client) =>
+      return browse(seams.clock, session, ctx, label("streams-page"), (client) =>
         describeKindBatch(
           client,
           RABBITMQ_OBJECT_MODEL,
@@ -420,7 +431,7 @@ function source(
     if (session.lifetime.signal.aborted) return Promise.reject(toThrown(closedError(session)));
     return Promise.reject(toThrown(queryError(PROFILE_SURFACE_REFUSED)));
   }
-  return browse(session, ctx, label(request.kind === "exchange" ? "exchange" : "queue"), (client) =>
+  return browse(seams.clock, session, ctx, label(request.kind === "exchange" ? "exchange" : "queue"), (client) =>
     readSource(
       {
         client,
@@ -437,6 +448,7 @@ function source(
 
 /** The overview, the one panel the manifest offers. */
 async function panel(
+  seams: RabbitMQSeams,
   session: RabbitMQSessionHandle,
   request: MonitoringPanelRequest,
   ctx: CallContext,
@@ -445,7 +457,9 @@ async function panel(
     // The host sends only a panel the manifest offers, so another one is a defect of the caller.
     throw new Error(`The RabbitMQ package offers no ${request.panel} panel.`);
   }
-  return { overview: await browse(session, ctx, label("overview-full"), (client) => readOverview(client)) };
+  return {
+    overview: await browse(seams.clock, session, ctx, label("overview-full"), (client) => readOverview(client)),
+  };
 }
 
 /**
@@ -462,21 +476,23 @@ export function rabbitmqProviderImpl(seams: Partial<RabbitMQSeams> = {}): Provid
   return {
     open: (ctx) => open(built, tables, ctx),
     close: (session) => close(session),
-    health: (session, ctx) => browse(session, ctx, label("overview-version"), (client) => readHealth(client)),
+    health: (session, ctx) =>
+      browse(built.clock, session, ctx, label("overview-version"), (client) => readHealth(client)),
     console: {
       execute: (session, request, ctx) => execute(built, session, request, ctx),
       cancel: async (session, request) => ({ cancelled: session.runs.cancel(request.runId) }),
     },
     objects: {
-      tree: (session, request, ctx) => tree(session, request, ctx),
+      tree: (session, request, ctx) => tree(built, session, request, ctx),
       source: (session, request, ctx) => source(built, session, request, ctx),
     },
-    monitoring: { panel: (session, request, ctx) => panel(session, request, ctx) },
+    monitoring: { panel: (session, request, ctx) => panel(built, session, request, ctx) },
     testConnection: {
       // A broker failure other than a deadline rises as the boundary's error, which Studio answers with its own
       // caution that a check did not finish, as the legacy provider's rejected check was answered.
       check: (session, ctx) =>
         browse(
+          built.clock,
           session,
           ctx,
           label("alarms"),

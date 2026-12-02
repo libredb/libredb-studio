@@ -5,8 +5,9 @@
  * Pure. It reads the text with the editor's own request parser (`request.ts`), so a request is read by one grammar
  * wherever it is written: one JSON object with the keys `vhost`, `stream`, `from` and `limit` and no other, each
  * written once. A request the parser refuses is refused with the rule it broke and the parser's sentence followed by
- * the agent's read, and the parser's sentences quote no broker value: at most they name a key the request wrote. The request has no field
- * outside that shape, so no filter by a property, a header or a body and no count keyed by a value can be written.
+ * the agent's read, and the parser's sentences quote no broker value: at most they name a key the request wrote. The
+ * request has no field outside that shape, so no filter by a property, a header or a body and no count keyed by a value
+ * can be written.
  *
  * Metadata only. A message's body, headers, every property and its routing key are stored values, so the answer of an
  * admitted read is each delivered message's offset and body size alone (`agent-metadata-read.ts`); virtual host and

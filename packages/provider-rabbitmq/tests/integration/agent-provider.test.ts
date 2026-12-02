@@ -1,10 +1,12 @@
 /**
- * The agent read path of the record: a read-only execute on a session of the agent read-only profile, the request read with the editor's own parser and refused before anything is sent when it is not one read request or
- * asks for more rows than the budget, the type check before any frame, the AMQP read to a fake broker, and the answer
- * projected to offsets and body sizes, with every stop but the limit and the stream's own end refused rather than cut.
- * Also what an agent-mode session refuses on the editor's surfaces, and what each call takes from its context: the
- * time it has left, which times every GET and read, and Studio's version, which the AMQP client properties name. Which session may be sent a read-only execute, and
- * the budget's own ranges, are the SDK's checks before the package is called, held by its own tests.
+ * The agent read path of the record: a read-only execute on a session of the agent read-only profile, the request read
+ * with the editor's own parser and refused before anything is sent when it is not one read request or asks for more
+ * rows than the budget, the type check before any frame, the AMQP read to a fake broker, and the answer projected to
+ * offsets and body sizes, with every stop but the limit and the stream's own end refused rather than cut. Also what an
+ * agent-mode session refuses on the editor's surfaces, and what each call takes from its context: the time it has
+ * left, which times every GET and read, and Studio's version, which the AMQP client properties name. Which session
+ * may be sent a read-only execute, and the budget's own ranges, are the SDK's checks before the package is called,
+ * held by its own tests.
  *
  * Through the served record, as Studio's host calls it, with each legacy call named as it was: `queryReadOnly` is a
  * read-only execute whose budget is the call's rows and bytes and whose time is the call's deadline. Seams only, no
