@@ -13,10 +13,12 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ObjectSourcePart } from "@libredb/provider-sdk/calls";
 import type { TextRequest, TextTransport, TextTransportOptions } from "@libredb/provider-sdk/net";
 import type { WeaviateAnswer, WeaviateRequest } from "../../src/client";
 import { buildWeaviateConnectionOptions, type WeaviateConnectionOptions } from "../../src/connection-options";
 import type { WeaviatePathState } from "../../src/execute";
+import type { WeaviateSurfaceContext } from "../../src/objects";
 import { WEAVIATE_OPS, type WeaviateOp } from "../../src/ops";
 import { createRestWeaviateClient, type WeaviateTransportFactory } from "../../src/rest-client";
 import { WEAVIATE_CLIENT_ROUTES } from "../../src/routes";
@@ -248,4 +250,38 @@ export function pathMemory(initial: Partial<Record<WeaviatePathKind, WeaviatePat
       known.set(kind, path);
     },
   };
+}
+
+/** A surface context over `answering`, recording every request it sends. */
+export function surfaceContext(
+  answering: Answering,
+  over: {
+    readonly version?: string;
+    readonly scoped?: boolean;
+    readonly paths?: WeaviatePathState;
+    readonly readsObjects?: boolean;
+  } = {},
+): { readonly context: WeaviateSurfaceContext<WeaviateOp>; readonly calls: LoggedCall[] } {
+  const calls: LoggedCall[] = [];
+  const signal = new AbortController().signal;
+  return {
+    calls,
+    context: {
+      send: async (request, given) => {
+        calls.push({ method: request.op, args: [request] });
+        return answering(request, given);
+      },
+      signal,
+      version: version(over.version ?? "1.40.2"),
+      paths: over.paths ?? pathMemory(),
+      scoped: over.scoped ?? false,
+      readsObjects: over.readsObjects ?? true,
+    },
+  };
+}
+
+/** A Source part with its text: what every Weaviate part is, since none is ever unavailable. */
+export function renderedPart(part: ObjectSourcePart): Extract<ObjectSourcePart, { readonly text: string }> {
+  if (!("text" in part)) throw new Error(`the part ${part.id} has no text`);
+  return part;
 }
