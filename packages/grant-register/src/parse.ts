@@ -36,13 +36,11 @@
  * itself, by the field's name: `public` or `identity`, each field at most once.
  *
  * The reader validates the register against its schema when it reads it (`./schema-subset`, which compiles no code,
- * so it runs in the browser and the VS Code webview as on the server), then refuses five code rules:
+ * so it runs in the browser and the VS Code webview as on the server), then refuses four code rules:
  * - `duplicate-key`: two rows with one key, two legacy rows of one engine, or two package rows of one name, version,
  *   digest and engine;
  * - `legacy-engine-not-served`: a legacy row of an engine the legacy adapter does not serve. The served set is the
  *   caller's, since this package imports nothing of Studio's;
- * - `package-command-redaction`: a package row granting a `command` redaction, whose reader Studio binds only for an
- *   engine its legacy adapter serves, through its own grammar function table, so a package row grants `sql` or `none`;
  * - `package-language-unreviewed`: a package row granting a statement language other than SQL, `readsSqlText: false`
  *   or `decidesAlone: true` with a null `languageSha256`, so a package engine that states no statement language data
  *   is never granted any of the three. A legacy row is not subject to it: a legacy engine's language is Studio's own
@@ -81,7 +79,8 @@ export type RegisterAgentReading = "sessions" | "slow-queries" | "table-stats" |
 
 /**
  * A statement redaction a row may grant: the schema's `redaction` enum, held equal to it by tests/types.test.ts. A
- * `command` redaction names Studio's command reader of the engine, which only a legacy row may grant.
+ * `command` redaction names the engine's command reader: for a legacy row Studio's own, and for a package row the
+ * function the package's table exports at its SQL text's `redaction.reader`.
  */
 export type RegisterRedaction =
   | { readonly kind: "none" }
@@ -222,13 +221,6 @@ function readRegister(value: unknown, legacyEngines: readonly string[]): Registe
     else byKey.set(text, index);
     if ("legacy" in row && !legacyEngines.includes(row.engine)) {
       refuse("legacy-engine-not-served", `/${index}/engine`, "the legacy adapter serves no engine of this id");
-    }
-    if ("package" in row && row.grants.redaction.kind === "command") {
-      refuse(
-        "package-command-redaction",
-        `/${index}/grants/redaction`,
-        "a package row grants no command redaction, since Studio binds a command reader only for an engine its legacy adapter serves",
-      );
     }
     const fieldAt = new Map<string, number>();
     row.grants.connectionFieldClasses.forEach(({ field }, position) => {

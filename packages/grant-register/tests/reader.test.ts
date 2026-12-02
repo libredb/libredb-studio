@@ -118,19 +118,20 @@ describe("refusals", () => {
     );
   });
 
-  test("a package row granting a command redaction is refused by name, and a legacy row's is admitted", () => {
+  test("a package row granting a command redaction is admitted, as a legacy row's is", () => {
     const command = { redaction: { kind: "command", reader: "redactionReader" } } as const;
+    const row = packageRow(ENGINE_B, {}, { grants: grants(command) });
 
-    expect(
-      refusalLines(() => parseGrantRegister([packageRow(ENGINE_B, {}, { grants: grants(command) })], SERVED)),
-    ).toEqual([
-      "package-command-redaction at /0/grants/redaction: a package row grants no command redaction, since Studio binds a command reader only for an engine its legacy adapter serves",
-    ]);
-    const register = parseGrantRegister([legacyRow(ENGINE_A, { grants: grants(command) })], SERVED);
+    const register = parseGrantRegister([row, legacyRow(ENGINE_A, { grants: grants(command) })], SERVED);
+    expect(register.packageRows()[0]?.grants.redaction).toEqual(command.redaction);
     expect(register.rowFor({ legacy: LEGACY_KEY, engine: ENGINE_A })?.grants.redaction).toEqual(command.redaction);
-    // Vacuity: a package row granting a sql redaction is admitted.
-    const sql = { redaction: { kind: "sql", nameQuote: '"' } };
-    expect(() => parseGrantRegister([packageRow(ENGINE_B, {}, { grants: grants(sql) })], SERVED)).not.toThrow();
+    // A reader name outside the register's vocabulary is still refused by the schema, for either row.
+    const other = grants({ redaction: { kind: "command", reader: "otherReader" } });
+    const lines = refusalLines(() => parseGrantRegister([packageRow(ENGINE_B, {}, { grants: other })], SERVED));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith(
+      "value-not-allowed at /0/grants/redaction: the value is not one the schema allows here",
+    );
   });
 
   test("a SQL text member outside its vocabulary is refused at its pointer", () => {
@@ -196,17 +197,11 @@ describe("refusals", () => {
     expect(
       refusalLines(() =>
         parseGrantRegister(
-          [
-            packageRow(ENGINE_B, {}, { grants: grants({ decidesAlone: true }) }),
-            packageRow(ENGINE_A, {}, { grants: grants({ redaction: { kind: "command", reader: "redactionReader" } }) }),
-          ],
+          [packageRow(ENGINE_B, {}, { grants: grants({ decidesAlone: true }) }), legacyRow("enginec")],
           SERVED,
         ),
       ),
-    ).toEqual([
-      line,
-      "package-command-redaction at /1/grants/redaction: a package row grants no command redaction, since Studio binds a command reader only for an engine its legacy adapter serves",
-    ]);
+    ).toEqual([line, "legacy-engine-not-served at /1/engine: the legacy adapter serves no engine of this id"]);
     // Vacuity: a package row stating a language digest is admitted with both claims, and a legacy row with none.
     const reviewed = { readsSqlText: false, decidesAlone: true, languageSha256: hexDigest() };
     const admitted = parseGrantRegister(packageWith(reviewed), SERVED);
@@ -240,17 +235,11 @@ describe("refusals", () => {
     expect(
       refusalLines(() =>
         parseGrantRegister(
-          [
-            packageRow(ENGINE_B, {}, { grants: grants({ statementLanguage: language }) }),
-            packageRow(ENGINE_A, {}, { grants: grants({ redaction: { kind: "command", reader: "redactionReader" } }) }),
-          ],
+          [packageRow(ENGINE_B, {}, { grants: grants({ statementLanguage: language }) }), legacyRow("enginec")],
           SERVED,
         ),
       ),
-    ).toEqual([
-      line,
-      "package-command-redaction at /1/grants/redaction: a package row grants no command redaction, since Studio binds a command reader only for an engine its legacy adapter serves",
-    ]);
+    ).toEqual([line, "legacy-engine-not-served at /1/engine: the legacy adapter serves no engine of this id"]);
     // Vacuity: the same row with the digest of the language data it reviewed is admitted with its language.
     const reviewed = parseGrantRegister(
       packageWith({ statementLanguage: language, languageSha256: hexDigest() }),

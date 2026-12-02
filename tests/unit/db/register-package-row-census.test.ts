@@ -248,15 +248,17 @@ describe("the first-party grant census", () => {
     ]);
     restore();
 
-    // A grant the register's code rules refuse: a command redaction.
+    // A grant the register's code rules refuse: decides alone with no language digest, which the census also holds to
+    // the manifest's own digest.
+    const ownLanguage = stated("languageSha256");
     editEngine(planted, (engine) => {
-      (engine.grants as { grants: Record<string, unknown> }).grants.redaction = {
-        kind: "command",
-        reader: "redactionReader",
-      };
+      const { grants } = engine.grants as { grants: Record<string, unknown> };
+      grants.decidesAlone = true;
+      grants.languageSha256 = null;
     });
     expect(firstPartyGrantCensus(planted).problems).toEqual([
-      `${PLANTED_NAME} ${PLANTED_ENGINE}: package-command-redaction at /engines/0/grants/grants/redaction`,
+      `${PLANTED_NAME} ${PLANTED_ENGINE}: package-language-unreviewed at /engines/0/grants/grants/languageSha256`,
+      `${PLANTED_NAME} ${PLANTED_ENGINE}: languageSha256 is null, its manifest's own is ${JSON.stringify(ownLanguage)}`,
     ]);
     restore();
 
