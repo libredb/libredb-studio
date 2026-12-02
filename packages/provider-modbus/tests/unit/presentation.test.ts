@@ -26,8 +26,8 @@ describe("the presentation", () => {
   test("the manifest's presentation equals the legacy labels, icon and colour, less the written-in text the language data states", () => {
     const [engine] = manifestJson.engines as { id: string; presentation?: unknown }[];
     expect(engine?.id).toBe("modbus");
-    // `statementLanguage` is plan mode's "written in" text, which the engine's statement language data states once the
-    // package's reader is data; it is no presentation label.
+    // `statementLanguage` is plan mode's "written in" text, which the engine's statement language data states as its
+    // `writtenIn` (tests/unit/language.test.ts); it is no presentation label.
     const { statementLanguage, ...labels } = legacyCapabilities.labels;
     expect(statementLanguage).toStartWith("one Modbus read request this editor runs");
     // The legacy row's class, `text-hue-stone`, less its `text-` prefix.

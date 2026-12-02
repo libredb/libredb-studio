@@ -10,15 +10,15 @@
  *
  * The console's schema is strict already: a key a shape does not name is refused, and the protocol's bounds (unit 1 to
  * 255, never the broadcast unit 0, an address inside the table, at most 125 registers or 2000 bits) are `checkRead`'s.
- * The admission has no connection in hand, so it reads a point name's shape only; the provider reads the same text
- * against the connection's map again before anything is sent.
+ * The agent's reader at the function table (`language.ts`) has no connection in hand, so it reads a point name's shape
+ * only; the record reads the same text against the connection's map again before anything is sent.
  *
  * Not the boundary. The boundary is the provider's structural closed table: the five request builders of `pdu.ts`,
  * none of which takes a function code from its caller, and the valve of `valve.ts`, which re-reads every outbound frame
  * before `socket.write` and refuses anything but the four reads and 43/14. This is what lets the model read why it was
  * refused, before anything is sent.
  */
-import { ModbusRequestError } from "./pdu";
+import { ModbusRequestError, type ModbusRequestRule } from "./pdu";
 import { parseReadRequest, type ReadRequest } from "./request";
 
 const NOTHING_SENT = "Nothing was sent.";
@@ -32,9 +32,13 @@ export const MODBUS_AGENT_SENTENCES = {
   request: (message: string): string => `${message.replace(/\.$/, "")}. ${MODBUS_AGENT_READS} ${NOTHING_SENT}`,
 } as const;
 
+/**
+ * A read request read to its plan, or refused: the legacy code `request` and the sentence the record words the refusal
+ * in, and the rule it broke, which the agent's reader at the function table answers as its code (`language.ts`).
+ */
 export type ModbusAgentReading =
   | { readonly ok: true; readonly plan: ReadRequest }
-  | { readonly ok: false; readonly code: "request"; readonly message: string };
+  | { readonly ok: false; readonly code: "request"; readonly rule: ModbusRequestRule; readonly message: string };
 
 /**
  * One agent request read to the read the provider sends, or to why it sends nothing. Never sends anything.
@@ -49,6 +53,6 @@ export function readModbusAgentStatement(
   } catch (error) {
     // The console's parser and `checkRead` refuse with a ModbusRequestError only; anything else is a defect.
     if (!(error instanceof ModbusRequestError)) throw error;
-    return { ok: false, code: "request", message: MODBUS_AGENT_SENTENCES.request(error.message) };
+    return { ok: false, code: "request", rule: error.rule, message: MODBUS_AGENT_SENTENCES.request(error.message) };
   }
 }

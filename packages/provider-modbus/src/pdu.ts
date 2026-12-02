@@ -54,7 +54,63 @@ export const IDENTIFICATION_CODES = Object.freeze({
   extended: 0x03,
 } satisfies Readonly<Record<"basic" | "regular" | "extended", number>>);
 
-export class ModbusRequestError extends Error {}
+/**
+ * The rule a read request broke, one per refusal of the console's parser (`request.ts`) and of the builders here. The
+ * agent's reader answers it as its refusal code at the function table (`language.ts`), and the manifest's language data
+ * declares the sentence of each one the reader can reach from text; the record words a refusal by the error's own
+ * message, as the console always has.
+ */
+export type ModbusRequestRule =
+  | "not-json"
+  | "not-object"
+  | "no-shape"
+  | "several-shapes"
+  | "unknown-points-key"
+  | "unknown-range-key"
+  | "unknown-identify-key"
+  | "read-not-list"
+  | "read-empty"
+  | "name-not-text"
+  | "name-empty"
+  | "name-twice"
+  | "no-register-map"
+  | "unknown-point"
+  | "range-needs-unit"
+  | "range-needs-table"
+  | "range-needs-address"
+  | "range-needs-count"
+  | "unknown-table"
+  | "unit-not-whole"
+  | "address-not-whole"
+  | "count-not-whole"
+  | "unit-range"
+  | "address-range"
+  | "quantity-range-bits"
+  | "quantity-range-registers"
+  | "table-end"
+  | "type-on-coil"
+  | "type-on-discrete-input"
+  | "type-not-text"
+  | "unknown-type"
+  | "count-splits-value"
+  | "word-order-needs-type"
+  | "byte-order-needs-type"
+  | "unknown-word-order"
+  | "unknown-byte-order"
+  | "unknown-level"
+  | "identification-unit"
+  | "identification-code"
+  | "identification-object-id";
+
+/** A read request refused before a byte exists: the rule it broke, and the sentence the console words it in. */
+export class ModbusRequestError extends Error {
+  constructor(
+    readonly rule: ModbusRequestRule,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 const isBitTable = (table: Table): table is BitTable => table === "coil" || table === "discrete_input";
 
@@ -65,17 +121,20 @@ const isBitTable = (table: Table): table is BitTable => table === "coil" || tabl
 export function checkRead(unitId: number, table: Table, address: number, quantity: number): void {
   if (!Number.isInteger(unitId) || unitId < UNIT_ID_MIN || unitId > UNIT_ID_MAX)
     throw new ModbusRequestError(
+      "unit-range",
       `Unit id must be a whole number from ${UNIT_ID_MIN} to ${UNIT_ID_MAX}. Unit 0 is a broadcast, which carries writes only and is never answered.`,
     );
   if (!Number.isInteger(address) || address < 0 || address >= TABLE_SIZE)
-    throw new ModbusRequestError(`Address must be a whole number from 0 to ${TABLE_SIZE - 1}.`);
+    throw new ModbusRequestError("address-range", `Address must be a whole number from 0 to ${TABLE_SIZE - 1}.`);
   const max = isBitTable(table) ? MAX_BITS_PER_READ : MAX_REGISTERS_PER_READ;
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > max)
     throw new ModbusRequestError(
+      isBitTable(table) ? "quantity-range-bits" : "quantity-range-registers",
       `Quantity must be a whole number from 1 to ${max} for ${isBitTable(table) ? "bits" : "registers"}.`,
     );
   if (address + quantity > TABLE_SIZE)
     throw new ModbusRequestError(
+      "table-end",
       `Address ${address} plus quantity ${quantity} passes the end of the table, which holds ${TABLE_SIZE} items.`,
     );
 }
@@ -134,10 +193,14 @@ export function buildIdentification(
   objectId = 0x00,
 ): Buffer {
   if (!Number.isInteger(unitId) || unitId < UNIT_ID_MIN || unitId > UNIT_ID_MAX)
-    throw new ModbusRequestError(`Unit id must be a whole number from ${UNIT_ID_MIN} to ${UNIT_ID_MAX}.`);
-  if (!(code in IDENTIFICATION_CODES)) throw new ModbusRequestError(`Unknown identification code.`);
+    throw new ModbusRequestError(
+      "identification-unit",
+      `Unit id must be a whole number from ${UNIT_ID_MIN} to ${UNIT_ID_MAX}.`,
+    );
+  if (!(code in IDENTIFICATION_CODES))
+    throw new ModbusRequestError("identification-code", `Unknown identification code.`);
   if (!Number.isInteger(objectId) || objectId < 0 || objectId > 0xff)
-    throw new ModbusRequestError(`Object id must be a byte.`);
+    throw new ModbusRequestError("identification-object-id", `Object id must be a byte.`);
   const pdu = Buffer.from([
     FC_ENCAPSULATED_INTERFACE,
     MEI_READ_DEVICE_IDENTIFICATION,

@@ -33,7 +33,9 @@ function recordOf(error: unknown): unknown {
 
 describe("a refusal carries what the reader has to act on", () => {
   test("a fault in the read request is a QueryError: the thing to change is the console text", () => {
-    const converted = atBoundary(new ModbusRequestError("Quantity must be a whole number from 1 to 125."));
+    const converted = atBoundary(
+      new ModbusRequestError("quantity-range-registers", "Quantity must be a whole number from 1 to 125."),
+    );
     expect(converted).toBeInstanceOf(QueryError);
     expect((converted as Error).message).toContain("1 to 125");
   });
@@ -66,7 +68,7 @@ describe("a refusal carries what the reader has to act on", () => {
       return "rises";
     };
     expect([
-      classOf(new ModbusRequestError("x")),
+      classOf(new ModbusRequestError("not-json", "x")),
       classOf(new ModbusMapError("x")),
       classOf(new ModbusValveDefect("x")),
     ]).toEqual(["query", "config", "rises"]);
@@ -106,7 +108,7 @@ describe("the record throws each failure as the contract kind of its reader's ac
     const cases: Array<[Error, string]> = [
       [new ModbusMapError("the map is not valid JSON"), "config"],
       [new ModbusDecodeError("Type float32 needs 2 register(s) and 1 were given."), "config"],
-      [new ModbusRequestError("Quantity must be a whole number from 1 to 125."), "query"],
+      [new ModbusRequestError("quantity-range-registers", "Quantity must be a whole number from 1 to 125."), "query"],
       [new ModbusConnectionError("The connection to h:1 failed: reset", "h", 1), "connection"],
       [new ModbusTimeout(3000), "timeout"],
       [new ModbusSilenceError("The device did not answer."), "timeout"],

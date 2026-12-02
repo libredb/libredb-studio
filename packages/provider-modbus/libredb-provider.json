@@ -154,7 +154,249 @@
           "grounding": null
         }
       },
-      "statementLanguageData": null,
+      "statementLanguageData": {
+        "name": "modbusread",
+        "confirmation": {
+          "operations": [],
+          "reader": "names-no-operation",
+          "decidesAlone": true,
+          "safetyAnalysis": false,
+          "maxTextBytes": null
+        },
+        "agent": {
+          "request": {
+            "kind": "text",
+            "maxCharacters": 4096,
+            "refusals": {
+              "tooLong": {
+                "code": "agent-too-large",
+                "sentence": "The request is longer than 4096 characters, the most an agent read takes: shorten it. Nothing was sent."
+              },
+              "empty": {
+                "code": "not-json",
+                "sentence": "The read request is not valid JSON. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+              }
+            },
+            "reader": "modbusAgentRequest",
+            "readerRefusals": {
+              "failed": {
+                "code": "request",
+                "sentence": "The request could not be read. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+              },
+              "answered": [
+                {
+                  "code": "not-json",
+                  "sentence": "The read request is not valid JSON. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "not-object",
+                  "sentence": "A read request is a JSON object. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "no-shape",
+                  "sentence": "A read request carries \"read\" for named points of the map, \"unit\" with \"table\", \"address\" and \"count\" for one range, or \"identify\" for the device identification objects. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "several-shapes",
+                  "sentence": "A read request carries one shape, and this one carries several. Send them as separate reads. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "unknown-points-key",
+                  "sentence": "A named point read carries a key it does not take. It accepts read. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "unknown-range-key",
+                  "sentence": "A range read carries a key it does not take. It accepts address, byteOrder, count, table, type, unit, wordOrder. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "unknown-identify-key",
+                  "sentence": "A identification read carries a key it does not take. It accepts identify. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "read-not-list",
+                  "sentence": "\"read\" must be a list of point names. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "read-empty",
+                  "sentence": "\"read\" carries no point name, so there is nothing to read. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "name-not-text",
+                  "sentence": "A point name must be text. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "name-empty",
+                  "sentence": "A point name cannot be empty. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "name-twice",
+                  "sentence": "A point is named twice, and reading it twice returns the same row twice. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "range-needs-unit",
+                  "sentence": "A range read needs \"unit\". Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "range-needs-table",
+                  "sentence": "A range read needs \"table\". Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "range-needs-address",
+                  "sentence": "A range read needs \"address\". Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "range-needs-count",
+                  "sentence": "A range read needs \"count\". Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "unknown-table",
+                  "sentence": "\"table\" must be one of coil, discrete_input, holding_register, input_register. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "unit-not-whole",
+                  "sentence": "\"unit\" must be a whole number. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "address-not-whole",
+                  "sentence": "\"address\" must be a whole number. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "count-not-whole",
+                  "sentence": "\"count\" must be a whole number. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "unit-range",
+                  "sentence": "Unit id must be a whole number from 1 to 255. Unit 0 is a broadcast, which carries writes only and is never answered. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "address-range",
+                  "sentence": "Address must be a whole number from 0 to 65535. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "quantity-range-bits",
+                  "sentence": "Quantity must be a whole number from 1 to 2000 for bits. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "quantity-range-registers",
+                  "sentence": "Quantity must be a whole number from 1 to 125 for registers. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "table-end",
+                  "sentence": "The address plus the quantity passes the end of the table, which holds 65536 items. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "type-on-coil",
+                  "sentence": "A coil carries bits, not registers, so there is no \"type\" to decode it as. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "type-on-discrete-input",
+                  "sentence": "A discrete_input carries bits, not registers, so there is no \"type\" to decode it as. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "type-not-text",
+                  "sentence": "\"type\" must be text. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "unknown-type",
+                  "sentence": "\"type\" names no type this provider decodes. It decodes float32, float64, int16, int32, int64, uint16, uint32, uint64. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "count-splits-value",
+                  "sentence": "The count does not divide by the registers the type occupies, so the last value would be cut short and dropped without a word. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "word-order-needs-type",
+                  "sentence": "\"wordOrder\" orders the words of a decoded value, so it needs a \"type\". Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "byte-order-needs-type",
+                  "sentence": "\"byteOrder\" orders the words of a decoded value, so it needs a \"type\". Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "unknown-word-order",
+                  "sentence": "\"wordOrder\" must be high_first or low_first. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "unknown-byte-order",
+                  "sentence": "\"byteOrder\" must be high_first or low_first. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                },
+                {
+                  "code": "unknown-level",
+                  "sentence": "\"identify\" must be basic, regular, extended. Agent mode on Modbus reads with one JSON request per read, written as the console writes it: {\"read\": [\"name\", ...]} reads points the connection's register map names; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} reads one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255, at most 125 registers or 2000 bits), and may add \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; {\"identify\": \"basic\"} reads the device identification objects (basic, regular or extended). Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are ever sent, never a write. Nothing was sent."
+                }
+              ]
+            }
+          },
+          "text": {
+            "copy": {
+              "subject": "a Modbus device",
+              "noun": "request",
+              "writes": "every write function code, every diagnostic and every file or FIFO record request",
+              "reached": "the device",
+              "defect": "your request"
+            },
+            "investigation": {
+              "classifierDescription": "a question about the Modbus device this connection reads, such as the current values of the points its register map names, a block of its coils, inputs or registers, or its identification objects, that is answered from what the run establishes",
+              "objective": "Your objective is a question about the Modbus device this connection reads: the points its register map names, its coils, inputs and registers, and its identification. Answer it from what you establish.",
+              "toolDescription": "Run one bounded Modbus read, written as one JSON object the way the console writes it: {\"read\": [\"name\", ...]} for points the connection's register map names, answered decoded as the map declares them; {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} for one block of one table (coil, discrete_input, holding_register or input_register; unit 1 to 255; a zero-based address; at most 125 registers or 2000 bits), with optional \"type\", \"wordOrder\" and \"byteOrder\" to decode registers; or {\"identify\": \"basic\"} (basic, regular or extended) for the device identification objects, answered as text when their bytes are text and as hex otherwise. Only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification are sent: a write, a function code, any other key and every other request are refused before anything is sent. Reads of one device are taken one at a time with a 1000 ms gap after each, so a read may wait its turn within its time budget; one run sends at most 64 requests to Modbus devices (a points read one per block it plans, a block one, identification up to 8). A read holding more rows than the row budget is refused rather than cut, and you are told why.",
+              "toolRule": "Read the device with run_read_query, one JSON request at a time: {\"read\": [\"name\", ...]} for points the register map names, {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} for one block of one table, and {\"identify\": \"basic\"} for the device identification objects. Modbus has no discovery: the inventory lists the points the connection's register map names, read from the map and never from the device, and a connection with no map lists none, which says nothing about what the device holds. The inventory lists each point after its unit and a dot, such as 1.tank_level for the point tank_level of unit 1, and a points read names the point alone, {\"read\": [\"tank_level\"]}; a block read needs its unit, table and zero-based address, which only the map or the device's documentation can give. Reads of one device are taken one at a time with a 1000 ms gap after each, and one run sends at most 64 requests to Modbus devices, so ask for every point you need in one read rather than one read per point, and do not read a value again to see whether it changed. Values are the device's own readings, answered as the console renders them. Report what the evidence supports, and nothing further.",
+              "planDeliverable": "inherits"
+            },
+            "posture": {
+              "qualifier": [
+                {
+                  "fill": "rows"
+                },
+                " rows and ",
+                {
+                  "fill": "seconds"
+                },
+                " s per read, one read at a time per device, over a client that sends only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification"
+              ],
+              "title": "Agent mode reads the Modbus device's coils, inputs, registers and identification objects, and never writes",
+              "body": [
+                "Agent mode runs Modbus reads it wrote itself, each one of the console's JSON read requests: points the connection's register map names, one block of one table, or the device identification objects. It answers the device's values as the console renders them, numbers and bits decoded as the register map declares them and identification objects as text only when their bytes are text, in hex otherwise, bounded to ",
+                {
+                  "fill": "rows"
+                },
+                " rows and ",
+                {
+                  "fill": "seconds"
+                },
+                " seconds each and refused past them rather than cut. Agent reads of one device never overlap, across every run on this server, and Studio waits one second after each before the next one dials, so the plant's own client can reach a device that serves one client at a time; one run sends at most 64 requests to Modbus devices. Studio's agent client builds only Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification, and every frame passes a check that refuses any other function code before it is sent, so it cannot write. Nothing reaches your editor."
+              ],
+              "handover": "A Modbus answer is never run in your editor: the hand-over is not offered on this engine, so the run produces its answer on its own read-only path only.",
+              "plan": {
+                "qualifier": "the register map grounds it; opening the connection dials the device, and no request is sent to it",
+                "title": "Plan mode drafts, and never runs what it drafted",
+                "body": "Plan mode never sends the request it wrote. It is grounded on the connection's register map, which is read without a request to the device, and it is where the inventory in Run details came from. Opening the connection to read it dials the device's port and closes the connection again, and no Modbus request is sent to the device."
+              }
+            },
+            "grounding": {
+              "omissionAdvice": "Points are listed by name from the connection's register map, never with a value. Modbus has no discovery: the inventory lists the points the connection's register map names, read from the map and never from the device, and a connection with no map lists none, which says nothing about what the device holds. Read the device with run_read_query, for example {\"read\": [\"a point name\"]} or {\"identify\": \"basic\"}.",
+              "ungrounded": [
+                "So nothing about this device has been established for you: not one ",
+                {
+                  "fill": "noun"
+                },
+                " name. Modbus has no discovery: the inventory lists the points the connection's register map names, read from the map and never from the device, and a connection with no map lists none, which says nothing about what the device holds. Read what you need with run_read_query, starting with {\"identify\": \"basic\"}."
+              ]
+            },
+            "advice": {
+              "rowCap": [
+                "Ask for at most ",
+                {
+                  "fill": "allowed"
+                },
+                " rows: a points read answers one row per point it names, a block one row per coil, input or register (one per decoded value with \"type\"), and identification one row per object, so name fewer points, read a shorter block, or ask for a lower identification level."
+              ],
+              "shape": "The request's shape falls outside what a bounded Modbus read may be, which is a decision about the contract rather than about a valid console request; a differently shaped read may still be admitted."
+            },
+            "writtenIn": "one Modbus read request this editor runs, a JSON object written as the console writes it: {\"read\": [\"name\", ...]} for points the connection's register map names, {\"unit\": 1, \"table\": \"holding_register\", \"address\": 0, \"count\": 10} for one block of one table (coil, discrete_input, holding_register or input_register, a zero-based PDU address, at most 125 registers or 2000 bits), optionally with \"type\", \"wordOrder\" and \"byteOrder\" to decode registers, or {\"identify\": \"basic\"} (basic, regular or extended) for the device identification objects; there is no write, no function code and no 40001-style register number, and the inventory names the register map's points, never a value the device holds"
+          },
+          "mcp": null
+        }
+      },
       "editor": {
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
@@ -535,7 +777,7 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": null,
+          "languageSha256": "dca3baafbf679d315e374cf83ebfd0399b99c1fb662029e5c393ad5ea145e01d",
           "connectionFieldClasses": [
             {
               "field": "registerMap",
@@ -550,7 +792,8 @@
           "statementRead": "Agent mode executes paced reads on Modbus, and MCP read stays closed on it: no bound on device requests across calls, no lane release on cancel and no register-map surface exist for MCP yet (backlog B160).",
           "agentCredential": "Null although the granted agent credential form is the pair: this engine's connection has no password field to carry an agent password in.",
           "readsSqlText": "A Modbus read request is one JSON object against a register map, so no span of it is SQL (#1723).",
-          "decidesAlone": "The encoder builds four read function codes and the identification request and nothing else, so no console text can write (#1723)."
+          "decidesAlone": "The encoder builds four read function codes and the identification request and nothing else, so no console text can write (#1723).",
+          "languageSha256": "Modbus: the provider's structural closed table: five request builders, Read Coils, Read Discrete Inputs, Read Holding Registers, Read Input Registers and Read Device Identification, none of which takes a function code from its caller (src/pdu.ts), behind the valve that refuses every function code but those four reads and 43/14 before the one socket.write (src/valve.ts), so no write, diagnostic or file record request can be sent. The agent's reader is the console's own parser with no map in hand (src/request.ts, src/language.ts), each read is paced per device and bounded to 64 device requests a run (src/agent-pacing.ts, src/agent-read.ts), a result past the row or byte budget is refused, never truncated, and the language states no console data."
         }
       },
       "presentation": {

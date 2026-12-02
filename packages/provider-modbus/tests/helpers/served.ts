@@ -24,6 +24,7 @@ import {
 import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
+import { MODBUS_FUNCTIONS } from "../../src/functions";
 import { modbusProviderImpl } from "../../src/provider";
 
 const EDITOR: OpenPolicy = {
@@ -82,9 +83,9 @@ export function openContext(opening: Opening): OpenContext {
   };
 }
 
-/** The served record over `impl`, the package's own implementation unless a test hands one. */
+/** The served record over `impl`, the package's own implementation unless a test hands one, and its function table. */
 export function served(impl: ProviderImpl<unknown> = modbusProviderImpl() as ProviderImpl<unknown>) {
-  return serve(defineProvider(manifest, impl));
+  return serve(defineProvider(manifest, impl, MODBUS_FUNCTIONS));
 }
 
 /** A served session opened with `opening`, on `provider` where a test hands one sharing an implementation. */

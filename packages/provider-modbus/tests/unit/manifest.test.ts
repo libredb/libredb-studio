@@ -11,9 +11,14 @@
  * the move's every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { readModbusAgentRequest } from "../../src/language";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -48,15 +53,16 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the empty map's
     // `connectWarnings`), its grants, its object model and its presentation, and the editor write path's proof, which
-    // names the package's own valve. The connection, the register map's declared field included, is the declaration's
-    // own; the language data and the click requests stay as the legacy declaration has them until the items that make
-    // each data merge.
+    // names the package's own valve, and the statement language data, which the legacy language leg stated in code. The
+    // connection, the register map's declared field included, is the declaration's own; the click requests stay as the
+    // legacy declaration has them until the item that makes them data merges.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/statementLanguageData",
     ]);
   });
 
@@ -82,10 +88,40 @@ describe("the manifest", () => {
     expect(declared?.dialog.control).toEqual({ kind: "textarea", rows: 6 });
   });
 
-  test("the grants equal the legacy register row, reasons and all", () => {
-    // The reasons keep the legacy path in writeReach's until the switch rewrites them with the package's doc.
-    expect(engine?.grants).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
-    expect(engine?.grants?.grants.languageSha256).toBeNull();
+  test("the grants equal the legacy register row, and the reasons, but the digest of the package's own language data and its reason", () => {
+    const stated = engine?.grants;
+    const data = engine?.statementLanguageData;
+    if (stated === undefined || data == null) throw new Error("The manifest states no grants or no language data.");
+    // Modbus states no console data, so the digest is the SHA-256 of the language data's canonical text alone, as
+    // Studio's register census and its providers:key command hash an engine without a console.
+    expect(engine?.editor.language.consoleData).toBeUndefined();
+    const digest = createHash("sha256").update(canonicalJsonText(data, "statement language")).digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    // The reasons keep the legacy path in writeReach's until the switch rewrites them with the package's doc. The
+    // digest's own reason names what its review covered.
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons);
+    expect(reviewed).toStartWith("Modbus: the provider's structural closed table: five request builders");
+    expect(stated.grants.statementLanguage).toBe(data.name);
+  });
+
+  test("modbusread names modbus, the agent's name for the only read request language Modbus runs", () => {
+    // Ported from tests/unit/db/modbus/declared-facts.test.ts: the fence tag Studio reads a modbusread block by is the
+    // manifest's fence alias, and the language the grant and the agent name is the data's.
+    expect(engine?.editor.fenceAliases).toEqual(["modbusread"]);
+    expect(engine?.agent.statementLanguage).toBe("modbusread");
+    expect(engine?.statementLanguageData?.name).toBe("modbusread");
+    expect(engine?.grants?.grants.statementLanguage).toBe("modbusread");
+  });
+
+  test("the entry's record carries the function table its manifest names", () => {
+    const { names, unread } = readFunctionSlots(engine);
+    expect(unread).toEqual([]);
+    expect(names).toEqual([{ slot: "/statementLanguageData/agent/request/reader", name: "modbusAgentRequest" }]);
+    expect(Object.keys(record.functions?.modbus ?? {}).sort()).toEqual(["modbusAgentRequest"]);
+    expect(record.functions?.modbus?.modbusAgentRequest).toBe(readModbusAgentRequest);
+    expect(checkProviderModule(record)).toEqual([]);
   });
 
   test("the object model states one unit level, the four tables as relations and no foreign keys, as the legacy capabilities did", () => {

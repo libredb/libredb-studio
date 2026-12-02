@@ -143,3 +143,24 @@ describe("every other text is refused before anything is sent, with the list of 
     expect(() => readModbusAgentStatement('{"read": ["volts"]}', broken)).toThrow(TypeError);
   });
 });
+
+describe("the rule a refusal names", () => {
+  test("each refusal names the rule it broke", () => {
+    // The agent's reader answers the rule's code at the function table (src/language.ts); the record keeps the
+    // legacy code and sentence beside it.
+    const rule = (text: string, names: ReadonlySet<string> | null = null) => {
+      const reading = readModbusAgentStatement(text, names);
+      if (reading.ok) throw new Error(`admitted: ${text}`);
+      expect(reading.code).toBe("request");
+      return reading.rule;
+    };
+    expect(rule("{not json")).toBe("not-json");
+    expect(rule('{"read": ["a", "a"]}')).toBe("name-twice");
+    expect(rule('{"unit": 1, "table": "coil", "address": 0, "count": 2001}')).toBe("quantity-range-bits");
+    expect(rule('{"unit": 1, "table": "holding_register", "address": 0, "count": 126}')).toBe(
+      "quantity-range-registers",
+    );
+    expect(rule('{"read": ["watts"]}', new Set(["volts"]))).toBe("unknown-point");
+    expect(rule('{"read": ["volts"]}', new Set())).toBe("no-register-map");
+  });
+});
