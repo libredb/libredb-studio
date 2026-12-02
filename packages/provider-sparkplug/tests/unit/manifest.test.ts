@@ -171,6 +171,7 @@ describe("sparkplugread's declared data", () => {
     expect(written(agent.request.refusals.tooLong.sentence)).toContain(
       `longer than ${agent.request.maxCharacters} characters`,
     );
+    if (agent.request.kind !== "json-object") throw new Error("Sparkplug B's request form is not a JSON object form");
     for (const read of agent.request.reads) {
       for (const check of read.checks) {
         expect(check.rule).toMatchObject({ maxLength: SPARKPLUG_AGENT_MAX_ID_CHARACTERS });

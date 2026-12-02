@@ -129,10 +129,14 @@ describe("the manifest schema digest", () => {
       "FRAME_PARTS",
       "FRAME_REFUSAL_RULES",
       "FrameRefusalError",
+      "REQUEST_READER_BUDGET_MS",
       "SERVED_CALLS",
+      "checkRequestReader",
       "frameRefusalSentence",
       "readFrame",
+      "requestReaderCorpus",
       "roundTripRefusals",
+      "runRequestReaderCheck",
       "serve",
     ]);
     expect(surface.filter((name) => Object.hasOwn(packageRoot, name))).toEqual([]);

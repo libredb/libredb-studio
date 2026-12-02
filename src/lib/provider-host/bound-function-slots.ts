@@ -1,9 +1,10 @@
 /**
  * The function table slots Studio calls a package's function for (docs/providers/CONTRACT.md, clauses M-32 and M-68):
- * of the thirteen slots of an engine's agent overlay the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the
- * nine `callPackageFunction` (./package-functions) binds: the four catalog composers, the schema fold, the two profile
- * shape tests, the statistics builder and the capture builder, each a slot whose answer form the SDK states
- * (`FUNCTION_ANSWER_FORMS`).
+ * of the fourteen slots the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the thirteen of an engine's agent
+ * overlay and its statement language's request reader, the ten ./package-functions binds: the nine
+ * `callPackageFunction` calls, the four catalog composers, the schema fold, the two profile shape tests, the statistics
+ * builder and the capture builder, and the request reader `readPackageRequest` calls, each a slot whose answer form the
+ * SDK states (`FUNCTION_ANSWER_FORMS`).
  *
  * A package engine that states a name at any other slot of the table, a retry, a row mapper or a grounding derivation,
  * is refused at admission's step 3, before any of its code runs, as `PROVIDER_SCHEMA_INVALID`,
@@ -26,6 +27,7 @@ export const BOUND_FUNCTION_SLOTS: readonly AnsweredFunctionSlot[] = Object.free
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun",
   "/agent/overlay/dialect/statistics/build",
   "/agent/overlay/dialect/catalogCapture/build",
+  "/statementLanguageData/agent/request/reader",
 ]);
 
 /**

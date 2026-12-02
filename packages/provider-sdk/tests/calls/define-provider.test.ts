@@ -1251,13 +1251,15 @@ describe("the function table", () => {
     ]);
   });
 
-  test("every one of the thirteen overlay slots is held to the table, and no name outside the overlay is", () => {
+  test("every one of the thirteen overlay slots and the request reader slot is held to the table, and no other name is", () => {
+    const READER_AT = "/manifest/engines/0/statementLanguageData/agent/request/reader";
     const everySlot = sqlRecord((r) => {
       const dialect = r.manifest.engines[0].agent.overlay.dialect;
       dialect.catalogRead.retry = { matches: "retryMatches", rewrite: "retryRewrite" };
       dialect.catalogRead.mapRows = "mapRows";
       dialect.catalogCapture = { kinds: ["columns"], build: "captureBuild", kindWords: [] };
       r.manifest.engines[0].agent.overlay.grounding = "groundingOverride";
+      r.manifest.engines[0].statementLanguageData = { agent: { request: { reader: "readRequest" } } };
     });
 
     expect(checkProviderModule(everySlot)).toEqual([
@@ -1266,6 +1268,15 @@ describe("the function table", () => {
       refusal("function-missing", `${DIALECT_AT}/catalogRead/mapRows`),
       refusal("function-missing", `${DIALECT_AT}/catalogCapture/build`),
       refusal("function-missing", "/manifest/engines/0/agent/overlay/grounding"),
+      refusal("function-missing", READER_AT),
+    ]);
+    const reading = sqlRecord((r) => {
+      r.manifest.engines[0].statementLanguageData = { agent: { request: { reader: "readRequest" } } };
+      r.functions.exampledb.readRequest = () => ({ admitted: false, refusal: "unreadable" });
+    });
+    expect(checkProviderModule(reading)).toEqual([]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions.exampledb.readRequest = () => null)))).toEqual([
+      refusal("function-undeclared", "/functions/exampledb/readRequest", { key: "readRequest" }),
     ]);
     // A name in sqlWriting is one of Studio's shared functions, never the package's.
     expect(sqlManifest().engines[0].sqlWriting.escapeLiteral).toBe("literalStandard");

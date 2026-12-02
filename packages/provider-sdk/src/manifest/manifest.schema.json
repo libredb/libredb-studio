@@ -2333,7 +2333,7 @@
       "additionalProperties": false
     },
     "statementLanguageAgent": {
-      "description": "What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends.",
+      "description": "What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends.",
       "type": ["object", "null"],
       "properties": {
         "request": {
@@ -2611,11 +2611,22 @@
       "additionalProperties": false
     },
     "agentRequestForm": {
-      "description": "A request written as one JSON object, admitted in one fixed order, the first failing step answering its refusal: longer than maxCharacters UTF-16 code units; blank; no JSON object; a repeated key; a key outside keys; with a selector, no read whose value is the selector key's own value; each common check in order; each key the read refuses, present; each check of the read in order. No refusal quotes the request, and a default is never applied to the answer.",
+      "description": "The form a model-written request in the language is admitted by: a JSON object form, or a text form whose whole reading is the package's reader. The form answers first, and a request it admits is then read by the reader where the form names one.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/agentRequestObjectForm"
+        },
+        {
+          "$ref": "#/$defs/agentRequestTextForm"
+        }
+      ]
+    },
+    "agentRequestObjectForm": {
+      "description": "A request written as one JSON object, admitted in one fixed order, the first failing step answering its refusal: longer than maxCharacters UTF-16 code units; blank; no JSON object; a repeated key; a key outside keys; with a selector, no read whose value is the selector key's own value; each common check in order; each key the read refuses, present; each check of the read in order; and then, where the form names a reader, the reader's answer. No refusal quotes the request, and a default is never applied to the answer.",
       "type": "object",
       "properties": {
         "kind": {
-          "description": "The request's kind: json-object, the one kind this contract reads.",
+          "description": "The request's kind: json-object, a request written as one JSON object.",
           "const": "json-object"
         },
         "maxCharacters": {
@@ -2655,9 +2666,76 @@
             "$ref": "#/$defs/agentRequestRead"
           },
           "maxItems": 32
+        },
+        "reader": {
+          "description": "The package's reader of a request the form admits, at the function table, stated with readerRefusals or not at all. With a reader, a key may be left to it with no rule of the form.",
+          "$ref": "#/$defs/functionName"
+        },
+        "readerRefusals": {
+          "$ref": "#/$defs/agentRequestReaderRefusals"
         }
       },
       "required": ["kind", "maxCharacters", "refusals", "keys", "selector", "common", "reads"],
+      "additionalProperties": false
+    },
+    "agentRequestTextForm": {
+      "description": "A request written as text, admitted in one fixed order, the first failing step answering its refusal: longer than maxCharacters UTF-16 code units; blank; and then the reader's answer. No refusal quotes the request.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "The request's kind: text, a request the package's reader reads whole.",
+          "const": "text"
+        },
+        "maxCharacters": {
+          "description": "The most UTF-16 code units a request may hold, as String.length counts them.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "refusals": {
+          "$ref": "#/$defs/agentRequestTextRefusals"
+        },
+        "reader": {
+          "description": "The package's reader of a request the form admits, at the function table.",
+          "$ref": "#/$defs/functionName"
+        },
+        "readerRefusals": {
+          "$ref": "#/$defs/agentRequestReaderRefusals"
+        }
+      },
+      "required": ["kind", "maxCharacters", "refusals", "reader", "readerRefusals"],
+      "additionalProperties": false
+    },
+    "agentRequestTextRefusals": {
+      "description": "The refusals of the steps every text request meets: tooLong, a request longer than the bound; empty, a blank request.",
+      "type": "object",
+      "properties": {
+        "tooLong": {
+          "$ref": "#/$defs/agentRequestRefusal"
+        },
+        "empty": {
+          "$ref": "#/$defs/agentRequestRefusal"
+        }
+      },
+      "required": ["tooLong", "empty"],
+      "additionalProperties": false
+    },
+    "agentRequestReaderRefusals": {
+      "description": "The refusals a request's reader is answered by, each a declared code and sentence, so every word the model reads is the language's data: failed, the refusal Studio answers where the reader throws, answers outside its form or answers a code it does not list; answered, the closed list of the refusals the reader answers by code.",
+      "type": "object",
+      "properties": {
+        "failed": {
+          "$ref": "#/$defs/agentRequestRefusal"
+        },
+        "answered": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/agentRequestRefusal"
+          },
+          "maxItems": 128
+        }
+      },
+      "required": ["failed", "answered"],
       "additionalProperties": false
     },
     "agentRequestRefusals": {

@@ -99,6 +99,8 @@ export {
   type FunctionTableSlot,
   type ProviderFunction,
   type ProviderFunctions,
+  REQUEST_IDENTITY_MAX_CHARACTERS,
+  type RequestReading,
   readFunctionSlots,
   SHAPE_TEST_MAX_BYTES,
   type StatedFunctionName,

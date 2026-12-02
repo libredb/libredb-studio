@@ -4,8 +4,8 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the thirteen function slots of an engine's agent overlay,
- * `FUNCTION_TABLE_SLOTS`; every other function name a declaration states (its connection string readers, seed check,
+ * value a function. The table serves exactly the thirteen function slots of an engine's agent overlay and the reader of
+ * its statement language's request form, `FUNCTION_TABLE_SLOTS`; every other function name a declaration states (its connection string readers, seed check,
  * hints, field rule checks, import, SQL writing and migration DDL, among them) is decided elsewhere and is never looked
  * up in the table. `checkProviderModule` holds the table to the names both ways.
  *
@@ -24,7 +24,8 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema } from "./types";
 /**
  * The function slots of an engine declaration the table serves, each a JSON Pointer relative to the engine, in the
  * order the schema states them: the four catalog composers, the schema fold, the retry's two functions, the row mapper,
- * the two profile shape tests, the statistics builder, the capture builder and the grounding derivation.
+ * the two profile shape tests, the statistics builder, the capture builder, the grounding derivation, and the reader of
+ * a request the statement language's declared form admits.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -40,6 +41,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/statistics/build",
   "/agent/overlay/dialect/catalogCapture/build",
   "/agent/overlay/grounding",
+  "/statementLanguageData/agent/request/reader",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -137,8 +139,28 @@ export const CAPTURE_NAME_MAX_CHARACTERS = 512;
 export const CAPTURE_TEXT_MAX_CHARACTERS = 16_384;
 
 /**
+ * The most UTF-16 code units the identity a request reader answers may hold, as `String.length` counts them: the largest
+ * bound a request form may declare, so a reader may answer a request's own text as its identity.
+ */
+export const REQUEST_IDENTITY_MAX_CHARACTERS = 65_536;
+
+/** The pattern of a refusal code a request reader answers: the form of a declared refusal's code. */
+const REFUSAL_CODE = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+/** The most characters a refusal code a request reader answers may hold, as a declared refusal's code may. */
+const REFUSAL_CODE_MAX_CHARACTERS = 32;
+
+/**
+ * What a request reader answers for one request: admitted, with the request's repair identity, the text two requests
+ * share exactly where they are one read; or refused, by the code of one of the refusals its language declares for it.
+ */
+export type RequestReading =
+  | { readonly admitted: true; readonly identity: string }
+  | { readonly admitted: false; readonly refusal: string };
+
+/**
  * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
- * name, the estimates of a statistics read, or the tables of a catalog capture.
+ * name, the estimates of a statistics read, the tables of a catalog capture, or a request reading.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -150,6 +172,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": "fragment",
   "/agent/overlay/dialect/statistics/build": "estimates",
   "/agent/overlay/dialect/catalogCapture/build": "tables",
+  "/statementLanguageData/agent/request/reader": "request-reading",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -162,6 +185,7 @@ interface AnswerForms {
   readonly schema: string;
   readonly estimates: ReadonlyMap<string, AgentTableEstimate>;
   readonly tables: ReadonlyMap<string, CapturedTable>;
+  readonly "request-reading": RequestReading;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -439,12 +463,38 @@ function tablesOf(
 }
 
 /**
+ * A request reading, held to its form and copied into Studio's own frozen record: a plain record whose own keys are
+ * exactly `admitted`, a boolean, and, where it is true, `identity`, a text of 1 to `REQUEST_IDENTITY_MAX_CHARACTERS`
+ * code units, or, where it is false, `refusal`, a text of the refusal code form. Each is read by its own data
+ * descriptor, so a getter is refused and never called. Whether the code is one the language declares is its caller's to
+ * read, since the reader is handed the request alone.
+ */
+function readingOf(answer: unknown): RequestReading | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer)) return "wrong-form";
+  const admitted = readOwn(answer, "admitted");
+  if (admitted.kind !== "data" || typeof admitted.value !== "boolean") return "wrong-form";
+  const member = admitted.value ? "identity" : "refusal";
+  const keys = Reflect.ownKeys(answer);
+  if (keys.length !== 2 || !keys.includes(member)) return "wrong-form";
+  const read = readOwn(answer, member);
+  if (read.kind !== "data" || typeof read.value !== "string") return "wrong-form";
+  if (admitted.value) {
+    const refusal = textRefusal(read.value, REQUEST_IDENTITY_MAX_CHARACTERS, true);
+    return refusal ?? Object.freeze({ admitted: true, identity: read.value });
+  }
+  return read.value.length <= REFUSAL_CODE_MAX_CHARACTERS && REFUSAL_CODE.test(read.value)
+    ? Object.freeze({ admitted: false, refusal: read.value })
+    : "wrong-form";
+}
+
+/**
  * `answer`, what the function at `slot` answered when it was called with copies of `args`, held to the slot's form and
  * bound: a composed statement, a text of at least one and at most `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a shape
  * test, a text of at least one and at most `SHAPE_TEST_MAX_BYTES` bytes; a schema name, a text of at least one and at
  * most `MAX_CATALOG_SELECTOR_LENGTH` characters; a statistics read's estimates as `estimatesOf` reads them, against the
  * rows the builder was called with, `args[0]`; and a catalog capture's tables as `tablesOf` reads them, against the
- * rows of every kind the builder was called with, `args[0]`, a map of lists. `args` are the caller's own arguments,
+ * rows of every kind the builder was called with, `args[0]`, a map of lists; and a request reading as `readingOf`
+ * reads it. `args` are the caller's own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
  * answer, and never throws for an answer that holds no Proxy, whose traps are the package's own code.
@@ -466,6 +516,11 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
     const tables = tablesOf(answer, rowCount(args[0]));
     if (typeof tables === "string") return { kind: "refused", refusal: tables };
     return { kind: "read", answer: tables.map as FunctionAnswer<Slot> };
+  }
+  if (form === "request-reading") {
+    const reading = readingOf(answer);
+    if (typeof reading === "string") return { kind: "refused", refusal: reading };
+    return { kind: "read", answer: reading as FunctionAnswer<Slot> };
   }
   const refusal =
     form === "statement"

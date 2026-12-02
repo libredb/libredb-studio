@@ -9,9 +9,14 @@
  * `callCaptureBuilder` calls a catalog capture's builder through the same entry, with a copy of the rows by kind and a
  * resolver that answers only during the call, and refuses a table whose kind that resolver did not answer.
  *
+ * `readPackageRequest` reads one request of a granted language through the same entry: the reader is handed the text
+ * alone, an admitted answer is passed through, a refusal by a declared code answers that refusal, and every failure
+ * answers the language's generic refusal, logged once by engine, slot and kind.
+ *
  * Engines are planted (`acme<case>` ids), built from the SDK's minimal manifest with an SQL overlay naming eight of the
- * nine functions Studio binds, and the capture builder where a case states one, served through Studio's server catalog
- * composer; every marker is generated at run time.
+ * nine overlay functions, and the capture builder where a case states one, or with a text language read by its
+ * package's reader (tests/helpers/declared-agent-language.ts, `acmetextData`) and granted under its digest, served
+ * through Studio's server catalog composer; every marker is generated at run time.
  */
 import { describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -22,8 +27,16 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
-import { callCaptureBuilder, callPackageFunction, PackageFunctionError } from "@/lib/provider-host/package-functions";
+import {
+  callCaptureBuilder,
+  callPackageFunction,
+  PackageFunctionError,
+  readPackageRequest,
+} from "@/lib/provider-host/package-functions";
+import { mcpPackageLanguageCatalog, offByOneByte } from "../../../helpers/agent-package-catalog";
+import { acmetextData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
+import { counting, readAcmeText } from "../../../helpers/planted-request-readers";
 
 const COLUMNS = "/agent/overlay/dialect/catalogRead/compose/columns";
 const RELATIONS = "/agent/overlay/dialect/catalogRead/compose/relations";
@@ -33,8 +46,8 @@ const BUILD = "/agent/overlay/dialect/statistics/build";
 const CAPTURE = "/agent/overlay/dialect/catalogCapture/build";
 
 /**
- * The engine's agent overlay: an SQL dialect naming eight of the nine functions Studio binds, two composers under one
- * name, and the capture builder `captureBuild` where `capture` is true.
+ * The engine's agent overlay: an SQL dialect naming eight of the nine overlay functions, two composers under one name,
+ * and the capture builder `captureBuild` where `capture` is true.
  */
 function withSqlOverlay(engine: EditableEngine, capture = false): void {
   (engine as Record<string, unknown>).agent = {
@@ -533,6 +546,135 @@ describe("callCaptureBuilder", () => {
       ).not.toContain(marker);
     } finally {
       logged.mockRestore();
+    }
+  });
+});
+
+const READER = "/statementLanguageData/agent/request/reader";
+
+/**
+ * A planted package engine speaking a text language read by `reader`, granted under the digest of its data, or under a
+ * digest one byte off where `granted` is false.
+ */
+function readingEngine(
+  reader: ProviderFunction,
+  granted = true,
+): { engine: EngineRecord; data: ReturnType<typeof acmetextData> } {
+  counter += 1;
+  const id = `acmereader${counter}`;
+  const data = acmetextData(`acmetext${counter}`, `run_acmetext${counter}_read`);
+  const catalog = mcpPackageLanguageCatalog({
+    id,
+    data,
+    functions: { readAcmeText: reader },
+    ...(granted ? {} : { row: { languageSha256: offByOneByte("0".repeat(64)) } }),
+  });
+  return { engine: catalog.engines.get(id) as EngineRecord, data };
+}
+
+/** The reader refusals `data` declares. */
+function readerRefusals(data: ReturnType<typeof acmetextData>) {
+  const form = data.agent?.request;
+  if (form?.kind !== "text") throw new Error("the planted data states no text form");
+  return form.readerRefusals;
+}
+
+describe("readPackageRequest", () => {
+  test("a request reader is handed the request text alone and its answer is passed through, or its declared refusal", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const counted = counting(readAcmeText as ProviderFunction);
+      const { engine, data } = readingEngine(counted.reader as ProviderFunction);
+      const declared = readerRefusals(data);
+
+      expect(readPackageRequest(engine, "get sysname")).toEqual({ admitted: true, identity: "get:sysname" });
+      expect(readPackageRequest(engine, "walk system")).toEqual({
+        admitted: false,
+        refusal: declared.answered[0],
+      });
+      expect(counted.calls).toEqual([
+        { self: undefined, args: ["get sysname"] },
+        { self: undefined, args: ["walk system"] },
+      ]);
+      expect(logged).not.toHaveBeenCalled();
+
+      // A language its engine's grant did not review is a host defect, and its reader is never called.
+      const ungranted = counting(readAcmeText as ProviderFunction);
+      const unreviewed = readingEngine(ungranted.reader as ProviderFunction, false).engine;
+      expect(unreviewed.grants.statementLanguage).toBeNull();
+      expect(() => readPackageRequest(unreviewed, "get sysname")).toThrow(TypeError);
+      const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
+      expect(() => readPackageRequest(legacy, "get sysname")).toThrow(TypeError);
+      expect(ungranted.calls).toEqual([]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a failed request reading is the language's generic refusal, logged once by engine, slot and kind with nothing the package wrote", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    let getterCalls = 0;
+    const getter = { admitted: true };
+    Object.defineProperty(getter, "identity", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return marker;
+      },
+    });
+    try {
+      const cases: [string, ProviderFunction, string][] = [
+        [
+          "an Error",
+          () => {
+            throw new Error(marker);
+          },
+          "threw",
+        ],
+        [
+          "a composed SQL reason code",
+          () => {
+            throw Object.assign(new Error(marker), { reasonCode: "INVALID_SELECTOR" });
+          },
+          "threw",
+        ],
+        ["an undeclared code", () => ({ admitted: false, refusal: "no-such-code" }), "undeclared-refusal"],
+        ["the generic code", () => ({ admitted: false, refusal: "reader-failed" }), "undeclared-refusal"],
+        ["a text", () => marker, "wrong-form"],
+        ["a proxy", () => new Proxy({ admitted: true, identity: marker }, {}), "wrong-form"],
+        ["a promise", () => Promise.reject(new Error(marker)), "thenable"],
+        ["a getter", () => getter, "wrong-form"],
+        [
+          "an identity past the bound",
+          () => ({ admitted: true, identity: `${marker}${"x".repeat(65_537)}` }),
+          "over-bound",
+        ],
+        ["an empty identity", () => ({ admitted: true, identity: "" }), "empty"],
+      ];
+      for (const [name, reader, kind] of cases) {
+        logged.mockClear();
+        const { engine, data } = readingEngine(reader);
+        const answer = readPackageRequest(engine, "get sysname");
+        expect({ name, answer }).toEqual({ name, answer: { admitted: false, refusal: readerRefusals(data).failed } });
+        expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
+        expect({ name, named: logged.mock.calls[0]?.[1] }).toEqual({
+          name,
+          named: { engine: engine.id, slot: READER, kind },
+        });
+        expect(JSON.stringify([logged.mock.calls, answer])).not.toContain(marker);
+      }
+      expect(getterCalls).toBe(0);
+      // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
     }
   });
 });

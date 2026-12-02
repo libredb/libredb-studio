@@ -310,6 +310,8 @@ describe("the manifest schema", () => {
       "agentMcpTool.answersWarnings",
       "agentMcpTool.leastTimeout",
       "agentMcpTool.withholdsDatabase",
+      "agentRequestObjectForm.reader",
+      "agentRequestObjectForm.readerRefusals",
       "agentRequestRefusedNames.contains",
       "agentTextInvestigation.planDeliverable",
       "agentTextPosture.plan",

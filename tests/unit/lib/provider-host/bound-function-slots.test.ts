@@ -42,4 +42,18 @@ describe("the bound function slots", () => {
     expect([...bound].sort()).toEqual(Object.keys(FUNCTION_ANSWER_FORMS).sort());
     expect(bound).toContain("/agent/overlay/dialect/catalogCapture/build");
   });
+
+  test("a request reader is a bound slot", () => {
+    const reader = "/statementLanguageData/agent/request/reader";
+    const { names, unread } = readFunctionSlots({
+      agent: { overlay: null },
+      statementLanguageData: { agent: { request: { reader: "readRequest" } } },
+    });
+    expect(unread).toEqual([]);
+    expect(names).toEqual([{ slot: reader, name: "readRequest" }]);
+    expect(unboundFunctionPointers(names)).toEqual([]);
+    const bound: readonly string[] = BOUND_FUNCTION_SLOTS;
+    expect(bound.at(-1)).toBe(reader);
+    expect([...bound].sort()).toEqual(Object.keys(FUNCTION_ANSWER_FORMS).sort());
+  });
 });

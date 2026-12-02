@@ -3,7 +3,7 @@
  * its client facet (src/lib/agent/languages/declared-client.ts), its server facet
  * (src/lib/agent/languages/declared-server.ts) and its MCP facet (src/lib/agent/languages/declared-mcp.ts) from the
  * language's declared text, request form and MCP statement tool, byte for byte as declared, with the members Studio
- * fixes for every declared JSON request language. Read here on the crafted `acmeread`
+ * fixes for every declared request language. Read here on the crafted `acmeread`
  * (tests/helpers/declared-agent-language.ts), whose every text carries a marker generated at run time.
  */
 import { describe, expect, test } from "bun:test";
@@ -27,6 +27,7 @@ import {
 } from "@/lib/agent/languages/declared-client";
 import { composeDeclaredMcpFacet, declaredMcpFacets } from "@/lib/agent/languages/declared-mcp";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
+import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-read";
 import { agentLanguageMcpFacets, type AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
 import { RABBITREAD_MCP_FACET } from "@/lib/agent/languages/rabbitread/mcp";
 import { servedClientPacks } from "@/lib/agent/languages/server";
@@ -83,7 +84,12 @@ describe("the composer of a data-declared language", () => {
     const { text } = agent;
     const answerNotADataRead = `Not a data read ${randomUUID()}.`;
     const client = composeDeclaredClientPack(text);
-    const server = composeDeclaredServerPack("acmeread", agent, answerNotADataRead);
+    const server = composeDeclaredServerPack(
+      "acmeread",
+      agent,
+      answerNotADataRead,
+      composeDeclaredAdmission(agent.request, null),
+    );
     const budget = { rows: "7", seconds: "2.5" };
 
     expect(client.copy).toEqual({
@@ -476,6 +482,7 @@ describe("the composer of a data-declared language", () => {
       "acmeread",
       { request: form, text: acmereadText(), mcp: null },
       "x",
+      composeDeclaredAdmission(form, null),
     ).adapter;
     const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -517,6 +524,7 @@ describe("the composer of a data-declared language", () => {
       "acmereadtwo",
       { request: form, text: acmereadText(), mcp: null },
       "x",
+      composeDeclaredAdmission(form, null),
     ).adapter;
     expect(other.fingerprint('{"read":"topics"}')).not.toBe(fingerprint('{"read":"topics"}'));
   });
@@ -560,7 +568,13 @@ describe("the composer of a data-declared language", () => {
 
 /** The server facet composed from `text` and the crafted form. */
 function serverOf(text: AgentLanguageText) {
-  return composeDeclaredServerPack("acmeread", { request: acmereadForm(), text, mcp: null }, "x");
+  const form = acmereadForm();
+  return composeDeclaredServerPack(
+    "acmeread",
+    { request: form, text, mcp: null },
+    "x",
+    composeDeclaredAdmission(form, null),
+  );
 }
 
 /** The `[code, message]` of each issue `schema` finds in `value`, none where it admits the value. */

@@ -55,6 +55,9 @@ const SERVER = [
   /languages\/[^/]+\/engines\/(?!client\.ts$)[^/]+\.ts$/,
   /src\/lib\/agent\/(composed-sql|composed-sql-primitives|table-profile|schema-stats|context-snapshot|catalog-rows)\.ts$/,
   /src\/lib\/db\/factory\.ts$/,
+  // A package's bound request reader and the binding of it to a granted language: server code only.
+  /src\/lib\/provider-host\/package-functions\.ts$/,
+  /src\/lib\/db\/operations\/served-language-data\.ts$/,
   /src\/lib\/db\/providers\/.*\/index\.tsx?$/,
   new RegExp(`^(${DRIVERS.map((name) => name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})(/|$)`),
 ];
@@ -150,6 +153,22 @@ describe("client modules reach no server module", () => {
     expect(server("src/lib/agent/languages/engines/index.ts")).toBe(true);
     expect(server("src/lib/agent/languages/engines/legacy-client-overlays.generated.ts")).toBe(false);
     expect(server("src/lib/agent/languages/engines/client.ts")).toBe(false);
+  });
+
+  test("no client module reaches a bound request reader", () => {
+    const READER_MODULES = [
+      "src/lib/provider-host/package-functions.ts",
+      "src/lib/db/operations/served-language-data.ts",
+    ];
+    for (const entry of ENTRIES) {
+      expect({ entry, reached: walk(entry).filter((file) => READER_MODULES.includes(file)) }).toEqual({
+        entry,
+        reached: [],
+      });
+    }
+    // The control: the server's read descriptors reach both.
+    const descriptors = walk("src/lib/db/operations/descriptors.ts");
+    for (const file of READER_MODULES) expect(descriptors).toContain(file);
   });
 
   test("a type-only edge is erased, in both of its spellings", () => {

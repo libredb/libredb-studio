@@ -30,6 +30,7 @@ import {
   type AgentLanguageText,
   type AgentMcpText,
   type AgentRequestForm,
+  type AgentRequestReaderRefusals,
   type AgentText,
   type AgentRequestKeyCheck,
   type CaptureKindWord,
@@ -150,6 +151,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "request-key-undeclared",
   "request-key-unruled",
   "request-key-ruled-twice",
+  "request-reader-unpaired",
+  "request-reader-refusal-repeated",
   "request-read-duplicate",
   "request-reads-without-selector",
   "request-integer-range-empty",
@@ -1494,14 +1497,42 @@ function agentTextRefusals(text: AgentLanguageText, at: string): SchemaRefusal[]
 }
 
 /**
+ * The rules of a form's reader refusals the schema cannot state, at pointers under `at`, the form's pointer: no code of
+ * the list, read as `failed` and then `answered` in order, repeats an earlier code of it, so a code the reader answers
+ * names one sentence.
+ */
+function readerRefusalRefusals(readerRefusals: AgentRequestReaderRefusals | undefined, at: string): SchemaRefusal[] {
+  if (readerRefusals === undefined) return [];
+  const codes = new Set<string>([readerRefusals.failed.code]);
+  const refusals: SchemaRefusal[] = [];
+  readerRefusals.answered.forEach(({ code }, index) => {
+    if (codes.has(code)) {
+      refusals.push(schemaRefusal("request-reader-refusal-repeated", `${at}/readerRefusals/answered/${index}`));
+    }
+    codes.add(code);
+  });
+  return refusals;
+}
+
+/**
  * The rules of a request form the schema cannot state, at pointers under `at`, the form's pointer, so that an admission
- * reads the form whole. Every key a check, a refusal or the selector names is one of the form's keys. Each key is ruled
- * exactly once for each read: by the selector, a common check, the read's refusals or the read's checks, and with no
- * selector by a common check, so no key is admitted with a value no rule reads. Reads exist exactly where a selector
- * names them, no two of one value. And every value rule holds a value (`requestRuleRefusals`).
+ * reads the form whole. A text form states no key, so only its reader refusals are read (`readerRefusalRefusals`). An
+ * object form states a reader and its refusals together or neither (`request-reader-unpaired`, at the one it states).
+ * Every key a check, a refusal or the selector names is one of the form's keys. Each key is ruled at most once for
+ * each read: by the selector, a common check, the read's refusals or the read's checks, and with no selector by a
+ * common check; and, where the form names no reader, at least once, so no key is admitted with a value no rule reads,
+ * while a form that names one leaves the keys its vocabulary cannot rule to its reader. Reads exist exactly where a
+ * selector names them, no two of one value. And every value rule holds a value (`requestRuleRefusals`).
  */
 function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[] {
+  if (form.kind === "text") return readerRefusalRefusals(form.readerRefusals, at);
   const refusals: SchemaRefusal[] = [];
+  if ((form.reader === undefined) !== (form.readerRefusals === undefined)) {
+    const stated = form.reader === undefined ? "readerRefusals" : "reader";
+    refusals.push(schemaRefusal("request-reader-unpaired", `${at}/${stated}`));
+  }
+  refusals.push(...readerRefusalRefusals(form.readerRefusals, at));
+  const readerRules = form.reader !== undefined;
   const keys = new Set<string>(form.keys);
   const declared = (key: string, pointer: string) => {
     if (!keys.has(key)) refusals.push(schemaRefusal("request-key-undeclared", pointer));
@@ -1528,11 +1559,11 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
       rule(ruled, check.key, `${pointer}/checks/${position}/key`);
       refusals.push(...requestRuleRefusals(check, `${pointer}/checks/${position}`));
     });
-    if (form.selector !== null && form.keys.some((key) => !ruled.has(key))) {
+    if (!readerRules && form.selector !== null && form.keys.some((key) => !ruled.has(key))) {
       refusals.push(schemaRefusal("request-key-unruled", pointer));
     }
   });
-  if (form.selector === null) {
+  if (!readerRules && form.selector === null) {
     form.keys.forEach((key, index) => {
       if (!common.has(key)) refusals.push(schemaRefusal("request-key-unruled", `${at}/keys/${index}`));
     });
@@ -2282,6 +2313,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The request key named at ${at} is not one of the request form's keys.`;
     case "request-key-unruled":
       return `The request form at ${at} leaves a key of the form with no rule, so a value no rule reads would be admitted.`;
+    case "request-reader-unpaired":
+      return `The request form's member at ${at} is stated without its pair: a form names its reader and the reader's refusals together, or neither.`;
+    case "request-reader-refusal-repeated":
+      return `The reader refusal's code at ${at} is already the code of an earlier refusal of the reader.`;
     case "request-key-ruled-twice":
       return `The request key named at ${at} is already ruled for the same read by the selector, a common check, a refusal or a check.`;
     case "request-read-duplicate":

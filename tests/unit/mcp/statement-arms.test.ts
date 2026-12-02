@@ -1907,7 +1907,8 @@ describe("a provider package's own language", () => {
       );
       expect(arm.description.length).toBeLessThanOrEqual(2048);
       // The fence is the language's own admission: a request its form refuses answers the declared sentence.
-      const topicRefusal = data.agent?.request.reads[0]?.refuses[0]?.refusal;
+      const form = data.agent?.request;
+      const topicRefusal = form?.kind === "json-object" ? form.reads[0]?.refuses[0]?.refusal : undefined;
       expect(arm.fence('{"read":"topics","topic":"orders"}', id as DatabaseType)).toContain(
         topicRefusal?.sentence as string,
       );

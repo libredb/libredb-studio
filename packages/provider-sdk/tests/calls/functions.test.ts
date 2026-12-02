@@ -15,6 +15,7 @@ import {
   ESTIMATE_NAME_MAX_CHARACTERS,
   FUNCTION_ANSWER_FORMS,
   FUNCTION_TABLE_SLOTS,
+  REQUEST_IDENTITY_MAX_CHARACTERS,
   readFunctionSlots,
   SHAPE_TEST_MAX_BYTES,
 } from "@libredb/provider-sdk/calls";
@@ -24,6 +25,7 @@ const SCHEMA = "/agent/overlay/dialect/catalogRead/declaredSchema";
 const EMAIL = "/agent/overlay/dialect/profileComposition/shapeTests/email";
 const BUILD = "/agent/overlay/dialect/statistics/build";
 const CAPTURE = "/agent/overlay/dialect/catalogCapture/build";
+const READER = "/statementLanguageData/agent/request/reader";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -45,8 +47,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's thirteen slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(13);
+  test("reads the names an engine states at the table's fourteen slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(14);
+    expect(FUNCTION_TABLE_SLOTS.at(-1)).toBe(READER);
     const engine = {
       agent: {
         overlay: {
@@ -64,6 +67,7 @@ describe("readFunctionSlots", () => {
           grounding: "grounding",
         },
       },
+      statementLanguageData: { agent: { request: { reader: "readRequest" } } },
     };
 
     expect(readFunctionSlots(engine)).toEqual({
@@ -75,10 +79,20 @@ describe("readFunctionSlots", () => {
         { slot: "/agent/overlay/dialect/catalogRead/mapRows", name: "mapRows" },
         { slot: BUILD, name: "build" },
         { slot: "/agent/overlay/grounding", name: "grounding" },
+        { slot: READER, name: "readRequest" },
       ],
       unread: [],
     });
     expect(readFunctionSlots({ agent: { statementLanguage: null, overlay: null } })).toEqual({ names: [], unread: [] });
+    // Data, its agent part or its form's reader that is null or absent states no reader.
+    for (const statementLanguageData of [
+      null,
+      { agent: null },
+      { agent: { request: {} } },
+      { agent: { request: { reader: null } } },
+    ]) {
+      expect(readFunctionSlots({ agent: { overlay: null }, statementLanguageData })).toEqual({ names: [], unread: [] });
+    }
   });
 
   test("an accessor is reported once and its getter never called, and a value of another type is reported unread", () => {
@@ -105,6 +119,69 @@ describe("readFunctionSlots", () => {
 });
 
 describe("checkFunctionAnswer", () => {
+  test("a request reading answers admitted with an identity or a refusal code, and nothing else", () => {
+    expect(FUNCTION_ANSWER_FORMS[READER]).toBe("request-reading");
+    const admitted = { admitted: true, identity: "get:sysName" };
+    const read = checkFunctionAnswer(READER, admitted, ["get sysName"]);
+    expect(read).toEqual({ kind: "read", answer: { admitted: true, identity: "get:sysName" } });
+    if (read.kind !== "read") throw new Error("the admitted reading was refused");
+    expect(read.answer).not.toBe(admitted);
+    expect(Object.isFrozen(read.answer)).toBe(true);
+    const refused = checkFunctionAnswer(
+      READER,
+      Object.assign(Object.create(null), { admitted: false, refusal: "not-a-get" }),
+      [],
+    );
+    expect(refused).toEqual({ kind: "read", answer: { admitted: false, refusal: "not-a-get" } });
+    if (refused.kind === "read") expect(Object.isFrozen(refused.answer)).toBe(true);
+
+    let calls = 0;
+    const getter = { admitted: true };
+    Object.defineProperty(getter, "identity", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return "get:sysName";
+      },
+    });
+    class Reading {
+      readonly admitted = true;
+      readonly identity = "get:sysName";
+    }
+    const cases: [string, unknown, string][] = [
+      ["a promise", Promise.resolve(admitted), "thenable"],
+      ["an extra own key", { ...admitted, note: "x" }, "wrong-form"],
+      ["admitted not a boolean", { admitted: "true", identity: "x" }, "wrong-form"],
+      ["an identity beside a refusal", { admitted: false, refusal: "not-a-get", identity: "x" }, "wrong-form"],
+      ["a refusal beside an identity", { admitted: true, identity: "x", refusal: "not-a-get" }, "wrong-form"],
+      ["an admitted reading with no identity", { admitted: true }, "wrong-form"],
+      ["a refused reading with no refusal", { admitted: false }, "wrong-form"],
+      ["a getter", getter, "wrong-form"],
+      ["a class instance", new Reading(), "wrong-form"],
+      ["a text", "get:sysName", "wrong-form"],
+      ["null", null, "wrong-form"],
+      ["an identity that is no text", { admitted: true, identity: 5 }, "wrong-form"],
+      ["a refusal not of the code form", { admitted: false, refusal: "Not A Get" }, "wrong-form"],
+      ["a refusal past 32 characters", { admitted: false, refusal: "r".repeat(33) }, "wrong-form"],
+      ["a refusal that is no text", { admitted: false, refusal: 1 }, "wrong-form"],
+    ];
+    for (const [name, answer, refusal] of cases) {
+      expect({ name, verdict: verdict(READER, answer, []) }).toEqual({ name, verdict: refusal });
+    }
+    expect(calls).toBe(0);
+  });
+
+  test("a request reading's identity is a text of 1 to 65,536 code units", () => {
+    expect(REQUEST_IDENTITY_MAX_CHARACTERS).toBe(65_536);
+    const reading = (identity: string) => verdict(READER, { admitted: true, identity });
+    expect(reading("x".repeat(REQUEST_IDENTITY_MAX_CHARACTERS))).toBe("read");
+    expect(reading("x".repeat(REQUEST_IDENTITY_MAX_CHARACTERS + 1))).toBe("over-bound");
+    expect(reading("")).toBe("empty");
+    // Counted in UTF-16 code units, so a character outside the basic plane counts two.
+    expect(reading("\u{1F600}".repeat(REQUEST_IDENTITY_MAX_CHARACTERS / 2))).toBe("read");
+    expect(reading(`\u{1F600}${"x".repeat(REQUEST_IDENTITY_MAX_CHARACTERS - 1)}`)).toBe("over-bound");
+  });
+
   test("a text slot's answer is held to its form and bound, a promise refused whatever the slot", () => {
     const rows: [AnsweredFunctionSlot, number, boolean][] = [
       [COLUMNS, COMPOSED_STATEMENT_MAX_BYTES, false],
@@ -219,7 +296,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(9);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(10);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {

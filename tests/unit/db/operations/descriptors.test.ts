@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
+import { composeDeclaredAdmission, declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
 import { acmereadText } from "../../../helpers/declared-agent-language";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import {
@@ -26,6 +26,17 @@ import {
 
 /** Studio's statement language modules, one directory each beside the engine overlays' directory. */
 const LANGUAGES = path.resolve(import.meta.dir, "../../../../src/lib/agent/languages");
+
+/** The one admission of `data`'s request form, which names no package reader. */
+function admissionOf(data: NonNullable<StatementLanguageData>) {
+  const form = data.agent?.request;
+  if (form === undefined) throw new Error("the planted data states no agent part");
+  return composeDeclaredAdmission(form, null);
+}
+
+/** The read descriptor of `data`, admitted by its own form. */
+const readDescriptorOf = (data: NonNullable<StatementLanguageData>) =>
+  declaredLanguageReadDescriptor(data, admissionOf(data));
 
 /**
  * Statement language data named `acmeread` whose agent part admits `{"read": "topics"}` alone, by a generated sentence,
@@ -531,7 +542,7 @@ describe("the R1 boundary contract", () => {
       expect(boundary.trim().length).toBeGreaterThan(0);
       expect(boundary).not.toMatch(/\bparser (is|bounds)\b/i);
     }
-    const declared = declaredLanguageReadDescriptor(acmereadData());
+    const declared = readDescriptorOf(acmereadData());
     if (declared.riskClass !== 1) throw new Error(`expected ${declared.id} at R1, got R${declared.riskClass}`);
     expect(declared.verification.boundary.trim().length).toBeGreaterThan(0);
     expect(declared.verification.boundary).not.toMatch(/\bparser (is|bounds)\b/i);
@@ -541,7 +552,7 @@ describe("the R1 boundary contract", () => {
 describe("a data-declared language's read operation", () => {
   test("a data-declared language's read operation keeps the id <language>.query.read", () => {
     const data = acmereadData();
-    const descriptor = declaredLanguageReadDescriptor(data);
+    const descriptor = readDescriptorOf(data);
 
     expect(descriptor).toMatchObject({
       id: "acmeread.query.read",
@@ -570,7 +581,8 @@ describe("a data-declared language's read operation", () => {
     expect(inputSchema.safeParse({ statement: '{"read": "topics"}' }).success).toBe(true);
     const refused = inputSchema.safeParse({ statement: '{"read": "brokers"}' });
     expect(refused.success).toBe(false);
-    const notARead = data.agent?.request.selector?.refusal.sentence;
+    const form = data.agent?.request;
+    const notARead = form?.kind === "json-object" ? form.selector?.refusal.sentence : undefined;
     if (notARead === undefined) throw new Error("expected acmeread's selector refusal");
     expect(refused.error?.issues.map(({ path, message }) => ({ path, message }))).toEqual([
       { path: ["statement"], message: notARead },
@@ -590,8 +602,8 @@ describe("a data-declared language's read operation", () => {
   });
 
   test("language data that sends agent mode no statement has no read operation, and the builder says which", () => {
-    expect(() => declaredLanguageReadDescriptor({ ...acmereadData(), agent: null })).toThrow(
-      "The statement language acmeread states no agent part, so agent mode sends it no statement to read.",
-    );
+    expect(() =>
+      declaredLanguageReadDescriptor({ ...acmereadData(), agent: null }, admissionOf(acmereadData())),
+    ).toThrow("The statement language acmeread states no agent part, so agent mode sends it no statement to read.");
   });
 });

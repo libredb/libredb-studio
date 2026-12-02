@@ -1,0 +1,282 @@
+/**
+ * The author-time check of a package's request reader, the function a statement language's declared request form names
+ * at `/statementLanguageData/agent/request/reader`. Studio calls that reader synchronously in its own process, with no
+ * worker and no timeout, for every request its form admits: a reader that throws, answers by anything but the request,
+ * or takes long blocks or misleads every agent and MCP read of the language. So a package's tests hold its reader to
+ * this check before it ships.
+ *
+ * `requestReaderCorpus` builds the requests the check reads, from the author's seeds and tokens and a fixed-seed
+ * generator written here, so one set of options builds one corpus on every platform. `checkRequestReader` reads each
+ * request twice, forward and then in reverse order, and reports a finding where the reader throws, answers outside the
+ * slot's form (`checkFunctionAnswer`), refuses by a code its language does not declare, answers one request two ways,
+ * or stays over the budget, `REQUEST_READER_BUDGET_MS`, on each of five more calls. The check is a corpus, not a proof:
+ * a request outside it can still take longer.
+ *
+ * A reader that never returns makes `checkRequestReader` never return, and one that allocates without bound makes it
+ * grow without bound, so the check is run in a bounded child: `runRequestReaderCheck` spawns Node under a heap limit and
+ * a time limit on a module the caller bundled, which runs `checkRequestReader` and prints its report as its last line
+ * of standard output, and answers that report or how the child ended. The SDK reads no `process` and bundles nothing,
+ * so the caller names its Node and bundles the module (Node loads no TypeScript source, and Bun's runtime honours no
+ * heap limit, measured with Bun 1.4.4).
+ */
+import { spawnSync } from "node:child_process";
+import { checkFunctionAnswer, type RequestReading } from "../calls/functions";
+
+/** The most milliseconds one reading may take, settled over five more calls: the owner's budget for a reader. */
+export const REQUEST_READER_BUDGET_MS = 5;
+
+/** The slot of a request reader in the function table. */
+const READER_SLOT = "/statementLanguageData/agent/request/reader";
+
+/** How many more times a call over the budget is timed before the least of those times is read as its own. */
+const RETIMES = 5;
+
+/** What the corpus is built from. */
+export interface RequestReaderCorpusOptions {
+  /** Requests the reader is written for, each one to `maxCharacters` code units, read as written and mutated. */
+  readonly seeds: readonly string[];
+  /** Pieces of a request, each at least one code unit: pumped alone and joined into random requests. */
+  readonly tokens: readonly string[];
+  /** The bound of the language's request form, so no request is longer than the reader is ever handed. */
+  readonly maxCharacters: number;
+  /** The generator's seed; 1 where absent. */
+  readonly seed?: number;
+  /** How many requests are joined from random tokens; 3,000 where absent. */
+  readonly randomTexts?: number;
+  /** How many requests are seeds mutated by inserts, deletes and swaps; 3,000 where absent. */
+  readonly mutatedSeeds?: number;
+}
+
+/** What the check reads besides the corpus's options. */
+export interface RequestReaderCheckOptions extends RequestReaderCorpusOptions {
+  /** The codes of the refusals the language declares its reader answers, `readerRefusals.answered`. */
+  readonly refusalCodes: readonly string[];
+  /** The most milliseconds one reading may take; `REQUEST_READER_BUDGET_MS` where absent. */
+  readonly budgetMs?: number;
+}
+
+/**
+ * Why a reader fails the check: it threw; it answered outside the slot's form; it refused by a code its language does
+ * not declare; it answered one request two ways; or a call stayed over the budget on each of five more calls.
+ */
+export type RequestReaderFindingKind = "threw" | "wrong-form" | "undeclared-refusal" | "changed" | "over-budget";
+
+/** One finding, and the request it was found on. */
+export interface RequestReaderFinding {
+  readonly kind: RequestReaderFindingKind;
+  readonly text: string;
+}
+
+/** What the check found, at most one finding of each kind, on the first request that showed it. */
+export interface RequestReaderReport {
+  readonly findings: readonly RequestReaderFinding[];
+  /** How many requests the corpus held. */
+  readonly inputs: number;
+  /** The longest settled time of any reading, in milliseconds. */
+  readonly worstSettledMs: number;
+}
+
+/** A generator of numbers in [0, 1) from one 32-bit seed (mulberry32), the same sequence on every platform. */
+function generator(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4_294_967_296;
+  };
+}
+
+/** `text` repeated until it is `length` code units long, cut there. */
+function pumped(text: string, length: number): string {
+  return text.repeat(Math.ceil(length / text.length)).slice(0, length);
+}
+
+/** Characters a mutation inserts besides those of the seeds and tokens: JSON's own, a NUL, and wide characters. */
+const INSERTED = ' {}[]":,\\\u0000é\u{1F600}';
+
+/**
+ * The corpus `options` builds: the seeds; each token and each seed pumped to `maxCharacters` and to half of it;
+ * `randomTexts` requests of one to eight random tokens joined by nothing or a space; and `mutatedSeeds` seeds each
+ * changed by one to three inserts, deletes or swaps of neighbours; each at most `maxCharacters` code units. The same
+ * options build the same corpus. An empty token or seed, or a seed longer than `maxCharacters`, is refused by a
+ * `RangeError`: none can be pumped, and the reader is never handed a request past the bound.
+ */
+export function requestReaderCorpus(options: RequestReaderCorpusOptions): readonly string[] {
+  const { seeds, tokens, maxCharacters } = options;
+  if (!Number.isInteger(maxCharacters) || maxCharacters < 1) {
+    throw new RangeError("The corpus's maxCharacters is not a positive integer");
+  }
+  for (const [name, list] of [
+    ["token", tokens],
+    ["seed", seeds],
+  ] as const) {
+    if (list.some((text) => text.length === 0)) throw new RangeError(`A ${name} of the corpus is empty`);
+  }
+  if (seeds.some((seed) => seed.length > maxCharacters)) {
+    throw new RangeError("A seed of the corpus is longer than its maxCharacters");
+  }
+  const random = generator(options.seed ?? 1);
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)] as T;
+  const half = Math.max(1, Math.floor(maxCharacters / 2));
+  const corpus: string[] = [...seeds];
+  for (const text of [...tokens, ...seeds]) corpus.push(pumped(text, maxCharacters), pumped(text, half));
+  if (tokens.length > 0) {
+    for (let index = 0; index < (options.randomTexts ?? 3_000); index += 1) {
+      const count = 1 + Math.floor(random() * 8);
+      const parts = Array.from({ length: count }, () => pick(tokens));
+      corpus.push(parts.join(random() < 0.5 ? "" : " ").slice(0, maxCharacters));
+    }
+  }
+  const characters = [...new Set([...seeds.join(""), ...tokens.join(""), ...INSERTED])];
+  if (seeds.length > 0) {
+    for (let index = 0; index < (options.mutatedSeeds ?? 3_000); index += 1) {
+      const text = [...pick(seeds)];
+      const mutations = 1 + Math.floor(random() * 3);
+      for (let step = 0; step < mutations; step += 1) {
+        const at = Math.floor(random() * (text.length + 1));
+        const kind = Math.floor(random() * 3);
+        if (kind === 0) text.splice(at, 0, pick(characters));
+        else if (kind === 1 && text.length > 1) text.splice(Math.min(at, text.length - 1), 1);
+        else if (at + 1 < text.length) [text[at], text[at + 1]] = [text[at + 1] as string, text[at] as string];
+      }
+      corpus.push(text.join("").slice(0, maxCharacters));
+    }
+  }
+  return corpus;
+}
+
+/** One reading as the check compares it: what the reader answered, held to the slot's form, or that it threw. */
+type Verdict =
+  | { readonly kind: "threw" }
+  | { readonly kind: "wrong-form" }
+  | { readonly kind: "read"; readonly reading: RequestReading };
+
+/** `reader`'s verdict on `text`, and how many milliseconds the call took. */
+function read(reader: (text: string) => unknown, text: string): { verdict: Verdict; ms: number } {
+  const start = performance.now();
+  let answer: unknown;
+  try {
+    answer = Reflect.apply(reader, undefined, [text]);
+  } catch {
+    return { verdict: { kind: "threw" }, ms: performance.now() - start };
+  }
+  const ms = performance.now() - start;
+  const held = checkFunctionAnswer(READER_SLOT, answer, [text]);
+  return { verdict: held.kind === "read" ? { kind: "read", reading: held.answer } : { kind: "wrong-form" }, ms };
+}
+
+/** Whether two verdicts are one answer. */
+function sameVerdict(a: Verdict, b: Verdict): boolean {
+  if (a.kind !== "read" || b.kind !== "read") return a.kind === b.kind;
+  return JSON.stringify(a.reading) === JSON.stringify(b.reading);
+}
+
+/**
+ * `reader` checked over the corpus `options` builds: each request read forward and then in reverse order, a finding for
+ * each kind on the first request that shows it, and the longest settled time. A call over the budget is timed five more
+ * times and the least of the six times is its settled time, so one pause of the runtime is not a finding. Synchronous,
+ * and it never returns where the reader never does: run it in a bounded child (`runRequestReaderCheck`).
+ */
+export function checkRequestReader(
+  reader: (text: string) => unknown,
+  options: RequestReaderCheckOptions,
+): RequestReaderReport {
+  const corpus = requestReaderCorpus(options);
+  const budget = options.budgetMs ?? REQUEST_READER_BUDGET_MS;
+  const findings = new Map<RequestReaderFindingKind, string>();
+  const find = (kind: RequestReaderFindingKind, text: string): void => {
+    if (!findings.has(kind)) findings.set(kind, text);
+  };
+  let worstSettledMs = 0;
+  const settled = (text: string): Verdict => {
+    const first = read(reader, text);
+    let least = first.ms;
+    for (let retime = 0; least > budget && retime < RETIMES; retime += 1)
+      least = Math.min(least, read(reader, text).ms);
+    if (least > budget) find("over-budget", text);
+    worstSettledMs = Math.max(worstSettledMs, least);
+    return first.verdict;
+  };
+  const forward = corpus.map(settled);
+  for (let index = corpus.length - 1; index >= 0; index -= 1) {
+    const text = corpus[index] as string;
+    const first = forward[index] as Verdict;
+    if (!sameVerdict(first, settled(text))) find("changed", text);
+    if (first.kind === "threw") find("threw", text);
+    else if (first.kind === "wrong-form") find("wrong-form", text);
+    else if (!first.reading.admitted && !options.refusalCodes.includes(first.reading.refusal)) {
+      find("undeclared-refusal", text);
+    }
+  }
+  return {
+    findings: [...findings].map(([kind, text]) => ({ kind, text })),
+    inputs: corpus.length,
+    worstSettledMs,
+  };
+}
+
+/** How the check's child is run. */
+export interface RequestReaderRunOptions {
+  /** The path of the Node binary the child runs under, which the caller finds: the SDK reads no PATH. */
+  readonly node: string;
+  /**
+   * The path of a module Node loads, which the caller bundled: it runs `checkRequestReader` and prints its report as
+   * JSON on the last line of its standard output.
+   */
+  readonly module: string;
+  /** The old space the child's heap may use, in MiB. */
+  readonly heapLimitMiB: number;
+  /** How many milliseconds the child may run before it is killed. */
+  readonly timeoutMs: number;
+}
+
+/** How the check's child ended: with its report, or killed by its time limit or ended otherwise. */
+export type RequestReaderRun =
+  | { readonly kind: "checked"; readonly report: RequestReaderReport }
+  | {
+      readonly kind: "ended";
+      readonly reason: "timeout" | "exit";
+      readonly exitCode: number | null;
+      readonly signal: string | null;
+      readonly firstErrorLine: string;
+    };
+
+/** The most bytes the child's standard output and error may each hold: a report quotes requests of 65,536 units. */
+const CHILD_OUTPUT_MAX_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Runs the check's module in a Node child under `--max-old-space-size` and a time limit, killed by SIGKILL at the limit,
+ * and answers the report on its last line of standard output, read with a trailing carriage return removed (Node on
+ * Windows ends lines with CRLF), or how it ended: `timeout` where the time limit killed it, reported as `ETIMEDOUT` on
+ * every platform, and `exit` where it exited other than 0 or by a signal, its heap limit among them, with the first line
+ * of its standard error that names a fatal error, or else its first. A child that cannot be spawned throws its error,
+ * and a last line that is no JSON throws a `SyntaxError`.
+ */
+export function runRequestReaderCheck(options: RequestReaderRunOptions): RequestReaderRun {
+  const child = spawnSync(options.node, [`--max-old-space-size=${options.heapLimitMiB}`, options.module], {
+    timeout: options.timeoutMs,
+    killSignal: "SIGKILL",
+    encoding: "utf8",
+    maxBuffer: CHILD_OUTPUT_MAX_BYTES,
+  });
+  const stderr = child.stderr ?? "";
+  const lines = stderr.split("\n").map((line) => line.replace(/\r$/, ""));
+  const firstErrorLine = lines.find((line) => line.includes("FATAL")) ?? lines.find((line) => line.trim() !== "") ?? "";
+  const error = child.error as NodeJS.ErrnoException | undefined;
+  if (error?.code === "ETIMEDOUT") {
+    return { kind: "ended", reason: "timeout", exitCode: child.status, signal: child.signal, firstErrorLine };
+  }
+  if (error !== undefined) throw error;
+  if (child.status !== 0 || child.signal !== null) {
+    return { kind: "ended", reason: "exit", exitCode: child.status, signal: child.signal, firstErrorLine };
+  }
+  const last =
+    (child.stdout ?? "")
+      .replace(/\r?\n$/, "")
+      .split("\n")
+      .at(-1)
+      ?.replace(/\r$/, "") ?? "";
+  return { kind: "checked", report: JSON.parse(last) as RequestReaderReport };
+}

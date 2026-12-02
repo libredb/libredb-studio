@@ -370,6 +370,8 @@ describe("the server's declared language registries", () => {
       "composeDeclaredServerPack",
       "declaredMcpFacets",
       "declaredLanguageReadDescriptor",
+      "servedLanguageAdmission",
+      "composeDeclaredAdmission",
       "BUNDLED_STATEMENT_LANGUAGE_DATA",
       "DECLARED_AGENT_LANGUAGES",
     ]);

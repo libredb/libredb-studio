@@ -17,7 +17,8 @@
  * session; a case may name the digest its row grants the language under (`offByOneByte` of the declared one).
  *
  * `mcpPackageLanguageCatalog` is Studio's engines beside one package engine MCP serves on its own language's statement
- * tool: it declares the language data a case names (`acmereadData` with a name and tool of its own), requests MCP exposure and statement reads, and
+ * tool: it declares the language data a case names (`acmereadData` with a name and tool of its own), and exports the
+ * functions a case names, such as the request reader its data names; it requests MCP exposure and statement reads, and
  * its row grants the language under its digest, agent execution and every MCP claim, with no agent credential, read
  * roots or one session; its package honours `readOnly` unless the case names other request fields, and a case changes
  * any member of its row.
@@ -32,6 +33,7 @@
  * No file is written and no package is imported; ids are fixture ids no bundled engine serves.
  */
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -136,6 +138,8 @@ export interface McpPackageLanguageOptions {
   readonly row?: Partial<RegisterGrants>;
   /** A further edit of its engine declaration, made after the plant's own; none by default. */
   readonly declare?: (engine: EditableEngine) => void;
+  /** The functions its package exports by the names its declaration states, such as a request reader; none by default. */
+  readonly functions?: Readonly<Record<string, ProviderFunction>>;
 }
 
 /**
@@ -182,7 +186,9 @@ export function mcpPackageLanguageCatalog(options: McpPackageLanguageOptions): S
     },
     options.honours ?? ["readOnly"],
   );
-  const spoken = admittedFor(`${options.id}-package`, manifest);
+  const spoken = admittedFor(`${options.id}-package`, manifest, {
+    functions: options.functions === undefined ? undefined : { [options.id]: options.functions },
+  });
   const register = parseGrantRegister(
     [
       packageRow(spoken, options.id, {

@@ -47,7 +47,7 @@ import {
   PROVIDER_REFUSAL_RULES,
 } from "@/lib/provider-host/provider-refusals";
 import { readProvidersLock, type VerifiedPackage } from "@/lib/provider-host/providers-lock";
-import { acmereadData } from "../../../helpers/declared-agent-language";
+import { acmereadData, acmetextData } from "../../../helpers/declared-agent-language";
 import { describeIf, MISSING_POSIX_FILE_MODES } from "../../../helpers/posix-tools";
 import {
   lockEntryOf,
@@ -1545,6 +1545,36 @@ describe("the function table", () => {
       edit: tableEdit(undeclared.id, [...BOUND_NAMES, "captureBuild"]),
     });
     expect(await outcome(verified(undeclaredWritten))).toBe("PROVIDER_RECORD_INVALID function-undeclared");
+  });
+
+  test("a request reader the manifest's language names is admitted with its function, and refused as function-missing without it", async () => {
+    // The language's name is generated, of the form, and no language Studio holds.
+    const reading = (): { own: ReturnType<typeof names>; manifest: Manifest } => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      const language = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+      Object.assign(manifest.engines[0] as Record<string, unknown>, {
+        agent: { statementLanguage: language, overlay: { dialect: null, grounding: null } },
+        statementLanguageData: acmetextData(language, `run_${language}_read`),
+      });
+      return { own, manifest };
+    };
+
+    const stated = reading();
+    const answer = await admit(
+      verified(write({ ...stated.own, manifest: stated.manifest, edit: tableEdit(stated.own.id, ["readAcmeText"]) })),
+    );
+    expect(answer.admitted).toBe(true);
+    if (!answer.admitted) return;
+    expect(Object.keys(answer.record.functions[stated.own.id] ?? {})).toEqual(["readAcmeText"]);
+
+    const missing = reading();
+    const missingRefusal = refusalOf(await admit(verified(write({ ...missing.own, manifest: missing.manifest }))));
+    expect([missingRefusal.code, missingRefusal.rule, missingRefusal.more]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-missing",
+      0,
+    ]);
   });
 
   test("an admitted table is Studio's own null-prototype frozen copy, so a later write to the package's table is never called", async () => {

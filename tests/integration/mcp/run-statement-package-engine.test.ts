@@ -584,7 +584,8 @@ describe("a provider package's engine on its own language's MCP statement tool",
 
   test("a request its declared form refuses is answered before any open", async () => {
     const seen = hooksFor(CODE);
-    const refusal = CODE_DATA.agent?.request.reads[0]?.refuses[0]?.refusal;
+    const form = CODE_DATA.agent?.request;
+    const refusal = form?.kind === "json-object" ? form.reads[0]?.refuses[0]?.refusal : undefined;
     const result = await call(CODE, listedOf(CODE), '{"read":"topics","topic":"orders"}');
     expect(result.isError).toBe(true);
     expect(result.content).toHaveLength(1);
