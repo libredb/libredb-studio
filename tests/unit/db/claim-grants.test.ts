@@ -53,6 +53,8 @@ import { CURATED_OPERATION_KINDS, type CuratedOperationKind } from "@/lib/db/ope
 import { forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { typeIdRow } from "@/lib/db/type-id";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { AgentClaims, ClaimRequestEntry, ConnectionClaims, FacetClaims } from "@/lib/db/engine-catalog/projection";
 import type { DatabaseType } from "@/lib/types";
 import { CLAIM_GRANTS, CORE_GRANT_RECORDS } from "../../helpers/core-grant-records";
@@ -1482,6 +1484,41 @@ describe("Studio's grant of an engine's statement language data", () => {
     );
     expect([stating.readsSqlText, stating.decidesAlone, stating.reviewedGrammar]).toEqual([true, false, false]);
   });
+
+  test("reviewedLanguage is true only where the row's digest is the digest of the data the engine states", () => {
+    const reviewed = digest();
+    const reviewedLanguage = (requested: string | null, row: RegisterRow | null) =>
+      grantEngineClaims(
+        UNRECORDED,
+        REQUESTED,
+        { readsSqlText: false, confirmExemptForms: FORMS, redaction: NAMES, grammarSha256: GRAMMAR },
+        { languageSha256: requested },
+        { declaredFields: [] },
+        row,
+        SEED_ONLY,
+        { stated: false, shipped: true },
+      ).reviewedLanguage;
+
+    expect(reviewedLanguage(reviewed, plantedRow({ languageSha256: reviewed }))).toBe(true);
+    // Whatever else the row grants or reviews: it is a fact about the row, no grant.
+    expect(
+      reviewedLanguage(
+        reviewed,
+        plantedRow({ languageSha256: reviewed, decidesAlone: false, grammarSha256: digest() }),
+      ),
+    ).toBe(true);
+    // Other data, data the row reviewed as absent, no row, and no data at all, even reviewed as absent.
+    expect(reviewedLanguage(reviewed, plantedRow({ languageSha256: digest() }))).toBe(false);
+    expect(reviewedLanguage(reviewed, plantedRow({ languageSha256: null }))).toBe(false);
+    expect(reviewedLanguage(reviewed, null)).toBe(false);
+    expect(reviewedLanguage(null, plantedRow({ languageSha256: null }))).toBe(false);
+    // Every legacy engine whose declaration states language data is reviewed under its legacy row; no other is.
+    for (const id of LEGACY_ENGINE_IDS) {
+      const record = LEGACY_ENGINES.get(id);
+      if (record === undefined) throw new Error(`the legacy adapter serves no ${id}`);
+      expect([id, record.grants.reviewedLanguage]).toEqual([id, record.statementLanguageData !== null]);
+    }
+  });
 });
 
 describe("Studio's grant of the agent overlay's command-shaped catalog read", () => {
@@ -1637,6 +1674,7 @@ describe("the claims of an admitted provider package's engine", () => {
       confirmExemptForms: [],
       decidesAlone: false,
       reviewedGrammar: false,
+      reviewedLanguage: false,
     });
     expect(Object.isFrozen(answer.engine.grants)).toBe(true);
     forgetServerCatalog();

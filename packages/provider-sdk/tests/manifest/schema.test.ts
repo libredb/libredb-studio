@@ -327,6 +327,7 @@ describe("the manifest schema", () => {
       "agentRequestRefusedNames.contains",
       "agentTextInvestigation.planDeliverable",
       "agentTextPosture.plan",
+      "statementConfirmation.function",
     ]);
   });
 

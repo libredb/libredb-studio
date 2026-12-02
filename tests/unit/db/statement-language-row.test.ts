@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { CONFIRMATION_TEXT_MAX_BYTES, type ConfirmationReading } from "@libredb/provider-sdk/calls";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { LEGACY_KEY, readGrantRegister } from "@libredb/grant-register";
@@ -52,7 +53,7 @@ describe("a statement language row's readers", () => {
   test("an engine's statement language row is its declared data where it declares some, Studio's code row for a legacy engine otherwise, and none for SQL", () => {
     // Declared data compiles to a frozen row of core's reader kind: its operations, a reader that names none for any
     // text, its claim that it is the gate's whole answer, and the bound and the safety analysis it states.
-    const compiled = statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null, null);
+    const compiled = statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null, null, null);
     if (compiled === null) throw new Error("declared data compiled to no row");
     expect(Object.isFrozen(compiled)).toBe(true);
     expect(Object.isFrozen(compiled.operations)).toBe(true);
@@ -74,7 +75,7 @@ describe("a statement language row's readers", () => {
       confirmation: { ...ACME_LANGUAGE_DATA.confirmation, operations: ["drop", "put"] },
       agent: null,
     };
-    const named = statementLanguageRow(ENGINE, listed, null, null);
+    const named = statementLanguageRow(ENGINE, listed, null, null, null);
     expect([...(named?.operations ?? [])]).toEqual(["drop", "put"]);
     expect(rowNamesAsked(named, "drop")).toBe(false);
 
@@ -90,7 +91,7 @@ describe("a statement language row's readers", () => {
       },
       agent: null,
     };
-    const sends = statementLanguageRow(ENGINE, open, null, null);
+    const sends = statementLanguageRow(ENGINE, open, null, null, null);
     expect(Object.keys(sends ?? {}).sort()).toEqual(["decidesAlone", "operations", "read"]);
     expect(sends?.decidesAlone).toBe(false);
     expect(rowTextByteLimit(sends)).toBeUndefined();
@@ -98,12 +99,12 @@ describe("a statement language row's readers", () => {
     // No data: Studio's code row of a legacy engine, by identity, and none where the engine's statements are SQL.
     const redis = codeStatementLanguageRow("redis");
     expect(redis).not.toBeNull();
-    expect(statementLanguageRow("redis", null, null, redis)).toBe(redis);
-    expect(statementLanguageRow("postgres", null, null, null)).toBeNull();
+    expect(statementLanguageRow("redis", null, null, redis, null)).toBe(redis);
+    expect(statementLanguageRow("postgres", null, null, null, null)).toBeNull();
     expect(rowTextByteLimit(null)).toBeUndefined();
 
     // Data beside a code row is a host defect: Studio holds a code row only for an engine that declares none.
-    expect(() => statementLanguageRow("redis", ACME_LANGUAGE_DATA, null, redis)).toThrow(
+    expect(() => statementLanguageRow("redis", ACME_LANGUAGE_DATA, null, redis, null)).toThrow(
       /The engine "redis" declares its statement language as data and Studio also holds a code row for it/,
     );
     // A reader kind core does not hold is refused by name, never read as some other kind.
@@ -111,7 +112,7 @@ describe("a statement language row's readers", () => {
       name: "acmeql",
       confirmation: { ...ACME_LANGUAGE_DATA.confirmation, reader: "nonesuch" },
     } as unknown as NonNullable<StatementLanguageData>;
-    expect(() => statementLanguageRow(ENGINE, unknownKind, null, null)).toThrow(
+    expect(() => statementLanguageRow(ENGINE, unknownKind, null, null, null)).toThrow(
       /The engine "acmerow" declares the operation reader kind "nonesuch", which core does not hold/,
     );
   });
@@ -224,7 +225,7 @@ describe("a statement language row's readers", () => {
     }
 
     // The row the resolver compiles from declared data is read the same way: its claim counts only as granted.
-    const compiled = statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null, null);
+    const compiled = statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null, null, null);
     const compiledVerdict = (sql: string, grants: GateGrants) => [
       sql,
       confirmationVerdict(sql, { ...reading(grants), row: compiled }, "Keys"),
@@ -272,8 +273,8 @@ describe("a statement language row's readers", () => {
       expect(LEGACY_ENGINES.get(type)?.statementLanguageRow).toBe(compiled);
       expect(Object.isFrozen(compiled)).toBe(true);
       // The row holds its operations, its reader and its claim, and a bound or a safety analysis opt-out only where the
-      // data states one: never a typed confirmation, which the data cannot state, and no refusal, which only the
-      // console-route reader states and no legacy declaration names.
+      // data states one: never a typed confirmation and no refusal, which only the console-route reader and a package's
+      // own reader state, and no legacy declaration names either.
       expect([type, Object.keys(compiled).sort()]).toEqual([
         type,
         [
@@ -287,7 +288,7 @@ describe("a statement language row's readers", () => {
       expect([...compiled.operations]).toEqual([...declared.confirmation.operations]);
       expect(compiled.decidesAlone).toBe(declared.confirmation.decidesAlone);
       expect(rowTextByteLimit(compiled)).toBe(declared.confirmation.maxTextBytes ?? undefined);
-      expect(JSON.stringify(statementLanguageRow(type, declared, null, null))).toBe(JSON.stringify(compiled));
+      expect(JSON.stringify(statementLanguageRow(type, declared, null, null, null))).toBe(JSON.stringify(compiled));
 
       // Its register row reviewed the digest of exactly this data, so the claims count: the text is not SQL, agent
       // mode sends the language, and the row is the gate's whole answer where the data says it decides alone.
@@ -349,5 +350,130 @@ describe("a statement language row's readers", () => {
     }
     // Vacuity: some row decided alone on a read of its language, so the run half reads a verdict, wherever a row exists.
     expect(ran > 0).toBe(stating.length > 0);
+  });
+});
+
+/** The confirmation part of a language whose reader is its package's, naming `drop`, deciding alone, bounding `max`. */
+function packageFunctionData(maxTextBytes: number | null = null): NonNullable<StatementLanguageData> {
+  return {
+    name: "acmeql",
+    confirmation: {
+      operations: ["drop"],
+      reader: "package-function",
+      function: "confirmationReader",
+      decidesAlone: true,
+      safetyAnalysis: false,
+      maxTextBytes,
+    },
+    agent: null,
+  };
+}
+
+describe("a statement language row whose reader is its package's", () => {
+  test("a package reader is handed a text only inside its bound", () => {
+    const calls: string[] = [];
+    const reader = (text: string): ConfirmationReading => {
+      calls.push(text);
+      return { kind: "operations", operations: ["drop"] };
+    };
+    const compiled = statementLanguageRow(ENGINE, packageFunctionData(), null, null, reader);
+    if (compiled === null) throw new Error("the package-function language compiled to no row");
+
+    // At the ceiling the reader is handed the text; one byte past it, it is not, and the row cannot tell what runs.
+    const atCeiling = "d".repeat(CONFIRMATION_TEXT_MAX_BYTES);
+    expect(compiled.read(atCeiling)).toEqual(["drop"]);
+    expect(calls).toHaveLength(1);
+    const past = `${atCeiling}d`;
+    expect(compiled.read(past)).toBeUndefined();
+    expect(rowNamesAsked(compiled, past)).toBe(true);
+    expect([rowTypedAsk(compiled, past), compiled.refuse?.(past)]).toEqual([undefined, undefined]);
+    // Counted in UTF-8 bytes: U+00E9 is two bytes, so a text whose UTF-16 length is under the ceiling is past it.
+    const multiByte = "\u00e9".repeat(CONFIRMATION_TEXT_MAX_BYTES / 2 + 1);
+    expect(multiByte.length).toBeLessThan(CONFIRMATION_TEXT_MAX_BYTES);
+    expect(compiled.read(multiByte)).toBeUndefined();
+    expect(calls).toHaveLength(1);
+
+    // A declared bound below the ceiling is the reader's bound, and the row's own refusal keeps its sentence.
+    const bounded = statementLanguageRow(ENGINE, packageFunctionData(8), null, null, reader);
+    expect(bounded?.read("drop 123")).toEqual(["drop"]);
+    expect(calls).toHaveLength(2);
+    expect(bounded?.read("drop 1234")).toBeUndefined();
+    expect(calls).toHaveLength(2);
+    expect(rowRefusal(bounded ?? null, "drop 1234")).toBe(
+      "The statement is 9 bytes in UTF-8, over the 8-byte limit for this connection type. Shorten it to run it.",
+    );
+    // A declared bound above the ceiling is held to the ceiling.
+    const loose = statementLanguageRow(ENGINE, packageFunctionData(16_777_216), null, null, reader);
+    expect(loose?.read(past)).toBeUndefined();
+    expect(calls).toHaveLength(2);
+  });
+
+  test("the row's three readers share one reading of a statement", () => {
+    const calls: string[] = [];
+    const readings: Record<string, ConfirmationReading> = {
+      "drop all": { kind: "operations", operations: ["drop"], typed: { type: "text", text: "all" } },
+      "drop one": { kind: "operations", operations: ["drop"] },
+      "read x": { kind: "operations", operations: [] },
+      "??": { kind: "unreadable" },
+      "two\nlines": { kind: "refusal", sentence: "Send one statement per run." },
+    };
+    const reader = (text: string): ConfirmationReading => {
+      calls.push(text);
+      const reading = readings[text];
+      if (reading === undefined) throw new Error(`no reading planted for ${text}`);
+      return reading;
+    };
+    const compiled = statementLanguageRow(ENGINE, packageFunctionData(), null, null, reader);
+    if (compiled === null) throw new Error("the package-function language compiled to no row");
+    expect(compiled.refusesOnServer).toBe(true);
+    expect(Object.isFrozen(compiled)).toBe(true);
+
+    const read = (text: string) => [
+      text,
+      compiled.read(text),
+      rowNamesAsked(compiled, text),
+      rowTypedAsk(compiled, text),
+      rowRefusal(compiled, text),
+    ];
+    expect(read("drop all")).toEqual(["drop all", ["drop"], true, { type: "text", text: "all" }, undefined]);
+    expect(read("drop one")).toEqual(["drop one", ["drop"], true, undefined, undefined]);
+    expect(read("read x")).toEqual(["read x", [], false, undefined, undefined]);
+    expect(read("??")).toEqual(["??", undefined, true, undefined, undefined]);
+    expect(read("two\nlines")).toEqual(["two\nlines", undefined, true, undefined, "Send one statement per run."]);
+    // One call per statement for all three readers; a statement read again after another is read again.
+    expect(calls).toEqual(["drop all", "drop one", "read x", "??", "two\nlines"]);
+    compiled.read("drop all");
+    rowTypedAsk(compiled, "drop all");
+    expect(calls).toEqual(["drop all", "drop one", "read x", "??", "two\nlines", "drop all"]);
+  });
+
+  test("a reader handed for another reader kind is a host defect", () => {
+    const reader = (): ConfirmationReading => ({ kind: "unreadable" });
+    expect(() => statementLanguageRow(ENGINE, ACME_LANGUAGE_DATA, null, null, reader)).toThrow(
+      /The engine "acmerow" is handed a package confirmation reader for the operation reader kind "names-no-operation"/,
+    );
+  });
+
+  test("with no reader the package-function row cannot tell what any text runs", () => {
+    const compiled = statementLanguageRow(ENGINE, packageFunctionData(4096), null, null, null);
+    if (compiled === null) throw new Error("the package-function language compiled to no row");
+    expect(Object.keys(compiled).sort()).toEqual([
+      "decidesAlone",
+      "maxTextBytes",
+      "operations",
+      "read",
+      "safetyAnalysis",
+    ]);
+    expect([...compiled.operations]).toEqual(["drop"]);
+    for (const text of ["", "read x", "drop all", "DELETE FROM t"]) {
+      expect([text, compiled.read(text), rowNamesAsked(compiled, text), rowTypedAsk(compiled, text)]).toEqual([
+        text,
+        undefined,
+        true,
+        undefined,
+      ]);
+      expect(rowRefusal(compiled, text)).toBeUndefined();
+    }
+    expect(rowTextByteLimit(compiled)).toBe(4096);
   });
 });

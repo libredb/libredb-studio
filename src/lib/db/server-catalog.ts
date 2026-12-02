@@ -64,8 +64,9 @@
  *   under that data alone for an engine that states no SQL text;
  * - `statementLanguageRow`: the engine's statement language row, the one the confirmation gate, the console text bound
  *   and the editor's refusal read (`statementLanguageRow` in ./statement-language-row), composed for a package from
- *   the statement language data its declaration states and for a legacy engine from Studio's code row of its id, once,
- *   when the record is composed; null where the engine's statements are SQL, or where it states no SQL text and no
+ *   the statement language data its declaration states, with its package's confirmation reader where that data names
+ *   one and the register row reviewed it, and for a legacy engine from Studio's code row of its id, once, when the
+ *   record is composed; null where the engine's statements are SQL, or where it states no SQL text and no
  *   statement language data;
  * - `statementLanguageData`: the statement language data the engine's declaration states, by reference, or null: a
  *   legacy engine's from the projection Studio generates from its declaration, a package engine's from its admitted

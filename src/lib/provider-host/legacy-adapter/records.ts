@@ -222,6 +222,8 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
       BUNDLED_STATEMENT_LANGUAGE_DATA[id],
       statedConsole(client.editor.tabEditor.monacoId, client.editor.language.consoleData),
       codeStatementLanguageRow(id),
+      // A legacy declaration's language is read by core's readers alone: no package's reader is bound to it.
+      null,
     ),
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
     explainReading: "declared",

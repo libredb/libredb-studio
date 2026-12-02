@@ -1697,6 +1697,45 @@ describe("the function table", () => {
     ]);
   });
 
+  test("a package that names a confirmation reader is admitted with its function, and refused without it", async () => {
+    const naming = (): { own: ReturnType<typeof names>; manifest: Manifest } => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      const engine = manifest.engines[0] as Record<string, unknown>;
+      engine.statementLanguageData = {
+        name: "acmeconfirm",
+        confirmation: {
+          operations: ["drop"],
+          reader: "package-function",
+          function: "confirmationReader",
+          decidesAlone: true,
+          safetyAnalysis: false,
+          maxTextBytes: null,
+        },
+        agent: null,
+      };
+      return { own, manifest };
+    };
+
+    const stated = naming();
+    const answer = await admit(
+      verified(
+        write({ ...stated.own, manifest: stated.manifest, edit: tableEdit(stated.own.id, ["confirmationReader"]) }),
+      ),
+    );
+    expect(answer.admitted).toBe(true);
+    if (!answer.admitted) return;
+    expect(Object.keys(answer.record.functions[stated.own.id] ?? {})).toEqual(["confirmationReader"]);
+
+    const missing = naming();
+    const missingRefusal = refusalOf(await admit(verified(write({ ...missing.own, manifest: missing.manifest }))));
+    expect([missingRefusal.code, missingRefusal.rule, missingRefusal.more]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-missing",
+      0,
+    ]);
+  });
+
   test("an admitted table is Studio's own null-prototype frozen copy, so a later write to the package's table is never called", async () => {
     const own = names();
     const written = write({

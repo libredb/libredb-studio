@@ -1,14 +1,16 @@
 /**
  * The function table slots Studio calls a package's function for (docs/providers/CONTRACT.md, clauses M-32 and M-68):
- * of the eighteen slots the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the thirteen of an engine's agent
+ * of the nineteen slots the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the thirteen of an engine's agent
  * overlay, its statement language's request reader, the two request functions of its editor's dialect row, its
- * connection string's seed check and its SQL text's command redaction reader, the fourteen ./package-functions binds:
- * the nine `callPackageFunction` calls for the agent overlay, the four catalog composers, the schema fold, the two
- * profile shape tests, the statistics builder and the capture builder; the request reader `readPackageRequest` calls;
- * the two request functions of the editor's dialect row `callPackageFunction` calls for ./dialect-requests; the seed
- * check `checkPackageSeed` calls for the seed load (src/lib/seed/types.ts); and the command redaction reader
- * `readPackageKeptStatement` calls for the query event log (src/lib/db/sql-grammar/statement-redaction.ts); each a slot
- * whose answer form the SDK states (`FUNCTION_ANSWER_FORMS`).
+ * connection string's seed check, its SQL text's command redaction reader and its statement language's confirmation
+ * reader, the fifteen ./package-functions binds: the nine `callPackageFunction` calls for the agent overlay, the four
+ * catalog composers, the schema fold, the two profile shape tests, the statistics builder and the capture builder; the
+ * request reader `readPackageRequest` calls; the two request functions of the editor's dialect row
+ * `callPackageFunction` calls for ./dialect-requests; the seed check `checkPackageSeed` calls for the seed load
+ * (src/lib/seed/types.ts); the command redaction reader `readPackageKeptStatement` calls for the query event log
+ * (src/lib/db/sql-grammar/statement-redaction.ts); and the confirmation reader `readPackageConfirmation` calls for the
+ * confirmation gate (src/lib/db/server-catalog-compose.ts binds it into the engine record's statement language row);
+ * each a slot whose answer form the SDK states (`FUNCTION_ANSWER_FORMS`).
  *
  * A package engine that states a name at any other slot of the table, a retry, a row mapper or a grounding derivation,
  * is refused at admission's step 3, before any of its code runs, as `PROVIDER_SCHEMA_INVALID`,
@@ -36,6 +38,7 @@ export const BOUND_FUNCTION_SLOTS: readonly AnsweredFunctionSlot[] = Object.free
   "/editor/dialect/requestFunctions/select",
   "/connection/connectionString/seedCheck",
   "/sqlText/redaction/reader",
+  "/statementLanguageData/confirmation/function",
 ]);
 
 /**

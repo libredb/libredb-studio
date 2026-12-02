@@ -698,7 +698,8 @@ const NO_CONNECTION_READING: StatementReading = Object.freeze({
  * The reading the browser's confirmation gate reads `engine`'s statements with, `engine` a served engine of the
  * browser's catalog, or the reading of no connection for undefined, each member the entry's own, as the server's
  * reading of the record (`readingOfRecord`) takes each from the record:
- * - `row`: `engineStatementLanguageRow(engine)`, compiled from the entry's confirmation part or Studio's code row;
+ * - `row`: `engineStatementLanguageRow(engine)`, compiled from the entry's confirmation part or Studio's code row, a
+ *   row that asks about every statement where the part names its package's own reader, which runs on the server only;
  * - `grammar`: the grammar of the row the entry's served SQL text composes (`sqlTextOf`), which it serves only where a
  *   register row reviewed the grammar its engine declares (docs/providers/CONTRACT.md, clause C-116), and null where it
  *   serves none;

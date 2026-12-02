@@ -86,6 +86,13 @@ export const ApiErrorCode = {
    */
   CONFIRMATION_INVALID: "CONFIRMATION_INVALID",
 
+  /**
+   * The statement language's confirmation reader, read on the server, refuses the statement (400,
+   * `src/lib/api/run-confirmation.ts`): the sentence is the reader's. Nothing was built, opened, sent or recorded, in
+   * every mode and whatever confirmation the request carried, so sending the same statement again is refused again.
+   */
+  STATEMENT_REFUSED: "STATEMENT_REFUSED",
+
   // LLM errors
   LLM_SAFETY: "LLM_SAFETY",
   LLM_AUTH: "LLM_AUTH",

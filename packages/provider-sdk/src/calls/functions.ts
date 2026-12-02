@@ -4,10 +4,10 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the eighteen function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of an
+ * value a function. The table serves exactly the nineteen function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of an
  * engine's agent overlay, the reader of its statement language's request form, the two request functions of its
- * editor's dialect row, its connection string's seed check and the reader of its SQL text's command redaction; every
- * other function name a declaration states (its connection string readers, hints, field rule checks, import, SQL
+ * editor's dialect row, its connection string's seed check, the reader of its SQL text's command redaction and the
+ * confirmation reader of its statement language; every other function name a declaration states (its connection string readers, hints, field rule checks, import, SQL
  * writing and migration DDL, among them) is decided elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names both ways.
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
@@ -28,8 +28,9 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema } from "./types";
  * order the schema states them: the four catalog composers, the schema fold, the retry's two functions, the row mapper,
  * the two profile shape tests, the statistics builder, the capture builder and the grounding derivation of the agent
  * overlay, the reader of a request the statement language's declared form admits, the two functions a dialect row
- * names for its requests, the tree click's and Generate Query's, the seed check its connection string offer names, then
- * the reader its SQL text's command redaction names.
+ * names for its requests, the tree click's and Generate Query's, the seed check its connection string offer names, the
+ * reader its SQL text's command redaction names, then the confirmation reader its statement language names. The list
+ * grows by capability, each new slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -50,6 +51,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/editor/dialect/requestFunctions/select",
   "/connection/connectionString/seedCheck",
   "/sqlText/redaction/reader",
+  "/statementLanguageData/confirmation/function",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -259,10 +261,81 @@ export interface SeedRefusal {
 export const KEPT_STATEMENT_MAX_BYTES = 65_536;
 
 /**
+ * The most UTF-8 bytes of a statement Studio hands a confirmation reader: past it Studio calls no reader and asks for a
+ * confirmation of the statement. A reader runs in Studio's process with no worker and no timeout, so its cost is held
+ * by the size of what it reads: the slowest reader Studio's own engines hold read a text of this size in about 0.2
+ * seconds (measured 2026-12-02), the cost the statement analysis route already allows its own readers, and a console's
+ * largest declared bound is this size.
+ */
+export const CONFIRMATION_TEXT_MAX_BYTES = 1_048_576;
+
+/**
+ * The most UTF-16 code units of the text a confirmation reader asks the person to type, as `String.length` counts
+ * them: the largest bound a request form may declare, so a reader may ask for a key or a prefix of a statement as it is
+ * written.
+ */
+export const CONFIRMATION_TYPED_TEXT_MAX_CHARACTERS = 65_536;
+
+/** The most targets a confirmation reader lists beside an ask for the connection's name. */
+export const CONFIRMATION_TARGETS_MAX = 256;
+
+/**
+ * The most UTF-16 code units of one target a confirmation reader lists, as `String.length` counts them: a key, a
+ * prefix or a lease the statement reaches, as the dialog lists it.
+ */
+export const CONFIRMATION_TARGET_MAX_CHARACTERS = 4_096;
+
+/**
+ * The most UTF-16 code units of a confirmation reader's refusal sentence, as `String.length` counts them: the bound of
+ * a seed check's refusal sentence, `SEED_REFUSAL_SENTENCE_MAX_CHARACTERS`, since both are shown as one line Studio did
+ * not write.
+ */
+export const CONFIRMATION_REFUSAL_MAX_CHARACTERS = 2_000;
+
+/** The most operations one confirmation reading names: the most operations a statement language may declare. */
+const CONFIRMATION_OPERATIONS_MAX = 256;
+
+/**
+ * The form of an operation a confirmation reader names: the manifest schema's `operationName`, words separated by
+ * single spaces, each a letter, then letters, digits, underscores, dots, colons or hyphens, at most 64 characters.
+ */
+const OPERATION_NAME = /^[A-Za-z][A-Za-z0-9_.:-]*( [A-Za-z][A-Za-z0-9_.:-]*)*$/;
+
+/** The most characters of an operation a confirmation reader names, as the schema's `operationName` bounds it. */
+const OPERATION_NAME_MAX_CHARACTERS = 64;
+
+/**
+ * What a confirmation reader asks the person to type before a statement it names an operation of runs: the text
+ * itself, or the connection's name with each target the statement reaches listed.
+ */
+export type ConfirmationTypedAsk =
+  | { readonly type: "text"; readonly text: string }
+  | { readonly type: "connection-name"; readonly targets: readonly string[] };
+
+/**
+ * What a statement language's confirmation reader answers for one statement:
+ * - `operations`: the operations of its language's declared `confirmation.operations` the statement runs, none where
+ *   it runs none of them, and, only where it names one, what the person types before it runs (`typed`);
+ * - `unreadable`: the reader cannot tell what the statement runs, so Studio asks for a confirmation;
+ * - `refusal`: the statement is refused before anything is sent, with the reader's sentence.
+ */
+export type ConfirmationReading =
+  | {
+      readonly kind: "operations";
+      readonly operations: readonly string[];
+      readonly typed?: ConfirmationTypedAsk;
+    }
+  | { readonly kind: "unreadable" }
+  | { readonly kind: "refusal"; readonly sentence: string };
+
+/** The form of a function at a statement language's confirmation slot: handed the statement's text alone. */
+export type ConfirmationReader = (text: string) => ConfirmationReading;
+
+/**
  * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
  * name, the estimates of a statistics read, the tables of a catalog capture, a request reading, a dialect's request,
- * a text or null where the function writes no request for the object it was handed, a seed check's refusals, or the
- * text the query event log keeps of a statement.
+ * a text or null where the function writes no request for the object it was handed, a seed check's refusals, the
+ * text the query event log keeps of a statement, or a confirmation reading.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -279,6 +352,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/editor/dialect/requestFunctions/select": "request",
   "/connection/connectionString/seedCheck": "seed-refusals",
   "/sqlText/redaction/reader": "kept-statement",
+  "/statementLanguageData/confirmation/function": "confirmation-reading",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -295,6 +369,7 @@ interface AnswerForms {
   readonly request: string | null;
   readonly "seed-refusals": readonly SeedRefusal[];
   readonly "kept-statement": string;
+  readonly "confirmation-reading": ConfirmationReading;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -672,6 +747,121 @@ function seedRefusalsOf(answer: unknown): readonly SeedRefusal[] | FunctionAnswe
   return Object.freeze(copy);
 }
 
+/** Whether `value` is an `Array` whose prototype is `Array.prototype`, so no subclass's member is ever read. */
+function isPlainList(value: unknown): value is unknown[] {
+  return Array.isArray(value) && Object.getPrototypeOf(value) === Array.prototype;
+}
+
+/** Whether the own keys of `record` are exactly `keys`, in any order. */
+function hasExactKeys(record: object, keys: readonly string[]): boolean {
+  const own = Reflect.ownKeys(record);
+  return own.length === keys.length && keys.every((key) => own.includes(key));
+}
+
+/**
+ * The texts of a plain list, each an own data property of at most `max` code units and at least one, as Studio's own
+ * frozen copy, or why it is refused: a list of another kind, a hole, an accessor or an item that is no text is of
+ * another form, an empty item `empty`, and a list past `most` items or an item past `max` code units `over-bound`.
+ */
+function textListOf(value: unknown, most: number, max: number): readonly string[] | FunctionAnswerRefusal {
+  if (!isPlainList(value)) return "wrong-form";
+  if (value.length > most) return "over-bound";
+  const copy: string[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const item = readOwn(value, String(index));
+    if (item.kind !== "data") return "wrong-form";
+    const refusal = textRefusal(item.value, max, true);
+    if (refusal !== undefined) return refusal;
+    copy.push(item.value as string);
+  }
+  return Object.freeze(copy);
+}
+
+/**
+ * A confirmation reader's typed ask, held to its form and copied into Studio's own frozen record: a plain record whose
+ * own keys are exactly `type` and, for `text`, `text`, a text of 1 to `CONFIRMATION_TYPED_TEXT_MAX_CHARACTERS` code
+ * units, or, for `connection-name`, `targets`, a plain list of at most `CONFIRMATION_TARGETS_MAX` texts of 1 to
+ * `CONFIRMATION_TARGET_MAX_CHARACTERS` code units, empty allowed. Neither text is held to a character rule: the person
+ * types the text exactly, and a target is listed as the statement writes it.
+ */
+function typedAskOf(value: unknown): ConfirmationTypedAsk | FunctionAnswerRefusal {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const type = readOwn(value, "type");
+  if (type.kind !== "data") return "wrong-form";
+  if (type.value === "text") {
+    if (!hasExactKeys(value, ["type", "text"])) return "wrong-form";
+    const text = readOwn(value, "text");
+    if (text.kind !== "data") return "wrong-form";
+    const refusal = textRefusal(text.value, CONFIRMATION_TYPED_TEXT_MAX_CHARACTERS, true);
+    return refusal ?? Object.freeze({ type: "text", text: text.value as string });
+  }
+  if (type.value === "connection-name") {
+    if (!hasExactKeys(value, ["type", "targets"])) return "wrong-form";
+    const targets = readOwn(value, "targets");
+    if (targets.kind !== "data") return "wrong-form";
+    const list = textListOf(targets.value, CONFIRMATION_TARGETS_MAX, CONFIRMATION_TARGET_MAX_CHARACTERS);
+    return typeof list === "string" ? list : Object.freeze({ type: "connection-name", targets: list });
+  }
+  return "wrong-form";
+}
+
+/**
+ * The operations of a confirmation reading, held to their form and copied into Studio's own frozen list: a plain list
+ * of at most 256 texts of the schema's `operationName` form, no name twice. Whether each is one its language declares
+ * is its caller's to read, since the reader is handed the statement alone.
+ */
+function operationsOf(value: unknown): readonly string[] | FunctionAnswerRefusal {
+  const list = textListOf(value, CONFIRMATION_OPERATIONS_MAX, OPERATION_NAME_MAX_CHARACTERS);
+  if (typeof list === "string") return list;
+  if (!list.every((name) => OPERATION_NAME.test(name))) return "wrong-form";
+  return new Set(list).size === list.length ? list : "wrong-form";
+}
+
+/**
+ * A confirmation reading, held to its form and copied into Studio's own frozen record: a plain record whose own `kind`
+ * is one of three, each with exactly its own keys, every member read by its own data descriptor, so a getter is
+ * refused and never called:
+ * - `operations`: `operations` as `operationsOf` reads it, and `typed` only where the list is not empty, as
+ *   `typedAskOf` reads it, since a statement that runs no operation that asks has nothing to type;
+ * - `unreadable`: no other key;
+ * - `refusal`: `sentence`, a text of 1 to `CONFIRMATION_REFUSAL_MAX_CHARACTERS` code units holding no control
+ *   character, no format character and no line or paragraph separator, as a seed refusal's sentence.
+ */
+function confirmationReadingOf(answer: unknown): ConfirmationReading | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer)) return "wrong-form";
+  const kind = readOwn(answer, "kind");
+  if (kind.kind !== "data") return "wrong-form";
+  if (kind.value === "unreadable") {
+    return hasExactKeys(answer, ["kind"]) ? Object.freeze({ kind: "unreadable" }) : "wrong-form";
+  }
+  if (kind.value === "refusal") {
+    if (!hasExactKeys(answer, ["kind", "sentence"])) return "wrong-form";
+    const sentence = readOwn(answer, "sentence");
+    if (sentence.kind !== "data") return "wrong-form";
+    const refusal = textRefusal(sentence.value, CONFIRMATION_REFUSAL_MAX_CHARACTERS, true);
+    if (refusal !== undefined) return refusal;
+    const text = sentence.value as string;
+    if (SENTENCE_CONTROL_CHARACTER.test(text)) return "control-character";
+    if (REQUEST_FORMAT_CHARACTER.test(text)) return "format-character";
+    return Object.freeze({ kind: "refusal", sentence: text });
+  }
+  if (kind.value !== "operations") return "wrong-form";
+  const typedStated = Reflect.ownKeys(answer).includes("typed");
+  if (!hasExactKeys(answer, typedStated ? ["kind", "operations", "typed"] : ["kind", "operations"])) {
+    return "wrong-form";
+  }
+  const listed = readOwn(answer, "operations");
+  if (listed.kind !== "data") return "wrong-form";
+  const operations = operationsOf(listed.value);
+  if (typeof operations === "string") return operations;
+  if (!typedStated) return Object.freeze({ kind: "operations", operations });
+  if (operations.length === 0) return "wrong-form";
+  const stated = readOwn(answer, "typed");
+  if (stated.kind !== "data") return "wrong-form";
+  const typed = typedAskOf(stated.value);
+  return typeof typed === "string" ? typed : Object.freeze({ kind: "operations", operations, typed });
+}
+
 /**
  * `answer`, what the function at `slot` answered when it was called with copies of `args`, held to the slot's form and
  * bound: a composed statement, a text of at least one and at most `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a shape
@@ -680,8 +870,9 @@ function seedRefusalsOf(answer: unknown): readonly SeedRefusal[] | FunctionAnswe
  * rows the builder was called with, `args[0]`; a catalog capture's tables as `tablesOf` reads them, against the
  * rows of every kind the builder was called with, `args[0]`, a map of lists; a request reading as `readingOf` reads it;
  * a dialect's request as `requestRefusal` reads it, null read as the function's decline; a seed check's refusals
- * as `seedRefusalsOf` reads them; and the text a command redaction reader keeps of a statement, a text of at least one
- * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes. `args` are the caller's own arguments,
+ * as `seedRefusalsOf` reads them; the text a command redaction reader keeps of a statement, a text of at least one
+ * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes; and a confirmation reading as `confirmationReadingOf` reads it.
+ * `args` are the caller's own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
  * answer, and never throws for an answer that holds no Proxy, whose traps are the package's own code.
@@ -706,6 +897,11 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
   }
   if (form === "request-reading") {
     const reading = readingOf(answer);
+    if (typeof reading === "string") return { kind: "refused", refusal: reading };
+    return { kind: "read", answer: reading as FunctionAnswer<Slot> };
+  }
+  if (form === "confirmation-reading") {
+    const reading = confirmationReadingOf(answer);
     if (typeof reading === "string") return { kind: "refused", refusal: reading };
     return { kind: "read", answer: reading as FunctionAnswer<Slot> };
   }

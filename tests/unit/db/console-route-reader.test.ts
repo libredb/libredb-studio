@@ -171,7 +171,7 @@ describe("the console-route reader", () => {
 
   test("a statement language naming the console-route reader compiles to a row of the reader, its asking classes and the dialect's bound", () => {
     const console = statedConsole(CONSOLE_ROUTE_MONACO_ID, CONSOLE_ROUTE_DATA);
-    const row = statementLanguageRow(ENGINE, consoleRouteLanguageData(), console, null);
+    const row = statementLanguageRow(ENGINE, consoleRouteLanguageData(), console, null, null);
     if (row === null) throw new Error("the console-route language compiled to no row");
     expect(Object.isFrozen(row)).toBe(true);
     expect([...row.operations]).toEqual(["write", "destructive", "admin"]);
@@ -192,7 +192,7 @@ describe("the console-route reader", () => {
 
     // No console is no stated class: a host defect, since admission refuses the reader without one.
     expect(statedConsole(CONSOLE_ROUTE_MONACO_ID, undefined)).toBeNull();
-    expect(() => statementLanguageRow(ENGINE, consoleRouteLanguageData(), null, null)).toThrow(
+    expect(() => statementLanguageRow(ENGINE, consoleRouteLanguageData(), null, null, null)).toThrow(
       /The engine "acmeconsoleroute" declares the console-route reader and states no console as data/,
     );
     // The reader that names no operation reads no console, whether or not one is stated.
@@ -201,6 +201,7 @@ describe("the console-route reader", () => {
       ENGINE,
       { ...namesNone, confirmation: { ...namesNone.confirmation, reader: "names-no-operation", operations: [] } },
       console,
+      null,
       null,
     );
     expect(none?.read("POST /cluster/recover")).toEqual([]);

@@ -12,8 +12,15 @@
  * grammar (`EngineRecord.statementGrammar`, none where the declaration states no SQL text), the claims that loosen the
  * gate the record grants (`EngineRecord.grants`) and how it reads the explain claim (`EngineRecord.explainReading`),
  * every statement asked where no register row reviewed that grammar, as none can where the record holds none
- * (docs/providers/CONTRACT.md, clauses S-3, S-8 and C-38). It then decides what the request gets, by the request's
- * `confirmation` field and the mode (`LIBREDB_RUN_CONFIRMATION`):
+ * (docs/providers/CONTRACT.md, clauses S-3, S-8 and C-38).
+ *
+ * A row read on the server only (`refusesOnServer`, a row whose reader is its package's own) refuses first, in every
+ * mode: once the field's shape is read, a statement its reader refuses is answered 400 with the reader's sentence and
+ * `STATEMENT_REFUSED`, before the mode, the explain exemption and any token are read, so nothing is sent on any path.
+ * The browser cannot read that refusal, since the reader runs on the server only.
+ *
+ * It then decides what the request gets, by the request's `confirmation` field and the mode
+ * (`LIBREDB_RUN_CONFIRMATION`):
  *
  * | Mode | `confirmation` | Verdict run | Verdict confirm | Verdict refuse |
  * |---|---|---|---|---|
@@ -183,10 +190,24 @@ export async function gateRun(request: RunGateRequest, clock: () => number = Dat
   return gate({ ...request, verdict }, clock);
 }
 
-/** The gate: what `request` gets, by its field, the mode and its verdict. */
+/**
+ * The refusal of `request`'s statement by its engine's row where the row is read on the server only
+ * (`refusesOnServer`, a row whose reader is its package's): the reader's sentence, or undefined to go on. Read before
+ * the mode and the explain exemption, so no mode, field or token sends a statement the reader refuses.
+ */
+function serverRefusal(request: GateRequest): string | undefined {
+  const row = request.engine.statementLanguageRow;
+  return row?.refusesOnServer === true ? row.refuse?.(request.sql) : undefined;
+}
+
+/** The gate: what `request` gets, by its field, its engine's server refusal, the mode and its verdict. */
 async function gate(request: GateRequest, clock: () => number): Promise<RunGateDecision> {
   const field = readConfirmationField(request.confirmation);
   if (field === null) return { kind: "answer", status: 400, body: { error: CONFIRMATION_FIELD_MESSAGE } };
+  const refusal = serverRefusal(request);
+  if (refusal !== undefined) {
+    return { kind: "answer", status: 400, body: { error: refusal, code: ApiErrorCode.STATEMENT_REFUSED } };
+  }
   const mode = runConfirmationMode();
   if (request.explain) return { kind: "run", unconfirmed: false };
 
