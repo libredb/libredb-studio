@@ -15,6 +15,7 @@ import {
   type ExecuteRequest,
   PAGE_MAX_BYTES,
   rowsSource,
+  sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import type { Calls } from "@libredb/provider-sdk/manifest";
 import { hostPorts } from "@/lib/api/editor-query";
@@ -753,6 +754,66 @@ describe("the console target's run forms", () => {
     );
     expect(errorOutcome(caught)).toBe("unknown");
     expect((caught as Error).message).not.toContain(value);
+  });
+
+  test("a sparse page's body rows lack the absent members and its fields name every column", async () => {
+    const label = randomUUID();
+    const columns: readonly Column[] = [{ name: "id" }, { name: "state" }, { name: "label" }];
+    const rows = [
+      ["a", undefined, label],
+      ["b", null, undefined],
+      ["c", "Fault", "x"],
+    ];
+    const { target } = packageEntryOf(() => ({
+      results: [sparseRowsSource(columns, rows)],
+      warnings: [],
+      executionTimeMs: 2,
+      pageApplied: true,
+    }));
+    const form = target.statement({ statement: "find", options: { limit: 2 }, scrub, route: ROUTE });
+    const record = await core.executeCall(
+      form.session,
+      { statement: "find", page: form.page },
+      contextOf(),
+      form.pumpLimits,
+      hostPorts(ROUTE),
+    );
+    if (record.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(record)}`);
+    expect(record.sparseRows).toBe(true);
+
+    // The editor's body: the probe row cut off as for any page, each absent member left out, a null kept.
+    const { body } = form.body(record);
+    expect(body.fields).toEqual(["id", "state", "label"]);
+    expect(body.rows).toEqual([
+      { id: "a", label },
+      { id: "b", state: null },
+    ]);
+    expect(Object.hasOwn(body.rows[0] ?? {}, "state")).toBe(false);
+    expect(body.pagination).toMatchObject({ limit: 2, hasMore: true, totalReturned: 2 });
+
+    // The read-only page and a script unit read the same record the same way.
+    const unitRecord = {
+      kind: "page",
+      page: { rows, bytes: 1, end: "done" },
+      resultCount: 1,
+      pageApplied: false,
+      sparseRows: true,
+      executionTimeMs: 1,
+      warnings: [],
+      release: () => undefined,
+    } as PageRecord;
+    const [unit] = splitExecutionUnits("find", resolveSqlGrammar("postgres"));
+    if (unit === undefined) throw new Error("the splitter answered no unit");
+    const unitForm = target.transactionScriptUnit({ unit });
+    unitForm.pumpLimits({ results: [rowsSource(columns, [])], warnings: [], executionTimeMs: 0, pageApplied: false });
+    for (const result of [unitForm.answered(unitRecord) as QueryResult, readOnlyPageResult(unitRecord, columns)]) {
+      expect(result.fields).toEqual(["id", "state", "label"]);
+      expect(result.rows).toEqual([
+        { id: "a", label },
+        { id: "b", state: null },
+        { id: "c", state: "Fault", label: "x" },
+      ]);
+    }
   });
 
   test("a package entry's script unit and read-only page answer each cell as a legacy provider's row holds it", () => {

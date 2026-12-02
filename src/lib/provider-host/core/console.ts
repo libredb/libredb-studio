@@ -180,6 +180,11 @@ export interface PageRecord {
   readonly resultCount: number;
   /** The first result's own row count, where the provider gave one. */
   readonly rowCount?: number;
+  /**
+   * Set when the first result stated sparse rows, as `checkExecuteAnswer` read it and the pump measured the page under
+   * it: a row's own cell of the page whose value is `undefined` is then a member the row lacks.
+   */
+  readonly sparseRows?: true;
   readonly pageApplied: boolean;
   readonly boundApplied?: true;
   readonly executionTimeMs: number;
@@ -469,12 +474,16 @@ async function runExecute(
   // The check read the first result as an own data object; the others are closed by `closeResults` from index 1.
   const first = sources.length === 0 ? undefined : (sources[0] as ResultSource);
   let page: Page;
+  // The wrapped source is frozen, so the statement the record carries is the one the pump read.
+  let sparseRows = false;
   enterPhase(progress, "page", ctx);
   try {
-    page =
-      first === undefined
-        ? EMPTY_PAGE
-        : await pumpPage(withLargePageSlot(withTurns(first, ctx), budget, ctx, hold), limits, ctx);
+    if (first === undefined) page = EMPTY_PAGE;
+    else {
+      const pumped = withLargePageSlot(withTurns(first, ctx), budget, ctx, hold);
+      sparseRows = pumped.sparseRows === true;
+      page = await pumpPage(pumped, limits, ctx);
+    }
   } catch (error) {
     releaseHold(hold);
     enterPhase(progress, "other-results", ctx);
@@ -513,6 +522,7 @@ async function runExecute(
     page,
     resultCount: sources.length,
     ...(first?.rowCount === undefined ? {} : { rowCount: first.rowCount }),
+    ...(sparseRows ? { sparseRows: true as const } : {}),
     pageApplied: answer.pageApplied,
     ...(answer.boundApplied === true ? { boundApplied: true as const } : {}),
     executionTimeMs: answer.executionTimeMs,

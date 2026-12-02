@@ -14,7 +14,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { CallContext, ExecuteRequest, OpenContext } from "@libredb/provider-sdk/calls";
+import { type CallContext, type ExecuteRequest, type OpenContext, sparseRowsSource } from "@libredb/provider-sdk/calls";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { AGENT_HANDOVER_BUDGET, AGENT_HANDOVER_READ_ALLOWANCE } from "@/lib/agent/execution-policy";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
@@ -27,6 +27,7 @@ import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-mode
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { plantedAgentCredential } from "../../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
+import { SPARSE_COLUMNS, sparseDocumentRows } from "../../helpers/package-sparse-rows";
 import {
   VECTOR_RESULT_COLUMNS,
   VECTOR_RESULT_VECTOR_COLUMNS,
@@ -585,6 +586,27 @@ describe("the hand-over on a provider package's engine", () => {
       errors.mockRestore();
     }
   });
+  test("a sparse package engine's hand-over rows are byte equal to a legacy engine's rows", async () => {
+    const rows = sparseDocumentRows(20);
+    hooksFor(MAIN, {
+      execute: () =>
+        Promise.resolve({
+          results: [sparseRowsSource(SPARSE_COLUMNS, rows.positional)],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const res = await POST(request(), params());
+    const text = await res.text();
+
+    expect(res.status).toBe(200);
+    const legacy = JSON.stringify(rows.keysAbsent);
+    expect(JSON.stringify(rows.keysUndefined)).toBe(legacy);
+    expect(JSON.stringify((JSON.parse(text) as AnswerBody).result?.rows)).toBe(legacy);
+    expect(text).toContain(`"rows":${legacy}`);
+  });
+
   test("a package engine's open that fails is answered not-sent in the words its record grants, and logged once", async () => {
     const marker = randomUUID();
     const errors = spyOn(logger, "error").mockImplementation(() => undefined);

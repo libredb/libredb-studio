@@ -668,7 +668,7 @@ const READ_ONLY_OVER_PAGE_SENTENCE = `The statement's result is more than the ${
 function packagePageResult(record: PageRecord, columns: readonly Column[], overPage: string): QueryResult {
   if (record.page.end === "byte-limit") throw new StudioByteBudgetRefusal(overPage);
   const fields = columns.map((column) => column.name);
-  const rows = packageRows(fields, record.page.rows);
+  const rows = packageRows(fields, record.page.rows, { sparseRows: record.sparseRows === true });
   return {
     rows,
     fields,

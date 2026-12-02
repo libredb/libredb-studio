@@ -29,7 +29,7 @@ import { connectionTextScrub, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { openedSession } from "@/lib/provider-host/open-engine";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
-import { PAGE_MAX_BYTES } from "@libredb/provider-sdk/calls";
+import { PAGE_MAX_BYTES, sparseRowsSource } from "@libredb/provider-sdk/calls";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -37,6 +37,7 @@ import {
   setHooks,
 } from "../../../helpers/package-session-fixture";
 import { withHostPaging } from "../../../helpers/package-catalog";
+import { SPARSE_COLUMNS, sparseDocumentRows } from "../../../helpers/package-sparse-rows";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import {
   ExecutionProfileError,
@@ -782,6 +783,35 @@ describe("a provider package's read-only statement session", () => {
     );
     expect(over).toBeInstanceOf(StudioByteBudgetRefusal);
     expect((over as Error).message).toBe(byteBudgetSentence(legacyBytes, legacyBytes - 1));
+  });
+
+  test("a sparse package answer is held to the byte budget by its rows without the absent members", async () => {
+    const rows = sparseDocumentRows(20);
+    const legacyBytes = rows.keysAbsent.reduce((sum, row) => sum + measureRowBytes(row), 0);
+    const nulledKeyed = rows.nulled.map((row) =>
+      Object.fromEntries(row.map((cell, index) => [SPARSE_COLUMNS[index]?.name as string, cell])),
+    );
+    // The byte the null form's hold stops at: the first row that carries its sum past the legacy rows' size.
+    let nulledBytes = 0;
+    for (const row of nulledKeyed) {
+      nulledBytes += measureRowBytes(row);
+      if (nulledBytes > legacyBytes) break;
+    }
+    expect(nulledBytes).toBeGreaterThan(legacyBytes);
+    const budget = budgetOf({ maxResultBytes: legacyBytes });
+
+    const { target: sparse } = await packageSession(PKG, () =>
+      answerOf(SPARSE_COLUMNS, [], { results: [sparseRowsSource(SPARSE_COLUMNS, rows.positional)] }),
+    );
+    const result = await runReadOnlyExecute(sparse, callOf({ type: PKG, budget }));
+    expect(result.rows).toEqual(rows.keysAbsent);
+    expect(JSON.stringify(result.rows)).toBe(JSON.stringify(rows.keysAbsent));
+    expect(result.fields).toEqual(SPARSE_COLUMNS.map(({ name }) => name));
+
+    const { target: nulled } = await packageSession(PKG, () => answerOf(SPARSE_COLUMNS, rows.nulled));
+    const over = await failure(() => runReadOnlyExecute(nulled, callOf({ type: PKG, budget })));
+    expect(over).toBeInstanceOf(StudioByteBudgetRefusal);
+    expect((over as Error).message).toBe(byteBudgetSentence(nulledBytes, legacyBytes));
   });
 
   test("a read-only execute on a package's session answers its vector columns, and a page answers them as the execute does", async () => {
