@@ -156,16 +156,26 @@ export interface LegacyResult {
   readonly pagination?: { readonly wasLimited: true; readonly totalReturned: number };
 }
 
-/** The one result of an execute answer, read back into the legacy provider's result shape. */
+/**
+ * The one result of an execute answer, read back into the legacy provider's result shape. In a result that states
+ * sparse rows a row's `undefined` cell is a member the row lacks, so its key is left out of the keyed row, as Studio's
+ * host leaves it out, and it is measured as a null, as the SDK's pump measures it.
+ */
 async function legacyResult(answer: ExecuteAnswer): Promise<LegacyResult> {
   const [result] = answer.results;
   if (result === undefined || answer.results.length !== 1) throw new Error("expected exactly one result");
   const fields = result.columns.map((column) => column.name);
-  const batch = await result.next({ maxRows: 1_000_000, maxBytes: 256 * 1024 * 1024, measure: encodedRowBytes });
+  const sparse = result.sparseRows === true;
+  const batch = await result.next({
+    maxRows: 1_000_000,
+    maxBytes: 256 * 1024 * 1024,
+    measure: (row) => encodedRowBytes(sparse ? row.map((cell) => (cell === undefined ? null : cell)) : row),
+  });
   await result.close();
   const rows = batch.rows.map((row) => {
     const keyed: Record<string, unknown> = {};
     fields.forEach((name, index) => {
+      if (sparse && row[index] === undefined) return;
       keyed[name] = row[index];
     });
     return keyed;

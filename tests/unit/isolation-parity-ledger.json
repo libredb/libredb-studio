@@ -2163,15 +2163,6 @@
       "why": "Its one consumer is httpServerRequestWriter in src/hooks/server-request.ts, which Studio.tsx hands useTabManager as writeServerRequest, and whose fetchServerRequest (src/hooks/use-tab-manager.ts) asks it only where requestWrittenOnServer (src/lib/db/query-generators/index.ts) holds, that is where the dialect row names request functions; src/lib/provider-host/dialect-requests.ts documents the route as the standalone shell's way to a provider package's request text."
     },
     {
-      "id": "mtconnect/sparseRowMembers",
-      "engine": "mtconnect",
-      "surface": "sparseRowMembers",
-      "openedBy": "#2916",
-      "legacy": "A row member an observation, a data item or an asset lacked was left out of the row (the row builders in src/lib/db/providers/industrial/mtconnect/rows.ts@4a746601f), so the editor's rows, MCP's rows and the agent's tool results named only the members the agent answered.",
-      "now": "Every row carries every column, a member the row lacks as null (answerOf in packages/provider-mtconnect/src/provider.ts), since the SDK's result codec refuses an undefined cell. The results grid reads both alike (classifyValue in src/components/results-grid/renderers/classify.ts), but measured on the pinned agent MCP's run_mtconnect_read of /sample?count=200 was cut by the 32 KiB result limit at 28 rows where the legacy engine answered all 44 (the same 28 rows: 8,183 bytes legacy, 13,766 now), and the tool results the agent's model reads are 30 to 60 percent larger.",
-      "why": "A package cannot state an absent cell, and dropping null cells in Studio would change every SQL package's answers, where null is a value. Item m11-22 (a package row states a member it lacks as absent, not as null) retires this row inside M11 with the measurement rerun."
-    },
-    {
       "id": "mtconnect/mcpEgressRefusal",
       "engine": "mtconnect",
       "surface": "mcpEgressRefusal",

@@ -29,6 +29,7 @@ import {
 } from "../../src/guard";
 import type { MtcModel } from "../../src/model";
 import {
+  answerOf,
   asQueryError,
   callTimeMs,
   guardOptionsFor,
@@ -433,6 +434,50 @@ describe("a result says when this provider's row cap cut it", () => {
     const answer = await provider.execute("GET /current");
     expect(Object.hasOwn(answer, "boundApplied")).toBe(false);
     await provider.disconnect();
+  });
+});
+
+/**
+ * A MEMBER A ROW LACKS (#2987): an observation answers only the members the agent wrote for it, so a sample has no
+ * state, no condition id and no entry count. The legacy provider's rows lacked those members, and MCP's read and the
+ * agent's tool results carried none of them; the result states sparse rows, so a member a row lacks is an absent cell
+ * and never a null, and a member a row holds as null stays a null.
+ */
+describe("a row answers no member it lacks", () => {
+  test("a console read states sparse rows, and a member an observation lacks is an absent cell, never a null", async () => {
+    const provider = await overStandIn({ "/current": streams([{ timestamp: "2026-10-13T10:00:01Z", sequence: "9" }]) });
+    const [result] = (await provider.execute("GET /current")).results;
+    if (result === undefined) throw new Error("expected one result");
+    expect(result.sparseRows).toBe(true);
+    const columns = result.columns.map((column) => column.name);
+    const batch = await result.next({ maxRows: 10, maxBytes: 1_000_000, measure: () => 1 });
+    await result.close();
+    const [row] = batch.rows;
+    for (const member of ["state", "conditionId", "entryCount"]) {
+      expect(columns).toContain(member);
+      expect(Object.hasOwn(row ?? [], columns.indexOf(member))).toBe(true);
+      expect(row?.[columns.indexOf(member)]).toBeUndefined();
+    }
+    expect(row).not.toContain(null);
+    expect(row?.[columns.indexOf("value")]).toBe("1");
+    await provider.disconnect();
+  });
+
+  test("a member a row holds as null stays a null, and one it lacks is an absent cell", async () => {
+    const [result] = answerOf({
+      rows: [{ dataItemId: "a", value: null }, { dataItemId: "b" }],
+      fields: ["dataItemId", "value"],
+      executionTime: 0,
+      capped: false,
+    }).results;
+    if (result === undefined) throw new Error("expected one result");
+    expect(result.sparseRows).toBe(true);
+    const batch = await result.next({ maxRows: 10, maxBytes: 1_000_000, measure: () => 1 });
+    expect(batch.rows).toEqual([
+      ["a", null],
+      ["b", undefined],
+    ]);
+    expect(Object.hasOwn(batch.rows[1] ?? [], 1)).toBe(true);
   });
 });
 

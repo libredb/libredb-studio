@@ -49,8 +49,8 @@ import {
   type OpenContext,
   type ProviderImpl,
   type ReadOnlyExecute,
-  rowsSource,
   type SourceRequest,
+  sparseRowsSource,
   type TreeAnswer,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
@@ -439,16 +439,18 @@ async function editorRead(session: MtcSession, text: string, options: MtcClientO
 
 /**
  * One result as the contract carries it: one positional result over the keyed rows, each row read by the result's
- * columns, a column a row lacks as null, as Studio's legacy bridge answered it; its warnings and its time. A result the
- * row cap cut is `boundApplied`, as the legacy bridge answered its `pagination.wasLimited`.
+ * columns; its warnings and its time. The result states sparse rows: an observation answers only the members the agent
+ * wrote for it, so a member a row lacks, or holds as `undefined`, is an absent cell, which Studio leaves out of the row
+ * it answers as the legacy provider's rows lacked it, and a member a row holds as null stays a null. A result the row
+ * cap cut is `boundApplied`, as the legacy bridge answered its `pagination.wasLimited`.
  */
-function answerOf(result: MtcResult | MtconnectAgentResult): ExecuteAnswer {
+export function answerOf(result: MtcResult | MtconnectAgentResult): ExecuteAnswer {
   const fields = result.fields;
   return {
     results: [
-      rowsSource(
+      sparseRowsSource(
         fields.map((name) => ({ name })),
-        result.rows.map((row) => fields.map((field) => row[field] ?? null)),
+        result.rows.map((row) => fields.map((field) => (Object.hasOwn(row, field) ? row[field] : undefined))),
         result.rows.length,
       ),
     ],

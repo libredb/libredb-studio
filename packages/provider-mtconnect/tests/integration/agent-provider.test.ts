@@ -200,6 +200,20 @@ describe("what an agent read sends and answers", () => {
     );
   });
 
+  test("a sample row answers no member it lacks, as MCP's read and the agent's tool result carry it (#2987)", async () => {
+    const provider = await opened();
+    const result = await provider.queryReadOnly("/sample?from=42&count=5", BUDGET);
+    const position = result.rows.find((row) => row.dataItemId === "x1722-pos");
+    if (position === undefined) throw new Error("expected the position row");
+    // A sample is no condition: the agent wrote no state, condition id, native code or entry count for it.
+    for (const member of ["state", "conditionId", "nativeCode", "entryCount"]) {
+      expect(result.fields).toContain(member);
+      expect(Object.hasOwn(position, member)).toBe(false);
+    }
+    expect(position).toMatchObject({ device: LATHE, value: "1722.5", sequence: "44" });
+    expect(JSON.stringify(result.rows)).not.toContain("null");
+  });
+
   test("a read with nothing withheld carries no warning, and an empty answer keeps the console's columns", async () => {
     const empty = capture("current").replace(/<Streams>[\s\S]*<\/Streams>/, "<Streams></Streams>");
     const provider = await opened(AGENT, { ...DEFAULT_ANSWERS, "/current": empty });
@@ -252,7 +266,6 @@ describe("what an agent read sends and answers", () => {
         deviceUuid: "LIBREDB-1722",
         timestamp: "2026-10-14T23:57:41.021Z",
         removed: false,
-        hash: null,
         manufacturers: "LibreDB Fixture",
         serialNumber: "SN-1722",
         toolId: "T1722",
@@ -260,6 +273,8 @@ describe("what an agent read sends and answers", () => {
           '<CuttingTool assetId="TOOL-1722" deviceUuid="LIBREDB-1722" manufacturers="LibreDB Fixture" serialNumber="SN-1722" timestamp="2026-10-14T23:57:41.021Z" toolId="T1722"><CuttingToolLifeCycle><CutterStatus><Status>NEW</Status></CutterStatus><ToolLife countDirection="UP" limit="1722" type="MINUTES">42</ToolLife></CuttingToolLifeCycle></CuttingTool>',
       },
     ]);
+    // The asset carries no hash, so its row has no such member (#2987), as the legacy provider's row had none.
+    expect(Object.hasOwn(result.rows[0] ?? {}, "hash")).toBe(false);
     const assets = await provider.queryReadOnly("/assets", BUDGET);
     expect(assets.rowCount).toBe(1);
   });
