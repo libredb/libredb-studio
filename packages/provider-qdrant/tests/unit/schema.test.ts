@@ -1,7 +1,7 @@
 /**
  * A Qdrant collection's description read into columns, indexes, the shared vector field descriptions and a
  * result's vector columns (vector-family spec 6.3). The descriptions are the recorded answers of the seeded
- * collections under the package's tests/fixtures/vector/ (Studio's tests/fixtures/vector/qdrant/); the expected
+ * collections under the package's tests/fixtures/vector/; the expected
  * vector fields are the ones that directory's `expected-fields.json` derives from the seed's manifest, which this
  * module reproduces from the descriptions.
  */

@@ -111,7 +111,8 @@ The bundle includes nothing from under `node_modules`, and the build refuses one
 
 ## Tests
 
-`tests/unit` holds the package's modules, the manifest and the language data, and `tests/integration` drives the record against the captures of `tests/fixtures/` (`tests/fixtures/qdrant/README.md` and `tests/fixtures/surface/README.md` say where they come from) and the built bundle under Node.
+`tests/unit` holds the package's modules, the manifest and the language data, and `tests/integration` drives the record against the captures of `tests/fixtures/` (`tests/fixtures/qdrant/README.md`, `tests/fixtures/surface/README.md` and `tests/fixtures/vector/README.md` say where they come from) and the built bundle under Node.
 `tests/live/qdrant-live.ts` and `tests/live/qdrant-mcp-read.ts` drive a built Studio that serves this package over its HTTP routes and its MCP endpoint against the fixture servers, by hand: their docblocks name the setup, and what of Studio's legacy live scripts they do not carry.
 `tests/live/qdrant-evidence.ts`, `tests/live/qdrant-openapi.ts` and `tests/live/qdrant-surface-evidence.ts` write the captures from the fixture servers and the pinned OpenAPI document, by hand, importing no provider code.
+`tests/live/vector-evidence.ts`, `tests/live/vector-routes.ts` and `tests/live/vector-corpus.ts` write `tests/fixtures/vector/`, `tests/fixtures/routes/` and `tests/fixtures/corpus/` the same way, from the seeded server, the pinned OpenAPI document and the pinned documentation commit, and their derivations are pure modules the unit tests hold over small inputs.
 The fixture servers are the services of Studio's `database-compose.yml` that `tests/fixtures/docker/README.md` describes, seeded by the scripts beside it.

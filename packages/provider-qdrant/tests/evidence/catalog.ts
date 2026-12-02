@@ -7,7 +7,7 @@
  * tests/helpers/fixtures.ts reads the file names from here: the harness writes exactly these.
  *
  * It imports no provider code. The 17 routes come from the package's tests/fixtures/routes/qdrant-v1.json, which
- * Studio's tests/live/vector-routes.ts derives from the OpenAPI document pinned at tag v1.19.1.
+ * tests/live/vector-routes.ts derives from the OpenAPI document pinned at tag v1.19.1.
  */
 import { createHmac } from "node:crypto";
 

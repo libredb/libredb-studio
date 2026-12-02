@@ -4,14 +4,13 @@
  * list of collections, and for every seeded collection its aliases, its snapshot list, its optimizations, its cluster
  * information and its payload sample, the scroll of 1,000 points without vectors that `describeObject` and the
  * Source send. The description of each collection, `GET /` and `GET /aliases` are the package's tests/fixtures/vector/
- * captures, copies of Studio's tests/fixtures/vector/qdrant/ captured from the same service and seed by Studio's
- * tests/live/vector-evidence.ts, and this run stops when a description no longer reports the point count that fixture
- * records.
+ * captures, taken from the same service and seed by tests/live/vector-evidence.ts, and this run stops when a
+ * description no longer reports the point count that fixture records.
  *
  * Each capture calls one surface and records the image, its digest, the server version, the date and the runtime,
- * in the encoding Studio's tests/fixtures/vector/README.md describes. It reads over node:http and imports no provider
- * code, so the request each capture records is written here and the package's tests/unit/sample.test.ts holds the
- * provider's own request equal to it. The service has no key, so no credential is sent and none can be written.
+ * in the encoding tests/fixtures/vector/README.md describes, written by that harness's `serialiseFixture`. It reads
+ * over node:http and imports no provider code, so the request each capture records is written here and the package's
+ * tests/unit/sample.test.ts holds the provider's own request equal to it. The service has no key, so no credential is sent and none can be written.
  * Every request is a read: nothing is created, changed or recovered, and no snapshot is downloaded.
  *
  * Run by hand from the package's directory, never by `bun run test` (Studio's tests/runner/discover.ts excludes a
@@ -23,6 +22,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { serialiseFixture } from "./vector-evidence-derive";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const OUT = path.join(ROOT, "tests/fixtures/surface");
@@ -34,24 +34,6 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const SEEDED = ["docs", "edge_values", "empty_novec", "payload_spread", "plain", "scratch", "small_dtypes"];
 /** The payload sample's size (spec 6.3). */
 const SAMPLE_POINTS = 1000;
-
-/** Stands in for -0 while JSON.stringify writes a fixture, which would write it as 0. */
-const NEGATIVE_ZERO = "\u0000negative-zero\u0000";
-
-/**
- * A fixture file's text: JSON indented by two, with a newline at the end, and every negative zero written as -0.0,
- * which JSON.parse reads back as -0. JSON.stringify alone writes -0 as 0, and the seeds store -0 on purpose. A copy of
- * Studio's `serialiseFixture` (tests/live/vector-evidence-derive.ts), the one function of that module this writer
- * reads.
- */
-function serialiseFixture(content: object): string {
-  const placeholder = JSON.stringify(NEGATIVE_ZERO);
-  if (JSON.stringify(content).includes(placeholder)) {
-    throw new Error("the content holds the serialiser's placeholder for -0");
-  }
-  const text = JSON.stringify(content, (_key, value: unknown) => (Object.is(value, -0) ? NEGATIVE_ZERO : value), 2);
-  return `${text.replaceAll(placeholder, "-0.0")}\n`;
-}
 
 interface Answer {
   readonly status: number;

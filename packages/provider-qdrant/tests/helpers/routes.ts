@@ -1,8 +1,8 @@
 /**
  * The Qdrant route table as test data: the 17 v1 operations of the package's tests/fixtures/routes/qdrant-v1.json,
- * which Studio's live writer tests/live/vector-routes.ts derived from the OpenAPI document pinned at tag v1.19.1 by its
- * sha256, in the shape `createRestQdrantClient` takes. The provider's own `routes.ts` is held equal to the same file, so a client built
- * from this table builds the paths the provider's does.
+ * which the live writer tests/live/vector-routes.ts derives from the OpenAPI document pinned at tag v1.19.1 by its
+ * sha256, in the shape `createRestQdrantClient` takes. The provider's own `routes.ts` is held equal to the same file,
+ * so a client built from this table builds the paths the provider's does.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

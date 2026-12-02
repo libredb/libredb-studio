@@ -3,11 +3,11 @@
  * operations of the v1 console and the full v1.19.1 table, read from the OpenAPI document at tag v1.19.1, pinned by
  * its sha256: method, path, path parameters, query keys, and the body's presence and schema.
  *
- * The parts of the Qdrant half of Studio's tests/live/vector-route-tables.ts at 6e716e6bd that the package's tests
- * and its OpenAPI writer (tests/live/qdrant-openapi.ts) read: the pin, the 17 operations, the table's types and the
- * digest a pinned source is checked by. The derivation itself (`qdrantRoutesFromOpenApi`) stays in Studio's live
- * module with the writer that runs it, which derived the package's tests/fixtures/routes/ files; the package's
- * routes.test.ts and routes-drift.test.ts hold routes.ts equal to them route for route. Pure.
+ * The Qdrant half of Studio's tests/live/vector-route-tables.ts: the pin, the 17 operations, the v1 query keys, the
+ * table's types, the digest a pinned source is checked by, and the derivation `qdrantRoutesFromOpenApi` that
+ * tests/live/vector-routes.ts runs to write tests/fixtures/routes/; the package's routes.test.ts and
+ * routes-drift.test.ts hold routes.ts equal to the v1 file route for route. Pure: it hashes and reads, and writes
+ * nothing.
  */
 import { createHash } from "node:crypto";
 
@@ -33,6 +33,9 @@ export const QDRANT_V1_OPERATIONS = [
   "list_snapshots",
   "collection_cluster_info",
 ] as const;
+
+/** The query keys v1 accepts, on the routes whose OpenAPI declares them. */
+export const QDRANT_V1_QUERY_KEYS = ["consistency", "timeout", "with", "completed_limit"] as const;
 
 export interface FixtureRoute {
   readonly method: string;
@@ -61,4 +64,63 @@ export interface RouteTable {
 /** The SHA-256 of `text`, as hex: the digest a pinned source is checked by. */
 export function sha256Hex(text: string): string {
   return createHash("sha256").update(text).digest("hex");
+}
+
+interface OpenApiOperation {
+  readonly operationId?: string;
+  readonly parameters?: readonly { readonly name: string; readonly in: string }[];
+  readonly requestBody?: {
+    readonly required?: boolean;
+    readonly content?: Readonly<Record<string, { readonly schema?: { readonly $ref?: string } }>>;
+  };
+}
+
+const HTTP_METHODS = ["get", "put", "post", "delete", "patch"];
+
+/**
+ * Every operation of the document, in its own order, or the 17 v1 operations with only the v1 query keys; a v1
+ * operation the document lacks or repeats is refused.
+ */
+export function qdrantRoutesFromOpenApi(document: unknown, scope: "v1" | "full"): FixtureRoute[] {
+  const paths = (document as { paths?: Readonly<Record<string, Readonly<Record<string, OpenApiOperation>>>> }).paths;
+  if (paths === undefined) throw new Error("the OpenAPI document has no paths");
+  const routes: FixtureRoute[] = [];
+  for (const [template, operations] of Object.entries(paths)) {
+    for (const [method, operation] of Object.entries(operations)) {
+      if (!HTTP_METHODS.includes(method)) continue;
+      const op = operation.operationId;
+      if (op === undefined) throw new Error(`${method.toUpperCase()} ${template} has no operationId`);
+      if (scope === "v1" && !(QDRANT_V1_OPERATIONS as readonly string[]).includes(op)) continue;
+      const parameters = operation.parameters ?? [];
+      const query = parameters.filter((parameter) => parameter.in === "query").map((parameter) => parameter.name);
+      const reference = operation.requestBody?.content?.["application/json"]?.schema?.$ref;
+      routes.push({
+        method: method.toUpperCase(),
+        path: template,
+        op,
+        params: Object.fromEntries(
+          parameters
+            .filter((parameter) => parameter.in === "path")
+            .map((parameter) => [parameter.name, parameter.name === "id" ? "point-id" : "name"]),
+        ),
+        query:
+          scope === "v1" ? query.filter((key) => (QDRANT_V1_QUERY_KEYS as readonly string[]).includes(key)) : query,
+        body:
+          operation.requestBody === undefined
+            ? "none"
+            : operation.requestBody.required === true
+              ? "required"
+              : "optional",
+        bodySchema: reference === undefined ? null : reference.replace("#/components/schemas/", ""),
+      });
+    }
+  }
+  if (scope === "v1") {
+    const found = routes.map((route) => route.op).sort();
+    const wanted = [...QDRANT_V1_OPERATIONS].sort();
+    if (found.join(",") !== wanted.join(",")) {
+      throw new Error(`the OpenAPI document lacks or repeats a v1 operation: found ${found.join(", ")}`);
+    }
+  }
+  return routes;
 }
