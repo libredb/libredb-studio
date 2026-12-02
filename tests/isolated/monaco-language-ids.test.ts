@@ -11,7 +11,7 @@
  * value it typed itself. The ids come from two places and not one:
  *
  * - The 89 BASIC languages are registered by one call per language inside
- *   `basic-languages/monaco.contribution.js`. `sql`, `pgsql`, `mysql`, `lua` and `redis` are all
+ *   `basic-languages/monaco.contribution.js`. `sql`, `pgsql`, `mysql` and `lua` are all
  *   there, and `plsql`, `tsql` and `cql` are NOT, which is the whole reason Oracle, SQL Server and
  *   Cassandra declare `sql` rather than their own dialect.
  * - The four RICH languages (`css`, `html`, `json`, `typescript`) are separate worker-backed
@@ -263,7 +263,7 @@ describe("the installed editor's language ids", () => {
     expect(basic.size).toBe(BASIC_LANGUAGE_COUNT);
     // Positive controls first. A broken pattern makes the size wrong, and these say the ids it did
     // find are language ids rather than whatever else the minified bundle holds.
-    for (const id of ["sql", "pgsql", "mysql", "lua", "redis"]) expect([...basic]).toContain(id);
+    for (const id of ["sql", "pgsql", "mysql", "lua"]) expect([...basic]).toContain(id);
 
     // The negative half, which is only meaningful next to the positives above: these three are the
     // dialects the fleet WOULD declare if the editor knew them, and the reason Oracle, SQL Server
@@ -305,7 +305,8 @@ describe("the installed editor's language ids", () => {
     // screen would say so. The control is an id the bundle does ship, read through the same set.
     expect(basic.has(PROMQL_LANGUAGE_ID)).toBe(false);
     expect(rich).not.toContain(PROMQL_LANGUAGE_ID);
-    expect(basic.has("redis")).toBe(true);
+    expect(basic.has("lua")).toBe(true);
+    expect(basic.has("pgsql")).toBe(true);
   });
 
   test("no id the installed editor registers is named etcd, so the etcd language's tokens provider is the one in charge (#1089)", () => {
@@ -389,25 +390,22 @@ describe("the installed editor's language ids", () => {
       // guard that had not executed.
       expect(unregistered.map((entry) => `${entry.where}: ${entry.language}`)).toEqual([]);
 
-      // Non-vacuous in CONTENT and not only in count: these are the seven distinct languages the
-      // fleet declares, so a population that reached only the SQL engines fails here rather than
-      // passing a membership loop that never saw `json` or `lua`. `xml` is the seventh and MTConnect's
-      // asset is the only kind that declares it (#1722): an asset IS an XML document, which is why the
-      // Source tab shows the agent's own bytes rather than a re-encoding of them.
-      expect([...new Set(declared.map((entry) => entry.language))].sort()).toEqual([
-        "json",
-        "lua",
-        "mysql",
-        "pgsql",
-        // The eighth, and the first that declares an ABSENCE rather than a language: NETCONF's node
-        // answers a YANG module's text, the bundle registers no YANG, and `plaintext` says so instead
-        // of pretending. The editor CORE registers it, which is why it passes the membership check
-        // above (#1724).
-        "plaintext",
-        "sql",
-        "xml",
-        "yaml",
-      ]);
+      // Non-vacuous in CONTENT and not only in count: these are the distinct languages the census
+      // modules state for the fleet's source-bearing kinds (each entry is `kind/language`), so a
+      // population that reached only the SQL engines fails here rather than passing a membership loop
+      // that never saw `json`. MTConnect's asset declares `xml` (#1722): an asset IS an XML document,
+      // which is why the Source tab shows the agent's own bytes rather than a re-encoding of them. And
+      // NETCONF's node declares an ABSENCE rather than a language: it answers a YANG module's text, the
+      // bundle registers no YANG, and `plaintext` says so instead of pretending. The editor CORE
+      // registers it, which is why it passes the membership check above (#1724). MariaDB's two kinds
+      // declare languages the census already states.
+      const statedLanguages = new Set(
+        legacyEngineIds().flatMap((type) =>
+          censusOf(type).sourceDeclarations.map((declaration) => declaration.slice(declaration.indexOf("/") + 1)),
+        ),
+      );
+      expect(statedLanguages).toContain("json");
+      expect([...new Set(declared.map((entry) => entry.language))].sort()).toEqual([...statedLanguages].sort());
     });
   });
 });

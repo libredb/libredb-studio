@@ -5,6 +5,7 @@ import { DIALECT_REQUEST_MAX_BYTES } from "@libredb/provider-sdk/calls";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 
 import { useConnectionAdapter } from "@/workspace/hooks/use-connection-adapter";
@@ -524,9 +525,14 @@ describe("useConnectionAdapter", () => {
   // ── Provider metadata (#427) ───────────────────────────────────────────
 
   describe("provider metadata", () => {
-    const redisCapabilities = {
+    // A planted engine with a dialect of its own, its name generated at run time, served in the catalog each case renders
+    // in: the host declares the five members below for it.
+    const planted = plantedEditorEngine();
+    const plantedType = planted.engine.id as WorkspaceConnection["type"];
+    const catalog = { catalog: planted.catalog };
+    const plantedCapabilities = {
       queryLanguage: "json",
-      queryDialect: "redis",
+      queryDialect: planted.capabilities.queryDialect,
       tablesAreDerivedGroupings: true,
       supportsMaintenance: true,
       maintenanceOperations: ["analyze"],
@@ -545,27 +551,29 @@ describe("useConnectionAdapter", () => {
 
     test("reports the active connection's declared capabilities", () => {
       const connections = [
-        makeWorkspaceConnection({ id: "c1", type: "redis", capabilities: redisCapabilities }),
+        makeWorkspaceConnection({ id: "c1", type: plantedType, capabilities: plantedCapabilities }),
         makeWorkspaceConnection({ id: "c2" }),
       ];
       const onSchemaFetch = mock(() => Promise.resolve([]));
 
-      const { result } = renderHook(() =>
-        useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+      const { result } = renderHook(
+        () => useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+        catalog,
       );
 
-      expect(result.current.metadata?.capabilities.queryDialect).toBe("redis");
+      expect(result.current.metadata?.capabilities.queryDialect).toBe(planted.capabilities.queryDialect);
     });
 
     test("follows the active connection when it changes", () => {
       const connections = [
-        makeWorkspaceConnection({ id: "c1", type: "redis", capabilities: redisCapabilities }),
+        makeWorkspaceConnection({ id: "c1", type: plantedType, capabilities: plantedCapabilities }),
         makeWorkspaceConnection({ id: "c2" }),
       ];
       const onSchemaFetch = mock(() => Promise.resolve([]));
 
-      const { result } = renderHook(() =>
-        useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+      const { result } = renderHook(
+        () => useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+        catalog,
       );
 
       act(() => {
@@ -578,12 +586,13 @@ describe("useConnectionAdapter", () => {
     test("passes the host's labels through when it declares them", () => {
       const labels = { vacuumAction: "Memory Doctor" } as unknown as NonNullable<WorkspaceConnection["labels"]>;
       const connections = [
-        makeWorkspaceConnection({ id: "c1", type: "redis", capabilities: redisCapabilities, labels }),
+        makeWorkspaceConnection({ id: "c1", type: plantedType, capabilities: plantedCapabilities, labels }),
       ];
       const onSchemaFetch = mock(() => Promise.resolve([]));
 
-      const { result } = renderHook(() =>
-        useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+      const { result } = renderHook(
+        () => useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+        catalog,
       );
 
       expect(result.current.metadata?.labels?.vacuumAction).toBe("Memory Doctor");
@@ -593,11 +602,12 @@ describe("useConnectionAdapter", () => {
     // a host that knows only the capabilities leaves the wording to studio's own
     // fallbacks, and every consumer reads labels through `?.` (#427).
     test("leaves labels absent when the host declares only capabilities", () => {
-      const connections = [makeWorkspaceConnection({ id: "c1", type: "redis", capabilities: redisCapabilities })];
+      const connections = [makeWorkspaceConnection({ id: "c1", type: plantedType, capabilities: plantedCapabilities })];
       const onSchemaFetch = mock(() => Promise.resolve([]));
 
-      const { result } = renderHook(() =>
-        useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+      const { result } = renderHook(
+        () => useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+        catalog,
       );
 
       expect(result.current.metadata?.labels).toBeUndefined();

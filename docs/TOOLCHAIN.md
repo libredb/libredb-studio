@@ -379,7 +379,7 @@ the clearest statement of what it buys, so both measurements stay here.
 
 The first is a file that must load a module before anything else does:
 
-- `tests/isolated/factory.test.ts` mocks six native driver packages and `@/lib/ssh/tunnel`, then
+- `tests/isolated/factory.test.ts` mocks five native driver packages and `@/lib/ssh/tunnel`, then
   imports `@/lib/db/factory` under a temporary `NODE_ENV=production`, diffing `process.listeners`
   around the import to show that it adds no SIGTERM or SIGINT listener even under production. Both
   steps happen once per process.
