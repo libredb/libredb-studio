@@ -443,6 +443,13 @@ export const PARITY_LEDGER_FILE = "tests/unit/isolation-parity-ledger.json";
 /** The generated module that will hold the projection of declared statement language data. */
 export const STATEMENT_LANGUAGE_PROJECTION = "src/lib/db/engine-catalog/statement-language.generated.ts";
 
+/**
+ * The generated core modules that project no engine data, which no counter reads: the distribution channels
+ * (`bun run channels:generate` from distribution/channels.yaml), the places Studio is published. A published channel is
+ * not engine knowledge, and the word `kubernetes` there names a deployment platform, not the engine.
+ */
+export const NON_ENGINE_GENERATED: readonly string[] = ["src/lib/distribution/channels.generated.ts"];
+
 /** The engine-neutral modules that serve a statement language declared as data, counted by the language machinery report. */
 export const LANGUAGE_MACHINERY_MODULES = [
   "src/lib/agent/languages/declared-client.ts",
@@ -1982,7 +1989,11 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
 
   const core = files.filter(
     (file) =>
-      under(CORE_ROOTS, file) && CODE_FILE.test(file) && !file.startsWith(LEGACY_PROVIDERS) && file !== THIS_SCRIPT,
+      under(CORE_ROOTS, file) &&
+      CODE_FILE.test(file) &&
+      !file.startsWith(LEGACY_PROVIDERS) &&
+      file !== THIS_SCRIPT &&
+      !NON_ENGINE_GENERATED.includes(file),
   );
   const statementLanguageModules = files.filter(isStatementLanguageModule);
   const generated = core.filter((file) => baseName(file).includes(".generated.") && !isStatementLanguageModule(file));
