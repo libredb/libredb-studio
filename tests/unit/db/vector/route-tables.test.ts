@@ -1,28 +1,15 @@
 /**
  * The vector consoles' route tables as test data (tests/fixtures/vector/routes/, derived by
- * tests/live/vector-route-tables.ts; vector-family spec 3.4 and 8.2): the derivation's rules over small inputs, and
- * the committed tables' shape, which the Milvus and Qdrant providers' routes.ts tests later hold route for route.
+ * tests/live/vector-route-tables.ts; vector-family spec 3.4 and 8.2): the derivation's rules over small inputs. Each
+ * engine's committed table is held by its own tests, tests/unit/db/<engine>/route-fixtures.test.ts.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import {
-  MILVUS_TSV_SHA256,
   MILVUS_V1_ROUTES,
   milvusRoutesFromTsv,
-  type BodyKey,
-  type FixtureRoute,
-  QDRANT_SPEC_SHA256,
-  QDRANT_V1_OPERATIONS,
-  QDRANT_V1_QUERY_KEYS,
   qdrantRoutesFromOpenApi,
-  type RouteTable,
   sha256Hex,
 } from "../../../live/vector-route-tables";
-
-const ROOT = path.resolve(import.meta.dir, "../../../..");
-const table = (name: string): RouteTable =>
-  JSON.parse(readFileSync(path.join(ROOT, "tests/fixtures/vector/routes", name), "utf8")) as RouteTable;
 
 /** One summary row per v1 route, in the summary's own column layout, and one route v1 does not run. */
 function summary(routes: readonly string[]): string {
@@ -142,84 +129,8 @@ describe("qdrantRoutesFromOpenApi", () => {
   });
 });
 
-describe("the committed route tables", () => {
-  const milvus = table("milvus-v1.json");
-  const qdrantV1 = table("qdrant-v1.json");
-  const qdrantFull = table("qdrant-full.json");
-
-  test("each records the generator, its pinned source's sha256 and its scope", () => {
-    expect(milvus.$generated).toMatchObject({
-      by: "tests/live/vector-routes.ts",
-      sha256: MILVUS_TSV_SHA256,
-      scope: "v1",
-    });
-    expect(qdrantV1.$generated).toMatchObject({ sha256: QDRANT_SPEC_SHA256, scope: "v1" });
-    expect(qdrantFull.$generated).toMatchObject({ sha256: QDRANT_SPEC_SHA256, scope: "full" });
+describe("sha256Hex", () => {
+  test("is the hex SHA-256 of a text", () => {
     expect(sha256Hex("")).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-  });
-
-  test("Milvus v1 is the 15 routes, every one a POST under /v2/vectordb/ with no query string", () => {
-    expect(milvus.prefix).toBe("/v2/vectordb/");
-    expect(milvus.routes.map((route) => route.op)).toEqual([...MILVUS_V1_ROUTES]);
-    for (const route of milvus.routes) {
-      expect(route).toMatchObject({ method: "POST", path: `/v2/vectordb/${route.op}`, query: [], params: {} });
-    }
-    const search = milvus.routes.find((route) => route.op === "entities/search");
-    expect(search?.bodyKeys?.filter((key) => key.required).map((key) => key.name)).toEqual(["collectionName", "data"]);
-  });
-
-  test("Qdrant v1 is the 17 operations, each a GET or a POST", () => {
-    expect(qdrantV1.routes.map((route) => route.op).sort()).toEqual([...QDRANT_V1_OPERATIONS].sort());
-    for (const route of qdrantV1.routes) expect(["GET", "POST"]).toContain(route.method);
-  });
-
-  test("Qdrant v1 takes consistency and timeout on the eight point reads, with and completed_limit on optimizations, and nothing elsewhere", () => {
-    const pointReads = [
-      "get_point",
-      "get_points",
-      "scroll_points",
-      "count_points",
-      "facet",
-      "query_points",
-      "query_batch_points",
-      "query_points_groups",
-    ];
-    for (const route of qdrantV1.routes) {
-      const expected = pointReads.includes(route.op)
-        ? ["consistency", "timeout"]
-        : route.op === "get_optimizations"
-          ? ["with", "completed_limit"]
-          : [];
-      expect({ op: route.op, query: route.query }).toEqual({ op: route.op, query: expected });
-    }
-  });
-
-  test("every query key of the v1 table is one of QDRANT_V1_QUERY_KEYS, and each of those is used", () => {
-    const routes: readonly FixtureRoute[] = qdrantV1.routes;
-    const used = [...new Set(routes.flatMap((route) => route.query))].sort();
-    expect(used).toEqual([...QDRANT_V1_QUERY_KEYS].sort());
-  });
-
-  test("every Milvus body key names its type and whether it is required", () => {
-    const keys: readonly BodyKey[] = milvus.routes.flatMap((route) => route.bodyKeys ?? []);
-    expect(keys.length).toBeGreaterThan(0);
-    for (const key of keys) {
-      expect({ name: typeof key.name, type: typeof key.type, required: typeof key.required }).toEqual({
-        name: "string",
-        type: "string",
-        required: "boolean",
-      });
-    }
-  });
-
-  test("a point id is the one path parameter of kind point-id", () => {
-    const point = qdrantV1.routes.find((route) => route.op === "get_point");
-    expect(point?.params).toEqual({ collection_name: "name", id: "point-id" });
-  });
-
-  test("the full Qdrant table holds all 69 operations of v1.19.1, the v1 table among them", () => {
-    expect(qdrantFull.routes).toHaveLength(69);
-    const full = new Set(qdrantFull.routes.map((route) => `${route.method} ${route.path}`));
-    for (const route of qdrantV1.routes) expect(full.has(`${route.method} ${route.path}`)).toBe(true);
   });
 });
