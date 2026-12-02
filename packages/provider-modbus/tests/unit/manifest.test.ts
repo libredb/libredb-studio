@@ -3,10 +3,11 @@
  * record serves, read as the SDK's validator reads it and held to the legacy declaration, register row and
  * capabilities it was composed from.
  *
- * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (a2b360bb6), as
- * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/modbus.json, `legacy-register-row.json`
- * is Modbus's row of packages/grant-register/src/register.json, and `legacy-capabilities.json` is what the legacy
- * `ModbusProvider` answered from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's core, so
+ * The three legacy texts are copied under tests/fixtures from Studio's tree as Studio held them: `legacy-declaration.json`
+ * is src/lib/db/engine-declarations/modbus.json and `legacy-register-row.json` is Modbus's row of
+ * packages/grant-register/src/register.json, both at 8997d948a, after Modbus declared its register map for itself, and
+ * `legacy-capabilities.json` is what the legacy `ModbusProvider` answered from `getCapabilities()` and `getLabels()` at
+ * a2b360bb6, which 8997d948a left unchanged. The package imports nothing of Studio's core, so
  * the move's every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
@@ -47,8 +48,9 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the empty map's
     // `connectWarnings`), its grants, its object model and its presentation, and the editor write path's proof, which
-    // names the package's own valve. The language data, the connection field and the click requests stay as the
-    // legacy declaration has them until the items that make each data merge.
+    // names the package's own valve. The connection, the register map's declared field included, is the declaration's
+    // own; the language data and the click requests stay as the legacy declaration has them until the items that make
+    // each data merge.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
       "/grants (added)",
@@ -56,6 +58,28 @@ describe("the manifest", () => {
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
     ]);
+  });
+
+  test("modbus offers Host, Port and the register map, and no credential at all", () => {
+    // Ported from tests/unit/db/modbus/declared-facts.test.ts over the manifest's connection, which Studio's dialog
+    // reads. Modbus TCP defines no authentication, so a credential box would be a control with nothing behind it.
+    const connection = engine?.connection;
+    if (connection === undefined) throw new Error("The manifest states no connection.");
+    expect(connection.fields).toEqual(["host", "port", "registerMap"]);
+    for (const credential of ["user", "password", "authMethod", "privateKey"]) {
+      expect(connection.fields).not.toContain(credential);
+    }
+    // The map is named and explained, because an empty box on an engine with no discovery looks like a broken
+    // connection rather than an unnamed device.
+    const text = (rows: readonly { field: string; text: string }[]) => rows.find((row) => row.field === "registerMap");
+    expect(text(connection.dialog.labels)?.text).toBe("Register map");
+    expect(text(connection.dialog.hints)?.text).toContain("zero-based PDU address");
+    expect(text(connection.dialog.placeholders)?.text).toContain('"table": "holding_register"');
+    // The register map is Modbus's own declared field, so the box Studio draws for it is the declaration's.
+    const [declared] = connection.declaredFields ?? [];
+    expect(declared?.name).toBe("registerMap");
+    expect(declared?.class).toBe("public");
+    expect(declared?.dialog.control).toEqual({ kind: "textarea", rows: 6 });
   });
 
   test("the grants equal the legacy register row, reasons and all", () => {
