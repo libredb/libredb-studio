@@ -861,18 +861,34 @@ jobs:
 
       - name: MTConnect provider check
         run: |
+          # MTConnect is served from its provider package, so its live check drives a Studio server over HTTP against
+          # the pinned agent and the fixture's own adapter, importing nothing of Studio
+          # (packages/provider-mtconnect/tests/live/mtconnect-live.ts). The server starts from the build the
+          # "Run functional smoke" step left in .next, through the launcher `bun start` runs, which packs the bundled
+          # providers; it runs on Node, the runtime the server ships on, so no second runtime leg is needed. The
+          # captures the package's integration test replays run in the unit job, which reaches no agent.
+          if [ ! -f .next/BUILD_ID ]; then
+            echo "NOT MEASURED: .next/BUILD_ID is missing, so the functional smoke step left no Studio build to serve the package."
+            exit 1
+          fi
+          fixture="$PWD/packages/provider-mtconnect/tests/fixtures/docker/init"
+          # The agent is started from a digest, and the digest is exported so the live check holds it equal to the
+          # one the package's manifest states as tested.
           agent="mtconnect/agent:2.8.0.4@sha256:c42f90850ab70d65ae5e73b14392b3041ed51065bd7bf287658db6f7260df641"
           adapter="python:3.14-slim@sha256:0741d101873c12ab927e6f8653feb8862b9bd58771177acb1b885b95141f91b4"
-          trap 'docker rm -f libredb-ci-mtconnect libredb-ci-mtconnect-adapter > /dev/null 2>&1;
+          export MTCONNECT_LIVE_DIGEST="${agent#*@}"
+          server=""
+          trap '[ -z "$server" ] || kill "$server" 2> /dev/null;
+                docker rm -f libredb-ci-mtconnect libredb-ci-mtconnect-adapter > /dev/null 2>&1;
                 docker network rm libredb-ci-mtconnect > /dev/null 2>&1' EXIT
           docker network create libredb-ci-mtconnect > /dev/null
-          # The alias is the name the agent's own configuration dials, so docker/mtconnect-init/agent.cfg
-          # is the same file here and under compose.
-          docker run -d --name libredb-ci-mtconnect-adapter --network libredb-ci-mtconnect \
+          # The alias is the name the agent's own configuration dials, so the fixture's agent.cfg is the same file
+          # here and under compose.
+          docker run -d --memory 512m --name libredb-ci-mtconnect-adapter --network libredb-ci-mtconnect \
             --network-alias mtconnect-adapter \
-            -v "$PWD/docker/mtconnect-init:/fixture:ro" "$adapter" python /fixture/adapter.py
-          docker run -d --name libredb-ci-mtconnect --network libredb-ci-mtconnect \
-            -v "$PWD/docker/mtconnect-init:/mtconnect/config:ro" \
+            -v "$fixture:/fixture:ro" "$adapter" python /fixture/adapter.py
+          docker run -d --memory 512m --name libredb-ci-mtconnect --network libredb-ci-mtconnect \
+            -v "$fixture:/mtconnect/config:ro" \
             -p 127.0.0.1:17322:5000 "$agent"
           # TWO QUESTIONS, TWO SENTENCES. A readiness check that reports one failure for two different
           # states tells whoever reads the log the wrong thing half the time. "The agent never answered"
@@ -909,26 +925,39 @@ jobs:
             docker logs --tail 50 libredb-ci-mtconnect-adapter
             exit 1
           fi
-          # The live check first: it is the only layer that can see a window read at connect going stale,
-          # and it prints its own count rather than a word, so a check that was deleted or could not run
-          # does not leave the same line behind as a run where every check passed.
-          # MTCONNECT_LIVE_REQUIRED turns a skip into a failure here. MEASURED while writing this file:
-          # with the published port set to a wrong one, every check skipped, the integration test still
-          # passed from its captures, and the step exited 0 - a step that reached no agent reported
-          # success. Without this flag the canary below is green, which is how it was found.
-          MTCONNECT_LIVE_REQUIRED=1 bun tests/live/mtconnect-live-check.ts
-          # And the same check under Node, which is what the contract asks for and what this file's own
-          # docblock describes: the provider's transport is the repository's own and both runtimes drive
-          # it, so a difference between them is a defect the Bun run alone cannot see. The Node run goes
-          # through `bun build --target=node` rather than Node's own TypeScript support, as
-          # `tests/live/oxia-live-check.ts` does, so the `@/` alias is resolved while bundling.
-          OUT="$(mktemp -d)"
-          bun build tests/live/mtconnect-live-check.ts --target=node --outfile "$OUT/live.mjs"
-          MTCONNECT_LIVE_REQUIRED=1 node "$OUT/live.mjs"
-          rm -rf "$OUT"
-          # Then the same captures the integration test replays, read against the agent that produced
-          # them: a capture taken from another build fails the digest case rather than drifting quietly.
-          bun tests/run-tests.ts tests/integration/db/mtconnect-provider.test.ts
+          # The server's credentials are made for this run and never leave it.
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export ADMIN_EMAIL=admin@libredb.org
+          admin_secret="$(openssl rand -hex 16)"
+          export ADMIN_PASSWORD="$admin_secret"
+          export USER_EMAIL=user@libredb.org
+          export USER_PASSWORD="$(openssl rand -hex 16)"
+          PORT=3031 node scripts/next-with-seed-assets.mjs start > "$RUNNER_TEMP/mtconnect-studio.log" 2>&1 &
+          server=$!
+          up=""
+          end=$((SECONDS + 120))
+          while [ "$SECONDS" -lt "$end" ]; do
+            if curl -fsS -o /dev/null http://127.0.0.1:3031/api/health; then
+              up=yes
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$up" ]; then
+            echo "NOT MEASURED: Studio did not answer /api/health on 127.0.0.1:3031 within 120 s, so the live check never ran."
+            tail -n 50 "$RUNNER_TEMP/mtconnect-studio.log"
+            exit 1
+          fi
+
+          # --strict, because a SKIP keeps the exit code at 0: if the digest export above were ever dropped, the
+          # digest item would skip, this step would stay green and nothing would have checked which agent the run
+          # measured. In CI an item that cannot run is a failure.
+          LIBREDB_LIVE_BASE_URL=http://127.0.0.1:3031 \
+          LIBREDB_LIVE_ADMIN_EMAIL="$ADMIN_EMAIL" \
+          LIBREDB_LIVE_ADMIN_PASSWORD="$admin_secret" \
+          LIBREDB_LIVE_MTCONNECT_HOST=127.0.0.1 \
+          LIBREDB_LIVE_MTCONNECT_PORT=17322 \
+            bun packages/provider-mtconnect/tests/live/mtconnect-live.ts --strict
 
       - name: Modbus live check
         run: |

@@ -17,7 +17,6 @@ export const LEGACY_LANGUAGE_EXECUTIONS = Object.freeze({
   milvusrpc: NO_TOOL_EXECUTION,
   modbusread: NO_TOOL_EXECUTION,
   mongo: MONGO_EXECUTION,
-  mtconnectread: NO_TOOL_EXECUTION,
   netconfrpc: NO_TOOL_EXECUTION,
   opcuaread: NO_TOOL_EXECUTION,
   oxiacli: NO_TOOL_EXECUTION,

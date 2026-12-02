@@ -2008,6 +2008,168 @@
       "legacy": "MCP answered a connection the egress rule refuses (DB_HTTP_BLOCK_PRIVATE_HOSTS) as the legacy provider's failure: the untrusted-data notice naming the Qdrant provider, then MCP_ENGINE_ERROR_PREFIX and BLOCKED_HOST, raised by httpOrigin through buildQdrantConnectionOptions (src/lib/db/providers/vector/qdrant/connection-options.ts@3752206fa).",
       "now": "Studio answers it in its own words, BLOCKED_HOST alone with no notice and no prefix (studioFailure in src/lib/mcp/output.ts), on run_qdrant_read and inspect_schema; the structured error, config, CONFIG_ERROR and not-sent, is unchanged.",
       "why": "The refusal is core's socket egress service's (packageSocketEgress in src/lib/provider-host/open-context.ts), recorded when raised and answered from that record (recordedSocketEgressRefusal in src/lib/provider-host/socket-egress-refusals.ts, through studioFailureAnswer in src/lib/api/package-errors.ts), whose sentence is one of the three constants of EGRESS_REFUSAL_SENTENCES in src/lib/db/http/egress-policy.ts, so it carries no text of the seed, the agent or the package."
+    },
+    {
+      "id": "mtconnect/egressLiteralOrder",
+      "engine": "mtconnect",
+      "surface": "egressLiteralOrder",
+      "openedBy": "#2916",
+      "legacy": "With a blocking egress decision, a private address literal as the host was refused before anything else of the connection was read (httpOrigin with the decision in src/lib/db/providers/industrial/mtconnect/connection-options.ts@4a746601f).",
+      "now": "The call's socket egress service refuses the literal when the package builds its transport, after the connection's path prefix and TLS rules, so a connection that also breaks one of those rules is refused with that rule's sentence first; nothing is sent on either.",
+      "why": "A package dials only through the egress service its call carries (packages/provider-mtconnect/src/egress.ts), which answers for the address when a socket is asked for."
+    },
+    {
+      "id": "mtconnect/agentRefusalSentence",
+      "engine": "mtconnect",
+      "surface": "agentRefusalSentence",
+      "openedBy": "#2916",
+      "legacy": "The agent's admission answered every guard or agent rule refusal under the code request with the rule's own sentence, which could quote the refused method, route, key or path value (src/lib/db/operations/mtconnectread-admission.ts and src/lib/db/providers/industrial/mtconnect/agent-statement.ts@4a746601f).",
+      "now": "Each refusal answers the code of the rule that refused it with the sentence the manifest declares for that code, which quotes no part of the request and ends with Nothing was sent; the verdict of every request of the corpus is unchanged, and the provider's own refusal after the device model read keeps its legacy sentence.",
+      "why": "A statement language stated as data declares one fixed sentence per refusal code (statementLanguageData.agent.request.readerRefusals), and an answered code may not repeat, so no admission answer quotes the request."
+    },
+    {
+      "id": "mtconnect/mcpReadPast",
+      "engine": "mtconnect",
+      "surface": "mcpReadPast",
+      "openedBy": "#2916",
+      "legacy": "run_mtconnect_read's read-past advice chose one sentence by the statement: the asset reads for an asset read, the sequence and the split for any other (readPast in src/lib/agent/languages/mtconnectread/mcp.ts@4a746601f).",
+      "now": "One sentence names both ways to read on: read /sample from the sequence after the last one returned or split the read by device or path, or read assets by type, by device or by id, since an MTConnect read is never paged.",
+      "why": "A declared MCP facet's readPast is one text filled with the rows shown; it reads no statement."
+    },
+    {
+      "id": "mtconnect/zeroDeadlineSentence",
+      "engine": "mtconnect",
+      "surface": "zeroDeadlineSentence",
+      "openedBy": "#2916",
+      "legacy": "An agent read that met its time budget was refused naming the budget in exact milliseconds (the time budget sentence in src/lib/db/providers/industrial/mtconnect/agent-read.ts@4a746601f).",
+      "now": "The budget is the call's deadline in whole seconds, so a read with less than half a second left names 0ms as its time budget and sends nothing.",
+      "why": "The package reads its time from the call's deadline, which the host hands it, and words it in whole seconds."
+    },
+    {
+      "id": "mtconnect/sourceRefusal",
+      "engine": "mtconnect",
+      "surface": "sourceRefusal",
+      "openedBy": "#2916",
+      "legacy": "A Source request for a data item or a condition was refused by the provider in MTConnect's sentence, Only an asset has a document, naming the kind (readObjectSource in src/lib/db/providers/industrial/mtconnect/index.ts@4a746601f).",
+      "now": "Studio's host refuses a Source request for a kind the engine's object model states no source for (request-source-not-stated) before the package is called, in Studio's own sentence; nothing is sent.",
+      "why": "The object model in the manifest states which kinds have a source, and the SDK holds every source call to it."
+    },
+    {
+      "id": "mtconnect/treeContainerPath",
+      "engine": "mtconnect",
+      "surface": "treeContainerPath",
+      "openedBy": "#2916",
+      "legacy": "A tree read with a container path of the wrong length was refused by the shared check assertContainerPathShape in src/lib/db/providers/industrial/mtconnect/index.ts@4a746601f, in that check's sentence.",
+      "now": "The SDK's tree check refuses a container path whose levels the engine's object model does not state (request-level-not-stated) before the package is called, and nothing is sent.",
+      "why": "The object model in the manifest states one exact container level, and the SDK holds every tree call to it."
+    },
+    {
+      "id": "mtconnect/hostTypedOptions",
+      "engine": "mtconnect",
+      "surface": "hostTypedOptions",
+      "openedBy": "#2916",
+      "legacy": "The provider read the connection's query timeout through its base provider, checked an agent read's budget with assertReadOnlyBudget, and refused an agent read on a handle not opened under the agent read-only profile with Read-only execution requires a provider opened under the agent read-only profile (src/lib/db/providers/industrial/mtconnect/index.ts@4a746601f).",
+      "now": "Studio's host types readOnly and the seed id as the open policy's members and the query timeout as the call's deadline, checks the budget, and refuses an agent read on a session not opened as a read-only statement session (request-read-only-not-opened) before the package is called, each in Studio's own sentence.",
+      "why": "The package receives the open policy, the budget and the deadline as the host built them, so it states no rule of its own for them."
+    },
+    {
+      "id": "mtconnect/mcpDescription",
+      "engine": "mtconnect",
+      "surface": "mcpDescription",
+      "openedBy": "#2916",
+      "legacy": "The run_mtconnect_read description of src/lib/agent/languages/mtconnectread/mcp.ts@4a746601f, whose account of the URL scrub named every character class it cuts.",
+      "now": "The description rendered from the package's statement language data, every legacy word kept but the URL scrub's account, cut to what it withholds, at most 1,800 code units.",
+      "why": "A declared MCP description is bounded at 1,800 code units."
+    },
+    {
+      "id": "mtconnect/agentModeWords",
+      "engine": "mtconnect",
+      "surface": "agentModeWords",
+      "openedBy": "#2916",
+      "legacy": "The posture qualifier and body of src/lib/agent/languages/mtconnectread/client.ts@4a746601f named this connection's agent-mode handle.",
+      "now": "The language data's qualifier and body name this connection's agent-mode session; every other word is the legacy pack's.",
+      "why": "Session is Studio's word for what an agent-mode connection holds; a handle is the legacy provider's own object."
+    },
+    {
+      "id": "mtconnect/agentSurfaceWording",
+      "engine": "mtconnect",
+      "surface": "agentSurfaceWording",
+      "openedBy": "#2916",
+      "legacy": "The console's refusal on an agent-mode handle ended so it is refused on an agent-mode handle; agent reads go through queryReadOnly (src/lib/db/providers/industrial/mtconnect/agent-surface.ts@4a746601f).",
+      "now": "It ends so it is refused on an agent-mode session; agent mode reads through Studio's read-only execute.",
+      "why": "A sentence a user reads names no method of the record."
+    },
+    {
+      "id": "mtconnect/grantReasonDocPath",
+      "engine": "mtconnect",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#2916",
+      "legacy": "The reasons of MTConnect's register row (packages/grant-register/src/register.json@4a746601f): writeReach named src/lib/db/providers/industrial/mtconnect/routes.ts, statementRead named docs/providers/mtconnect.md section 14.",
+      "now": "writeReach names the package's src/routes.ts, statementRead names packages/provider-mtconnect/docs/mtconnect.md, \"Agent mode and MCP\", and the languageSha256 reason adds that the reviewed digest covers the console data's nine route classes, each a read, with the language data; the grants are unchanged.",
+      "why": "The provider code and the per-engine doc moved into the package with the engine, and the digest covers the console data since #2966."
+    },
+    {
+      "id": "mtconnect/enginesCatalog",
+      "engine": "mtconnect",
+      "surface": "enginesCatalog",
+      "openedBy": "#2916",
+      "legacy": "MTConnect's row of GET /api/engines from src/lib/db/engine-declarations/mtconnect.json@4a746601f, which declares no object model, no request functions, no agent rail and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no requestFunctions, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model, the dialect's request functions (mtconnectTreeRequest for both forms), the language confirmation row (mtconnectread, reader names-no-operation, decides alone), the agent rail and the presentation the package declares, and explainReading either, a package record's.",
+      "why": "The package states each as manifest data; the confirmation gate reads MTConnect's statements by its statement language row, which decides alone, so the explain claim's reading reaches no MTConnect statement."
+    },
+    {
+      "id": "mtconnect/engineListOrder",
+      "engine": "mtconnect",
+      "surface": "engineListOrder",
+      "openedBy": "#2916",
+      "legacy": "MTConnect was listed in the bundled catalog's order, after SQL Server and before MySQL: GET /api/engines and MCP's read tool names (list_connections' read_tool enum ..., run_mongo_command, run_mtconnect_read, run_opcua_read, ...), from src/lib/db/engine-declarations/mtconnect.json@4a746601f among the bundled declarations.",
+      "now": "MTConnect is listed among the provider package engines, after MQTT and before Sparkplug B: ..., run_kafka_read, run_mqtt_read, run_mtconnect_read, run_sparkplug_read, run_weaviate_read.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order."
+    },
+    {
+      "id": "mtconnect/providerMetaCapabilities",
+      "engine": "mtconnect",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2916",
+      "legacy": "MTConnectProvider.getCapabilities and getLabels in src/lib/db/providers/industrial/mtconnect/index.ts@4a746601f: supportsInlineRowEdit, supportsTestDataGeneration, supportsResultPagination and tablesAreDerivedGroupings false, writeReach naming MTC_ROUTES, statementTerminator none, containerPathShapes exact and the statementLanguage label, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, writeReach, statementTerminator, containerPathShapes and the statementLanguage label left out, supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls session.",
+      "why": "Every reader of the false members asks === true (tablesAreDerivedGroupings in src/lib/agent/investigation.ts and context-snapshot.ts among them); statementTerminator is read only for SQL forms and an SQL editor language, neither of which MTConnect has, its tree click and Generate Request being its request functions; containerPathShapes is the body's objectModel's; write reach is the record's grant and the statement sentence the statement language data's, which the browser reads from GET /api/engines."
+    },
+    {
+      "id": "mtconnect/providerMetaDefaultPort",
+      "engine": "mtconnect",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2916",
+      "legacy": "MTConnectProvider.getCapabilities defaultPort 5000 (MTCONNECT_DEFAULT_PORT) in src/lib/db/providers/industrial/mtconnect/index.ts@4a746601f, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose row states 5000, not from provider-meta."
+    },
+    {
+      "id": "mtconnect/mcpProvenance",
+      "engine": "mtconnect",
+      "surface": "mcpProvenance",
+      "openedBy": "#2916",
+      "legacy": "MCP's untrusted-data notice named the MTConnect provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@4a746601f for the legacy provider.",
+      "now": "The notice names the MTConnect provider, from the provider package @libredb/provider-mtconnect and its version, so each answer's byte_size grows by the longer notice.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "mtconnect/generateRequestRoute",
+      "engine": "mtconnect",
+      "surface": "generateRequestRoute",
+      "openedBy": "#2916",
+      "legacy": "POST /api/db/objects/request refused MTConnect with 400 and NOT_WRITTEN_ON_SERVER_SENTENCE (src/app/api/db/objects/request/route.ts@4a746601f), since its dialect row named no request functions; no Studio caller asked it, because the browser wrote the tree click's and Generate Query's text itself with MTCONNECT_GENERATORS (src/lib/db/providers/industrial/mtconnect/generators.ts@4a746601f, through src/lib/db/query-generators/index.ts@4a746601f).",
+      "now": "The route answers 200 with the text the package's mtconnectTreeRequest writes, the same text MTCONNECT_GENERATORS wrote in the browser (GET /<device>/current after a comment naming the clicked item, measured on the pinned agent).",
+      "why": "Its one consumer is httpServerRequestWriter in src/hooks/server-request.ts, which Studio.tsx hands useTabManager as writeServerRequest, and whose fetchServerRequest (src/hooks/use-tab-manager.ts) asks it only where requestWrittenOnServer (src/lib/db/query-generators/index.ts) holds, that is where the dialect row names request functions; src/lib/provider-host/dialect-requests.ts documents the route as the standalone shell's way to a provider package's request text."
+    },
+    {
+      "id": "mtconnect/mcpEgressRefusal",
+      "engine": "mtconnect",
+      "surface": "mcpEgressRefusal",
+      "openedBy": "#2916",
+      "legacy": "MCP answered a connection the egress rule refuses (DB_HTTP_BLOCK_PRIVATE_HOSTS) as the legacy provider's failure: the untrusted-data notice naming the MTConnect provider, then MCP_ENGINE_ERROR_PREFIX and BLOCKED_HOST, raised by httpOrigin through mtconnectEndpoint (src/lib/db/providers/industrial/mtconnect/connection-options.ts@4a746601f).",
+      "now": "Studio answers it in its own words, BLOCKED_HOST alone with no notice and no prefix (studioFailure in src/lib/mcp/output.ts); the structured error, config, CONFIG_ERROR and not-sent, is unchanged.",
+      "why": "The refusal is core's socket egress service's (packageSocketEgress in src/lib/provider-host/open-context.ts), recorded when raised and answered from that record (recordedSocketEgressRefusal in src/lib/provider-host/socket-egress-refusals.ts, through studioFailureAnswer in src/lib/api/package-errors.ts), whose sentence is one of the three constants of EGRESS_REFUSAL_SENTENCES in src/lib/db/http/egress-policy.ts, so it carries no text of the seed, the agent or the package."
     }
   ]
 }

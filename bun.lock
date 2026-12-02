@@ -186,6 +186,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-mtconnect": {
+      "name": "@libredb/provider-mtconnect",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-qdrant": {
       "name": "@libredb/provider-qdrant",
       "version": "0.1.0",
@@ -617,6 +625,8 @@
     "@libredb/provider-loader": ["@libredb/provider-loader@file:src/lib/provider-loader", {}],
 
     "@libredb/provider-mqtt": ["@libredb/provider-mqtt@workspace:packages/provider-mqtt"],
+
+    "@libredb/provider-mtconnect": ["@libredb/provider-mtconnect@workspace:packages/provider-mtconnect"],
 
     "@libredb/provider-qdrant": ["@libredb/provider-qdrant@workspace:packages/provider-qdrant"],
 

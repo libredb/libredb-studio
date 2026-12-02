@@ -23,7 +23,6 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   modbus: null,
   mongodb: null,
   mssql: null,
-  mtconnect: null,
   mysql: null,
   neo4j: null,
   netconf: null,

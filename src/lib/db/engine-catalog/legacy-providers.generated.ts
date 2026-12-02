@@ -29,8 +29,6 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
   modbus: () => import("@/lib/db/providers/industrial/modbus/index").then((loaded) => loaded.MODBUS_LEGACY_PROVIDER),
   mongodb: () => import("@/lib/db/providers/document/mongodb/index").then((loaded) => loaded.MONGODB_LEGACY_PROVIDER),
   mssql: () => import("@/lib/db/providers/sql/mssql").then((loaded) => loaded.MSSQL_LEGACY_PROVIDER),
-  mtconnect: () =>
-    import("@/lib/db/providers/industrial/mtconnect/index").then((loaded) => loaded.MTCONNECT_LEGACY_PROVIDER),
   mysql: () => import("@/lib/db/providers/sql/mysql").then((loaded) => loaded.MYSQL_LEGACY_PROVIDER),
   neo4j: () => import("@/lib/db/providers/graph/neo4j/index").then((loaded) => loaded.NEO4J_LEGACY_PROVIDER),
   netconf: () => import("@/lib/db/providers/network/netconf/index").then((loaded) => loaded.NETCONF_LEGACY_PROVIDER),

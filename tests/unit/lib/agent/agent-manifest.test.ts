@@ -190,7 +190,6 @@ describe("the plan-estimate operation of each language", () => {
       modbusread: null,
       promql: null,
       opcuaread: null,
-      mtconnectread: null,
     });
     expect(Object.isFrozen(AGENT_PLAN_ESTIMATE_OPERATION)).toBe(true);
   });

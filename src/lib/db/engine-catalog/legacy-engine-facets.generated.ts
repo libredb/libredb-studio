@@ -20,7 +20,6 @@ import { MILVUS_ENGINE_FACETS } from "@/lib/db/providers/vector/milvus/engine-fa
 import { MODBUS_ENGINE_FACETS } from "@/lib/db/providers/industrial/modbus/engine-facets";
 import { MONGODB_ENGINE_FACETS } from "@/lib/db/providers/document/mongodb/engine-facets";
 import { MSSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/mssql-engine-facets";
-import { MTCONNECT_ENGINE_FACETS } from "@/lib/db/providers/industrial/mtconnect/engine-facets";
 import { MYSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/mysql-engine-facets";
 import { NEO4J_ENGINE_FACETS } from "@/lib/db/providers/graph/neo4j/engine-facets";
 import { NETCONF_ENGINE_FACETS } from "@/lib/db/providers/network/netconf/engine-facets";
@@ -58,7 +57,6 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   modbus: MODBUS_ENGINE_FACETS,
   mongodb: MONGODB_ENGINE_FACETS,
   mssql: MSSQL_ENGINE_FACETS,
-  mtconnect: MTCONNECT_ENGINE_FACETS,
   mysql: MYSQL_ENGINE_FACETS,
   neo4j: NEO4J_ENGINE_FACETS,
   netconf: NETCONF_ENGINE_FACETS,

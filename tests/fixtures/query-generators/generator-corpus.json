@@ -17,7 +17,6 @@
  "provider modbus": "f7d5199a2713e8e3857932f84878d841b7c95da23a7d071680ed18b94ea851fd",
  "provider mongodb": "9a6debfb4bf85735cf65eff65a4d2dc6d24600fb918f0c34fb89bf602233e76e",
  "provider mssql": "cb26f9caed3a8c4bc33e34beab06a745f7f6aa0a94f8f582b1f3e4d08135bffc",
- "provider mtconnect": "db22bc4bd14a8d204c0eb31820d30adf3613a551529de6fa76fb4e329528258d",
  "provider mysql": "549f0c1d78d3e3e2228955848f2246571dc1d0013252630760ea6260fed6092c",
  "provider neo4j": "6293b6da5d59c31ebedc63ac44f274277e0a335bcd13db16a11b905c5d73ebcb",
  "provider netconf": "bf0084e4355aed388c9a0ae24eb10ac0331a87485c7501e4f81259f853a9df19",

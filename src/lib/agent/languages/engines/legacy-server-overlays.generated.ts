@@ -17,7 +17,6 @@ import { MILVUS_SERVER_OVERLAY } from "@/lib/agent/languages/milvusrpc/engines/m
 import { MODBUS_SERVER_OVERLAY } from "@/lib/agent/languages/modbusread/engines/modbus";
 import { MONGODB_SERVER_OVERLAY } from "@/lib/agent/languages/mongo/engines/mongodb";
 import { MSSQL_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/mssql";
-import { MTCONNECT_SERVER_OVERLAY } from "@/lib/agent/languages/mtconnectread/engines/mtconnect";
 import { MYSQL_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/mysql";
 import { NEO4J_SERVER_OVERLAY } from "@/lib/agent/languages/cypher/engines/neo4j";
 import { NETCONF_SERVER_OVERLAY } from "@/lib/agent/languages/netconfrpc/engines/netconf";
@@ -51,7 +50,6 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   modbus: Object.freeze({ ...MODBUS_SERVER_OVERLAY }),
   mongodb: Object.freeze({ ...MONGODB_SERVER_OVERLAY }),
   mssql: Object.freeze({ ...MSSQL_SERVER_OVERLAY }),
-  mtconnect: Object.freeze({ ...MTCONNECT_SERVER_OVERLAY }),
   mysql: Object.freeze({ ...MYSQL_SERVER_OVERLAY }),
   neo4j: Object.freeze({ ...NEO4J_SERVER_OVERLAY }),
   netconf: Object.freeze({ ...NETCONF_SERVER_OVERLAY }),

@@ -211,8 +211,8 @@ export type DatabaseType =
   // observations, and its asset documents. One connection is one agent address, and `apiPath` holds the path prefix
   // a reverse proxy puts in front of it. There is no credential field: the agent's own interface takes none, and a proxy that asks for
   // Basic answers with an HTML 401 rather than an MTConnect document, which the provider reports as what it is.
-  // Read-only is structural rather than a mode: the request table holds nine routes and every one of them is a GET,
-  // so there is nothing to send that writes.
+  // Read-only is structural rather than a mode: its provider package's request table holds nine routes and every one
+  // of them is a GET, so there is nothing to send that writes.
   | "mtconnect"
   // Modbus TCP (#1723). A device or a gateway in front of serial devices, read only: the
   // encoder names four read function codes and device identification, and no code can build a

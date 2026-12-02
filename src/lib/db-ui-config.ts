@@ -8,7 +8,6 @@ import {
   MSSQLIcon,
   LibreDBIcon,
   ModbusIcon,
-  MtconnectIcon,
   NetconfIcon,
   OpcuaIcon,
   SnmpIcon,
@@ -194,13 +193,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // so the palette gains `slate` here (#1677). A steel grey is also the one colour a plant's
   // address space can carry without borrowing the mark of an engine beside it.
   opcua: branded(CONNECTION_FORM.opcua, OpcuaIcon, "text-hue-slate"),
-  // A mark drawn for Studio, never the MTConnect Institute's logo: a baseline with three samples on it.
-  // The step this hue never had, rather than a new colour. MEASURED on theme.css at 90881379: of nineteen base
-  // hues exactly two carried no `-alt` in either theme, `mist` and `slate`, and `slate`'s base is OPC UA's. The
-  // pairing says nothing about a provider family, which the palette itself shows: `mysql` and `kubernetes` share a
-  // hue across two families. `slate-alt` joined the identity steps with this entry and
-  // leaves both closest identity pairs exactly where they were (tests/unit/theme-accent-contrast.test.ts).
-  mtconnect: branded(CONNECTION_FORM.mtconnect, MtconnectIcon, "text-hue-slate-alt"),
   // A mark drawn for Studio, never the Modbus Organization's: a terminal block with three screws.
   // A NEW hue. Every base hue and every `-alt` step was an engine's by the time this one registered -
   // MTConnect took `slate-alt` while it was being built - so the palette gains `stone`. Of the four greys

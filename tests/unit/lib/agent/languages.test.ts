@@ -151,7 +151,6 @@ const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   milvusrpc: true,
   modbusread: true,
   mongo: true,
-  mtconnectread: true,
   netconfrpc: true,
   opcuaread: true,
   oxiacli: true,
@@ -560,7 +559,6 @@ describe("the client packs", () => {
       modbusread: null,
       promql: null,
       opcuaread: null,
-      mtconnectread: null,
     });
   });
 

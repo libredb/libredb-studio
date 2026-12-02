@@ -239,7 +239,6 @@ const EXPORTS: Readonly<Record<string, readonly string[]>> = {
   "src/lib/db/console/completion.ts": ["RouteCompletion", "routeCompletions", "routeListText"],
   "src/lib/db/console/dialect.ts": [
     "ConsoleDialectSpec",
-    "QueryKeySpec",
     "RequestRefusal",
     "RouteClass",
     "RouteSpec",

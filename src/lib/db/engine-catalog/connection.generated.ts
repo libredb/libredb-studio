@@ -35,7 +35,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   modbus: Object.freeze(["host", "port", "registerMap"] as const),
   mongodb: Object.freeze(["host", "port", "user", "password", "database", "connectionString", "authSource"] as const),
   mssql: Object.freeze(["host", "port", "user", "password", "database", "instanceName"] as const),
-  mtconnect: Object.freeze(["host", "port", "apiPath"] as const),
   mysql: Object.freeze(["host", "port", "user", "password", "database"] as const),
   neo4j: Object.freeze(["host", "port", "user", "password", "database"] as const),
   netconf: Object.freeze([
@@ -107,7 +106,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   ] as const),
   mongodb: Object.freeze([] as const),
   mssql: Object.freeze([] as const),
-  mtconnect: Object.freeze([] as const),
   mysql: Object.freeze([] as const),
   neo4j: Object.freeze([] as const),
   netconf: Object.freeze([
@@ -187,7 +185,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   }),
   mongodb: null,
   mssql: null,
-  mtconnect: null,
   mysql: null,
   neo4j: null,
   netconf: Object.freeze({
@@ -247,7 +244,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   modbus: Object.freeze({}),
   mongodb: Object.freeze({}),
   mssql: Object.freeze({}),
-  mtconnect: Object.freeze({}),
   mysql: Object.freeze({}),
   neo4j: Object.freeze({}),
   netconf: Object.freeze({}),

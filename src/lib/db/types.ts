@@ -1090,9 +1090,6 @@ export interface ProviderCapabilities {
    * `"firestore"` is the Firestore provider's: one statement of a read-only subset of the Admin SDK's query chain per
    * run, `db.collection(...)` and the rest of its chain.
    *
-   * `"mtconnect"` is the MTConnect provider's: one request line in the agent's own URL grammar per run, a route from
-   * a closed table of nine with GET implied, and no body on any of them.
-   *
    * Those arms are now records keyed by the dialects the bundled declarations state: a dialect a bundled declaration
    * states has its row in `QUERY_DIALECTS` (`src/lib/db/query-dialects.ts`) and `DIALECT_EDITORS`
    * (`src/lib/editor/dialect-editors.ts`) by construction, and does not compile until its row states request templates

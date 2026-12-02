@@ -286,7 +286,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("modbus")).toBe(agentLanguagePack("modbusread"));
     expect(agentEnginePack("prometheus")).toBe(agentLanguagePack("promql"));
     expect(agentEnginePack("opcua")).toBe(agentLanguagePack("opcuaread"));
-    expect(agentEnginePack("mtconnect")).toBe(agentLanguagePack("mtconnectread"));
   });
 
   test.each(SQL_ENGINES)("%s is the SQL pack member for member, with its own dialect on the server facet", (type) => {
@@ -410,7 +409,6 @@ describe("engineServerDialect", () => {
       "modbus",
       "prometheus",
       "opcua",
-      "mtconnect",
     ] as DatabaseType[]) {
       expect(Object.keys(engineServerOverlay(type))).toEqual([]);
     }
@@ -638,7 +636,6 @@ describe("the client dialect", () => {
       "modbus",
       "prometheus",
       "opcua",
-      "mtconnect",
     ] as const) {
       expect(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect).toBeUndefined();
     }

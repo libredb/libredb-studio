@@ -768,34 +768,6 @@ export const ModbusIcon: React.FC<IconProps> = ({ className, ...props }) => (
 );
 
 /**
- * A mark drawn for Studio, never the MTConnect Institute's logo or any vendor's asset.
- *
- * An agent answers with a sampled value per item per timestamp, so the mark is a baseline with
- * three samples standing on it at three heights: what a Sample document holds, rather than a
- * protocol badge.
- */
-export const MtconnectIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <path d="M3 19 H21" />
-    <path d="M7 19 V13" />
-    <path d="M12 19 V6" />
-    <path d="M17 19 V10" />
-    <circle cx="7" cy="11" r="1.4" />
-    <circle cx="12" cy="4" r="1.4" />
-    <circle cx="17" cy="8" r="1.4" />
-  </svg>
-);
-
-/**
  * NETCONF (#1724). A mark drawn for Studio and never a vendor's: a device with a configuration
  * tree above it, which is what this provider reads and the one thing every NETCONF device has.
  * The tree has one branch that forks, because a datastore holds modules and a module holds nodes,

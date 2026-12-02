@@ -43,7 +43,7 @@ until its engine moves into its own package, where it is rewritten from the pack
 | MQTT | `mqtt` | Key-Value (a broker's topic tree) | `mqtt-packet` (its parser only; the packets Studio sends are Studio's own) | None: no query console | [mqtt.md](../../packages/provider-mqtt/docs/mqtt.md) |
 | RabbitMQ | `rabbitmq` | Stream | none: the management HTTP API over the shared `node:http(s)` transport, and Studio's own read-only AMQP 0-9-1 client | A JSON stream read request | [rabbitmq.md](./rabbitmq.md) |
 | OPC UA | `opcua` | Industrial (address space) | `node-opcua-client` (pure JavaScript, `opc.tcp`) | JSON (read request) | [opcua.md](./opcua.md) |
-| MTConnect | `mtconnect` | Industrial (agent) | none: Studio's own client over the shared `node:http(s)` transport | A request line in the agent's own URL grammar | [mtconnect.md](./mtconnect.md) |
+| MTConnect | `mtconnect` | Industrial (agent) | none: the package's own client over the SDK's text transport | A request line in the agent's own URL grammar | [mtconnect.md](../../packages/provider-mtconnect/docs/mtconnect.md) |
 | Modbus | `modbus` | Industrial (device or gateway) | none: Studio's own client over a raw socket through the shared egress rule | One JSON read request against a register map the user supplies | [modbus.md](./modbus.md) |
 | NETCONF | `netconf` | Network (one device) | `ssh2` (the SSH transport only; Studio opens the socket and hands it over, and the NETCONF framing, requests and session are Studio's own) | One NETCONF read request per execution, no statement terminator | [netconf.md](./netconf.md) |
 | SNMP | `snmp` | Device (managed objects) | none: Studio's own client over UDP, through the shared egress rule | Four read words and a numbered name | [snmp.md](./snmp.md) |

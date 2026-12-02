@@ -13,7 +13,6 @@ import { QueryError } from "@/lib/db/errors";
  */
 export type {
   ConsoleDialectSpec,
-  QueryKeySpec,
   RouteClass,
   RouteSpec,
   ValidationPhase,
