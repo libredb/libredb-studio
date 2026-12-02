@@ -18,7 +18,7 @@ import { DatabaseConfigError } from "./errors";
  * The default port, from the Institute's quickstart and cppagent's README, and MEASURED on the
  * pinned image, whose `ExposedPorts` is `5000/tcp`.
  */
-export const MTCONNECT_DEFAULT_PORT = 5000;
+const MTCONNECT_DEFAULT_PORT = 5000;
 
 /** What the endpoint is read from: the open context's connection, TLS settings and tunnel. */
 export interface MtcConnectionInput {

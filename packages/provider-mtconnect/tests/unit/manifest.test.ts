@@ -12,8 +12,10 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -46,10 +48,11 @@ describe("the manifest", () => {
   });
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
-    // and its presentation, and the editor write path's proof, which names the package's own route table. The
-    // console data is already the declaration's and stays byte equal.
+    // Each difference is a fact the legacy provider stated in code or in the register: the tree click's request
+    // functions, its grants, its object model and its presentation, and the editor write path's proof, which names the
+    // package's own route table. The console data is already the declaration's and stays byte equal.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/dialect/requestFunctions (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -132,6 +135,17 @@ describe("the manifest", () => {
     if (proof === undefined) throw new Error("The manifest states no proof for the editor's write path.");
     const exported = (await import(`../../${proof.module}`)) as Record<string, unknown>;
     expect(exported[proof.symbol]).toBeDefined();
+  });
+
+  test("the entry's record carries the function table its manifest names", () => {
+    expect(checkProviderModule(record)).toEqual([]);
+    const { names, unread } = readFunctionSlots(engine);
+    expect(unread).toEqual([]);
+    expect(names).toEqual([
+      { slot: "/editor/dialect/requestFunctions/table", name: "mtconnectTreeRequest" },
+      { slot: "/editor/dialect/requestFunctions/select", name: "mtconnectTreeRequest" },
+    ]);
+    expect(Object.keys(record.functions?.mtconnect ?? {})).toEqual(["mtconnectTreeRequest"]);
   });
 
   test("the compatibility names the agent image Studio's compose file pins, by its digest", () => {

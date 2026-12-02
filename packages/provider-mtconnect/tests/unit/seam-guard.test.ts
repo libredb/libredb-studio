@@ -23,10 +23,11 @@ const STREAMS = '<?xml version="1.0"?><MTConnectStreams><Header nextSequence="2"
 describe("the read-only seam", () => {
   test("only client.ts sends, and every request it sends is a GET of a table route", async () => {
     expect(sources.length).toBeGreaterThan(5);
-    // A transport's request is called in client.ts and nowhere else.
-    expect(sources.filter((source) => /\.request\(/.test(source.text)).map((source) => source.name)).toEqual([
-      "client.ts",
-    ]);
+    // A transport's request is called in client.ts and nowhere else; agent-statement.ts's `MTCONNECT_AGENT_SENTENCES.request`
+    // is a sentence, not a request.
+    expect(
+      sources.filter((source) => /(?<!SENTENCES)\.request\(/.test(source.text)).map((source) => source.name),
+    ).toEqual(["client.ts"]);
     // The SDK's transport factory is named by the record's default alone.
     expect(
       sources.filter((source) => source.text.includes("createTextTransport")).map((source) => source.name),

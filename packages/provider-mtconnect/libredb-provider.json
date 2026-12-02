@@ -136,7 +136,11 @@
           "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null
+          "generators": null,
+          "requestFunctions": {
+            "table": "mtconnectTreeRequest",
+            "select": "mtconnectTreeRequest"
+          }
         },
         "language": {
           "queryLanguage": "json",
