@@ -139,15 +139,16 @@ describe("the request form and its reader", () => {
       return same ? [] : [{ request, legacy: verdict, reading }];
     });
     expect(differing).toEqual([]);
-    // The form's own steps keep the legacy codes and sentences: past the bound, and blank.
+    // The form's own steps: past the bound keeps the legacy code and sentence; blank text answers the code and the
+    // sentence the reader declares for blank text, where the legacy admission answered `request`, so one code names
+    // one sentence whichever step refuses it.
     expect(form.refusals.tooLong).toEqual({
       code: legacy.admission.tooLong.code,
       sentence: legacy.admission.tooLong.message,
     });
-    expect(form.refusals.empty).toEqual({
-      code: legacy.admission.empty.code,
-      sentence: legacy.admission.empty.message,
-    });
+    expect(legacy.admission.empty.code).toBe("request");
+    expect(form.refusals.empty).toEqual(form.readerRefusals?.answered.find(({ code }) => code === "empty") as never);
+    expect(admit(" \n")).toEqual({ admitted: false, refusal: "empty" });
     const long = `POST /v2/vectordb/collections/list\n{"dbName": "${"a".repeat(form.maxCharacters)}"}`;
     expect(admit(long)).toEqual({ admitted: false, refusal: "agent-too-large" });
     expect(admit('POST /v2/vectordb/collections/load\n{"collectionName": "docs"}')).toEqual({

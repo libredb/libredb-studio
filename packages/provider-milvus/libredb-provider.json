@@ -199,8 +199,8 @@
                 "sentence": "The request is longer than 4096 characters, the most an agent read takes: shorten it. Nothing was sent."
               },
               "empty": {
-                "code": "request",
-                "sentence": "The console text is empty: write a request line, a method and a route, and its JSON body. (line 1, column 1)"
+                "code": "empty",
+                "sentence": "The console text is empty: write a request line, a method and a route, and its JSON body. Agent mode on Milvus reads metadata only: POST /v2/vectordb/ databases/list, databases/describe, collections/list, collections/describe, collections/get_stats, collections/get_load_state, partitions/list, indexes/list, indexes/describe, aliases/list and aliases/describe. Nothing was sent."
               }
             },
             "reader": "milvusAgentRequest",
@@ -1210,7 +1210,7 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "d18a2287ebde744dbd333be996539d35abb3863101e6a0b40dcaed3e87dc6da9",
+          "languageSha256": "90698271008bf91a367712dcc149ebe9e402416781e2a124836e0ddf61278c10",
           "connectionFieldClasses": []
         },
         "reasons": {
