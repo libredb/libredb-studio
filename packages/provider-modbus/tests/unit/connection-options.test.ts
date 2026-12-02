@@ -7,12 +7,18 @@
  * to the modes the manifest declares, and these cases measure what it yields without opening anything.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { ConnectionFieldValues, TlsSettings, TunnelFarEnd } from "@libredb/provider-sdk/calls";
 import { modbusEndpoint, registerMapOf } from "../../src/connection-options";
 import { ModbusConfigError as DatabaseConfigError } from "../../src/errors";
 
-const PEM = ["-----BEGIN CERTIFICATE-----", "MIIBkTCB+w==", "-----END CERTIFICATE-----"].join("\n");
-const KEY = ["-----BEGIN PRIVATE KEY-----", "MIIBkTCB+w==", "-----END PRIVATE KEY-----"].join("\n");
+/**
+ * The panel's PEM texts, made at run time: the package carries each as the bytes of its text and never parses one, so
+ * any distinct text holds where each lands, and no key marker is written in the source.
+ */
+const CA = randomUUID();
+const PEM = randomUUID();
+const KEY = randomUUID();
 
 const input = (
   connection: Record<string, unknown> = { host: "plant.internal", port: 502 },
@@ -93,12 +99,12 @@ describe("the SSL / TLS panel reaches the dial", () => {
     // The refusal for exception 01 says a device "refused the certificate's role", so the client
     // pair is the half of the panel that sentence depends on.
     const endpoint = modbusEndpoint(
-      input(undefined, { mode: "verify-full", caCert: PEM, clientCert: PEM, clientKey: KEY }),
+      input(undefined, { mode: "verify-full", caCert: CA, clientCert: PEM, clientKey: KEY }),
     );
 
-    expect(endpoint.tls?.ca?.toString()).toContain("BEGIN CERTIFICATE");
-    expect(endpoint.tls?.cert?.toString()).toContain("BEGIN CERTIFICATE");
-    expect(endpoint.tls?.key?.toString()).toContain("BEGIN PRIVATE KEY");
+    expect(endpoint.tls?.ca).toEqual(Buffer.from(CA, "utf8"));
+    expect(endpoint.tls?.cert).toEqual(Buffer.from(PEM, "utf8"));
+    expect(endpoint.tls?.key).toEqual(Buffer.from(KEY, "utf8"));
   });
 
   test("half a client pair is refused rather than dialled with half of one", () => {
