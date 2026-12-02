@@ -101,5 +101,4 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
       dialect: Object.freeze({ catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" }),
     }),
   }),
-  weaviate: Object.freeze({ family: "weaviateapi", overlay: Object.freeze({}) }),
 } satisfies AgentEngineClientOverlays);

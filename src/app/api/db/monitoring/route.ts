@@ -104,9 +104,12 @@ export async function POST(req: NextRequest) {
         { scrub: connectionScrub, ownWords: engine.grants.ownWords, route: ROUTE },
         monitoringData,
       ),
+      // The specs only where there are some, as provider-meta states them (`recordCapabilities`): the browser lays this
+      // member over the declared capabilities (`withConnectedMaintenance` in src/lib/db/types.ts), where an empty record
+      // would replace declared specs that an absent member keeps.
       maintenance: {
         maintenanceOperations,
-        ...(maintenanceOperationSpecs === undefined ? {} : { maintenanceOperationSpecs }),
+        ...(Object.keys(maintenanceOperationSpecs ?? {}).length === 0 ? {} : { maintenanceOperationSpecs }),
       },
     });
   } catch (error) {

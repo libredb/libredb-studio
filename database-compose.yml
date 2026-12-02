@@ -2588,9 +2588,9 @@ services:
   # Cloud clusters are created with. Every server runs with
   # no vectorizer and API_BASED_MODULES_DISABLED, so /v1/meta lists no module and no request
   # can reach a model provider: an empty ENABLE_MODULES alone still loads every API-based
-  # module. Each server is seeded by a one-shot Python sidecar (docker/weaviate/seed.py, stdlib
+  # module. Each server is seeded by a one-shot Python sidecar (packages/provider-weaviate/tests/fixtures/docker/seed.py, stdlib
   # only). gRPC 50051, which the provider never dials, is not published, and no server has a
-  # data volume: removing its container resets it. docker/weaviate/README.md describes the
+  # data volume: removing its container resets it. packages/provider-weaviate/tests/fixtures/docker/README.md describes the
   # servers and the seeded collections.
   # ---------------------------------------------------------------------------------------
   weaviate:
@@ -2632,7 +2632,7 @@ services:
       weaviate:
         condition: service_healthy
     volumes:
-      - ./docker/weaviate:/seed:ro
+      - ./packages/provider-weaviate/tests/fixtures/docker:/seed:ro
     environment: *seed-env
     entrypoint: ["python", "/seed/seed.py"]
     command: ["--url", "http://weaviate:8080"]
@@ -2691,7 +2691,7 @@ services:
       weaviate-nographql:
         condition: service_healthy
     volumes:
-      - ./docker/weaviate:/seed:ro
+      - ./packages/provider-weaviate/tests/fixtures/docker:/seed:ro
     environment: *seed-env
     entrypoint:
       - sh
@@ -2706,14 +2706,14 @@ services:
 
   weaviate-keys:
     # Generates the root key and the TLS material into a named volume at first start
-    # (docker/weaviate/keys.sh), so no key and no private key is ever committed.
+    # (packages/provider-weaviate/tests/fixtures/docker/keys.sh), so no key and no private key is ever committed.
     image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
     container_name: libredb-weaviate-keys
     profiles: ["weaviate-secure"]
     restart: "no"
     volumes:
       - weaviate-keys:/keys
-      - ./docker/weaviate:/weaviate-scripts:ro
+      - ./packages/provider-weaviate/tests/fixtures/docker:/weaviate-scripts:ro
     entrypoint: ["sh", "/weaviate-scripts/keys.sh", "/keys"]
     <<: *vector-one-shot-limits
 
@@ -2803,7 +2803,7 @@ services:
       weaviate-tls:
         condition: service_healthy
     volumes:
-      - ./docker/weaviate:/seed:ro
+      - ./packages/provider-weaviate/tests/fixtures/docker:/seed:ro
       - weaviate-keys:/keys
     environment: *seed-env
     entrypoint:

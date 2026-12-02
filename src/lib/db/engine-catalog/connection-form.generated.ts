@@ -1416,35 +1416,4 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  weaviate: Object.freeze({
-    displayName: "Weaviate",
-    defaults: Object.freeze({ port: 8080 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([Object.freeze({ field: "password", text: "API key or token" })] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "host",
-          text: "A name or address, or a pasted http:// or https:// address such as a Weaviate Cloud endpoint, which is split into Host and Port. Studio dials this port only, never Weaviate's gRPC port 50051.",
-        }),
-        Object.freeze({
-          field: "password",
-          text: "Weaviate receives the API key or OIDC access token on every request, so a key needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection. A key for a user with only the viewer role is the safest choice.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze(["http", "https"] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
 });

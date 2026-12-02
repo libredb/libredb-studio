@@ -9,7 +9,6 @@ import { KUBERNETES_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/kubectl/destr
 import { INFLUXDB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/influxql/destructive";
 import { MILVUS_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/vector/milvus/destructive";
 import { QDRANT_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/vector/qdrant/destructive";
-import { WEAVIATE_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/weaviateapi/destructive";
 import {
   rowRefusal,
   rowTextByteLimit,
@@ -85,7 +84,6 @@ export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseTyp
   redis: REDIS_DESTRUCTIVE_VOCABULARY,
   s3: S3_DESTRUCTIVE_VOCABULARY,
   snmp: SNMP_DESTRUCTIVE_VOCABULARY,
-  weaviate: WEAVIATE_DESTRUCTIVE_VOCABULARY,
 };
 
 /**

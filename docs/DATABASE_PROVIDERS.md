@@ -293,7 +293,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | Neo4j | `neo4j` | Graph (Cypher over Bolt, read-only) | [providers/neo4j.md](./providers/neo4j.md) |
 | Milvus | `milvus` | Vector (Milvus REST v2 requests over gRPC) | [providers/milvus.md](./providers/milvus.md) |
 | Qdrant | `qdrant` | Vector (Qdrant REST requests, read-only) | [providers/qdrant.md](./providers/qdrant.md) |
-| Weaviate | `weaviate` | Vector (Weaviate REST requests, read-only) | [providers/weaviate.md](./providers/weaviate.md) |
+| Weaviate | `weaviate` | Vector (Weaviate REST requests, read-only) | [packages/provider-weaviate/docs/weaviate.md](../packages/provider-weaviate/docs/weaviate.md) |
 | Oxia | `oxia` | Key-Value (oxia client read commands over gRPC, read-only) | [providers/oxia.md](./providers/oxia.md) |
 | S3-compatible object storage | `s3` | Object storage (AWS CLI read commands over the S3 REST API, read-only) | [providers/s3.md](./providers/s3.md) |
 | Kubernetes | `kubernetes` | Platform (kubectl read commands over the API server's REST API, read-only) | [providers/kubernetes.md](./providers/kubernetes.md) |
@@ -551,7 +551,7 @@ examples live in their prime docs:
 - **Neo4j** (one read-only Cypher statement): [providers/neo4j.md](./providers/neo4j.md).
 - **Milvus** (one Milvus REST v2 request): [providers/milvus.md](./providers/milvus.md).
 - **Qdrant** (one Qdrant REST request): [providers/qdrant.md](./providers/qdrant.md).
-- **Weaviate** (one Weaviate REST request): [providers/weaviate.md](./providers/weaviate.md).
+- **Weaviate** (one Weaviate REST request): [packages/provider-weaviate/docs/weaviate.md](../packages/provider-weaviate/docs/weaviate.md).
 - **LibreDB** (one command: `get`, `put`, `delete`, `prefix` or `range`): [providers/libredb.md](./providers/libredb.md).
 - **Oxia** (one oxia client read command): [providers/oxia.md](./providers/oxia.md).
 - **S3-compatible object storage** (one AWS CLI read command, or Studio's own `preview`): [providers/s3.md](./providers/s3.md).

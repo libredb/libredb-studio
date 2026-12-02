@@ -191,7 +191,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "timeseries/prometheus/editor-language.ts",
       "vector/milvus/editor-language.ts",
       "vector/qdrant/editor-language.ts",
-      "vector/weaviate/editor-language.ts",
     ],
   },
   {
@@ -233,7 +232,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "timeseries/prometheus/engine-facets.ts",
       "vector/milvus/engine-facets.ts",
       "vector/qdrant/engine-facets.ts",
-      "vector/weaviate/engine-facets.ts",
     ],
   },
   {
@@ -289,7 +287,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "timeseries/prometheus/index.ts",
       "vector/milvus/index.ts",
       "vector/qdrant/index.ts",
-      "vector/weaviate/index.ts",
     ],
   },
   {
@@ -390,7 +387,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "timeseries/prometheus/generators.ts",
       "vector/milvus/generators.ts",
       "vector/qdrant/generators.ts",
-      "vector/weaviate/generators.ts",
     ],
   },
   {

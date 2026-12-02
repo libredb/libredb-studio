@@ -33,7 +33,6 @@ import { REDIS_SERVER_OVERLAY } from "@/lib/agent/languages/rediscli/engines/red
 import { S3_SERVER_OVERLAY } from "@/lib/agent/languages/s3api/engines/s3";
 import { SNMP_SERVER_OVERLAY } from "@/lib/agent/languages/snmpget/engines/snmp";
 import { TRINO_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/trino";
-import { WEAVIATE_SERVER_OVERLAY } from "@/lib/agent/languages/weaviateapi/engines/weaviate";
 
 /** Each legacy engine's agent server overlay, imported from its agent leg, read by `engines/server.ts`. */
 export const LEGACY_SERVER_OVERLAYS = Object.freeze({
@@ -69,5 +68,4 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   s3: Object.freeze({ ...S3_SERVER_OVERLAY }),
   snmp: Object.freeze({ ...SNMP_SERVER_OVERLAY }),
   trino: Object.freeze({ ...TRINO_SERVER_OVERLAY }),
-  weaviate: Object.freeze({ ...WEAVIATE_SERVER_OVERLAY }),
 } satisfies AgentEngineServerOverlays);

@@ -21,7 +21,6 @@ import { RABBITREAD_CLIENT_PACK } from "@/lib/agent/languages/rabbitread/client"
 import { REDISCLI_CLIENT_PACK } from "@/lib/agent/languages/rediscli/client";
 import { S3API_CLIENT_PACK } from "@/lib/agent/languages/s3api/client";
 import { SNMPGET_CLIENT_PACK } from "@/lib/agent/languages/snmpget/client";
-import { WEAVIATEAPI_CLIENT_PACK } from "@/lib/agent/languages/weaviateapi/client";
 
 /** Each module language's client facet, imported from its own client module, read by `languages/client.ts`. */
 export const LEGACY_LANGUAGE_CLIENT_PACKS = Object.freeze({
@@ -44,5 +43,4 @@ export const LEGACY_LANGUAGE_CLIENT_PACKS = Object.freeze({
   rediscli: REDISCLI_CLIENT_PACK,
   s3api: S3API_CLIENT_PACK,
   snmpget: SNMPGET_CLIENT_PACK,
-  weaviateapi: WEAVIATEAPI_CLIENT_PACK,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageClientPack>>);

@@ -676,6 +676,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["libsql"], line: '| "libsql"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["sqlite"], line: '| "sqlite"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["clickhouse"], line: '| "clickhouse"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -697,18 +699,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["etcd", "firestore", "netconf", "opcua", "oxia", "redis", "s3"],
     reason:
       "each legacy provider's getCapabilities() states a key scan: EtcdProvider's ETCD_KEY_SCAN, FirestoreProvider's FIRESTORE_KEY_SCAN, NetconfProvider's NETCONF_KEY_SCAN, OpcuaProvider's OPCUA_CAPABILITIES.keyScan (OPCUA_KEY_SCAN), OxiaProvider's OXIA_KEY_SCAN, RedisProvider's inline keyScan and S3Provider's S3_KEY_SCAN",
-  },
-  {
-    member: "engines[].cautions",
-    engines: ["modbus", "rabbitmq"],
-    reason:
-      "each legacy provider's connectWarnings() states a fixed caution sentence, which this member carries when it moves: ModbusProvider's empty register map caution and RabbitMQProvider's AMQP_PORT_EMPTY_CAUTION",
-  },
-  {
-    member: "engines[].cautions[].values",
-    engines: ["kubernetes"],
-    reason:
-      "KubernetesProvider's connectWarnings() states the count of discovery entries left out (connect-warnings.ts), a caution with one count value",
   },
   {
     member: "engines[].cautions[].sentenceOne",
@@ -866,28 +856,40 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       'RabbitMQ\'s legacy read request takes on every read an integer key in a range with a default, "limit" from 1 to RABBITMQ_READ_MAX_ROWS, default RABBITMQ_READ_DEFAULT_ROWS (src/lib/db/providers/stream/rabbitmq/limits.ts), refused with LIMIT_RANGE by src/lib/db/providers/stream/rabbitmq/request.ts',
   },
   {
-    member: "engines[].statementLanguageData.agent.mcp.text.readPast|#1",
-    engines: ["rabbitmq", "redis", "weaviate"],
+    member: "engines[].editor.dialect.requestFunctions",
+    engines: ["milvus", "qdrant"],
     reason:
-      "each legacy statement language's MCP facet words how to read past a cut result around the number of rows it returned, a text of parts with the shown fill when it moves: readPast of RABBITREAD_MCP_FACET, REDISCLI_MCP_FACET and WEAVIATEAPI_MCP_FACET, in each language's mcp.ts under src/lib/agent/languages/",
+      "each legacy vector generator writes the tree click and Generate Query from the collection's columns, the request functions' arguments when it moves: the Milvus and Qdrant rows of DIALECT_GENERATORS, written by vector/milvus/generators.ts and vector/qdrant/generators.ts",
   },
   {
-    member: "engines[].statementLanguageData.agent.mcp.text.readPast[]|agentTextFill",
-    engines: ["rabbitmq", "redis", "weaviate"],
+    member: "engines[].editor.language.consoleData.routes[].query[].words",
+    engines: ["qdrant"],
     reason:
-      "each legacy statement language's MCP facet words how to read past a cut result around the number of rows it returned, a text of parts with the shown fill when it moves: readPast of RABBITREAD_MCP_FACET, REDISCLI_MCP_FACET and WEAVIATEAPI_MCP_FACET, in each language's mcp.ts under src/lib/agent/languages/",
+      "Qdrant's legacy route table closes query keys to a set of words, the words this member states when it moves: the consistency and with keys of QDRANT_ROUTES' query specs (vector/qdrant/routes.ts)",
   },
   {
-    member: "engines[].statementLanguageData.agent.mcp.text.readPast[]|agentTextString",
-    engines: ["rabbitmq", "redis", "weaviate"],
+    member: "engines[].presentation.labels.tableStatsCaption",
+    engines: ["databend", "etcd", "milvus", "neo4j", "prometheus", "qdrant"],
     reason:
-      "each legacy statement language's MCP facet words how to read past a cut result around the number of rows it returned, a text of parts with the shown fill when it moves: readPast of RABBITREAD_MCP_FACET, REDISCLI_MCP_FACET and WEAVIATEAPI_MCP_FACET, in each language's mcp.ts under src/lib/agent/languages/",
+      "each legacy provider's labels state the caption of its Tables panel: the tableStatsCaption of the labels in sql/databend/labels.ts, keyvalue/etcd/labels.ts, vector/milvus/labels.ts, graph/neo4j/labels.ts and vector/qdrant/labels.ts, and of PrometheusProvider's labels (timeseries/prometheus/index.ts)",
   },
   {
-    member: "engines[].editor.language.consoleData",
-    engines: ["milvus", "qdrant", "weaviate"],
+    member: "engines[].statementLanguageData.agent.request.reader",
+    engines: ["milvus", "qdrant"],
     reason:
-      "each legacy console language holds its dialect and route table as code, the data this member states when it moves: MILVUS_CONSOLE and MILVUS_ROUTES (vector/milvus/routes.ts), QDRANT_CONSOLE and QDRANT_ROUTES (vector/qdrant/routes.ts), and WEAVIATE_CONSOLE and WEAVIATE_ROUTES (languages/weaviateapi/routes.ts), each composed in its editor-language.ts",
+      "each legacy console language's agent admission is its provider's own reader of the request text, the function this member names when it moves: readMilvusAgentStatement and readQdrantAgentStatement, read by operations/milvusrpc-admission.ts and operations/qdrantapi-admission.ts",
+  },
+  {
+    member: "engines[].statementLanguageData.agent.request.readerRefusals",
+    engines: ["milvus", "qdrant"],
+    reason:
+      "each legacy console language's reader answers its refusals by code, the codes and sentences this member declares when it moves: MilvusAgentRefusalCode and QdrantAgentRefusalCode in vector/milvus/metadata-request.ts and vector/qdrant/metadata-request.ts",
+  },
+  {
+    member: "engines[].statementLanguageData.agent.request|text",
+    engines: ["milvus", "qdrant"],
+    reason:
+      "each legacy console language's agent request is one console text read by its reader, not a JSON object, the text form this member states when it moves: operations/milvusrpc-admission.ts and operations/qdrantapi-admission.ts admit a text of at most 4,096 characters",
   },
   {
     member: "engines[].connection.declaredFields[].dialog.control|select",

@@ -104,5 +104,4 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     seedCheck: null,
   }),
   trino: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  weaviate: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
 });

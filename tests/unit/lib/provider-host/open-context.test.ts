@@ -379,6 +379,35 @@ describe("the open context of a provider package's engine", () => {
   });
 });
 
+describe("the read-only switch a package's open is handed", () => {
+  test("the policy refuses writes exactly where the connection's read-only switch is on, whatever the session", () => {
+    const refuseWrites = (fields: Record<string, unknown>, execution: Record<string, unknown>) =>
+      packageOpenContext({
+        connection: connectionOf(plain, fields),
+        engine: plain,
+        execution,
+        deadline: Date.now() + 1000,
+        signal,
+      }).policy.refuseWrites;
+    // The switch is the connection's own mode (a seed's `readOnly: true`, the dialog's toggle), not the session's: an
+    // editor session on a read-only connection refuses writes, and a read-only agent session on a writable one does not
+    // on that account.
+    for (const execution of [{}, { readOnly: true }, { readOnly: true, sendsStatements: true }]) {
+      expect({ execution, refuseWrites: refuseWrites({ readOnly: true }, execution) }).toEqual({
+        execution,
+        refuseWrites: true,
+      });
+      for (const fields of [{}, { readOnly: false }, { readOnly: "true" }]) {
+        expect({ execution, fields, refuseWrites: refuseWrites(fields, execution) }).toEqual({
+          execution,
+          fields,
+          refuseWrites: false,
+        });
+      }
+    }
+  });
+});
+
 describe("the seed id a package's open is handed", () => {
   test("the open context carries the seed's id exactly where the connection is the operator's seed of that id", () => {
     const open = (id: string) =>

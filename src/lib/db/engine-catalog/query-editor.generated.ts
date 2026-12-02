@@ -147,15 +147,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     historyMask: null,
     generators: null,
   }),
-  weaviate: Object.freeze({
-    tabType: "weaviate",
-    offersColumnProfiling: false,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
-    offersSqlExport: false,
-    historyMask: null,
-    generators: null,
-  }),
 });
 
 /** Each tab type's editor language, `editor.language.monacoId`, read by `DIALECT_EDITORS` (CONTRACT.md, M-77). */
@@ -180,7 +171,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   s3: Object.freeze({ monacoId: "s3" }),
   snmp: Object.freeze({ monacoId: "json" }),
   sql: Object.freeze({ monacoId: "sql" }),
-  weaviate: Object.freeze({ monacoId: "weaviate" }),
 });
 
 /** Each editor language's accent, console and console data, `editor.language`, read by `EDITOR_LANGUAGES`. */
@@ -328,5 +318,4 @@ export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({
   redis: Object.freeze({ accent: "border-hue-fuchsia/40", console: false }),
   s3: Object.freeze({ accent: "border-hue-indigo-alt/40", console: false }),
   sql: Object.freeze({ accent: "border-hue-blue/40", console: false }),
-  weaviate: Object.freeze({ accent: "border-hue-lime-alt/40", console: true }),
 });

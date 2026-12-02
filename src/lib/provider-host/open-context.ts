@@ -63,9 +63,11 @@
  *   (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts), clause C-78; `readOnly` alone where the caller
  *   asks for `readOnly` without `sendsStatements`, the factory's read-only metadata session
  *   (`getOrCreateReadOnlyMetadataSession`), clause C-66; and neither otherwise: the editor's, the metadata session's
- *   and Test Connection's; the caller's file-access posture as a definite boolean, no write refusal (a read-only
- *   connection never reaches the open, since no package's engine keeps that mode, and a read-only statement session's
- *   boundary is the package's, clause C-78), the operator's grant (`managed`) and the literal seed file marker.
+ *   and Test Connection's; the caller's file-access posture as a definite boolean; the write refusal (`refuseWrites`)
+ *   exactly where the connection's own read-only switch is on (`readOnly: true`, a seed's or the dialog's), whatever
+ *   the session, since an engine whose grants reach no write keeps that mode and its package reads it (Weaviate's
+ *   read-only seed stage refuses a seed whose key resolved to nothing), while a read-only statement session's
+ *   boundary is the package's, clause C-78; the operator's grant (`managed`) and the literal seed file marker.
  * - `pool`: core's defaults for a session every caller shares, or the owner's share for an owned one
  *   (docs/GOVERNANCE.md#per-user-providers), or the smaller pool the open asks for, the metadata session's, shared or
  *   owned alike (`PackageOpenRequest.pool`; docs/providers/CONTRACT.md, clause C-66).
@@ -375,7 +377,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
       readOnly,
       sendsStatements: readOnly && execution.sendsStatements === true,
       allowExternalFileAccess: execution.allowExternalFileAccess === true,
-      refuseWrites: false,
+      refuseWrites: connection.readOnly === true,
       managed: connection.managed === true,
       literalSeedFile: connection[LITERAL_SEED_FILE] === true,
     },

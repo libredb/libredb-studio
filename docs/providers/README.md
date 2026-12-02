@@ -35,7 +35,7 @@ until its engine moves into its own package, where it is rewritten from the pack
 | Neo4j | `neo4j` | Graph | `neo4j-driver-lite` (pure JavaScript, Bolt) | Cypher (read-only) | [neo4j.md](./neo4j.md) |
 | Milvus | `milvus` | Vector | `@grpc/grpc-js` (pure JavaScript, gRPC) | Milvus REST v2 requests (read routes) | [milvus.md](./milvus.md) |
 | Qdrant | `qdrant` | Vector | none, REST over the shared `node:http(s)` transport | Qdrant REST requests (read routes) | [qdrant.md](./qdrant.md) |
-| Weaviate | `weaviate` | Vector | none, REST (and GraphQL below 1.39.7) over the shared `node:http(s)` transport | Weaviate REST requests (read routes) | [weaviate.md](./weaviate.md) |
+| Weaviate | `weaviate` | Vector | none, REST (and GraphQL below 1.39.7) over the SDK's text transport | Weaviate REST requests (read routes) | [weaviate.md](../../packages/provider-weaviate/docs/weaviate.md) |
 | InfluxDB (InfluxQL) | `influxdb` | Time series | none, HTTP over the shared `node:http(s)` transport | InfluxQL (read-only) | [influxdb.md](./influxdb.md) |
 | InfluxDB 3 (SQL) | `influxdb3` | Time series | none, HTTP over the shared `node:http(s)` transport | SQL (Apache DataFusion, read-only) | [influxdb3.md](./influxdb3.md) |
 | S3-compatible object storage | `s3` | Object storage | none, REST over the shared `node:http(s)` transport, signed by Studio's own SigV4 code; `hyparquet` for Parquet previews | AWS CLI read commands (a subset, read-only) | [s3.md](./s3.md) |
@@ -419,7 +419,7 @@ Their keys and certificates are generated into a volume by the `qdrant-keys` one
 
 **Weaviate has three more servers behind `weaviate-matrix` and two keyed ones behind `weaviate-secure`, and the plain `weaviate` service takes no key and no TLS.**
 `weaviate` (1.40.2) is seeded by its `weaviate-seed` one-shot; `weaviate-1-37` (1.37.4, port 18281), `weaviate-1-38` (1.38.22, port 18285) and `weaviate-nographql` (1.40.2 with GraphQL disabled, port 18282) sit behind `weaviate-matrix`, one per server shape the provider reads, and `weaviate-auth` (port 18283, API keys and RBAC) and `weaviate-tls` (port 18284, Weaviate's own TLS listener) behind `weaviate-secure`, each with a database user that holds only the `viewer` role.
-Their root key and certificate are generated into a volume by the `weaviate-keys` one-shot and never committed; [`docker/weaviate/README.md`](../../docker/weaviate/README.md) says how to start and seed each, how to copy the keys out, and what every seeded collection is for.
+Their root key and certificate are generated into a volume by the `weaviate-keys` one-shot and never committed; [`packages/provider-weaviate/tests/fixtures/docker/README.md`](../../packages/provider-weaviate/tests/fixtures/docker/README.md) says how to start and seed each, how to copy the keys out, and what every seeded collection is for.
 
 **InfluxDB has one more fixture behind a profile of its own, and the three plain services take no TLS.**
 `influxdb1`, `influxdb2` and `influxdb3` are seeded by the `influxdb-seed` one-shot, which writes the `home` sample with timestamps in the last 25 hours, the fixed `edge` measurements, the 1.x user `reader` and the 2.x read-only token; `influxdb3-filelimit` (port 8182, `--query-file-limit 1`) sits behind the profile `influxdb-filelimit` and is seeded from the host.

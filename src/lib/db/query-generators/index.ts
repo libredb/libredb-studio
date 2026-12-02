@@ -30,7 +30,6 @@ import { INFLUXQL_GENERATORS } from "@/lib/db/providers/timeseries/influxdb/infl
 import { PROMQL_GENERATORS } from "@/lib/db/providers/timeseries/prometheus/generators";
 import { MILVUS_GENERATORS } from "@/lib/db/providers/vector/milvus/generators";
 import { QDRANT_GENERATORS } from "@/lib/db/providers/vector/qdrant/generators";
-import { WEAVIATE_GENERATORS } from "@/lib/db/providers/vector/weaviate/generators";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import type { BundledQueryDialect } from "@/lib/db/query-dialects";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -69,7 +68,6 @@ const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   etcd: ETCD_GENERATORS,
   milvus: MILVUS_GENERATORS,
   qdrant: QDRANT_GENERATORS,
-  weaviate: WEAVIATE_GENERATORS,
   oxia: OXIA_GENERATORS,
   firestore: FIRESTORE_GENERATORS,
   rabbitmq: RABBITMQ_GENERATORS,
