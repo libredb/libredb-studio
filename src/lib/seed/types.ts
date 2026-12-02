@@ -1,3 +1,4 @@
+import type { SeedCheckEntry } from "@libredb/provider-sdk/calls";
 import type { FieldName } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
 import type { EngineGrants } from "@/lib/db/claim-grants";
@@ -20,6 +21,9 @@ import {
 import { SEED_ONLY_FIELDS, type SeedOnlyFields, seedOnlyRefusal } from "@/lib/db/connection-fields";
 import { isCredentialReference, isResolvableSeedField } from "./credential-resolver";
 import { connectionStringFor } from "@/lib/db/connection-string";
+import { connectionTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
+import { checkPackageSeed } from "@/lib/provider-host/package-functions";
+import { CONNECTION_FIELDS, type SecretFieldRecord } from "@/lib/storage/secret-fields";
 
 // SSLMode matches the union in src/lib/types.ts — NO 'prefer'. Kept in step BY HAND: a zod
 // enum is a value, so a mode missing here is not a compile error, it is a seed file the
@@ -737,24 +741,6 @@ export type SeedFileConnection = SeedConnection | PackageSeedConnection;
 export const isBundledSeedConnection = (conn: SeedFileConnection): conn is SeedConnection => isDatabaseType(conn.type);
 
 /**
- * The load's refusal of every entry of an engine whose package names a seed check
- * (`connection.connectionString.seedCheck`, docs/providers/CONTRACT.md, clause M-43): Studio binds no function of a
- * package (clause C-99), so it cannot run the check, and an entry the check would read is not loaded rather than loaded
- * unchecked, as the dialog refuses a field whose rule names a check (`unboundCheckSentence` in
- * src/lib/db/connection-form.ts).
- */
-function refuseUnboundSeedCheck(engine: EngineRecord) {
-  return (conn: { readonly id: string; readonly type: string }, ctx: z.RefinementCtx): void => {
-    if (engine.client.connectionString.seedCheck === null) return;
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: `Seed connection "${conn.id}" is refused: the ${conn.type} engine's provider package names a seed check, and this LibreDB Studio runs no function of a provider package, so it cannot check the connection before it opens and does not load it.`,
-      path: ["type"],
-    });
-  };
-}
-
-/**
  * Whether a seed entry's value of `field` is the value the package receives, and so is judged whole by the load's
  * checks of a provider package engine's entry. A credential reference written in a field the resolver resolves
  * (`isResolvableSeedField`), in a file not read in literal mode (`literalValues`, SEED_LITERAL_VALUES), names a value
@@ -766,6 +752,122 @@ function judgedWhole(values: Readonly<Record<string, unknown>>, literalValues: b
     const value = values[field];
     if (literalValues || !isResolvableSeedField(field)) return true;
     return typeof value !== "string" || !isCredentialReference(value);
+  };
+}
+
+/** The members a seed entry of a provider package's engine may write that its seed check reads beyond its own fields. */
+const SEED_CHECK_COMMON_MEMBERS: readonly string[] = ["mcp", "agentUser", "agentPassword"];
+
+/**
+ * The members a seed check of `engine`, a provider package's engine, reads, in this order: its own
+ * (`packageSeedFields`), then `mcp`, `agentUser` and `agentPassword`. A refusal of the check names one of them.
+ */
+function seedCheckMembers(engine: EngineRecord): readonly string[] {
+  return [...new Set([...packageSeedFields(engine), ...SEED_CHECK_COMMON_MEMBERS])];
+}
+
+/**
+ * Whether `member` is of the secret class for `engine`: a member core's connection map classifies `secret` (a
+ * password, a private key, an agent password, a connection string, among them), or a field the engine declares for
+ * itself that Studio grants the secret class (`grants.connectionFieldClasses`).
+ */
+function isSecretMember(engine: EngineRecord, member: string): boolean {
+  if (Object.hasOwn(CONNECTION_FIELDS, member))
+    return CONNECTION_FIELDS[member as keyof DatabaseConnection] === "secret";
+  return engine.grants.connectionFieldClasses.some(
+    ({ field, class: granted }) => field === member && granted === "secret",
+  );
+}
+
+/** `value` copied and frozen with every object and list it holds, so nothing handed shares an object with the entry. */
+function deepFrozenCopy<T>(value: T): T {
+  const copy = structuredClone(value);
+  const pending: unknown[] = [copy];
+  while (pending.length > 0) {
+    const next = pending.pop();
+    if (typeof next !== "object" || next === null) continue;
+    Object.freeze(next);
+    pending.push(...Object.values(next));
+  }
+  return copy;
+}
+
+/**
+ * What the seed check of `engine` is handed for the parsed entry `conn`, of a file read in literal mode or not
+ * (`literalValues`), as one deep-frozen record (the SDK's `SeedCheckEntry`), each list in the order of `members`:
+ * - `fields`: each member the entry writes that is judged whole (`judgedWhole`) and not of the secret class
+ *   (`isSecretMember`), as the file writes it;
+ * - `unjudged`: each member the entry writes that is not judged whole, a credential reference Studio resolves after
+ *   the load, by name, its text never handed;
+ * - `nonBlankSecrets`: each member of the secret class the entry writes as a text that is not blank, read as the
+ *   bundled engines' seed checks read a secret (absent or only white space is blank), a reference among them, by name,
+ *   its value never handed.
+ */
+function seedCheckEntry(
+  engine: EngineRecord,
+  conn: PackageSeedConnection,
+  literalValues: boolean,
+  members: readonly string[],
+): SeedCheckEntry {
+  const values: Readonly<Record<string, unknown>> = conn;
+  const whole = judgedWhole(values, literalValues);
+  const fields: Record<string, unknown> = {};
+  const unjudged: string[] = [];
+  const nonBlankSecrets: string[] = [];
+  for (const member of members) {
+    const value = values[member];
+    if (value === undefined) continue;
+    if (!whole(member)) unjudged.push(member);
+    if (isSecretMember(engine, member)) {
+      if (typeof value === "string" && value.trim() !== "") nonBlankSecrets.push(member);
+      continue;
+    }
+    if (whole(member)) fields[member] = value;
+  }
+  return deepFrozenCopy({ fields, unjudged, nonBlankSecrets });
+}
+
+/**
+ * The load's refusals by the seed check of `engine`, a provider package's engine
+ * (`connection.connectionString.seedCheck`), for a file read in literal mode or not (`literalValues`): the check runs
+ * on Studio's server through the package's function table (`checkPackageSeed` in
+ * src/lib/provider-host/package-functions.ts), once per entry of the engine at each parse, handed `seedCheckEntry`'s
+ * record. An engine that names no check is not called.
+ *
+ * Each refusal is one issue at the field it names, in the check's order: in the check's own sentence, the "Nothing was
+ * sent." ending cut (`atLoad`), where the record's grant of its package's own words is `"scrubbed"`, through core's
+ * scrub of the entry's secret-class values (`connectionTextScrub`), so a sentence holding one is withheld whole; and
+ * in Studio's sentence naming the field alone where it is `"code-only"`. A check that failed refuses the entry once,
+ * at its type, in Studio's sentence naming the engine, never the value or anything the check wrote.
+ */
+function refuseBySeedCheck(engine: EngineRecord, literalValues: boolean) {
+  return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
+    if (engine.client.connectionString.seedCheck === null) return;
+    const members = seedCheckMembers(engine);
+    const checked = checkPackageSeed(engine, seedCheckEntry(engine, conn, literalValues, members), members);
+    if (checked.kind === "failed") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Seed connection "${conn.id}" is refused: the ${engine.id} engine's provider package's seed check failed, so this LibreDB Studio cannot check the connection before it opens and does not load it.`,
+        path: ["type"],
+      });
+      return;
+    }
+    if (checked.refusals.length === 0) return;
+    const scrub =
+      engine.grants.ownWords === "scrubbed"
+        ? connectionTextScrub(conn as unknown as SecretFieldRecord, undefined, "any")
+        : null;
+    for (const { field, sentence } of checked.refusals) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          scrub === null
+            ? `Seed connection "${conn.id}": ${field} is refused by the ${engine.id} engine's provider package's seed check.`
+            : `Seed connection "${conn.id}": ${field} is refused: ${scrubProviderText(scrub, atLoad(sentence))}`,
+        path: [field],
+      });
+    }
   };
 }
 
@@ -846,7 +948,7 @@ const PACKAGE_SEED_SCHEMAS: Readonly<Record<"resolved" | "literal", WeakMap<Engi
  *   engine declares for itself (its grants' `connectionFieldClasses`, which list every one) as optional text, so zod
  *   keeps it for the copy rather than stripping a name core's schema does not hold;
  * - `entry`: `fields` with the engine's own rules, in this order: its field rules in that mode (`refuseByFieldRules`), its
- *   declared choices of each select field in that mode (`refuseUndeclaredChoices`), its seed check (`refuseUnboundSeedCheck`), the agent credential and read-only refusals over the record's grants
+ *   declared choices of each select field in that mode (`refuseUndeclaredChoices`), its seed check in that mode (`refuseBySeedCheck`), the agent credential and read-only refusals over the record's grants
  *   (`servedGrants`), and the read-only credential refusal over the record's declared warnings (clause M-30). No
  *   bundled table is read: an entry of a package's engine is checked by what its package declares and Studio grants.
  *   Its MCP opt-in is kept as written and decided by MCP itself, by the same grants, when it lists or opens the
@@ -866,7 +968,7 @@ function packageSeedSchema(engine: EngineRecord, literalValues: boolean): Packag
   const entry = fields
     .superRefine(refuseByFieldRules(engine, literalValues))
     .superRefine(refuseUndeclaredChoices(engine, literalValues))
-    .superRefine(refuseUnboundSeedCheck(engine))
+    .superRefine(refuseBySeedCheck(engine, literalValues))
     .superRefine(refuseInvalidAgentCredential(servedGrants))
     .superRefine(refuseReadOnlyWhereOpen(servedGrants))
     .superRefine(refuseReadOnlyCredential(servedReadOnlySeedRefusal));

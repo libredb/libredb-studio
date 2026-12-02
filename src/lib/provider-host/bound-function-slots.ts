@@ -1,11 +1,12 @@
 /**
  * The function table slots Studio calls a package's function for (docs/providers/CONTRACT.md, clauses M-32 and M-68):
- * of the sixteen slots the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the thirteen of an engine's agent
- * overlay, its statement language's request reader and the two request functions of its editor's dialect row, the
- * twelve ./package-functions binds: the nine `callPackageFunction` calls for the agent overlay, the four catalog
- * composers, the schema fold, the two profile shape tests, the statistics builder and the capture builder; the request
- * reader `readPackageRequest` calls; and the two request functions of the editor's dialect row `callPackageFunction`
- * calls for ./dialect-requests; each a slot whose answer form the SDK states (`FUNCTION_ANSWER_FORMS`).
+ * of the seventeen slots the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the thirteen of an engine's agent
+ * overlay, its statement language's request reader, the two request functions of its editor's dialect row and its
+ * connection string's seed check, the thirteen ./package-functions binds: the nine `callPackageFunction` calls for the
+ * agent overlay, the four catalog composers, the schema fold, the two profile shape tests, the statistics builder and
+ * the capture builder; the request reader `readPackageRequest` calls; the two request functions of the editor's
+ * dialect row `callPackageFunction` calls for ./dialect-requests; and the seed check `checkPackageSeed` calls for the
+ * seed load (src/lib/seed/types.ts); each a slot whose answer form the SDK states (`FUNCTION_ANSWER_FORMS`).
  *
  * A package engine that states a name at any other slot of the table, a retry, a row mapper or a grounding derivation,
  * is refused at admission's step 3, before any of its code runs, as `PROVIDER_SCHEMA_INVALID`,
@@ -31,6 +32,7 @@ export const BOUND_FUNCTION_SLOTS: readonly AnsweredFunctionSlot[] = Object.free
   "/statementLanguageData/agent/request/reader",
   "/editor/dialect/requestFunctions/table",
   "/editor/dialect/requestFunctions/select",
+  "/connection/connectionString/seedCheck",
 ]);
 
 /**
