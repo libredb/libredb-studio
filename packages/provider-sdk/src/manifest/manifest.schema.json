@@ -1783,7 +1783,7 @@
       "additionalProperties": false
     },
     "declaredTextControl": {
-      "description": "A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: a touch keyboard offers digits. compact: the smaller box with no icon.",
+      "description": "A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: a touch keyboard offers digits.",
       "type": "object",
       "properties": {
         "kind": {
@@ -1798,12 +1798,9 @@
         },
         "numeric": {
           "type": "boolean"
-        },
-        "compact": {
-          "type": "boolean"
         }
       },
-      "required": ["kind", "typing", "monospace", "numeric", "compact"],
+      "required": ["kind", "typing", "monospace", "numeric"],
       "additionalProperties": false
     },
     "declaredTextareaControl": {

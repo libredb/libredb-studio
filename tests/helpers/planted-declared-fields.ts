@@ -43,7 +43,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       class: "secret",
       label: "Tenant phrase",
       dialog: {
-        control: { kind: "text", typing: "verbatim", monospace: true, numeric: false, compact: false },
+        control: { kind: "text", typing: "verbatim", monospace: true, numeric: false },
         save: "nonEmpty",
         icon: "key",
       },
@@ -59,7 +59,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       class: "public",
       label: "View note",
       dialog: {
-        control: { kind: "text", typing: "free", monospace: false, numeric: false, compact: false },
+        control: { kind: "text", typing: "free", monospace: false, numeric: false },
         save: "trimmed",
         icon: null,
       },
@@ -69,7 +69,7 @@ export function withPlantedDeclaredFields(engine: EditableEngine): void {
       class: "identity",
       label: "Plan note",
       dialog: {
-        control: { kind: "text", typing: "free", monospace: false, numeric: false, compact: false },
+        control: { kind: "text", typing: "free", monospace: false, numeric: false },
         save: "typed",
         icon: null,
       },

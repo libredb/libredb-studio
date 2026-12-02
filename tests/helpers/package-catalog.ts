@@ -547,7 +547,7 @@ export interface PlantedDeclaredField {
 
 /** The dialog of a planted declared field that states none: a free text box, saved as typed, with no icon. */
 export const PLANTED_TEXT_DIALOG: DeclaredFieldDialog = Object.freeze({
-  control: Object.freeze({ kind: "text", typing: "free", monospace: false, numeric: false, compact: false }),
+  control: Object.freeze({ kind: "text", typing: "free", monospace: false, numeric: false }),
   save: "typed",
   icon: null,
 });

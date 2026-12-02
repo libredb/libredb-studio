@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "05c7816915126a24e49062716b7c9cafb0d589b27095965b0e46c9418b63400b";
+export const MANIFEST_SCHEMA_SHA256 = "58d5df1f68dd167e4a9bd4d4a7a608def1e80febf73670c3cc98b0e28f9d1140";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -672,13 +672,12 @@ export interface DeclaredSelectControl {
   readonly offerNone: boolean;
 }
 
-/** A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: a touch keyboard offers digits. compact: the smaller box with no icon. */
+/** A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: a touch keyboard offers digits. */
 export interface DeclaredTextControl {
   readonly kind: "text";
   readonly typing: "free" | "unfilled" | "unchecked" | "verbatim";
   readonly monospace: boolean;
   readonly numeric: boolean;
-  readonly compact: boolean;
 }
 
 /** A multi-line box whose text is taken verbatim, for a document such as a map; rows: its height in lines. It is never masked, so a field declared secret is not drawn by one. */

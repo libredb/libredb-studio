@@ -996,7 +996,7 @@ function signInShaped(m: Json): void {
 
 /** How the dialog draws a declared field the cases below do not look at: a free text box, saved as typed, no icon. */
 const TEXT_DIALOG = {
-  control: { kind: "text", typing: "free", monospace: false, numeric: false, compact: false },
+  control: { kind: "text", typing: "free", monospace: false, numeric: false },
   save: "typed",
   icon: null,
 };
@@ -4566,7 +4566,7 @@ describe("rules the schema cannot state", () => {
           name: "tenantPhrase",
           class: "secret",
           dialog: {
-            control: { kind: "text", typing: "verbatim", monospace: true, numeric: false, compact: false },
+            control: { kind: "text", typing: "verbatim", monospace: true, numeric: false },
             save: "nonEmpty",
             icon: "key",
           },
@@ -4591,10 +4591,12 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(declaringFields([{ name: "brokerMode", class: "public", dialog: withoutSave }]))).toEqual([
       refusal("missing-key", `${DECLARED}/0/dialog`, "save"),
     ]);
-    // A control outside the three, a text box asking to be masked, and a text area of one row or of 21 rows.
+    // A control outside the three, a text box asking to be masked, a compact text box (the smaller box with no label
+    // association, which would draw a declared secret unmasked), and a text area of one row or of 21 rows.
     for (const control of [
       { kind: "toggle", choices: ["a"], unset: "a" },
       { ...TEXT_DIALOG.control, typing: "secret" },
+      { ...TEXT_DIALOG.control, compact: true },
       { kind: "textarea", rows: 1 },
       { kind: "textarea", rows: 21 },
     ]) {

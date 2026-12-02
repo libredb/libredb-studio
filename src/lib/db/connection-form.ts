@@ -364,7 +364,6 @@ function declaredControl(control: DeclaredFieldDialog["control"], masked: boolea
         typing: masked ? "secret" : control.typing,
         ...(control.monospace ? { monospace: true as const } : {}),
         ...(control.numeric ? { numeric: true as const } : {}),
-        ...(control.compact ? { compact: true as const } : {}),
       });
   }
 }
