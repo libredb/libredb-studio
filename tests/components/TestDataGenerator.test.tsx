@@ -507,6 +507,8 @@ describe("TestDataGenerator", () => {
   // The JSON request is the engine's own grammar, written by its sql-writing row; a JSON engine whose row declares
   // none is refused in words rather than handed another engine's request.
   test("refuses a JSON language whose engine's writing row declares no document insert", () => {
+    // A planted package engine whose declared SQL writing states no document insert, its provider speaking JSON.
+    const { engine, catalog } = plantedSqlEngine({ edit: withPlantedSqlWriting });
     expect(() =>
       render(
         <TestDataGenerator
@@ -520,12 +522,13 @@ describe("TestDataGenerator", () => {
             indexes: [],
             columns: [{ name: "name", type: "VARCHAR(100)", nullable: false, isPrimary: false }],
           }}
-          databaseType="redis"
+          databaseType={engine.id}
           capabilities={capsOf({ queryLanguage: "json" })}
           onExecuteQuery={mock(() => {})}
         />,
+        { catalog },
       ),
-    ).toThrow("Cannot generate test data: the redis writing row declares no document insert.");
+    ).toThrow(`Cannot generate test data: the ${engine.id} writing row declares no document insert.`);
   });
 
   test("generates MongoDB insertMany JSON when queryLanguage is json", () => {

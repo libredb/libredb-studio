@@ -5,7 +5,7 @@
  *
  * It can only pass while it is the FIRST thing in its bun process to evaluate
  * `@/lib/db/factory`. Two of its setup steps happen exactly once per process and cannot be
- * repeated: the `mock.module()` calls below, which stand in for six native driver packages
+ * repeated: the `mock.module()` calls below, which stand in for five native driver packages
  * and `@/lib/ssh/tunnel` so that real providers can be constructed without a server, and the
  * `await import("@/lib/db/factory")` under a temporary `NODE_ENV=production`, which shows by
  * diffing `process.listeners` that the import adds no SIGTERM or SIGINT listener even under
@@ -371,38 +371,6 @@ mock.module("mongodb", () => {
   };
 });
 
-mock.module("ioredis", () => ({
-  default: class {
-    status = "ready";
-    async connect() {}
-    async quit() {}
-    async ping() {
-      return "PONG";
-    }
-    async info() {
-      return "redis_version:7.0.0\r\nconnected_clients:1\r\nused_memory_human:1M\r\n";
-    }
-    async dbsize() {
-      return 0;
-    }
-    async scan() {
-      return ["0", []];
-    }
-    async get() {
-      return null;
-    }
-    async set() {
-      return "OK";
-    }
-    async del() {
-      return 1;
-    }
-    on() {
-      return this;
-    }
-  },
-}));
-
 /**
  * The tunnel this mock stands in for now HAS a far end, and a test can make it a different
  * one from the address the record names (D86).
@@ -570,13 +538,6 @@ describe("createDatabaseProvider", () => {
     const provider = await createDatabaseProvider(conn);
     expect(provider).toBeDefined();
     expect(provider.type).toBe("mongodb");
-  });
-
-  test('creates provider for type "redis"', async () => {
-    const conn = makeConnection("redis");
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("redis");
   });
 
   test('creates provider for type "oracle"', async () => {
@@ -3365,23 +3326,26 @@ describe("teardown of an owned provider", () => {
       {},
       owned("alice-subject"),
     );
-    const redis = await getOrCreateProvider(
-      makeConnection("redis", { id: "seed:orders", port: 6379, database: "0" }),
+    // A second entry of the same id, its record another database, and with no transaction session at all: its own
+    // members shadow the provider's two transaction methods, so the factory reads none.
+    const sessionless = await getOrCreateProvider(
+      makeConnection("postgres", { id: "seed:orders", port: 6379, database: "other" }),
       {},
       owned("alice-subject"),
     );
+    Object.assign(sessionless, { isInTransaction: undefined, rollbackTransaction: undefined });
     const events: string[] = [];
     openTransaction(postgres, events);
     Object.assign(postgres, { isInTransaction: () => false });
     recordDisconnect(postgres, events, async () => {
       throw new Error("pool already ended");
     });
-    expect("rollbackTransaction" in redis).toBe(false);
-    recordDisconnect(redis, events);
+    expect(typeof (sessionless as { rollbackTransaction?: unknown }).rollbackTransaction).toBe("undefined");
+    recordDisconnect(sessionless, events);
 
     await removeProvider("seed:orders", { owner: "alice-subject" });
 
-    // Each left the cache just before its own disconnect: the Redis entry was still there at the first one.
+    // Each left the cache just before its own disconnect: the sessionless entry was still there at the first one.
     expect(events).toEqual(["disconnect, 1 cached", "disconnect, 0 cached"]);
     expect(warn.mock.calls).toEqual([
       [
@@ -4124,30 +4088,28 @@ describe("acquireExecutionProfileProvider", () => {
   test("serves the SAME engine under the operations profile, whose open proves nothing", async () => {
     // Both directions of the workflow-aware engine gate, on one connection. The
     // restriction is a property of the PROFILE, not of the factory: `agent-read-only`
-    // sends model-authored statements and is served only where the engine can bound
-    // one, while `agent-operations` sends none and calls the curated reporting methods
-    // every provider implements. Asserting them together is what keeps a later
-    // simplification from collapsing the two. Redis proves an ACL user of the agent's own
-    // only for an acquisition that sends statements, so a connection naming none is refused
-    // there and still grounds a plan under the operations profile.
-    // A Redis database is a number: the shared fixture's "testdb" is refused at connect.
-    const connection = makeConnection("redis", { id: "redis-operations", database: "0", user: "" });
+    // sends model-authored statements and is served only where the engine is on the
+    // review record, while `agent-operations` sends none and calls the curated reporting
+    // methods every provider implements. Asserting them together is what keeps a later
+    // simplification from collapsing the two. A crafted record of the file's PostgreSQL
+    // stand-in grants no agent execution, so the acquisition that sends statements is
+    // refused and the same connection still grounds a plan under the operations profile.
+    const connection = pgConn({ id: "pg-operations" });
 
-    const refused: unknown = await acquireExecutionProfileProvider(connection, "agent-read-only").catch(
-      (e: unknown) => e,
-    );
-    expect(refused).toBeInstanceOf(ExecutionProfileError);
-    expect((refused as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("PROFILE_SERVER_UNENFORCED");
+    await withCatalog(craftedCatalog({ postgres: { agentExecution: false } }), async () => {
+      const refused: unknown = await acquireExecutionProfileProvider(connection, "agent-read-only").catch(
+        (e: unknown) => e,
+      );
+      expect(refused).toBeInstanceOf(ExecutionProfileError);
+      expect((refused as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
 
-    const provider = await acquireExecutionProfileProvider(connection, "agent-operations");
+      const provider = await acquireExecutionProfileProvider(connection, "agent-operations");
 
-    expect(provider.isConnected()).toBe(true);
-    await expect(
-      provider.queryReadOnly?.("DBSIZE", { maxResultRows: 1, maxResultBytes: 1024, statementTimeoutMs: 1000 }),
-    ).rejects.toThrow("Read-only execution requires a provider opened under the agent read-only profile");
-    // It is still a PROFILED acquisition: the operations path may not be handed the
-    // editor's writable pool, which is the invariant the profiled cache carries.
-    expect(getExecutionProfileCacheStats().size).toBe(1);
+      expect(provider.isConnected()).toBe(true);
+      // It is still a PROFILED acquisition: the operations path may not be handed the
+      // editor's writable pool, which is the invariant the profiled cache carries.
+      expect(getExecutionProfileCacheStats().size).toBe(1);
+    });
   });
 
   test("the hand-over profile takes the same engine gate, and caches apart from the run's own", async () => {
@@ -5162,8 +5124,8 @@ describe("single-writer file reuse", () => {
    * The file identity is built with a template literal, so a value outside the union whose string form is
    * `libredb` matches the open LibreDB handle's identity and reaches the engine's granted file-access posture.
    * That row is read through the type-id check (FND-1), so the caller is refused by name instead of being lent the
-   * handle. The rows of `OUTSIDE_THE_UNION` cannot stand in here: its malformed values spell mysql, mongodb and redis,
-   * so they never match a LibreDB file and never reach the row.
+   * handle. The rows of `OUTSIDE_THE_UNION` cannot stand in here: its malformed values spell other engines' ids, so
+   * they never match a LibreDB file and never reach the row.
    */
   const coercedToLibredb: readonly (readonly [string, unknown])[] = [
     ['a String object of "libredb"', new String("libredb")],
@@ -6787,7 +6749,7 @@ describe("cached connection query timeout", () => {
 // before the provider is built, and every sealing provider digests `this.config`.
 // The routes digest the record the request RESOLVED, which still names the far end.
 // These assertions drive BOTH sides through the real factory: the left-hand digest
-// is the exact expression `postgres.ts`, `trino/index.ts` and `redis.ts` evaluate.
+// is the exact expression `postgres.ts` and `trino/index.ts` evaluate.
 // ============================================================================
 
 describe("a tunnelled provider fingerprints the far end (X23)", () => {

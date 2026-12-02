@@ -6,7 +6,7 @@ import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:
 import { act, waitFor } from "@testing-library/react";
 import { randomUUID } from "node:crypto";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { craftedCatalog, engineIn } from "../helpers/planted-editor-engine";
+import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
 import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
 import qdrantDocs from "../fixtures/vector/corpus/qdrant-docs.json";
@@ -218,7 +218,7 @@ describe("useQueryExecution", () => {
   // ── the tab's own numbered database (the #1095 review) ─────────────────────
 
   /**
-   * A key browser activation opens its tab against ONE numbered database, and Redis has no
+   * A key browser activation opens its tab against ONE numbered database, and a key-space walk has no
    * database-qualified key syntax: `GET report:daily` cannot name it, so the number travels with the
    * run and this is where the tab's own fact becomes a request field.
    *
@@ -1600,9 +1600,9 @@ describe("useQueryExecution", () => {
   // ── a non-SQL dialect never takes the statement splitter ──────────────────
 
   test("executeQuery keeps a JSON-dialect buffer on /api/db/query, semicolons and all (#427)", async () => {
-    // Redis commands are not `;`-separated, so splitting one buffer into
+    // A key-value command language's commands are not `;`-separated, so splitting one buffer into
     // "statements" can only invent fragments. Measured in the browser before this
-    // gate existed: the generated Redis cheatsheet carried a `;` inside a `#`
+    // gate existed: the generated cheatsheet of such a language carried a `;` inside a `#`
     // comment, `isMultiStatement` said 2, and /api/db/multi-query executed a
     // comments-only fragment -> "No command to run (only comments or blank lines)"
     // reported to the user as a successful empty result.
@@ -2414,16 +2414,23 @@ describe("useQueryExecution", () => {
   });
 
   test("names the ENGINE's keyword, not SQL's, when the engine is not SQL", async () => {
-    // D74 gave the single-statement route the ender's `finally`, and `redis` implements the
-    // surface, so this notice now reaches a reader whose open transaction is a `MULTI`. Telling
-    // them to add COMMIT names a command Redis does not have. The control below is the same flow
+    // D74 gave the single-statement route the ender's `finally`, so this notice reaches a reader of an engine whose
+    // open transaction is ended by a keyword of its own. Telling them to add COMMIT names a command the engine does not
+    // have: a planted engine's catalog entry states a keyword generated at run time. The control below is the same flow
     // on postgres, which must still say COMMIT.
+    const planted = plantedEditorEngine();
     mockGlobalFetch({
       "/api/db/query": { ok: true, json: { ...mockQueryResult, openTransaction: "rolled-back" } },
     });
 
-    const { result } = renderHook(() =>
-      useQueryExecution(createDefaultParams({ activeConnection: { ...mockConnection, type: "redis" } })),
+    const { result } = renderHook(
+      () =>
+        useQueryExecution(
+          createDefaultParams({
+            activeConnection: { ...mockConnection, type: planted.engine.id as typeof mockConnection.type },
+          }),
+        ),
+      { catalog: planted.catalog },
     );
 
     await act(async () => {
@@ -2431,7 +2438,7 @@ describe("useQueryExecution", () => {
     });
 
     const description = (mockToastSuccess.mock.calls.at(-1) as unknown[])[1] as { description?: string };
-    expect(description.description).toContain("Add EXEC to keep them");
+    expect(description.description).toContain(`Add ${planted.commitKeyword} to keep them`);
     expect(description.description).not.toContain("COMMIT");
   });
 

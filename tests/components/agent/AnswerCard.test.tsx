@@ -244,8 +244,14 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(mongo.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("json");
     cleanup();
 
-    const redis = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("json", "redis")} />);
-    expect(redis.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("redis");
+    // A JSON engine with a dialect of its own: the block takes the Monaco language its entry renders it in.
+    const planted = plantedEditorEngine();
+    const own = render(<AnswerCard timeline={checkedTimeline()} engine={planted.engine} />, {
+      catalog: planted.catalog,
+    });
+    expect(own.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe(
+      planted.engine.client.editor.tabEditor.monacoId,
+    );
     cleanup();
 
     const libredb = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("json", "libredb")} />);
@@ -332,7 +338,6 @@ describe("AnswerCard — a plan run's statement", () => {
       ["sql", undefined],
       ["json", undefined],
       ["promql", undefined],
-      ["json", "redis"],
       ["json", "libredb"],
       ["json", "etcd"],
     ] as const) {
@@ -430,7 +435,6 @@ describe("AnswerCard — a plan run's statement", () => {
       ["json", undefined],
       ["promql", undefined],
       ["cypher", undefined],
-      ["json", "redis"],
       ["json", "libredb"],
       ["json", "etcd"],
       ["influxql", undefined],
@@ -476,7 +480,6 @@ describe("AnswerCard — a plan run's statement", () => {
       ["json", undefined],
       ["promql", undefined],
       ["cypher", undefined],
-      ["json", "redis"],
       ["json", "libredb"],
       ["json", "etcd"],
       ["json", "oxia"],

@@ -1744,15 +1744,17 @@ describe("QueryEditor", () => {
     test("the rule is any declared dialect, not one dialect's name: a json editor on another dialect registers none", () => {
       // Reachable for a render while a tab is retyped after a connection switch, and the shape a
       // JSON dialect added later arrives in: MongoDB's snippets are no more its grammar than any other's.
+      const { engine, catalog, capabilities } = plantedEditorEngine();
       render(
         React.createElement(
           QueryEditor,
           createDefaultProps({
             language: "json",
-            databaseType: "redis",
-            capabilities: { ...jsonCapabilities, queryDialect: "redis" },
+            databaseType: engine.id as DatabaseType,
+            capabilities: { ...jsonCapabilities, queryDialect: capabilities.queryDialect },
           }),
         ),
+        { catalog },
       );
       expect(mockRegisterMongoDBCompletionProvider).not.toHaveBeenCalled();
     });
@@ -1879,7 +1881,7 @@ describe("QueryEditor", () => {
     const { rerender } = render(React.createElement(QueryEditor, props));
     expect(capturedContextKeys["libredbCanExplain"]).toBe(true);
 
-    // e.g. PostgreSQL -> Redis: the parent drops the handler along with the capability.
+    // e.g. PostgreSQL -> a JSON dialect: the parent drops the handler along with the capability.
     rerender(
       React.createElement(QueryEditor, {
         ...props,
@@ -2107,13 +2109,12 @@ describe("QueryEditor", () => {
   // PromQL (#1085)
   // -----------------------------------------------------------------------
 
-  test("registers the PromQL language before the editor mounts, beside LibreDB and Redis (#1085)", () => {
+  test("registers the PromQL language before the editor mounts, beside LibreDB (#1085)", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "promql", value: "up" })));
 
-    // The two command languages this mount registered before #1085 are the control: they reach the
+    // A command language this mount registered before #1085 is the control: it reaches the
     // same capture, so a missing "promql" is the component and not the mock.
     expect(capturedLanguageRegistrations).toContain("libredb");
-    expect(capturedLanguageRegistrations).toContain("redis");
     expect(capturedLanguageRegistrations).toContain("promql");
   });
 
@@ -2152,13 +2153,12 @@ describe("QueryEditor", () => {
     expect(capturedLanguageRegistrations).toContain("firestore");
   });
 
-  test("registers the etcd language before the editor mounts, beside LibreDB, Redis and PromQL (#1089)", () => {
+  test("registers the etcd language before the editor mounts, beside LibreDB and PromQL (#1089)", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "etcd", value: "get /app/ --prefix" })));
 
-    // The three languages registered before #1089 are the control: they reach the same capture, so a
+    // Languages registered before #1089 are the control: they reach the same capture, so a
     // missing "etcd" is the component and not the mock.
     expect(capturedLanguageRegistrations).toContain("libredb");
-    expect(capturedLanguageRegistrations).toContain("redis");
     expect(capturedLanguageRegistrations).toContain("promql");
     expect(capturedLanguageRegistrations).toContain("etcd");
   });
@@ -2686,7 +2686,6 @@ describe("QueryEditor", () => {
     const steps = [
       ["promql", false],
       ["json", false],
-      ["redis", false],
       ["libredb", false],
       ["etcd", false],
       ["oxia", false],

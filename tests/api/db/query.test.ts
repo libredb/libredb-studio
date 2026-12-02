@@ -122,8 +122,8 @@ mock.module("@/lib/seed/resolve-connection", () => {
     if (typeof body.connectionId === "string" && body.connectionId.startsWith("seed:")) {
       return {
         id: body.connectionId,
-        name: "Seed Redis",
-        type: "redis",
+        name: "Seed walk",
+        type: LEGACY_STAND_IN.type,
         host: "seed-host",
         port: 6379,
         database: "0",
@@ -189,6 +189,7 @@ const { POST } = await import("@/app/api/db/query/route");
 // the replaced factory.
 const { assertReadOnlyHonoured } = await import("@/lib/db/open-check");
 const { legacyProviderEngine } = await import("@/lib/db/server-catalog");
+const { LEGACY_STAND_IN } = await import("../../helpers/fake-legacy-provider");
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 const validConnection = {
@@ -1787,15 +1788,15 @@ describe("POST /api/db/query — the database a run reads", () => {
     // answer is injected for this request, exactly as the real provider declares it.
     (mockProvider.getCapabilities as ReturnType<typeof mock>).mockReturnValueOnce({
       keyScan: { defaultCount: 500, maxCount: 1000 },
-      // Redis's own container level beside its walk: the field is taken only where there is a database
-      // to name (spec 3.4).
+      // A container level beside the walk: the field is taken only where there is a database to name
+      // (spec 3.4).
       containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
     });
 
     const res = await POST(
       createMockRequest("/api/db/query", {
         method: "POST",
-        body: { connectionId: "seed:test-redis-6380", sql: "GET db1:only:key", database: 3 },
+        body: { connectionId: "seed:test-walk-6380", sql: "GET db1:only:key", database: 3 },
       }) as never,
     );
 
@@ -1891,11 +1892,13 @@ describe("POST /api/db/query — the database a run reads", () => {
 
   test("reads a tunnelled record's declaration without opening its tunnel (FND-2 slice 5)", async () => {
     mockReadProviderDeclarations.mockImplementationOnce(realReadProviderDeclarations as never);
-    const tunnelledRedis = {
-      id: "redis-tunnelled",
-      name: "redis",
-      type: "redis",
-      host: "redis.internal",
+    // The legacy stand-in's real declaration, read with no socket: it declares no key-space walk, so the run's database
+    // is refused from the declaration alone, and the tunnel the record names is never opened for it.
+    const tunnelled = {
+      id: "walk-tunnelled",
+      name: "walk-tunnelled",
+      type: LEGACY_STAND_IN.type,
+      host: "walk.internal",
       port: 6379,
       sshTunnel: { enabled: true, host: "bastion", port: 22, username: "jump", authMethod: "password" },
     };
@@ -1903,14 +1906,14 @@ describe("POST /api/db/query — the database a run reads", () => {
     const res = await POST(
       createMockRequest("/api/db/query", {
         method: "POST",
-        body: { connection: tunnelledRedis, sql: "GET k", database: 2 },
+        body: { connection: tunnelled, sql: "GET k", database: 2 },
       }) as never,
     );
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(400);
+    expect((await parseResponseJSON<{ error: string }>(res)).error).toContain("declares no key-space walk");
     expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(1);
-    expect(openedConnections()).toHaveLength(1);
-    expect(openedConnections()[0]).toMatchObject({ host: "redis.internal", database: "2" });
+    expect(openedConnections()).toHaveLength(0);
   });
 
   test("names no database at all when a run carries none, and opens the connection once", async () => {
@@ -2925,18 +2928,18 @@ describe("POST /api/db/query: the server's confirmation of a run", () => {
 
     test("the token binds the database the run reaches, after the database override", async () => {
       process.env.LIBREDB_RUN_CONFIRMATION = "required";
-      // The declaration each request reads before the override applies: a walk with a database level, as Redis's.
+      // The declaration each request reads before the override applies: a walk with a database level.
       const declaresDatabases = () =>
         (mockProvider.getCapabilities as ReturnType<typeof mock>).mockReturnValueOnce({
           keyScan: { defaultCount: 500, maxCount: 1000 },
           containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
         });
       declaresDatabases();
-      const token = await askedToken({ connectionId: "seed:test-redis", sql: "FLUSHDB", database: 3 });
+      const token = await askedToken({ connectionId: "seed:test-walk", sql: "DELETE FROM t", database: 3 });
       declaresDatabases();
       const other = await run({
-        connectionId: "seed:test-redis",
-        sql: "FLUSHDB",
+        connectionId: "seed:test-walk",
+        sql: "DELETE FROM t",
         database: 4,
         confirmation: { token },
       });
@@ -2945,7 +2948,12 @@ describe("POST /api/db/query: the server's confirmation of a run", () => {
         "this confirmation was issued for another connection",
       );
       declaresDatabases();
-      const same = await run({ connectionId: "seed:test-redis", sql: "FLUSHDB", database: 3, confirmation: { token } });
+      const same = await run({
+        connectionId: "seed:test-walk",
+        sql: "DELETE FROM t",
+        database: 3,
+        confirmation: { token },
+      });
       expect(same.status).toBe(200);
     });
   });

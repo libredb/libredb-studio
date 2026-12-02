@@ -8,10 +8,10 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { SessionsTab } from "@/components/monitoring/tabs/SessionsTab";
 import type { MonitoringData, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
-import { RedisProvider } from "@/lib/db/providers/keyvalue/redis";
 import { CassandraProvider } from "@/lib/db/providers/sql/cassandra/index";
 import { DruidProvider } from "@/lib/db/providers/sql/druid/index";
 import { SNOWFLAKE_MONITORING_LABELS } from "@/lib/db/providers/sql/snowflake/monitoring";
+import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
 
 mock.module("@/components/ui/tooltip", () => ({
   TooltipProvider: ({ children }: { children: React.ReactNode }) => React.createElement("div", {}, children),
@@ -20,11 +20,12 @@ mock.module("@/components/ui/tooltip", () => ({
   TooltipContent: ({ children }: { children: React.ReactNode }) => React.createElement("div", {}, children),
 }));
 
-// Each engine's own declaration, read from the provider rather than written here (#1424).
+// Each engine's own declaration, read from the provider or, for a planted package engine, composed from its record as
+// provider-meta answers it, rather than written here (#1424).
 const config = { name: "t", host: "localhost", port: 1, database: "app", createdAt: new Date(0) };
 const postgresCaps = new PostgresProvider({ ...config, id: "pg", type: "postgres" }).getCapabilities();
 const enginesWithoutKill: [string, ProviderCapabilities][] = [
-  ["Redis", new RedisProvider({ ...config, id: "redis", type: "redis" }).getCapabilities()],
+  ["A planted package engine", packageEngineCapabilities(PLANTED_CAPABILITY_ENGINES.plain)],
   [
     "Cassandra",
     new CassandraProvider({ ...config, id: "cassandra", type: "cassandra", localDataCenter: "dc1" }).getCapabilities(),
@@ -488,11 +489,6 @@ describe("session cards count the classified activity, not the engine's own word
       ...listedSession("running", "waiting")!,
     ]);
     expect(result).toMatchObject({ active: "1", idle: "1", inTx: "0", wait: "1" });
-  });
-
-  test("Redis flag N counts as idle and a blocked client as waiting", () => {
-    const result = cards([...listedSession("N", "idle")!, ...listedSession("b", "waiting")!]);
-    expect(result).toMatchObject({ active: "0", idle: "1", inTx: "0", wait: "1" });
   });
 
   test("a list the engine did not classify reads N/A on every card, above the rows it did return", () => {

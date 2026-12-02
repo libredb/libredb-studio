@@ -47,16 +47,6 @@ export const mockMongoDBConnection: DatabaseConnection = {
   environment: "development",
 };
 
-export const mockRedisConnection: DatabaseConnection = {
-  id: "test-redis-1",
-  name: "Test Redis",
-  type: "redis",
-  host: "localhost",
-  port: 6379,
-  createdAt: new Date("2025-01-01T00:00:00Z"),
-  environment: "development",
-};
-
 export const mockOracleConnection: DatabaseConnection = {
   id: "test-oracle-1",
   name: "Test Oracle",
@@ -90,7 +80,6 @@ export const allMockConnections: DatabaseConnection[] = [
   mockMySQLConnection,
   mockSQLiteConnection,
   mockMongoDBConnection,
-  mockRedisConnection,
   mockOracleConnection,
   mockMSSQLConnection,
 ];

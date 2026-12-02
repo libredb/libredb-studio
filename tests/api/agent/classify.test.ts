@@ -315,20 +315,6 @@ describe("POST /api/agent/classify", () => {
     });
   });
 
-  test("a Redis connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:cache", name: "Cache", type: "redis" });
-
-    const res = await POST(
-      classifyRequest({ objective: "how many keys are there", connectionId: "seed:cache", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("how many keys are there", {
-      statementLanguage: "rediscli",
-      workflows: openWorkflows("agent", legacyAgentEngine("redis")),
-    });
-  });
-
   test("a connection with no statement language is classified in SQL's terms", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "spark" });
 

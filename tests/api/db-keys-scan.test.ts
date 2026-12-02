@@ -20,6 +20,7 @@ import { governanceEnabled } from "@/lib/governance/config";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
 import { validateSettings } from "@/lib/governance/settings";
 import { buildQueryEvent, queryEventPolicy } from "@/lib/query-events/build";
+import { redactRecordStatement } from "@/lib/query-events/redact";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import type { QueryEventSinkState } from "@/lib/query-events/sink";
 import type { DatabaseProvider, KeyScanOptions, KeyScanPage } from "@/lib/db/types";
@@ -43,6 +44,7 @@ import {
 import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { PROVIDER_TEXT_WITHHELD, withheldErrorMessage } from "@/lib/db/operations/provider-text";
+import { LEGACY_STAND_IN } from "../helpers/fake-legacy-provider";
 
 let activeProvider: DatabaseProvider = createMockProvider();
 const mockGetOrCreateProvider = mock(async () => activeProvider);
@@ -137,9 +139,15 @@ mock.module("@/lib/db", () => ({
 
 const scanRoute = await import("@/app/api/db/keys/scan/route");
 
-const CONNECTION = { id: "conn-1", name: "Local Redis", type: "redis", host: "127.0.0.1", port: 6380 };
+/**
+ * The engine the walk is asked of: the legacy stand-in's type, with the mock provider below declaring the walk, so the
+ * route's rules are read on a legacy record and no engine's own walk.
+ */
+const STAND_IN = LEGACY_STAND_IN.type;
 
-/** The batch sizes a Redis-shaped provider declares, so a bound exists to be exceeded. */
+const CONNECTION = { id: "conn-1", name: "Local walk", type: STAND_IN, host: "127.0.0.1", port: 6380 };
+
+/** The batch sizes a provider that declares a walk with a database level declares, so a bound exists to be exceeded. */
 const DECLARED = { defaultCount: 500, maxCount: 1000 };
 
 const PAGE: KeyScanPage = {
@@ -157,10 +165,10 @@ const PAGE: KeyScanPage = {
  * names rather than letting a TypeError stand in for it.
  */
 function declaringProvider(walk?: (options: KeyScanOptions) => Promise<KeyScanPage>): DatabaseProvider {
-  // Redis's own container level beside its walk (`redis.ts`'s `REDIS_CONTAINER_LEVELS`): the route takes
-  // `database` only from an engine that declares a level to name (spec 3.4).
+  // A container level beside the walk: the route takes `database` only from an engine that declares a level to name
+  // (spec 3.4).
   const provider = createMockProvider({
-    type: "redis",
+    type: STAND_IN,
     capabilities: {
       keyScan: DECLARED,
       containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
@@ -214,7 +222,7 @@ describe("POST /api/db/keys/scan", () => {
     const { status, body } = await post({});
 
     expect(status).toBe(500);
-    expect(body.error).toBe("redis declares keyScan but implements no scanKeysPage");
+    expect(body.error).toBe(`${STAND_IN} declares keyScan but implements no scanKeysPage`);
   });
 
   test("answers the page the walk returned", async () => {
@@ -238,7 +246,7 @@ describe("POST /api/db/keys/scan", () => {
 
     await post({ cursor: "17" });
     // The cursor is OPAQUE and passes through untouched: this provider never parses one, and a
-    // route that parsed or re-derived it would break the moment Redis changed its spelling.
+    // route that parsed or re-derived it would break the moment an engine changed its spelling.
     expect(walk).toHaveBeenLastCalledWith({ cursor: "17", pattern: undefined, count: 500, database: undefined });
   });
 
@@ -339,7 +347,7 @@ describe("POST /api/db/keys/scan", () => {
 
     expect(status).toBe(200);
     expect(body).toEqual(PAGE);
-    // 0 is a REAL Redis database, and the test above is what makes this non-vacuous: absent
+    // 0 is a REAL database index, and the test above is what makes this non-vacuous: absent
     // forwards `undefined`, so a truthiness check anywhere along this line - `database ||
     // undefined`, an `if (database)` - would walk the session's database instead of database 0
     // and answer about keys the caller did not ask for. Every other value the route refuses is
@@ -572,12 +580,11 @@ describe("POST /api/db/keys/scan for one level", () => {
     return call[0] as Record<string, unknown>;
   }
 
-  test("forwards exactly today's four keys, with no level key, to the shipped etcd and Oxia walks and a Redis lookalike", async () => {
+  test("forwards exactly today's four keys, with no level key, to the shipped etcd and Oxia walks and a walk with a database level", async () => {
     const shapes = [
       {
-        type: "redis",
-        // A lookalike: Redis declares its walk inline in its capabilities and exports no constant, so
-        // this copies `src/lib/db/providers/keyvalue/redis.ts` by hand. etcd and Oxia are the shipped ones.
+        type: STAND_IN,
+        // A walk declared inline in its capabilities beside a database level. etcd and Oxia are the shipped ones.
         keyScan: { defaultCount: 500, maxCount: 1000 },
         containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
       },
@@ -647,12 +654,12 @@ describe("POST /api/db/keys/scan for one level", () => {
   });
 
   test("refuses level: true on an engine that declares no folder listing", async () => {
-    const redisWalk = mock<(options: KeyScanOptions) => Promise<KeyScanPage>>(async () => PAGE);
-    activeProvider = declaringProvider(redisWalk);
-    const redis = await post({ level: true });
-    expect(redis.status).toBe(400);
-    expect(redis.body.error).toBe(
-      'redis declares no folder listing: its walk pages keys only, so "level" has nothing to ask for',
+    const keysWalk = mock<(options: KeyScanOptions) => Promise<KeyScanPage>>(async () => PAGE);
+    activeProvider = declaringProvider(keysWalk);
+    const keys = await post({ level: true });
+    expect(keys.status).toBe(400);
+    expect(keys.body.error).toBe(
+      `${STAND_IN} declares no folder listing: its walk pages keys only, so "level" has nothing to ask for`,
     );
 
     const etcdWalk = mock<(options: KeyScanOptions) => Promise<KeyScanPage>>(async () => PAGE);
@@ -663,7 +670,7 @@ describe("POST /api/db/keys/scan for one level", () => {
       'etcd declares no folder listing: its walk pages keys only, so "level" has nothing to ask for',
     );
 
-    expect(redisWalk).not.toHaveBeenCalled();
+    expect(keysWalk).not.toHaveBeenCalled();
     expect(etcdWalk).not.toHaveBeenCalled();
   });
 
@@ -698,7 +705,7 @@ describe("POST /api/db/keys/scan for one level", () => {
     expect(lastOptions(walk)).toStrictEqual({ cursor: "0", pattern: "sales/", count: 500, database: undefined });
   });
 
-  test("answers a Redis page larger than its count unchanged, because a key walk is never counted", async () => {
+  test("answers a page larger than its count unchanged, because a key walk is never counted", async () => {
     const big: KeyScanPage = {
       keys: Array.from({ length: 1200 }, (_, index) => `k:${index}`),
       cursor: "5",
@@ -723,9 +730,9 @@ describe("POST /api/db/keys/scan for one level", () => {
     expect(level.body.error).toBe("oxia answered folder prefixes to a walk that asked for keys only");
 
     activeProvider = declaringProvider(async () => stray);
-    const redis = await post({});
-    expect(redis.status).toBe(500);
-    expect(redis.body.error).toBe("redis answered folder prefixes to a walk that asked for keys only");
+    const keys = await post({});
+    expect(keys.status).toBe(500);
+    expect(keys.body.error).toBe(`${STAND_IN} answered folder prefixes to a walk that asked for keys only`);
   });
 
   test("answers 500 for an empty folder list on a walk that asked for keys only, as for a full one", async () => {
@@ -738,9 +745,9 @@ describe("POST /api/db/keys/scan for one level", () => {
     expect(level.body.error).toBe("oxia answered folder prefixes to a walk that asked for keys only");
 
     activeProvider = declaringProvider(async () => empty);
-    const redis = await post({});
-    expect(redis.status).toBe(500);
-    expect(redis.body.error).toBe("redis answered folder prefixes to a walk that asked for keys only");
+    const keys = await post({});
+    expect(keys.status).toBe(500);
+    expect(keys.body.error).toBe(`${STAND_IN} answered folder prefixes to a walk that asked for keys only`);
   });
 
   test("answers 500, in its own sentence, for each level answer outside the level it was asked for", async () => {
@@ -1055,7 +1062,7 @@ describe("POST /api/db/keys/scan under governance", () => {
         subject: SUBJECT,
         session_role: "user",
         connection_id: "cache",
-        engine: "redis",
+        engine: STAND_IN,
         access_level: "read",
         statement_type: "OTHER",
         statement: "SCAN 0 MATCH app:* COUNT 100",
@@ -1066,28 +1073,36 @@ describe("POST /api/db/keys/scan under governance", () => {
     ]);
   });
 
-  test("governance: a page without a pattern records no MATCH, and redacted capture keeps no cursor or pattern", async () => {
-    settings({ "queryLog.statementCapture": "redacted" });
+  test("governance: a page without a pattern records no MATCH, and redacted capture records the walk as the engine's redaction reads it", async () => {
+    settings({ "queryLog.statementCapture": "full" });
     activeProvider = declaringProvider(async () => PAGE);
 
     await postGoverned({});
     await postGoverned({ cursor: "17", pattern: "secret:customer-42:*" });
 
-    const statements = rows().map((row) => row.statement);
-    expect(statements).toEqual(["SCAN ? ? ?", "SCAN ? ? ? ? ?"]);
+    const composed = ["SCAN 0 COUNT 500", "SCAN 17 MATCH secret:customer-42:* COUNT 500"];
+    expect(rows().map((row) => row.statement)).toEqual(composed);
+
+    // The same events read under redacted capture: each statement is what the engine's record redacts the composition
+    // to, through the redaction the event builder calls, and the pattern's literal is gone.
+    settings({ "queryLog.statementCapture": "redacted" });
+    const record = servedEngineRecord(STAND_IN);
+    expect(rows().map((row) => row.statement)).toEqual(
+      composed.map((text) => redactRecordStatement(text, record).statement),
+    );
     expect(JSON.stringify(rows())).not.toContain("customer-42");
   });
 
   test("governance: a walk that fails records status error, and a cancelled one status cancelled", async () => {
     settings({});
     activeProvider = declaringProvider(async () => {
-      throw new ConnectionError("Connection lost", "redis");
+      throw new ConnectionError("Connection lost", STAND_IN);
     });
     const failed = await postGoverned({});
 
     const { QueryCancelledError } = await import("@/lib/db/errors");
     activeProvider = declaringProvider(async () => {
-      throw new QueryCancelledError("Query was cancelled", "redis");
+      throw new QueryCancelledError("Query was cancelled", STAND_IN);
     });
     await postGoverned({});
 
@@ -1104,15 +1119,15 @@ describe("POST /api/db/keys/scan under governance", () => {
     const connection = { ...GOVERNED, password };
     const { QueryCancelledError } = await import("@/lib/db/errors");
     activeProvider = declaringProvider(async () => {
-      throw new QueryError(`SCAN refused for ${password}`, "redis");
+      throw new QueryError(`SCAN refused for ${password}`, STAND_IN);
     });
     const failed = await post({ connection });
     activeProvider = declaringProvider(async () => {
-      throw new QueryCancelledError(`SCAN of ${password} was cancelled`, "redis");
+      throw new QueryCancelledError(`SCAN of ${password} was cancelled`, STAND_IN);
     });
     await post({ connection });
     activeProvider = declaringProvider(async () => {
-      throw new QueryError("SCAN refused", "redis");
+      throw new QueryError("SCAN refused", STAND_IN);
     });
     await post({ connection });
 
@@ -1158,7 +1173,7 @@ describe("POST /api/db/keys/scan under governance", () => {
       expect.objectContaining({
         source: "key-scan",
         status: "refused",
-        engine: "redis",
+        engine: STAND_IN,
         access_level: "read",
         error_code: "AUDIT_UNAVAILABLE",
       }),

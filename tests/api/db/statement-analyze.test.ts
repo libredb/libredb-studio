@@ -24,6 +24,8 @@ import { DatabaseConfigError } from "@/lib/db/errors";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseType } from "@/lib/types";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
+import { installStandInRecord } from "../../helpers/stand-in-record";
+import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 
 // The real functions, kept before their modules are replaced, so a wrapper never calls itself.
 const realReadProviderDeclarations = actualFactory.readProviderDeclarations;
@@ -80,12 +82,12 @@ const governed = (id: string, type: DatabaseType) =>
   admittedConnection(id, { name: id, extra: { type, environment: "development" } });
 const ORDERS_PG = governed("orders-pg", "postgres");
 const ORDERS_ORACLE = governed("orders-oracle", "oracle");
-const ORDERS_REDIS = governed("orders-redis", "redis");
+const ORDERS_STAND_IN = governed("orders-stand-in", STAND_IN_TYPE);
 const ORDERS_ETCD = governed("orders-etcd", "etcd");
 /** Admitted, and granted to nobody. */
 const BILLING_PG = governed("billing-pg", "postgres");
 
-const SNAPSHOT_GRANTS = [ORDERS_PG, ORDERS_ORACLE, ORDERS_REDIS, ORDERS_ETCD].map((connection) => ({
+const SNAPSHOT_GRANTS = [ORDERS_PG, ORDERS_ORACLE, ORDERS_STAND_IN, ORDERS_ETCD].map((connection) => ({
   subject: ALICE.idpSubject as string,
   connection,
   level: "read" as const,
@@ -110,8 +112,15 @@ const RT1_ANSWER = {
   unreadable: false,
   typedConfirmation: null,
 };
-const REDIS_SECOND_COMMAND =
-  'Line 2 holds a second command, which begins with "DEL": each line is one Redis command, and Studio runs one command per run. Select the line to run it, and the editor sends the selection. A command continues onto the next line only inside a quoted argument or an unfinished JSON command.';
+/**
+ * The stand-in record's confirmation reader: it refuses a text of two lines in a sentence that quotes the first word of
+ * the second, as an engine's own reader may quote a word of the text, and refuses nothing else.
+ */
+function refuseSecondLine(text: string): string | undefined {
+  const second = text.split("\n")[1];
+  if (second === undefined) return undefined;
+  return `Line 2 holds a second command, which begins with "${second.split(" ")[0]}"`;
+}
 const TYPED_NAME_MISSING =
   "This statement is confirmed by typing the connection's name, and this connection has no name, so it cannot run.";
 
@@ -187,12 +196,16 @@ afterEach(() => {
 });
 
 describe("POST /api/db/statement/analyze under governance, on the connections granted to the caller", () => {
+  let forgetStandIn: () => void = () => undefined;
   beforeEach(() => {
     process.env.GOVERNANCE_SOURCE = "postgres";
     recordGovernanceSnapshot(
-      grantedSnapshot([ORDERS_PG, ORDERS_ORACLE, ORDERS_REDIS, ORDERS_ETCD, BILLING_PG], SNAPSHOT_GRANTS),
+      grantedSnapshot([ORDERS_PG, ORDERS_ORACLE, ORDERS_STAND_IN, ORDERS_ETCD, BILLING_PG], SNAPSHOT_GRANTS),
     );
+    // The stand-in's record carries a confirmation reader that refuses, so a refusal is read off an engine's record.
+    forgetStandIn = installStandInRecord({ refuse: refuseSecondLine });
   });
+  afterEach(() => forgetStandIn());
 
   // H9: RT1, RT17, W1, C3, C9 and N1, each with the exact body section 5 states for it.
   test.each([
@@ -215,9 +228,14 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       },
     ],
     [
-      "C3, a second Redis command",
-      { connectionId: "seed:orders-redis", text: "GET a\nDEL b", ...at(10) },
-      { decision: "refuse", statement: "GET a\nDEL b", range: { start: 0, end: 11 }, refusal: REDIS_SECOND_COMMAND },
+      "a refusal of the engine's confirmation reader",
+      { connectionId: "seed:orders-stand-in", text: "GET a\nDEL b", ...at(10) },
+      {
+        decision: "refuse",
+        statement: "GET a\nDEL b",
+        range: { start: 0, end: 11 },
+        refusal: refuseSecondLine("GET a\nDEL b"),
+      },
     ],
     [
       "C9, an etcd delete of every key, confirmed by typing the connection's name",
@@ -419,13 +437,14 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     }
   });
 
-  // H10: the canary runs. A refusal may quote a word of the text, so one run below makes Redis quote the canary itself.
+  // H10: the canary runs. A refusal may quote a word of the text, so one run below makes the stand-in's confirmation
+  // reader quote the canary itself.
   test("no log line, audit event or query event carries the text, the statement or the refusal", async () => {
     const CANARY = "canary-2204";
     const sql = `SELECT '${CANARY}' FROM t; DELETE FROM t`;
     const note = `SELECT '${CANARY}' FROM t; -- ${CANARY}`;
     const onPg = (fields: Record<string, unknown>) => ({ connectionId: "seed:orders-pg", ...fields });
-    const onRedis = (fields: Record<string, unknown>) => ({ connectionId: "seed:orders-redis", ...fields });
+    const onStandIn = (fields: Record<string, unknown>) => ({ connectionId: "seed:orders-stand-in", ...fields });
     const loggerSpies = (["debug", "info", "warn", "error"] as const).map((method) => spyOn(logger, method));
     const auditBefore = getServerAuditBuffer().getAll().length;
     try {
@@ -433,8 +452,8 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
         [onPg({ text: sql, ...at(3) }), 200, "run"],
         [onPg({ text: sql, ...selected(0, sql.length) }), 200, "confirm"],
         [onPg({ text: note, ...at(note.length) }), 200, "nothing"],
-        [onRedis({ text: `GET a\nDEL ${CANARY}`, ...at(9) }), 200, "refuse"],
-        [onRedis({ text: `GET a\n${CANARY} b`, ...at(9) }), 200, "refuse"],
+        [onStandIn({ text: `GET a\nDEL ${CANARY}`, ...at(9) }), 200, "refuse"],
+        [onStandIn({ text: `GET a\n${CANARY} b`, ...at(9) }), 200, "refuse"],
         [onPg({ text: [CANARY], ...at(0) }), 400, undefined],
         [onPg({ text: sql, selection: CANARY, cursor: 0 }), 400, undefined],
         [onPg({ text: sql, selection: { start: CANARY, end: 0 }, cursor: 0 }), 400, undefined],

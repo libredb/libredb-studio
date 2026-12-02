@@ -193,6 +193,8 @@ const sourceRoute = await import("@/app/api/db/objects/source/route");
 const editPlanRoute = await import("@/app/api/db/objects/edit-plan/route");
 const editApplyRoute = await import("@/app/api/db/objects/edit-apply/route");
 const requestRoute = await import("@/app/api/db/objects/request/route");
+// Loaded after the mocks above, since the helper's module reaches the factory this file mocks.
+const { LEGACY_STAND_IN } = await import("../helpers/fake-legacy-provider");
 
 /**
  * The NINE handlers KEYED BY THE DIRECTORY each one lives in, so the census can be checked
@@ -2140,8 +2142,7 @@ describe("a kind the Keys panel enumerates, on the inventory and search routes",
     hasSource: true,
     sourceLanguage: "json",
   };
-  const REFUSAL =
-    'redis enumerates the kind "key" in the Keys panel alone, so no inventory or search lists it; browse it in the Keys panel';
+  const REFUSAL = `${LEGACY_STAND_IN.type} enumerates the kind "key" in the Keys panel alone, so no inventory or search lists it; browse it in the Keys panel`;
 
   /**
    * No container level, a prefix kind and a key kind, and a `listObjects` that THROWS for the key kind,
@@ -2150,11 +2151,11 @@ describe("a kind the Keys panel enumerates, on the inventory and search routes",
    */
   function keyValueProvider() {
     const listObjects = mock(async (_container: readonly string[], kind: string) => {
-      if (kind === "key") throw new QueryError('the kind "key" is listed by the Keys panel', "redis");
+      if (kind === "key") throw new QueryError('the kind "key" is listed by the Keys panel', LEGACY_STAND_IN.type);
       return [object(["/app/*"], "prefix")];
     });
     activeProvider = objectProvider({
-      type: "redis",
+      type: LEGACY_STAND_IN.type,
       containerLevels: [],
       objectKinds: [PREFIX_KIND, KEY_KIND],
       listObjects,
@@ -2232,7 +2233,7 @@ describe("a kind the Keys panel enumerates, on the inventory and search routes",
 
     expect(response.status).toBe(400);
     expect(await parseResponseJSON<Record<string, unknown>>(response)).toEqual({
-      error: 'redis declares no object kind "value"',
+      error: `${LEGACY_STAND_IN.type} declares no object kind "value"`,
       outcome: "not-sent",
     });
     expect(listObjects).toHaveBeenCalledTimes(0);

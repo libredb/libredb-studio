@@ -1298,14 +1298,15 @@ describe("QuerySafetyDialog", () => {
     });
 
     test("an engine whose row declares neither field keeps today's dialog", async () => {
+      remove = installStandInVocabulary({});
       const fetchMock = mock(async () => createStreamResponse({ chunks: [JSON.stringify(SAFE_PAYLOAD)] }));
       globalThis.fetch = fetchMock as unknown as typeof fetch;
       render(
         <QuerySafetyDialog
           isOpen
-          query="FLUSHALL"
+          query="wipe everything"
           schemaContext=""
-          databaseType="redis"
+          databaseType={STAND_IN_TYPE}
           connectionName="cache"
           onClose={onClose}
           onProceed={onProceed}
@@ -1953,10 +1954,10 @@ describe("isDangerousQuery", () => {
 
   /**
    * Both execution paths ask about whatever is in the editor, so this predicate is
-   * handed MongoDB documents and Redis commands too - and the unresolvable-run rule
+   * handed MongoDB documents and other engines' commands too - and the unresolvable-run rule
    * must not fire on them. Their text is not SQL, so a SQL span reader's verdict
    * about it is not evidence of anything: the escaped quote below closes perfectly
-   * in JSON and in Redis's own argument parsing, and the dialog would have said
+   * in JSON, and the dialog would have said
    * "part of this statement could not be read" about text that reads fine.
    *
    * The rule that keeps this honest is the one the repo already applies to
@@ -1966,10 +1967,6 @@ describe("isDangerousQuery", () => {
   test("does not prompt for non-SQL query text whose escaped quote a SQL reader cannot resolve", () => {
     expect(isDangerousQuery('{"operation":"find","filter":{"msg":"say \\"hi\\""}}', "mongodb")).toBe(false);
     expect(isDangerousQuery('{"operation":"find","filter":{"msg":"hi"}}', "mongodb")).toBe(false);
-    // A READ whose argument carries the same escaped quote. This case used to be
-    // `SET k "a\"b"`, which the non-SQL vocabulary now prompts for on its own merits
-    // (S8) - so the escaped quote is asserted through a command that asks for nothing.
-    expect(isDangerousQuery('GETRANGE k "a\\"b" 0 1', "redis")).toBe(false);
   });
 
   // ── The non-SQL half of the vocabulary (S8) ──────────────────────────────
@@ -1980,28 +1977,23 @@ describe("isDangerousQuery", () => {
   // means, and which of them these two providers can actually dispatch, is pinned in
   // tests/unit/db/destructive-commands.test.ts; these rows pin that the GATE reads it.
 
-  test.each<[string, "mongodb" | "redis", string]>([
+  test.each<[string, "mongodb", string]>([
     ["a MongoDB deleteMany", "mongodb", '{"collection":"users","operation":"deleteMany","filter":{}}'],
     ["a MongoDB updateMany", "mongodb", '{"collection":"u","operation":"updateMany","filter":{},"update":{}}'],
-    ["a Redis FLUSHALL", "redis", "FLUSHALL"],
-    ["a Redis DEL", "redis", "DEL session:1"],
-    ["a Redis DEL in the JSON form", "redis", '{"command":"DEL","args":["session:1"]}'],
   ])("prompts for %s", (_label, type, query) => {
     expect(isDangerousQuery(query, type)).toBe(true);
   });
 
-  test.each<[string, "mongodb" | "redis", string]>([
+  test.each<[string, "mongodb", string]>([
     ["a MongoDB find", "mongodb", '{"collection":"users","operation":"find","filter":{}}'],
     ["a MongoDB aggregate that only groups", "mongodb", '{"collection":"o","operation":"aggregate","pipeline":[]}'],
-    ["a Redis SCAN", "redis", "SCAN 0 MATCH session:* COUNT 50"],
-    ["a Redis HGETALL", "redis", "HGETALL user:1"],
   ])("does not prompt for %s", (_label, type, query) => {
     expect(isDangerousQuery(query, type)).toBe(false);
   });
 
   // An empty tab is not a command, and both call sites hand this predicate the buffer
   // as it stands - so the unreadable-asks rule must not fire on nothing.
-  test.each<["mongodb" | "redis"]>([["mongodb"], ["redis"]])("does not prompt for an empty %s buffer", (type) => {
+  test.each<["mongodb"]>([["mongodb"]])("does not prompt for an empty %s buffer", (type) => {
     expect(isDangerousQuery("", type)).toBe(false);
   });
 
@@ -2064,13 +2056,6 @@ describe("isDangerousQuery", () => {
   ])("does not prompt for %s on prometheus", (_label, query) => {
     expect(isDangerousQuery(query)).toBe(true);
     expect(isDangerousQuery(query, "prometheus")).toBe(false);
-  });
-
-  // The change is prometheus's own row, not a new order for every non-SQL type: the SQL
-  // keyword test still reads a Redis buffer in front of the Redis vocabulary, as the
-  // MongoDB row above pins for MongoDB.
-  test("still prompts for a destructive keyword under redis", () => {
-    expect(isDangerousQuery("DROP TABLE users", "redis")).toBe(true);
   });
 
   // ── InfluxQL is read by its own lexer, and what it refuses never runs (InfluxDB spec 5.7, A.11) ──
@@ -2454,26 +2439,6 @@ describe("isDangerousQuery", () => {
     const attack = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
 
     expect(isDangerousQuery(attack, "mysql")).toBe(true);
-  });
-
-  /**
-   * The narrowing that keeps this from becoming a false-prompt machine on the two
-   * dialects whose text is not SQL: a `;` in a Mongo document or a Redis command
-   * separates nothing, so a fragment cut there is invented (#427) - and the
-   * multi-statement route is a SQL route those never take.
-   *
-   * Written so that removing the narrowing changes the answer. The first fixture of
-   * this test put the `;` inside quotes, where the splitter cuts nothing under any
-   * grammar, so both arms produced one fragment either way and the assertion held
-   * with the guard deleted.
-   */
-  test("does not cut a Redis buffer at a `;` outside quotes to invent a fragment to prompt about", () => {
-    // A Redis key may contain a `;`, and this is one command - `GET`, a read. Cut
-    // under the SQL grammar the same text is `GET migration` plus
-    // `drop table users`, and that second, invented fragment is a write: measured
-    // here as two fragments from `splitStatements`, the second of which
-    // `isDangerousQuery` alone calls dangerous.
-    expect(isDangerousQuery("GET migration;drop table users", "redis")).toBe(false);
   });
 
   test("answers a MongoDB buffer from its own vocabulary, not from a split reading", () => {
