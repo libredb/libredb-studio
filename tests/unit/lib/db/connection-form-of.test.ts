@@ -274,7 +274,6 @@ describe("a field an engine declares for itself", () => {
   test("a shipped engine's composed form declares exactly the fields its declaration declares, each at its granted class", () => {
     const own: Record<string, { readonly classes: Record<string, string>; readonly controls: Record<string, string> }> =
       {
-        modbus: { classes: { registerMap: "public" }, controls: { registerMap: "textarea" } },
         netconf: { classes: { hostKeyFingerprint: "identity" }, controls: { hostKeyFingerprint: "text" } },
         rabbitmq: { classes: { amqpPort: "identity" }, controls: { amqpPort: "text" } },
       };

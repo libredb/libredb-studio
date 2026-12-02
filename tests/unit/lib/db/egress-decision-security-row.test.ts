@@ -26,7 +26,7 @@ describe("control 0.6 names the egress decision", () => {
     "src/lib/db/factory.ts",
     "src/lib/provider-host/legacy-adapter/open.ts",
     "src/lib/db/providers/network/snmp/client.ts",
-    "src/lib/db/providers/industrial/modbus/client.ts",
+    "packages/provider-modbus/src/client.ts",
     "src/lib/db/providers/network/netconf/dial.ts",
     "packages/provider-sparkplug/src/session.ts",
     "packages/provider-mtconnect/src/egress.ts",

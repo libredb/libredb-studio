@@ -149,7 +149,6 @@ const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   kubectl: true,
   libredbkv: true,
   milvusrpc: true,
-  modbusread: true,
   mongo: true,
   netconfrpc: true,
   opcuaread: true,
@@ -556,7 +555,6 @@ describe("the client packs", () => {
       fsquery: null,
       snmpget: null,
       netconfrpc: null,
-      modbusread: null,
       promql: null,
       opcuaread: null,
     });

@@ -41,18 +41,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["vector/milvus/metadata-request.ts"],
   },
   {
-    file: "src/lib/agent/languages/modbusread/adapter.ts",
-    modules: ["industrial/modbus/agent-statement.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/modbusread/definitions.ts",
-    modules: ["industrial/modbus/agent-pacing.ts", "industrial/modbus/agent-read.ts", "industrial/modbus/constants.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/modbusread/server.ts",
-    modules: ["industrial/modbus/agent-pacing.ts", "industrial/modbus/agent-read.ts"],
-  },
-  {
     file: "src/lib/agent/languages/netconfrpc/adapter.ts",
     modules: ["network/netconf/agent-statement.ts"],
   },
@@ -179,7 +167,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/engine-facets.ts",
       "embedded/libredb-engine-facets.ts",
       "graph/neo4j/engine-facets.ts",
-      "industrial/modbus/engine-facets.ts",
       "industrial/opcua/engine-facets.ts",
       "keyvalue/etcd/engine-facets.ts",
       "keyvalue/oxia/engine-facets.ts",
@@ -234,7 +221,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/index.ts",
       "embedded/libredb.ts",
       "graph/neo4j/index.ts",
-      "industrial/modbus/index.ts",
       "industrial/opcua/index.ts",
       "keyvalue/etcd/index.ts",
       "keyvalue/oxia/index.ts",
@@ -292,10 +278,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["vector/milvus/metadata-request.ts"],
   },
   {
-    file: "src/lib/db/operations/modbusread-admission.ts",
-    modules: ["industrial/modbus/agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/operations/mongo-admission.ts",
     modules: ["document/mongodb/envelope.ts"],
   },
@@ -334,7 +316,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/firestore/console/generators.ts",
       "document/mongodb/generators.ts",
       "embedded/libredb-generators.ts",
-      "industrial/modbus/generators.ts",
       "industrial/opcua/generators.ts",
       "keyvalue/etcd/generators.ts",
       "keyvalue/oxia/generators.ts",

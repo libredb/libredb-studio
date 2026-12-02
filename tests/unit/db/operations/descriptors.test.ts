@@ -251,7 +251,6 @@ describe("the statement-read operations", () => {
       "kubectl.query.read",
       "libredbkv.query.read",
       "milvusrpc.query.read",
-      "modbusread.query.read",
       "mongo.query.read",
       "netconfrpc.query.read",
       "opcuaread.query.read",

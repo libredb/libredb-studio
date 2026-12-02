@@ -127,9 +127,9 @@ const eslintConfig = defineConfig([
   // There is no exception list, and noInlineConfig makes an eslint-disable comment inert here,
   // because a per-line exception is an exception list too.
   // Every value reference to globalThis and global is refused, not only an assignment to one of
-  // their properties: the one provider that writes process-global state today, the modbus
-  // agent pacing's processLanes, writes through an alias (`const holder = globalThis`), which a
-  // rule on the left-hand side of an assignment cannot see. A type-only `typeof globalThis` is
+  // their properties: a provider that wrote process-global state through an alias
+  // (`const holder = globalThis`) would pass a rule on the left-hand side of an assignment, which
+  // cannot see it. A type-only `typeof globalThis` is
   // not a value reference and stays allowed.
   // console goes through no-restricted-globals rather than no-console, which misses
   // `const { warn } = console`.

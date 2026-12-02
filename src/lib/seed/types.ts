@@ -18,7 +18,7 @@ import {
   readOnlySeedRefusal,
   readOnlySeedRefusalIn,
 } from "@/lib/db/credential-warnings";
-import { SEED_ONLY_FIELDS, type SeedOnlyFields, seedOnlyRefusal } from "@/lib/db/connection-fields";
+import { seedOnlyRefusal } from "@/lib/db/connection-fields";
 import { isCredentialReference, isResolvableSeedField } from "./credential-resolver";
 import { connectionStringFor } from "@/lib/db/connection-string";
 import { connectionTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
@@ -58,24 +58,43 @@ const AllowedRoleSchema = z
   .refine((r) => !CONTROL_CHAR_REGEX.test(r), "Role name cannot contain control characters");
 
 /**
- * One issue per present field of every "each" row, then one issue per "set" row with any field present, at the first
- * present field. The "each" pass runs first so the OPC UA issues keep their place before the API-key issue.
+ * The seed-only rows of every engine the server serves (`servedEngines` in src/lib/db/server-catalog.ts), in
+ * ascending code-unit order of the engine ids, the order the bundled table is keyed in: each record's
+ * `connection.seedOnly`, a bundled engine's from its declaration and a provider package engine's from its manifest.
+ * While no catalog is installed, a unit test, the library or a read while boot runs, that is the bundled engines' rows
+ * alone, since no package is served.
+ */
+function servedSeedOnlyRows(): readonly (readonly [string, NonNullable<EngineRecord["connection"]["seedOnly"]>])[] {
+  return [...servedEngines()]
+    .flatMap(([id, engine]) => (engine.connection.seedOnly === null ? [] : [[id, engine.connection.seedOnly] as const]))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/**
+ * Refuses each field of another served engine's seed-only row that `conn` carries, a field only that engine's provider
+ * reads (`servedSeedOnlyRows`): one issue per present field of every "each" row, then one issue per "set" row with any
+ * field present, at the first present field. The "each" pass runs first so the OPC UA issues keep their place before
+ * the API-key issue. A field the entry's own engine takes (its record's `connection.fields` or its own seed-only row)
+ * is never refused, so no engine's row refuses a field another engine's provider reads.
  */
 function refuseSeedOnlyFields(conn: { readonly type: DatabaseType }, ctx: z.RefinementCtx): void {
-  const rows = Object.entries(SEED_ONLY_FIELDS).filter(
-    (entry): entry is [string, SeedOnlyFields] => entry[1] !== null && entry[0] !== conn.type,
-  );
+  const own = servedEngines().get(conn.type)?.connection;
+  const ownFields = new Set<string>([...(own?.fields ?? []), ...(own?.seedOnly?.fields ?? [])]);
+  const rows = servedSeedOnlyRows()
+    .filter(([id]) => id !== conn.type)
+    .map(([, row]) => row);
   const fields = conn as Readonly<Record<string, unknown>>;
-  for (const [, row] of rows) {
+  const refused = (field: string): boolean => fields[field] !== undefined && !ownFields.has(field);
+  for (const row of rows) {
     if (row.kind !== "each") continue;
     for (const field of row.fields) {
-      if (fields[field] === undefined) continue;
+      if (!refused(field)) continue;
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: seedOnlyRefusal(row, field), path: [field] });
     }
   }
-  for (const [, row] of rows) {
+  for (const row of rows) {
     if (row.kind !== "set") continue;
-    const present = row.fields.find((field) => fields[field] !== undefined);
+    const present = row.fields.find(refused);
     if (present === undefined) continue;
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: seedOnlyRefusal(row, present), path: [present] });
   }
@@ -522,7 +541,7 @@ export const SeedConnectionSchema = z
     clientPrivateKeyPath: z.string().optional(),
   })
   // A field only one engine's provider reads, refused at load on every other type: why, at that engine's row of
-  // SEED_ONLY_FIELDS in src/lib/db/connection-fields.ts.
+  // SEED_ONLY_FIELDS in src/lib/db/connection-fields.ts, or a provider package engine's `connection.seedOnly`.
   .superRefine(refuseSeedOnlyFields)
   // The type's own checks before any socket (SF-038), from the validateSeed of its row in CONNECTION_STRING, so an entry
   // that can never open is refused with the file, by name, instead of loading and failing only when it is opened. A
@@ -661,7 +680,8 @@ export class SeedCatalogBootUnfinishedError extends Error {
 /**
  * The record of the engine a provider package serves that `type` names, or undefined for a value that is not text, a
  * bundled type id (which `SeedConnectionSchema` parses), or text no admitted package serves. It reads the boot's state
- * first, only for text that is not a bundled type id, so a file of bundled engines reads no catalog: a read while boot
+ * first, only for text that is not a bundled type id, so a file of bundled engines never throws for the boot's state
+ * (it reads only the served engines' seed-only rows, `servedSeedOnlyRows`): a read while boot
  * has begun and not installed the catalog throws `SeedCompositionOrderError`, and a read after a boot that ended
  * unfinished `SeedCatalogBootUnfinishedError`. With nothing installed and no boot begun (a unit test, the library) no
  * package is served, so such a type is unavailable.
@@ -998,18 +1018,21 @@ const isSeedConnection = (entry: SeedEntry): entry is SeedFileConnection =>
   isDatabaseType(entry.type) || servedSeedEngine(entry.type) !== undefined;
 
 /**
- * The names `SeedConnectionSchema` does not take that a seed-only row of a bundled engine names (`SEED_ONLY_FIELDS`): a
- * field an engine declares for itself and refuses on every other engine's seed. Each bundled engine's seed schema takes
- * them as text, so `refuseSeedOnlyFields` reads one off another engine's entry and refuses it with its owner's sentence,
- * at its place among the refinement's issues, rather than letting the object schema strip it unread.
+ * The names `SeedConnectionSchema` does not take that a seed-only row of a served engine names (`servedSeedOnlyRows`),
+ * a bundled engine's or a provider package engine's: a field an engine declares for itself and refuses on every other
+ * engine's seed. Each bundled engine's seed schema takes them as text, so `refuseSeedOnlyFields` reads one off another
+ * engine's entry and refuses it with its owner's sentence, at its place among the refinement's issues, rather than
+ * letting the object schema strip it unread.
  */
-const DECLARED_SEED_ONLY_NAMES: readonly string[] = [
-  ...new Set(
-    Object.values(SEED_ONLY_FIELDS).flatMap((row) =>
-      (row?.fields ?? []).filter((field) => !Object.hasOwn(SeedConnectionSchema.shape, field)),
+function declaredSeedOnlyNames(): readonly string[] {
+  return [
+    ...new Set(
+      servedSeedOnlyRows().flatMap(([, row]) =>
+        row.fields.filter((field) => !Object.hasOwn(SeedConnectionSchema.shape, field)),
+      ),
     ),
-  ),
-];
+  ];
+}
 
 /** A bundled engine's seed schema and its fields without the object-level refinements (`legacySeedSchema`). */
 interface LegacySeedSchema {
@@ -1023,22 +1046,32 @@ const CORE_SEED_SCHEMA: LegacySeedSchema = Object.freeze({
   fields: z.object(SeedConnectionSchema.shape),
 });
 
-/** Each bundled engine record's seed schema, composed once per record (`legacySeedSchema`). */
-const LEGACY_SEED_SCHEMAS = new WeakMap<EngineRecord, LegacySeedSchema>();
+/**
+ * Each bundled engine record's seed schema, composed once per record under each set of served engines
+ * (`servedEngines`, one Map per installed catalog and one while none is installed), since the seed-only names it takes
+ * are the served engines' (`declaredSeedOnlyNames`).
+ */
+const LEGACY_SEED_SCHEMAS = new WeakMap<ReadonlyMap<string, EngineRecord>, WeakMap<EngineRecord, LegacySeedSchema>>();
 
 /**
  * The seed schema of `engine`, a bundled engine's record: `SeedConnectionSchema`, its refinements kept and in their
  * order, extended by each field the engine declares for itself (`client.connection.declaredFields`) and each name of
- * `DECLARED_SEED_ONLY_NAMES`, each optional text, so a seed keeps its engine's own field and another engine's
+ * `declaredSeedOnlyNames`, each optional text, so a seed keeps its engine's own field and another engine's
  * seed-only field is refused by name; every other key is stripped as `SeedConnectionSchema` strips it. A declared field
  * is never a number, since its control is a text box, a text area or a select, so a value of another type is refused
  * at the field. `fields` is the same shape without the object-level refinements: what a refused entry still parses to.
  */
 function legacySeedSchema(engine: EngineRecord): LegacySeedSchema {
-  const known = LEGACY_SEED_SCHEMAS.get(engine);
+  const served = servedEngines();
+  let schemas = LEGACY_SEED_SCHEMAS.get(served);
+  if (schemas === undefined) {
+    schemas = new WeakMap();
+    LEGACY_SEED_SCHEMAS.set(served, schemas);
+  }
+  const known = schemas.get(engine);
   if (known !== undefined) return known;
   const names = [
-    ...new Set([...engine.client.connection.declaredFields.map(({ name }) => name), ...DECLARED_SEED_ONLY_NAMES]),
+    ...new Set([...engine.client.connection.declaredFields.map(({ name }) => name), ...declaredSeedOnlyNames()]),
   ];
   const extra = Object.fromEntries(names.map((name) => [name, z.string().optional()]));
   const extended = SeedConnectionSchema.safeExtend(extra);
@@ -1049,7 +1082,7 @@ function legacySeedSchema(engine: EngineRecord): LegacySeedSchema {
     entry: extended as unknown as z.ZodType<SeedConnection>,
     fields: z.object(extended.shape) as unknown as z.ZodType<SeedConnection>,
   });
-  LEGACY_SEED_SCHEMAS.set(engine, schema);
+  schemas.set(engine, schema);
   return schema;
 }
 

@@ -175,6 +175,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-modbus": {
+      "name": "@libredb/provider-modbus",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-mqtt": {
       "name": "@libredb/provider-mqtt",
       "version": "0.1.0",
@@ -623,6 +631,8 @@
     "@libredb/provider-libsql": ["@libredb/provider-libsql@workspace:packages/provider-libsql"],
 
     "@libredb/provider-loader": ["@libredb/provider-loader@file:src/lib/provider-loader", {}],
+
+    "@libredb/provider-modbus": ["@libredb/provider-modbus@workspace:packages/provider-modbus"],
 
     "@libredb/provider-mqtt": ["@libredb/provider-mqtt@workspace:packages/provider-mqtt"],
 

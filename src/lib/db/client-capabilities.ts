@@ -136,9 +136,12 @@ const NOT_OFFERED = Object.freeze({
  *   answers a legacy engine its provider's own.
  * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`, clause M-96), or
  *   `NO_SCHEMA_REFRESH_PATTERN` where it states none, so no tree is refreshed on a statement.
- * - `supportsResultPagination`: true exactly where the record states the paging Studio writes (`EngineRecord.paging`,
- *   docs/providers/CONTRACT.md, clause S-25), so the grid offers Load More for a page Studio bounded, and absent
- *   otherwise. A legacy record states none: provider-meta answers a legacy engine its provider's own capabilities.
+ * - `supportsResultPagination`: true where the record states the paging Studio writes (`EngineRecord.paging`,
+ *   docs/providers/CONTRACT.md, clause S-25), so the grid offers Load More for a page Studio bounded, and true where a
+ *   package's console execute honours `offset`, so the grid offers it for a page the session applied, which is where
+ *   the query route offers the next one (`sessionPagedStatement` in src/lib/api/session-target.ts); absent otherwise.
+ *   A legacy record states none, and its bridged session's offset is the bridge's, not a page its provider applies:
+ *   provider-meta answers a legacy engine its provider's own capabilities.
  * - `supportsColumnProfiling`: absent exactly where the record offers the column profile (`offers.columnProfile`), so
  *   the menus' gate keeps the language's rule (`offersColumnProfiling` in ./types), and false otherwise, which
  *   withholds the profiler, so the menus and the route's refusal are one reading for an engine of any language. A
@@ -150,9 +153,9 @@ const NOT_OFFERED = Object.freeze({
  *   and none of an engine's SQL writing facts is stated here: the browser reads them from its catalog entry
  *   (`sqlWritingOf` in src/lib/db/sql-writing/index.ts).
  *
- * It reads nothing of `engine.source` and branches on no engine id. A member a provider answers per connection or
- * refines once it connects is not composed. It answers a new frozen object holding no `undefined` member, so the answer
- * equals its own JSON round trip.
+ * Of `engine.source` it reads only whether a provider package serves the record, for the next page offer, and it
+ * branches on no engine id. A member a provider answers per connection or refines once it connects is not composed. It
+ * answers a new frozen object holding no `undefined` member, so the answer equals its own JSON round trip.
  *
  * @throws {Error} A host defect, naming the engine and the value: when its query language or explain format is one
  * Studio holds no table entry for, when its Create Table form lists no column type, or when `model` states more
@@ -172,7 +175,7 @@ export function recordCapabilities(
     ...dialectMember(editor.queryDialect),
     ...recordExplainSupport(engine),
     ...(exemption === null ? {} : { maskingExemptColumns: exemption }),
-    ...(engine.paging === null ? {} : { supportsResultPagination: true }),
+    ...(offersNextPage(engine, calls) ? { supportsResultPagination: true } : {}),
     ...NOT_OFFERED,
     ...(engine.offers.columnProfile ? {} : { supportsColumnProfiling: false as const }),
     schemaRefreshPattern: engine.schemaRefreshPattern ?? NO_SCHEMA_REFRESH_PATTERN,
@@ -184,6 +187,17 @@ export function recordCapabilities(
     ...(calls.objects.tree === "offered" ? {} : { supportsObjectTree: false as const }),
     ...(model === null ? {} : capabilityModel(engine, model)),
   });
+}
+
+/**
+ * Whether the grid offers Load More for `engine`'s pages: where the record states the paging Studio writes, or where a
+ * provider package's console execute honours `offset`, so a page its session answered it applied is followed by the
+ * next one the query route offers (`sessionPagedStatement` in src/lib/api/session-target.ts). A legacy record's bridged
+ * session honours `offset` for every provider, paging or not, so it is not read for one; see `recordCapabilities`.
+ */
+function offersNextPage(engine: EngineRecord, calls: DeclaredSession["calls"]): boolean {
+  if (engine.paging !== null) return true;
+  return engine.source.package !== null && calls.console.execute.honours.includes("offset");
 }
 
 /**

@@ -319,7 +319,7 @@ describe("the one core kind a provider passes on", () => {
         what: "call.allowance.charge",
       },
       {
-        file: "src/lib/db/providers/industrial/modbus/agent-read.ts",
+        file: "packages/provider-modbus/src/agent-read.ts",
         declaration: "runModbusAgentRead",
         what: "allowance.charge",
       },

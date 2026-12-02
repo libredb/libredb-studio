@@ -444,35 +444,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     facets: Object.freeze({ agentReadings: Object.freeze(["table-stats", "index-stats", "health"] as const) }),
     agent: Object.freeze({ statementLanguage: "milvusrpc", catalogReadCommandShaped: false }),
   }),
-  modbus: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "none",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: Object.freeze({
-        column: "^address$",
-        reason: "The PDU register number this row answered for, not a postal address, so it is shown as it was read.",
-      }),
-    }),
-    mcp: Object.freeze({
-      exposable: false,
-      statementRead: false,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: null,
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze(["health"] as const) }),
-    agent: Object.freeze({ statementLanguage: "modbusread", catalogReadCommandShaped: false }),
-  }),
   mongodb: Object.freeze({
     policy: Object.freeze({
       writeReach: "open",

@@ -221,7 +221,7 @@ export type DatabaseType =
   // or a unit, so the object tree is built from a register map the user supplies with the
   // connection rather than from the device.
   // One connection is one device address and one unit id; `mbaps`, the protocol's TLS form on
-  // port 802, rides on the SSL panel the other engines already use.
+  // port 802, rides on the SSL panel the other engines already use. Its provider package serves it.
   | "modbus"
   // NETCONF (issue #1724), the configuration protocol RFC 6241 defines, read over SSH on port 830
   // with `ssh2` and no NETCONF library: its provider writes its own framing, both of RFC 6242's

@@ -881,7 +881,7 @@ Every rule is an error, so `bun run lint` fails on a violation, and each message
 
 There is no exception list, and the block sets `linterOptions.noInlineConfig`, because a per-line exception is an exception list too: an `eslint-disable` comment there gets a warning that it has no effect, and the error stands.
 Every value reference to `globalThis` and `global` is refused, not only an assignment to one of their properties.
-The one provider that writes process-global state today, `processLanes` in the modbus agent pacing, writes through an alias (`const holder = globalThis as LanesHolder;` then `holder[LANES_KEY] ??= new Map();`), which a rule on the left-hand side of an assignment cannot see.
+A provider that wrote process-global state through an alias (`const holder = globalThis;` then `holder[KEY] ??= new Map();`) would pass a rule on the left-hand side of an assignment, which cannot see it.
 A type-only `typeof globalThis` is not a value reference and is not reported.
 `console` goes through `no-restricted-globals` rather than core `no-console`, which reports `console.warn(...)` but not `const { warn } = console`, `const c = console; c.log(...)` or `globalThis.console.log(...)` (measured on ESLint 10.14.0).
 A provider dials HTTP through the SDK's request, `@libredb/provider-sdk/net`, whose lookup is the host's egress service and whose agent is the session's own.

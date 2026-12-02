@@ -283,7 +283,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("firestore")).toBe(agentLanguagePack("fsquery"));
     expect(agentEnginePack("snmp")).toBe(agentLanguagePack("snmpget"));
     expect(agentEnginePack("netconf")).toBe(agentLanguagePack("netconfrpc"));
-    expect(agentEnginePack("modbus")).toBe(agentLanguagePack("modbusread"));
     expect(agentEnginePack("prometheus")).toBe(agentLanguagePack("promql"));
     expect(agentEnginePack("opcua")).toBe(agentLanguagePack("opcuaread"));
   });
@@ -406,7 +405,6 @@ describe("engineServerDialect", () => {
       "firestore",
       "snmp",
       "netconf",
-      "modbus",
       "prometheus",
       "opcua",
     ] as DatabaseType[]) {
@@ -633,7 +631,6 @@ describe("the client dialect", () => {
       "firestore",
       "snmp",
       "netconf",
-      "modbus",
       "prometheus",
       "opcua",
     ] as const) {
