@@ -153,7 +153,9 @@ describe("the result export menu offers the SQL formats where the engine's diale
   });
 
   test("an engine whose row declines them loses both before its capabilities arrive", async () => {
-    expect(await exportMenuItems(null, "qdrant")).toEqual(WITHOUT_SQL);
+    const declining = plantedEditorEngine();
+    expect(declining.engine.client.editor.dialect?.offersSqlExport).toBe(false);
+    expect(await exportMenuItems(null, declining.engine.id, declining.catalog)).toEqual(WITHOUT_SQL);
   });
 
   test("the SQL formats follow the active engine's catalog entry", async () => {
