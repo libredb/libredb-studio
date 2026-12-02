@@ -175,6 +175,19 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-milvus": {
+      "name": "@libredb/provider-milvus",
+      "version": "0.1.0",
+      "dependencies": {
+        "@grpc/grpc-js": "1.14.7",
+        "@grpc/proto-loader": "0.8.1",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "protobufjs": "7.6.6",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-modbus": {
       "name": "@libredb/provider-modbus",
       "version": "0.1.0",
@@ -631,6 +644,8 @@
     "@libredb/provider-libsql": ["@libredb/provider-libsql@workspace:packages/provider-libsql"],
 
     "@libredb/provider-loader": ["@libredb/provider-loader@file:src/lib/provider-loader", {}],
+
+    "@libredb/provider-milvus": ["@libredb/provider-milvus@workspace:packages/provider-milvus"],
 
     "@libredb/provider-modbus": ["@libredb/provider-modbus@workspace:packages/provider-modbus"],
 

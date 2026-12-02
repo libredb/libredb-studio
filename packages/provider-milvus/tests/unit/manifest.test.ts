@@ -1,0 +1,168 @@
+/**
+ * The package's manifest, libredb-provider.json: Milvus's declaration, its object model, its grants, its console data
+ * and the calls its record serves, read as the SDK's validator reads it and held to the legacy declaration, register
+ * row and capabilities it was composed from.
+ *
+ * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (b37f39b0e), as
+ * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/milvus.json, `legacy-register-row.json`
+ * is Milvus's row of packages/grant-register/src/register.json, and `legacy-capabilities.json` is what the legacy
+ * `MilvusProvider` answered from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's core, so
+ * the move's every difference is stated here against those copies.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
+import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
+import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
+
+const manifest = manifestJson as unknown as ProviderManifest;
+const [engine] = manifest.engines;
+
+/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
+function differences(a: unknown, b: unknown, at = ""): string[] {
+  const record = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  if (record(a) && record(b)) {
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
+      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
+      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
+      return differences(a[key], b[key], `${at}/${key}`);
+    });
+  }
+  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
+}
+
+describe("the manifest", () => {
+  test("the manifest validates with the SDK's validator for the one engine milvus", () => {
+    const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
+    const verdict = compileManifestValidator(schema).validate(manifestJson);
+    expect(verdict).toMatchObject({ admitted: true });
+    expect(manifest.engines.map((declared) => declared.id)).toEqual(["milvus"]);
+    expect(manifest.contract).toBe("0.1");
+    expect(manifest.runtime.entry).toBe("dist/index.mjs");
+  });
+
+  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
+    // Each difference is a fact the legacy provider stated in code or in the register: its console's dialect and route
+    // table, its grants, its object model and its presentation, the editor write path's proof, which names the
+    // package's own route table, and the maintenance write path's gate, which names the package's own read-only gate.
+    // The statement language data and the dialect's request functions stay as the legacy declaration has them until
+    // the package states them as data.
+    expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/language/consoleData (added)",
+      "/grants (added)",
+      "/objects (added)",
+      "/presentation (added)",
+      "/safeguards/writePaths/editor/proof/module",
+      "/safeguards/writePaths/maintenance/gate/module",
+    ]);
+    expect(engine?.statementLanguageData).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeNull();
+    expect(engine?.cautions).toBeUndefined();
+  });
+
+  test("the grants equal the legacy register row, reasons and all", () => {
+    // The reasons keep the legacy paths until the switch rewrites them with the package's doc.
+    expect(engine?.grants).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
+    expect(engine?.grants?.grants.languageSha256).toBeNull();
+  });
+
+  test("the object model states the database container level, the collection kind and no foreign keys, as the legacy capabilities did", () => {
+    const objects = engine?.objects;
+    if (objects === undefined) throw new Error("The manifest states no object model.");
+    const legacy = legacyCapabilities.capabilities;
+    expect(objects.containerLevels).toEqual([{ id: "schema", label: "Database", labelPlural: "Databases" }]);
+    expect(objects.containerLevels).toEqual(legacy.containerLevels as never);
+    expect(objects.containerPathShapes).toBe("exact");
+    expect(objects.containerPathShapes).toBe(legacy.containerPathShapes as never);
+    expect(objects.declaresForeignKeys).toBe(false);
+    expect(objects.declaresForeignKeys).toBe(legacy.declaresForeignKeys);
+    expect(objects.agentWalkScope).toBeNull();
+    expect(
+      objects.objectKinds.map(
+        ({ id, role, label, labelPlural, hasColumns, hasSource, sourceLanguage, countIsListing }) => ({
+          id,
+          role,
+          label,
+          labelPlural,
+          hasColumns,
+          hasSource,
+          sourceLanguage,
+          countIsListing,
+        }),
+      ),
+    ).toEqual(legacy.objectKinds as never);
+    // Nothing of a collection takes a row write or a source edit: the package's console reads only.
+    expect(objects.objectKinds.every((kind) => !kind.acceptsRowWrites && !kind.acceptsSourceEdits)).toBe(true);
+  });
+
+  test("the calls offer console execute with readOnly, cancel, the tree, the source, the panels and maintenance, and nothing else", () => {
+    expect(manifest.calls).toEqual({
+      console: {
+        execute: { honours: ["readOnly"] },
+        cancel: "offered",
+        endScope: "not-offered",
+        transaction: "not-offered",
+      },
+      objects: { tree: "offered", source: "offered", keyScan: "not-offered" },
+      maintenance: { run: "offered", preview: "offered" },
+      monitoring: { panel: "offered", poolStats: "not-offered" },
+    });
+    const offered = Object.entries(engine?.facets.monitoring ?? {})
+      .filter(([, offer]) => offer !== "not-offered")
+      .map(([panel]) => panel);
+    expect(offered).toEqual(["overview", "tables", "indexes"]);
+  });
+
+  test("the calls offer maintenance run and preview, and the engine's two operations both preview", () => {
+    expect(manifest.calls.maintenance).toEqual({ run: "offered", preview: "offered" });
+    expect(engine?.facets.maintenance).toEqual(["load", "release"]);
+    const specs = engine?.facets.maintenanceSpecs ?? [];
+    expect(specs.map((spec) => [spec.operation, spec.preview, spec.perEntity, spec.global])).toEqual([
+      ["load", true, true, false],
+      ["release", true, true, false],
+    ]);
+    // Release asks for the collection's name typed back, as the legacy spec did; Load asks nothing.
+    expect(specs.map((spec) => spec.confirmation)).toEqual([null, "typed-target"]);
+    // The legacy load spec states no description, so its member is absent.
+    const legacy = legacyCapabilities.capabilities.maintenanceOperationSpecs as Record<
+      "load" | "release",
+      { description?: string }
+    >;
+    expect(specs.map((spec) => spec.description ?? undefined)).toEqual([
+      legacy.load.description,
+      legacy.release.description,
+    ]);
+  });
+
+  test("every console route the manifest states is a read", () => {
+    const routes = engine?.editor.language.consoleData?.routes ?? [];
+    expect(routes).toHaveLength(15);
+    expect(routes.every((route) => route.class === "read")).toBe(true);
+    expect([...new Set(routes.map((route) => route.method))]).toEqual(["POST"]);
+  });
+
+  test("the compatibility names the one server image Studio's compose file pins, by its digest", () => {
+    expect(manifest.compatibility).toEqual([
+      {
+        engine: "milvus",
+        product: "Milvus",
+        versions: { kind: "list", list: ["3.0.2"] },
+        tested: [
+          {
+            version: "3.0.2",
+            image: {
+              repository: "milvusdb/milvus",
+              digest: "sha256:5f13bf88e110a517911c3e6dd8172454e90042c21e606a868084615a4302c8a0",
+            },
+          },
+        ],
+        notes: [
+          "A query that names orderByFields is refused by name on a server before Milvus 3.0, before anything is sent.",
+        ],
+      },
+    ]);
+  });
+});
