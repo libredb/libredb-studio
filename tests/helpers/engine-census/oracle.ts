@@ -44,6 +44,7 @@ export const census = {
   createTable: ORACLE_CREATE_TABLE,
   scriptReadingClass: "pl-sql-units",
   keyScan: false,
+  keyScanLevels: false,
   sslPanelWithheld: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
   agentDialect: {

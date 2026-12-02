@@ -45,6 +45,7 @@ export const census = {
   createTable: null,
   scriptReadingClass: null,
   keyScan: false,
+  keyScanLevels: false,
   // SNMP has no session to secure at all: the transport is bare UDP (`createSocket("udp4")`), and MEASURED,
   // the nineteen files of that provider read `sslMode`, `sslCa`, `sslCert`, `sslKey` and `rejectUnauthorized`
   // zero times. Its own consent hint says there is no transport security under a v2c datagram, which a panel

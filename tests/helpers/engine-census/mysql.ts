@@ -43,6 +43,7 @@ export const census = {
   createTable: MYSQL_CREATE_TABLE,
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
+  keyScanLevels: false,
   sslPanelWithheld: false,
   objectModelVariants: { "server level": "refused", "agent profile": "same" },
   agentDialect: {
