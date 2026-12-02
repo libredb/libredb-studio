@@ -52,13 +52,14 @@ const agentExecution = legacyRegisterEngines("agentExecution");
 const agentCredential = legacyAgentCredentialTable();
 
 /**
- * The compose service that reproduces each registry entry.
+ * The compose service that reproduces each registry entry, the union of every legacy engine's census
+ * (`wireCompatibleComposeServices`, tests/helpers/engine-census/), each relative stated by the engine its `via` names.
  *
  * The docs section makes this a promise in one sentence - "Reproduce any row with
  * the `compat` profile of the container fixture" - and until now nothing held the
  * fixture to it. That gap has already shipped once on the other half of the file:
- * `redis` was a published engine with no compose service at all, fixed in #426
- * only because someone went looking.
+ * an engine was published with no compose service at all, fixed in #426 only
+ * because someone went looking.
  *
  * The mapping is written out rather than slugged from the name, because not every
  * service is the name lowercased: DragonflyDB runs as `dragonfly` and ScyllaDB as
@@ -67,34 +68,9 @@ const agentCredential = legacyAgentCredentialTable();
  * inside it anyway, and it would quietly invent a service name for the next entry
  * instead of failing until a human declares one.
  */
-const COMPOSE_SERVICE_BY_ENGINE: Readonly<Record<string, string>> = {
-  Citus: "citus",
-  CockroachDB: "cockroachdb",
-  Materialize: "materialize",
-  RisingWave: "risingwave",
-  TimescaleDB: "timescaledb",
-  YugabyteDB: "yugabytedb",
-  "Apache Cloudberry (incubating)": "cloudberry",
-  "AlloyDB Omni": "alloydb",
-  "Percona Distribution for PostgreSQL": "percona-postgresql",
-  ParadeDB: "paradedb",
-  OrioleDB: "orioledb",
-  MariaDB: "mariadb",
-  TiDB: "tidb",
-  StarRocks: "starrocks",
-  "Apache Doris": "doris",
-  "Percona Server for MySQL": "percona-mysql",
-  Vitess: "vitess",
-  OceanBase: "oceanbase",
-  SingleStore: "singlestore",
-  Valkey: "valkey",
-  DragonflyDB: "dragonfly",
-  KeyDB: "keydb",
-  Garnet: "garnet",
-  FerretDB: "ferretdb",
-  ScyllaDB: "scylla",
-  VictoriaMetrics: "victoriametrics",
-};
+const COMPOSE_SERVICE_BY_ENGINE: Readonly<Record<string, string>> = Object.fromEntries(
+  legacyEngineIds().flatMap((id) => Object.entries(censusOf(id).wireCompatibleComposeServices)),
+);
 
 describe("wire-compatibility registry", () => {
   test("the shipped list holds every database type the product declares", () => {
@@ -189,29 +165,6 @@ describe("wire-compatibility registry", () => {
     );
     expect(doris?.caveats.some((caveat) => caveat.includes("background statistics collector"))).toBe(false);
     expect(doris?.caveats.some((caveat) => caveat.includes("2000 rows"))).toBe(true);
-  });
-
-  test("Garnet is a full Redis relative whose own version the product now shows", () => {
-    // Probed 2026-08-26 against `ghcr.io/microsoft/garnet:2.1.5` (#424 Phase 0). Every Redis
-    // surface answers, so `full` by this registry's own definition - the numbers that are
-    // wrong are recorded as caveats, the way Citus's are.
-    //
-    // Valkey, DragonflyDB and Garnet all publish a version field of their own
-    // (`valkey_version`, `dragonfly_version`, `garnet_version` in INFO) beside the Redis
-    // compatibility level, re-measured live 2026-09-04, and `labelServerVersion()` reads it -
-    // so the overview shows "Garnet 2.1.5 (Redis 7.4.3)", not the compat level alone. KeyDB
-    // alone publishes nothing of its own, so no caveat here names a version problem.
-    const garnet = compatibleEnginesFor("redis").find((engine) => engine.name === "Garnet");
-    expect(garnet).toBeDefined();
-    expect(garnet?.tier).toBe("full");
-    expect(garnet?.probedVersion).toBe("Garnet 2.1.5 (advertises Redis 7.4.3)");
-    const caveats = garnet?.caveats.join(" ") ?? "";
-    // The two numbers a reader must not trust, both from INFO fields Garnet does not publish
-    // at all: no `used_memory` (so every size reads 0 B) and no keyspace counters (so the
-    // cache hit ratio is the `: 100` fallback D14 already records).
-    expect(caveats).toContain("used_memory");
-    expect(caveats).toContain("cache hit ratio");
-    expect(caveats).not.toContain("garnet_version");
   });
 
   test("both Percona distributions are full relatives, and they differ in one thing only", () => {
@@ -560,6 +513,13 @@ describe("wire-compatibility registry", () => {
     // added without saying which service brings its engine up, and a service left
     // declared after its entry is deleted fails here too.
     expect(Object.keys(COMPOSE_SERVICE_BY_ENGINE).sort()).toEqual(WIRE_COMPATIBLE_ENGINES.map((e) => e.name).sort());
+    // Each entry is stated by the census of the legacy engine its `via` names, and by no other engine's.
+    for (const engine of WIRE_COMPATIBLE_ENGINES) {
+      const stating: readonly string[] = legacyEngineIds().filter((id) =>
+        Object.hasOwn(censusOf(id).wireCompatibleComposeServices, engine.name),
+      );
+      expect({ name: engine.name, stating }).toEqual({ name: engine.name, stating: [engine.via] });
+    }
   });
 
   test("every declared compose service exists in the fixture under the compat profile", async () => {

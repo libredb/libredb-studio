@@ -287,9 +287,9 @@ describe("BaseDatabaseProvider", () => {
       // never inherited (#414).
       expect(caps.declaresForeignKeys).toBe(true);
       // The other direction. Nothing here declares that its inventory rows are
-      // groupings this server derived, because on every engine but Redis and LibreDB
-      // they are objects the engine holds - so the flag is absent by default and the
-      // two that answer true say so themselves (#414).
+      // groupings this server derived, because on every engine but the derived-grouping
+      // ones they are objects the engine holds - so the flag is absent by default and the
+      // engines that answer true say so themselves (#414).
       expect(externalImplementer.tablesAreDerivedGroupings).toBeUndefined();
       expect(caps.tablesAreDerivedGroupings).toBeUndefined();
       // And the vocabulary the agent layer reads out of the labels: "Table" here, so
@@ -1015,9 +1015,6 @@ describe("offersColumnProfiling", () => {
 
   test("JSON in a dialect of its own is not the MongoDB document the route builds", () => {
     expect(
-      offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "redis" }), QUERY_DIALECTS.redis),
-    ).toBe(false);
-    expect(
       offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),
     ).toBe(false);
     // An etcd command is a line of etcdctl's (#1089), no MongoDB document either.
@@ -1058,10 +1055,7 @@ describe("offersCodeGeneration", () => {
   test("SQL and JSON are offered it, dialects included, because it names the row", () => {
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
-    // Redis and LibreDB keep it, as they did before (#427).
-    expect(
-      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "redis" }), QUERY_DIALECTS.redis),
-    ).toBe(true);
+    // LibreDB keeps it, as it did before (#427).
     expect(
       offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),
     ).toBe(true);
@@ -1081,7 +1075,7 @@ describe("offersCodeGeneration", () => {
     // keeps it, so the refusal is the etcd arm and not the dialect rule of the profiling gate.
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
     expect(
-      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "redis" }), QUERY_DIALECTS.redis),
+      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),
     ).toBe(true);
   });
 
@@ -1113,7 +1107,7 @@ describe("offersSchemaDiagram", () => {
   test("every other language keeps it, and so does a connection whose capabilities have not answered yet", () => {
     expect(offersSchemaDiagram(languageCaps({ queryLanguage: "sql" }))).toBe(true);
     expect(offersSchemaDiagram(languageCaps({ queryLanguage: "json" }))).toBe(true);
-    expect(offersSchemaDiagram(languageCaps({ queryLanguage: "json", queryDialect: "redis" }))).toBe(true);
+    expect(offersSchemaDiagram(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe(true);
     expect(offersSchemaDiagram(languageCaps({ queryLanguage: "promql" }))).toBe(true);
     expect(offersSchemaDiagram(undefined)).toBe(true);
   });

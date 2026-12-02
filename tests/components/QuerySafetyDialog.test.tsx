@@ -1975,7 +1975,8 @@ describe("isDangerousQuery", () => {
   // types it answered false whatever the text said: a `FLUSHALL` and a `deleteMany`
   // reached the engine with no confirmation at all. What each command or operation
   // means, and which of them these two providers can actually dispatch, is pinned in
-  // tests/unit/db/destructive-commands.test.ts; these rows pin that the GATE reads it.
+  // tests/unit/db/destructive-commands.test.ts and in each engine's own unit tests; these rows
+  // pin that the GATE reads it.
 
   test.each<[string, "mongodb", string]>([
     ["a MongoDB deleteMany", "mongodb", '{"collection":"users","operation":"deleteMany","filter":{}}'],

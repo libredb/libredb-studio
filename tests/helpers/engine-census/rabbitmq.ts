@@ -82,4 +82,7 @@ export const census = {
   fieldRuleBaseOverrides: { port: 1 },
   groundingWalkScope: "one level",
   maintenanceExtension: null,
+  commitKeyword: "COMMIT",
+  grammarFunctionModule: null,
+  wireCompatibleComposeServices: {},
 } satisfies EngineCensus;

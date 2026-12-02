@@ -100,6 +100,7 @@ import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { CONFIRMATION_GATE_CLAIMS, SEGMENT_CLAIMS } from "./engine-declarations/claims";
 import { AGENT_REQUIREMENT_ENGINES, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
+import { fixtureEngineDeclaration } from "../../helpers/fixture-engine-declaration";
 import type { AgentCatalogKind, AgentPlanEstimate } from "@/lib/agent/composed-sql-primitives";
 import { enginesSupporting, engineClientPack, engineFamily } from "@/lib/agent/languages/engines/client";
 import { engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
@@ -1061,10 +1062,13 @@ describe("the committed declarations", () => {
   });
 
   test("a stray file and a missing one each fail by name", () => {
-    const entries = [...SHIPPED_DATABASE_TYPES.filter((type) => type !== "redis").map((type) => `${type}.json`)];
+    // The missing one is the first shipped type-id, read at run time.
+    const missing = SHIPPED_DATABASE_TYPES[0];
+    if (missing === undefined) throw new Error("no type-id is shipped");
+    const entries = [...SHIPPED_DATABASE_TYPES.filter((type) => type !== missing).map((type) => `${type}.json`)];
 
     expect(declarationDirectoryProblems([...entries, "acmedb.json", "notes.txt"], SHIPPED_DATABASE_TYPES)).toEqual([
-      "redis.json is missing",
+      `${missing}.json is missing`,
       "acmedb.json declares no shipped type-id",
       "notes.txt is not a declaration",
     ]);
@@ -1281,7 +1285,12 @@ describe("the committed declarations", () => {
     );
     expect(authored("db2").connection.connectionString.urlTls).toBe("urlTls");
     expect(authored("etcd").connection.connectionString.seedCheck).toBe("seedCheck");
-    expect(authored("redis").editor.commitKeyword).toBe("EXEC");
+    for (const id of legacyEngineIds()) {
+      expect({ id, commitKeyword: authored(id).editor.commitKeyword }).toEqual({
+        id,
+        commitKeyword: censusOf(id).commitKeyword,
+      });
+    }
     expect(plantedAuthored().editor.consentDeadline).toEqual(PLANTED_CONSENT_DEADLINE);
     expect(authored("postgres").editor.fenceAliases).toEqual(["postgresql", "pgsql", "psql", "plpgsql"]);
     expect(authored("kubernetes").editor.dialect).toEqual(declared("kubernetes").editor.dialect);
@@ -1642,13 +1651,16 @@ describe("the committed declarations", () => {
       JSON.stringify({ ...CAPABILITIES.postgres, queryDialect: "acmedial", queryLanguage: "json" }),
     );
     const postgres = authored("postgres").editor;
-    const redis = authored("redis").editor.dialect;
+    // Another engine's dialect: the first shipped declaration stating one, read at run time.
+    const stating = SHIPPED_DATABASE_TYPES.find((type) => authored(type).editor.dialect !== null);
+    const other = stating === undefined ? null : authored(stating).editor.dialect;
+    if (other === null) throw new Error("no shipped declaration states a query dialect");
 
     expect(() => buildEditor(PLANTED, capabilities, planted)).not.toThrow();
     expect(() => buildEditor("postgres", CAPABILITIES.postgres, postgres)).not.toThrow();
     // A dialect the provider does not declare, another one or none at all.
-    expect(() => buildEditor(PLANTED, capabilities, { ...planted, dialect: redis })).toThrow(
-      "acmedial: the declaration states the query dialect redis, and its provider declares acmedial",
+    expect(() => buildEditor(PLANTED, capabilities, { ...planted, dialect: other })).toThrow(
+      `acmedial: the declaration states the query dialect ${other.name}, and its provider declares acmedial`,
     );
     expect(() => buildEditor("postgres", CAPABILITIES.postgres, { ...postgres, dialect: planted.dialect })).toThrow(
       "postgres: the declaration states the query dialect acmedial, and its provider declares none",
@@ -3135,7 +3147,6 @@ describe("the census", () => {
       ...schemes,
       "postgresql://h/d",
       "mongodb+srv://h/d",
-      "rediss://h",
       "couchbases://h",
       "sqlserver://h",
       "http://h",
@@ -3156,7 +3167,9 @@ describe("the census", () => {
     expect(schemes.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
     expect(corpus.filter((text) => !Bun.deepEquals(parse(text), parseConnectionString(text)))).toEqual([]);
     expect(corpus.filter((text) => detect(text) !== detectConnectionStringType(text))).toEqual([]);
-    expect(corpus.filter((text) => parseConnectionString(text) !== null).length).toBeGreaterThan(20);
+    // Vacuity: every scheme URL parses, and more than half of the corpus parses, so the walk is compared on parses.
+    expect(schemes.filter((text) => parseConnectionString(text) === null)).toEqual([]);
+    expect(corpus.filter((text) => parseConnectionString(text) !== null).length).toBeGreaterThan(corpus.length / 2);
   });
 
   test("every member of a connection string row has its member in the declaration", () => {
@@ -3196,14 +3209,17 @@ describe("the census", () => {
   });
 
   test("editor.commitKeyword and editor.consentDeadline are the engine's EXECUTION_UI row", () => {
-    expect(
-      differing((type, d) => {
-        const row = EXECUTION_UI[type];
-        return d.editor.commitKeyword === row.commitKeyword && sameValue(d.editor.consentDeadline, row.consentDeadline);
-      }),
-    ).toEqual([]);
-    // Vacuity: the rows hold a keyword other than COMMIT, so the member is not read back as a constant.
-    expect(new Set(SHIPPED_DATABASE_TYPES.map((type) => declared(type).editor.commitKeyword)).size).toBeGreaterThan(1);
+    const isRow = (d: BundledDeclaration, row: ExecutionUiSpec) =>
+      d.editor.commitKeyword === row.commitKeyword && sameValue(d.editor.consentDeadline, row.consentDeadline);
+    expect(differing((type, d) => isRow(d, EXECUTION_UI[type]))).toEqual([]);
+    // Vacuity: the fixture engine's declaration, postgres's with its own commit keyword and postgres's consent deadline,
+    // is not postgres's row, so the member is read and not taken as a constant.
+    const postgres = declared("postgres");
+    const fixture = fixtureEngineDeclaration(postgres);
+    const keywordOnly = { ...fixture, editor: { ...fixture.editor, consentDeadline: postgres.editor.consentDeadline } };
+    expect(keywordOnly.editor.commitKeyword).not.toBe(postgres.editor.commitKeyword);
+    expect(isRow(postgres, EXECUTION_UI.postgres)).toBe(true);
+    expect(isRow(keywordOnly, EXECUTION_UI.postgres)).toBe(false);
   });
 
   test("executionUiFor answers, for every engine, the spec its declaration states", () => {
@@ -3573,13 +3589,16 @@ describe("the census", () => {
       ),
     ).toEqual([]);
     expect(
-      SHIPPED_DATABASE_TYPES.flatMap((type) => sqlTextSlotPaths(declared(type)).map((slot) => `${type}.${slot}`)),
-    ).toEqual([
-      "mongodb.redaction.read",
-      "postgres.completion.formatSegment",
-      "postgres.completion.readQuotedQualifier",
-      "redis.redaction.read",
-    ]);
+      sorted(
+        SHIPPED_DATABASE_TYPES.flatMap((type) => sqlTextSlotPaths(declared(type)).map((slot) => `${type}.${slot}`)),
+      ),
+    ).toEqual(
+      sorted(
+        legacyEngineIds().flatMap((id) =>
+          (censusOf(id).grammarFunctionModule?.slots ?? []).map((slot) => `${id}.${slot}`),
+        ),
+      ),
+    );
   });
 
   test("every member of a grammar row has its member in the declaration", () => {

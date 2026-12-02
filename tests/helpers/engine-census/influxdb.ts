@@ -79,4 +79,7 @@ export const census = {
   fieldRuleBaseOverrides: null,
   groundingWalkScope: null,
   maintenanceExtension: null,
+  commitKeyword: "COMMIT",
+  grammarFunctionModule: null,
+  wireCompatibleComposeServices: {},
 } satisfies EngineCensus;

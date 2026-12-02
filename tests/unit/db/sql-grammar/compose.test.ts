@@ -14,8 +14,6 @@ import { describe, expect, test } from "bun:test";
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
-import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sql-grammar";
-import { REDIS_REDACTION_READER } from "@/lib/db/providers/keyvalue/redis-sql-grammar";
 import { POSTGRES_FORMAT_SEGMENT, POSTGRES_READ_QUOTED_QUALIFIER } from "@/lib/db/providers/sql/postgres-sql-grammar";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
@@ -28,6 +26,7 @@ import {
 } from "@/lib/db/sql-grammar";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { censusOf } from "../../../helpers/engine-census";
 
 const IDS = Object.keys(BUNDLED_SQL_TEXT) as BundledEngineId[];
 
@@ -254,13 +253,17 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
     expect(tableNames(SQL_GRAMMAR_FUNCTIONS.quotedQualifierReaders)).toEqual(
       named((id) => BUNDLED_SQL_TEXT[id].completion.readQuotedQualifier),
     );
-    // Each name bound to the function its module exports for that engine and slot.
-    expect(SQL_GRAMMAR_FUNCTIONS.redactionReaders.mongodb?.redactionReader).toBe(MONGODB_REDACTION_READER);
-    expect(SQL_GRAMMAR_FUNCTIONS.redactionReaders.redis?.redactionReader).toBe(REDIS_REDACTION_READER);
-    expect(SQL_GRAMMAR_FUNCTIONS.segmentFormatters.postgres?.formatSegment).toBe(POSTGRES_FORMAT_SEGMENT);
-    expect(SQL_GRAMMAR_FUNCTIONS.quotedQualifierReaders.postgres?.readQuotedQualifier).toBe(
-      POSTGRES_READ_QUOTED_QUALIFIER,
+    // Each name bound to the function its module exports for that engine and slot, as the engine's census names it.
+    const bound = Object.values(SQL_GRAMMAR_FUNCTIONS).flatMap((slot) =>
+      Object.entries(slot as Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>>).flatMap(
+        ([id, functions]) => Object.entries(functions ?? {}).map(([name, value]) => ({ id, name, value })),
+      ),
     );
+    expect(bound.length).toBeGreaterThan(0);
+    for (const { id, name, value } of bound) {
+      expect({ id, name, bound: value === censusOf(id).namedFunctions[name] }).toEqual({ id, name, bound: true });
+      expect({ id, name, type: typeof value }).toEqual({ id, name, type: "function" });
+    }
     expect(SQL_GRAMMAR.postgres.completion.formatSegment).toBe(POSTGRES_FORMAT_SEGMENT);
     expect(SQL_GRAMMAR.postgres.completion.readQuotedQualifier).toBe(POSTGRES_READ_QUOTED_QUALIFIER);
     expect(frozenThrough(SQL_GRAMMAR_FUNCTIONS)).toBe(true);

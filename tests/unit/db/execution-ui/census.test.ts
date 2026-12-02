@@ -22,8 +22,6 @@ function admitted(id: string): EngineDeclaration {
   return declaration;
 }
 
-const idsWhere = (has: (id: BundledEngineId) => boolean) => ALL.filter(has).sort();
-
 describe("execution UI registry census", () => {
   test("one row per shipped type id", () => {
     expect(Object.keys(EXECUTION_UI).sort()).toEqual([...ALL].sort());
@@ -47,8 +45,12 @@ describe("execution UI registry census", () => {
   });
 
   test("the commit keyword rows are the ones today's code has", () => {
-    expect(idsWhere((id) => EXECUTION_UI[id].commitKeyword !== "COMMIT")).toEqual(["redis"]);
-    expect(EXECUTION_UI.redis.commitKeyword).toBe("EXEC");
+    for (const id of legacyEngineIds()) {
+      expect({ id, commitKeyword: EXECUTION_UI[id].commitKeyword }).toEqual({
+        id,
+        commitKeyword: censusOf(id).commitKeyword,
+      });
+    }
   });
 
   test("each legacy row's consent deadline is the chip and sentence its census writes out", () => {
@@ -63,7 +65,9 @@ describe("execution UI registry census", () => {
   test("executionUiFor answers no connection with its own spec and a type id with its row", () => {
     expect(executionUiFor(undefined)).toBe(NO_CONNECTION_EXECUTION_UI);
     expect(NO_CONNECTION_EXECUTION_UI).toEqual({ commitKeyword: "COMMIT", consentDeadline: null });
-    expect(executionUiFor("redis")).toBe(EXECUTION_UI.redis);
+    const id = legacyEngineIds()[0];
+    if (id === undefined) throw new Error("no legacy engine is bundled");
+    expect(executionUiFor(id)).toBe(EXECUTION_UI[id]);
   });
 
   test.each(OUTSIDE_THE_UNION)("executionUiFor refuses %s by name", (_label, value) => {

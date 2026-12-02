@@ -153,6 +153,7 @@ import {
   rawManifest,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
+import { fixtureEngineDeclaration } from "../../helpers/fixture-engine-declaration";
 import { providerTriad } from "../../helpers/provider-layout";
 import { packageEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
@@ -167,6 +168,11 @@ const DIRECTORY = path.join(ROOT, ENGINE_DECLARATIONS_DIRECTORY);
 
 /** The admitted set, read once: admission compiles the schema and validates every declaration. */
 const ADMITTED: readonly BundledDeclaration[] = admittedDeclarations();
+
+/** A commit keyword generated at run time: a letter, then letters and digits, 32 in all, as the schema allows. */
+function keywordMarker(): string {
+  return `K${crypto.randomUUID().replaceAll("-", "")}`.slice(0, 32);
+}
 
 /** The admitted declaration of `id`. */
 function admitted(id: string): BundledDeclaration {
@@ -709,12 +715,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         fenceAliases: ["acmeeditor"],
       };
     });
-    const given = [admitted("redis"), stated, admitted("postgres"), admitted("bigquery")];
+    // The fixture engine commits with a keyword of its own and states one fence alias of its own.
+    const fixture = fixtureEngineDeclaration(admitted("postgres"));
+    const given = [fixture, stated, admitted("postgres"), admitted("bigquery")];
     const declarationOf = (id: string) => given.find((d) => d.id === id) ?? admitted(id);
     const facts = projectEditorFacts(given);
 
     expect(Object.keys(facts)).toEqual(["executionUi", "fenceAliases"]);
-    expect(Object.keys(facts.executionUi)).toEqual(["acmeeditorfacts", "bigquery", "postgres", "redis"]);
+    expect(Object.keys(facts.executionUi)).toEqual(["acmeeditorfacts", "acmefoo", "bigquery", "postgres"]);
     // Each entry holds the two execution UI members a declaration authors, in one order, as it states them.
     for (const id of Object.keys(facts.executionUi)) {
       const { editor } = declarationOf(id);
@@ -725,22 +733,22 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       expect(Object.keys(facts.executionUi[id] ?? {})).toEqual(["commitKeyword", "consentDeadline"]);
     }
     expect(facts.executionUi.bigquery).toEqual({ commitKeyword: "COMMIT", consentDeadline: null });
-    expect(facts.executionUi.redis?.commitKeyword).toBe("EXEC");
+    expect(facts.executionUi.acmefoo?.commitKeyword).toBe("APPLY");
     expect(facts.executionUi.acmeeditorfacts?.consentDeadline).toEqual(stated.editor.consentDeadline);
     expect(Object.keys(facts.executionUi.acmeeditorfacts?.consentDeadline ?? {})).toEqual(["chip", "sentence"]);
     // One alias entry per declared alias, mapped to its engine: in ascending id order, then each declaration's order.
     expect(facts.fenceAliases).toEqual({
       acmeeditor: "acmeeditorfacts",
+      acmefooql: "acmefoo",
       postgresql: "postgres",
       pgsql: "postgres",
       psql: "postgres",
       plpgsql: "postgres",
-      rediscli: "redis",
     });
     expect(Object.keys(facts.fenceAliases)).toEqual([
       ...stated.editor.fenceAliases,
+      ...fixture.editor.fenceAliases,
       ...admitted("postgres").editor.fenceAliases,
-      ...admitted("redis").editor.fenceAliases,
     ]);
     // An id sorts after the id it begins with, given in either order.
     expect(Object.keys(projectEditorFacts([admitted("influxdb3"), admitted("influxdb")]).executionUi)).toEqual([
@@ -925,7 +933,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // Every member but the authored ones replaced with postgres's: the query editor facts the generator writes first,
     // before the declaration generator rewrites those members, are therefore already the final ones.
     const postgres = admitted("postgres");
-    const replaced = ADMITTED.map(
+    // The fixture engine joins the admitted ones: its commit keyword is one postgres's replacement changes.
+    const given = [...ADMITTED, fixtureEngineDeclaration(postgres)];
+    const replaced = given.map(
       (d): BundledDeclaration => ({
         ...postgres,
         id: d.id,
@@ -933,10 +943,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       }),
     );
 
-    expect(projectQueryEditorFacts(replaced)).toEqual(projectQueryEditorFacts(ADMITTED));
+    expect(projectQueryEditorFacts(replaced)).toEqual(projectQueryEditorFacts(given));
     // Vacuity: the replacement changed members the query editor facts would read if they read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
-      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
+      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(given[index]))).length;
     expect(differs((d) => d.editor.explainFormat)).toBeGreaterThan(0);
     expect(differs((d) => d.editor.commitKeyword)).toBeGreaterThan(0);
     expect(differs((d) => d.editor.fenceAliases)).toBeGreaterThan(0);
@@ -2325,8 +2335,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
 
-      // Redis's commit keyword edited by hand in the generated module is named, and only that module.
-      writeFileSync(editor, text.replace('commitKeyword: "EXEC"', 'commitKeyword: "COMMIT"'));
+      // An engine's commit keyword edited by hand in the generated module is named, and only that module.
+      const edited = text.replace('commitKeyword: "COMMIT"', `commitKeyword: "${keywordMarker()}"`);
+      expect(edited).not.toBe(text);
+      writeFileSync(editor, edited);
       const stale = run("--check", "--out", dir);
       expect(stale.exitCode).toBe(1);
       expect(stale.stderr.toString()).toBe(
@@ -2703,7 +2715,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         chip: "Edited: killed at its timeout",
         sentence: "Edited in the declaration: a read past its timeout is killed.",
       };
-      edit("redis", (editor) => ({ ...editor, commitKeyword: "MULTI" }));
+      // The commit keyword of the first admitted engine other than the two edited below, set to a generated keyword.
+      const keyed = ADMITTED.find((d) => !["postgres", "mssql"].includes(d.id))?.id;
+      if (keyed === undefined) throw new Error("no admitted engine other than postgres and mssql");
+      const commitKeyword = keywordMarker();
+      edit(keyed, (editor) => ({ ...editor, commitKeyword }));
       edit("mssql", (editor) => ({ ...editor, consentDeadline }));
       edit("postgres", (editor) => ({ ...editor, fenceAliases: [...editor.fenceAliases, "pgsql2"] }));
 
@@ -2713,13 +2729,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
       const regenerated = admittedDeclarations(directory);
       const of = (id: string) => regenerated.find((d) => d.id === id);
-      expect(of("redis")?.editor.commitKeyword).toBe("MULTI");
+      expect(of(keyed)?.editor.commitKeyword).toBe(commitKeyword);
       expect(of("mssql")?.editor.consentDeadline).toEqual(consentDeadline);
       expect(of("postgres")?.editor.fenceAliases).toEqual([...admitted("postgres").editor.fenceAliases, "pgsql2"]);
       const editorModule = readFileSync(path.join(copy.root, ENGINE_EDITOR_MODULE), "utf8");
       expect(editorModule).toBe(renderEditorFacts(projectEditorFacts(regenerated)));
       expect(editorModule).toContain('pgsql2: "postgres"');
-      expect(editorModule).toContain('commitKeyword: "MULTI"');
+      expect(editorModule).toContain(`commitKeyword: "${commitKeyword}"`);
       for (const generated of [
         ENGINE_CATALOG_MODULE,
         ENGINE_CONNECTION_MODULE,
@@ -2733,7 +2749,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => !["postgres", "redis", "mssql"].includes(d.id))) {
+      for (const declaration of ADMITTED.filter((d) => ![keyed, "postgres", "mssql"].includes(d.id))) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }

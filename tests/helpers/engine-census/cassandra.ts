@@ -99,4 +99,7 @@ export const census = {
   fieldRuleBaseOverrides: null,
   groundingWalkScope: null,
   maintenanceExtension: null,
+  commitKeyword: "COMMIT",
+  grammarFunctionModule: null,
+  wireCompatibleComposeServices: { ScyllaDB: "scylla" },
 } satisfies EngineCensus;

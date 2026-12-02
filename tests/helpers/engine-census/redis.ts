@@ -67,4 +67,11 @@ export const census = {
   fieldRuleBaseOverrides: null,
   groundingWalkScope: null,
   maintenanceExtension: null,
+  commitKeyword: "EXEC",
+  grammarFunctionModule: {
+    slots: ["redaction.read"],
+    exports: ["REDIS_REDACTION_READER"],
+    leaf: "@/lib/languages/rediscli/command-text",
+  },
+  wireCompatibleComposeServices: { Valkey: "valkey", DragonflyDB: "dragonfly", KeyDB: "keydb", Garnet: "garnet" },
 } satisfies EngineCensus;

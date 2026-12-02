@@ -88,4 +88,7 @@ export const census = {
     previewMaintenance: "function",
     engineUser: "function",
   },
+  commitKeyword: "COMMIT",
+  grammarFunctionModule: null,
+  wireCompatibleComposeServices: {},
 } satisfies EngineCensus;
