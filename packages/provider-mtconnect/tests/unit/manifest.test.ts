@@ -124,6 +124,16 @@ describe("the manifest", () => {
     expect(engine?.facets.maintenance).toEqual([]);
   });
 
+  test("the editor write path's proof names an export of the package's own module", async () => {
+    // The editor's write path is absent here, so its evidence is the proof form.
+    const editor = engine?.safeguards.writePaths.editor as { proof?: { module: string; symbol: string } } | undefined;
+    const proof = editor?.proof;
+    expect(proof).toEqual({ module: "src/routes.ts", symbol: "MTC_ROUTES" });
+    if (proof === undefined) throw new Error("The manifest states no proof for the editor's write path.");
+    const exported = (await import(`../../${proof.module}`)) as Record<string, unknown>;
+    expect(exported[proof.symbol]).toBeDefined();
+  });
+
   test("the compatibility names the agent image Studio's compose file pins, by its digest", () => {
     expect(manifest.compatibility).toEqual([
       {
