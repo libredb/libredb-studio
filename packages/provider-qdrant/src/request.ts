@@ -52,11 +52,13 @@ import {
  * Phase 0 reads the text alone and makes no call: the grammar (`parseQdrantRequest`), then every rule that needs
  * no schema (`qdrantPhase0`): names, closed keys at every level, ids, the inference rule, enumerations, caps and
  * budget arithmetic, and the engine's documented defaults written in. The version gates are phase 0 too, but only
- * the server holds the version, so they are a call of their own (`qdrantVersionGates`), which the browser's
- * verdict leaves out. Phase 1 (`qdrantPhase1`) checks every query vector against the collection described for
- * this request and writes the body's text from the parser's tokens.
+ * the server holds the version, so they are a call of their own (`qdrantVersionGates`), which the agent's reader
+ * leaves out. Phase 1 (`qdrantPhase1`) checks every query vector against the collection described for this request
+ * and writes the body's text from the parser's tokens.
  *
- * Nothing here sends anything. The first two functions are what the browser runs before a statement leaves it.
+ * Nothing here sends anything. The record runs the first two before it sends a request, and the agent's reader
+ * (`metadata-request.ts`) before it admits one; Studio's browser reads a console text with the console data the manifest
+ * states, never with this module.
  */
 
 /** What a described collection tells a request and its result: written by the provider's schema module. */

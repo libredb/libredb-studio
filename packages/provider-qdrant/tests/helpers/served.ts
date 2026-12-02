@@ -49,6 +49,7 @@ import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { QdrantFailure } from "../../src/errors";
+import { QDRANT_FUNCTIONS } from "../../src/functions";
 import { qdrantProviderImpl } from "../../src/provider";
 import type { QdrantAgentBudget } from "../../src/read-only-budget";
 import type { QdrantTransportFactory } from "../../src/rest-client";
@@ -150,7 +151,7 @@ export function openContext(
 
 /** The served record over `impl`, the package's own implementation unless a test hands one, and its function table. */
 export function served(impl: ProviderImpl<unknown> = qdrantProviderImpl({ now: CLOCK.now }) as ProviderImpl<unknown>) {
-  return serve(defineProvider(manifest, impl));
+  return serve(defineProvider(manifest, impl, QDRANT_FUNCTIONS));
 }
 
 /** The kind, the outcome and the message of a refusal, as the host reads them: the own record property alone. */
