@@ -445,16 +445,24 @@ describe("webviewViolations", () => {
     ]);
   });
 
-  it("refuses workspace package code but the SDK's SQL and row helper entries", () => {
+  it("refuses workspace package code but the SDK's SQL, row helper, vector and tagged JSON entries", () => {
     const inputs = [
       "../packages/planted/src/x.ts",
       "../packages/provider-sdk/src/manifest/index.ts",
       "../packages/provider-sdk/src/calls/index.ts",
+      "../packages/provider-sdk/src/console/index.ts",
+      "../packages/provider-sdk/src/console/tagged-json.ts",
+      "../packages/provider-sdk/src/console/parser.ts",
+      "../packages/provider-sdk/src/vector/index.ts",
+      "../packages/provider-sdk/src/vector/sparse.ts",
     ];
+    const rule =
+      "the webview never bundles workspace package code but the SDK's SQL, row helper, vector and tagged JSON entries";
     assert.deepEqual(webviewViolations(webview(inputs), wd), [
-      "packages/planted/src/x.ts: the webview never bundles workspace package code but the SDK's SQL and row helper entries",
-      "packages/provider-sdk/src/manifest/index.ts: the webview never bundles workspace package code but the SDK's SQL and row helper entries",
-      "packages/provider-sdk/src/calls/index.ts: the webview never bundles workspace package code but the SDK's SQL and row helper entries",
+      `packages/planted/src/x.ts: ${rule}`,
+      `packages/provider-sdk/src/manifest/index.ts: ${rule}`,
+      `packages/provider-sdk/src/calls/index.ts: ${rule}`,
+      `packages/provider-sdk/src/console/parser.ts: ${rule}`,
     ]);
   });
 

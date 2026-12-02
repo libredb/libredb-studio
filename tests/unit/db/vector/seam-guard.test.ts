@@ -1,8 +1,11 @@
 /**
  * The vector family's seam guard (vector-family spec 3.2): the browser-safe set imports nothing but itself.
  *
- * The set is every file of src/lib/db/vector/ and src/lib/db/console/, and src/lib/editor/console-language.ts. A
- * member may import another member; types, and only types, from @/lib/types; the error classes of @/lib/db/errors;
+ * The set is every file of src/lib/db/vector/ and src/lib/db/console/, every file of the SDK's vector and console
+ * entries (packages/provider-sdk/src/vector/ and packages/provider-sdk/src/console/), which core's vector modules and
+ * its tagged JSON module re-export, and
+ * src/lib/editor/console-language.ts. A member may import another member; types, and only types, from @/lib/types and
+ * from the SDK's calls (packages/provider-sdk/src/calls/index.ts and types.ts); the error classes of @/lib/db/errors;
  * and, for the editor file alone, types from monaco-editor. Nothing else: no Node built-in, no provider module, no
  * other module of the repository, and no engine's name anywhere in the file, in any case and inside an identifier
  * too. Module names are resolved as TypeScript resolves them, with the repository's tsconfig, so an alias counts as
@@ -29,9 +32,18 @@ import { join } from "node:path";
 import ts from "typescript";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
-const DIRECTORIES = ["src/lib/db/vector", "src/lib/db/console"];
+const DIRECTORIES = [
+  "src/lib/db/vector",
+  "src/lib/db/console",
+  "packages/provider-sdk/src/vector",
+  "packages/provider-sdk/src/console",
+];
 const EDITOR_FILE = "src/lib/editor/console-language.ts";
-const TYPES_ONLY = new Set(["src/lib/types.ts"]);
+const TYPES_ONLY = new Set([
+  "src/lib/types.ts",
+  "packages/provider-sdk/src/calls/index.ts",
+  "packages/provider-sdk/src/calls/types.ts",
+]);
 const ANY_IMPORT = new Set(["src/lib/db/errors.ts"]);
 /** An engine's name in any case and anywhere, inside an identifier included: `isQdrant` names one as a comment does. */
 const ENGINE_NAMES = /(milvus|qdrant|zilliz)/i;
@@ -151,15 +163,21 @@ describe("the browser-safe set imports nothing but itself (spec 3.2)", () => {
     expect(files).toContain(EDITOR_FILE);
     expect(files).toContain("src/lib/db/console/parser.ts");
     expect(files).toContain("src/lib/db/vector/dense.ts");
+    expect(files).toContain("packages/provider-sdk/src/console/tagged-json.ts");
+    expect(files).toContain("packages/provider-sdk/src/vector/dense.ts");
     expect(files.flatMap((file) => seamFindings(file, read(file)))).toEqual([]);
   });
 
   test("the detector reads real code: the set's own imports resolve to members and to the shared modules", () => {
     expect(
-      references("dense.ts", read("src/lib/db/vector/dense.ts")).map((reference) => reference.specifier),
+      references("dense.ts", read("packages/provider-sdk/src/vector/dense.ts")).map((reference) => reference.specifier),
     ).toContain("../console/tagged-json");
-    expect(references("score.ts", read("src/lib/db/vector/score.ts"))).toContainEqual({
-      specifier: "@/lib/types",
+    expect(references("score.ts", read("packages/provider-sdk/src/vector/score.ts"))).toContainEqual({
+      specifier: "../calls/types",
+      typeOnly: true,
+    });
+    expect(references("types.ts", read("src/lib/db/vector/types.ts"))).toContainEqual({
+      specifier: "@libredb/provider-sdk/calls",
       typeOnly: true,
     });
     expect(references("dialect.ts", read("src/lib/db/console/dialect.ts"))).toContainEqual({
@@ -167,6 +185,9 @@ describe("the browser-safe set imports nothing but itself (spec 3.2)", () => {
       typeOnly: false,
     });
     expect(references(EDITOR_FILE, read(EDITOR_FILE))).toContainEqual({ specifier: "monaco-editor", typeOnly: true });
+    expect(
+      references("tagged-json.ts", read("src/lib/db/console/tagged-json.ts")).map((reference) => reference.specifier),
+    ).toEqual(["@libredb/provider-sdk/console"]);
   });
 });
 
@@ -176,6 +197,36 @@ describe("planted violations fail by name", () => {
       "src/lib/db/vector/dense.ts",
       'import { readFileSync } from "node:fs";\n',
       "browser-safe set: src/lib/db/vector/dense.ts imports node:fs, a runtime built-in",
+    ],
+    [
+      "packages/provider-sdk/src/vector/sparse.ts",
+      'import { cn } from "@/lib/utils";\n',
+      "browser-safe set: packages/provider-sdk/src/vector/sparse.ts imports @/lib/utils, which the browser-safe set does not allow",
+    ],
+    [
+      "packages/provider-sdk/src/vector/score.ts",
+      'import { checkExecuteAnswer } from "../calls/answers";\n',
+      "browser-safe set: packages/provider-sdk/src/vector/score.ts imports ../calls/answers, which the browser-safe set does not allow",
+    ],
+    [
+      "packages/provider-sdk/src/vector/score.ts",
+      'import { PROVIDER_CONTRACT } from "../calls/types";\n',
+      "browser-safe set: packages/provider-sdk/src/vector/score.ts imports a value from ../calls/types; it takes types, and only types, from it",
+    ],
+    [
+      "packages/provider-sdk/src/vector/count.ts",
+      'const label = "qdrant";\n',
+      "browser-safe set: packages/provider-sdk/src/vector/count.ts names the engine qdrant",
+    ],
+    [
+      "packages/provider-sdk/src/console/tagged-json.ts",
+      'import { readFileSync } from "node:fs";\n',
+      "browser-safe set: packages/provider-sdk/src/console/tagged-json.ts imports node:fs, a runtime built-in",
+    ],
+    [
+      "packages/provider-sdk/src/console/index.ts",
+      'import { validateManifest } from "@libredb/provider-sdk/manifest";\n',
+      "browser-safe set: packages/provider-sdk/src/console/index.ts imports @libredb/provider-sdk/manifest, which the browser-safe set does not allow",
     ],
     [
       "src/lib/db/console/bounds.ts",
@@ -262,6 +313,8 @@ describe("the set is every file under its directories", () => {
     try {
       mkdirSync(join(root, "src/lib/db/vector/nested"), { recursive: true });
       mkdirSync(join(root, "src/lib/db/console"), { recursive: true });
+      mkdirSync(join(root, "packages/provider-sdk/src/vector"), { recursive: true });
+      mkdirSync(join(root, "packages/provider-sdk/src/console"), { recursive: true });
       writeFileSync(join(root, "src/lib/db/vector/a.ts"), "");
       writeFileSync(join(root, "src/lib/db/vector/nested/b.ts"), "");
       writeFileSync(join(root, "src/lib/db/console/cell.tsx"), "");

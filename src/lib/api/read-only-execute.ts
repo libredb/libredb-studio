@@ -89,8 +89,8 @@ import type { DatabaseType, QueryResult } from "@/lib/types";
  * service over it, `readAllowance` (`packageReadAllowance` in src/lib/provider-host/package-read-allowance.ts), whose
  * refusal of a package's charge is answered as Studio's own from the host's record of it (`studioFailureAnswer` in
  * ./package-errors), and a context of a budget without one carries none. The page is read into a result (`readOnlyPageResult` in
- * ./session-target), under the first result's columns, or the stated operation's column names with no type for a page
- * the host held to a metadata-only operation (clause M-62), a page the host cut at its 32 MiB refused as `StudioByteBudgetRefusal` with none of its rows, held
+ * ./session-target), under the first result's columns, with their declared types and vector shapes, or the stated
+ * operation's column names with no type and no vector shape for a page the host held to a metadata-only operation (clause M-62), a page the host cut at its 32 MiB refused as `StudioByteBudgetRefusal` with none of its rows, held
  * again to the budget as the provider arm's, and its warnings answered by the engine record's words grant: as Studio's
  * one sentence naming their count, each logged once through core's scrub (`packageWarnings` in ./package-errors), where
  * the grant is code-only, and through the scrub where it is scrubbed. A failure the package raised, or a refusal of what

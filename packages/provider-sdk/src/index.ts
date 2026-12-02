@@ -4,7 +4,8 @@
  * the error record's contract (`@libredb/provider-sdk/errors`), the calls (`@libredb/provider-sdk/calls`), the SQL
  * grammar facts, Studio's shared SQL writing functions, the vocabulary of its shared migration DDL functions, the
  * declared column types collector, Studio's SQL span and word readers and the grammar compiler
- * (`@libredb/provider-sdk/sql`), the row helpers (`@libredb/provider-sdk/rows`), the
+ * (`@libredb/provider-sdk/sql`), the row helpers (`@libredb/provider-sdk/rows`), the JSON values a console body is
+ * read into (`@libredb/provider-sdk/console`), the vector family's pure layer (`@libredb/provider-sdk/vector`), the
  * order of object paths (`@libredb/provider-sdk/objects`), the HTTP request a provider dials with
  * (`@libredb/provider-sdk/net`) and what an SQL dialect composes agent statements with (`@libredb/provider-sdk/agent`),
  * each also published under its own name.
@@ -18,6 +19,8 @@ export * from "./manifest";
 export * from "./values";
 export * from "./sql";
 export * from "./rows";
+export * from "./console";
+export * from "./vector";
 export * from "./objects";
 export * from "./net";
 export * from "./agent";

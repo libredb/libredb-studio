@@ -108,7 +108,7 @@ describe("the build plan and the staged package", () => {
     ]);
   });
 
-  test("buildPlan builds the repository SDK's twelve TypeScript entries and copies its schema", () => {
+  test("buildPlan builds the repository SDK's fourteen TypeScript entries and copies its schema", () => {
     const plan = buildPlan(SDK_MANIFEST, SDK_DIRECTORY);
 
     expect(Object.keys(plan.entries)).toEqual([
@@ -121,6 +121,8 @@ describe("the build plan and the staged package", () => {
       "sql/index",
       "agent/index",
       "rows/index",
+      "console/index",
+      "vector/index",
       "objects/index",
       "net/index",
       "testing/index",

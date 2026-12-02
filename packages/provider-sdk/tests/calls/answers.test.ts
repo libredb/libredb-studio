@@ -276,6 +276,140 @@ describe("checkExecuteAnswer", () => {
     expect(reads.count).toBe(0);
   });
 
+  test("a column's vector shape is read as a closed record of the SDK's type, and refused by pointer otherwise", () => {
+    const reads = { count: 0 };
+    const at = (index: number, member?: string): string =>
+      member === undefined ? `/results/0/columns/${index}/vector` : `/results/0/columns/${index}/vector/${member}`;
+    const refusalsOf = (...vectors: unknown[]): readonly CallRefusal[] =>
+      executeRefusals(
+        answerOf({ results: [sourceOf(vectors.map((vector, index) => ({ name: `c${index}`, vector })))] }),
+      );
+
+    // Vacuity: every kind, every element type, a null or counted dimension, and each sparse encoding pass; a column
+    // with no vector, or an own vector with no value, reads as having none.
+    expect(
+      executeRefusals(
+        answerOf({
+          results: [
+            sourceOf([
+              { name: "a" },
+              { name: "b", vector: undefined },
+              { name: "c", type: marker(), vector: { kind: "dense", dtype: "float32", dimension: 4 } },
+              { name: "d", vector: { kind: "sparse", dtype: "float32", dimension: null, sparseEncoding: "index-map" } },
+              { name: "e", vector: { kind: "sparse", dtype: "uint8", dimension: 0, sparseEncoding: "indices-values" } },
+              { name: "f", vector: { kind: "multi", dtype: "bfloat16", dimension: 2 ** 53 - 1 } },
+            ]),
+          ],
+        }),
+      ),
+    ).toEqual([]);
+    for (const dtype of ["float32", "float64", "float16", "bfloat16", "int8", "uint8", "binary"]) {
+      expect(refusalsOf({ kind: "dense", dtype, dimension: 1 })).toEqual([]);
+    }
+    expect(refusalsOf(Object.assign(Object.create(null), { kind: "dense", dtype: "int8", dimension: 1 }))).toEqual([]);
+
+    // A vector that is no plain record, or behind an accessor, is refused at the vector, its getter never called.
+    for (const vector of [null, marker(), 1, [], new (class Shape {})()]) {
+      expect(refusalsOf(vector)).toEqual([unreadable(at(0))]);
+    }
+    expect(
+      executeRefusals(answerOf({ results: [sourceOf([withAccessor({ name: "a" }, "vector", reads, {})])] })),
+    ).toEqual([unreadable(at(0))]);
+
+    // A vector a column inherits, as a getter or a data value anywhere on its prototype chain, is refused at the
+    // vector, its getter never called: a reader of `column.vector` would find it, and it was never read as a shape.
+    const inheritedGetter = new (class Column {
+      name = "a";
+      get vector(): unknown {
+        reads.count += 1;
+        return { kind: marker(), dtype: { nested: marker() }, dimension: marker() };
+      }
+    })();
+    const inheritedData = Object.create(Object.create({ vector: { kind: marker() } }), {
+      name: { value: "a", enumerable: true },
+    });
+    for (const column of [inheritedGetter, inheritedData]) {
+      expect(executeRefusals(answerOf({ results: [sourceOf([column])] }))).toEqual([unreadable(at(0))]);
+    }
+
+    // A key outside the four is named; a member missing, an accessor or outside its vocabulary is refused at its pointer.
+    const extra = marker();
+    expect(refusalsOf({ kind: "dense", dtype: "float32", dimension: 4, [extra]: marker() })).toEqual([
+      unreadable(at(0, extra), extra),
+    ]);
+    expect(refusalsOf({ dtype: "float32", dimension: 4 })).toEqual([unreadable(at(0, "kind"))]);
+    expect(refusalsOf({ kind: "dense", dimension: 4 })).toEqual([unreadable(at(0, "dtype"))]);
+    expect(refusalsOf({ kind: "dense", dtype: "float32" })).toEqual([unreadable(at(0, "dimension"))]);
+    expect(refusalsOf(withAccessor({ dtype: "float32", dimension: 4 }, "kind", reads, "dense"))).toEqual([
+      unreadable(at(0, "kind")),
+    ]);
+    for (const kind of [marker(), "Dense", 1, null, undefined]) {
+      expect(refusalsOf({ kind, dtype: "float32", dimension: 4 })).toEqual([unreadable(at(0, "kind"))]);
+    }
+    for (const dtype of [marker(), "float", 1, null]) {
+      expect(refusalsOf({ kind: "dense", dtype, dimension: 4 })).toEqual([unreadable(at(0, "dtype"))]);
+    }
+    for (const dimension of [1.5, -1, Number.NaN, "4", 2 ** 53, undefined]) {
+      expect(refusalsOf({ kind: "dense", dtype: "float32", dimension })).toEqual([unreadable(at(0, "dimension"))]);
+    }
+    for (const sparseEncoding of [marker(), "index_map", 1, null]) {
+      expect(refusalsOf({ kind: "sparse", dtype: "float32", dimension: null, sparseEncoding })).toEqual([
+        unreadable(at(0, "sparseEncoding")),
+      ]);
+    }
+
+    // A sparse column states its encoding, and a dense or multi column states none.
+    expect(
+      refusalsOf(
+        { kind: "sparse", dtype: "float32", dimension: null },
+        { kind: "sparse", dtype: "float32", dimension: null, sparseEncoding: undefined },
+        { kind: "dense", dtype: "float32", dimension: 4, sparseEncoding: "index-map" },
+        { kind: "multi", dtype: "float32", dimension: 2, sparseEncoding: "indices-values" },
+      ),
+    ).toEqual([
+      unreadable(at(0, "sparseEncoding")),
+      unreadable(at(1, "sparseEncoding")),
+      unreadable(at(2, "sparseEncoding")),
+      unreadable(at(3, "sparseEncoding")),
+    ]);
+
+    // A column whose name is refused is not read further; a reading that throws is refused at the pointer being read.
+    expect(
+      executeRefusals(
+        answerOf({
+          results: [
+            sourceOf([
+              { name: "", vector: marker() },
+              { name: "b", vector: revoked() },
+            ]),
+          ],
+        }),
+      ),
+    ).toEqual([unreadable("/results/0/columns/0/name"), unreadable(at(1))]);
+    const throwing = new Proxy(
+      { name: "a", vector: {} },
+      {
+        getOwnPropertyDescriptor: (target, key) =>
+          key === "vector" ? thrower() : Reflect.getOwnPropertyDescriptor(target, key),
+      },
+    );
+    expect(executeRefusals(answerOf({ results: [sourceOf([throwing])] }))).toEqual([unreadable(at(0))]);
+    const kindThrows = new Proxy(
+      { kind: "dense", dtype: "float32", dimension: 4 },
+      {
+        getOwnPropertyDescriptor: (target, key) =>
+          key === "kind" ? thrower() : Reflect.getOwnPropertyDescriptor(target, key),
+      },
+    );
+    expect(refusalsOf(kindThrows)).toEqual([unreadable(at(0, "kind"))]);
+
+    // No refusal carries a value.
+    const planted = marker();
+    const sentences = refusalsOf({ kind: planted, dtype: planted, dimension: planted }).map(callRefusalSentence);
+    expect(sentences.join(" ")).not.toContain(planted);
+    expect(reads.count).toBe(0);
+  });
+
   test("an optional execute answer member present with no value reads as absent, as it does in a tree answer", () => {
     const source = { ...sourceOf(), rowCount: undefined };
 

@@ -57,6 +57,11 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
 import { legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
+import {
+  VECTOR_RESULT_COLUMNS,
+  VECTOR_RESULT_VECTOR_COLUMNS,
+  vectorResultRow,
+} from "../../../helpers/package-vector-result";
 import { ownLanguagePlanFormat, withHostPaging, withPlan } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
@@ -785,6 +790,39 @@ describe("the console target's run forms", () => {
       expect(row?.doc).toEqual({ $: "bytes", v: "3q2+7w==" });
       // Through the JSON boundary a legacy result's rows pass, the legacy text.
       expect(JSON.stringify(rowsWithNonFiniteWords(result.rows))).toBe(legacyText);
+    }
+  });
+
+  test("a package entry's script unit, transaction unit, sample read and composed read answer its vector columns", () => {
+    const [unit] = splitExecutionUnits("SELECT * FROM t", resolveSqlGrammar("postgres"));
+    if (unit === undefined) throw new Error("the splitter answered no unit");
+    const { target } = packageEntryOf(() => {
+      throw new Error("the form's answer reads the page record alone");
+    });
+    const run = { statement: "SELECT * FROM t", scrub, route: ROUTE };
+    const record = {
+      kind: "page",
+      page: { rows: [vectorResultRow()], bytes: 1, end: "done" },
+      resultCount: 1,
+      rowCount: 1,
+      pageApplied: false,
+      executionTimeMs: 1,
+      warnings: [],
+      release: () => undefined,
+    } as PageRecord;
+    for (const form of [
+      target.scriptUnit({ unit, scrub, route: ROUTE }),
+      target.transactionScriptUnit({ unit }),
+      target.sampleRead(run, 5),
+      target.composedRead(run),
+    ]) {
+      form.pumpLimits({
+        results: [rowsSource(VECTOR_RESULT_COLUMNS, [])],
+        warnings: [],
+        executionTimeMs: 0,
+        pageApplied: false,
+      });
+      expect((form.answered(record) as QueryResult).vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
     }
   });
 

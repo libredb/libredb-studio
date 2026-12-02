@@ -17,6 +17,7 @@ import { callStudioVersion } from "@/lib/app-version";
 import { firstResultSet } from "@/lib/api/first-result-set";
 import { notePackageBound, packageWarnings } from "@/lib/api/package-errors";
 import { packageRows } from "@/lib/api/package-rows";
+import { packageColumnChannels } from "@/lib/api/package-result-columns";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { pageOfProbe, pageOptionError } from "@/lib/api/page-probe";
 import { connectBudgetFor, openDeadlineSentence } from "@/lib/db/connect-budget";
@@ -628,8 +629,9 @@ export function packageWarningsByGrant(
 
 /**
  * The answer body of the page `record` holds, under `columns`, the first result's columns the package answered, and
- * `page`; its warnings by how the engine's record grants its own words, `ownWords` (`packageWarningsByGrant`). The
- * columns' names, the execution time, the row count and the warnings are the members the host core checked before it
+ * `page`; its warnings by how the engine's record grants its own words, `ownWords` (`packageWarningsByGrant`); and the
+ * declared types and vector shapes of the columns that state them (`packageColumnChannels` in ./package-result-columns).
+ * The columns' names and vector shapes, the execution time, the row count and the warnings are the members the host core checked before it
  * pumped the page (`checkExecuteAnswer`, clause C-112), so none is checked again here. The rows are records keyed by
  * the column names, each cell in a legacy provider's row form (`packageRows` in ./package-rows) and a non-finite
  * number written as its word, as `editorPageBody` answers a legacy provider's rows. The record is released once, in
@@ -653,15 +655,12 @@ export function packagePageBody(
     const byteCut = record.page.end === "byte-limit";
     const hasMore = page.nextPage && (probed || byteCut);
     const rows = rowsWithNonFiniteWords(packageRows(fields, pumped.slice(0, page.holds)));
-    const typed = columns.filter((column) => typeof column.type === "string");
     const warnings = packageWarningsByGrant(record.warnings, ownWords, scrub, route);
     return {
       body: {
         rows,
         fields,
-        ...(typed.length > 0 && {
-          columnTypes: Object.fromEntries(typed.map((column) => [column.name, column.type as string])),
-        }),
+        ...packageColumnChannels(columns),
         // The provider's own count where the page holds every row it answered; the rows answered otherwise.
         rowCount: probed || byteCut || record.rowCount === undefined ? rows.length : record.rowCount,
         executionTime: record.executionTimeMs,

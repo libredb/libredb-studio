@@ -61,7 +61,7 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/console/parser.ts` | SDK /console | Pure code of the shared console layer, the same for every console provider. |
 | `src/lib/db/console/route-pattern.ts` | SDK /console | Pure route pattern matching and the refused-route sentence every request console writes its table for, shipped to the browser as well. |
 | `src/lib/db/console/shell-words.ts` | SDK /console | Pure POSIX shell word reading, shipped to the browser as well. |
-| `src/lib/db/console/tagged-json.ts` | SDK /console | The pure JSON value form a console body is read into. |
+| `src/lib/db/console/tagged-json.ts` | SDK /console | The pure JSON value form a console body is read into; the SDK's, re-exported here. |
 | `src/lib/db/console/tagged-readers.ts` | SDK /console | Pure readers of a tagged JSON body, raising through the language's own refusal function, shipped to the browser as well. |
 | `src/lib/db/credential-warnings.ts` | core only | The seed credential refusal is a core check over a core table keyed by type-id; core runs it before it builds the provider, as FND-2 did for the other connection checks. |
 | `src/lib/db/destructive-vocabulary.ts` | core only | The shape of the confirmation gate's rows, which move into core statement-language family modules in PR 8b and the language slices, so no provider declares one. |
@@ -115,12 +115,12 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/utils/result-fields.ts` | SDK /rows | Pure column naming over rows of differing shapes. |
 | `src/lib/db/utils/server-text.ts` | host service: secret scrub | The one boundary a server's text crosses before Studio logs or shows it, the FND-7 scrub the host owns. |
 | `src/lib/db/utils/unwritable-file.ts` | host service: files | It probes the host's file system for write access. |
-| `src/lib/db/vector/count.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
-| `src/lib/db/vector/dense.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
-| `src/lib/db/vector/probe.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
-| `src/lib/db/vector/score.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
-| `src/lib/db/vector/sparse.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
-| `src/lib/db/vector/types.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns. |
+| `src/lib/db/vector/count.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
+| `src/lib/db/vector/dense.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
+| `src/lib/db/vector/probe.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
+| `src/lib/db/vector/score.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
+| `src/lib/db/vector/sparse.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
+| `src/lib/db/vector/types.ts` | SDK /vector | Pure code of the vector family layer, in words no engine owns; the SDK's, re-exported here. |
 | `src/lib/db/write-reach.ts` | core only | The legacy fold of a provider's per-path write declaration; a package declares `safeguards.writePaths`. |
 | `src/lib/editor/sql-completions.ts` | core only | The editor's Monaco completion provider, which reads core's grammar registry; mongodb imports only its `SchemaCompletionCache` type, which the editor language row contract carries. |
 | `src/lib/explain/bigquery-dryrun.ts` | SDK /manifest | A marker the explain strategy writes and the provider reads, which belongs in the provider's explain row. |
