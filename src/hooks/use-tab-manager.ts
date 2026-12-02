@@ -15,7 +15,7 @@ import {
 } from "@/lib/query-generators";
 import { rowActionsForKind } from "@/lib/db/object-kinds";
 import { CypherNameError } from "@/lib/db/graph/cypher/quote";
-import { GeneratorRefusedError } from "@/lib/db/query-generators";
+import { GeneratorRefusedError, requestWrittenOnServer } from "@/lib/db/query-generators";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { tabTypeOf } from "@/lib/catalog/editor-facts";
@@ -43,6 +43,19 @@ function generatedOrRefused<Answer>(generate: () => Answer): Answer | undefined 
     return undefined;
   }
 }
+
+/**
+ * The sentence a tree click and Generate Query are refused with on an engine whose requests its provider package writes
+ * on Studio's server, in a shell that hands the tab manager no `writeServerRequest`: a fixed sentence, naming nothing.
+ */
+export const SERVER_REQUEST_UNAVAILABLE_SENTENCE =
+  "This workspace cannot open this object: its provider package writes the object's request on Studio's server, which this workspace does not reach.";
+
+/**
+ * Fetches the request an engine's provider package writes for the object at `path` on Studio's server: the tree click's
+ * (`table`) or Generate Query's (`select`). Rejects with a sentence the user reads where the server refused it.
+ */
+export type ServerRequestWriter = (form: "table" | "select", path: readonly string[]) => Promise<string>;
 
 /** A tab `closeTab` removed, where it sat, and the workspace it sat in, so its Undo can put it back (#747). */
 interface ClosedTab {
@@ -200,6 +213,14 @@ interface UseTabManagerParams {
    * uses; a test passes its own, because no dialect shipped beside this hook writes a row action yet.
    */
   generateRowAction?: typeof generateRowActionQuery;
+  /**
+   * What fetches the request of an engine whose dialect row names request functions (`requestWrittenOnServer`), whose
+   * text its provider package writes on Studio's server: the standalone shell's fetch of `POST /api/db/objects/request`
+   * for the active connection. Absent where the shell reaches no such server, and then a tree click and Generate Query
+   * on such an engine are refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Every other engine's text is written in
+   * the browser and never asks it.
+   */
+  writeServerRequest?: ServerRequestWriter;
 }
 
 export function useTabManager({
@@ -208,6 +229,7 @@ export function useTabManager({
   schema,
   persistWorkspace,
   generateRowAction = generateRowActionQuery,
+  writeServerRequest,
 }: UseTabManagerParams) {
   const [tabs, setTabs] = useState<QueryTab[]>([DEFAULT_TAB]);
   const [activeTabId, setActiveTabId] = useState<string>("default");
@@ -225,6 +247,47 @@ export function useTabManager({
   const shouldPersistWorkspace = persistWorkspace ?? process.env.NODE_ENV !== "test";
 
   const currentTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
+
+  // The active connection's id as of the last commit, read when a server's request arrives: an answer written for a
+  // connection that is no longer active opens nothing.
+  const activeConnectionId = useRef(activeConnection?.id);
+  useEffect(() => {
+    activeConnectionId.current = activeConnection?.id;
+  }, [activeConnection?.id]);
+
+  /**
+   * Asks the shell's server for `form`'s request of the object at `path`, and hands `open` the text it answered, once
+   * and only while the connection that asked is still the active one. A refusal is toasted in the server's sentence and
+   * opens nothing; with no writer, the click is refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Answers the promise
+   * that settles once the answer is handled, or `undefined` where nothing was asked.
+   */
+  const fetchServerRequest = useCallback(
+    (form: "table" | "select", path: readonly string[], open: (text: string) => void): Promise<void> | undefined => {
+      if (writeServerRequest === undefined) {
+        toast.error(SERVER_REQUEST_UNAVAILABLE_SENTENCE);
+        return undefined;
+      }
+      const askedFor = activeConnection?.id;
+      return writeServerRequest(form, path).then(
+        (text) => {
+          if (activeConnectionId.current === askedFor) open(text);
+        },
+        (error: unknown) => {
+          if (!(error instanceof Error)) throw error;
+          toast.error(error.message);
+        },
+      );
+    },
+    [activeConnection?.id, writeServerRequest],
+  );
+
+  /*
+   * The tree clicks whose request the server is still writing, by connection, path and database override. A data tab
+   * is found and focused only once it exists, and a server-written one exists only when the answer arrives, so a second
+   * activation in between would ask again, open a second identical tab and run the request twice. It asks nothing
+   * instead; the key leaves the set when the answer is handled or refused, so a later click asks again.
+   */
+  const tableRequestsInFlight = useRef(new Set<string>());
 
   // LOAD EFFECT — restore tabs from localStorage on connection switch
   useEffect(() => {
@@ -499,7 +562,10 @@ export function useTabManager({
        * (`cache:*`). Every other key the key browser opens reads the same with or without it, so it shares
        * the tree's tab, and a tab saved before the mark existed, instead of opening a second one.
        */
-      const marked = namesKey === true ? generatedOrRefused(() => generate(true) !== generate(false)) : false;
+      // An engine whose package writes its requests on the server is handed no `namesKey`, so its key is never marked.
+      const onServer = requestWrittenOnServer(activeEngine ?? undefined);
+      const marked =
+        namesKey === true && !onServer ? generatedOrRefused(() => generate(true) !== generate(false)) : false;
       if (marked === undefined) return;
       /*
        * A data tab already open for this object, on this connection, in this database, and still
@@ -542,37 +608,50 @@ export function useTabManager({
         return;
       }
 
+      const openTab = (newQuery: string) => {
+        const newId = newLocalId();
+        const newTab: QueryTab = {
+          id: newId,
+          name: tableName,
+          query: newQuery,
+          result: null,
+          isExecuting: false,
+          type: tabTypeOf(activeEngine),
+          // Spread rather than written, so an ordinary activation's tab is the record it has always
+          // been: absent means "the connection's own database" and a key of `undefined` is not that.
+          ...(databaseOverride === undefined ? {} : { databaseOverride }),
+          // Written with the same spread rule, so the origin says "no override" by absence too.
+          origin: {
+            path,
+            ...(activeConnection === null ? {} : { connectionId: activeConnection.id }),
+            ...(databaseOverride === undefined ? {} : { databaseOverride }),
+            ...(marked ? { namesKey: true as const } : {}),
+            query: newQuery,
+          },
+        };
+        setTabs((prev) => [...prev, newTab]);
+        setActiveTabId(newId);
+        // The preview cap travels HERE and not in `newQuery`. `isExplain` is false
+        // explicitly because the options are the fourth argument, and a tree click is a
+        // results run.
+        setTimeout(() => executeQueryFn(newQuery, newId, false, { limit: PREVIEW_PAGE_SIZE }), 100);
+      };
+
+      // The package's request, fetched from the server, runs through the same run path as any other tab's text.
+      if (onServer) {
+        const inFlight = JSON.stringify([activeConnection?.id ?? null, key, databaseOverride ?? null]);
+        if (tableRequestsInFlight.current.has(inFlight)) return;
+        const asked = fetchServerRequest("table", path, openTab);
+        if (asked === undefined) return;
+        tableRequestsInFlight.current.add(inFlight);
+        void asked.finally(() => tableRequestsInFlight.current.delete(inFlight));
+        return;
+      }
       const newQuery = generatedOrRefused(() => generate(marked));
       if (newQuery === undefined) return;
-
-      const newId = newLocalId();
-      const newTab: QueryTab = {
-        id: newId,
-        name: tableName,
-        query: newQuery,
-        result: null,
-        isExecuting: false,
-        type: tabTypeOf(activeEngine),
-        // Spread rather than written, so an ordinary activation's tab is the record it has always
-        // been: absent means "the connection's own database" and a key of `undefined` is not that.
-        ...(databaseOverride === undefined ? {} : { databaseOverride }),
-        // Written with the same spread rule, so the origin says "no override" by absence too.
-        origin: {
-          path,
-          ...(activeConnection === null ? {} : { connectionId: activeConnection.id }),
-          ...(databaseOverride === undefined ? {} : { databaseOverride }),
-          ...(marked ? { namesKey: true as const } : {}),
-          query: newQuery,
-        },
-      };
-      setTabs((prev) => [...prev, newTab]);
-      setActiveTabId(newId);
-      // The preview cap travels HERE and not in `newQuery`. `isExplain` is false
-      // explicitly because the options are the fourth argument, and a tree click is a
-      // results run.
-      setTimeout(() => executeQueryFn(newQuery, newId, false, { limit: PREVIEW_PAGE_SIZE }), 100);
+      openTab(newQuery);
     },
-    [activeConnection, activeEngine, metadata, schema, tabs],
+    [activeConnection, activeEngine, fetchServerRequest, metadata, schema, tabs],
   );
 
   /** The same address and the same join as `handleTableClick`, without the run (#789). */
@@ -584,6 +663,26 @@ export function useTabManager({
       const table = schema.find((t) => pathKey(t.path) === key);
       const columns = table?.columns || [];
 
+      const openTab = (newQuery: string) => {
+        const newId = newLocalId();
+        setTabs((prev) => [
+          ...prev,
+          {
+            id: newId,
+            name: `Query: ${tableName}`,
+            query: newQuery,
+            result: null,
+            isExecuting: false,
+            type: tabTypeOf(activeEngine),
+          },
+        ]);
+        setActiveTabId(newId);
+      };
+      if (requestWrittenOnServer(activeEngine ?? undefined)) {
+        fetchServerRequest("select", path, openTab);
+        return;
+      }
+
       // The group's readable pieces and the connection's own mode, which only the etcd arm reads (#1089 6.4):
       // on a read-only connection Generate Command writes the read alone.
       const scope = { readRanges: table?.readRanges, readOnly: activeConnection?.readOnly === true };
@@ -593,24 +692,9 @@ export function useTabManager({
           : `SELECT\n${columns.map((c) => `  ${c.name}`).join(",\n") || "  *"}\nFROM ${path.join(".")}\nWHERE 1=1\nLIMIT 100;`,
       );
       if (newQuery === undefined) return;
-
-      const tabType = tabTypeOf(activeEngine);
-
-      const newId = newLocalId();
-      setTabs((prev) => [
-        ...prev,
-        {
-          id: newId,
-          name: `Query: ${tableName}`,
-          query: newQuery,
-          result: null,
-          isExecuting: false,
-          type: tabType,
-        },
-      ]);
-      setActiveTabId(newId);
+      openTab(newQuery);
     },
-    [activeConnection, activeEngine, metadata, schema],
+    [activeConnection, activeEngine, fetchServerRequest, metadata, schema],
   );
 
   const handleGenerateCount = useCallback(

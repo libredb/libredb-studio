@@ -44,17 +44,18 @@ import type { ApiErrorCode } from "@/lib/api/error-codes";
 import type { UserPayload } from "@/lib/auth";
 
 /**
- * Shared request handling for the nine object routes under /api/db/objects (#789).
+ * Shared request handling for the ten object routes under /api/db/objects (#789).
  *
- * One handler rather than nine copies: the guard-then-parse ordering below is a security
- * property, and nine copies of it would be nine chances for one of them to drift back to
+ * One handler rather than ten copies: the guard-then-parse ordering below is a security
+ * property, and ten copies of it would be ten chances for one of them to drift back to
  * parsing first. The seventh, the source read, was built on this handler rather than beside it
  * and inherited auth-before-parse, rate limiting, connection resolution and error mapping with no
  * new line of any of them. The eighth and ninth, the edit plan and the edit apply, are Phase 3's
  * and were built the same way. SEVEN became NINE with the count's own basis, which is the route
  * directories under `src/app/api/db/objects/`, and not as a bare digit: `src/lib/api/rate-limit.ts`
  * carries the same census and moved in the same commit. All nine directories exist: this sentence
- * used to say seven of them did, because the count moved before the last two routes landed.
+ * used to say seven of them did, because the count moved before the last two routes landed. The
+ * tenth, the request route, which writes a provider package's request for an object, made it ten.
  *
  * `route` is the same string the caller passes for error-response context, so `POST /${route}`
  * reuses it rather than threading a second, guard-specific string through every call site.
@@ -115,6 +116,10 @@ import type { UserPayload } from "@/lib/auth";
  *   source target of the record's editor session (`editorSourceTarget` in ./editor-provider), which it reads through
  *   the host core's key scan call (`keyScanPage` in ./key-scan); its failures are answered as the source arm's are, the
  *   run's as a key scan, and its context is the tree arm's.
+ * - `{ resolves: "engine" }`, which the request route passes: nothing is opened, and `run` is handed the resolved
+ *   record, with the tree arm's context, so a route that reads the engine's record alone, such as a package's request
+ *   function called with an object's path (src/lib/provider-host/dialect-requests.ts), reaches no session and no
+ *   provider. Its failures are answered as Studio's own, an `ObjectRouteError` the run raises by its status.
  *
  * Every arm opens after the guard, the body read and the connection's resolution, with the execution context of the
  * guard's session and the resolved connection.
@@ -157,9 +162,16 @@ export async function handleObjectRequest(
 export async function handleObjectRequest(
   req: NextRequest,
   route: string,
-  run: TreeRun | SourceRun | ProviderRun,
+  run: (engine: EngineRecord, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>,
+  options: { readonly resolves: "engine" },
+): Promise<NextResponse>;
+export async function handleObjectRequest(
+  req: NextRequest,
+  route: string,
+  run: TreeRun | SourceRun | ProviderRun | EngineRun,
   options:
     | { readonly reads: "tree" | "source" }
+    | { readonly resolves: "engine" }
     | {
         readonly request: ProviderRequest;
         readonly sessionRun?: SourceRun;
@@ -188,6 +200,11 @@ export async function handleObjectRequest(
     const scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
     state.scrub = scrub;
     const resolved = { connection, engine, scrub, session: guard.session, route };
+    if ("resolves" in options) {
+      const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route };
+      const context: TreeRequestContext = { connection, engine, session: guard.session, route, scrub, words };
+      return NextResponse.json(await (run as EngineRun)(engine, body, context));
+    }
     if ("reads" in options) {
       if (options.reads === "tree") {
         const tree = () => metadataTreeTarget(guard.session, connection, engine);
@@ -229,6 +246,9 @@ type ProviderRun = (
   body: Record<string, unknown>,
   context: ObjectRequestContext,
 ) => Promise<unknown>;
+
+/** The request route's `run`, on the resolved record alone. */
+type EngineRun = (engine: EngineRecord, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>;
 
 /** A tree route's `run`. */
 type TreeRun = (tree: TreeTarget, body: Record<string, unknown>, context: TreeRequestContext) => Promise<unknown>;

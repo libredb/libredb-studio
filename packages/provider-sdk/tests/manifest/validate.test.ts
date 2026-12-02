@@ -5229,6 +5229,43 @@ describe("rules the schema cannot state", () => {
     );
   });
 
+  test("a dialect row names its request functions only where it states no request templates and offers no count", () => {
+    const DIALECT = "/engines/0/editor/dialect";
+    const requestFunctions = { table: "treeClickRequest", select: "generateQueryRequest" };
+    const template = { objectMember: "topic", members: [{ name: "limit", value: 50 }] };
+    const stating = (row: Json) => manifest((m) => (editorOf(m).dialect = { ...dialect(), ...row }));
+
+    const named = stating({ requestFunctions });
+    expect(refusalsFor(named)).toEqual([]);
+    expect(validator.validateEngine(named.engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({ requestFunctions, generators: { table: template, select: template } }))).toEqual([
+      refusal("dialect-requests-twice", `${DIALECT}/requestFunctions`),
+    ]);
+    expect(refusalsFor(stating({ requestFunctions, offersCountQuery: true }))).toEqual([
+      refusal("dialect-request-count", `${DIALECT}/requestFunctions`),
+    ]);
+    expect(validator.validateEngine(stating({ requestFunctions, offersCountQuery: true }).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("dialect-request-count", "/editor/dialect/requestFunctions")],
+    });
+    // The schema holds the member's form: both names, of a function name's form, and nothing else.
+    expect(refusalsFor(stating({ requestFunctions: { ...requestFunctions, count: "countRequest" } }))).toEqual([
+      refusal("unknown-key", `${DIALECT}/requestFunctions`, "count"),
+    ]);
+    expect(refusalsFor(stating({ requestFunctions: { table: "treeClickRequest" } }))).toEqual([
+      refusal("missing-key", `${DIALECT}/requestFunctions`, "select"),
+    ]);
+    expect(refusalsFor(stating({ requestFunctions: { ...requestFunctions, table: "Tree-click" } }))).toEqual([
+      refusal("pattern-mismatch", `${DIALECT}/requestFunctions/table`),
+    ]);
+    expect(refusalSentence(refusal("dialect-requests-twice", `${DIALECT}/requestFunctions`))).toBe(
+      `The request functions at ${DIALECT}/requestFunctions are named beside request templates, and a dialect's requests have one writer.`,
+    );
+    expect(refusalSentence(refusal("dialect-request-count", `${DIALECT}/requestFunctions`))).toBe(
+      `The request functions at ${DIALECT}/requestFunctions are named on a row that offers Generate Count Query, and a request function writes no count.`,
+    );
+  });
+
   test("a statement read on an engine not exposed to MCP is refused as statement-read-unexposed", () => {
     const changed = kafkaManifest();
     mcpOf(changed).exposable = false;

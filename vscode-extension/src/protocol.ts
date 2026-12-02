@@ -39,7 +39,11 @@ export type WireConnection = Omit<DatabaseConnection, "createdAt" | "type"> & { 
 /** Always explicit: getOrCreateProvider reads an absent posture as deny. */
 export type Posture = Required<Pick<EditorExecutionContext, "allowExternalFileAccess">>;
 
-/** data.code of an error response: the route's ApiErrorCode, or one of the six the extension adds. */
+/**
+ * data.code of an error response: the route's ApiErrorCode, or one of the seven the extension adds. REQUEST_DECLINED is
+ * objects/selectStatement's 422 where a provider package's request function writes no request for the object, the
+ * refusal POST /api/db/objects/request answers with the same status and sentence.
+ */
 export type BackendErrorCode =
   | ApiErrorCode
   | "CONNECTION_NOT_OPEN"
@@ -47,7 +51,8 @@ export type BackendErrorCode =
   | "PROTOCOL_MISMATCH"
   | "RUNTIME_UNSUPPORTED"
   | "TEXT_TOO_LARGE"
-  | "CANCEL_UNSUPPORTED";
+  | "CANCEL_UNSUPPORTED"
+  | "REQUEST_DECLINED";
 
 /** data of an error response that carries a code; InvalidParams and ServerNotInitialized carry none. */
 export interface BackendErrorData {

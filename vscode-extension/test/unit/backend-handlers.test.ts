@@ -39,6 +39,7 @@ import {
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { type TypeIdRefusal, typeIdRefusal } from "@/lib/db/type-id";
 import { generateTableQuery } from "@/lib/query-generators";
+import { PACKAGE_REQUEST_DECLINED_SENTENCE } from "@/lib/provider-host/dialect-requests";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { spanGrammarOf } from "@/lib/sql/spans";
 import { runTarget } from "@/lib/sql/run-target";
@@ -3012,6 +3013,21 @@ describe("a provider package's engine", () => {
     commitKeyword: "SETTLE",
     presentation: { labels },
   };
+  // A fifth and a sixth package, whose dialect rows name request functions: one writes `walk <object>`, one declines.
+  const requesting = {
+    name: "acme-handlers-requests",
+    engine: "acmehandlersrequests",
+    displayName: "Acme Handlers Requests",
+    commitKeyword: "SETTLE",
+    requests: "walk" as const,
+  };
+  const declining = {
+    name: "acme-handlers-declining",
+    engine: "acmehandlersdeclining",
+    displayName: "Acme Handlers Declining",
+    commitKeyword: "SETTLE",
+    requests: "decline" as const,
+  };
   const savedBundled = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
   let scratch: string;
   // Every open of the editor's session through the real factory, by its connection's type.
@@ -3020,7 +3036,7 @@ describe("a provider package's engine", () => {
   before(async () => {
     // The real path, so the lock's read reaches the same step on macOS, whose temporary directory is a link.
     scratch = realpathSync.native(mkdtempSync(path.join(tmpdir(), "libredb-handlers-planted-")));
-    writePlantedPackages(scratch, [planted, failing, readOnlyOnly, labelled]);
+    writePlantedPackages(scratch, [planted, failing, readOnlyOnly, labelled, requesting, declining]);
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = scratch;
     forgetServerCatalog();
     forgetProvidersDirectory();
@@ -3322,6 +3338,24 @@ describe("a provider package's engine", () => {
       .selectStatement({ connectionId: "p-target", object }, idle)
       .catch((error: unknown) => (error as Error).message);
     assert.deepEqual(answered, expected);
+  });
+
+  it("objects/selectStatement writes the request a package engine's request function wrote, and answers its decline as a 422 refusal", async () => {
+    const handlers = realHandlers();
+    await handlers.openConnection({ connection: plantedWire("p-requests", requesting.engine), posture: POSTURE });
+    await handlers.openConnection({ connection: plantedWire("p-declining", declining.engine), posture: POSTURE });
+    const object = { path: [PLANTED_CONTAINER, "thing"], name: "thing", kind: "item" };
+    assert.deepEqual(await handlers.selectStatement({ connectionId: "p-requests", object }, idle), {
+      statement: "walk thing",
+    });
+    await assert.rejects(handlers.selectStatement({ connectionId: "p-declining", object }, idle), (failure) => {
+      assert.ok(failure instanceof ResponseError, `expected a ResponseError, got ${String(failure)}`);
+      // As POST /api/db/objects/request answers it: a refusal the user reads, not a failure of the generator.
+      assert.equal(failure.code, 422);
+      assert.equal(failure.message, PACKAGE_REQUEST_DECLINED_SENTENCE);
+      assert.deepEqual(failure.data, { code: "REQUEST_DECLINED" });
+      return true;
+    });
   });
 
   /** What the query route answers for a package's failure of `call` whose words no register row grants. */

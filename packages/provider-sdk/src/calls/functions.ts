@@ -4,8 +4,9 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the thirteen function slots of an engine's agent overlay and the reader of
- * its statement language's request form, `FUNCTION_TABLE_SLOTS`; every other function name a declaration states (its connection string readers, seed check,
+ * value a function. The table serves exactly the sixteen function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of an
+ * engine's agent overlay, the reader of its statement language's request form and the two request functions of its
+ * editor's dialect row; every other function name a declaration states (its connection string readers, seed check,
  * hints, field rule checks, import, SQL writing and migration DDL, among them) is decided elsewhere and is never looked
  * up in the table. `checkProviderModule` holds the table to the names both ways.
  *
@@ -24,8 +25,9 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema } from "./types";
 /**
  * The function slots of an engine declaration the table serves, each a JSON Pointer relative to the engine, in the
  * order the schema states them: the four catalog composers, the schema fold, the retry's two functions, the row mapper,
- * the two profile shape tests, the statistics builder, the capture builder, the grounding derivation, and the reader of
- * a request the statement language's declared form admits.
+ * the two profile shape tests, the statistics builder, the capture builder and the grounding derivation of the agent
+ * overlay, the reader of a request the statement language's declared form admits, then the two functions a dialect row
+ * names for its requests: the tree click's and Generate Query's.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -42,6 +44,8 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogCapture/build",
   "/agent/overlay/grounding",
   "/statementLanguageData/agent/request/reader",
+  "/editor/dialect/requestFunctions/table",
+  "/editor/dialect/requestFunctions/select",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -159,8 +163,18 @@ export type RequestReading =
   | { readonly admitted: false; readonly refusal: string };
 
 /**
+ * The most UTF-8 bytes a dialect's request function may answer: a request a tree click runs or Generate Query writes.
+ * It is the bound the provider packages' declared agent request forms state for a request of the same kind
+ * (`maxCharacters` 4,096), about 25 times the longest request the six legacy generators of Studio's industrial and
+ * network engines wrote over their captured paths, 159 bytes, measured 2026-12-02
+ * (tests/fixtures/dialect-requests/legacy-generator-requests.json).
+ */
+export const DIALECT_REQUEST_MAX_BYTES = 4_096;
+
+/**
  * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
- * name, the estimates of a statistics read, the tables of a catalog capture, or a request reading.
+ * name, the estimates of a statistics read, the tables of a catalog capture, a request reading, or a dialect's request,
+ * a text or null where the function writes no request for the object it was handed.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -173,6 +187,8 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/statistics/build": "estimates",
   "/agent/overlay/dialect/catalogCapture/build": "tables",
   "/statementLanguageData/agent/request/reader": "request-reading",
+  "/editor/dialect/requestFunctions/table": "request",
+  "/editor/dialect/requestFunctions/select": "request",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -186,6 +202,7 @@ interface AnswerForms {
   readonly estimates: ReadonlyMap<string, AgentTableEstimate>;
   readonly tables: ReadonlyMap<string, CapturedTable>;
   readonly "request-reading": RequestReading;
+  readonly request: string | null;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -193,9 +210,16 @@ export type FunctionAnswer<Slot extends AnsweredFunctionSlot> = AnswerForms[(typ
 
 /**
  * Why an answer is refused: a promise, where every slot answers synchronously; a value of another form; an empty text;
- * or a text, a list or a map past its bound.
+ * a text, a list or a map past its bound; a request holding a control character other than a line feed; or a request
+ * holding a format character or a line or paragraph separator.
  */
-export type FunctionAnswerRefusal = "thenable" | "wrong-form" | "empty" | "over-bound";
+export type FunctionAnswerRefusal =
+  | "thenable"
+  | "wrong-form"
+  | "empty"
+  | "over-bound"
+  | "control-character"
+  | "format-character";
 
 /** An answer held to its slot's form: the value Studio reads, or why it is refused. */
 export type FunctionAnswerCheck<Slot extends AnsweredFunctionSlot> =
@@ -214,6 +238,34 @@ function textRefusal(answer: unknown, max: number, characters = false): Function
   if (typeof answer !== "string") return "wrong-form";
   if (answer.length === 0) return "empty";
   return (characters ? answer.length : utf8Bytes(answer, max)) > max ? "over-bound" : undefined;
+}
+
+/**
+ * A control character of Unicode category Cc other than the line feed: U+0000 to U+0009, U+000B to U+001F and U+007F
+ * to U+009F. A request is run or shown as it is written, so a carriage return, a tab or an escape could make the text
+ * a reader sees differ from the text that runs.
+ */
+const REQUEST_CONTROL_CHARACTER = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
+
+/**
+ * A format character of Unicode category Cf (a soft hyphen, a zero width character, a byte order mark, a bidirectional
+ * mark, embedding, override or isolate, among others), or the line separator U+2028 or the paragraph separator U+2029.
+ * Each is drawn as nothing or as a break where a reader looks for none, so the text a reader sees could differ from the
+ * text that runs; a request's one line break is the line feed.
+ */
+const REQUEST_FORMAT_CHARACTER = /[\p{Cf}\u2028\u2029]/u;
+
+/**
+ * A request answer held to its form: null, a decline, is read; otherwise a text of at least one and at most
+ * `DIALECT_REQUEST_MAX_BYTES` UTF-8 bytes holding no control character but a line feed, no format character and no
+ * line or paragraph separator.
+ */
+function requestRefusal(answer: unknown): FunctionAnswerRefusal | undefined {
+  if (answer === null) return undefined;
+  const refusal = textRefusal(answer, DIALECT_REQUEST_MAX_BYTES);
+  if (refusal !== undefined) return refusal;
+  if (REQUEST_CONTROL_CHARACTER.test(answer as string)) return "control-character";
+  return REQUEST_FORMAT_CHARACTER.test(answer as string) ? "format-character" : undefined;
 }
 
 /**
@@ -492,9 +544,10 @@ function readingOf(answer: unknown): RequestReading | FunctionAnswerRefusal {
  * bound: a composed statement, a text of at least one and at most `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a shape
  * test, a text of at least one and at most `SHAPE_TEST_MAX_BYTES` bytes; a schema name, a text of at least one and at
  * most `MAX_CATALOG_SELECTOR_LENGTH` characters; a statistics read's estimates as `estimatesOf` reads them, against the
- * rows the builder was called with, `args[0]`; and a catalog capture's tables as `tablesOf` reads them, against the
- * rows of every kind the builder was called with, `args[0]`, a map of lists; and a request reading as `readingOf`
- * reads it. `args` are the caller's own arguments,
+ * rows the builder was called with, `args[0]`; a catalog capture's tables as `tablesOf` reads them, against the
+ * rows of every kind the builder was called with, `args[0]`, a map of lists; a request reading as `readingOf` reads it;
+ * and a dialect's request as `requestRefusal` reads it, null read as the function's decline. `args` are the caller's
+ * own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
  * answer, and never throws for an answer that holds no Proxy, whose traps are the package's own code.
@@ -527,8 +580,10 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
       ? textRefusal(answer, COMPOSED_STATEMENT_MAX_BYTES)
       : form === "fragment"
         ? textRefusal(answer, SHAPE_TEST_MAX_BYTES)
-        : textRefusal(answer, MAX_CATALOG_SELECTOR_LENGTH, true);
-  // The text reader that refused nothing read a string, the form of every text slot.
+        : form === "request"
+          ? requestRefusal(answer)
+          : textRefusal(answer, MAX_CATALOG_SELECTOR_LENGTH, true);
+  // The text reader that refused nothing read a string, the form of every text slot, or a request's null.
   return refusal === undefined
     ? { kind: "read", answer: answer as FunctionAnswer<Slot> }
     : { kind: "refused", refusal };

@@ -387,6 +387,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/db/objects/edit-plan/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/inventory/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/list/route.ts": OBJECT_ROUTE,
+    "src/app/api/db/objects/request/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/search/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/source/route.ts": OBJECT_ROUTE,
   },

@@ -97,7 +97,7 @@ describe("the backend protocol", () => {
     assert.deepEqual(JSON.parse(JSON.stringify(wire)), wire);
   });
 
-  it("types an error's data.code as the route's ApiErrorCode or one of the six the extension adds", () => {
+  it("types an error's data.code as the route's ApiErrorCode or one of the seven the extension adds", () => {
     const route: BackendErrorData = { code: "CONNECTION_ERROR", retryable: true };
     const added: BackendErrorCode[] = [
       "CONNECTION_NOT_OPEN",
@@ -106,11 +106,12 @@ describe("the backend protocol", () => {
       "RUNTIME_UNSUPPORTED",
       "TEXT_TOO_LARGE",
       "CANCEL_UNSUPPORTED",
+      "REQUEST_DECLINED",
     ];
     // @ts-expect-error The union is closed: a code outside both is a type error.
     const outside: BackendErrorCode = "NOT_A_CODE";
     assert.equal(route.code, "CONNECTION_ERROR");
-    assert.equal(new Set(added).size, 6);
+    assert.equal(new Set(added).size, 7);
     assert.equal(outside, "NOT_A_CODE");
   });
 });

@@ -37,6 +37,9 @@ export type { DialectGenerators, GeneratorEngine, GeneratorScope } from "@/lib/d
  * sentence, and `generatorRefusalFor` answers that sentence beforehand for a surface that offers the statements.
  * The four that write a dialect's text (`generateTableQuery`, `generateSelectQuery`, `generateCountQuery`,
  * `generateRowActionQuery`) take the dialect from the engine's entry too, and with `undefined` no dialect row is read.
+ * An engine whose dialect row names request functions is written by its provider package on Studio's server
+ * (src/lib/provider-host/dialect-requests.ts), never here: a caller asks `requestWrittenOnServer` first, and these
+ * raise a plain `Error` for such an engine, a caller's defect, from `dialectGeneratorsOf`.
  * `requestAddress` reads only a language row, so it takes no engine.
  * The declared `defaultPort` is never read. Nothing here names an engine;
  * `tests/unit/lib/query-generators-isolation.test.ts` holds that.

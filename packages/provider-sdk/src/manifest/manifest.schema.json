@@ -3119,7 +3119,7 @@
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
     "queryDialectRow": {
-      "description": "The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: whether Profile is offered. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered, never where generators states request templates. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data.",
+      "description": "The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: whether Profile is offered. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered, never where generators states request templates. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, stated only where generators is null and offersCountQuery is false.",
       "type": ["object", "null"],
       "properties": {
         "name": {
@@ -3142,6 +3142,9 @@
         },
         "generators": {
           "$ref": "#/$defs/dialectRequests"
+        },
+        "requestFunctions": {
+          "$ref": "#/$defs/dialectRequestFunctions"
         }
       },
       "required": [
@@ -3153,6 +3156,20 @@
         "historyMask",
         "generators"
       ],
+      "additionalProperties": false
+    },
+    "dialectRequestFunctions": {
+      "description": "The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path alone and answering the request's text, at most 4096 UTF-8 bytes holding no control character but a line feed (U+0000 to U+0009, U+000B to U+001F, U+007F to U+009F), no format character (Unicode category Cf) and no line or paragraph separator (U+2028, U+2029), or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run.",
+      "type": "object",
+      "properties": {
+        "table": {
+          "$ref": "#/$defs/functionName"
+        },
+        "select": {
+          "$ref": "#/$defs/functionName"
+        }
+      },
+      "required": ["table", "select"],
       "additionalProperties": false
     },
     "dialectRequests": {

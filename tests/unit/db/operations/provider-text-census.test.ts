@@ -748,6 +748,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "the audit sink's own failure",
   [`${join("src", "app", "api", "mcp", "route.ts")}: admit: logger.error(undefined)`]: "a fixed log line with no error",
   [`${dbRoute("multi-query")}: carriedChannels: source.warnings`]: "a statement result runStatement scrubbed",
+  [`${dbRoute("objects", "request")}: POST: error.message`]:
+    "Studio's own sentence: a package's declined request (PACKAGE_REQUEST_DECLINED_SENTENCE) or PackageFunctionError's, which quotes nothing the package's function wrote",
   [`${dbRoute("disconnect")}: POST: createErrorResponse(error)`]:
     "a seed resolution or unknown-provider refusal, Studio's own; removeProvider logs a provider's disconnect failure itself and never throws it",
   [`${dbRoute("disconnect")}: POST: logger.error(error)`]:
@@ -757,6 +759,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${join("src", "lib", "query-events", "sink.ts")}: recordQueryEvent: logger.error(error)`]:
     "the query event builder's own refusal of an input",
   [`${childHandlers}: runTarget: error.message`]: "the run target rule's RangeError, Studio's",
+  [`${childHandlers}: packageStatementOf: error.message`]:
+    "Studio's own sentence for a package's declined request (PACKAGE_REQUEST_DECLINED_SENTENCE), read only off a GeneratorRefusedError",
   [`${agent("tools.ts")}: walkObjectInventory: tree.countObjects`]:
     "the grounding's counts, read through the host core's tree call, whose sentences walkObjectInventory reads under the record's grant of its words with providerSentence",
   [`${agent("tools.ts")}: walkObjectInventory: tree.describeObjects`]:

@@ -11,7 +11,9 @@
 // the run was not cancelled. A call whose cue (`PLANTED_FAILURE_CUES`) is a failure cue
 // rejects instead, in `PLANTED_FAILURE_WORDS`: with a kind raised as data, as the SDK's `providerError` builds it, or
 // with a plain `Error`. An open whose connection's user is `PLANTED_HOST_THREAD_USER` answers a refinement that
-// withdraws `console.cancel` and states that its statements run on the host's own thread.
+// withdraws `console.cancel` and states that its statements run on the host's own thread. A package that says how
+// (`requests`) states a query dialect of its own, speaking json in the editor of the bundled engine that speaks json with
+// no dialect, whose row names two request functions its entry exports: each writes `walk <object>`, or declines.
 // The repository's own helpers (tests/helpers/provider-artifacts.ts, package-session-fixture.ts) read import.meta.dir
 // or the lock command's Bun-run scanner, so the unit and integration legs, which run under Node, have this one. The
 // import record of an entry that imports nothing is empty, which is what the lock command's scanner answers for it.
@@ -19,6 +21,7 @@
 // own, since the loader's registry keeps every package a process admitted.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { artifactDigest, MANIFEST_FILE_NAME, walkArtifact } from "@/lib/provider-host/provider-artifact";
 import { LOCK_FILE_NAME, type LockEntry, serializeProvidersLock } from "@/lib/provider-host/providers-lock-format";
 
@@ -47,7 +50,15 @@ export interface PlantedPackage {
   readonly sessions?: readonly string[];
   /** The engine's presentation, written as its declaration's `presentation` only where set. */
   readonly presentation?: Readonly<Record<string, unknown>>;
+  /**
+   * Where set, the engine states a query dialect of its own whose row names request functions, each writing
+   * `walk <the object's name>` (`walk`) or declining every object (`decline`).
+   */
+  readonly requests?: "walk" | "decline";
 }
+
+/** The names a planted dialect row states for its request functions. */
+const REQUEST_FUNCTIONS = Object.freeze({ table: "treeClickRequest", select: "generateQueryRequest" });
 
 /** The planted package's version. */
 const PLANTED_VERSION = "1.0.0";
@@ -171,11 +182,53 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   (engine.editor as Record<string, unknown>).commitKeyword = pkg.commitKeyword;
   if (pkg.presentation !== undefined)
     (engine as Record<string, unknown>).presentation = structuredClone(pkg.presentation);
+  if (pkg.requests !== undefined) withRequestDialect(engine as Record<string, unknown>, pkg.engine);
   return manifest;
 }
 
+/**
+ * States a query dialect named after `id` on `engine`, whose row names `REQUEST_FUNCTIONS`, speaking json in the editor
+ * of the bundled engine that speaks json with no dialect, read from the bundled records by what its entry states.
+ */
+function withRequestDialect(engine: Record<string, unknown>, id: string): void {
+  const lender = [...LEGACY_ENGINES.values()].find(
+    (record) => record.client.editor.queryLanguage === "json" && record.client.editor.queryDialect === null,
+  );
+  if (lender === undefined) throw new Error("no bundled engine speaks json with no dialect");
+  const { editor } = lender.client;
+  engine.editor = {
+    ...(engine.editor as Record<string, unknown>),
+    dialect: {
+      name: id,
+      offersColumnProfiling: false,
+      offersCodeGeneration: false,
+      offersCountQuery: false,
+      offersSqlExport: false,
+      historyMask: null,
+      generators: null,
+      requestFunctions: { ...REQUEST_FUNCTIONS },
+    },
+    language: {
+      queryLanguage: "json",
+      monacoId: editor.tabEditor.monacoId,
+      accent: editor.language.accent,
+      console: editor.language.console,
+    },
+  };
+  engine.sqlText = null;
+  engine.sqlWriting = null;
+  engine.migrationDdl = null;
+}
+
+/** The function table a package of `pkg` exports, as entry source: none, or its two request functions. */
+function functionsSource(pkg: PlantedPackage): string {
+  if (pkg.requests === undefined) return "";
+  const write = pkg.requests === "walk" ? "(path) => `walk ${path[path.length - 1]}`" : "() => null";
+  return `, functions: { ${JSON.stringify(pkg.engine)}: { ${REQUEST_FUNCTIONS.table}: ${write}, ${REQUEST_FUNCTIONS.select}: ${write} } }`;
+}
+
 /** The entry of a package of `manifest`: the record whose calls answer by themselves, as the file's comment says. */
-function entryOf(manifest: Record<string, unknown>): string {
+function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string {
   return [
     `const manifest = ${JSON.stringify(manifest)};`,
     `const columns = ${JSON.stringify(PLANTED_COLUMNS)};`,
@@ -271,7 +324,7 @@ function entryOf(manifest: Record<string, unknown>): string {
     "  maintenance: {},",
     "  monitoring: {},",
     "};",
-    'export default { contract: "0.1", manifest, impl };',
+    `export default { contract: "0.1", manifest, impl${functionsSource(pkg)} };`,
     "",
   ].join("\n");
 }
@@ -289,7 +342,7 @@ export function writePlantedPackages(providers: string, packages: readonly Plant
     const files: Record<string, string> = {
       "package.json": `${JSON.stringify({ name: pkg.name, version: PLANTED_VERSION, type: "module" }, null, 2)}\n`,
       [MANIFEST_FILE_NAME]: `${JSON.stringify(manifest, null, 2)}\n`,
-      [ENTRY]: entryOf(manifest),
+      [ENTRY]: entryOf(manifest, pkg),
     };
     for (const [relative, text] of Object.entries(files)) {
       const file = join(directory, ...relative.split("/"));

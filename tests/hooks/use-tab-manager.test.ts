@@ -4,12 +4,18 @@ import { describe, test, expect, mock, beforeEach } from "bun:test";
 import { act, waitFor } from "@testing-library/react";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 
 // Shared mocks — process-wide singletons (no contamination)
 import { mockToastDefault, mockToastDismiss, mockToastError } from "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
-import { useTabManager, PREVIEW_PAGE_SIZE } from "@/hooks/use-tab-manager";
+import {
+  useTabManager,
+  PREVIEW_PAGE_SIZE,
+  SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+  type ServerRequestWriter,
+} from "@/hooks/use-tab-manager";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 
@@ -3318,5 +3324,265 @@ describe("the generators read the active engine's catalog entry", () => {
     ]);
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(executeFn).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A package engine whose dialect row names request functions writes its tree click and Generate Query on Studio's
+ * server: the hook asks the shell's `writeServerRequest` for the text, opens the tab it answered, and runs a tree
+ * click's as any other; a refused request opens nothing and says why, an answer that arrives after the connection
+ * changed opens nothing, and a shell that hands no writer refuses the click in a fixed sentence. Every other engine
+ * writes in the browser and calls no writer. Each double answers a promise the case settles with a plain await.
+ */
+describe("a package engine whose requests its package writes on the server", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockToastError.mockClear();
+  });
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
+
+  /** The planted engine whose row names request functions; its functions are never called in the browser. */
+  function requestEngine() {
+    return plantedEditorEngine({
+      requests: {
+        table: () => {
+          throw new Error("a package's function ran in the browser");
+        },
+        select: () => {
+          throw new Error("a package's function ran in the browser");
+        },
+      },
+    });
+  }
+
+  /** A writer double whose every call answers a promise the case resolves or rejects. */
+  function pendingWriter() {
+    const pending: PromiseWithResolvers<string>[] = [];
+    const writer = mock<ServerRequestWriter>(() => {
+      const next = Promise.withResolvers<string>();
+      pending.push(next);
+      return next.promise;
+    });
+    return { writer, pending };
+  }
+
+  test("a tree click on an engine whose package writes its requests opens and runs the text the server wrote", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const text = `walk ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer.mock.calls).toEqual([["table", ["u1", "coil"]]]);
+    expect(result.current.tabs).toHaveLength(1);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    const tab = result.current.tabs[1];
+    expect(tab?.query).toBe(text);
+    expect(tab?.name).toBe("coil");
+    expect<string | undefined>(tab?.type).toBe(planted.engine.client.editor.tabType);
+    expect(result.current.activeTabId).toBe(tab?.id);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledWith(text, tab?.id, false, { limit: PREVIEW_PAGE_SIZE }));
+
+    // A second click while that tab is unedited focuses it and asks the server for nothing.
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer).toHaveBeenCalledTimes(1);
+    expect(result.current.tabs).toHaveLength(2);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("a second click while the first request is in flight asks nothing and opens one tab", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const text = `walk ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs.slice(1).map((tab) => tab.query)).toEqual([text]);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+    await settle();
+    expect(executeFn).toHaveBeenCalledTimes(1);
+  });
+
+  test("a click after a refused request asks the server again", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    await act(async () => {
+      pending[0]?.reject(new Error(`refused ${crypto.randomUUID()}`));
+      await pending[0]?.promise.catch(() => undefined);
+    });
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    expect(writer).toHaveBeenCalledTimes(2);
+  });
+
+  test("Generate Query on such an engine opens an unrun tab with the text the server wrote", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const text = `{\n  "read": ["${crypto.randomUUID()}"]\n}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleGenerateSelect(["u1", "coil"]));
+    expect(writer.mock.calls).toEqual([["select", ["u1", "coil"]]]);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs.slice(1).map((tab) => [tab.name, tab.query, tab.isExecuting])).toEqual([
+      ["Query: coil", text, false],
+    ]);
+  });
+
+  test("a refused server request opens nothing and says why", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    act(() => result.current.handleGenerateSelect(["u1", "coil"]));
+    await act(async () => {
+      for (const call of pending) call.reject(new Error(sentence));
+      await Promise.all(pending.map((call) => call.promise.catch(() => undefined)));
+    });
+    expect(result.current.tabs).toHaveLength(1);
+    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([sentence, sentence]);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("an answer the server wrote after the active connection changed opens nothing", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const type = planted.engine.id as DatabaseConnection["type"];
+    const { result, rerender } = renderHook(
+      ({ connectionId }: { connectionId: string }) =>
+        useTabManager({
+          activeConnection: makeConnection({ id: connectionId, type }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog, initialProps: { connectionId: "conn-a" } },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    rerender({ connectionId: "conn-b" });
+    await act(async () => {
+      pending[0]?.resolve("walk coil");
+      await pending[0]?.promise;
+    });
+    expect(result.current.tabs).toHaveLength(1);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("a shell that hands no server writer refuses the click and Generate Query in a fixed sentence", async () => {
+    const planted = requestEngine();
+    const executeFn = mock(() => {});
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
+    act(() => result.current.handleGenerateSelect(["u1", "coil"]));
+    expect(result.current.tabs).toHaveLength(1);
+    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+      SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+    ]);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("an engine whose requests are written in the browser writes them there and calls no server writer", async () => {
+    const templated = plantedEditorEngine();
+    const executeFn = mock(() => {});
+    const { writer } = pendingWriter();
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: templated.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: templated.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: templated.catalog },
+    );
+    act(() => result.current.handleTableClick(["c0", "orders"], executeFn));
+    act(() => result.current.handleGenerateSelect(["c0", "orders"]));
+    expect(result.current.tabs.slice(1).map((tab) => tab.query)).toEqual([
+      generateTableQuery(["c0", "orders"], templated.engine, templated.capabilities, []),
+      generateSelectQuery(["c0", "orders"], [], templated.engine, templated.capabilities),
+    ]);
+    expect(writer).not.toHaveBeenCalled();
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
   });
 });
