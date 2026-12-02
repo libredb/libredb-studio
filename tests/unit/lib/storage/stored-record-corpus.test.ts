@@ -268,8 +268,8 @@ describe("the stored-record corpus of the base", () => {
       const id = record.stored.id;
       expect({
         id,
-        fingerprint: await connectionFingerprint(opened),
-        agentIdentity: connectionIdentity(opened),
+        fingerprint: await connectionFingerprint(opened, []),
+        agentIdentity: connectionIdentity(opened, []),
       }).toEqual({ id, ...framesOf(record, "fingerprint", "agentIdentity") });
       // A record with no mechanism keeps the base's key byte for byte; one with a mechanism frames it by name now.
       const key = await providerCacheKey(opened);

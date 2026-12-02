@@ -176,12 +176,12 @@ describe("resolution: what the file does not show (vector-family spec 3.12)", ()
   test("a ${ENV} reference that resolves to the pair is refused after resolution", () => {
     process.env.MILVUS_SEED_PASSWORD = pair.password;
     const parsed = SeedConnectionSchema.parse({ ...seedRow, user: pair.user, password: "${MILVUS_SEED_PASSWORD}" });
-    expect(readOnlySeedRefusal("milvus", resolveConnectionCredentials(parsed))).toBe(PAIR_SENTENCE);
+    expect(readOnlySeedRefusal("milvus", resolveConnectionCredentials(parsed, []))).toBe(PAIR_SENTENCE);
   });
 
   test("a ${ENV} reference that resolves to the token form is refused after resolution", () => {
     process.env.MILVUS_SEED_PASSWORD = `${pair.user}:${pair.password}`;
     const parsed = SeedConnectionSchema.parse({ ...seedRow, password: "${MILVUS_SEED_PASSWORD}" });
-    expect(readOnlySeedRefusal("milvus", resolveConnectionCredentials(parsed))).toBe(PAIR_SENTENCE);
+    expect(readOnlySeedRefusal("milvus", resolveConnectionCredentials(parsed, []))).toBe(PAIR_SENTENCE);
   });
 });

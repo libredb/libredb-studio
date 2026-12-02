@@ -76,7 +76,7 @@ import {
   requireSourceKind,
 } from "../../object-kinds";
 import { EDIT_CHARACTER_LIMIT, userPositionOf } from "../../object-edit";
-import { connectionFingerprint } from "../../connection-fingerprint";
+import { connectionFingerprint, NO_DECLARED_FIELDS } from "../../connection-fingerprint";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   ByteBudgetRefusal,
@@ -4760,7 +4760,10 @@ export class PostgresProvider extends SQLBaseProvider {
       if (!build.built) return build;
       return {
         ...build,
-        plan: { ...inCatalog(catalog, build.plan), connectionFingerprint: await connectionFingerprint(this.config) },
+        plan: {
+          ...inCatalog(catalog, build.plan),
+          connectionFingerprint: await connectionFingerprint(this.config, NO_DECLARED_FIELDS),
+        },
       };
     }
     const capabilities = this.getCapabilities();
@@ -5067,7 +5070,7 @@ export class PostgresProvider extends SQLBaseProvider {
         planVersion: 1,
         planId: randomUUID(),
         issuedAt: new Date().toISOString(),
-        connectionFingerprint: await connectionFingerprint(this.config),
+        connectionFingerprint: await connectionFingerprint(this.config, NO_DECLARED_FIELDS),
         type: "postgres",
         path: [...request.path],
         kind: request.kind,

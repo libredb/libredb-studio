@@ -90,7 +90,7 @@ export function mcpCaller(authInfo: AuthInfo): McpCaller {
 async function resolvedSecrets(connection: ManagedConnection): Promise<ManagedConnection> {
   if (connection.literal) return connection;
   try {
-    return await resolveVaultCredentials(connection);
+    return await resolveVaultCredentials(connection, servedEngineRecord(connection.type).connection.resolvableFields);
   } catch (error) {
     if (!(error instanceof VaultError)) throw error;
     logger.error("Could not read a seed connection's Vault reference for MCP", redactError(error), {

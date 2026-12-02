@@ -227,6 +227,7 @@ describe("the run confirmation gate (FND-5)", () => {
         {
           issuer: asked.issuer,
           connection: asked.connection,
+          fingerprintFields: [],
           catalog: asked.catalog,
           route: asked.route,
           statement: asked.sql,

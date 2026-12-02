@@ -594,7 +594,7 @@ describe("the run read allowance", () => {
             snapshot,
           });
         } else {
-          holdSnapshotForConnection(snapshot, connectionIdentity(credentialed));
+          holdSnapshotForConnection(snapshot, connectionIdentity(credentialed, []));
         }
         const script = scriptedModel(answersProse("No plan."), answersProse("No plan."));
         await runInvestigation(run.runId, {

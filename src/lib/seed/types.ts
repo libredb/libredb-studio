@@ -733,14 +733,19 @@ export const isBundledSeedConnection = (conn: SeedFileConnection): conn is SeedC
 /**
  * Whether a seed entry's value of `field` is the value the package receives, and so is judged whole by the load's
  * checks of a provider package engine's entry. A credential reference written in a field the resolver resolves
- * (`isResolvableSeedField`), in a file not read in literal mode (`literalValues`, SEED_LITERAL_VALUES), names a value
- * the file does not hold, so it is not judged whole. Every other value, reference text in a field the resolver never
- * resolves or any value of a file read in literal mode, is the value the package receives and is judged whole.
+ * (`isResolvableSeedField`, with the fields `engine` declares resolvable), in a file not read in literal mode
+ * (`literalValues`, SEED_LITERAL_VALUES), names a value the file does not hold, so it is not judged whole. Every other
+ * value, reference text in a field the resolver never resolves or any value of a file read in literal mode, is the
+ * value the package receives and is judged whole.
  */
-function judgedWhole(values: Readonly<Record<string, unknown>>, literalValues: boolean): (field: string) => boolean {
+function judgedWhole(
+  engine: EngineRecord,
+  values: Readonly<Record<string, unknown>>,
+  literalValues: boolean,
+): (field: string) => boolean {
   return (field) => {
     const value = values[field];
-    if (literalValues || !isResolvableSeedField(field)) return true;
+    if (literalValues || !isResolvableSeedField(field, engine.connection.resolvableFields)) return true;
     return typeof value !== "string" || !isCredentialReference(value);
   };
 }
@@ -800,7 +805,7 @@ function seedCheckEntry(
   members: readonly string[],
 ): SeedCheckEntry {
   const values: Readonly<Record<string, unknown>> = conn;
-  const whole = judgedWhole(values, literalValues);
+  const whole = judgedWhole(engine, values, literalValues);
   const fields: Record<string, unknown> = {};
   const unjudged: string[] = [];
   const nonBlankSecrets: string[] = [];
@@ -872,7 +877,7 @@ function refuseBySeedCheck(engine: EngineRecord, literalValues: boolean) {
 function refuseByFieldRules(engine: EngineRecord, literalValues: boolean) {
   return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
     const values: Readonly<Record<string, unknown>> = conn;
-    const refusal = connectionFieldRuleRefusal(engine.fieldRules, values, judgedWhole(values, literalValues));
+    const refusal = connectionFieldRuleRefusal(engine.fieldRules, values, judgedWhole(engine, values, literalValues));
     if (refusal === undefined) return;
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -892,7 +897,7 @@ function refuseByFieldRules(engine: EngineRecord, literalValues: boolean) {
 function refuseUndeclaredChoices(engine: EngineRecord, literalValues: boolean) {
   return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
     const values: Readonly<Record<string, unknown>> = conn;
-    const whole = judgedWhole(values, literalValues);
+    const whole = judgedWhole(engine, values, literalValues);
     for (const { field, choices } of engine.client.connection.form.dialog.options) {
       const value = values[field];
       if (value === undefined || !whole(field)) continue;

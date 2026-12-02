@@ -17,6 +17,7 @@ import {
 } from "@/lib/db/object-edit";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { providerConnection } from "@/lib/db/provider-connection";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { requireEditableKind } from "@/lib/db/object-kinds";
 import { emitAuditEvent } from "@/lib/audit";
 import { logger } from "@/lib/logger";
@@ -107,11 +108,14 @@ export async function POST(req: NextRequest) {
       //    MEASURED, `resolveServedConnection` returns an inline connection object verbatim, id included,
       //    so an id check is satisfied by a caller typing the id it wants. Framed on `providerConnection`
       //    of it, the copy the provider was built from, so the plan's seal and this one digest the same
-      //    fields (FND-2 slice 6).
+      //    fields (FND-2 slice 6), with the fields its engine declares for the fingerprint.
       const verdict = await verifyPlanToken(
         planToken,
         plan,
-        await connectionFingerprint(providerConnection(context.connection)),
+        await connectionFingerprint(
+          providerConnection(context.connection),
+          servedEngineRecord(context.connection.type).connection.fingerprintFields,
+        ),
       );
       if (!verdict.valid) {
         // ONE event, and no provider call. A refused plan is a decision this route made about a

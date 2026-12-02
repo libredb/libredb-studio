@@ -75,7 +75,7 @@ import {
   requireSourceKind,
 } from "@/lib/db/object-kinds";
 import { EDIT_CHARACTER_LIMIT, userPositionOf } from "@/lib/db/object-edit";
-import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
+import { connectionFingerprint, NO_DECLARED_FIELDS } from "@/lib/db/connection-fingerprint";
 import {
   type ActiveSessionDetails,
   type Container,
@@ -1938,7 +1938,7 @@ export class TrinoProvider extends SQLBaseProvider {
         planVersion: 1,
         planId: randomUUID(),
         issuedAt: new Date().toISOString(),
-        connectionFingerprint: await connectionFingerprint(this.config),
+        connectionFingerprint: await connectionFingerprint(this.config, NO_DECLARED_FIELDS),
         type: this.type,
         path: [...request.path],
         kind: request.kind,

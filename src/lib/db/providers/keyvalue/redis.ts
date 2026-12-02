@@ -31,7 +31,7 @@ import {
   requireEditableKind,
 } from "../../object-kinds";
 import { EDIT_CHARACTER_LIMIT, userPositionOf } from "../../object-edit";
-import { connectionFingerprint } from "../../connection-fingerprint";
+import { connectionFingerprint, NO_DECLARED_FIELDS } from "../../connection-fingerprint";
 import { readRedisCommandText } from "@/lib/languages/rediscli/command-text";
 import { readRedisAgentStatement } from "./redis-agent-statement";
 import {
@@ -2724,7 +2724,7 @@ export class RedisProvider extends BaseDatabaseProvider {
         planVersion: 1,
         planId: randomUUID(),
         issuedAt: new Date().toISOString(),
-        connectionFingerprint: await connectionFingerprint(this.config),
+        connectionFingerprint: await connectionFingerprint(this.config, NO_DECLARED_FIELDS),
         type: this.type,
         path: [...request.path],
         kind: request.kind,

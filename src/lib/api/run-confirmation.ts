@@ -202,6 +202,7 @@ async function gate(request: GateRequest, clock: () => number): Promise<RunGateD
   const binding: RunConfirmationBinding = {
     issuer: request.issuer,
     connection: request.connection,
+    fingerprintFields: request.engine.connection.fingerprintFields,
     catalog: request.catalog,
     route: request.route,
     statement: request.sql,

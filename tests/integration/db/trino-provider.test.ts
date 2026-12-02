@@ -3891,7 +3891,7 @@ async function forcedPlan(submitted: string): Promise<ObjectEditPlan> {
     planVersion: 1,
     planId: "forced-plan-for-the-post-apply-control",
     issuedAt: "2026-09-14T00:00:00.000Z",
-    connectionFingerprint: await connectionFingerprint(makeConnection({ database: "memory", schema: "app" })),
+    connectionFingerprint: await connectionFingerprint(makeConnection({ database: "memory", schema: "app" }), []),
     type: "trino",
     path: [...EDIT_PATH],
     kind: EDIT_KIND,
@@ -4406,7 +4406,7 @@ describe("Trino object edit: the build", () => {
     const build = await buildAgainst(READ_TEXT, EDITED);
     if (!build.built) throw new Error(build.refusal.sentence);
     expect(build.plan.connectionFingerprint).toBe(
-      await connectionFingerprint(makeConnection({ database: "memory", schema: "app" })),
+      await connectionFingerprint(makeConnection({ database: "memory", schema: "app" }), []),
     );
     expect(build.plan.path).toEqual([...EDIT_PATH]);
     expect(build.plan.kind).toBe(EDIT_KIND);

@@ -315,7 +315,7 @@ async function resolveSeedConnection(
   // After the access decision, never before it: a `${vault:...}` reference is read here,
   // for this one connection. The list path handed it back unresolved, so listing
   // connections never reads a secret.
-  return { connection: await resolveVaultCredentials(seedConn), engine };
+  return { connection: await resolveVaultCredentials(seedConn, engine.connection.resolvableFields), engine };
 }
 
 /**

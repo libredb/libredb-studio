@@ -8156,7 +8156,7 @@ describe("a name Studio's own sentence takes from the inventory", () => {
     } as unknown as AgentInventory;
     holdSnapshotForConnection(
       { ...inventory, connectionId: connection.id, fingerprint: fingerprintInventory(inventory), capturedAtMs: 1 },
-      connectionIdentity(connection),
+      connectionIdentity(connection, []),
     );
   }
 
