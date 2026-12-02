@@ -378,11 +378,14 @@ describe("the read's time and stop words", () => {
     await read(request("collections/list"), callContext(5_900));
     for (const left of wire.deadlines) expect(left).toBeLessThanOrEqual(5_000);
     expect(Math.max(...wire.deadlines)).toBeGreaterThan(4_000);
-    // Under a second left: the time budget's refusal, naming no time, and nothing sent.
+    // Under a second left floors to none: refused before anything is sent, in its own words, since no request ran out
+    // of time (a request still unanswered at its deadline keeps the time budget's refusal).
     wire.calls.length = 0;
     expect(refusalOf(await rejection(read(request("collections/list"), callContext(900))))).toEqual({
-      kind: "time-budget-refusal",
-      message: "Read-only execution exceeded the time budget: no answer within 0ms",
+      kind: "refused-before-send",
+      outcome: "not-sent",
+      message:
+        "The read was not sent: Studio gives a Milvus request a deadline in whole seconds, and the call had less than a second left. Allow it more time.",
     });
     expect(wire.calls).toEqual([]);
   });

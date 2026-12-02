@@ -61,14 +61,7 @@ import type {
   milvusErrorConnection,
 } from "./connection-options";
 import { type MilvusErrorConnection, toProviderError } from "./error-table";
-import {
-  ExecutionProfileError,
-  QueryCancelledError,
-  QueryError,
-  RefusedBeforeSendError,
-  TimeBudgetRefusal,
-  toThrown,
-} from "./errors";
+import { ExecutionProfileError, QueryCancelledError, QueryError, RefusedBeforeSendError, toThrown } from "./errors";
 import { executeMilvusConsole } from "./execute";
 import type { createGrpcMilvusClient, MilvusWireTransport } from "./grpc-client";
 import {
@@ -102,7 +95,7 @@ import {
   readMilvusCollectionSource,
   surfaceCall,
 } from "./objects";
-import { type MilvusAgentBudget, TIME_BUDGET_PREFIX } from "./read-only-budget";
+import type { MilvusAgentBudget } from "./read-only-budget";
 import { milvusAgentUser, proveMilvusReadOnly } from "./read-only-proof";
 import type { QueryResult } from "./results";
 import { type CallBudget, callBudget, callTimeMs, stopError } from "./time";
@@ -135,6 +128,12 @@ const MILVUS_LIMITER_OPTIONS = Object.freeze({ perProvider: 4, perEngine: 16, qu
 const SURFACE_DEADLINE_MS = 10_000;
 
 const NO_ESTIMATE = "Milvus composes no estimating plan for the agent";
+/**
+ * The refusal of an agent read whose call floors to no whole second (`callTimeMs`): no request is sent, and the answer
+ * says so rather than that one ran out of time.
+ */
+const NO_WHOLE_SECOND =
+  "The read was not sent: Studio gives a Milvus request a deadline in whole seconds, and the call had less than a second left. Allow it more time.";
 const CLOSED = "The connection to Milvus was closed.";
 /** The runtime words of a call that had no time left: nothing was queued or sent. */
 const NO_TIME_LEFT = "it had no time left and sent nothing";
@@ -402,9 +401,7 @@ async function readOnlyExecute(
       maxResultRows: readOnly.budget.maxRows,
       maxResultBytes: readOnly.budget.maxBytes,
     };
-    if (budget.statementTimeoutMs === 0) {
-      throw new TimeBudgetRefusal(`${TIME_BUDGET_PREFIX}: no answer within ${budget.statementTimeoutMs}ms`);
-    }
+    if (budget.statementTimeoutMs === 0) throw new RefusedBeforeSendError(NO_WHOLE_SECOND);
     return answerOf(await agentRead(built, session, reading.plan, budget, ctx));
   } catch (error) {
     throw toThrown(error);
