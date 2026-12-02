@@ -68,6 +68,7 @@ import {
 import {
   type AnsweredFunctionSlot,
   checkFunctionAnswer,
+  type DialectRequestColumn,
   type FunctionAnswer,
   type FunctionAnswerRefusal,
   readFunctionSlots,
@@ -100,8 +101,11 @@ export interface PackageFunctionArguments {
   readonly "/agent/overlay/dialect/statistics/build": readonly [rows: readonly Record<string, unknown>[]];
   readonly "/agent/overlay/dialect/catalogCapture/build": readonly [rows: CatalogRows, kindOf: ComposedKindResolver];
   readonly "/statementLanguageData/agent/request/reader": readonly [text: string];
-  readonly "/editor/dialect/requestFunctions/table": readonly [path: readonly string[]];
-  readonly "/editor/dialect/requestFunctions/select": readonly [path: readonly string[]];
+  readonly "/editor/dialect/requestFunctions/table": readonly [
+    path: readonly string[],
+    columns: readonly DialectRequestColumn[],
+  ];
+  readonly "/editor/dialect/requestFunctions/select": PackageFunctionArguments["/editor/dialect/requestFunctions/table"];
   readonly "/connection/connectionString/seedCheck": readonly [entry: SeedCheckEntry];
 }
 

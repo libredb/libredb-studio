@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
+import type { DialectRequestColumn } from "@libredb/provider-sdk/calls";
 import type { ColumnSchema, DatabaseConnection, QueryTab } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
@@ -53,9 +54,15 @@ export const SERVER_REQUEST_UNAVAILABLE_SENTENCE =
 
 /**
  * Fetches the request an engine's provider package writes for the object at `path` on a server: the tree click's
- * (`table`) or Generate Query's (`select`). Rejects with a sentence the user reads where it was refused.
+ * (`table`) or Generate Query's (`select`), written from the path and `columns`, the object's columns as the tree holds
+ * them (the key browser's own for a key, an empty list where the tree holds none), of which only each column's name and
+ * type reach the package. Rejects with a sentence the user reads where it was refused.
  */
-export type ServerRequestWriter = (form: "table" | "select", path: readonly string[]) => Promise<string>;
+export type ServerRequestWriter = (
+  form: "table" | "select",
+  path: readonly string[],
+  columns: readonly DialectRequestColumn[],
+) => Promise<string>;
 
 /** A tab `closeTab` removed, where it sat, and the workspace it sat in, so its Undo can put it back (#747). */
 interface ClosedTab {
@@ -257,19 +264,24 @@ export function useTabManager({
   }, [activeConnection?.id]);
 
   /**
-   * Asks the shell's server for `form`'s request of the object at `path`, and hands `open` the text it answered, once
-   * and only while the connection that asked is still the active one. A refusal is toasted in the server's sentence and
-   * opens nothing; with no writer, the click is refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Answers the promise
+   * Asks the shell's server for `form`'s request of the object at `path` and its `columns`, and hands `open` the text it
+   * answered, once and only while the connection that asked is still the active one. A refusal is toasted in the
+   * server's sentence and opens nothing; with no writer, the click is refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Answers the promise
    * that settles once the answer is handled, or `undefined` where nothing was asked.
    */
   const fetchServerRequest = useCallback(
-    (form: "table" | "select", path: readonly string[], open: (text: string) => void): Promise<void> | undefined => {
+    (
+      form: "table" | "select",
+      path: readonly string[],
+      columns: readonly DialectRequestColumn[],
+      open: (text: string) => void,
+    ): Promise<void> | undefined => {
       if (writeServerRequest === undefined) {
         toast.error(SERVER_REQUEST_UNAVAILABLE_SENTENCE);
         return undefined;
       }
       const askedFor = activeConnection?.id;
-      return writeServerRequest(form, path).then(
+      return writeServerRequest(form, path, columns).then(
         (text) => {
           if (activeConnectionId.current === askedFor) open(text);
         },
@@ -642,7 +654,7 @@ export function useTabManager({
       if (onServer) {
         const inFlight = JSON.stringify([activeConnection?.id ?? null, key, databaseOverride ?? null]);
         if (tableRequestsInFlight.current.has(inFlight)) return;
-        const asked = fetchServerRequest("table", path, openTab);
+        const asked = fetchServerRequest("table", path, columns, openTab);
         if (asked === undefined) return;
         tableRequestsInFlight.current.add(inFlight);
         void asked.finally(() => tableRequestsInFlight.current.delete(inFlight));
@@ -680,7 +692,7 @@ export function useTabManager({
         setActiveTabId(newId);
       };
       if (requestWrittenOnServer(activeEngine ?? undefined)) {
-        fetchServerRequest("select", path, openTab);
+        fetchServerRequest("select", path, columns, openTab);
         return;
       }
 

@@ -3384,7 +3384,7 @@ describe("a package engine whose requests its package writes on the server", () 
     );
 
     act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
-    expect(writer.mock.calls).toEqual([["table", ["u1", "coil"]]]);
+    expect(writer.mock.calls).toEqual([["table", ["u1", "coil"], []]]);
     expect(result.current.tabs).toHaveLength(1);
     await act(async () => {
       pending[0]?.resolve(text);
@@ -3473,7 +3473,7 @@ describe("a package engine whose requests its package writes on the server", () 
     );
 
     act(() => result.current.handleGenerateSelect(["u1", "coil"]));
-    expect(writer.mock.calls).toEqual([["select", ["u1", "coil"]]]);
+    expect(writer.mock.calls).toEqual([["select", ["u1", "coil"], []]]);
     await act(async () => {
       pending[0]?.resolve(text);
       await pending[0]?.promise;
@@ -3481,6 +3481,76 @@ describe("a package engine whose requests its package writes on the server", () 
     expect(result.current.tabs.slice(1).map((tab) => [tab.name, tab.query, tab.isExecuting])).toEqual([
       ["Query: coil", text, false],
     ]);
+  });
+
+  /** A schema entry for `["u1", name]` holding two columns, each with more members than a request reads. */
+  function entryOf(name: string): DetailedObject {
+    return {
+      name,
+      kind: "table",
+      path: ["u1", name],
+      columns: [
+        { name: `v${name}`, type: "Vector(3)", nullable: true, isPrimary: false, provenance: "sampled" },
+        { name: "id", type: "text", nullable: false, isPrimary: true },
+      ],
+      indexes: [],
+    };
+  }
+
+  test("Generate Query hands a package's request function the columns the tree holds", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const marker = crypto.randomUUID();
+    const entry = entryOf(marker);
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [entry],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleGenerateSelect(["u1", marker]));
+    expect(writer.mock.calls).toEqual([["select", ["u1", marker], entry.columns]]);
+    await act(async () => {
+      pending[0]?.resolve(`walk ${marker}`);
+      await pending[0]?.promise;
+    });
+  });
+
+  test("a tree click hands the server writer the object's columns, the key browser's override, or none", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const marker = crypto.randomUUID();
+    const entry = entryOf(marker);
+    const override = [{ name: "type", type: `hash${marker}`, nullable: false, isPrimary: false }];
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [entry],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["u1", marker], executeFn));
+    act(() => result.current.handleTableClick(["u1", "unheld"], executeFn));
+    act(() => result.current.handleTableClick(["u1", "key"], executeFn, override, 0, true));
+    expect(writer.mock.calls).toEqual([
+      ["table", ["u1", marker], entry.columns],
+      ["table", ["u1", "unheld"], []],
+      ["table", ["u1", "key"], override],
+    ]);
+    await act(async () => {
+      for (const next of pending) next.reject(new Error("refused"));
+      await Promise.all(pending.map((next) => next.promise.catch(() => undefined)));
+    });
   });
 
   test("a refused server request opens nothing and says why", async () => {
