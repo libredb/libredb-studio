@@ -212,9 +212,10 @@ function ledgerRefusal(text: string): string {
  * `connection.fields` hold names of the planted `fieldName` enum, whose `objects` and `objects.keyScan` are optional,
  * and whose `grants` is the planted `engineGrant` form with two optional reasons; the root's optional `calls` holds an
  * optional `sessions`. It also holds `$defs.engineDeclaration.properties.statementLanguageData`, which the language
- * machinery report requires of a schema.
+ * machinery report requires of a schema. Its `$id` is what the walk compiles a `oneOf` or `anyOf` branch under.
  */
 const CONTRACT_SCHEMA = {
+  $id: "urn:test:provider-manifest",
   type: "object",
   properties: {
     engines: { type: "array", items: { $ref: "#/$defs/engineDeclaration" } },
@@ -301,6 +302,44 @@ function contractRefusal(extra: Files, schema: unknown = CONTRACT_SCHEMA): strin
   throw new Error("measure accepted the contract tree");
 }
 
+/**
+ * The planted schema with `properties` added to the engine declaration, `required` added to its required members,
+ * and `definitions` added to its `$defs`: `fn` names a function, `form` is a form of its own, neither with a `kind`.
+ */
+const withEngineMembers = (
+  properties: Record<string, unknown>,
+  required: readonly string[] = [],
+  definitions: Record<string, unknown> = {},
+) => ({
+  ...CONTRACT_SCHEMA,
+  $defs: {
+    ...CONTRACT_SCHEMA.$defs,
+    fn: {
+      type: "object",
+      properties: { functionName: { type: "string" } },
+      required: ["functionName"],
+      additionalProperties: false,
+    },
+    form: {
+      type: "object",
+      properties: { columns: { type: "integer" } },
+      required: ["columns"],
+      additionalProperties: false,
+    },
+    ...definitions,
+    engineDeclaration: {
+      ...CONTRACT_SCHEMA.$defs.engineDeclaration,
+      properties: { ...CONTRACT_SCHEMA.$defs.engineDeclaration.properties, ...properties },
+      required: [...CONTRACT_SCHEMA.$defs.engineDeclaration.required, ...required],
+    },
+  },
+});
+/** A required `slot` that is a function or a form, the shape of a migration DDL slot. */
+const SLOT_SCHEMA = withEngineMembers({ slot: { oneOf: [{ $ref: "#/$defs/fn" }, { $ref: "#/$defs/form" }] } }, [
+  "slot",
+]);
+const FN = { functionName: "writeIt" };
+const FORM = { columns: 2 };
 /** The committed lists, as the command line and the working tree tests measure with them. */
 const REAL_LISTS = {
   inward: INWARD_IMPORTS,
@@ -879,8 +918,8 @@ describe("single-consumer contract members", () => {
     expect(contractRefusal({}, withDeclaration({ other: { $ref: "#/$defs/absent" } }))).toBe(
       `${LANGUAGE_SCHEMA_FILE}: the contract member walk references #/$defs/absent at engines[].other, which the schema does not define`,
     );
-    expect(contractRefusal({}, withDeclaration({ other: { anyOf: [{ type: "string" }] } }))).toBe(
-      `${LANGUAGE_SCHEMA_FILE}: the contract member walk does not read the keyword anyOf, at engines[].other`,
+    expect(contractRefusal({}, withDeclaration({ other: { allOf: [{ type: "string" }] } }))).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk does not read the keyword allOf, at engines[].other`,
     );
     const noEnum = { ...CONTRACT_SCHEMA, $defs: { ...CONTRACT_SCHEMA.$defs, fieldName: { type: "string" } } };
     expect(contractRefusal({}, noEnum)).toBe(
@@ -984,9 +1023,235 @@ describe("single-consumer contract members", () => {
         ),
       ),
     ).toBe(noEnum);
-    // An empty anyOf reaches no name. anyOf is read only where the field names are: anywhere else it is still refused
-    // by name (the test of the keywords the walk does not read).
+    // An empty anyOf reaches no name.
     expect(contractRefusal({}, withFieldItems({ anyOf: [] }))).toBe(noEnum);
+  });
+
+  const measureSchema = (extra: Files, schema: unknown, pending: readonly SecondConsumerPending[] = []) =>
+    measureFiles({}, { secondConsumerPending: pending }, contractTree(extra, schema));
+
+  test("a oneOf branch form stated by one engine is a single-consumer member", () => {
+    const measured = measureSchema(
+      {
+        ...declaration("alpha", ["host"], { slot: FORM }),
+        ...declaration("gamma", ["host"]),
+        ...manifest("beta", [packagedEngine("beta", ["host"], { slot: FN })]),
+      },
+      SLOT_SCHEMA,
+    );
+
+    // A required member is no optional one, so the slot counts only by its branches: each branch one engine states.
+    expect(measured.singleConsumers).toEqual({ "engines[].slot|fn": "beta", "engines[].slot|form": "alpha" });
+    expect(measured.baseline.counters[SINGLE]).toBe(2);
+    expect(measured.branchForms).toEqual({ "engines[].slot|fn": ["beta"], "engines[].slot|form": ["alpha"] });
+    expect(measured.report["contract.singleConsumerMembers.raw"]).toBe(2);
+  });
+
+  test("a oneOf branch form stated by two engines is no single-consumer member", () => {
+    const measured = measureSchema(
+      {
+        ...declaration("alpha", ["host"], { slot: FORM }),
+        ...manifest("beta", [packagedEngine("beta", ["host"], { slot: { columns: 3 } })]),
+      },
+      SLOT_SCHEMA,
+    );
+
+    expect(measured.singleConsumers).toEqual({});
+    expect(measured.branchForms).toEqual({ "engines[].slot|fn": [], "engines[].slot|form": ["alpha", "beta"] });
+  });
+
+  test("a SECOND_CONSUMER_PENDING entry excuses a branch form while it has one consumer and is stale once it has two", () => {
+    const entry: SecondConsumerPending = {
+      member: "engines[].slot|form",
+      engines: ["gamma"],
+      reason: "gamma's legacy provider writes the same form",
+    };
+    const one = {
+      ...declaration("alpha", ["host"], { slot: FORM }),
+      ...declaration("gamma", ["host"]),
+    };
+    const excused = measureSchema(one, SLOT_SCHEMA, [entry]);
+    expect(excused.stale).toEqual([]);
+    expect(excused.singleConsumers).toEqual({});
+    expect(excused.pendingConsumers).toEqual({ "engines[].slot|form": "alpha" });
+    // The raw count holds the excused member too.
+    expect(excused.report["contract.singleConsumerMembers.raw"]).toBe(1);
+
+    const two = measureSchema(
+      { ...one, ...manifest("beta", [packagedEngine("beta", ["host"], { slot: FORM })]) },
+      SLOT_SCHEMA,
+      [entry],
+    );
+    expect(two.stale).toEqual([
+      "SECOND_CONSUMER_PENDING: engines[].slot|form is stated by 2 shipped engines or packages, not one",
+    ]);
+  });
+
+  test("an anyOf declared-name branch at the field name path counts once", () => {
+    const connectionNode = CONTRACT_SCHEMA.$defs.engineDeclaration.properties.connection;
+    const schema = withEngineMembers(
+      {
+        connection: {
+          ...connectionNode,
+          properties: {
+            fields: {
+              type: "array",
+              items: { anyOf: [{ $ref: "#/$defs/fieldName" }, { $ref: "#/$defs/declaredFieldName" }] },
+            },
+          },
+        },
+        // Elsewhere, a core name beside a declared one counts nothing either.
+        dialogField: { anyOf: [{ $ref: "#/$defs/fieldName" }, { $ref: "#/$defs/declaredFieldName" }] },
+      },
+      [],
+      { declaredFieldName: { type: "string", pattern: "^[a-z][A-Za-z0-9]{0,63}$" } },
+    );
+    const measured = measureSchema(
+      {
+        ...declaration("alpha", ["host", "region", "brokerMode"], { dialogField: "host" }),
+        ...declaration("gamma", ["host", "tenantNote"], { dialogField: "tenantNote" }),
+      },
+      schema,
+    );
+
+    expect(measured.singleConsumers).toEqual({ "engines[].connection.fields=region": "alpha" });
+    expect(measured.branchForms).toEqual({});
+    // The two-enum oneOf at the field items counts its field names only.
+    const twoEnums = {
+      ...SLOT_SCHEMA,
+      $defs: { ...SLOT_SCHEMA.$defs, fieldName: { oneOf: [{ enum: ["host"] }, { enum: ["zone"] }] } },
+    };
+    const names = measureSchema(
+      { ...declaration("alpha", ["host", "zone"]), ...declaration("gamma", ["host"]) },
+      twoEnums,
+    );
+    expect(names.singleConsumers).toEqual({ "engines[].connection.fields=zone": "alpha" });
+    expect(Object.keys(names.branchForms)).toEqual(["engines[].slot|fn", "engines[].slot|form"]);
+  });
+
+  test("a branch form is named by its kind const, else its definition, else its index", () => {
+    const schema = withEngineMembers(
+      {
+        estimate: {
+          oneOf: [
+            { $ref: "#/$defs/prefixForm" },
+            { $ref: "#/$defs/sessionAlias" },
+            { $ref: "#/$defs/fn" },
+            { type: "integer" },
+          ],
+        },
+      },
+      ["estimate"],
+      {
+        prefixForm: {
+          type: "object",
+          properties: { kind: { const: "prefix" }, prefix: { type: "string" } },
+          required: ["kind", "prefix"],
+        },
+        sessionAlias: { $ref: "#/$defs/sessionForm" },
+        sessionForm: {
+          type: "object",
+          properties: { kind: { const: "session-mode" } },
+          required: ["kind"],
+        },
+      },
+    );
+    const measured = measureSchema(
+      {
+        ...declaration("alpha", ["host"], { estimate: { kind: "prefix", prefix: "EXPLAIN" } }),
+        ...declaration("gamma", ["host"], { estimate: { kind: "session-mode" } }),
+        ...declaration("delta", ["host"], { estimate: FN }),
+        ...declaration("omega", ["host"], { estimate: 3 }),
+      },
+      schema,
+    );
+
+    expect(measured.branchForms).toEqual({
+      "engines[].estimate|#3": ["omega"],
+      "engines[].estimate|fn": ["delta"],
+      "engines[].estimate|prefix": ["alpha"],
+      "engines[].estimate|session-mode": ["gamma"],
+    });
+  });
+
+  test("a oneOf of one form and null is the member at its path, counted once", () => {
+    const nullable = { oneOf: [{ $ref: "#/$defs/form" }, { type: "null" }] };
+    const schema = withEngineMembers({ optionalHint: nullable, requiredHint: nullable }, ["requiredHint"]);
+    const measured = measureSchema(
+      {
+        ...declaration("alpha", ["host"], { optionalHint: FORM, requiredHint: FORM }),
+        // A null states nothing.
+        ...declaration("gamma", ["host"], { optionalHint: null, requiredHint: null }),
+      },
+      schema,
+    );
+
+    expect(measured.singleConsumers).toEqual({
+      "engines[].optionalHint": "alpha",
+      "engines[].requiredHint": "alpha",
+    });
+    expect(measured.branchForms).toEqual({});
+  });
+
+  test("the contract member walk refuses by name a stated value no branch accepts, and a schema with no $id", () => {
+    const alpha = "src/lib/db/engine-declarations/alpha.json";
+    const beta = "packages/provider-beta/libredb-provider.json";
+    const pointer = "/$defs/engineDeclaration/properties/slot";
+    expect(contractRefusal(declaration("alpha", ["host"], { slot: { other: 1 } }), SLOT_SCHEMA)).toBe(
+      `${alpha}: the engine alpha states engines[].slot with a value no branch of the oneOf at ${pointer} accepts`,
+    );
+    // A value two branches of a oneOf accept is refused too; an anyOf counts it for each.
+    const overlapping = (keyword: "oneOf" | "anyOf") =>
+      withEngineMembers({ slot: { [keyword]: [{ type: "integer" }, { type: "number" }] } }, ["slot"]);
+    expect(contractRefusal(declaration("alpha", ["host"], { slot: 2 }), overlapping("oneOf"))).toBe(
+      `${alpha}: the engine alpha states engines[].slot with a value 2 branches of the oneOf at ${pointer} accept, where a oneOf admits exactly one`,
+    );
+    expect(measureSchema(declaration("alpha", ["host"], { slot: 2 }), overlapping("anyOf")).branchForms).toEqual({
+      "engines[].slot|#0": ["alpha"],
+      "engines[].slot|#1": ["alpha"],
+    });
+    expect(contractRefusal(declaration("alpha", ["host"], { slot: "x" }), overlapping("anyOf"))).toBe(
+      `${alpha}: the engine alpha states engines[].slot with a value no branch of the anyOf at ${pointer} accepts`,
+    );
+    // A package-level branch form counts packages, and is refused naming the package.
+    const rooted = {
+      ...SLOT_SCHEMA,
+      properties: { ...SLOT_SCHEMA.properties, runtime: { oneOf: [{ $ref: "#/$defs/fn" }, { $ref: "#/$defs/form" }] } },
+    };
+    expect(contractRefusal(manifest("beta", [], { runtime: { other: 1 } }), rooted)).toBe(
+      `${beta}: the package beta states runtime with a value no branch of the oneOf at /properties/runtime accepts`,
+    );
+    // An optional member that is a oneOf is the optional member and each branch form.
+    expect(measureSchema(manifest("beta", [], { runtime: FN }), rooted).singleConsumers).toEqual({
+      runtime: "beta",
+      "runtime|fn": "beta",
+    });
+
+    const { $id, ...noId } = SLOT_SCHEMA;
+    expect($id).toBe("urn:test:provider-manifest");
+    expect(contractRefusal({}, noId)).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches a oneOf or anyOf branch form at engines[].slot in a schema with no string $id, under which it compiles each branch`,
+    );
+    // A schema ajv refuses to compile is refused with ajv's message.
+    const unknownKeyword = withEngineMembers({
+      slot: { oneOf: [{ $ref: "#/$defs/fn" }, { type: "string", madeUp: 1 }] },
+    });
+    expect(contractRefusal({}, unknownKeyword)).toStartWith(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk cannot compile the schema with ajv: `,
+    );
+  });
+
+  test("the contract member walk reads anyOf and refuses by name two branches of one node with the same name, or two branching nodes at one path", () => {
+    const twice = withEngineMembers({ slot: { anyOf: [{ $ref: "#/$defs/fn" }, { $ref: "#/$defs/fn" }] } });
+    expect(contractRefusal({}, twice)).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk names two branches of the anyOf at /$defs/engineDeclaration/properties/slot engines[].slot|fn, so it cannot tell their consumers apart`,
+    );
+    const nested = withEngineMembers({ slot: { oneOf: [{ $ref: "#/$defs/inner" }, { $ref: "#/$defs/form" }] } }, [], {
+      inner: { oneOf: [{ $ref: "#/$defs/fn" }, { type: "string" }] },
+    });
+    expect(contractRefusal({}, nested)).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches two oneOf or anyOf nodes at engines[].slot, /$defs/engineDeclaration/properties/slot and /$defs/inner, so it cannot tell which one a stated value entered`,
+    );
   });
 });
 
@@ -1839,6 +2104,7 @@ describe("the legacy-or-package forks", () => {
       "report legacyForks.providerForm.files {}",
       "report contract.singleConsumerMembers.consumers {}",
       "report contract.secondConsumerPending.members {}",
+      "report contract.branchForms.consumers {}",
     ]);
   });
 });
@@ -2310,6 +2576,7 @@ describe("the command line", () => {
       "legacyForks.providerForm.files",
       "contract.singleConsumerMembers.consumers",
       "contract.secondConsumerPending.members",
+      "contract.branchForms.consumers",
     ]);
     for (const line of out.log) expect(line.split(" ").length).toBe(3);
     expect(out.log[0]).toBe("gate enginesInPackages 0");
@@ -2320,6 +2587,26 @@ describe("the command line", () => {
     const listed = fakeIo({ ...BASE, ...register([legacyRow("postgres"), legacyRow("alpha")]) }, null);
     expect(main([], listed.io)).toBe(0);
     expect(registerIds(listed.out.log)).toBe('report grantRegister.engineIdsNamed ["alpha","postgres"]');
+
+    // A planted branch form one engine states: the raw count, its single and every branch form with its consumers.
+    const planted = fakeIo(
+      contractTree(
+        {
+          ...declaration("libredb", ["host"]),
+          ...declaration("postgres", ["host"], { slot: FORM }),
+        },
+        SLOT_SCHEMA,
+      ),
+      null,
+    );
+    expect(main([], planted.io)).toBe(0);
+    expect(planted.out.log).toContain("report contract.singleConsumerMembers.raw 1");
+    expect(planted.out.log).toContain(
+      'report contract.singleConsumerMembers.consumers {"engines[].slot|form":"postgres"}',
+    );
+    expect(planted.out.log.at(-1)).toBe(
+      'report contract.branchForms.consumers {"engines[].slot|fn":[],"engines[].slot|form":["postgres"]}',
+    );
 
     for (const argv of [["--check"], ["--write", "x"], ["x"], ["--parity", "x"], ["--write", "--parity"]]) {
       const usage = fakeIo({ ...BASE }, null);
