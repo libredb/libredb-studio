@@ -196,7 +196,7 @@ import {
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
-import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
 import type { AgentEngineCapabilities } from "./engine-view";
 
@@ -2825,6 +2825,24 @@ export function guidanceDelivered(events: readonly AgentRunEvent[]): Readonly<Re
   return counts;
 }
 
+/**
+ * The editor language a plan draft is recorded in. A provider package's engine renders in the Monaco language its
+ * served record states (`client.editor.tabEditor`): its dialect and its console are its own, so Studio's bundled dialect
+ * registry, which the capabilities ladder reads, holds neither, and that ladder would answer the language of the
+ * engine's query language instead (a console request tinted as JSON). A legacy engine's is resolved from the drive's
+ * capabilities by the ladder its editor tabs walk (`resolveTabType`), as before.
+ */
+function planStatementLanguage(
+  engine: EngineRecord,
+  capabilities: Parameters<typeof resolveTabType>[0],
+): ReturnType<typeof editorLanguageForTabType> {
+  if (engine.source.package !== null) {
+    // Text a package states, typed as the published union at this one boundary, as the browser's catalog reads it.
+    return engine.client.editor.tabEditor.monacoId as ReturnType<typeof editorLanguageForTabType>;
+  }
+  return editorLanguageForTabType(resolveTabType(capabilities));
+}
+
 export async function runInvestigation(
   runId: string,
   options: AgentInvestigationOptions,
@@ -3767,9 +3785,9 @@ export async function runInvestigation(
         // The engine this drive was given, not one read off the record: a statement is
         // written for the connection it would actually be run against.
         dialect: context.connection.type,
-        // The language its editor renders it in, from the capabilities this drive holds, because the
-        // rail's answer card has none to read it from and tinted every etcd draft "unknown" (#1089).
-        language: editorLanguageForTabType(resolveTabType(context.capabilities)),
+        // The language its editor renders it in, because the rail's answer card has none to read it from
+        // and tinted every etcd draft "unknown" (#1089): see `planStatementLanguage`.
+        language: planStatementLanguage(runEngine(context), context.capabilities),
         // The engine's own query language goes in beside the inventory (#414): both
         // halves of this validation are SQL readers, and on an engine that speaks no SQL
         // both were wrong at once — the guard marking every correct draft as not

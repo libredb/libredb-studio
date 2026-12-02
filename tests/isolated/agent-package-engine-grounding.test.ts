@@ -49,6 +49,7 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
 import { type EditableEngine, plantedAgentCredential } from "../helpers/package-catalog";
+import { CONSOLE_ROUTE_DATA, CONSOLE_ROUTE_MONACO_ID } from "../helpers/console-route-engine";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { answersProse, modelOver, promptText, scriptedModel } from "./fixtures/agent-scripted-model";
@@ -103,6 +104,32 @@ const withModelAndAlias = (engine: EditableEngine) => {
   withModel(engine);
   engine.editor.fenceAliases = [TREE_ALIAS];
 };
+/**
+ * A package offering the tree whose engine states a dialect of its own and a console under its own Monaco id, neither
+ * of which Studio's bundled registries hold, and the fence alias that tags its blocks.
+ */
+const OWN = "acmeagentowndialect";
+const OWN_ALIAS = "acmeagentownql";
+const withOwnDialect = (engine: EditableEngine) => {
+  withModel(engine);
+  engine.editor.fenceAliases = [OWN_ALIAS];
+  engine.editor.dialect = {
+    name: `${OWN}x`,
+    offersColumnProfiling: false,
+    offersCodeGeneration: false,
+    offersCountQuery: false,
+    offersSqlExport: false,
+    historyMask: null,
+    generators: null,
+  };
+  engine.editor.language = {
+    queryLanguage: "json",
+    monacoId: CONSOLE_ROUTE_MONACO_ID,
+    accent: "border-hue-teal/40",
+    console: true,
+    consoleData: structuredClone(CONSOLE_ROUTE_DATA),
+  };
+};
 /** A row that opens the engine for a caller whose file access is denied, the run's actor being no administrator. */
 const ROW = { deniedFileAccessRefusal: null } as const;
 const providers = scratchDirectory("studio-agent-package-grounding-");
@@ -117,6 +144,7 @@ beforeAll(async () => {
       { name: "acme-agent-words", engine: WORDS, offered: ["objects.tree"], edit: withModel },
       // States a model and offers no tree: its session answers no tree read.
       { name: "acme-agent-bare", engine: BARE, edit: withModel },
+      { name: "acme-agent-own-dialect", engine: OWN, offered: ["objects.tree"], edit: withOwnDialect },
       {
         name: "acme-agent-pair-tree",
         engine: PAIR,
@@ -131,6 +159,7 @@ beforeAll(async () => {
       [TREE]: ROW,
       [WORDS]: { ...ROW, ownWords: "scrubbed" },
       [BARE]: ROW,
+      [OWN]: ROW,
       [PAIR]: { ...ROW, ...PAIR_FORM.row },
     },
   );
@@ -353,6 +382,28 @@ describe("an agent run's grounding on a provider package's engine", () => {
       dialect: TREE,
     });
     expect(run.events.at(-1)).toMatchObject({ kind: "run-finished", status: "succeeded" });
+  });
+
+  test("a plan-mode run on a package engine records its draft in the editor language the engine's served record states", async () => {
+    // A dialect and a console of the package's own, which Studio's bundled dialect registry does not hold: the language is
+    // the record's, never the bundled resolution's fallback for a dialect it does not know.
+    hooksFor(OWN);
+    const own = await planRun(
+      connectionOf(OWN),
+      `Read the orders collection.\n\n\`\`\`${OWN_ALIAS}\nGET /orders\n\`\`\``,
+    );
+    expect(own.events.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
+      sql: "GET /orders",
+      dialect: OWN,
+      language: CONSOLE_ROUTE_MONACO_ID,
+    });
+    // A package engine that states no dialect of its own renders in the bundled language its record states.
+    hooksFor(TREE);
+    const tree = await planRun(connectionOf(TREE), "Read it.\n\n```sql\nSELECT * FROM main.orders\n```");
+    const treeRecord = servedEngineRecord(TREE);
+    expect(tree.events.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
+      language: treeRecord.client.editor.tabEditor.monacoId,
+    });
   });
 
   test("a package's sentence in a grounding answer reaches the run by its record's grant of its own words", async () => {
