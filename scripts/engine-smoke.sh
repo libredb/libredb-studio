@@ -23,6 +23,11 @@
 # payload's bundled providers directory locks, and that the lock lists every
 # package distribution/bundled-providers.json names.
 #
+# Both tiers then read the idle resident memory of the server that boot runs,
+# before any request beyond health: scripts/lib/read-idle-memory.sh reads it
+# every 5 s for 50 s and fails when the last reading is above BOOT_BUDGET_KIB,
+# the owner's boot budget, which the engine-smoke job's step sets.
+#
 # Runtimes below the floor are not a tier here: `npx` never reaches this script
 # on them. npm's version picker silently resolves the newest ENGINE-COMPATIBLE
 # release instead, so a Node 22 user lands on the last <24 release rather than
@@ -35,7 +40,8 @@
 #
 # Used by the engine-smoke job in .github/workflows/ci.yml; runs locally too
 # (e.g. inside `docker run node:26-trixie-slim` with the repo and tarball
-# mounted).
+# mounted). The idle reading needs `ps` and `ss` on PATH; a local run without
+# BOOT_BUDGET_KIB prints the readings and gates nothing.
 # ==============================================================================
 set -euo pipefail
 
@@ -153,6 +159,12 @@ BOOT_LOG=$(cat "$LOG")
 while IFS=$'\t' read -r PACKAGE ADMITTED; do
   check "boot admits the bundled package ${PACKAGE}" "$BOOT_LOG" "$ADMITTED"
 done < <(printf '%s' "$LOCK_JSON" | node -e 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => { for (const e of JSON.parse(s).entries) console.log(`${e.name} ${e.version}\tpackage=${e.name} ${e.version}, engines=${e.engines.join(",")}, directory=bundled} A provider package was admitted`); });')
+
+# The idle memory of the server this boot runs, read before any request beyond
+# health, so it is the memory of an idle server with every package admitted.
+if ! "$ROOT_DIR/scripts/lib/read-idle-memory.sh" "$PORT"; then
+  FAILURES=$((FAILURES + 1))
+fi
 
 PASSWORD=$(sed -n 's/^ Password: //p' "$LOG" | head -1)
 if [ -z "$PASSWORD" ]; then
