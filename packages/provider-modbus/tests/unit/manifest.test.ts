@@ -153,11 +153,11 @@ describe("the manifest", () => {
     );
   });
 
-  test("the calls offer console execute with readOnly and the tree, and nothing else", () => {
+  test("the calls offer console execute with offset and readOnly and the tree, and nothing else", () => {
     // No `sessions` on execute: the editor's session runs requests too, as the agent's read-only session does.
     expect(manifest.calls).toEqual({
       console: {
-        execute: { honours: ["readOnly"] },
+        execute: { honours: ["offset", "readOnly"] },
         cancel: "not-offered",
         endScope: "not-offered",
         transaction: "not-offered",

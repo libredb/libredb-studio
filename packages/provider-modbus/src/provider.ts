@@ -47,7 +47,8 @@ import { dialModbus, type Dialer, type Endpoint, socketWire } from "./client";
 import { type ModbusEndpoint, modbusEndpoint, registerMapOf } from "./connection-options";
 import { UNIT_ID_MIN } from "./constants";
 import { ModbusQueryError, ModbusRefusal, toThrown } from "./errors";
-import { runRead } from "./read";
+import { pagedRequest, pageRows, windowOf } from "./page";
+import { FIELDS_OF_SHAPE, runRead } from "./read";
 import { type ParsedMap, parseRegisterMap } from "./register-map";
 import { parseReadRequest } from "./request";
 import { ModbusSession } from "./session";
@@ -195,23 +196,36 @@ async function health(seams: ModbusSeams, session: ModbusSessionHandle, ctx: Cal
 
 /**
  * The console's read: the request settled against the map before the socket, so a refusal the caller can fix costs no
- * connection; then a socket for this read alone, destroyed when it ends. The execution time is the device's, from the
- * dial to the last frame, and the read's warnings are the answer's.
+ * connection; then a socket for this read alone, destroyed when it ends. The host's page is applied to the read
+ * (`page.ts`), so the answer says it applied a bounded page, and a page that holds no row sends nothing. The execution
+ * time is the device's, from the dial to the last frame, and the read's warnings are the answer's.
  */
-async function editorRead(seams: ModbusSeams, session: ModbusSessionHandle, statement: string, ctx: CallContext) {
+async function editorRead(seams: ModbusSeams, session: ModbusSessionHandle, request: ExecuteRequest, ctx: CallContext) {
   try {
     const map = parseRegisterMap(session.registerMap);
-    const request = parseReadRequest(statement, new Set(map.points.map((point) => point.name)));
+    const parsed = parseReadRequest(request.statement, new Set(map.points.map((point) => point.name)));
+    const window = windowOf(request.page);
+    const paged = pagedRequest(parsed, window);
+    const pageApplied = window !== null;
+    if (paged === null) {
+      return {
+        results: [resultOf(FIELDS_OF_SHAPE[parsed.kind], [])],
+        // A points read answers the map's warnings with every page, as `runRead` does; no other shape answers any here.
+        warnings: parsed.kind === "points" ? map.warnings.map((message) => ({ message })) : [],
+        executionTimeMs: 0,
+        pageApplied,
+      } satisfies ExecuteAnswer;
+    }
     const endpoint = endpointOf(session, ctx);
     const startedAt = performance.now();
     const socket = await seams.dial(endpoint);
     try {
-      const read = await runRead(request, map, new ModbusSession(socketWire(socket, endpoint)), unitIdOf(map));
+      const read = await runRead(paged, map, new ModbusSession(socketWire(socket, endpoint)), unitIdOf(map));
       return {
-        results: [resultOf(read.fields, read.rows)],
+        results: [resultOf(read.fields, pageRows(paged, read.rows, window))],
         warnings: read.warnings.map((message) => ({ message })),
         executionTimeMs: Math.round(performance.now() - startedAt),
-        pageApplied: false,
+        pageApplied,
       } satisfies ExecuteAnswer;
     } finally {
       socket.destroy();
@@ -274,7 +288,7 @@ async function execute(
   }
   // On an agent-mode session a read goes through the read-only execute, paced and counted; the console is neither.
   if (session.agentMode) throw toThrown(new ModbusRefusal(MODBUS_AGENT_WITHHELD.query));
-  return editorRead(seams, session, request.statement, ctx);
+  return editorRead(seams, session, request, ctx);
 }
 
 /**

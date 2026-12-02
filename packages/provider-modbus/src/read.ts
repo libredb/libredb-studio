@@ -265,6 +265,13 @@ async function readIdentification(
   };
 }
 
+/** The fields a read of each shape answers, whether or not it answers a row. */
+export const FIELDS_OF_SHAPE: Readonly<Record<ReadRequest["kind"], readonly string[]>> = Object.freeze({
+  points: POINT_FIELDS,
+  range: RANGE_FIELDS,
+  identify: IDENTIFY_FIELDS,
+});
+
 /** Runs one parsed request. `unitId` is the connection's own, used where a shape names none. */
 export async function runRead(
   request: ReadRequest,

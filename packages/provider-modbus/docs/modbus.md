@@ -61,6 +61,7 @@ The console text is one JSON object in one of three shapes, told apart by its ke
 An unknown key, a table Modbus does not have, a type the package does not decode, a count that does not divide by the type's span and a range that ends past the table are each refused before anything is dialled, naming what is wrong.
 A point read answers `point`, `unit`, `table`, `address`, `type`, `raw`, `value` and `unit_of_measure`; a range read answers `unit`, `table`, `address`, `raw` and `value`; identification answers `object_id`, `name` and `value` (`src/read.ts`).
 `console.execute` honours `readOnly`, and an agent-mode session runs its reads through the agent's read below.
+It honours `offset` too, and applies the console's page to the read it sends (`src/page.ts`): a range is paged by its addresses, so a later page reads the next addresses of the same range and none past it, a points read by the names in the order the request gives them, and an identification read after its walk; the console's Load More reaches every row of one read.
 The `address` column is exempt from masking (the grant's `maskingExemptColumns`): it is the PDU register number the row answered for, not a postal address.
 
 ### The tree, the tree click and Generate Query
