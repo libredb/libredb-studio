@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import {
   declaredEntityOperations,
@@ -105,11 +104,12 @@ const NO_EXTENSION: MaintenanceExtension = {
 };
 
 /**
- * Each legacy engine's extension is the one its census module states (`maintenanceExtension`), and every other shipped
- * engine, served from its package, declares none.
+ * Each legacy engine's extension is the one its census module states (`maintenanceExtension`), or none when the census
+ * states none. An engine served from its package is not asked here: its extension is its own package's claim, held by
+ * that package's tests.
  */
 describe("each legacy engine's maintenance extension of spec 3.11 is the one its census states", () => {
-  test.each([...SHIPPED_DATABASE_TYPES])("%s", async (type) => {
+  test.each([...legacyEngineIds()])("%s", async (type) => {
     const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
     const capabilities = provider.getCapabilities();
     const specs = Object.values(capabilities.maintenanceOperationSpecs ?? {});
@@ -119,6 +119,6 @@ describe("each legacy engine's maintenance extension of spec 3.11 is the one its
       typedTargets: specs.filter((spec) => spec?.confirmation === "typed-target").length,
       previewMaintenance: typeof provider.previewMaintenance,
       engineUser: typeof provider.engineUser,
-    }).toEqual((legacyEngineIds().includes(type) ? censusOf(type).maintenanceExtension : null) ?? NO_EXTENSION);
+    }).toEqual(censusOf(type).maintenanceExtension ?? NO_EXTENSION);
   });
 });
