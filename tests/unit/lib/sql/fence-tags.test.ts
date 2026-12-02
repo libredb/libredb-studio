@@ -59,12 +59,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("prometheus", BUNDLED_FENCE_TAGS)).toBe("prometheus");
   });
 
-  test("netconfrpc names netconf, the agent's name for the only read request language NETCONF runs", () => {
-    expect(fenceTagEngine("netconfrpc", BUNDLED_FENCE_TAGS)).toBe("netconf");
-    expect(isQueryFenceTag("netconfrpc", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("netconf", BUNDLED_FENCE_TAGS)).toBe("netconf");
-  });
-
   test("etcdctl names etcd, the agent's name for the only command language etcd runs", () => {
     expect(fenceTagEngine("etcdctl", BUNDLED_FENCE_TAGS)).toBe("etcd");
     expect(isQueryFenceTag("etcdctl", BUNDLED_FENCE_TAGS)).toBe(true);

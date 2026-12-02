@@ -267,6 +267,11 @@ export interface EngineCensus {
    */
   readonly keyScan: boolean;
   /**
+   * Whether the provider's key-space walk lists one level at a time (`keyScan.levels`)
+   * (tests/isolated/object-source-declarations.test.ts).
+   */
+  readonly keyScanLevels: boolean;
+  /**
    * Whether the engine's connection form withholds the shared SSL panel (`showSslPanel: false`, from a declaration
    * whose `tls` lists no mode), with the reason written above the value where it does
    * (tests/unit/lib/db-ui-config.test.ts).
@@ -479,6 +484,7 @@ const KEYS = {
   createTable: true,
   scriptReadingClass: true,
   keyScan: true,
+  keyScanLevels: true,
   sslPanelWithheld: true,
   objectModelVariants: true,
   agentDialect: true,

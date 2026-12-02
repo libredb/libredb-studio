@@ -35,6 +35,7 @@ export const census = {
   createTable: MSSQL_CREATE_TABLE,
   scriptReadingClass: "go-batches",
   keyScan: false,
+  keyScanLevels: false,
   sslPanelWithheld: false,
   objectModelVariants: { "server level": "refused", "agent profile": "same" },
   agentDialect: {

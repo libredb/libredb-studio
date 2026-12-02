@@ -44,6 +44,7 @@ export const census = {
   createTable: TRINO_CREATE_TABLE,
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
+  keyScanLevels: false,
   sslPanelWithheld: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
   agentDialect: {

@@ -421,15 +421,11 @@ function keyBrowserBreaches(type: string, capabilities: ProviderCapabilities): r
  * so it must be a declared kind, a kind that draws rows (not one only the Keys panel enumerates), on an
  * engine with no container level, where the Sidebar sends no `database` beside the pattern.
  *
- * `LEVEL_SCAN_TYPES` is the committed list of type ids that declare `levels`; the registration of an
- * engine that declares it moves the list. The planted declarations, in the key-browser block below so
- * they share its key-browser kind, show each rule refuses what it names.
+ * `LEVEL_SCAN_TYPES` is each census module's `keyScanLevels` (tests/helpers/engine-census/); an engine
+ * that declares `levels` states it in its own module. The planted declarations, in the key-browser block
+ * below so they share its key-browser kind, show each rule refuses what it names.
  */
-// OPC UA declares `levels` with no `rootKind`: the walk's first segment is `Objects`, and no row of
-// another kind stands for it (#1677).
-// NETCONF declares `levels` too: a device is addressed by datastore and then by YANG module, so its
-// walk has two container levels where every other engine here has one (#1724).
-const LEVEL_SCAN_TYPES: readonly string[] = Object.freeze(["firestore", "netconf", "opcua", "s3"]);
+const LEVEL_SCAN_TYPES: readonly string[] = CENSUS_TYPES.filter((type) => censusOf(type).keyScanLevels);
 
 /** The breaches of the level rules in one declaration, one sentence each. */
 function levelBreaches(type: string, capabilities: ProviderCapabilities): readonly string[] {
@@ -551,6 +547,8 @@ describe("the key-browser declaration", () => {
         .filter(({ capabilities }) => capabilities.keyScan?.levels !== undefined)
         .map(({ type }) => type);
       const breaches = fleet.flatMap(({ type, capabilities }) => levelBreaches(type, capabilities));
+      expect(LEVEL_SCAN_TYPES.length).toBeGreaterThan(0);
+      expect(LEVEL_SCAN_TYPES.length).toBeLessThan(CENSUS_TYPES.length);
       expect(declaring).toEqual([...LEVEL_SCAN_TYPES]);
       expect(breaches).toEqual([]);
     });

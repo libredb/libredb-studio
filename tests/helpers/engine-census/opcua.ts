@@ -53,6 +53,9 @@ export const census = {
   createTable: null,
   scriptReadingClass: null,
   keyScan: true,
+  // OPC UA declares `levels` with no `rootKind`: the walk's first segment is `Objects`, and no row of
+  // another kind stands for it (#1677).
+  keyScanLevels: true,
   // OPC UA's transport security is its own: a security mode of None, Sign or SignAndEncrypt and a pinned server
   // certificate, with the client's key pair in the installation's PKI directory. The shared panel's vocabulary
   // names nothing a server offers, and a reader who chose `require` there was refused with a word this engine

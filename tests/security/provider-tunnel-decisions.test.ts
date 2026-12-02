@@ -14,7 +14,8 @@
  * A provider package's engine granted a tunnel is opened through it as a legacy engine is: core decides the tunnel,
  * dials it through the pool, hands the package the local end and the far end, keys the session by the tunnel's route,
  * releases a tunnel whose session did not open and closes it with the session. Its dial through the egress service at
- * the local forward meets DB_HTTP_BLOCK_PRIVATE_HOSTS exactly as a tunnelled NETCONF record's dial does, the local end
+ * the local forward meets DB_HTTP_BLOCK_PRIVATE_HOSTS exactly as a tunnelled legacy socket dialer's dial does, that
+ * dialer planted on the stand-in engine's provider module (tests/helpers/fake-legacy-provider.ts), the local end
  * being a TCP listener on 127.0.0.1, the same step on every platform. The SSH tunnel module is stood in for
  * the whole file, recording each call the factory makes into the pool; the census above never reaches it, since
  * `createDatabaseProvider` opens no tunnel. The planted packages are written into a scratch providers directory and
@@ -23,14 +24,14 @@
  */
 // oxlint-disable no-await-in-loop -- each opener runs after the one before, so its dials are read after each.
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { type AddressInfo, connect, createServer, type LookupFunction, type Server, type Socket } from "node:net";
 import type { OpenContext, SocketEgress } from "@libredb/provider-sdk/calls";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { ConnectionError, DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
-import { BLOCKED_HOST } from "@/lib/db/http/egress-policy";
+import { BLOCKED_HOST, requireEgressDecision, socketEgress } from "@/lib/db/http/egress-policy";
 import {
   clearProviderCache,
   createDatabaseProvider,
@@ -43,11 +44,12 @@ import {
   removeProvider,
 } from "@/lib/db/factory";
 import { type EngineConnection, type EngineRecord, forgetServerCatalog } from "@/lib/db/server-catalog";
-import type { DatabaseConnection } from "@/lib/db/types";
+import type { DatabaseConnection, ProviderBuildContext } from "@/lib/db/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
 import { TUNNEL_FAR_END, type DatabaseType, type SSHTunnelConfig, type WithTunnelFarEnd } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
+import { FakeLegacyProvider, LEGACY_STAND_IN } from "../helpers/fake-legacy-provider";
 import { legacyRegisterTable } from "../helpers/legacy-register";
 import { withEgressFlag } from "../helpers/egress-flag";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
@@ -85,6 +87,51 @@ mock.module("@/lib/ssh/tunnel", () => ({
     events.push(`opened ${tunnel.localPort}`);
   },
   getTunnelInfo: () => undefined,
+}));
+
+/**
+ * A legacy socket dialer, planted on the stand-in engine's provider module: its connect dials the connection's host and
+ * port through core's socket egress rule (`socketEgress` in src/lib/db/http/egress-policy.ts) with the decision the
+ * factory built it with, and keeps the socket until disconnect, an error after connect left to its close. Its record
+ * and its tunnel grant stay the stand-in engine's own. The mount holds for the whole file, so the census row of the
+ * stand-in engine builds this class too; that row holds what the factory decides (built, not refused, nothing
+ * connected), which this class does not change.
+ */
+class SocketDiallingLegacy extends FakeLegacyProvider {
+  private socket: Socket | undefined;
+
+  constructor(
+    private readonly connection: DatabaseConnection,
+    private readonly context: ProviderBuildContext,
+  ) {
+    super(connection);
+  }
+
+  override async connect(): Promise<void> {
+    const host = this.connection.host as string;
+    const lookup = socketEgress(host, { refusesLinkLocal: true }, requireEgressDecision(this.context.egress));
+    this.socket = await new Promise<Socket>((resolve, reject) => {
+      const socket = connect({ host, port: this.connection.port as number, lookup });
+      socket.once("error", reject);
+      socket.once("connect", () => {
+        socket.removeListener("error", reject);
+        socket.on("error", () => undefined);
+        resolve(socket);
+      });
+    });
+    await super.connect();
+  }
+
+  override async disconnect(): Promise<void> {
+    this.socket?.destroy();
+    await super.disconnect();
+  }
+}
+
+mock.module(LEGACY_STAND_IN.module, () => ({
+  [LEGACY_STAND_IN.exportName]: SocketDiallingLegacy,
+  [LEGACY_STAND_IN.buildName]: (connection: DatabaseConnection, _options: unknown, context: ProviderBuildContext) =>
+    new SocketDiallingLegacy(connection, context),
 }));
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
@@ -483,14 +530,8 @@ describe("a provider package engine's SSH tunnel (docs/providers/CONTRACT.md, cl
           return Promise.resolve();
         },
       });
-    /** A NETCONF record, a legacy socket dialer that takes a tunnel, at `db.internal:5432` with its tunnel on. */
-    const legacy = () =>
-      ({
-        ...tunnelledConnection("netconf"),
-        user: "reader",
-        // A pin readPin accepts: SHA256 and the unpadded base64 of 32 bytes, generated per run.
-        hostKeyFingerprint: `SHA256:${randomBytes(32).toString("base64").replace(/=+$/, "")}`,
-      }) as unknown as DatabaseConnection;
+    /** A record of the planted legacy socket dialer's engine at `db.internal:5432` with its tunnel on. */
+    const legacy = () => tunnelledConnection(LEGACY_STAND_IN.type) as unknown as DatabaseConnection;
     /** What `open` settled with, the stood-in tunnel's local end being the listener. */
     const throughForward = async (open: () => Promise<unknown>) => {
       reset();
@@ -529,8 +570,8 @@ describe("a provider package engine's SSH tunnel (docs/providers/CONTRACT.md, cl
         const packaged = packagedPort as number;
         expect(await acceptedWhere((peerPort) => peerPort === packaged)).toBe(packaged);
         expect(accepted).toEqual([packaged]);
-        // The listener is no SSH server, so the legacy dialer's handshake fails after its socket connected. Its socket
-        // is the provider's own, so its accept is the one from any port but the packaged dial's.
+        // The legacy dialer's socket is the provider's own, so its accept is the one from any port but the packaged
+        // dial's.
         expect(await throughForward(() => getOrCreateProvider(legacy()))).not.toBeInstanceOf(DatabaseConfigError);
         const legacyPort = await acceptedWhere((peerPort) => peerPort !== packaged);
         expect(accepted).toEqual([packaged, legacyPort]);

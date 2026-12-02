@@ -402,11 +402,11 @@ describe("the installed editor's language ids", () => {
       // modules state for the fleet's source-bearing kinds (each entry is `kind/language`), so a
       // population that reached only the SQL engines fails here rather than passing a membership loop
       // that never saw `json`. `xml` is declared by the kinds whose object IS an XML document, which is
-      // why the Source tab shows the provider's own bytes rather than a re-encoding of them. And
-      // NETCONF's node declares an ABSENCE rather than a language: it answers a YANG module's text, the
-      // bundle registers no YANG, and `plaintext` says so instead of pretending. The editor CORE
-      // registers it, which is why it passes the membership check above (#1724). MariaDB's two kinds
-      // declare languages the census already states.
+      // why the Source tab shows the provider's own bytes rather than a re-encoding of them. And a
+      // kind whose text is in a language the bundle registers no grammar for declares an ABSENCE
+      // rather than a language: `plaintext` says so instead of pretending. The editor CORE registers
+      // it, which is why it passes the membership check above (#1724). MariaDB's two kinds declare
+      // languages the census already states.
       const statedLanguages = new Set(
         legacyEngineIds().flatMap((type) =>
           censusOf(type).sourceDeclarations.map((declaration) => declaration.slice(declaration.indexOf("/") + 1)),

@@ -34,6 +34,7 @@ export const census = {
   createTable: null,
   scriptReadingClass: null,
   keyScan: true,
+  keyScanLevels: false,
   sslPanelWithheld: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
   agentDialect: null,

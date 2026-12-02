@@ -53,7 +53,7 @@ describe("control 0.6 names the egress decision", () => {
     "tests/unit/lib/db/egress-decision-security-row.test.ts",
     "tests/unit/lib/db/provider-environment-scan.test.ts",
     "tests/security/provider-egress-decision.test.ts",
-    "tests/unit/db/http/egress-policy-socket-dials.test.ts",
+    "tests/unit/db/netconf/egress-dials.test.ts",
     "tests/unit/db/http/egress-policy-origins.test.ts",
     "tests/unit/db/http/egress-policy-origins-named-hosts.test.ts",
   ])("verified by %s", (file) => {

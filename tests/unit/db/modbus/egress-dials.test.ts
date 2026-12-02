@@ -1,9 +1,9 @@
 /**
- * Modbus's own socket dial cases: its rows of the shared test tests/unit/db/http/egress-policy-socket-dials.test.ts,
- * moved here each as a one-row `test.each` under its describe path, so the printed title is the same, with its inputs
- * and assertions kept, and the counting listener, `connection`, `modbusConfig`, `AGENT` and `budget` helpers copied.
- * The rule over every socket dial (`socketEgress` in src/lib/db/http/egress-policy.ts) stays held in that file, on
- * NETCONF's rows, and by tests/unit/db/http/socket-egress.test.ts. Modbus's switch removes
+ * Modbus's own socket dial cases: its rows of the shared socket dial test, moved here each as a one-row `test.each`
+ * under its describe path, so the printed title is the same, with its inputs and assertions kept, and the counting
+ * listener, `connection`, `modbusConfig`, `AGENT` and `budget` helpers copied.
+ * The rule over every socket dial (`socketEgress` in src/lib/db/http/egress-policy.ts) stays held by
+ * tests/unit/db/http/socket-egress.test.ts and tests/security/package-egress-dial.test.ts. Modbus's switch removes
  * tests/unit/db/modbus/ whole and names each title here in its case table.
  *
  * Each provider here is built directly with a decision the test hands it, and dials a TCP listener on 127.0.0.1 that

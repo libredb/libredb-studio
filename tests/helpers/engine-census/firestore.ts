@@ -47,6 +47,7 @@ export const census = {
   createTable: null,
   scriptReadingClass: null,
   keyScan: true,
+  keyScanLevels: true,
   // Firestore speaks HTTPS to the fixed origin firestore.googleapis.com through the shared transport,
   // and its form has no host, port or SSL panel, so an SSL mode is read by nothing.
   sslPanelWithheld: true,

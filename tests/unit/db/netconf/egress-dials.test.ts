@@ -1,12 +1,17 @@
 /**
- * The socket dials take the egress decision their provider was built with (FND-2 slice 2b-2, docs/SECURITY.md row
- * 0.6).
+ * NETCONF's own socket dial cases: the shared socket dial test of tests/unit/db/http/ held only its rows once Modbus's
+ * and RabbitMQ's moved into their own files, so it moved here whole, its titles, describe paths, inputs and assertions
+ * kept, so each printed title is the same (FND-2 slice 2b-2, docs/SECURITY.md row 0.6).
+ * The rule over every socket dial (`socketEgress` in src/lib/db/http/egress-policy.ts) stays held by
+ * tests/unit/db/http/socket-egress.test.ts, by tests/unit/db/http/egress-policy.test.ts (the refusal without a
+ * decision) and by tests/security/package-egress-dial.test.ts. NETCONF's switch ports or removes tests/unit/db/netconf/
+ * whole and names each title here in its case table.
  *
- * NETCONF opens its own socket through the shared rule, `socketEgress` in `src/lib/db/http/egress-policy.ts`, which
- * decides by the decision it is handed and reads no setting. The provider here is built directly, as a test or a live
- * script builds it outside Studio's factory, with a decision the test hands it, and dials a TCP listener on 127.0.0.1
- * that counts and closes every connection. Where the variable is written, it is written to the opposite of the
- * decision handed, so a dial that read it would fail the case.
+ * NETCONF opens its own socket through the shared rule, which decides by the decision it is handed and reads no
+ * setting. The provider here is built directly, as a test or a live script builds it outside Studio's factory, with a
+ * decision the test hands it, and dials a TCP listener on 127.0.0.1 that counts and closes every connection (and holds
+ * the same port on ::1, the same step on Linux, macOS and Windows). Where the variable is written, it is written to the
+ * opposite of the decision handed, so a dial that read it would fail the case.
  *
  * The agent read of an agent-mode handle dials through the same rule with the same decision, by a path of its own in
  * NETCONF (a fresh session per read). That read is driven here too, and the last case pins what the rule refuses

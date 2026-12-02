@@ -45,6 +45,9 @@ export const census = {
   createTable: null,
   scriptReadingClass: null,
   keyScan: true,
+  // NETCONF declares `levels`: a device is addressed by datastore and then by YANG module, so its walk
+  // has two container levels where every other level-scan engine has one (#1724).
+  keyScanLevels: true,
   // NETCONF is the same shape as OPC UA with one difference worth stating: RFC 6242 carries it over SSH, so the
   // host key pin in `hostKeyFingerprint` is what secures the dial, and MEASURED, no file under
   // `providers/network/netconf/` read `sslMode`, `sslCa`, `sslCert`, `sslKey` or `rejectUnauthorized`. The panel

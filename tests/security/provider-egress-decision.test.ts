@@ -12,15 +12,14 @@
  *
  * The list of engines is a test-side list, each engine's `egressGuarded` in its census module: it holds every engine
  * whose connections pass the shared egress guard, and a new provider that passes it joins it. Since FND-2 slice
- * 2b-4 the node transports take the decision too, so the composed cases cover the socket dial (NETCONF) and, for a
- * provider package, the SDK's text transport (tests/security/package-egress-dial.test.ts); SNMP's name lookup is held in
- * tests/unit/db/snmp/egress-decision.test.ts; a provider handed a blocking decision refusing on the fetch path is held by
- * tests/unit/db/http/egress-policy-providers.test.ts.
+ * 2b-4 the node transports take the decision too: a provider package's socket dial and the SDK's text transport are
+ * composed in tests/security/package-egress-dial.test.ts, and each legacy socket dialer's composed refusal is held in its
+ * engine's own tests; SNMP's name lookup is held in tests/unit/db/snmp/egress-decision.test.ts; a provider handed a
+ * blocking decision refusing on the fetch path is held by tests/unit/db/http/egress-policy-providers.test.ts.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { type AddressInfo, createServer as createTcpServer, type Socket as TcpSocket } from "node:net";
+import type { AddressInfo } from "node:net";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
@@ -94,44 +93,6 @@ describe("a guarded provider is built with the egress decision core took (FND-2 
       expect(pathsToObject(provider, ALLOWS_PRIVATE_HOSTS)).toEqual([]);
     },
   );
-
-  test("a NETCONF connection built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true is refused at 127.0.0.1 and the listener accepts nothing", async () => {
-    setEgressFlag("true");
-    let accepted = 0;
-    const sockets: TcpSocket[] = [];
-    const listener = createTcpServer((socket) => {
-      accepted += 1;
-      sockets.push(socket);
-      socket.destroy();
-    });
-    await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
-    try {
-      // A pin readPin accepts: SHA256 and the unpadded base64 of 32 bytes, generated per run.
-      const connection = {
-        id: "egress-census-netconf",
-        name: "egress census netconf",
-        type: "netconf",
-        host: "127.0.0.1",
-        port: (listener.address() as AddressInfo).port,
-        user: "reader",
-        password: randomUUID(),
-        hostKeyFingerprint: `SHA256:${randomBytes(32).toString("base64").replace(/=+$/, "")}`,
-        createdAt: new Date(),
-      } as DatabaseConnection;
-      const failure = await createDatabaseProvider(connection)
-        .then((provider) => provider.connect())
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
-      expect(failure).toBeInstanceOf(DatabaseConfigError);
-      expect((failure as Error).message).toBe(BLOCKED_HOST);
-      expect(accepted).toBe(0);
-    } finally {
-      for (const socket of sockets) socket.destroy();
-      await new Promise<void>((resolve, reject) => listener.close((error) => (error ? reject(error) : resolve())));
-    }
-  });
 });
 
 /**
