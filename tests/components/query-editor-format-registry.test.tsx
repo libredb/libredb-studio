@@ -28,9 +28,10 @@ mock.module("@/lib/db/editor-language", () => ({
           return text.toUpperCase();
         }
       : undefined,
-  // The stand-in registry carries no language of its own to register, no console stated as data, and no completion
-  // source.
+  // The stand-in registry carries no language of its own to register, no console or tokenizer stated as data, and no
+  // completion source.
   declaredConsoleLanguages: () => ({}),
+  declaredTokenizerLanguages: () => ({}),
   registerEditorLanguages: () => {},
   registerEditorCompletions: () => undefined,
 }));

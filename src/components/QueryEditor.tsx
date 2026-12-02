@@ -11,6 +11,7 @@ import {
   EDITOR_LANGUAGES,
   type EditorLanguage,
   declaredConsoleLanguages,
+  declaredTokenizerLanguages,
   formatterForLanguage,
   registerEditorCompletions,
   registerEditorLanguages,
@@ -195,6 +196,9 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     // The consoles the served engines of the page's catalog state as data, composed once per catalog value: registered
     // before the editor mounts, and read for such a tab's formatter and its Format button's title.
     const declaredConsoles = useMemo(() => declaredConsoleLanguages(engineCatalog), [engineCatalog]);
+    // The tokenizers the served engines state as data, composed once per catalog value and registered before the editor
+    // mounts; a tokenizer row has no formatter, so its tab has no Format button.
+    const declaredTokenizers = useMemo(() => declaredTokenizerLanguages(engineCatalog), [engineCatalog]);
     const monaco = useMonacoInstance();
     const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
     const [hasSelection, setHasSelection] = useState(false);
@@ -576,11 +580,12 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     }, []);
 
     const handleBeforeMount = (monacoInstance: typeof Monaco) => {
-      // Every language Monaco does not ship, from the editor language registry, then each console a served package
-      // engine states as data in the page's catalog, each idempotent, so a tab of any of them highlights as its own
-      // language instead of as JSON or SQL. The rows are the only input, so nothing here names a language.
+      // Every language Monaco does not ship, from the editor language registry, then each console and each tokenizer a
+      // served package engine states as data in the page's catalog, each idempotent, so a tab of any of them highlights
+      // as its own language instead of as JSON or SQL. The rows are the only input, so nothing here names a language.
       registerEditorLanguages(monacoInstance);
       registerEditorLanguages(monacoInstance, declaredConsoles);
+      registerEditorLanguages(monacoInstance, declaredTokenizers);
 
       // Suppress Monaco's "Canceled" errors in console (with cleanup tracking)
       if (!originalConsoleErrorRef.current) {

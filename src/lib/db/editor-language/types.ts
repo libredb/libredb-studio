@@ -41,15 +41,16 @@ export interface EditorCompletionContext {
 
 /**
  * One Monaco language the query editor renders, declared by whoever owns it: the provider whose console language it
- * is, or the shared SQL layer for `sql`; or composed from a console a declaration states as data. The registry in
- * `./index.ts` collects them, and the editor reads nothing else.
+ * is, or the shared SQL layer for `sql`; or composed from a console or a tokenizer a declaration states as data. The
+ * registry in `./index.ts` collects them, and the editor reads nothing else.
  */
 export interface EditorLanguageContribution {
   /** The Monaco language id, which is also this contribution's key in the registry. */
   readonly monacoId: string;
   /**
    * Registers the language with Monaco before an editor mounts; idempotent, since every mount calls it. Absent for a
-   * language Monaco ships (`sql`, `json`) and for a console language, which `console` registers instead.
+   * language Monaco ships (`sql`, `json`) and for a console language, which `console` registers instead. A tokenizer
+   * stated as data registers through it (`registerTokenizerLanguage`, src/lib/editor/tokenizer-language.ts).
    */
   readonly register?: (monaco: typeof Monaco) => void;
   /**
