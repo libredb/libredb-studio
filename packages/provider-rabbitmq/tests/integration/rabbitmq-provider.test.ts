@@ -685,7 +685,7 @@ describe("the record's own surfaces", () => {
       ),
     );
     expect(refusalOf(plain)).toMatchObject({ kind: "refused-before-send", outcome: "not-sent" });
-    expect(refusalOf(plain).message).toStartWith("A RabbitMQ handle opened for agent mode answers only");
+    expect(refusalOf(plain).message).toStartWith("A RabbitMQ session opened for agent mode answers only");
     const source = await rejection(
       record.objects?.source?.(handle, { path: ["/", "orders"], kind: "queue" }, callContext()),
     );

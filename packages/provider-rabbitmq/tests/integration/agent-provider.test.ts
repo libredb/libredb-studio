@@ -63,7 +63,7 @@ const AGENT = AGENT_STATEMENTS;
 
 /** The refusal of an editor surface on an agent-mode session, the legacy provider's sentence. */
 const SURFACE_REFUSED =
-  "A RabbitMQ handle opened for agent mode answers only the agent's metadata reads, through queryReadOnly: a message's body, headers, properties and routing key, and an object's arguments, bindings and policies, are withheld.";
+  "A RabbitMQ session opened for agent mode answers only the agent's metadata reads, through Studio's read-only execute: a message's body, headers, properties and routing key, and an object's arguments, bindings and policies, are withheld.";
 const OPERATIONS = AGENT_METADATA;
 const BUDGET: Budget = { maxResultRows: 200, maxResultBytes: 262_144, statementTimeoutMs: 10_000 };
 
@@ -767,6 +767,8 @@ describe("the editor's surfaces on an agent-mode handle", () => {
       if (execution === OPERATIONS) {
         expect(errorKind(read)).toBe("refused-before-send");
         expect(read.message).toBe(SURFACE_REFUSED);
+        // The sentence names what a person sees, never a method of Studio's provider interface.
+        expect(read.message).not.toContain("queryReadOnly");
       } else {
         // A session sent statements takes no plain execute: the SDK refuses it before the package is called.
         expect(errorKind(read)).toBeUndefined();

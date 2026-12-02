@@ -158,7 +158,7 @@ const NO_ESTIMATE = "RabbitMQ composes no estimating plan for the agent";
 
 /** The refusal of an editor surface that renders stored values, on a session opened for an agent-mode policy. */
 const PROFILE_SURFACE_REFUSED =
-  "A RabbitMQ handle opened for agent mode answers only the agent's metadata reads, through queryReadOnly: a message's body, headers, properties and routing key, and an object's arguments, bindings and policies, are withheld.";
+  "A RabbitMQ session opened for agent mode answers only the agent's metadata reads, through Studio's read-only execute: a message's body, headers, properties and routing key, and an object's arguments, bindings and policies, are withheld.";
 
 /** The route a call names when an unexpected failure is reported: its main GET's label. */
 const label = (id: ManagementRouteId) => MANAGEMENT_ROUTES[id].label;
