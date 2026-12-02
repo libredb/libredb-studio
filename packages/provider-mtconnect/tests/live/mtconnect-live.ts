@@ -11,10 +11,10 @@
  *
  * WHAT IT CHECKS, in order: the served engine against the manifest; the agent's digest against the manifest's tested
  * image; Test Connection on the agent and on a port with nothing on it (a connection failure); the tree's device with
- * its data items and conditions; an asset's Source, the agent's stored document, and a data item's Source refused;
- * each of the nine routes of the console data from the editor; a PUT, `/cancel` and a streaming key refused before
- * anything is sent; a sequence the buffer reached after the session connected still read; the overview panel the
- * manifest offers, and health.
+ * its data items and conditions; an asset's Source, the agent's stored document, and a data item's Source refused
+ * before anything is sent (400, outcome not-sent, naming the kind); each of the nine routes of the console data from
+ * the editor; a PUT, `/cancel` and a streaming key refused before anything is sent; a sequence the buffer reached after
+ * the session connected still read; the overview panel the manifest offers, and health.
  *
  * Studio's routes are a black box here: what each answers is written in ./live-support.ts. It replaces Studio's legacy
  * tests/live/mtconnect-live-check.ts, which drove the legacy provider's class directly.
@@ -41,7 +41,16 @@
  * the file is no `*.test.ts`. It exits non-zero when any check fails.
  */
 import manifest from "../../libredb-provider.json" with { type: "json" };
-import { answered, must, Outcomes, refused, requireEnvironment, servedEngine, Studio } from "./live-support";
+import {
+  answered,
+  must,
+  Outcomes,
+  refused,
+  refusedKind,
+  requireEnvironment,
+  servedEngine,
+  Studio,
+} from "./live-support";
 
 const STRICT = process.argv.slice(2).includes("--strict");
 
@@ -184,15 +193,17 @@ async function main(): Promise<void> {
         document.parts.length === 1 && part?.origin === "stored" && (part.text ?? "").includes(ASSET),
         `the parts are ${JSON.stringify(document.parts).slice(0, 300)}`,
       );
-      const failure = refused(
+      // The object model states no source for a data item, so Studio refuses it before the package is called.
+      const failure = refusedKind(
         "POST /api/db/objects/source",
         await studio.post("/api/db/objects/source", {
           connection: AGENT,
           path: [DEVICE, "x1722-pos"],
           kind: "dataitem",
         }),
+        { status: 400, kind: "dataitem" },
       );
-      return `asset document of ${(part.text ?? "").length} characters; a data item: ${failure.status} ${failure.error}`;
+      return `asset document of ${(part.text ?? "").length} characters; a data item: ${failure.status} ${failure.outcome} ${failure.error}`;
     });
 
     for (const request of ROUTE_REQUESTS) {

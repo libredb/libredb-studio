@@ -196,6 +196,34 @@ export function refused(route: string, answer: RouteAnswer): FailureBody & { rea
   return { ...(body as FailureBody), status: answer.status };
 }
 
+/**
+ * The failure of a request for an object kind that Studio refused before anything was sent: an answer with the
+ * `status` given, outcome `not-sent`, and a sentence naming the kind as Studio's object routes name one, quoted (the
+ * Source route's `requireSourceReader`: `<engine> declares no readable source for kind "<kind>"`). A success, another
+ * status, another outcome or a sentence naming no such kind is refused by name, with the sentence.
+ */
+export function refusedKind(
+  route: string,
+  answer: RouteAnswer,
+  expected: { readonly status: number; readonly kind: string },
+): FailureBody & { readonly status: number } {
+  const failure = refused(route, answer);
+  if (failure.status !== expected.status) {
+    throw new Error(
+      `${route} refused with status ${failure.status} where ${expected.status} was expected: ${failure.error}`,
+    );
+  }
+  if (failure.outcome !== "not-sent") {
+    throw new Error(`${route} refused with outcome ${failure.outcome} where not-sent was expected: ${failure.error}`);
+  }
+  if (!failure.error.includes(`kind "${expected.kind}"`)) {
+    throw new Error(
+      `${route} refused with a sentence that does not name the kind "${expected.kind}": ${failure.error}`,
+    );
+  }
+  return failure;
+}
+
 // ============================================================================
 // Studio over MCP
 // ============================================================================

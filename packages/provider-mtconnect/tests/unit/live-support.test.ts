@@ -5,7 +5,7 @@
  * hand, so these rules, which decide whether a run starts, what it prints and what it compares, are held here.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mcpMessage, Outcomes, requireEnvironment, samePanels } from "../live/live-support";
+import { mcpMessage, Outcomes, refusedKind, requireEnvironment, samePanels } from "../live/live-support";
 
 describe("the live checks' environment", () => {
   test("a live check refuses to start without each environment variable it needs, naming every missing one, before any request", () => {
@@ -95,6 +95,31 @@ describe("an MCP answer", () => {
       `${route} answered a data line that is not a JSON object`,
     );
     expect(() => mcpMessage(route, 401, '{"error":"unauthorized"}')).toThrow(`${route} answered 401`);
+  });
+});
+
+describe("a refusal of an object kind", () => {
+  const route = "POST /api/db/objects/source";
+  const sentence = 'mtconnect declares no readable source for kind "dataitem"';
+
+  test("a refusal of an object kind holds its status, outcome not-sent and the kind its sentence names, and any other answer is refused by name", () => {
+    const body = { outcome: "not-sent", error: sentence };
+    expect(refusedKind(route, { status: 400, body }, { status: 400, kind: "dataitem" })).toEqual({
+      ...body,
+      status: 400,
+    });
+    expect(() => refusedKind(route, { status: 400, body }, { status: 400, kind: "condition" })).toThrow(
+      `${route} refused with a sentence that does not name the kind "condition": ${sentence}`,
+    );
+    expect(() => refusedKind(route, { status: 503, body }, { status: 400, kind: "dataitem" })).toThrow(
+      `${route} refused with status 503 where 400 was expected: ${sentence}`,
+    );
+    expect(() =>
+      refusedKind(route, { status: 400, body: { ...body, outcome: "unknown" } }, { status: 400, kind: "dataitem" }),
+    ).toThrow(`${route} refused with outcome unknown where not-sent was expected: ${sentence}`);
+    expect(() => refusedKind(route, { status: 200, body: { parts: [] } }, { status: 400, kind: "dataitem" })).toThrow(
+      `${route} was expected to fail, and answered 200`,
+    );
   });
 });
 
