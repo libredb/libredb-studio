@@ -2107,6 +2107,78 @@
       "legacy": "The reasons of MTConnect's register row (packages/grant-register/src/register.json@4a746601f): writeReach named src/lib/db/providers/industrial/mtconnect/routes.ts, statementRead named docs/providers/mtconnect.md section 14.",
       "now": "writeReach names the package's src/routes.ts, statementRead names packages/provider-mtconnect/docs/mtconnect.md, \"Agent mode and MCP\", and the languageSha256 reason adds that the reviewed digest covers the console data's nine route classes, each a read, with the language data; the grants are unchanged.",
       "why": "The provider code and the per-engine doc moved into the package with the engine, and the digest covers the console data since #2966."
+    },
+    {
+      "id": "mtconnect/enginesCatalog",
+      "engine": "mtconnect",
+      "surface": "enginesCatalog",
+      "openedBy": "#2916",
+      "legacy": "MTConnect's row of GET /api/engines from src/lib/db/engine-declarations/mtconnect.json@4a746601f, which declares no object model, no request functions, no agent rail and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no requestFunctions, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model, the dialect's request functions (mtconnectTreeRequest for both forms), the language confirmation row (mtconnectread, reader names-no-operation, decides alone), the agent rail and the presentation the package declares, and explainReading either, a package record's.",
+      "why": "The package states each as manifest data; the confirmation gate reads MTConnect's statements by its statement language row, which decides alone, so the explain claim's reading reaches no MTConnect statement."
+    },
+    {
+      "id": "mtconnect/engineListOrder",
+      "engine": "mtconnect",
+      "surface": "engineListOrder",
+      "openedBy": "#2916",
+      "legacy": "MTConnect was listed in the bundled catalog's order, after SQL Server and before MySQL: GET /api/engines and MCP's read tool names (list_connections' read_tool enum ..., run_mongo_command, run_mtconnect_read, run_opcua_read, ...), from src/lib/db/engine-declarations/mtconnect.json@4a746601f among the bundled declarations.",
+      "now": "MTConnect is listed among the provider package engines, after MQTT and before Sparkplug B: ..., run_kafka_read, run_mqtt_read, run_mtconnect_read, run_sparkplug_read, run_weaviate_read.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order."
+    },
+    {
+      "id": "mtconnect/providerMetaCapabilities",
+      "engine": "mtconnect",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2916",
+      "legacy": "MTConnectProvider.getCapabilities and getLabels in src/lib/db/providers/industrial/mtconnect/index.ts@4a746601f: supportsInlineRowEdit, supportsTestDataGeneration, supportsResultPagination and tablesAreDerivedGroupings false, writeReach naming MTC_ROUTES, statementTerminator none, containerPathShapes exact and the statementLanguage label, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, writeReach, statementTerminator, containerPathShapes and the statementLanguage label left out, supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls session.",
+      "why": "Every reader of the false members asks === true (tablesAreDerivedGroupings in src/lib/agent/investigation.ts and context-snapshot.ts among them); statementTerminator is read only for SQL forms and an SQL editor language, neither of which MTConnect has, its tree click and Generate Request being its request functions; containerPathShapes is the body's objectModel's; write reach is the record's grant and the statement sentence the statement language data's, which the browser reads from GET /api/engines."
+    },
+    {
+      "id": "mtconnect/providerMetaDefaultPort",
+      "engine": "mtconnect",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2916",
+      "legacy": "MTConnectProvider.getCapabilities defaultPort 5000 (MTCONNECT_DEFAULT_PORT) in src/lib/db/providers/industrial/mtconnect/index.ts@4a746601f, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose row states 5000, not from provider-meta."
+    },
+    {
+      "id": "mtconnect/mcpProvenance",
+      "engine": "mtconnect",
+      "surface": "mcpProvenance",
+      "openedBy": "#2916",
+      "legacy": "MCP's untrusted-data notice named the MTConnect provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@4a746601f for the legacy provider.",
+      "now": "The notice names the MTConnect provider, from the provider package @libredb/provider-mtconnect and its version, so each answer's byte_size grows by the longer notice.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "mtconnect/generateRequestRoute",
+      "engine": "mtconnect",
+      "surface": "generateRequestRoute",
+      "openedBy": "#2916",
+      "legacy": "POST /api/db/objects/request refused MTConnect with 400 and NOT_WRITTEN_ON_SERVER_SENTENCE (src/app/api/db/objects/request/route.ts@4a746601f), since its dialect row named no request functions; no Studio caller asked it, because the browser wrote the tree click's and Generate Query's text itself with MTCONNECT_GENERATORS (src/lib/db/providers/industrial/mtconnect/generators.ts@4a746601f, through src/lib/db/query-generators/index.ts@4a746601f).",
+      "now": "The route answers 200 with the text the package's mtconnectTreeRequest writes, the same text MTCONNECT_GENERATORS wrote in the browser (GET /<device>/current after a comment naming the clicked item, measured on the pinned agent).",
+      "why": "Its one consumer is httpServerRequestWriter in src/hooks/server-request.ts, which Studio.tsx hands useTabManager as writeServerRequest, and whose fetchServerRequest (src/hooks/use-tab-manager.ts) asks it only where requestWrittenOnServer (src/lib/db/query-generators/index.ts) holds, that is where the dialect row names request functions; src/lib/provider-host/dialect-requests.ts documents the route as the standalone shell's way to a provider package's request text."
+    },
+    {
+      "id": "mtconnect/sparseRowMembers",
+      "engine": "mtconnect",
+      "surface": "sparseRowMembers",
+      "openedBy": "#2916",
+      "legacy": "A row member an observation, a data item or an asset lacked was left out of the row (the row builders in src/lib/db/providers/industrial/mtconnect/rows.ts@4a746601f), so the editor's rows, MCP's rows and the agent's tool results named only the members the agent answered.",
+      "now": "Every row carries every column, a member the row lacks as null (answerOf in packages/provider-mtconnect/src/provider.ts), since the SDK's result codec refuses an undefined cell. The results grid reads both alike (classifyValue in src/components/results-grid/renderers/classify.ts), but measured on the pinned agent MCP's run_mtconnect_read of /sample?count=200 was cut by the 32 KiB result limit at 28 rows where the legacy engine answered all 44 (the same 28 rows: 8,183 bytes legacy, 13,766 now), and the tool results the agent's model reads are 30 to 60 percent larger.",
+      "why": "A package cannot state an absent cell, and dropping null cells in Studio would change every SQL package's answers, where null is a value. Item m11-22 (a package row states a member it lacks as absent, not as null) retires this row inside M11 with the measurement rerun."
+    },
+    {
+      "id": "mtconnect/mcpEgressRefusal",
+      "engine": "mtconnect",
+      "surface": "mcpEgressRefusal",
+      "openedBy": "#2916",
+      "legacy": "MCP answered a connection the egress rule refuses (DB_HTTP_BLOCK_PRIVATE_HOSTS) as the legacy provider's failure: the untrusted-data notice naming the MTConnect provider, then MCP_ENGINE_ERROR_PREFIX and BLOCKED_HOST, raised by httpOrigin through mtconnectEndpoint (src/lib/db/providers/industrial/mtconnect/connection-options.ts@4a746601f).",
+      "now": "Studio answers it in its own words, BLOCKED_HOST alone with no notice and no prefix (studioFailure in src/lib/mcp/output.ts); the structured error, config, CONFIG_ERROR and not-sent, is unchanged.",
+      "why": "The refusal is core's socket egress service's (packageSocketEgress in src/lib/provider-host/open-context.ts), recorded when raised and answered from that record (recordedSocketEgressRefusal in src/lib/provider-host/socket-egress-refusals.ts, through studioFailureAnswer in src/lib/api/package-errors.ts), whose sentence is one of the three constants of EGRESS_REFUSAL_SENTENCES in src/lib/db/http/egress-policy.ts, so it carries no text of the seed, the agent or the package."
     }
   ]
 }
