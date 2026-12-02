@@ -1,9 +1,9 @@
 /**
  * The requests mtconnectread's reader is checked over: the seeds, every request line the legacy suites sent an agent
  * read (tests/unit/db/mtconnect/agent-provider.test.ts and tests/unit/lib/agent/mtconnectread-language.test.ts at the
- * parent of the move, b2bb8d028), admitted and refused, and the tokens a request is built from, which the SDK's corpus
- * generator pumps and joins (`requestReaderCorpus`). legacy-admission.json holds the legacy admission's verdict over the
- * same corpus, built with the same options.
+ * parent of the move, b2bb8d028, and tests/unit/db/mtconnect/mcp-arm.test.ts at 4a746601f), admitted and refused, and
+ * the tokens a request is built from, which the SDK's corpus generator pumps and joins (`requestReaderCorpus`).
+ * legacy-admission.json holds the legacy admission's verdict over the same corpus, built with the same options.
  */
 import type { RequestReaderCorpusOptions } from "@libredb/provider-sdk/testing";
 
@@ -77,6 +77,8 @@ const READER_SEEDS: readonly string[] = Object.freeze([
   `/current?path=${Array.from({ length: 33 }, () => "//DataItem").join("|")}`,
   "/cancel/id=1",
   "   ",
+  "POST /LATHE?x=1",
+  '/current?path=//DataItem[starts-with(@id,"_")]',
 ]);
 
 const READER_TOKENS: readonly string[] = Object.freeze([
