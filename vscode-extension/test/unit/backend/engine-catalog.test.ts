@@ -23,10 +23,24 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 import type { DatabaseType } from "@/lib/types";
 import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
 import type { EngineForm } from "../../../src/protocol";
-import { PACKAGE_ENGINE, PACKAGE_FORM, plantedPackageCatalog } from "../../fakes/package-catalog";
+import {
+  DECLARED_FIELD_GRANTS,
+  DECLARED_FIELDS,
+  declaresFields,
+  PACKAGE_ENGINE,
+  PACKAGE_FORM,
+  plantedPackageCatalog,
+} from "../../fakes/package-catalog";
 
 const V0: readonly DatabaseType[] = ["postgres", "mssql", "mysql", "mongodb"];
-const plain = (name: string) => ({ name, label: null, hint: null, placeholder: null, placement: "open" });
+const plain = (name: string) => ({
+  name,
+  label: null,
+  hint: null,
+  placeholder: null,
+  placement: "open",
+  declared: null,
+});
 const ADDRESS = ["host", "port", "user", "password", "database"].map(plain);
 
 /** The legacy record of `id`, which every case below reads from the bundled records. */
@@ -60,6 +74,7 @@ function bundledForm(type: BundledEngineId): EngineForm {
       hint: declared(connectionFieldHint(spec, name)),
       placeholder: declared(connectionFieldPlaceholder(spec, name, "")),
       placement: placeable.has(name) ? connectionFieldPlacement(spec, name as PlaceableField) : "open",
+      declared: null,
     })),
   };
 }
@@ -111,6 +126,7 @@ describe("engines/list's projection", () => {
           hint: PACKAGE_FORM.hostHint,
           placeholder: PACKAGE_FORM.hostPlaceholder,
           placement: "open",
+          declared: null,
         },
         ...["port", "user", "password", "database"].map(plain),
       ],
@@ -118,6 +134,43 @@ describe("engines/list's projection", () => {
     assert.deepEqual(
       engineCatalog(served, [PACKAGE_ENGINE]).engines.map((form) => form.type),
       [PACKAGE_ENGINE],
+    );
+  });
+
+  it("a package engine's declared fields are listed with their granted class and how the flow asks them", () => {
+    const form = engineForm(
+      plantedPackageCatalog(declaresFields, DECLARED_FIELD_GRANTS).engines.get(PACKAGE_ENGINE) as EngineRecord,
+    );
+    const { labels } = DECLARED_FIELDS;
+    const declaredField = (name: keyof typeof labels, rest: object) => ({
+      name,
+      label: labels[name],
+      hint: null,
+      placeholder: null,
+      placement: "open",
+      ...rest,
+    });
+    assert.deepEqual(
+      form.fields.slice(0, 5).map((field) => field.declared),
+      [null, null, null, null, null],
+    );
+    assert.deepEqual(form.fields.slice(5), [
+      declaredField("tenantRegion", { declared: { class: "identity", input: "text" } }),
+      declaredField("tenantPhrase", { declared: { class: "secret", input: "text" } }),
+      // A text area is never asked in a box, as the web dialog's multi-line core fields are not.
+      declaredField("routeMap", { hint: DECLARED_FIELDS.routeMapHint, declared: { class: "public", input: "none" } }),
+      declaredField("viewNote", {
+        placeholder: DECLARED_FIELDS.viewNotePlaceholder,
+        declared: { class: "public", input: "text" },
+      }),
+      // Declared identity, but no row grants it: Studio stores it as secret, so the flow masks it.
+      declaredField("planNote", { declared: { class: "secret", input: "text" } }),
+    ]);
+    // With no register row, every declared field is granted secret.
+    const ungranted = engineForm(plantedPackageCatalog(declaresFields).engines.get(PACKAGE_ENGINE) as EngineRecord);
+    assert.deepEqual(
+      ungranted.fields.slice(5).map((field) => field.declared?.class),
+      ["secret", "secret", "secret", "secret", "secret"],
     );
   });
 
@@ -232,6 +285,7 @@ describe("engines/list's projection", () => {
           placeholder: null,
           placement: "advanced",
           hint: "For named instances (e.g. SQLEXPRESS). Leave empty for default instance.",
+          declared: null,
         },
       ],
     });
@@ -254,6 +308,7 @@ describe("engines/list's projection", () => {
           hint: null,
           placement: "open",
           placeholder: "mongodb://localhost:27017/mydb  or  mongodb+srv://...",
+          declared: null,
         },
         {
           name: "authSource",
@@ -261,6 +316,7 @@ describe("engines/list's projection", () => {
           placeholder: null,
           placement: "open",
           hint: "The database the user was created in, usually admin. Leave empty when the credentials live in the database above.",
+          declared: null,
         },
       ],
     });

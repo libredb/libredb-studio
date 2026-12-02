@@ -6,7 +6,7 @@ import type { ApiErrorCode } from "@/lib/api/error-codes";
 import type { RunConfirmationOffer } from "@/lib/api/run-confirmation";
 import type { TestConnectionAnswer } from "@/lib/api/test-connection";
 import type { ParsedConnection } from "@/lib/connection-string-parser";
-import type { ConnectionField, FieldPlacement } from "@/lib/db/connection-fields";
+import type { FieldPlacement } from "@/lib/db/connection-fields";
 import type { ErrorKind, ExecuteOutcome } from "@libredb/provider-sdk/errors";
 import type {
   Container,
@@ -22,13 +22,15 @@ import type { SqlSpanGrammar } from "@/lib/sql/spans";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
- * The version initialize carries both ways; the child refuses any other with PROTOCOL_MISMATCH. Version 3: engines/list
+ * The version initialize carries both ways; the child refuses any other with PROTOCOL_MISMATCH. Version 4: engines/list
+ * lists the fields an engine declares for itself, each with the class Studio grants it (`EngineField.declared`), which a
+ * version 3 host would ask and store as one of Studio's own fields. Version 3: engines/list
  * lists the backend's served records, in the picker's order, and the backend decides its own enabled set; a version 2
  * host would fork it with a list of its own; and connection/open answers the engine's span grammar for the Results
  * view. Version 2 carried the run confirmation: a version 1 child offers none and runs a write the host never asked
  * about.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /**
  * A DatabaseConnection as JSON carries it; the child revives createdAt. `type` is the profile's type as text: an id the
@@ -206,11 +208,23 @@ export interface CancelResult {
 }
 
 /**
+ * How the add-connection flow asks and stores a field an engine declares for itself (`client.connection.declaredFields`
+ * of its record): the class Studio grants it (`grants.connectionFieldClasses`), which decides whether its value is
+ * masked and kept in SecretStorage, and its input kind, read from the control it declares: a text box or a select is
+ * asked in a box as text, a text area never.
+ */
+export interface DeclaredEngineField {
+  class: "secret" | "public" | "identity";
+  input: "text" | "none";
+}
+
+/**
  * One field as the add-connection flow asks for it (part 2, "Backend methods this part adds"), read from the served
  * record's `client.connection.form.dialog` lists.
  */
 export interface EngineField {
-  name: ConnectionField;
+  /** One of Studio's connection fields (`ConnectionField`) where `declared` is null, else a name the engine declares. */
+  name: string;
   /** The `dialog.labels` entry's text for the field, with "" and none sent as null. */
   label: string | null;
   /** The `dialog.hints` entry's text for the field, with "" and none sent as null. */
@@ -219,6 +233,8 @@ export interface EngineField {
   placeholder: string | null;
   /** The `dialog.placement` entry's `where` for one of PLACEABLE_FIELDS, "open" for every other field. */
   placement: FieldPlacement;
+  /** null for one of Studio's connection fields; for a field the engine declares for itself, how it is asked and stored. */
+  declared: DeclaredEngineField | null;
 }
 
 /** One engine the add-connection flow offers, read from its served record's `client` facts. */

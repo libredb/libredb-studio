@@ -10,9 +10,11 @@
 // `PLANTED_ROWS` under `PLANTED_COLUMNS` but `PLANTED_CELLS_STATEMENT`, which answers one row of every cell kind outside
 // plain JSON, and `PLANTED_VERSION_STATEMENT`, which answers the Studio version its call's context carries, every tree
 // request one container and one object of the one kind its model states, every cancel that the run was not cancelled,
-// and every check one caution naming the connection's user in quotes. A call whose cue (`PLANTED_FAILURE_CUES`) is a
-// failure cue rejects instead, in `PLANTED_FAILURE_WORDS`: with a kind raised as data, as the SDK's `providerError`
-// builds it, or with a plain `Error`, and a check whose connection's user is the `check` cue
+// and every check one caution naming the connection's user in quotes. Where the package declares connection fields of
+// its own, every open keeps the values its connection holds in them, and `PLANTED_DECLARED_STATEMENT` answers one row
+// per declared field, its name and that value. A call whose cue (`PLANTED_FAILURE_CUES`) is a failure cue rejects
+// instead, in `PLANTED_FAILURE_WORDS`: with a kind raised as data, as the SDK's `providerError` builds it, or with a
+// plain `Error`, and a check whose connection's user is the `check` cue
 // with a plain `Error`. An open whose connection's user is `PLANTED_HOST_THREAD_USER` answers a refinement that
 // withdraws `console.cancel` and states that its statements run on the host's own thread. A package that says how
 // (`requests`) states a query dialect of its own, speaking json in the editor of the bundled engine that speaks json with
@@ -61,10 +63,18 @@ export interface PlantedPackage {
    * `walk <the object's name> <the number of columns it was handed>` (`walk`) or declining every object (`decline`).
    */
   readonly requests?: "walk" | "decline";
+  /**
+   * Connection fields the engine declares for itself, each a text box declared secret with its label, listed after the
+   * minimal manifest's fields; absent, it declares none.
+   */
+  readonly declaredFields?: readonly { readonly name: string; readonly label: string }[];
 }
 
 /** The names a planted dialect row states for its request functions. */
 const REQUEST_FUNCTIONS = Object.freeze({ table: "treeClickRequest", select: "generateQueryRequest" });
+
+/** The statement whose execute answers one row per declared field: its name, and the value the open's connection held. */
+export const PLANTED_DECLARED_STATEMENT = "planted-declared";
 
 /** The planted package's version. */
 const PLANTED_VERSION = "1.0.0";
@@ -201,6 +211,22 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   if (pkg.presentation !== undefined)
     (engine as Record<string, unknown>).presentation = structuredClone(pkg.presentation);
   if (pkg.requests !== undefined) withRequestDialect(engine as Record<string, unknown>, pkg.engine);
+  const declared = pkg.declaredFields ?? [];
+  const connection = engine.connection as Record<string, unknown> & { dialog: Record<string, unknown[]> };
+  connection.fields = [...(connection.fields as string[]), ...declared.map(({ name }) => name)];
+  connection.declaredFields = declared.map(({ name }) => ({
+    name,
+    class: "secret",
+    dialog: {
+      control: { kind: "text", typing: "verbatim", monospace: false, numeric: false },
+      save: "typed",
+      icon: null,
+    },
+  }));
+  connection.dialog.labels = [
+    ...connection.dialog.labels,
+    ...declared.map(({ name, label }) => ({ field: name, text: label })),
+  ];
   return manifest;
 }
 
@@ -248,6 +274,7 @@ function functionsSource(pkg: PlantedPackage): string {
 
 /** The entry of a package of `manifest`: the record whose calls answer by themselves, as the file's comment says. */
 function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string {
+  const declared = (pkg.declaredFields ?? []).map(({ name }) => name);
   return [
     `const manifest = ${JSON.stringify(manifest)};`,
     `const columns = ${JSON.stringify(PLANTED_COLUMNS)};`,
@@ -257,6 +284,8 @@ function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string
     `const hostThreadUser = ${JSON.stringify(PLANTED_HOST_THREAD_USER)};`,
     "const hostThread = { calls: { console: { cancel: 'not-offered' } }, runsStatements: 'on-host-thread' };",
     `const words = ${JSON.stringify(PLANTED_FAILURE_WORDS)};`,
+    `const declaredStatement = ${JSON.stringify(PLANTED_DECLARED_STATEMENT)};`,
+    `const declaredNames = ${JSON.stringify(declared)};`,
     // The record the SDK's providerError puts on its error, under the same registered symbol, since the entry imports
     // nothing.
     "function failure(cue, kind) {",
@@ -303,6 +332,18 @@ function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string
     "    close: () => Promise.resolve(),",
     "  };",
     "}",
+    "function declaredSource(handle) {",
+    "  let sent = false;",
+    "  return {",
+    "    columns,",
+    "    next: () => {",
+    "      const batch = sent ? [] : declaredNames.map((name) => [name, handle.declared[name] ?? null]);",
+    "      sent = true;",
+    "      return Promise.resolve({ rows: batch, done: true });",
+    "    },",
+    "    close: () => Promise.resolve(),",
+    "  };",
+    "}",
     "function source() {",
     "  let at = 0;",
     "  return {",
@@ -332,20 +373,26 @@ function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string
     "const impl = {",
     "  open: (ctx) =>",
     "    answering(ctx.connection.user, kinds.open, () => ({",
-    "      handle: { session: 'planted', user: ctx.connection.user },",
+    "      handle: {",
+    "        session: 'planted',",
+    "        user: ctx.connection.user,",
+    "        declared: Object.fromEntries(declaredNames.map((name) => [name, ctx.connection[name]])),",
+    "      },",
     "      ...(ctx.connection.user === hostThreadUser ? { refine: hostThread } : {}),",
     "    })),",
     "  close: () => Promise.resolve(),",
     "  health: () => Promise.resolve({}),",
     "  console: {",
-    "    execute: (_handle, request, ctx) =>",
+    "    execute: (handle, request, ctx) =>",
     "      answering(request.statement, kinds.execute, () => ({",
     "        results: [",
     "          request.statement === cellsStatement",
     "            ? cellsSource()",
     "            : request.statement === versionStatement",
     "              ? versionSource(ctx)",
-    "              : source(),",
+    "              : request.statement === declaredStatement",
+    "                ? declaredSource(handle)",
+    "                : source(),",
     "        ],",
     "        warnings: [],",
     "        executionTimeMs: 1,",

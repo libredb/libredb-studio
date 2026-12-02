@@ -187,7 +187,17 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
   /** The view's host side over the link: a presenter whose PageRunner is the run service it presents for. */
   function hostOver(link: ConstructorParameters<typeof BackendClient>[0]): Host {
     const opened = new OpenConnections();
-    const client = new BackendClient(link, new ProfileConnectionSource({ store, window, workspace }), opened);
+    const client: BackendClient = new BackendClient(
+      link,
+      // Read only at an open, once the client is set.
+      new ProfileConnectionSource({
+        store,
+        catalog: async () => (await client.servedCatalog()).catalog,
+        window,
+        workspace,
+      }),
+      opened,
+    );
     const runs = new RunRegistry(() => new CancellationTokenSource());
     const posted: HostToWebview[] = [];
     const sent: RunQueryParams[] = [];

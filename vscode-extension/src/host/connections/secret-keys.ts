@@ -1,7 +1,11 @@
 // Where a connection's secrets live in SecretStorage (part 2, "Secrets"): one entry per connection id and secret path,
 // keyed "connection/<id>/<path>".
 // Which paths are secret comes only from P7's classification maps, at the three levels walkSecretFields covers, so the
-// host side names no secret field and a field LibreDB classifies secret later joins with no change here.
+// host side names no secret field and a field LibreDB classifies secret later joins with no change here. A field an
+// engine declares for itself is a root path whose class only the engine's engines/list answer gives
+// (`EngineField.declared`), so the setting's load, which reads no catalog, checks such a path by its form alone
+// (`isDeclaredFieldPath`) and an open checks its class (`openRefusal` in profile.ts).
+import type { ConnectionRecordMember } from "@libredb/provider-sdk/manifest";
 import {
   type FieldClass,
   CONNECTION_FIELDS as SECRET_CLASS,
@@ -40,6 +44,58 @@ function prefixOf(container: string | undefined): string {
 export const SECRET_PATHS: ReadonlySet<string> = new Set(
   LEVELS.flatMap(({ container, map }) => secretsOf(map).map((key) => `${prefixOf(container)}${key}`)),
 );
+
+/**
+ * The form of a field an engine declares for itself, the SDK schema's `$defs.declaredFieldName` pattern, which a unit
+ * test holds equal to the schema's.
+ */
+export const DECLARED_FIELD_NAME = /^[a-z][A-Za-z0-9]{0,63}$/;
+
+/**
+ * The members of a stored connection that are no connection field (the SDK schema's `$defs.connectionRecordMember`),
+ * which no engine declares as a field of its own. Keyed by the SDK's type, so a member it gains or loses fails the
+ * typecheck here.
+ */
+const RECORD_MEMBERS: Readonly<Record<ConnectionRecordMember, true>> = Object.freeze({
+  id: true,
+  name: true,
+  type: true,
+  createdAt: true,
+  color: true,
+  environment: true,
+  group: true,
+  ssl: true,
+  sshTunnel: true,
+  queryTimeout: true,
+  skipObjectScan: true,
+  readOnly: true,
+  managed: true,
+  seedId: true,
+  agentUser: true,
+  agentPassword: true,
+  mcp: true,
+  roles: true,
+  literal: true,
+  kubernetesSecret: true,
+  sharedWithNonAdminRoles: true,
+  access: true,
+  grantLevel: true,
+});
+
+/**
+ * Whether `path` can name a field an engine declares for itself, the names the SDK's validator admits
+ * (`declared-field-reserved`): a root path of the declared form that is none of Studio's connection fields (every
+ * member P7's root map classifies, the seed-only fields among them), no member of a stored connection, and no name of
+ * Object.prototype.
+ */
+export function isDeclaredFieldPath(path: string): boolean {
+  return (
+    DECLARED_FIELD_NAME.test(path) &&
+    !Object.hasOwn(SECRET_CLASS, path) &&
+    !Object.hasOwn(RECORD_MEMBERS, path) &&
+    !(path in Object.prototype)
+  );
+}
 
 /** The secret paths a record carries as keys, whatever their values (rule 9 refuses "" and non-strings too, which the walk skips). */
 export function secretPathsIn(record: Readonly<Record<string, unknown>>): string[] {

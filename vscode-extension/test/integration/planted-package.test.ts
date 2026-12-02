@@ -1,7 +1,10 @@
 // A provider package in the backend's bundled directory, through the forked child on the runtime
 // LIBREDB_BACKEND_RUNTIME names: the child admits the package at its start, before it answers initialize, lists its
 // engine by the display name and fields its manifest declares, opens a connection of it and runs a statement through
-// its package session, and a second package's Test Connection check answers through connection/test as on the server. The package is planted on disk with neutral names (test/fakes/planted-package.ts) and answers by
+// its package session; a second package's Test Connection check answers through connection/test as on the server;
+// and, for a package that declares a secret connection field of its own, adds a connection of it through the
+// add-connection flow, keeps the field's value in SecretStorage and hands it to the package's open. The package is
+// planted on disk with neutral names (test/fakes/planted-package.ts) and answers by
 // itself, since the child is another process; no container is started. The child is forked with the supervisor's
 // options, the bundled directory pointed at the planted one in place of the extension's own dist/providers, and
 // NEXT_PUBLIC_APP_VERSION set, which the backend reads as Studio's version and hands every package call's context.
@@ -11,6 +14,9 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AddConnectionFlow, type FlowStep, SAVE_ANYWAY } from "../../src/host/connections/add-connection-flow";
+import { ProfileConnectionSource } from "../../src/host/connections/connection-source";
+import { ConnectionStore } from "../../src/host/connections/connection-store";
 import { backendForkOptions } from "../../src/host/fork-options";
 import {
   type EngineCatalog,
@@ -22,13 +28,17 @@ import {
   type WireConnection,
 } from "../../src/protocol";
 import { type BackendSession, openSession } from "../backend-session";
+import { FakeSetting } from "../fakes/connections-setting";
 import {
+  PLANTED_DECLARED_STATEMENT,
   PLANTED_FAILURE_CUES,
   PLANTED_FAILURE_WORDS,
   PLANTED_ROWS,
   PLANTED_VERSION_STATEMENT,
   writePlantedPackages,
 } from "../fakes/planted-package";
+import { MemorySecretStorage } from "../fakes/secret-storage";
+import { window } from "../fakes/vscode";
 import { type BackendRuntime, backendRuntime } from "./runtime";
 
 const EXTENSION_ROOT = join(__dirname, "..", "..");
@@ -56,6 +66,15 @@ const CHECKED = {
 const CHECKS_DID_NOT_FINISH =
   "The extra checks Test Connection runs for this connection did not finish, so a caution they would give may be missing.";
 
+/** A package whose engine declares a secret connection field of its own, which no register row grants another class. */
+const DECLARING = {
+  name: "acme-it-declaring",
+  engine: "acmeitdeclaring",
+  displayName: "Acme It Declaring",
+  commitKeyword: "SETTLE",
+  declaredFields: [{ name: "tenantPhrase", label: "Tenant phrase" }],
+};
+
 describe("a provider package in the backend child's bundled directory", () => {
   let runtime: BackendRuntime;
   let session: BackendSession;
@@ -67,7 +86,7 @@ describe("a provider package in the backend child's bundled directory", () => {
   before(async () => {
     runtime = await backendRuntime();
     console.log(`runtime ${runtime.name}: ${runtime.execPath}`);
-    writePlantedPackages(dir, [PLANTED, CHECKED]);
+    writePlantedPackages(dir, [PLANTED, CHECKED, DECLARING]);
     const options = backendForkOptions(EXTENSION_ROOT, runtime.execPath);
     session = openSession(
       fork(join(EXTENSION_ROOT, "dist", "backend.js"), [], {
@@ -198,5 +217,93 @@ describe("a provider package in the backend child's bundled directory", () => {
     assert.equal(failed.success, true);
     assert.deepEqual(failed.warnings, [{ message: CHECKS_DID_NOT_FINISH }]);
     assert.ok(!JSON.stringify(failed).includes(PLANTED_FAILURE_WORDS));
+  });
+
+  it("a declared secret is asked masked, kept in SecretStorage, and handed to the package's open", async () => {
+    const catalog = await session.connection.sendRequest<EngineCatalog>(METHODS.listEngines, {});
+    const engine = catalog.engines.find((each) => each.type === DECLARING.engine);
+    assert.ok(engine, "engines/list lists the declaring engine");
+    assert.deepEqual(engine.fields.at(-1), {
+      name: "tenantPhrase",
+      label: "Tenant phrase",
+      hint: null,
+      placeholder: null,
+      placement: "open",
+      declared: { class: "secret", input: "text" },
+    });
+
+    // The flow over the child's answer: each box typed, the declared one masked, the test step's connection sent.
+    const phrase = randomUUID();
+    const typed: Record<string, string> = {
+      Host: "acme.example",
+      Port: "7000",
+      User: "app",
+      Password: "",
+      // Absolute: a record with no register row is granted the restrictive file rule.
+      Database: join(data, "declaring.db"),
+      "Tenant phrase": phrase,
+    };
+    const flow = new AddConnectionFlow({ catalog, id: "declaring", savedNames: [], now: () => new Date(0) });
+    let step: FlowStep = flow.advance({ kind: "pick", id: DECLARING.engine });
+    const masked: Record<string, boolean> = {};
+    while (step.kind === "input") {
+      const label = step.title.split(": ").at(-1) as string;
+      assert.ok(Object.hasOwn(typed, label), `the flow asked ${label}`);
+      masked[label] = step.password;
+      step = flow.advance({ kind: "accept", value: typed[label] });
+    }
+    assert.equal(masked["Tenant phrase"], true);
+    if (step.kind !== "test") assert.fail(`expected the test step, got ${step.kind}`);
+    assert.equal((step.connection as unknown as Record<string, unknown>).tenantPhrase, phrase);
+    const answer = await session.connection.sendRequest<TestConnectionResult>(METHODS.testConnection, {
+      connection: step.connection,
+      posture: { allowExternalFileAccess: true },
+    });
+    assert.equal(answer.success, true, JSON.stringify(answer));
+    const named = flow.advance({ kind: "tested", outcome: { kind: "answered", answer } });
+    // The planted health answers no data a client reads, so the test passes degraded and the flow asks Save Anyway.
+    assert.equal(named.kind, "dialog");
+    flow.advance({ kind: "dialog", choice: SAVE_ANYWAY });
+    const saved = flow.advance({ kind: "accept", value: "it declaring" });
+    if (saved.kind !== "save") assert.fail(`expected the save step, got ${saved.kind}`);
+    assert.equal(Object.hasOwn(saved.entry, "tenantPhrase"), false);
+    assert.deepEqual(saved.entry.secretFields, ["tenantPhrase"]);
+
+    // Saved as the extension saves it, then read back for the open as the backend client reads it.
+    const secrets = new MemorySecretStorage();
+    const setting = new FakeSetting([]);
+    const store = new ConnectionStore({ setting, secrets, log: { warn: (message: string) => assert.fail(message) } });
+    await store.add(saved.entry, saved.secrets);
+    assert.equal(secrets.values.get("connection/declaring/tenantPhrase"), phrase);
+    assert.equal(JSON.stringify(setting.value).includes(phrase), false);
+    const source = new ProfileConnectionSource({
+      store,
+      catalog: async () => catalog,
+      window,
+      workspace: { isTrusted: true },
+    });
+    const { params } = await source.read("declaring");
+    await session.connection.sendRequest<OpenResult>(METHODS.openConnection, params);
+
+    const target = await session.connection.sendRequest<RunTargetResult>(METHODS.runTarget, {
+      connectionId: "declaring",
+      text: PLANTED_DECLARED_STATEMENT,
+      selection: { start: 0, end: 0 },
+      cursor: 0,
+    });
+    assert.ok(target.confirmation !== null);
+    const page = await session.connection.sendRequest<QueryPage>(METHODS.runQuery, {
+      connectionId: "declaring",
+      queryId: randomUUID(),
+      statement: PLANTED_DECLARED_STATEMENT,
+      limit: 500,
+      offset: 0,
+      confirmation: { token: target.confirmation.token },
+    });
+    assert.deepEqual(
+      page.rows.map((row) => [row.key, row.value]),
+      [["tenantPhrase", phrase]],
+    );
+    store.dispose();
   });
 });
