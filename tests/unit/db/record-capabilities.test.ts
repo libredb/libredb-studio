@@ -172,7 +172,7 @@ const CLASSIFICATION = {
   inlineEditRefusedColumns: absent("absence refuses no column, and no inline edit is offered"),
   supportsTestDataGeneration: declared("the declared test data offer; absence offers no test data"),
   supportsResultPagination: paging(
-    "true exactly where the record states the paging Studio writes, absent otherwise: a legacy record states none, since its provider's own prepare pages it and provider-meta answers it from that provider",
+    "true where the record states the paging Studio writes or a package's console execute honours offset, absent otherwise: a legacy record states none, since its provider's own prepare pages it and provider-meta answers it from that provider",
   ),
   blocksServerWhileRunning: absent(
     "absence claims no blocking before any open; an opened session's own claim is answered by sessionRunControls",
@@ -834,6 +834,34 @@ describe("record capabilities", () => {
     // Vacuity: provider-meta's legacy answer holds the member on both sides of its value.
     expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination === true)).toBe(true);
     expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination !== true)).toBe(true);
+  });
+
+  test("a package record whose console execute honours offset offers Load More though it states no paging, since its session applies the page and the route offers the next one", () => {
+    // An engine whose execute honours `honours`, composed as the server composes it.
+    const honouring = (honours: readonly string[]) => {
+      const id = plantedEngineId();
+      const raw = rawManifest(id);
+      ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
+        honours: [...honours],
+      };
+      const verdict = VALIDATOR.validate(raw);
+      if (!verdict.admitted) throw new Error(`the manifest of ${id} is refused: ${JSON.stringify(verdict.refusals)}`);
+      const pkg = admittedFor(`acme-caps-offset-${randomUUID()}`, verdict.manifest);
+      const served = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER).engines.get(id) as EngineRecord;
+      return {
+        record: served,
+        capabilities: recordCapabilities(served, declaredSessionModel(served), servedPackage(served).session),
+      };
+    };
+    const paging = honouring(["offset", "readOnly"]);
+    const plain = honouring(["readOnly"]);
+
+    expect(paging.record.paging).toBeNull();
+    expect(servedPackage(paging.record).session.calls.console.execute.honours).toContain("offset");
+    expect(paging.capabilities.supportsResultPagination).toBe(true);
+    // The member is the only one the offset adds: every other member is the engine's that honours none.
+    expect(paging.capabilities).toStrictEqual({ ...plain.capabilities, supportsResultPagination: true });
+    expect(Object.hasOwn(plain.capabilities, "supportsResultPagination")).toBe(false);
   });
 
   test("a package record explains exactly where its record offers a plan, in the format it declares", () => {
