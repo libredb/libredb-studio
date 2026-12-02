@@ -78,4 +78,5 @@ export const census = {
   seedOnlyRefusals: null,
   // The management port is 1, the census's unconnected port, so nothing real is ever reached.
   fieldRuleBaseOverrides: { port: 1 },
+  groundingWalkScope: "one level",
 } satisfies EngineCensus;

@@ -107,4 +107,5 @@ export const census = {
   seedOnlyRefusals: null,
   // Snowflake's Account must be an account identifier and its role a word.
   fieldRuleBaseOverrides: { host: "myorg-myaccount", role: "analyst" },
+  groundingWalkScope: "parent",
 } satisfies EngineCensus;

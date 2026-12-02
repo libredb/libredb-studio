@@ -91,4 +91,5 @@ export const census = {
   maskingExemptReach: null,
   seedOnlyRefusals: null,
   fieldRuleBaseOverrides: null,
+  groundingWalkScope: null,
 } satisfies EngineCensus;

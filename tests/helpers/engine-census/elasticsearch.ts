@@ -92,4 +92,5 @@ export const census = {
       "apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password.",
   },
   fieldRuleBaseOverrides: null,
+  groundingWalkScope: null,
 } satisfies EngineCensus;

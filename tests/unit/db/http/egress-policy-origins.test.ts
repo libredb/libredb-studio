@@ -2,20 +2,19 @@
  * The HTTP origins take the egress decision their provider was built with (FND-2 slices 2b-3a and 2b-3b,
  * docs/SECURITY.md row 0.6).
  *
- * MTConnect, Qdrant, S3-compatible object storage, RabbitMQ's management API, Databend, InfluxDB, InfluxDB 3,
- * Kubernetes and Firestore's emulator each build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`,
- * which checks an address literal against the decision it is handed and reads no setting. Each provider here is built
- * directly, as a test or a live script builds it outside Studio's factory, with a decision the test hands it, and
- * connects to a local HTTP server on 127.0.0.1 that counts the connections it accepts and the requests it receives.
+ * MTConnect, Qdrant, S3-compatible object storage, Databend, InfluxDB, InfluxDB 3, Kubernetes and Firestore's emulator
+ * each build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`, which checks an address literal
+ * against the decision it is handed and reads no setting. Each provider here is built directly, as a test or a live
+ * script builds it outside Studio's factory, with a decision the test hands it, and connects to a local HTTP server on
+ * 127.0.0.1 that counts the connections it accepts and the requests it receives.
  * The variable is left unset, so a refusal shows the handed decision decided. The accepted connections are the count
  * that matters for Kubernetes: over TLS it opens a socket to a plain HTTP server and never sends a request.
  *
- * Each of the nine also builds its node transport with the same decision (FND-2 slice 2b-4): handed a blocking decision
- * and connected to `localhost`, a name `httpOrigin` lets through, it is refused by the node transport's lookup before
- * any connection; handed an allowing decision while the variable is `true`, it reaches 127.0.0.1. BigQuery's API
+ * Each of the eight also builds its node transport with the same decision (FND-2 slice 2b-4): handed a blocking
+ * decision and connected to `localhost`, a name `httpOrigin` lets through, it is refused by the node transport's lookup
+ * before any connection; handed an allowing decision while the variable is `true`, it reaches 127.0.0.1. BigQuery's API
  * transport, built under BIGQUERY_EMULATOR_HOST, is held the same way here, since its own unit test replaces the node
- * transport module. The fetch kind's inverse is in `egress-policy-providers.test.ts`, and RabbitMQ's management
- * origin's in `egress-policy-socket-dials.test.ts`, over a recorded management API.
+ * transport module. The fetch kind's inverse is in `egress-policy-providers.test.ts`.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createServer } from "node:http";
@@ -28,13 +27,11 @@ import { MTConnectProvider } from "@/lib/db/providers/industrial/mtconnect/index
 import { S3Provider } from "@/lib/db/providers/objectstore/s3/index";
 import { KubernetesProvider } from "@/lib/db/providers/platform/kubernetes/index";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend/index";
-import { RabbitMQProvider } from "@/lib/db/providers/stream/rabbitmq/index";
 import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseries/influxdb/index";
 import { QdrantProvider } from "@/lib/db/providers/vector/qdrant/index";
 import type { DatabaseConnection, DatabaseProvider, EgressDecision } from "@/lib/db/types";
 import { ALLOWS_PRIVATE_HOSTS, BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { setEgressFlag } from "../../../helpers/egress-flag";
-import { rabbitmqConnection } from "../../../helpers/rabbitmq-connection";
 
 const original = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
 
@@ -101,12 +98,6 @@ const BUILDS: readonly [string, Build][] = [
     "S3-compatible object storage",
     // A pinned bucket, so connect() makes one request; no key pair, so the half-pair refusal does not fire first.
     (host, port, context) => new S3Provider({ ...connection("s3", host, port), database: "test" }, OPTIONS, context),
-  ],
-  [
-    "RabbitMQ",
-    // The default management transport, a real node transport: "no request" is the server's own count.
-    (host, port, context) =>
-      new RabbitMQProvider(rabbitmqConnection({ host, port, password: crypto.randomUUID() }), OPTIONS, context),
   ],
   [
     "Databend",

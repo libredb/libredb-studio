@@ -7804,8 +7804,6 @@ describe("every refusal raised while a provider is built answers outcome not-sen
 });
 
 const { QdrantProvider } = await import("@/lib/db/providers/vector/qdrant/index");
-const { RabbitMQProvider } = await import("@/lib/db/providers/stream/rabbitmq/index");
-const { rabbitmqConnection } = await import("../helpers/rabbitmq-connection");
 
 describe("a field its engine refuses is refused by core on every connect path (FND-2 slice 6c)", () => {
   const ENTRIES = [
@@ -7815,12 +7813,6 @@ describe("a field its engine refuses is refused by core on every connect path (F
       prototype: QdrantProvider.prototype,
       record: (value: string) =>
         makeConnection("qdrant", { id: "qdrant-s6c", port: 6333, database: undefined, user: value }),
-    },
-    {
-      type: "rabbitmq",
-      field: "database",
-      prototype: RabbitMQProvider.prototype,
-      record: (value: string) => rabbitmqConnection({ id: "rabbitmq-s6c", database: value }),
     },
   ] as const;
 

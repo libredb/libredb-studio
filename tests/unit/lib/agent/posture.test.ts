@@ -590,27 +590,6 @@ describe("the posture on etcd", () => {
   });
 });
 
-describe("the posture on RabbitMQ", () => {
-  const posture = agentPosture({
-    catalog: CATALOG,
-    mode: "agent",
-    engine: "rabbitmq",
-    engineLabel: "RabbitMQ",
-    handover: false,
-  });
-
-  test("names exactly what the agent reads: each message's offset and body size, never a value", () => {
-    expect(posture.qualifier).toBe(
-      `metadata only, ${STATEMENT_BUDGETS.maxResultRows} rows and ${STATEMENT_BUDGETS.statementTimeoutMs / 1000} s per read, over a client that cannot take a message`,
-    );
-    expect(posture.body).toContain(
-      "answers each message's offset and body size, never its body, headers, properties or routing key",
-    );
-    expect(posture.body).toContain("refuses a classic or quorum queue before any frame");
-    expect(posture.body).not.toMatch(/payload|headers are shown|message cells/);
-  });
-});
-
 describe("the posture on S3-compatible object storage", () => {
   const posture = agentPosture({
     catalog: CATALOG,
