@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "dfde7ce8d3dcc17c124ea922bcd16cec2703a9fce61ff6e05c8057f4a2770d69";
+export const MANIFEST_SCHEMA_SHA256 = "72b30ed70ba4b7d5b42a79ae76c3096b6e541742f16fb97b1328ce77cd364e24";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1220,7 +1220,7 @@ export interface AgentRequestRefusedNames {
 /** An operation a statement runs: words separated by single spaces, each a letter, then letters, digits, underscores, dots, colons or hyphens. */
 export type OperationName = string;
 
-/** One of core's engine-neutral readers of the operations a statement runs. names-no-operation: the language is a request language whose statements name no operation, so the reader names none. console-route: the language is the console the same engine states as data (editor.language.consoleData), and the reader names the class of the one route a statement matches, read with the console's own grammar; it names nothing, so the gate asks, for a statement the grammar refuses or whose path parameter, decoded, is not one plain segment. Under console-route, operations lists exactly the route classes other than read that ask, every such class a route of the table states among them, and maxTextBytes is the dialect's maxTextBytes. */
+/** One of core's engine-neutral readers of the operations a statement runs. names-no-operation: the language is a request language whose statements name no operation, so the reader names none. console-route: the language is the console the same engine states as data (editor.language.consoleData), and the reader names the class of the one route a statement matches, read with the console's own grammar; it names nothing, so the gate asks, for a statement the grammar refuses, whose path parameter, decoded, is not one plain segment, or whose canonical form, each path parameter percent-encoded from its decoded value as a package sends it, matches another route. Under console-route, operations lists exactly the route classes other than read that ask, every such class a route of the table states among them, and maxTextBytes is the dialect's maxTextBytes. */
 export type OperationReaderKind = "names-no-operation" | "console-route";
 
 /** The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans, its query dialect, the language its tabs are written and rendered in, and, where it states one, the pattern of the statements after which its object tree is re-read. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl and the SQL generator forms sqlGenerators. */

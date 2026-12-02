@@ -29,6 +29,7 @@ import {
   CONSOLE_ROUTE_TEXT_BYTES,
   consoleRouteLanguageData,
 } from "../../helpers/console-route-engine";
+import { consoleDataOf } from "../../helpers/console-stand-ins";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 const ENGINE = "acmeconsoleroute";
@@ -124,6 +125,42 @@ describe("the console-route reader", () => {
     // A segment that holds dots, percent-free, beside other characters is plain.
     expect(reader.read("GET /collections/a.b..c")).toEqual(["read"]);
     expect(reader.read("GET /collections/...")).toEqual(["read"]);
+  });
+
+  test("a path parameter that names a sibling literal route once encoded as a package sends it names nothing", () => {
+    // Two routes of one method: a parameter route stated as a read, and a literal sibling stated as destructive. The
+    // grammar matches a percent-encoded literal segment to the parameter route, but its decoded value, encoded as a
+    // package sends it, names the literal route, so the class the text matched does not vouch for the request sent.
+    const data = consoleDataOf(CONSOLE_ROUTE_SPEC, [
+      {
+        method: "POST",
+        template: "items/{id}",
+        op: "item",
+        class: "read",
+        params: { id: "name" },
+        query: {},
+        body: "none",
+      },
+      {
+        method: "POST",
+        template: "items/purge",
+        op: "purge",
+        class: "destructive",
+        params: {},
+        query: {},
+        body: "none",
+      },
+    ]);
+    const reader = consoleRouteReader(CONSOLE_ROUTE_MONACO_ID, data);
+    expect(reader.read("POST /items/purge")).toEqual(["destructive"]);
+    expect(reader.read("POST /items/other")).toEqual(["read"]);
+    for (const text of ["POST /items/%70urge", "POST /items/%70%75%72%67%65", "POST items/%70urge"]) {
+      expect([text, reader.read(text), reader.refuse(text)]).toEqual([text, undefined, undefined]);
+    }
+    // A name a package sends percent-encoded still reads as its route, written either way.
+    expect(reader.read("POST /items/%C3%A9")).toEqual(["read"]);
+    expect(reader.read("POST /items/\u00e9")).toEqual(["read"]);
+    expect(reader.read("POST /items/a%2Db")).toEqual(["read"]);
   });
 
   test("a statement language naming the console-route reader compiles to a row of the reader, its asking classes and the dialect's bound", () => {
