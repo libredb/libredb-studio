@@ -19,6 +19,10 @@ import type { QueryResult } from "@/lib/types";
 import { deadlineSignal } from "@libredb/provider-sdk/calls";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { withRecordingHostCore } from "../../helpers/recording-host-core";
+import { randomUUID } from "node:crypto";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { withCatalog, withEngineRecord } from "../../helpers/package-catalog";
 
 // The route reads every statement through the host core, so the file installs one, as the server's composition root
 // does.
@@ -170,6 +174,7 @@ const { loadInfluxCapture } = await import("../../helpers/influxdb-fixtures");
 const { recordingInfluxTransport } = await import("../../helpers/influxdb-transport");
 const { contextOn, EXECUTE_SLACK_MS, executeViews, queryTimeoutError } = await import("@/lib/api/editor-query");
 const { DEFAULT_QUERY_TIMEOUT } = await import("@/lib/db/types");
+const { LEGACY_STAND_IN } = await import("../../helpers/fake-legacy-provider");
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 const validConnection = {
@@ -194,14 +199,6 @@ const etcdConnection = {
   type: "etcd" as const,
   host: "localhost",
   port: 2379,
-};
-
-const redisConnection = {
-  id: "test-redis",
-  name: "Test Redis",
-  type: "redis" as const,
-  host: "localhost",
-  port: 6379,
 };
 
 const influxdbConnection = {
@@ -1071,8 +1068,8 @@ describe("POST /api/db/profile", () => {
   /**
    * A language this route writes no statement in is refused before anything is sent (#1085).
    *
-   * The route used to take every language that is not SQL for MongoDB, so a PromQL or a Redis
-   * connection was sent an `aggregate` document. Each refusal below is paired, in the same
+   * The route used to take every language that is not SQL for MongoDB, so a PromQL connection,
+   * or one in a JSON dialect of its own, was sent an `aggregate` document. Each refusal below is paired, in the same
    * test, with the same request against a provider the route CAN profile, whose statements do
    * run, so "nothing was sent" cannot pass because the request never reached a provider. The
    * table and column names are distinctive so the message can be shown not to echo them.
@@ -1122,25 +1119,54 @@ describe("POST /api/db/profile", () => {
   });
 
   test("refuses JSON in a dialect of its own, which is not the document the route builds", async () => {
-    const redisProvider = createMockProvider({
-      type: "redis",
-      capabilities: { queryLanguage: "json", queryDialect: "redis" },
+    // The legacy stand-in's record, its editor stating a JSON dialect of its own whose name is generated at run time and
+    // whose row offers no column profiling, and a provider speaking JSON in that dialect: no dialect row of Studio's
+    // holds the name, so the refusal is read from the record and the capabilities alone.
+    const dialect = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const catalog = withEngineRecord(
+      composeServerCatalog([], [], STUDIO_GRANT_REGISTER),
+      LEGACY_STAND_IN.type,
+      (engine) => ({
+        ...engine,
+        client: {
+          ...engine.client,
+          editor: {
+            ...engine.client.editor,
+            dialect: {
+              tabType: dialect,
+              offersColumnProfiling: false,
+              offersCodeGeneration: false,
+              offersCountQuery: false,
+              offersSqlExport: false,
+              historyMask: null,
+              generators: null,
+            },
+          },
+        },
+      }),
+    );
+    const dialectProvider = createMockProvider({
+      type: LEGACY_STAND_IN.type,
+      // A name no dialect row of Studio's holds, so the union of Studio's names does not type it.
+      capabilities: { queryLanguage: "json", queryDialect: dialect as never },
     });
     const mongoProvider = createMockProvider({ type: "mongodb", capabilities: { queryLanguage: "json" } });
-    mockGetOrCreateProvider.mockResolvedValueOnce(redisProvider);
+    mockGetOrCreateProvider.mockResolvedValueOnce(dialectProvider);
     mockGetOrCreateProvider.mockResolvedValueOnce(mongoProvider);
     const address = { tablePath: ["refusal_probe_prefix"], columns: ["refusal_probe_field"] };
-    const body = { connection: redisConnection, ...address };
+    const body = { connection: { ...validConnection, type: LEGACY_STAND_IN.type }, ...address };
 
-    const refused = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
+    const refused = await withCatalog(catalog, () =>
+      POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never),
+    );
     const data = await parseResponseJSON<{ error: string; code: string }>(refused);
 
     expect(refused.status).toBe(400);
     expect(data.code).toBe("CONFIG_ERROR");
-    expect(data.error).toContain('"json" in the redis dialect');
+    expect(data.error).toContain(`"json" in the ${dialect} dialect`);
     expect(data.error).not.toContain("refusal_probe_prefix");
     expect(data.error).not.toContain("refusal_probe_field");
-    expect(redisProvider.query).not.toHaveBeenCalled();
+    expect(dialectProvider.query).not.toHaveBeenCalled();
 
     // The control: MongoDB's JSON, with no dialect, is profiled with its two statements.
     const control = { connection: mongoConnection, ...address };
