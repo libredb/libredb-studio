@@ -30,7 +30,7 @@ import { setEgressFlag } from "../helpers/egress-flag";
 import { oxiaConnection } from "../helpers/oxia-connection";
 
 /** The legacy engines whose connections dial through core's gRPC binding. */
-const GRPC_ENGINES: readonly DatabaseType[] = ["etcd", "milvus", "oxia", "spark"];
+const GRPC_ENGINES: readonly DatabaseType[] = ["etcd", "oxia", "spark"];
 
 const original = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
 

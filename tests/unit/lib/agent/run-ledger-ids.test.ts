@@ -56,7 +56,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   libredbkv: true,
   influxql: true,
   cypher: true,
-  milvusrpc: true,
   rediscli: true,
   etcdctl: true,
   oxiacli: true,

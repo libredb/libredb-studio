@@ -250,7 +250,6 @@ describe("the statement-read operations", () => {
       "influxql.query.read",
       "kubectl.query.read",
       "libredbkv.query.read",
-      "milvusrpc.query.read",
       "mongo.query.read",
       "netconfrpc.query.read",
       "opcuaread.query.read",
