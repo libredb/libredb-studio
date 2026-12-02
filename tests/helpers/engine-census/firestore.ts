@@ -76,4 +76,6 @@ export const census = {
   editorLanguage: { id: "firestore", accent: "border-hue-pink-alt/40", formats: false, console: false },
   maskingExemptReach: null,
   seedOnlyRefusals: null,
+  fieldRuleBaseOverrides: null,
+  groundingWalkScope: null,
 } satisfies EngineCensus;

@@ -849,27 +849,6 @@ export const KUBERNETES_FIELD_HINTS: Readonly<Partial<Record<ConnectionField, st
 );
 
 /**
- * RabbitMQ's form checks, in the provider's own sentences, as its declaration states them. The provider module is
- * server code the dialog cannot import, so each pattern is a copy of `readAmqpPort` and `readPathPrefix` in
- * src/lib/db/providers/stream/rabbitmq/connection-options.ts, and tests/unit/lib/db-ui-config.test.ts holds each copy
- * to the provider's rule over the same values. A field holding null holds no value, as the provider reads it. The
- * provider names the exact Path prefix shape it refuses; the dialog's one pattern names all of them at once.
- */
-export const RABBITMQ_FIELD_RULES: Readonly<Partial<Record<ConnectionField, ConnectionFieldRule>>> = declaredMember(
-  "rabbitmq",
-  "fieldRules",
-);
-
-/**
- * The sentences the connection dialog draws under RabbitMQ's fields, as its declaration states them, exported so the
- * docs can be held to them.
- */
-export const RABBITMQ_FIELD_HINTS: Readonly<Partial<Record<ConnectionField, string>>> = declaredMember(
-  "rabbitmq",
-  "fieldHints",
-);
-
-/**
  * The values a new form of `config` holds when its engine is chosen: the empty box for every field, except a select
  * the engine takes whose control offers no None choice, which starts at a value the engine declares, its absent value
  * (`fieldDefaults`) where it declares one, else its first choice (`fieldOptions`, which the manifest schema holds to at

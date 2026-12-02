@@ -70,7 +70,21 @@ const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 /** A planted package engine whose agent credential is a secret and whose fields take a user. */
 const PLANTED_FORM_ENGINE = "acmesecretuser";
 
-/** Installs Studio's catalog with {@link PLANTED_FORM_ENGINE} served, its register row granting the secret form. */
+/** A planted package engine whose agent credential is a pair and which declares one published default pair. */
+const PLANTED_PAIR_ENGINE = "acmedefaultpair";
+
+/** The published default pair {@link PLANTED_PAIR_ENGINE} warns about, its password generated at run time. */
+const PLANTED_DEFAULT_PAIR = {
+  kind: "pair",
+  user: "acmeadmin",
+  password: randomUUID(),
+  message: `acmeadmin is Acme's default administrator (${randomUUID()}).`,
+} as const;
+
+/**
+ * Installs Studio's catalog with {@link PLANTED_FORM_ENGINE} served, its register row granting the secret form, and
+ * {@link PLANTED_PAIR_ENGINE} beside it, its register row granting the pair form.
+ */
 function installSecretBesideUser(): void {
   const secret = { form: "secret", supersededBy: [] } as const;
   const pkg = admittedFor(
@@ -81,7 +95,16 @@ function installSecretBesideUser(): void {
     }),
   );
   const row = packageRow(pkg, PLANTED_FORM_ENGINE, { agentCredentialForm: "token", agentCredential: secret });
-  installServerCatalog(composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([row])));
+  const pair = plantedAgentCredential("pair");
+  const pairPkg = admittedFor(
+    `acme-${PLANTED_PAIR_ENGINE}`,
+    admittedManifest(PLANTED_PAIR_ENGINE, (engine) => {
+      pair.edit(engine);
+      engine.connection.credentialWarnings = [{ ...PLANTED_DEFAULT_PAIR }];
+    }),
+  );
+  const pairRow = packageRow(pairPkg, PLANTED_PAIR_ENGINE, pair.row);
+  installServerCatalog(composeServerCatalog([pkg, pairPkg], [], STUDIO_GRANT_REGISTER.withPackageRows([row, pairRow])));
 }
 
 pinMcpTestEnvironment();
@@ -214,7 +237,14 @@ describe("a seed's agent secret", () => {
       { ...AGENT_SEED, agentUser: undefined },
       { ...AGENT_SEED, type: "qdrant", user: undefined },
       { ...AGENT_SEED, connectionString: "${LEAK_TEST_URL}" },
-      { ...AGENT_SEED, agentUser: "guest", agentPassword: "guest", type: "rabbitmq", password: "${P}", user: MARKER },
+      {
+        ...AGENT_SEED,
+        agentUser: PLANTED_DEFAULT_PAIR.user,
+        agentPassword: PLANTED_DEFAULT_PAIR.password,
+        type: PLANTED_PAIR_ENGINE,
+        password: "${P}",
+        user: MARKER,
+      },
       { ...AGENT_SEED, managed: false },
       { ...AGENT_SEED, type: "elasticsearch", apiKeyId: "${LEAK_TEST_KEY_ID}" },
       { ...AGENT_SEED, type: PLANTED_FORM_ENGINE, agentUser: undefined, user: "owner" },

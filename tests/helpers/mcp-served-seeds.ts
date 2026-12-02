@@ -10,7 +10,6 @@ import { servingStatementArms } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseType } from "@/lib/types";
 import { TEST_TOKEN } from "./kubernetes-connection";
 import type { SeedEntry } from "./mcp-fixtures";
-import { RABBITMQ_TEST_PASSWORD } from "./rabbitmq-connection";
 
 const HOST = "127.0.0.1";
 const STAND_IN = ["not", "a", "real", "secret"].join("-");
@@ -44,7 +43,7 @@ function servedSeedFields(dir: string): Partial<Record<DatabaseType, SeedFields>
     milvus: { host: HOST, port: 19530 },
     redis: { host: HOST, port: 6379, user: "reader", password: STAND_IN },
     etcd: { host: "etcd.test", port: 2379, user: "reader", password: STAND_IN },
-    rabbitmq: { host: HOST, port: 15672, user: "studio-reader", password: RABBITMQ_TEST_PASSWORD },
+    rabbitmq: { host: HOST, port: 15672, user: "studio-reader", password: STAND_IN },
     kafka: { host: "broker.example", port: 9092 },
     s3: { host: HOST, port: 9000, user: OWN_KEY, password: STAND_IN, agentUser: READ_KEY, agentPassword: STAND_IN },
     snmp: { host: HOST, port: 161, password: STAND_IN },

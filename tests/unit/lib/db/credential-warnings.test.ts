@@ -291,23 +291,3 @@ describe("publishedDefaultPairWarning", () => {
     expect(publishedDefaultPairWarning("druid", {})).toBeUndefined();
   });
 });
-
-/**
- * The RabbitMQ row: the official image's guest account is an administrator it accepts from any host, so the pair
- * warns in the dialog and refuses a read-only seed.
- */
-describe("the rabbitmq row", () => {
-  const GUEST_SENTENCE =
-    "Credential warning: guest/guest is RabbitMQ's default administrator, which the official Docker image accepts from any host; create a user for Studio (studio-reader) instead.";
-
-  test("the guest pair warns with its framed sentence and refuses a read-only seed", () => {
-    expect(credentialWarningFor(warningsOf("rabbitmq"), { user: "guest", password: "guest" })).toBe(GUEST_SENTENCE);
-    expect(readOnlySeedRefusal("rabbitmq", { user: "guest", password: "guest" })).toBe(GUEST_SENTENCE);
-  });
-
-  test("the guest user with another password, and the recommended user, do not warn", () => {
-    expect(credentialWarningFor(warningsOf("rabbitmq"), { user: "guest", password: "rotated-secret" })).toBeUndefined();
-    expect(credentialWarningFor(warningsOf("rabbitmq"), { user: "studio-reader", password: "guest" })).toBeUndefined();
-    expect(readOnlySeedRefusal("rabbitmq", { user: "studio-reader", password: "" })).toBeUndefined();
-  });
-});

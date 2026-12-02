@@ -73,4 +73,6 @@ export const census = {
   editorLanguage: { id: "qdrant", accent: "border-hue-pink/40", formats: true, console: true },
   maskingExemptReach: null,
   seedOnlyRefusals: null,
+  fieldRuleBaseOverrides: null,
+  groundingWalkScope: null,
 } satisfies EngineCensus;

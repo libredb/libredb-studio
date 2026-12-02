@@ -1256,7 +1256,11 @@ describe("the committed declarations", () => {
     expect(authored("libredb").location).toBe("embedded");
     expect(authored("libredb").connection.connectBudgetMs).toBeNull();
     expect(authored("opcua").connection.seedOnly).toEqual(declared("opcua").connection.seedOnly);
-    expect(authored("rabbitmq").connection.refused).toEqual(declared("rabbitmq").connection.refused);
+    // Every engine's refused list is authored as it is declared; vacuity: some engine refuses a field.
+    expect(
+      differing((type, declaration) => sameValue(authored(type).connection.refused, declaration.connection.refused)),
+    ).toEqual([]);
+    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).connection.refused.length > 0)).toBe(true);
     expect(authored("s3").connection.credentialWarnings).toEqual(declared("s3").connection.credentialWarnings);
     expect(authored("db2").connection.readsTrustMaterial).toBe(true);
     expect(authored("mongodb").connection.connectionString).toEqual({
@@ -2727,7 +2731,9 @@ describe("the census", () => {
       );
 
     expect(differing((type, d) => sameValue(fromDeclaration(d), fromForm(type)))).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.fieldRules.length > 0).length).toBe(6);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.fieldRules.length > 0).length).toBe(
+      legacyEngineIds().filter((id) => censusOf(id).fieldRuleBaseOverrides !== null).length,
+    );
   });
 
   test("a form whose rules are read from the declaration refuses exactly what the connection form refuses", () => {

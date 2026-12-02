@@ -220,8 +220,9 @@ describe("a data-declared language in the language registries", () => {
     // The load check, read on the module languages this build holds: every language but the declared ones.
     const modules = Object.keys(MODULE_CLIENT_PACKS);
     expect(declaredAgentLanguages([ACMEREAD, ACMEPLAIN], modules).map(({ id }) => id as string)).toEqual(["acmeread"]);
-    expect(() => declaredAgentLanguages([acmereadData("rabbitread")], modules)).toThrow(
-      'The statement language "rabbitread" is declared as data and is also a module language of this build.',
+    expect(modules.length).toBeGreaterThan(0);
+    expect(() => declaredAgentLanguages([acmereadData(modules[0])], modules)).toThrow(
+      `The statement language "${modules[0]}" is declared as data and is also a module language of this build.`,
     );
     expect(() => declaredAgentLanguages([ACMEREAD, acmereadData()], modules)).toThrow(
       'The statement language "acmeread" is declared as data twice.',

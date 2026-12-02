@@ -2,22 +2,15 @@
  * The socket dials take the egress decision their provider was built with (FND-2 slice 2b-2, docs/SECURITY.md row
  * 0.6).
  *
- * NETCONF and RabbitMQ's AMQP each open their own socket through the shared rule,
- * `socketEgress` in `src/lib/db/http/egress-policy.ts`, which decides by the decision it is handed and reads no
- * setting. Each provider here is built directly, as a test or a live script builds it outside Studio's factory, with a
- * decision the test hands it, and dials a TCP listener on 127.0.0.1 that counts and closes every connection. Where the
- * variable is written, it is written to the opposite of the decision handed, so a dial that read it would fail the case.
+ * NETCONF opens its own socket through the shared rule, `socketEgress` in `src/lib/db/http/egress-policy.ts`, which
+ * decides by the decision it is handed and reads no setting. The provider here is built directly, as a test or a live
+ * script builds it outside Studio's factory, with a decision the test hands it, and dials a TCP listener on 127.0.0.1
+ * that counts and closes every connection. Where the variable is written, it is written to the opposite of the
+ * decision handed, so a dial that read it would fail the case.
  *
  * The agent read of an agent-mode handle dials through the same rule with the same decision, by a path of its own in
- * NETCONF (a fresh session per read), while RabbitMQ's stream read is the one above. That read is driven here too, and
- * the last cases pin what the rule refuses whatever decision is handed (a link-local literal), and that a name is
- * checked at the lookup the socket dials through.
- *
- * RabbitMQ dials AMQP only for a stream read, so its operation is `connect()` over a recorded management API, then the
- * stream read.
- * Its management origin checks a literal host by the same handed decision inside `connect()`, so a blocking decision at
- * 127.0.0.1 is refused there; the row that dials the name localhost passes that origin and is the one that reaches the
- * AMQP dial.
+ * NETCONF (a fresh session per read). That read is driven here too, and the last case pins what the rule refuses
+ * whatever decision is handed (a link-local literal).
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
@@ -31,14 +24,10 @@ import {
 } from "@/lib/db/http/egress-policy";
 import { NETCONF_AGENT_FAILURE_SENTENCES } from "@/lib/db/providers/network/netconf/agent-read";
 import { type DeviceReader, NetconfProvider } from "@/lib/db/providers/network/netconf/index";
-import { RabbitMQProvider } from "@/lib/db/providers/stream/rabbitmq/index";
-import { routeTarget } from "@/lib/db/providers/stream/rabbitmq/management/routes";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
 import type { DatabaseConnection, DatabaseProvider, EgressDecision, ReadOnlyStatementBudget } from "@/lib/db/types";
 import { ALLOWS_PRIVATE_HOSTS, BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { setEgressFlag } from "../../../helpers/egress-flag";
-import { type ManagementStub, createManagementStub } from "../../../helpers/rabbitmq-management-stub";
-import { rabbitmqConnection } from "../../../helpers/rabbitmq-connection";
 
 const original = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
 
@@ -46,8 +35,7 @@ const original = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
  * A TCP listener on 127.0.0.1 that counts and closes every connection, and says when a given number have arrived.
  *
  * It also holds the same port on ::1, with a twin counting into the same record, so a dial to "localhost" reaches it
- * whichever family the name resolves to first: `listen`'s docblock in `tests/unit/db/rabbitmq/amqp/dial.test.ts` says
- * why a runner can resolve ::1 first, and what another file's ::1 socket on the same port number would do to the dial.
+ * whichever family the name resolves to first.
  */
 interface CountingListener {
   readonly port: number;
@@ -126,36 +114,10 @@ async function countingListener(): Promise<CountingListener> {
   }
 }
 
-function stubKey(target: ReturnType<typeof routeTarget>): string {
-  const query = [...(target.params ?? new URLSearchParams())]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, value]) => `${name}=${value}`)
-    .join("&");
-  return query === "" ? `GET ${target.pathname}` : `GET ${target.pathname}?${query}`;
-}
-
-/** whoami and the version overview, which connect() reads, then the type check of `/` `orders` as a stream. */
-function connectedStub(): ManagementStub {
-  const stub = createManagementStub();
-  stub.answer(stubKey(routeTarget("whoami", {}, "")), {
-    status: 200,
-    body: '{"name":"studio-reader","tags":["management"]}',
-  });
-  stub.answer(stubKey(routeTarget("overview-version", {}, "")), {
-    status: 200,
-    body: '{"rabbitmq_version":"4.3.6","product_name":"RabbitMQ"}',
-  });
-  stub.answer(stubKey(routeTarget("stream-type", { vhost: "/", name: "orders" }, "")), {
-    status: 200,
-    body: JSON.stringify({ type: "stream", online: ["rabbit@a"], members: ["rabbit@a"] }),
-  });
-  return stub;
-}
-
 /** The build context a case hands: a decision, or none at all. */
 type Context = { readonly egress?: EgressDecision };
 
-/** A provider of one of the two, built directly with `context`, and the operation of it that dials. */
+/** A provider built directly with `context`, and the operation of it that dials. */
 interface Built {
   readonly provider: DatabaseProvider;
   readonly dial: () => Promise<unknown>;
@@ -181,15 +143,6 @@ const BUILDS: readonly [string, Build][] = [
       };
       const provider = new NetconfProvider(config, {}, context);
       return { provider, dial: () => provider.connect() };
-    },
-  ],
-  [
-    "RabbitMQ",
-    (host, port, context) => {
-      const config = rabbitmqConnection({ host, amqpPort: String(port), password: crypto.randomUUID() });
-      const provider = new RabbitMQProvider(config, {}, context, { managementTransport: connectedStub().factory });
-      const read = JSON.stringify({ vhost: "/", stream: "orders" });
-      return { provider, dial: () => provider.connect().then(() => provider.query(read)) };
     },
   ],
 ];
@@ -373,32 +326,4 @@ describe("where a socket dial may connect, whatever the decision allows or block
     expect(failure).toBeInstanceOf(DatabaseConfigError);
     expect((failure as Error).message).toBe(LINK_LOCAL_HOST);
   });
-
-  test.each([
-    [
-      "RabbitMQ",
-      (port: number) => {
-        const config = rabbitmqConnection({ host: "localhost", amqpPort: String(port), password: crypto.randomUUID() });
-        const provider = new RabbitMQProvider(
-          config,
-          {},
-          { egress: BLOCKS_PRIVATE_HOSTS },
-          { managementTransport: connectedStub().factory },
-        );
-        const read = JSON.stringify({ vhost: "/", stream: "orders" });
-        return { provider, dial: () => provider.connect().then(() => provider.query(read)) };
-      },
-      BLOCKED_HOST,
-    ],
-  ] as const)(
-    "%s handed a blocking decision refuses the name localhost at the lookup the socket dials through, so no socket reaches the listener",
-    async (_name, build, sentence) => {
-      setEgressFlag(undefined);
-      const listener = await countingListener();
-      const failure = await dialled(build(listener.port));
-      expect(failure).toBeInstanceOf(Error);
-      expect((failure as Error).message).toBe(sentence);
-      expect(listener.accepted()).toBe(0);
-    },
-  );
 });

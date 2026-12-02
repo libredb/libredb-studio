@@ -117,4 +117,6 @@ export const census = {
   editorLanguage: { id: "kubectl", accent: "border-hue-teal-alt/40", formats: false, console: false },
   maskingExemptReach: null,
   seedOnlyRefusals: null,
+  fieldRuleBaseOverrides: {},
+  groundingWalkScope: "one level",
 } satisfies EngineCensus;

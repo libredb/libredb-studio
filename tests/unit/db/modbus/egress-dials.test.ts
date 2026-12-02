@@ -3,7 +3,7 @@
  * moved here each as a one-row `test.each` under its describe path, so the printed title is the same, with its inputs
  * and assertions kept, and the counting listener, `connection`, `modbusConfig`, `AGENT` and `budget` helpers copied.
  * The rule over every socket dial (`socketEgress` in src/lib/db/http/egress-policy.ts) stays held in that file, on
- * NETCONF's and RabbitMQ's rows, and by tests/unit/db/http/socket-egress.test.ts. Modbus's switch removes
+ * NETCONF's rows, and by tests/unit/db/http/socket-egress.test.ts. Modbus's switch removes
  * tests/unit/db/modbus/ whole and names each title here in its case table.
  *
  * Each provider here is built directly with a decision the test hands it, and dials a TCP listener on 127.0.0.1 that

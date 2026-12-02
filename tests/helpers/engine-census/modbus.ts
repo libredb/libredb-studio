@@ -93,4 +93,6 @@ export const census = {
     registerMap:
       "registerMap is Modbus only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove registerMap from this connection.",
   },
+  fieldRuleBaseOverrides: null,
+  groundingWalkScope: null,
 } satisfies EngineCensus;

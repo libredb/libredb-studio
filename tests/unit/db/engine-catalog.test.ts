@@ -387,11 +387,30 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
     // A refused list becomes a record in list order, a seed-only scope becomes kind with its templates kept, and an
     // engine with warnings holds them member by member.
-    const rows = projectConnectionTables([admitted("rabbitmq"), admitted("elasticsearch"), admitted("qdrant")]);
-    expect(Object.entries(rows.refused.rabbitmq)).toEqual(
-      admitted("rabbitmq").connection.refused.map(({ field, refusal }) => [field, refusal]),
+    // The planted engine refuses fields it does not take and warns on one pair, its password generated at run time.
+    const refusing = planted("acmerefused", (engine) => {
+      engine.connection = {
+        ...engine.connection,
+        refused: [
+          { field: "apiPath", refusal: `Acme takes no API path ${crypto.randomUUID()}` },
+          { field: "namespaces", refusal: `Acme takes no namespaces ${crypto.randomUUID()}` },
+          { field: "tlsServerName", refusal: `Acme takes no TLS server name ${crypto.randomUUID()}` },
+        ],
+        credentialWarnings: [
+          {
+            kind: "pair",
+            user: "acmeadmin",
+            password: crypto.randomUUID(),
+            message: `A default pair ${crypto.randomUUID()}`,
+          },
+        ],
+      } as never;
+    });
+    const rows = projectConnectionTables([refusing, admitted("elasticsearch"), admitted("qdrant")]);
+    expect(Object.entries(rows.refused.acmerefused)).toEqual(
+      refusing.connection.refused.map(({ field, refusal }) => [field, refusal]),
     );
-    expect(Object.keys(rows.refused.rabbitmq)).toEqual(["database", "namespaces", "tlsServerName"]);
+    expect(Object.keys(rows.refused.acmerefused)).toEqual(["apiPath", "namespaces", "tlsServerName"]);
     const seedOnly = admitted("elasticsearch").connection.seedOnly;
     if (seedOnly === null) throw new Error("elasticsearch declares no seed-only fields");
     expect(rows.seedOnly.elasticsearch).toEqual({
@@ -402,14 +421,19 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     });
     expect(rows.seedOnly.elasticsearch?.projectionRefusal).toContain('"{id}" of type "{type}"');
     expect(rows.credentialWarnings).toEqual({
+      acmerefused: refusing.connection.credentialWarnings,
       qdrant: admitted("qdrant").connection.credentialWarnings,
-      rabbitmq: admitted("rabbitmq").connection.credentialWarnings,
     });
     expect(rows.credentialWarnings.qdrant?.map((warning) => Object.keys(warning))).toEqual([
       ["kind", "noExp", "access", "message"],
       ["kind", "message"],
     ]);
-    expect(Object.keys(rows.credentialWarnings.rabbitmq?.[0] ?? {})).toEqual(["kind", "user", "password", "message"]);
+    expect(Object.keys(rows.credentialWarnings.acmerefused?.[0] ?? {})).toEqual([
+      "kind",
+      "user",
+      "password",
+      "message",
+    ]);
 
     // Frozen at every level: each table, each row, each warning and its access list.
     const frozen = (value: unknown): boolean =>

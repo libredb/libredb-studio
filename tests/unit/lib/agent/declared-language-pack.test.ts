@@ -28,8 +28,7 @@ import {
 import { composeDeclaredMcpFacet, declaredMcpFacets } from "@/lib/agent/languages/declared-mcp";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
 import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-read";
-import { agentLanguageMcpFacets, type AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
-import { RABBITREAD_MCP_FACET } from "@/lib/agent/languages/rabbitread/mcp";
+import { agentLanguageMcpFacets, type AgentLanguageMcpFacet, MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { servedClientPacks } from "@/lib/agent/languages/server";
 import { canonicalText, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
@@ -199,14 +198,25 @@ describe("the composer of a data-declared language", () => {
     expect(facet.words.reached).toBe(client.copy.reached);
     expect(issuesOf(facet.statementInput, "")).toEqual([["too_small", "statement cannot be empty"]]);
     expect(issuesOf(facet.statementInput, '{"read":"topics"}')).toEqual([]);
-    // Each member Studio fixes is what rabbitread's module states, and what the facet composed from another language's
-    // declared data holds, member for member: the out-of-tree fixture's listget, read from its manifest.
+    // Each member Studio fixes is what every module language's facet holds that is fenced by its admission, takes its
+    // statement as text, as a declared language's does, and states no optional member; and what the facet composed from
+    // another language's declared data holds, member for member: the out-of-tree fixture's listget, read from its
+    // manifest.
     const fixture = JSON.parse(
       readFileSync(path.join(import.meta.dir, "../../../fixtures/out-of-tree-provider/libredb-provider.json"), "utf8"),
     );
     const listget = composeDeclaredMcpFacet(fixture.engines[0].statementLanguageData.agent);
     if (listget === null) throw new Error("the fixture's listget states no MCP statement tool");
-    for (const moduleFacet of [listget, RABBITREAD_MCP_FACET] as readonly AgentLanguageMcpFacet[]) {
+    const plainModuleFacets = Object.values(agentLanguageMcpFacets()).filter(
+      (moduleFacet) =>
+        moduleFacet !== null &&
+        MODULE_MCP_TOOLS.includes(moduleFacet.tool) &&
+        moduleFacet.fence === "language-admission" &&
+        moduleFacet.statementInput.safeParse("x").success &&
+        !["leastTimeout", "answersWarnings", "withholdsDatabase"].some((member) => member in moduleFacet),
+    );
+    expect(plainModuleFacets.length).toBeGreaterThan(0);
+    for (const moduleFacet of [listget, ...plainModuleFacets] as readonly AgentLanguageMcpFacet[]) {
       for (const member of ["takesDatabase", "strictInput", "paging", "fence"] as const) {
         expect<{ member: string; value: unknown }>({ member, value: facet[member] }).toEqual({
           member,
@@ -433,7 +443,10 @@ describe("the composer of a data-declared language", () => {
     const moduleTools = Object.values(agentLanguageMcpFacets()).flatMap((facet) =>
       facet === null ? [] : [facet.tool],
     );
-    expect(moduleTools).toContain("run_rabbitmq_read");
+    // A module language's own tool, the first one that is not the SQL statement tool.
+    const moduleTool = MODULE_MCP_TOOLS.find((tool) => tool !== "run_read_query");
+    expect(moduleTool).toBeString();
+    expect<readonly string[]>(moduleTools).toContain(moduleTool as string);
     expect(moduleTools).toContain("run_read_query");
     const declaring = (id: string, tool: string | null): DeclaredAgentLanguage => {
       const agent = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
@@ -457,7 +470,7 @@ describe("the composer of a data-declared language", () => {
       acmetwo: null,
     });
 
-    for (const tool of ["run_rabbitmq_read", "run_read_query"]) {
+    for (const tool of [moduleTool as string, "run_read_query"]) {
       expect(() => declaredMcpFacets([declaring("acmeread", tool)], moduleTools)).toThrow(
         `The MCP statement tool "${tool}" is declared as data and is also a module language's tool of this build.`,
       );

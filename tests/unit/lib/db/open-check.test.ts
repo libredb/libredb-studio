@@ -561,9 +561,14 @@ describe("the one ordered open check", () => {
 });
 
 describe("a connection that sets a field its engine refuses is refused, to connect, with the sentence its record states (FND-2 slice 6c)", () => {
-  const RABBITMQ = LEGACY_ENGINES.get("rabbitmq") as EngineRecord;
+  /** The package record with a crafted refused row of three fields, each sentence generated at run time. */
+  const refused: Readonly<Record<string, string>> = Object.freeze({
+    database: `No database here (${randomUUID()}).`,
+    namespaces: `No namespaces here (${randomUUID()}).`,
+    tlsServerName: `No TLS server name here (${randomUUID()}).`,
+  });
+  const REFUSING = crafted(PACKAGE, { connection: Object.freeze({ ...PACKAGE.connection, refused }) });
   const POSTGRES = LEGACY_ENGINES.get("postgres") as EngineRecord;
-  const refused: Readonly<Record<string, string>> = RABBITMQ.connection.refused;
 
   /** The sentence the open check refuses `fields` of `engine` with, to connect, or undefined when it opens. */
   function refusedWith(engine: EngineRecord, fields: Record<string, unknown>): string | undefined {
@@ -576,20 +581,20 @@ describe("a connection that sets a field its engine refuses is refused, to conne
   }
 
   test("the first set field in the row's order answers its sentence", () => {
-    expect(refusedWith(RABBITMQ, { tlsServerName: "a", database: "b" })).toBe(refused.database);
-    expect(refusedWith(RABBITMQ, { tlsServerName: "a", namespaces: "b" })).toBe(refused.namespaces);
-    expect(refusedWith(RABBITMQ, { tlsServerName: "a" })).toBe(refused.tlsServerName);
+    expect(refusedWith(REFUSING, { tlsServerName: "a", database: "b" })).toBe(refused.database);
+    expect(refusedWith(REFUSING, { tlsServerName: "a", namespaces: "b" })).toBe(refused.namespaces);
+    expect(refusedWith(REFUSING, { tlsServerName: "a" })).toBe(refused.tlsServerName);
   });
 
   test("undefined, null and empty text are not set", () => {
     for (const value of [undefined, null, ""]) {
-      expect(refusedWith(RABBITMQ, { database: value, namespaces: value, tlsServerName: value })).toBeUndefined();
+      expect(refusedWith(REFUSING, { database: value, namespaces: value, tlsServerName: value })).toBeUndefined();
     }
-    expect(refusedWith(RABBITMQ, {})).toBeUndefined();
+    expect(refusedWith(REFUSING, {})).toBeUndefined();
   });
 
   test("whitespace, zero, false and an object are set", () => {
-    for (const value of [" ", 0, false, {}]) expect(refusedWith(RABBITMQ, { database: value })).toBe(refused.database);
+    for (const value of [" ", 0, false, {}]) expect(refusedWith(REFUSING, { database: value })).toBe(refused.database);
   });
 
   test("an engine whose row is empty answers undefined, whatever the connection holds", () => {

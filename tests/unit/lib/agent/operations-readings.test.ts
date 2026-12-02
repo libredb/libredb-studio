@@ -24,6 +24,7 @@ import type { DatabaseType, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 
@@ -121,7 +122,7 @@ describe("the inspect_operations definition a run is offered", () => {
   });
 
   test("a run in another workflow is handed its variant's tools, with no inspect_operations to narrow", () => {
-    const tools = selectAgentTools({ mode: "agent", workflowType: "investigation", engine: "rabbitmq" });
+    const tools = selectAgentTools({ mode: "agent", workflowType: "investigation", engine: LEGACY_STAND_IN.type });
 
     expect(tools.map((tool) => tool.name)).not.toContain("inspect_operations");
   });
@@ -185,7 +186,6 @@ function readingHarness(engine: DatabaseType | undefined, type: DatabaseType) {
 }
 
 const REFUSED: readonly (readonly [DatabaseType, string, string])[] = [
-  ["rabbitmq", "sessions", '"sessions" is not a reading the RabbitMQ connection offers agent mode; it offers health.'],
   [
     "trino",
     "index-stats",
@@ -220,7 +220,7 @@ describe("inspectOperationsTool on a run's recorded engine", () => {
   );
 
   test("a kind the engine offers is acquired and read", async () => {
-    const h = readingHarness("rabbitmq", "rabbitmq");
+    const h = readingHarness(LEGACY_STAND_IN.type, LEGACY_STAND_IN.type);
 
     const outcome = await inspectOperationsTool(h.context, { kind: "health" });
 
@@ -238,21 +238,8 @@ describe("inspectOperationsTool on a run's recorded engine", () => {
     expect(h.acquireProvider).toHaveBeenCalledTimes(1);
   });
 
-  test("a context without an engine on rabbitmq asking for a kind whose panel rabbitmq's row does not offer is refused as KIND_UNSUPPORTED_BY_PROVIDER, its member never called", async () => {
-    // A run recorded before the engine field is offered every kind, but its reading is read through the host core,
-    // which refuses a panel the session's engine does not offer, so the provider's own member is never reached.
-    const h = readingHarness(undefined, "rabbitmq");
-
-    const outcome = await inspectOperationsTool(h.context, { kind: "sessions" });
-
-    if (outcome.kind !== "refused") throw new Error("expected refused");
-    expect(outcome.refusal).toMatchObject({ class: "reading-refused", reasonCode: "KIND_UNSUPPORTED_BY_PROVIDER" });
-    expect(h.acquireProvider).toHaveBeenCalledTimes(1);
-    expect(h.read).not.toHaveBeenCalled();
-  });
-
   test("a kind that is no reading at all is still refused as invalid input, before the engine is asked", async () => {
-    const h = readingHarness("rabbitmq", "rabbitmq");
+    const h = readingHarness(LEGACY_STAND_IN.type, LEGACY_STAND_IN.type);
 
     const outcome = await inspectOperationsTool(h.context, { kind: "locks" });
 
