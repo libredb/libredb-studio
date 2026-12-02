@@ -1,0 +1,1087 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "readOnly"
+        ]
+      },
+      "cancel": "offered",
+      "endScope": "not-offered",
+      "transaction": "not-offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "offered",
+      "keyScan": "not-offered"
+    },
+    "maintenance": {
+      "run": "not-offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "qdrant",
+      "displayName": "Qdrant",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "password"
+        ],
+        "declaredFields": [],
+        "defaults": {
+          "port": 6333
+        },
+        "seedOnly": null,
+        "refused": [
+          {
+            "field": "user",
+            "refusal": "Qdrant has no user name: clear the connection's user, and put the API key or JWT in the password. Nothing was sent."
+          }
+        ],
+        "connectionString": {
+          "accepted": false,
+          "dialogOffersUri": false,
+          "scheme": null,
+          "urlTls": null,
+          "paste": null,
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": [
+            "disable",
+            "require",
+            "verify-system",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": true
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": {
+          "form": "secret",
+          "supersededBy": []
+        },
+        "dialog": {
+          "order": null,
+          "labels": [
+            {
+              "field": "password",
+              "text": "API key or JWT"
+            }
+          ],
+          "hints": [
+            {
+              "field": "host",
+              "text": "A name or address, or a pasted http:// or https:// address such as http://localhost:6333, which is split into Host and Port. Studio dials this REST port only, never Qdrant's gRPC port 6334 or its cluster port 6335."
+            },
+            {
+              "field": "password",
+              "text": "Qdrant receives the API key or JWT on every request, so a key needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection. A read-only or collection-scoped key with an expiry is the safest choice."
+            }
+          ],
+          "placeholders": [],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [
+          "http",
+          "https"
+        ],
+        "credentialWarnings": [
+          {
+            "kind": "jwt",
+            "noExp": true,
+            "access": [
+              "m",
+              "absent"
+            ],
+            "message": "This token declares no expiry, or manage access to the whole server, so it stays valid, and as powerful, until the server's key changes. Prefer a read-only or collection-scoped key with an expiry."
+          },
+          {
+            "kind": "no-secret",
+            "message": "A Qdrant server without an API key, its default, accepts any key or none, so a read-only seed without a key promises a boundary the server does not keep."
+          }
+        ],
+        "fieldRules": [],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "offered",
+          "performance": "not-offered",
+          "slowQueries": "not-offered",
+          "activeSessions": "not-offered",
+          "tables": "offered",
+          "indexes": "offered",
+          "storage": "not-offered"
+        },
+        "maintenance": [],
+        "maintenanceSpecs": [],
+        "agentReadings": [
+          "table-stats",
+          "index-stats",
+          "health"
+        ]
+      },
+      "agent": {
+        "statementLanguage": "qdrantapi",
+        "overlay": {
+          "dialect": null,
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [
+          "qdrantapi"
+        ],
+        "explainFormat": null,
+        "dialect": {
+          "name": "qdrant",
+          "offersColumnProfiling": false,
+          "offersCodeGeneration": false,
+          "offersCountQuery": false,
+          "offersSqlExport": false,
+          "historyMask": null,
+          "generators": null
+        },
+        "language": {
+          "queryLanguage": "json",
+          "monacoId": "qdrant",
+          "accent": "border-hue-pink/40",
+          "console": true,
+          "consoleData": {
+            "dialect": {
+              "methods": [
+                "GET",
+                "POST"
+              ],
+              "pathPrefix": "/",
+              "shortForm": true,
+              "commentMarkers": [
+                "//",
+                "#"
+              ],
+              "bodyComments": true,
+              "maxTextBytes": 1048576,
+              "maxDepth": 32,
+              "maxNodes": 4096,
+              "maxNumericLeaves": 262144,
+              "maxScalarLeaves": 32768
+            },
+            "routes": [
+              {
+                "method": "GET",
+                "template": "",
+                "op": "root",
+                "class": "read",
+                "params": [],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "collections",
+                "op": "get_collections",
+                "class": "read",
+                "params": [],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "collections/{collection_name}",
+                "op": "get_collection",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "collections/{collection_name}/exists",
+                "op": "collection_exists",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "aliases",
+                "op": "get_collections_aliases",
+                "class": "read",
+                "params": [],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "collections/{collection_name}/aliases",
+                "op": "get_collection_aliases",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "POST",
+                "template": "collections/{collection_name}/points",
+                "op": "get_points",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "consistency",
+                    "kind": "positive-int-or-words",
+                    "words": [
+                      "majority",
+                      "quorum",
+                      "all"
+                    ]
+                  },
+                  {
+                    "name": "timeout",
+                    "kind": "positive-int"
+                  }
+                ],
+                "body": "required"
+              },
+              {
+                "method": "GET",
+                "template": "collections/{collection_name}/points/{id}",
+                "op": "get_point",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  },
+                  {
+                    "name": "id",
+                    "kind": "point-id"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "consistency",
+                    "kind": "positive-int-or-words",
+                    "words": [
+                      "majority",
+                      "quorum",
+                      "all"
+                    ]
+                  },
+                  {
+                    "name": "timeout",
+                    "kind": "positive-int"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "POST",
+                "template": "collections/{collection_name}/points/scroll",
+                "op": "scroll_points",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "consistency",
+                    "kind": "positive-int-or-words",
+                    "words": [
+                      "majority",
+                      "quorum",
+                      "all"
+                    ]
+                  },
+                  {
+                    "name": "timeout",
+                    "kind": "positive-int"
+                  }
+                ],
+                "body": "optional"
+              },
+              {
+                "method": "POST",
+                "template": "collections/{collection_name}/points/count",
+                "op": "count_points",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "consistency",
+                    "kind": "positive-int-or-words",
+                    "words": [
+                      "majority",
+                      "quorum",
+                      "all"
+                    ]
+                  },
+                  {
+                    "name": "timeout",
+                    "kind": "positive-int"
+                  }
+                ],
+                "body": "optional"
+              },
+              {
+                "method": "POST",
+                "template": "collections/{collection_name}/facet",
+                "op": "facet",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "consistency",
+                    "kind": "positive-int-or-words",
+                    "words": [
+                      "majority",
+                      "quorum",
+                      "all"
+                    ]
+                  },
+                  {
+                    "name": "timeout",
+                    "kind": "positive-int"
+                  }
+                ],
+                "body": "required"
+              },
+              {
+                "method": "POST",
+                "template": "collections/{collection_name}/points/query",
+                "op": "query_points",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "consistency",
+                    "kind": "positive-int-or-words",
+                    "words": [
+                      "majority",
+                      "quorum",
+                      "all"
+                    ]
+                  },
+                  {
+                    "name": "timeout",
+                    "kind": "positive-int"
+                  }
+                ],
+                "body": "optional"
+              },
+              {
+                "method": "POST",
+                "template": "collections/{collection_name}/points/query/batch",
+                "op": "query_batch_points",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "consistency",
+                    "kind": "positive-int-or-words",
+                    "words": [
+                      "majority",
+                      "quorum",
+                      "all"
+                    ]
+                  },
+                  {
+                    "name": "timeout",
+                    "kind": "positive-int"
+                  }
+                ],
+                "body": "required"
+              },
+              {
+                "method": "POST",
+                "template": "collections/{collection_name}/points/query/groups",
+                "op": "query_points_groups",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "consistency",
+                    "kind": "positive-int-or-words",
+                    "words": [
+                      "majority",
+                      "quorum",
+                      "all"
+                    ]
+                  },
+                  {
+                    "name": "timeout",
+                    "kind": "positive-int"
+                  }
+                ],
+                "body": "required"
+              },
+              {
+                "method": "GET",
+                "template": "collections/{collection_name}/optimizations",
+                "op": "get_optimizations",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [
+                  {
+                    "name": "with",
+                    "kind": "word-list",
+                    "words": [
+                      "queued",
+                      "completed",
+                      "idle_segments"
+                    ]
+                  },
+                  {
+                    "name": "completed_limit",
+                    "kind": "positive-int"
+                  }
+                ],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "collections/{collection_name}/snapshots",
+                "op": "list_snapshots",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "none"
+              },
+              {
+                "method": "GET",
+                "template": "collections/{collection_name}/cluster",
+                "op": "collection_cluster_info",
+                "class": "read",
+                "params": [
+                  {
+                    "name": "collection_name",
+                    "kind": "name"
+                  }
+                ],
+                "query": [],
+                "body": "none"
+              }
+            ]
+          }
+        }
+      },
+      "sqlText": {
+        "readsSqlText": false,
+        "grammar": {
+          "hash": "comment-unless-operator",
+          "bracket": "quoted-identifier",
+          "blockComment": "flat",
+          "alternateQuoting": false,
+          "doubleSlashComment": false,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "none"
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalStandard",
+        "unescapeLiteral": "unquoteStandard",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "TEXT",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "BLOB"
+          },
+          "standsAlone": [],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryStandardHex",
+          "nonFinite": {
+            "NaN": "NULL",
+            "Infinity": "NULL",
+            "-Infinity": "NULL"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null
+      },
+      "migrationDdl": {
+        "tableDdl": "refused",
+        "refusal": "-- Qdrant: Cannot generate table DDL. A collection's payloads are schemaless and its vectors are declared through Qdrant's own collection API, not SQL DDL, so there is no column definition to change.",
+        "transactionWrapper": null,
+        "reasons": [
+          "A collection's payloads are schemaless and its vectors are declared through Qdrant's own collection API, not SQL DDL, so there is no column definition to change."
+        ]
+      },
+      "sqlGenerators": null,
+      "policy": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "token",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "absent",
+            "proof": {
+              "module": "src/routes.ts",
+              "symbol": "QDRANT_ROUTES"
+            }
+          },
+          "objectEdit": {
+            "reach": "absent",
+            "proof": null
+          },
+          "maintenance": {
+            "reach": "absent",
+            "proof": null
+          },
+          "transaction": {
+            "reach": "absent",
+            "proof": null
+          }
+        },
+        "metadataOnly": [
+          {
+            "operation": "version",
+            "columns": [
+              {
+                "column": "version",
+                "kind": "name"
+              },
+              {
+                "column": "commit",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "collections",
+            "columns": [
+              {
+                "column": "collection",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "collection",
+            "columns": [
+              {
+                "column": "name",
+                "kind": "name"
+              },
+              {
+                "column": "kind",
+                "kind": "name"
+              },
+              {
+                "column": "status",
+                "kind": "name"
+              },
+              {
+                "column": "type",
+                "kind": "name"
+              },
+              {
+                "column": "size",
+                "kind": "count"
+              },
+              {
+                "column": "points",
+                "kind": "count"
+              },
+              {
+                "column": "indexed_vectors",
+                "kind": "count"
+              },
+              {
+                "column": "segments",
+                "kind": "count"
+              },
+              {
+                "column": "shards",
+                "kind": "count"
+              },
+              {
+                "column": "replication_factor",
+                "kind": "count"
+              },
+              {
+                "column": "optimizer_status",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "exists",
+            "columns": [
+              {
+                "column": "collection",
+                "kind": "name"
+              },
+              {
+                "column": "exists",
+                "kind": "flag"
+              }
+            ]
+          },
+          {
+            "operation": "aliases",
+            "columns": [
+              {
+                "column": "alias",
+                "kind": "name"
+              },
+              {
+                "column": "collection",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "count",
+            "columns": [
+              {
+                "column": "collection",
+                "kind": "name"
+              },
+              {
+                "column": "count",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "cluster",
+            "columns": [
+              {
+                "column": "shard",
+                "kind": "count"
+              },
+              {
+                "column": "location",
+                "kind": "name"
+              },
+              {
+                "column": "state",
+                "kind": "name"
+              },
+              {
+                "column": "points",
+                "kind": "count"
+              }
+            ]
+          }
+        ],
+        "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "collection",
+            "role": "relation",
+            "label": "Collection",
+            "labelPlural": "Collections",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": true,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": false,
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false,
+        "agentWalkScope": null
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "none",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": "token",
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": true,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": null,
+          "agentCredential": {
+            "form": "secret",
+            "supersededBy": []
+          },
+          "statementLanguage": "qdrantapi",
+          "agentReadings": [
+            "table-stats",
+            "index-stats",
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "none"
+          },
+          "readsSqlText": false,
+          "confirmExemptForms": [],
+          "decidesAlone": true,
+          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "languageSha256": null,
+          "connectionFieldClasses": []
+        },
+        "reasons": {
+          "writeReach": "Every v1 console request is a read and the provider has no maintenance operation, and while the mode holds it refuses every route that is not a read before any request (vector-family spec 4.4).",
+          "agentCredentialForm": "The agent's API key or JWT, sent instead of the connection's own.",
+          "exposable": "Offered for the metadata tools, carrying names and types only (vector-family spec 4.4), and for `run_qdrant_read`, which its `mcp.statementRead` grant opens on it.",
+          "statementRead": "Opened on its own: run_qdrant_read runs under the boundary agent mode uses, the provider's closed table of read routes and a key the server refuses an empty alias update and an empty point delete on every collection it lists, before every request, with every answer projected to names, counts and flags (docs/providers/qdrant.md, section Agent mode).",
+          "agentExecution": "The boundary is the provider's closed table of read routes, which can name no write, with a key proved read-only before every request by its JWT claims, when it has them, granting access r alone, and by the server refusing an empty alias update and an empty point delete on every collection the key lists, so a connection with no key, the API key, a JWT that writes any collection or alias and a server with no key configured are refused; Studio's reader admits the version, collection, alias, count and cluster reads, so no query reaches the inference address, and every answer carries names, counts and flags only.",
+          "readsSqlText": "A Qdrant console request is a request line and one JSON body, parsed by the shared console parser (vector-family spec 6.4).",
+          "decidesAlone": "The provider's guard.ts reads a console request with the parser the provider runs, and a v1 request only reads (vector-family spec 6.7)."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Collection",
+          "entityNamePlural": "Collections",
+          "rowName": "Point",
+          "rowNamePlural": "Points",
+          "selectAction": "Scroll Points",
+          "generateAction": "Generate Command",
+          "analyzeAction": "Collection Statistics",
+          "vacuumAction": "Optimize Collection",
+          "searchPlaceholder": "Search collections...",
+          "analyzeGlobalLabel": "Statistics",
+          "analyzeGlobalTitle": "Not available",
+          "analyzeGlobalDesc": "Qdrant keeps no statistics to update; the Tables tab reads each collection's point count when it opens.",
+          "vacuumGlobalLabel": "Optimize",
+          "vacuumGlobalTitle": "Not available",
+          "vacuumGlobalDesc": "Studio runs no Qdrant maintenance operation; Qdrant optimizes its segments on its own.",
+          "tableStatsCaption": "The first 200 collections. Point counts are Qdrant's approximate points_count; POST /collections/{collection_name}/points/count with \"exact\": true is exact."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "circle": {
+                "cx": 12,
+                "cy": 12,
+                "r": 1.75
+              }
+            },
+            {
+              "circle": {
+                "cx": 12,
+                "cy": 12,
+                "r": 5.25
+              }
+            },
+            {
+              "path": {
+                "d": "M3 12a9 9 0 0 1 9-9"
+              }
+            },
+            {
+              "path": {
+                "d": "M21 12a9 9 0 0 1-9 9"
+              }
+            },
+            {
+              "circle": {
+                "cx": 18.4,
+                "cy": 5.6,
+                "r": 1.25
+              }
+            },
+            {
+              "circle": {
+                "cx": 5.6,
+                "cy": 18.4,
+                "r": 1.25
+              }
+            }
+          ]
+        },
+        "color": "hue-rose-alt"
+      }
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "qdrant",
+      "product": "Qdrant",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "1.19.1"
+        ]
+      },
+      "tested": [
+        {
+          "version": "1.19.1",
+          "image": {
+            "repository": "ghcr.io/qdrant/qdrant/qdrant",
+            "digest": "sha256:808d42530f48a2b88abe960165ffe81e9ec71f505d72e6404145444e0e085822"
+          }
+        }
+      ],
+      "notes": [
+        "A request that names a key or a value a version gate holds is refused by name on a server older than that gate, before anything is sent."
+      ]
+    }
+  ]
+}
