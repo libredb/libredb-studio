@@ -40,7 +40,9 @@ import type { WeaviateCollectionFacts } from "./collection-facts";
  * numbers. The tenant's status (W6) is read by the provider's `execute.ts` after phase 1, since only the server holds
  * it.
  *
- * Nothing here sends anything. The first two functions are what the browser runs before a statement leaves it.
+ * Nothing here sends anything. The record runs the first two before it sends a request, and the agent's reader
+ * (`metadata-request.ts`) before it admits one; Studio's browser reads a console text with the console data the manifest
+ * states, never with this module.
  */
 
 /** Weaviate's own name rules (`entities/schema/validation.go`, v1.40.2). A class name's first letter is capitalised by the server. */
