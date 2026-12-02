@@ -34,7 +34,7 @@ until its engine moves into its own package, where it is rewritten from the pack
 | Oxia | `oxia` | Key-Value | `@grpc/grpc-js` (pure JavaScript, gRPC, the shared gRPC transport) | `oxia client` read commands (read-only) | [oxia.md](./oxia.md) |
 | Neo4j | `neo4j` | Graph | `neo4j-driver-lite` (pure JavaScript, Bolt) | Cypher (read-only) | [neo4j.md](./neo4j.md) |
 | Milvus | `milvus` | Vector | `@grpc/grpc-js` (pure JavaScript, gRPC) | Milvus REST v2 requests (read routes) | [milvus.md](./milvus.md) |
-| Qdrant | `qdrant` | Vector | none, REST over the shared `node:http(s)` transport | Qdrant REST requests (read routes) | [qdrant.md](./qdrant.md) |
+| Qdrant | `qdrant` | Vector | none, REST over the SDK's text transport | Qdrant REST requests (read routes) | [qdrant.md](../../packages/provider-qdrant/docs/qdrant.md) |
 | Weaviate | `weaviate` | Vector | none, REST (and GraphQL below 1.39.7) over the SDK's text transport | Weaviate REST requests (read routes) | [weaviate.md](../../packages/provider-weaviate/docs/weaviate.md) |
 | InfluxDB (InfluxQL) | `influxdb` | Time series | none, HTTP over the shared `node:http(s)` transport | InfluxQL (read-only) | [influxdb.md](./influxdb.md) |
 | InfluxDB 3 (SQL) | `influxdb3` | Time series | none, HTTP over the shared `node:http(s)` transport | SQL (Apache DataFusion, read-only) | [influxdb3.md](./influxdb3.md) |
@@ -415,7 +415,7 @@ Their certificates are generated into a volume by the `milvus-certs` one-shot an
 
 **Qdrant has three more fixtures behind two profiles, and the plain `qdrant` service takes no key and no TLS.**
 `qdrant` is seeded by its `qdrant-seed` one-shot; `qdrant-auth` (port 6343, an admin key, a read-only key and JWT RBAC) sits behind the profile `qdrant-auth`, and `qdrant-tls` (port 6353, one-way TLS) and `qdrant-mtls` (port 6363, TLS that verifies a client certificate) behind `qdrant-tls`.
-Their keys and certificates are generated into a volume by the `qdrant-keys` one-shot and never committed; [`docker/qdrant/README.md`](../../docker/qdrant/README.md) says how to start and seed each, how to copy the keys out, and what every seeded collection is for.
+Their keys and certificates are generated into a volume by the `qdrant-keys` one-shot and never committed; [`packages/provider-qdrant/tests/fixtures/docker/README.md`](../../packages/provider-qdrant/tests/fixtures/docker/README.md) says how to start and seed each, how to copy the keys out, and what every seeded collection is for.
 
 **Weaviate has three more servers behind `weaviate-matrix` and two keyed ones behind `weaviate-secure`, and the plain `weaviate` service takes no key and no TLS.**
 `weaviate` (1.40.2) is seeded by its `weaviate-seed` one-shot; `weaviate-1-37` (1.37.4, port 18281), `weaviate-1-38` (1.38.22, port 18285) and `weaviate-nographql` (1.40.2 with GraphQL disabled, port 18282) sit behind `weaviate-matrix`, one per server shape the provider reads, and `weaviate-auth` (port 18283, API keys and RBAC) and `weaviate-tls` (port 18284, Weaviate's own TLS listener) behind `weaviate-secure`, each with a database user that holds only the `viewer` role.

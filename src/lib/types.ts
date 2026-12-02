@@ -133,10 +133,10 @@ export type DatabaseType =
   // "json"` with a `queryDialect` of its own. The connection is one endpoint plus TLS, an optional user and a password
   // or token, and an optional database; `readOnly` is a mode its provider enforces.
   | "milvus"
-  // Qdrant (vector-family spec 6). A vector database read over its REST API by its provider's own client. Its editor
-  // text is Qdrant's own `METHOD /path` request with one JSON body, so it declares `queryLanguage: "json"` with a
-  // `queryDialect` of its own. The connection is one REST endpoint plus TLS and an API key or JWT in `password`;
-  // there is no user and no database, and `readOnly` is a mode its provider enforces.
+  // Qdrant (vector-family spec 6). A vector database read over its REST API, served from its provider package by the
+  // package's own client. Its editor text is Qdrant's own `METHOD /path` request with one JSON body, so it declares
+  // `queryLanguage: "json"` with a `queryDialect` of its own. The connection is one REST endpoint plus TLS and an API
+  // key or JWT in `password`; there is no user and no database, and `readOnly` is a mode its provider enforces.
   | "qdrant"
   // Weaviate (#1566). A vector database read over its REST API, and over GraphQL for the searches of a server below
   // 1.39.7, served from its provider package by the package's own client. Its editor text is Weaviate's own
