@@ -56,6 +56,7 @@ import manifest from "../../libredb-provider.json" with { type: "json" };
 import type { MilvusClient } from "../../src/client";
 import type { MilvusConnectionOptions } from "../../src/connection-options";
 import { MilvusFailure } from "../../src/errors";
+import { MILVUS_FUNCTIONS } from "../../src/functions";
 import { type MilvusSeams, type MilvusWire, milvusProviderImpl } from "../../src/provider";
 import type { MilvusAgentBudget } from "../../src/read-only-budget";
 import type { QueryResult } from "../../src/results";
@@ -151,9 +152,15 @@ export function openContext(opening: Opening = {}, egress: SocketEgress | null =
   };
 }
 
-/** The served record over `seams`, on the helper's clock unless the seams name another. */
+/** The served record over `seams`, on the helper's clock unless the seams name another, and its function table. */
 export function served(seams: MilvusSeams = {}) {
-  return serve(defineProvider(manifest, milvusProviderImpl({ now: CLOCK.now, ...seams }) as ProviderImpl<unknown>));
+  return serve(
+    defineProvider(
+      manifest,
+      milvusProviderImpl({ now: CLOCK.now, ...seams }) as ProviderImpl<unknown>,
+      MILVUS_FUNCTIONS,
+    ),
+  );
 }
 
 /** A wire whose client is the one a test built, and the options and the count of every client the record built. */
