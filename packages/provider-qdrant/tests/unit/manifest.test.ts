@@ -57,7 +57,7 @@ describe("the manifest", () => {
       "/safeguards/writePaths/editor/proof/module",
     ]);
     expect(engine?.statementLanguageData).toBeNull();
-    expect(engine?.editor.dialect.generators).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeNull();
     expect(engine?.cautions).toBeUndefined();
   });
 
@@ -112,6 +112,16 @@ describe("the manifest", () => {
       .map(([panel]) => panel);
     expect(offered).toEqual(["overview", "tables", "indexes"]);
     expect(engine?.facets.maintenance).toEqual([]);
+  });
+
+  test("the editor write path's proof names an export of the package's own module", async () => {
+    // The editor's write path is absent here, so its evidence is the proof form.
+    const editor = engine?.safeguards.writePaths.editor as { proof?: { module: string; symbol: string } } | undefined;
+    const proof = editor?.proof;
+    expect(proof).toEqual({ module: "src/routes.ts", symbol: "QDRANT_ROUTES" });
+    if (proof === undefined) throw new Error("The manifest states no proof for the editor's write path.");
+    const exported = (await import(`../../${proof.module}`)) as Record<string, unknown>;
+    expect(exported[proof.symbol]).toBeDefined();
   });
 
   test("every console route the manifest states is a read", () => {
