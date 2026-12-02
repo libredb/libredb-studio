@@ -10,8 +10,8 @@ Read only: the provider sends GET and nothing else, on the editor's handles and 
 | `guard.ts` | Phase 0: everything refused before a socket opens, including the `path` subset |
 | `connection-options.ts` | The address as dialled: the scheme and TLS material from the SSL / TLS panel, and the Path prefix |
 | `client.ts` | One operation, a GET of a route from the table, with the byte caps and the request ceiling |
-| `xml.ts` | The XML reader and the streaming walker over observations; DOCTYPE and ENTITY refused before parsing |
-| `xml-bounds.ts` | The reader's bounds, each with the measurement it was sized from |
+| `xml.ts` | MTConnect's binding of the SDK's bounded XML reader (`@libredb/provider-sdk/xml`), which does the scanning and refuses DOCTYPE and ENTITY before parsing; the table of who refused, and the streaming walker over observations |
+| `xml-bounds.ts` | MTConnect's six reader bounds, each with the measurement it was sized from |
 | `model.ts` | The `probe` answer indexed by `dataItemId`, with the freshness test on `instanceId` |
 | `rows.ts` | One observation to one row, joined with the model for category, type and units |
 | `capabilities.ts` | What the provider declares before any connection |

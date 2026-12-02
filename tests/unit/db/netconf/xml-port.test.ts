@@ -1,7 +1,7 @@
 /**
  * What the XML port refuses, and which refusal it reports.
  *
- * The port borrows the MTConnect reader and translates that reader's refusal into this port's
+ * The port binds the SDK's bounded XML reader and translates that reader's refusal into this port's
  * fault. The translation is the whole of what is held here: every arm is reached through a real
  * document rather than through a stubbed reason, because a mapping tested against its own enum
  * would pass even if no document could ever produce the reason it maps.

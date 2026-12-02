@@ -163,13 +163,13 @@ Where that part mixes pure code with host state, the destination is the stricter
 ## Imports between provider directories
 
 These are a snapshot; they leave the provider tree only when their slice moves them.
+The live pairs are held by `tests/unit/lib/db/provider-imports.test.ts` against its reviewed list, `tests/unit/lib/db/provider-imports/cross-unit-allowlist.ts`.
 
 | Imported module | Importers | Destination |
 |---|---|---|
 | `sql/sql-base.ts` | 18 units | the legacy SQL base class, retired with the legacy bridge |
 | `sql/column-types.ts` | 6 units | the collector is SDK `/sql`'s, which the file re-exports; each driver reader moves into its engine's package |
 | `sql/pg-wire-cancel.ts` | postgres | moves into the postgres provider |
-| `industrial/mtconnect/xml.ts`, `industrial/mtconnect/xml-bounds.ts` | netconf | SDK `/xml`, as a pure bounded XML reader |
 
 ## Packages provider code imports
 
@@ -180,6 +180,7 @@ These are a snapshot as well.
 - `node:` builtins are part of the runtime every provider runs in: `node:crypto` in 17 units, `node:net` in 9 and `node:tls` in 5 are the most used.
 - `monaco-editor` is imported by the 11 editor language rows, and goes with the browser catalog of phase 3.
 - `@libredb/provider-sdk` is the contract every provider builds on, imported by name: `/values` holds the value codec that was `src/lib/db/value-codec.ts` and the JSON text and byte count readers that were core's, and `/errors` the error record's vocabulary and the driver error row contract that was `src/lib/db/driver-errors/types.ts`.
+- `@libredb/provider-sdk/xml` is the bounded XML reader that was MTConnect's `xml.ts`, imported by MTConnect's `xml.ts` and `xml-bounds.ts` and by NETCONF's `xml.ts`, each passing its own bounds.
 - `@libredb/provider-sdk/sql` is imported by 47 provider files, the 41 grammar rows among them, for the grammar facts' type and compatibility default, and `sql/column-types.ts` imports it for the declared column types collector it re-exports.
 
 ## Imports from core into provider directories
@@ -270,6 +271,9 @@ No core file gains an import into a provider directory.
 `tests/unit/lib/db/provider-imports.test.ts` holds the tree to exactly the pairs of its allowlist: a new pair fails by name, and so does a listed pair the source no longer holds.
 Each slice deletes its pairs from the allowlist and its rows from the inward table in the same PR, so both only shrink.
 The allowlist never grows, a new engine included: the isolation ratchet (`scripts/isolation-ratchet.ts`) holds `inwardImportPairs` to only fall.
+
+No provider unit imports another unit's module, but the pairs `tests/unit/lib/db/provider-imports/cross-unit-allowlist.ts` names, each a shared SQL module of its own, so each engine moves into its package alone.
+The same test holds the tree to exactly those pairs, both ways, so that list only shrinks too.
 
 A provider that imports a core module the outward table does not list fails the same test until the module gets a row and a destination here.
 The same test holds the outward rows whose destination is SDK /sql: the value imports of each such module reach no provider module, so the readers it names can move into the SDK without bringing a provider row with them.

@@ -1,12 +1,12 @@
 /**
- * The `XmlReaderPort` this provider binds to, over the reader this repository already has
- * (issue #1724, decision K-10).
+ * The `XmlReaderPort` this provider binds to, over the reader this repository already has, the SDK's bounded XML
+ * reader `@libredb/provider-sdk/xml` (issue #1724, decision K-10).
  *
  * K-10 reads, in full: "Karar: kendi okuyucumuz. 1722 yazar. 1724 onu DEVRALIR ve sadece kendi
  * ihtiyacini ekler (ad alani kapsamlari, CDATA, yorum). 1724 ayri okuyucu yazmaz, bagimlilik
  * eklemez." So this file is an ADAPTER and not a parser: not one character of XML is scanned
- * here. `readMtconnectXml` does the scanning, and what this adds is the one thing NETCONF needs
- * and MTConnect does not: namespace scopes.
+ * here. The SDK's `readXml` does the scanning, and what this adds is the one thing NETCONF needs
+ * and the reader leaves to its caller: namespace scopes.
  *
  * MEASURED, 2026-10-13, against two replies captured from the pinned Netopeer2 2.8.7 fixture and
  * fed to the inherited reader unchanged:
@@ -23,7 +23,7 @@
  * ## What this adapter adds
  *
  * **Namespace scopes.** The inherited reader keeps a name AS WRITTEN and never resolves it, which
- * is right for MTConnect, where a prefix classifies nothing. NETCONF is the opposite: a module is
+ * is right for a caller whose prefixes classify nothing. NETCONF is the opposite: a module is
  * identified by its namespace, `<data>` and `<nc:data>` are the same element, and a value such as
  * `ianaift:ethernetCsmacd` means nothing without the `xmlns:ianaift` binding that was in scope
  * where it appeared. So this adapter resolves `xmlns` and `xmlns:p` attributes into bindings,
@@ -42,8 +42,7 @@
  * sending one, the refusal is named, so it arrives as `not-well-formed` with the reason in it
  * rather than as silence.
  */
-import { type MtcElement, type MtcXmlRefusal, readMtconnectXml } from "@/lib/db/providers/industrial/mtconnect/xml";
-import type { MtcXmlBounds } from "@/lib/db/providers/industrial/mtconnect/xml-bounds";
+import { readXml, type XmlBounds, type XmlElement as ReadElement, type XmlRefusal } from "@libredb/provider-sdk/xml";
 
 import { type XmlElement, type XmlFault, type XmlLimits, XmlReaderError, type XmlReaderPort } from "./reader-port";
 
@@ -52,9 +51,8 @@ import { type XmlElement, type XmlFault, type XmlLimits, XmlReaderError, type Xm
  * them and the inherited reader requires all six.
  *
  * MEASURED on the two captures: at most 2 attributes on one element, the longest name 11
- * characters, the longest attribute value 47. These sit far above that, where the inherited
- * reader's own defaults sit, so a document is refused by the three bounds the port declares long
- * before it is refused by one of these.
+ * characters, the longest attribute value 47. These sit far above that, so a document is refused
+ * by the three bounds the port declares long before it is refused by one of these.
  */
 const ELEMENT_BOUNDS = Object.freeze({
   maxAttributes: 64,
@@ -66,7 +64,7 @@ const ELEMENT_BOUNDS = Object.freeze({
  * The port's limits, as the inherited reader's bounds.
  *
  * THE UNIT CHANGES HERE AND THE CHANGE IS NOT SILENT. `XmlLimits.maxTextBytes` is counted in
- * BYTES, which is the house's convention for a text bound, and `MtcXmlBounds.maxTextLength` is
+ * BYTES, which is the house's convention for a text bound, and `XmlBounds.maxTextLength` is
  * counted in UTF-16 CODE UNITS, which is what `String.length` answers. The two are equal only
  * while the text is ASCII, which is true of every YANG module measured so far and will stop being
  * true the first time a device answers a description in Chinese or a name in Arabic.
@@ -78,7 +76,7 @@ const ELEMENT_BOUNDS = Object.freeze({
  * Taking only the first half would let a 4 MB bound pass up to 16 MB of UTF-8; taking only the
  * second would let an unbounded scan run before anything was checked.
  */
-function boundsFor(limits: XmlLimits): MtcXmlBounds {
+function boundsFor(limits: XmlLimits): XmlBounds {
   return {
     maxDepth: limits.maxDepth,
     maxElements: limits.maxElements,
@@ -101,7 +99,7 @@ function checkTextBytes(text: string, maxTextBytes: number): void {
 }
 
 /** Every refusal the inherited reader can answer, mapped to this port's fault. */
-function faultFor(reason: MtcXmlRefusal): XmlFault {
+function faultFor(reason: XmlRefusal): XmlFault {
   switch (reason) {
     case "doctype":
       return { kind: "doctype" };
@@ -182,7 +180,7 @@ function attributesFor(attributes: Readonly<Record<string, string>>): ReadonlyMa
  * rule is written for the server that does.
  */
 function convert(
-  element: MtcElement,
+  element: ReadElement,
   inherited: ReadonlyMap<string, string>,
   limits: XmlLimits,
   depth: number,
@@ -221,7 +219,7 @@ function convert(
  */
 export const netconfXmlPort: XmlReaderPort = Object.freeze({
   parse(message: string, limits: XmlLimits): XmlElement {
-    const result = readMtconnectXml(new TextEncoder().encode(message), boundsFor(limits));
+    const result = readXml(new TextEncoder().encode(message), boundsFor(limits));
     if (!result.ok) throw new XmlReaderError(faultFor(result.reason));
     return convert(result.root, EMPTY_BINDINGS, limits, 1);
   },
