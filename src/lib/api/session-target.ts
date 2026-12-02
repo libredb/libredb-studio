@@ -66,6 +66,7 @@ import {
   statementTimeout,
 } from "@/lib/api/editor-query";
 import { packageRows } from "@/lib/api/package-rows";
+import { packageColumnChannels } from "@/lib/api/package-result-columns";
 import type { CachedSession } from "@/lib/db/factory";
 import { StudioByteBudgetRefusal } from "@/lib/db/errors";
 import {
@@ -565,7 +566,7 @@ function composedStatement(entry: TargetEntry, session: ConsoleSession, run: Sta
  * answer the pump reads, since the page record of a request without `readOnly` carries none. The statement is sent as
  * the caller wrote it. The body is `packagePageBody`'s (src/lib/api/editor-query.ts): the page's rows as records keyed
  * by their column names, each cell in a legacy provider's row form (`packageRows` in ./package-rows), a non-finite
- * number written as its word, a next page offered only where the session honours `offset` and answered that it applied
+ * number written as its word, the columns' declared types and vector shapes, a next page offered only where the session honours `offset` and answered that it applied
  * the page, and the warnings by how the entry's engine record grants the package its own words.
  */
 function sessionPagedStatement(entry: TargetEntry, session: ConsoleSession, run: StatementRun): StatementForm {
@@ -656,7 +657,8 @@ const READ_ONLY_OVER_PAGE_SENTENCE = `The statement's result is more than the ${
  * The result of the page `record` holds on a provider package's session, under `columns`, the first result's columns
  * the package answered: the page's rows as records keyed by their column names, each cell in a legacy provider's row
  * form (`packageRows` in ./package-rows), a non-finite number left a number for each reader to write as a legacy
- * result's, its fields, the declared types of the columns that state one, the package's own row count where the page
+ * result's, its fields, the declared types and vector shapes of the columns that state them (`packageColumnChannels`
+ * in ./package-result-columns), the package's own row count where the page
  * holds every row and the package stated one, and the rows answered otherwise, and the package's execution time. A page
  * the host cut by bytes is `StudioByteBudgetRefusal` in `overPage`, outcome unknown, since the statement ran, naming
  * none of its rows: never a shorter result. The caller releases the record.
@@ -667,13 +669,10 @@ function packagePageResult(record: PageRecord, columns: readonly Column[], overP
   if (record.page.end === "byte-limit") throw new StudioByteBudgetRefusal(overPage);
   const fields = columns.map((column) => column.name);
   const rows = packageRows(fields, record.page.rows);
-  const typed = columns.filter((column) => typeof column.type === "string");
   return {
     rows,
     fields,
-    ...(typed.length > 0 && {
-      columnTypes: Object.fromEntries(typed.map((column) => [column.name, column.type as string])),
-    }),
+    ...packageColumnChannels(columns),
     rowCount: record.page.end === "done" && record.rowCount !== undefined ? record.rowCount : rows.length,
     executionTime: record.executionTimeMs,
   };
@@ -683,7 +682,8 @@ function packagePageResult(record: PageRecord, columns: readonly Column[], overP
  * The result of a read-only statement's page on a provider package's read-only statement session (`packagePageResult`),
  * read by the read-only execute's session arm (src/lib/api/read-only-execute.ts); it carries no warnings, which the
  * facade answers by the engine's record. A page the host held to a metadata-only operation (`metadataColumns`, clause
- * M-62) is answered under that operation's column names and no column type, never under `columns`, the package's own.
+ * M-62) is answered under that operation's column names, with no column type and no vector column, never under
+ * `columns`, the package's own.
  *
  * @throws {StudioByteBudgetRefusal} For a page the host cut by bytes, in Studio's sentence for a read-only statement.
  */

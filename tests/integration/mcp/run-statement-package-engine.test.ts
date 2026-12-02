@@ -87,6 +87,7 @@ import {
   setHooks,
 } from "../../helpers/package-session-fixture";
 import { CELL_BIG_DIGITS, CELL_INSTANT_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
+import { VECTOR_RESULT_COLUMNS, vectorResultRow } from "../../helpers/package-vector-result";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
 pinMcpTestEnvironment();
@@ -801,6 +802,47 @@ describe("a provider package's engine on its own language's MCP statement tool",
     expect(answered.structuredContent?.rows).toEqual(rows);
     const text = answered.content.map((block) => block.text).join("\n");
     expect(text).toContain(JSON.stringify(rows));
+  });
+
+  test("a package engine's vector columns change nothing in the tool's answer: its columns name and type only", async () => {
+    hooksFor(CODE, {
+      execute: () =>
+        Promise.resolve({
+          ...(answerOf([]) as Record<string, unknown>),
+          results: [
+            {
+              columns: VECTOR_RESULT_COLUMNS,
+              next: () => Promise.resolve({ rows: [vectorResultRow()], done: true }),
+              close: () => Promise.resolve(),
+            },
+          ],
+        }),
+    });
+    const answered = await call(CODE, listedOf(CODE), '{"read":"topics"}');
+
+    expect(answered.isError).toBeUndefined();
+    expect(answered.structuredContent?.columns).toEqual([
+      { name: "id", type: "int64" },
+      { name: "embedding", type: "vector(float32, 4)" },
+      { name: "terms" },
+      { name: "weights" },
+      { name: "patches" },
+      { name: "tags" },
+    ]);
+    expect(answered.structuredContent?.rows).toEqual([
+      {
+        id: 1,
+        embedding: [0.5, -0.25, 0, 1],
+        terms: { "3": 0.5, "17": 1 },
+        weights: { indices: [3, 17], values: [0.5, 1] },
+        patches: [
+          [1, 2],
+          [3, 4],
+        ],
+        tags: [1, 2, 3],
+      },
+    ]);
+    expect(Object.hasOwn(answered.structuredContent ?? {}, "vectorColumns")).toBe(false);
   });
 
   test("a held metadata-only answer names the declared columns and no package type, even where the package renames its column after the check", async () => {

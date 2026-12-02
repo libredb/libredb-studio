@@ -23,7 +23,7 @@ import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from "
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { ProviderImpl, TreeRequest } from "@libredb/provider-sdk/calls";
+import type { Column, ProviderImpl, TreeRequest } from "@libredb/provider-sdk/calls";
 import type { ObjectModel, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import {
   clearProviderCache,
@@ -76,6 +76,11 @@ import {
   withHostPaging,
 } from "../../../helpers/package-catalog";
 import { CELL_BIG_DIGITS, legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
+import {
+  VECTOR_RESULT_COLUMNS,
+  VECTOR_RESULT_VECTOR_COLUMNS,
+  vectorResultRow,
+} from "../../../helpers/package-vector-result";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -274,10 +279,7 @@ interface Seen {
 }
 
 /** A result source answering `rows` under `columns`, two unless given, in batches no larger than the pump asks for. */
-function source(
-  rows: unknown[][],
-  columns: readonly { name: string; type?: string }[] = [{ name: "key" }, { name: "value", type: "text" }],
-) {
+function source(rows: unknown[][], columns: readonly Column[] = [{ name: "key" }, { name: "value", type: "text" }]) {
   let at = 0;
   return {
     columns,
@@ -779,6 +781,33 @@ describe("the published library's session-backed provider", () => {
       const [readOnlyRow] = (answered?.rows ?? []) as Record<string, unknown>[];
       expect(Buffer.isBuffer(readOnlyRow?.blob)).toBe(true);
       expect(answered?.rows).toEqual([legacyRow()]);
+      await readOnly.disconnect();
+    } finally {
+      hooksFor(FULL);
+    }
+  });
+
+  test("query and queryReadOnly answer a package's vector columns", async () => {
+    hooksFor(FULL, {
+      execute: () =>
+        Promise.resolve({
+          results: [source([vectorResultRow()], VECTOR_RESULT_COLUMNS)],
+          warnings: [],
+          executionTimeMs: 3,
+          pageApplied: false,
+        }),
+    });
+    try {
+      const provider = await createDatabaseProvider(connectionOf(FULL));
+      await provider.connect();
+      expect((await provider.query("SELECT 1")).vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
+      await provider.disconnect();
+      const readOnly = await createDatabaseProvider(connectionOf(FULL), {}, { readOnly: true, sendsStatements: true });
+      await readOnly.connect();
+      const budget = { statementTimeoutMs: 5_000, maxResultRows: 10, maxResultBytes: 1_000_000 };
+      expect((await readOnly.queryReadOnly?.("SELECT 1", budget))?.vectorColumns).toEqual({
+        ...VECTOR_RESULT_VECTOR_COLUMNS,
+      });
       await readOnly.disconnect();
     } finally {
       hooksFor(FULL);

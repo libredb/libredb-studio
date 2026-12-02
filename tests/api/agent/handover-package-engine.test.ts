@@ -27,6 +27,11 @@ import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-mode
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { plantedAgentCredential } from "../../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
+import {
+  VECTOR_RESULT_COLUMNS,
+  VECTOR_RESULT_VECTOR_COLUMNS,
+  vectorResultRow,
+} from "../../helpers/package-vector-result";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
 /** A package that honours readOnly and takes the seed's agent credential as a pair, its words code-only. */
@@ -257,7 +262,12 @@ afterEach(() => {
 type AnswerBody = {
   runId?: string;
   sql?: string;
-  result?: { rows: Record<string, unknown>[]; rowCount: number; warnings?: { message: string }[] };
+  result?: {
+    rows: Record<string, unknown>[];
+    rowCount: number;
+    warnings?: { message: string }[];
+    vectorColumns?: Record<string, unknown>;
+  };
   error?: string;
   code?: string;
   kind?: string;
@@ -490,7 +500,7 @@ describe("the hand-over on a provider package's engine", () => {
     expect(names(held)).toEqual(["open"]);
   });
 
-  test("a package engine's replay answers its cells in the form a legacy replay has, and its failure in the words its record grants", async () => {
+  test("a package engine's replay answers its cells and vector columns in the form a legacy replay has, and its failure in the words its record grants", async () => {
     // Cells: NaN and the infinities as words, a 64-bit integer as its digits; warnings as Studio's one sentence.
     hooksFor(MAIN, {
       execute: () =>
@@ -519,6 +529,28 @@ describe("the hand-over on a provider package's engine", () => {
         { message: "The provider package returned 1 warning; the server's log holds their words." },
       ]);
       expect(JSON.stringify(body)).not.toContain(resolvedConnection.password as string);
+      expect(Object.hasOwn(body.result ?? {}, "vectorColumns")).toBe(false);
+
+      // A result whose columns state vector shapes is replayed with them, as a legacy vector engine's is.
+      await factory.clearProviderCache();
+      clearRateLimitState();
+      hooksFor(MAIN, {
+        execute: () =>
+          Promise.resolve({
+            results: [
+              {
+                columns: VECTOR_RESULT_COLUMNS,
+                next: () => Promise.resolve({ rows: [vectorResultRow()], done: true }),
+                close: () => Promise.resolve(),
+              },
+            ],
+            warnings: [],
+            executionTimeMs: 1,
+            pageApplied: false,
+          }),
+      });
+      const vectors = await parseResponseJSON<AnswerBody>(await POST(request(), params()));
+      expect(vectors.result?.vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
 
       // A failure under a code-only grant: Studio's sentence naming its code, a QueryError, none of the package's words.
       await factory.clearProviderCache();

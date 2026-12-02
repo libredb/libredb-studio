@@ -20,7 +20,7 @@
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { CallContext, ExecuteRequest } from "@libredb/provider-sdk/calls";
+import type { CallContext, Column, ExecuteRequest } from "@libredb/provider-sdk/calls";
 import { type ReadOnlyExecuteCall, runReadOnlyExecute, runReadOnlyPage } from "@/lib/api/read-only-execute";
 import { entryReadOnlyTarget, providerReadOnlyTarget } from "@/lib/api/session-target";
 import { errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
@@ -59,6 +59,12 @@ import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } fro
 import type { QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
 import { legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
+import {
+  VECTOR_RESULT_COLUMN_TYPES,
+  VECTOR_RESULT_COLUMNS,
+  VECTOR_RESULT_VECTOR_COLUMNS,
+  vectorResultRow,
+} from "../../../helpers/package-vector-result";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -642,7 +648,7 @@ interface ExecuteSeen {
  * A result source of `rows` under `columns`, answering in batches no larger than the pump asks for and of at most
  * `batchRows` rows.
  */
-function sourceOf(columns: readonly { name: string; type?: string }[], rows: unknown[][], batchRows = rows.length) {
+function sourceOf(columns: readonly Column[], rows: unknown[][], batchRows = rows.length) {
   let at = 0;
   return {
     columns,
@@ -689,11 +695,7 @@ async function packageSession(
 }
 
 /** An answer of one result of `rows` under `columns`. */
-const answerOf = (
-  columns: readonly { name: string; type?: string }[],
-  rows: unknown[][],
-  over: Record<string, unknown> = {},
-) =>
+const answerOf = (columns: readonly Column[], rows: unknown[][], over: Record<string, unknown> = {}) =>
   Promise.resolve({
     results: [sourceOf(columns, rows)],
     warnings: [],
@@ -780,6 +782,19 @@ describe("a provider package's read-only statement session", () => {
     );
     expect(over).toBeInstanceOf(StudioByteBudgetRefusal);
     expect((over as Error).message).toBe(byteBudgetSentence(legacyBytes, legacyBytes - 1));
+  });
+
+  test("a read-only execute on a package's session answers its vector columns, and a page answers them as the execute does", async () => {
+    const { target } = await packageSession(PKG, () => answerOf(VECTOR_RESULT_COLUMNS, [vectorResultRow()]));
+    const result = await runReadOnlyExecute(target, callOf({ type: PKG }));
+    expect(result.vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
+    expect(result.columnTypes).toEqual({ ...VECTOR_RESULT_COLUMN_TYPES });
+    // The page MCP's statement tools ask for: one row past the rows they show.
+    const page = await runReadOnlyPage(target, { ...callOf({ type: PKG }), page: { limit: 11, offset: 0 } });
+    expect(page.result.vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
+
+    const { target: plain } = await packageSession(PKG, () => answerOf([{ name: "key" }], [["alpha"]]));
+    expect(Object.hasOwn(await runReadOnlyExecute(plain, callOf({ type: PKG })), "vectorColumns")).toBe(false);
   });
 
   test("an estimating plan of every row on a provider package's session asks every row and answers a plan longer than the row budget whole", async () => {

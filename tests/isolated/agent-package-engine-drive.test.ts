@@ -38,6 +38,8 @@ import { type AgentCatalogSelector, type CatalogRows, emptyTable, type TableInde
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { AGENT_RUN_READ_ALLOWANCE, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { noAdapterSentence } from "@/lib/agent/posture";
+import { type ExecutionArtifact, ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
+import type { QueryResult } from "@/lib/types";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import type { AgentModel } from "@/lib/agent/model-adapter";
 import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType, AgentToolProtocol } from "@/lib/agent/types";
@@ -67,6 +69,7 @@ import {
   type SessionPackage,
   setHooks,
 } from "../helpers/package-session-fixture";
+import { VECTOR_RESULT_COLUMNS, VECTOR_RESULT_VECTOR_COLUMNS, vectorResultRow } from "../helpers/package-vector-result";
 import { plantedSqlAgent } from "../helpers/planted-sql-agent";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { servedResolveOver } from "../helpers/served-resolve";
@@ -1117,6 +1120,57 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(told).toContain(String.raw`{"blob":"\\xdeadbeef"}`);
     expect(told).not.toContain("3q2+7w==");
     expect(told).not.toContain('"$":"bytes"');
+  });
+
+  test("an agent-mode run's statement on a package engine keeps its vector columns on the artifact it holds", async () => {
+    hooksFor(LANG, {
+      execute: () =>
+        Promise.resolve({
+          results: [
+            {
+              columns: VECTOR_RESULT_COLUMNS,
+              next: () => Promise.resolve({ rows: [vectorResultRow()], done: true }),
+              close: () => Promise.resolve(),
+            },
+          ],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    // The run's artifacts are released with the run, so what it held is read as the run's store is handed it.
+    const put = spyOn(ExecutionArtifactStore.prototype, "put");
+    let run: Driven;
+    let stored: unknown[][];
+    try {
+      run = await drive(
+        connectionOf(LANG),
+        "agent",
+        "investigation",
+        [
+          callsTool("run_read_query", { statement: '{"read":"topics"}' }, "call_read"),
+          reportCitingWhatWasOffered("The engine holds one vector row."),
+        ],
+        undefined,
+        LANGUAGE_DATA.name,
+      );
+    } finally {
+      // Read before the restore, which clears what the spy recorded.
+      stored = [...put.mock.calls];
+      put.mockRestore();
+    }
+
+    expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
+    const completed = run.events.find((event) => event.kind === "tool-completed");
+    if (completed?.kind !== "tool-completed" || completed.artifact === undefined) {
+      throw new Error("the run's statement recorded no artifact");
+    }
+    const correlationId = completed.artifact.correlationId;
+    const held = stored
+      .map(([artifact]) => artifact as ExecutionArtifact<QueryResult>)
+      .find((artifact) => artifact.correlationId === correlationId);
+    expect(held?.value.vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
+    expect(held?.value.fields).toEqual(VECTOR_RESULT_COLUMNS.map((column) => column.name));
   });
 
   test("an agent-mode run on a package engine's seed that states an agent credential grounds and sends its statements as the agent", async () => {

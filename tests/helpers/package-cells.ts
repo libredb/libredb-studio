@@ -1,7 +1,7 @@
 /**
- * The rows a browser holds of a provider package's page (`packageBodyRows`), built by the real body builder of the
- * editor's page (`packagePageBody` in src/lib/api/editor-query.ts) and passed through the JSON text a route answers, as
- * `fetch` hands them, beside the cell values of ./package-cell-values, which it answers too, so a repository test
+ * The body a browser holds of a provider package's page (`packageBody`) and its rows (`packageBodyRows`), built by the
+ * real body builder of the editor's page (`packagePageBody` in src/lib/api/editor-query.ts) and passed through the JSON
+ * text a route answers, as `fetch` hands them, beside the cell values of ./package-cell-values, which it answers too, so a repository test
  * reads both from one module. The module imports nothing of Bun.
  */
 import type { Column } from "@libredb/provider-sdk/calls";
@@ -25,13 +25,13 @@ function pageRecord(rows: readonly (readonly unknown[])[]): PageRecord {
 }
 
 /**
- * The rows a browser holds of a provider package's page of `rows` under `columns`: the real editor page body, through
+ * The body a browser holds of a provider package's page of `rows` under `columns`: the real editor page body, through
  * the JSON text the route answers.
  */
-export function packageBodyRows(
+export function packageBody(
   columns: readonly Column[],
   rows: readonly (readonly unknown[])[],
-): Record<string, unknown>[] {
+): Record<string, unknown> {
   const { body } = packagePageBody(
     pageRecord(rows),
     columns,
@@ -40,5 +40,13 @@ export function packageBodyRows(
     { type: undefined, forms: [] },
     "/api/db/query",
   );
-  return JSON.parse(JSON.stringify(body.rows)) as Record<string, unknown>[];
+  return JSON.parse(JSON.stringify(body)) as Record<string, unknown>;
+}
+
+/** The rows a browser holds of a provider package's page of `rows` under `columns` (`packageBody`'s `rows`). */
+export function packageBodyRows(
+  columns: readonly Column[],
+  rows: readonly (readonly unknown[])[],
+): Record<string, unknown>[] {
+  return packageBody(columns, rows).rows as Record<string, unknown>[];
 }

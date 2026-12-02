@@ -23,7 +23,7 @@
 // oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type CallRefusal, callRefusalSentence } from "@libredb/provider-sdk/calls";
+import { type CallRefusal, type Column, callRefusalSentence } from "@libredb/provider-sdk/calls";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -65,6 +65,12 @@ import { getExplainStrategy } from "@/lib/explain";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { legacyRow, PACKAGE_BODY_ROWS_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
+import {
+  VECTOR_RESULT_COLUMN_TYPES,
+  VECTOR_RESULT_COLUMNS,
+  VECTOR_RESULT_VECTOR_COLUMNS,
+  vectorResultRow,
+} from "../../helpers/package-vector-result";
 import { FakeLegacyProvider, LEGACY_STAND_IN, resetFakeLegacy } from "../../helpers/fake-legacy-provider";
 import { withStudioVersion } from "../../helpers/studio-version";
 
@@ -408,7 +414,7 @@ interface Seen {
 const COLUMNS = [{ name: "key" }, { name: "value", type: "text" }];
 
 /** A result source answering `rows` under `columns`, in batches no larger than the pump asks for. */
-function source(rows: unknown[][], columns: readonly { name: string; type?: string }[] = COLUMNS) {
+function source(rows: unknown[][], columns: readonly Column[] = COLUMNS) {
   let at = 0;
   return {
     columns,
@@ -568,6 +574,46 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
       expect(body.rowCount).toBe(1);
     } finally {
       hooksFor(REVIEWED);
+    }
+  });
+
+  test("a query whose package answers vector columns serves them as vectorColumns, and one that answers none has no such key", async () => {
+    const vectorAnswer = () =>
+      Promise.resolve({
+        results: [source([vectorResultRow()], VECTOR_RESULT_COLUMNS)],
+        warnings: [],
+        executionTimeMs: 3,
+        pageApplied: false,
+      });
+    try {
+      // The statement form, and the host-paged form on an engine whose record states paging.
+      for (const engine of [REVIEWED, HOST_PAGED]) {
+        hooksFor(engine, { execute: vectorAnswer });
+        const { status, body } = await post({ connection: connectionOf(engine), sql: "SELECT * FROM t" });
+        expect(status).toBe(200);
+        expect(body.vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
+        expect(body.columnTypes).toEqual({ ...VECTOR_RESULT_COLUMN_TYPES });
+        expect(body.rows).toEqual([
+          {
+            id: 1,
+            embedding: [0.5, -0.25, 0, 1],
+            terms: { "3": 0.5, "17": 1 },
+            weights: { indices: [3, 17], values: [0.5, 1] },
+            patches: [
+              [1, 2],
+              [3, 4],
+            ],
+            tags: [1, 2, 3],
+          },
+        ]);
+      }
+      hooksFor(REVIEWED);
+      const none = await post({ connection: connectionOf(REVIEWED), sql: "SELECT 1" });
+      expect(none.status).toBe(200);
+      expect(Object.hasOwn(none.body, "vectorColumns")).toBe(false);
+    } finally {
+      hooksFor(REVIEWED);
+      hooksFor(HOST_PAGED);
     }
   });
 
@@ -1401,6 +1447,40 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
           expect(JSON.stringify(answered.body)).not.toContain(secret);
         }
         expect(JSON.stringify(error.mock.calls)).not.toContain(secret);
+      }
+    } finally {
+      error.mockRestore();
+      hooksFor(WORDS);
+      hooksFor(MAIN);
+    }
+  });
+
+  test("a package whose column states a vector shape outside the SDK's is answered as the package's defect naming the rule, and none of its rows is served", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const engine of [WORDS, MAIN]) {
+        for (const [vector, pointer] of [
+          [{ kind: "dense", dtype: "float32", dimension: -1 }, "/results/0/columns/1/vector/dimension"],
+          [{ kind: "sparse", dtype: "float32", dimension: null }, "/results/0/columns/1/vector/sparseEncoding"],
+          [{ kind: "tensor", dtype: "float32", dimension: 4 }, "/results/0/columns/1/vector/kind"],
+        ] as const) {
+          hooksFor(engine, {
+            execute: () =>
+              Promise.resolve({
+                results: [source([["alpha", [1, 2]]], [{ name: "key" }, { name: "value", vector } as Column])],
+                warnings: [],
+                executionTimeMs: 1,
+                pageApplied: false,
+              }),
+          });
+          const answered = await post({ connection: connectionOf(engine), sql: "SELECT 1" });
+          expect([answered.status, answered.body.code, answered.body.error]).toEqual([
+            500,
+            "INTERNAL_ERROR",
+            answeredDefect(engine, pointer),
+          ]);
+          expect(Object.hasOwn(answered.body, "rows")).toBe(false);
+        }
       }
     } finally {
       error.mockRestore();

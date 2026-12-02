@@ -10,8 +10,11 @@ import { join } from "node:path";
 import { classifyValue } from "@/components/results-grid/renderers/classify";
 import type { RenderContext } from "@/components/results-grid/renderers/types";
 import { isVectorCell, vectorRenderer } from "@/components/results-grid/renderers/vector";
+import { formatCellCopy, formatCellValue, renderContextFor } from "@/components/results-grid/utils";
 import type { SparseEncoding, VectorColumn, VectorDType, VectorKind } from "@/lib/db/vector/types";
 import type { ExpectedCell, ExpectedCells } from "../../live/vector-evidence-derive";
+import { packageBody } from "../../helpers/package-cells";
+import { VECTOR_RESULT_COLUMNS, vectorResultRow } from "../../helpers/package-vector-result";
 
 const CLASS = "text-hue-teal font-mono";
 const REFUSAL = "A value that is not a cell of a declared vector column reached the vector renderer";
@@ -364,5 +367,28 @@ describe("classification over both engines' expected cells", () => {
         expect(classifyValue(cell.cell), where(cell)).toBe("json");
       }
     }
+  });
+});
+
+describe("a provider package's served result", () => {
+  test("each declared column's cell draws as a vector and an undeclared array cell stays JSON", () => {
+    // The real editor page body of the planted package's result, through the JSON text the query route answers.
+    const body = packageBody(VECTOR_RESULT_COLUMNS, [vectorResultRow()]);
+    const vectorColumns = body.vectorColumns as Readonly<Record<string, VectorColumn>> | undefined;
+    const [row] = body.rows as Record<string, unknown>[];
+    const drawn = (field: string) => {
+      const ctx = renderContextFor(vectorColumns, field);
+      return [classifyValue(row?.[field], ctx), formatCellValue(row?.[field], ctx).display];
+    };
+    expect(drawn("embedding")).toEqual(["vector", "[0.5, -0.25, 0.0, 1.0] 4 dims"]);
+    expect(drawn("terms")).toEqual(["vector", "{3: 0.5, 17: 1.0} 2 entries"]);
+    expect(drawn("weights")).toEqual(["vector", "{3: 0.5, 17: 1.0} 2 entries"]);
+    expect(drawn("patches")).toEqual(["vector", "[[1.0, 2.0], …] 2 rows of 2 dims"]);
+    expect(drawn("tags")).toEqual(["json", "[1,2,3]"]);
+    // Copy Cell writes each sparse cell in its own encoding.
+    expect(formatCellCopy(row?.terms, renderContextFor(vectorColumns, "terms"))).toBe('{"3":0.5,"17":1.0}');
+    expect(formatCellCopy(row?.weights, renderContextFor(vectorColumns, "weights"))).toBe(
+      '{"indices":[3,17],"values":[0.5,1.0]}',
+    );
   });
 });
