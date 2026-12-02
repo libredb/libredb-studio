@@ -6,8 +6,14 @@
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { canonicalLanguageDataText, languageDataSha256 } from "@/lib/db/language-digest";
+import type { ConsoleData, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@/lib/db/canonical-json";
+import {
+  canonicalLanguageDataText,
+  type DigestedEngine,
+  engineLanguageSha256,
+  languageDataSha256,
+} from "@/lib/db/language-digest";
 
 /** Statement language data, not null. */
 type Data = NonNullable<StatementLanguageData>;
@@ -312,5 +318,96 @@ describe("the language data digest", () => {
         `a statement language's canonical text holds JSON values only, and this statement language holds a value of type ${name}`,
       );
     }
+  });
+});
+
+/** A console of one read route and one write route, changed by `change`. */
+function consoleData(change: (data: ConsoleData) => void = () => {}): ConsoleData {
+  const data = {
+    dialect: {
+      methods: ["GET", "POST"],
+      pathPrefix: "/",
+      shortForm: true,
+      commentMarkers: ["#"],
+      bodyComments: false,
+      maxTextBytes: 4096,
+      maxDepth: 32,
+      maxNodes: 4096,
+      maxNumericLeaves: 262_144,
+      maxScalarLeaves: 32_768,
+    },
+    routes: [
+      {
+        method: "GET",
+        template: "items/{item}",
+        op: "items/get",
+        class: "read",
+        params: [{ name: "item", kind: "name" }],
+        query: [{ name: "mode", kind: "word-list", words: ["fast", "full"] }],
+        body: "none",
+      },
+      {
+        method: "POST",
+        template: "items/{item}",
+        op: "items/put",
+        class: "write",
+        params: [{ name: "item", kind: "name" }],
+        query: [],
+        body: "required",
+      },
+    ],
+  } as ConsoleData;
+  change(data);
+  return data;
+}
+
+/** An engine stating `data` as its statement language data and, where given, `console` as its console. */
+function engineStating(data: Data | null, console?: ConsoleData): DigestedEngine {
+  return {
+    statementLanguageData: data,
+    editor: { language: console === undefined ? {} : { consoleData: console } },
+  } as DigestedEngine;
+}
+
+describe("the engine's language digest", () => {
+  test("the digest covers the console the engine states: any changed route class, template, method, bound or word changes it, and an engine that states no console digests as before", () => {
+    const data = languageData();
+    // No console: the language data's own digest, so no digest a register row states today changes.
+    expect(engineLanguageSha256(engineStating(data))).toBe(languageDataSha256(data));
+    // No statement language data: no digest, with or without a console.
+    expect(engineLanguageSha256(engineStating(null))).toBeNull();
+    expect(engineLanguageSha256(engineStating(null, consoleData()))).toBeNull();
+
+    // A console beside the data: the canonical text of both, under their member names.
+    const stated = engineLanguageSha256(engineStating(data, consoleData()));
+    expect(stated).toBe(
+      createHash("sha256")
+        .update(canonicalJsonText({ statementLanguageData: data, consoleData: consoleData() }, "statement language"))
+        .digest("hex"),
+    );
+    expect(stated).not.toBe(languageDataSha256(data));
+
+    const changed = [
+      consoleData((c) => ((c.routes[1] as { class: string }).class = "read")),
+      consoleData((c) => ((c.routes[0] as { class: string }).class = "admin")),
+      consoleData((c) => ((c.routes[1] as { template: string }).template = "items/{item}/put")),
+      consoleData((c) => ((c.routes[1] as { method: string }).method = "GET")),
+      consoleData((c) => ((c.dialect as { maxTextBytes: number }).maxTextBytes = 4097)),
+      consoleData((c) => ((c.dialect as { pathPrefix: string }).pathPrefix = "/v1/")),
+      consoleData((c) => ((c.routes as unknown as { query: { words?: string[] }[] }[])[0]!.query[0]!.words = ["fast"])),
+      consoleData((c) => (c.routes as unknown[]).reverse()),
+    ];
+    const digests = changed.map((console) => engineLanguageSha256(engineStating(data, console)));
+    expect(digests).not.toContain(stated);
+    expect(new Set(digests).size).toBe(changed.length);
+    // A changed language beside the same console changes it too.
+    expect(
+      engineLanguageSha256(
+        engineStating(
+          languageData((d) => (d.confirmation = { ...d.confirmation, operations: ["write"] })),
+          consoleData(),
+        ),
+      ),
+    ).not.toBe(stated);
   });
 });

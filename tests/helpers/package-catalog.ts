@@ -25,7 +25,7 @@ import {
   UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
   UNGRANTED_SSH_TUNNEL_SENTENCE,
 } from "@/lib/db/claim-grants";
-import { languageDataSha256 } from "@/lib/db/language-digest";
+import { engineLanguageSha256 } from "@/lib/db/language-digest";
 import type { ExplainFormat } from "@/lib/db/types";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { hostManifestValidator } from "@/lib/provider-host/admission";
@@ -497,15 +497,16 @@ export function withStatementLanguageData(
 }
 
 /**
- * The digest of the statement language data `manifest`'s first engine declares, as the server catalog's composer
- * computes it.
+ * The language digest of `manifest`'s first engine, its statement language data and any console it states as data, as
+ * the server catalog's composer computes it.
  *
  * @throws {Error} For a manifest whose first engine declares none.
  */
 export function declaredLanguageSha256(manifest: ProviderManifest): string {
-  const data = manifest.engines[0]?.statementLanguageData ?? null;
-  if (data === null) throw new Error("the fixture manifest's first engine declares no statement language data");
-  return languageDataSha256(data);
+  const engine = manifest.engines[0];
+  const digest = engine === undefined ? null : engineLanguageSha256(engine);
+  if (digest === null) throw new Error("the fixture manifest's first engine declares no statement language data");
+  return digest;
 }
 
 /** Three SASL mechanisms a planted engine declares as the choices of core's `saslMechanism` field. */

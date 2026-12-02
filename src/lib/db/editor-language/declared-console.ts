@@ -1,50 +1,6 @@
-import type { ConsoleData } from "@libredb/provider-sdk/manifest";
-import type { ConsoleDialectSpec, QueryKeySpec, RouteSpec } from "@/lib/db/console/dialect";
-import type { ConsoleLanguage } from "@/lib/editor/console-language";
-
 /**
- * The console language a declaration states as data, `editor.language.consoleData`, as the shared console reads it:
- * the dialect's spec under `monacoId`, the dialect's id being its Monaco id, and each route in `RouteSpec`'s member
- * order, its params and query keys as records built in the data's list order, so each name is an own member and keeps
- * its place. A query key keeps its words only where the data states them. Every object and list is frozen.
- *
- * Pure, and it imports types only: the editor language registry composes a legacy declaration's console with it, and
- * the browser composes a served package engine's console with it from the page's catalog. No confirmation path reads
- * its answer (tests/unit/db/confirmation-gate-imports.test.ts).
+ * The console language a declaration states as data, as the editor reads it: `declaredConsoleLanguage`, the pure
+ * builder in src/lib/db/declared-console-table.ts, which the confirmation gate's `console-route` reader reads too, so
+ * no gate module imports a module under this directory (tests/unit/db/confirmation-gate-imports.test.ts).
  */
-export function declaredConsoleLanguage(monacoId: string, data: ConsoleData): ConsoleLanguage {
-  const { dialect } = data;
-  const spec: ConsoleDialectSpec = Object.freeze({
-    id: monacoId,
-    methods: Object.freeze([...dialect.methods]),
-    pathPrefix: dialect.pathPrefix,
-    shortForm: dialect.shortForm,
-    commentMarkers: Object.freeze([...dialect.commentMarkers]),
-    bodyComments: dialect.bodyComments,
-    maxTextBytes: dialect.maxTextBytes,
-    maxDepth: dialect.maxDepth,
-    maxNodes: dialect.maxNodes,
-    maxNumericLeaves: dialect.maxNumericLeaves,
-    maxScalarLeaves: dialect.maxScalarLeaves,
-  });
-  const routes = data.routes.map(
-    (route): RouteSpec =>
-      Object.freeze({
-        method: route.method,
-        template: route.template,
-        op: route.op,
-        class: route.class,
-        params: Object.freeze(Object.fromEntries(route.params.map(({ name, kind }) => [name, kind]))),
-        query: Object.freeze(Object.fromEntries(route.query.map((key) => [key.name, queryKeyOf(key)]))),
-        body: route.body,
-      }),
-  );
-  return Object.freeze({ spec, routes: Object.freeze(routes) });
-}
-
-/** One query key's spec: its kind, and its words, frozen, where the data states them. */
-function queryKeyOf(key: ConsoleData["routes"][number]["query"][number]): QueryKeySpec {
-  return Object.freeze(
-    key.words === undefined ? { kind: key.kind } : { kind: key.kind, words: Object.freeze([...key.words]) },
-  );
-}
+export { declaredConsoleLanguage } from "@/lib/db/declared-console-table";
