@@ -16,13 +16,16 @@
  * now declare for themselves, so each is a stray text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
  * only Kafka classifies the field, and opens as on the base once it is. Each record is read
  * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
- * rows. For each Kafka, RabbitMQ and Modbus record the capture also kept the base's server fingerprint, agent identity
- * and provider cache key of its plaintext record (`frames`), Kafka's bundled package admitted, which the record opened
- * today must answer; the RabbitMQ and Modbus records include ones without their field, an editable copy of a seed of
- * each, and a RabbitMQ copy holding a role, a sign-in method and a location, which the agent identity frames after the
- * AMQP port. `seedCopies` holds, for a RabbitMQ seed with a literal and a resolved AMQP port, a Modbus seed with a
- * register map, and two PostgreSQL seeds carrying a register map (one beside an OPC UA seed-only field), the base's
- * listed connection without its creation time, or the issues the base refused the file with.
+ * rows. For each Kafka, RabbitMQ, Modbus and NETCONF record the capture also kept the base's server fingerprint, agent
+ * identity and provider cache key of its plaintext record (`frames`), Kafka's bundled package admitted, which the record
+ * opened today must answer; the RabbitMQ, Modbus and NETCONF records include ones without their field, an editable copy
+ * of a seed of each, a RabbitMQ copy holding a role, a sign-in method and a location, which the agent identity frames
+ * after the AMQP port, and a NETCONF record behind an SSH tunnel that pins its own bastion's key. `seedCopies` holds,
+ * for a RabbitMQ seed with a literal and a resolved AMQP port, a Modbus seed with a register map, two PostgreSQL seeds
+ * carrying a register map (one beside an OPC UA seed-only field), NETCONF seeds with a literal pin, a pin written as a
+ * reference and no pin, a PostgreSQL seed carrying a pin, and a MySQL seed carrying a pin, an OPC UA mode and an
+ * Elasticsearch API key id, the base's listed connection without its creation time, or the issues the base refused the
+ * file with.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -55,7 +58,7 @@ interface CorpusRecord {
   readonly digest: string;
   readonly plaintextSha256: Readonly<Record<string, string>>;
   readonly keysOutsideTheRecordType: readonly string[];
-  /** The base's frames of a Kafka, RabbitMQ or Modbus record's plaintext, Kafka's bundled package admitted. */
+  /** The base's frames of a Kafka, RabbitMQ, Modbus or NETCONF record's plaintext, Kafka's bundled package admitted. */
   readonly frames?: { readonly fingerprint: string; readonly agentIdentity: string; readonly providerKey: string };
 }
 
@@ -79,6 +82,10 @@ const CORPUS = JSON.parse(
 /** The variable the capture resolved a seed's AMQP port from, and the port it held: a port, not a secret. */
 const LISTENER_VARIABLE = "CORPUS_AMQP_LISTENER";
 const LISTENER_PORT = "5672";
+
+/** The variable the capture set beside a NETCONF seed's pin reference, and the pin it held: public key material. */
+const PIN_VARIABLE = "CORPUS_HOST_KEY_PIN";
+const PIN_VALUE = "SHA256:corpus-host-key-pin";
 
 /** The record whose answer the corpus expects to change. */
 const STRAY_ID = "stray";
@@ -181,6 +188,43 @@ async function frameRolesOf(opened: DatabaseConnection) {
     fingerprint: await connectionFingerprint(opened, fingerprintFields),
     agentIdentity: connectionIdentity(opened, agentIdentityFields),
   };
+}
+
+/** The corpus's NETCONF records, each with the frames the capture kept. */
+const NETCONF_RECORDS = CORPUS.records.filter((record) => record.stored.type === "netconf");
+
+/**
+ * Holds today's answer for the corpus's seed entries `ids`, in the capture's order, to the base's: each entry's listed
+ * connection without its creation time, or the issues the file was refused with. The two variables the capture set are
+ * set while it runs.
+ */
+function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
+  process.env[LISTENER_VARIABLE] = LISTENER_PORT;
+  process.env[PIN_VARIABLE] = PIN_VALUE;
+  try {
+    const copies = CORPUS.seedCopies.filter(({ entry }) => ids.includes(entry.id as string));
+    expect(copies.map(({ entry }) => entry.id)).toEqual([...ids]);
+    for (const { entry, listed, issues } of copies) {
+      const id = entry.id;
+      const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
+      if (issues !== undefined) {
+        expect<unknown>({
+          id,
+          issues: parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+        }).toEqual({ id, issues });
+        continue;
+      }
+      const resolved = (parsed.data?.connections ?? []).map((connection) =>
+        resolveConnectionCredentials(connection, servedEngineRecord(connection.type).connection.resolvableFields),
+      );
+      const [managed] = filterByRoles(resolved, ["admin"]);
+      const copy = Object.fromEntries(Object.entries(managed).filter(([key]) => key !== "createdAt"));
+      expect({ id, copy: JSON.parse(JSON.stringify(copy)) }).toEqual({ id, copy: listed });
+    }
+  } finally {
+    delete process.env[LISTENER_VARIABLE];
+    delete process.env[PIN_VARIABLE];
+  }
 }
 
 /** The corpus record `id`. */
@@ -394,35 +438,33 @@ describe("the stored-record corpus of the base", () => {
     }
   });
 
-  test("each seed copy of a RabbitMQ or Modbus seed is the base's", () => {
-    process.env[LISTENER_VARIABLE] = LISTENER_PORT;
-    try {
-      expect(CORPUS.seedCopies.map(({ entry }) => entry.id)).toEqual([
-        "broker-literal",
-        "broker-resolved",
-        "plc-map",
-        "pg-map",
-        "pg-map-opcua",
-      ]);
-      for (const { entry, listed, issues } of CORPUS.seedCopies) {
-        const id = entry.id;
-        const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
-        if (issues !== undefined) {
-          expect<unknown>({
-            id,
-            issues: parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
-          }).toEqual({ id, issues });
-          continue;
-        }
-        const resolved = (parsed.data?.connections ?? []).map((connection) =>
-          resolveConnectionCredentials(connection, servedEngineRecord(connection.type).connection.resolvableFields),
-        );
-        const [managed] = filterByRoles(resolved, ["admin"]);
-        const copy = Object.fromEntries(Object.entries(managed).filter(([key]) => key !== "createdAt"));
-        expect({ id, copy: JSON.parse(JSON.stringify(copy)) }).toEqual({ id, copy: listed });
+  test("each NETCONF record's fingerprint, agent identity and provider cache key are the base's, byte for byte", async () => {
+    expect(NETCONF_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-netconf",
+      "netconf-pin",
+      "netconf-none",
+      "netconf-tunnel",
+      "seed:router",
+    ]);
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      for (const record of NETCONF_RECORDS) {
+        const { opened } = readBack(record);
+        const id = record.stored.id;
+        expect({ id, ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) }).toEqual({
+          id,
+          ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
+        });
       }
-    } finally {
-      delete process.env[LISTENER_VARIABLE];
+      forgetServerCatalog();
     }
+  });
+
+  test("each seed copy of a RabbitMQ or Modbus seed is the base's", () => {
+    expectSeedCopiesOfTheBase(["broker-literal", "broker-resolved", "plc-map", "pg-map", "pg-map-opcua"]);
+  });
+
+  test("each seed copy of a NETCONF seed is the base's", () => {
+    expectSeedCopiesOfTheBase(["router-literal", "router-reference", "router-none", "pg-pin", "mysql-pin-mode-key"]);
   });
 });
