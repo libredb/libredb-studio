@@ -826,7 +826,7 @@ channels:
     links:
       tracking_issue: https://github.com/libredb/libredb-studio/issues/212
       first_pr: https://github.com/easypanel-io/templates/pull/1446
-      catalog: https://easypanel.io/docs/templates/libredb-studio
+      catalog: https://easypanel.io/templates/libredb-studio
       upstream_repo: https://github.com/easypanel-io/templates
       docs: docs/DISTRIBUTION.md
     pin:
