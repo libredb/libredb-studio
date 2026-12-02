@@ -474,7 +474,7 @@ describe("TLS through the connection's SSL / TLS panel (QE6)", () => {
 
   test("through a tunnel the certificate is checked against the far end, by name and by address", async () => {
     for (const [pair, farHost, servername] of [
-      [certificates.farName, "qdrant.test", "qdrant.test"],
+      [certificates.farName, "far-name.test", "far-name.test"],
       [certificates.farAddress, "10.0.0.5", false],
     ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- one listener at a time.

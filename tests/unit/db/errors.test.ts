@@ -1290,7 +1290,7 @@ describe("connectPhase", () => {
   });
 
   test("every other failure passes through as it was raised", async () => {
-    const refused = new ConnectionError("No answer from db.test:6443 after 10 seconds: check the address.", "qdrant");
+    const refused = new ConnectionError("No answer from db.test:6443 after 10 seconds: check the address.");
     const denied = new AuthenticationError("bad token", "kubernetes");
     expect(await connectPhase(() => Promise.reject(refused)).catch((e: unknown) => e)).toBe(refused);
     expect(await connectPhase(() => Promise.reject(denied)).catch((e: unknown) => e)).toBe(denied);

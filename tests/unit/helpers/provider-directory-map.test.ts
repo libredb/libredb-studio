@@ -9,6 +9,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import path from "node:path";
+import type { DatabaseType } from "@/lib/types";
 import {
   PROVIDER_DIRECTORY_MAP,
   PROVIDERS_ROOT,
@@ -82,6 +83,9 @@ describe("typeIdsOfProviderFile", () => {
   });
 });
 
+/** A type-id no engine of Studio's has, for the cases about a directory or a type the table does not hold. */
+const PLANTED_TYPE = "acmeplanted" as DatabaseType;
+
 describe("providerDirectoryFiles", () => {
   test("each type reads its prefixed files and the shared files, never the other type's", () => {
     const influxdb = providerDirectoryFiles(INFLUX, "influxdb");
@@ -95,10 +99,12 @@ describe("providerDirectoryFiles", () => {
   });
 
   test("a directory the table does not map answers null", () => {
-    expect(providerDirectoryFiles(path.join(PROVIDERS_ROOT, "vector/qdrant"), "qdrant")).toBeNull();
+    expect(providerDirectoryFiles(path.join(PROVIDERS_ROOT, "acme/planted"), PLANTED_TYPE)).toBeNull();
   });
 
   test("a type the directory does not serve is refused by name", () => {
-    expect(() => providerDirectoryFiles(INFLUX, "qdrant")).toThrow("timeseries/influxdb serves no qdrant files");
+    expect(() => providerDirectoryFiles(INFLUX, PLANTED_TYPE)).toThrow(
+      "timeseries/influxdb serves no acmeplanted files",
+    );
   });
 });
