@@ -300,7 +300,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | BigQuery | `bigquery` | SQL (analytics, GoogleSQL over REST) | [providers/bigquery.md](./providers/bigquery.md) |
 | MQTT | `mqtt` | Key-Value (broker topics over MQTT, read-only) | [packages/provider-mqtt/docs/mqtt.md](../packages/provider-mqtt/docs/mqtt.md) |
 | OPC UA | `opcua` | Industrial (an address space over `opc.tcp`, read-only) | [providers/opcua.md](./providers/opcua.md) |
-| MTConnect | `mtconnect` | Industrial (an agent over HTTP, read-only) | [providers/mtconnect.md](./providers/mtconnect.md) |
+| MTConnect | `mtconnect` | Industrial (an agent over HTTP, read-only) | [packages/provider-mtconnect/docs/mtconnect.md](../packages/provider-mtconnect/docs/mtconnect.md) |
 | Modbus | `modbus` | Industrial (a device or a gateway over TCP, read-only) | [providers/modbus.md](./providers/modbus.md) |
 | NETCONF | `netconf` | Network (a device's YANG datastores over NETCONF on SSH, read-only) | [providers/netconf.md](./providers/netconf.md) |
 | SNMP | `snmp` | Device (managed objects over UDP, read-only) | [providers/snmp.md](./providers/snmp.md) |
