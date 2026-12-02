@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "72b30ed70ba4b7d5b42a79ae76c3096b6e541742f16fb97b1328ce77cd364e24";
+export const MANIFEST_SCHEMA_SHA256 = "6d3657678e1a73376790f14fb6cb8acf901e239b4aaae6a3b9c0467f340fec4a";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1266,7 +1266,7 @@ export type QueryDialectRow = {
   readonly requestFunctions?: DialectRequestFunctions;
 } | null;
 
-/** The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path alone and answering the request's text, at most 4096 UTF-8 bytes holding no control character but a line feed (U+0000 to U+0009, U+000B to U+001F, U+007F to U+009F), no format character (Unicode category Cf) and no line or paragraph separator (U+2028, U+2029), or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
+/** The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path and its columns, each column's name and type as the tree holds them (an empty list where the caller holds none), and answering the request's text, at most 2097152 UTF-8 bytes holding no control character but a line feed (U+0000 to U+0009, U+000B to U+001F, U+007F to U+009F), no format character (Unicode category Cf) and no line or paragraph separator (U+2028, U+2029), or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
 export interface DialectRequestFunctions {
   readonly table: FunctionName;
   readonly select: FunctionName;

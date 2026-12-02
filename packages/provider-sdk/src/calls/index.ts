@@ -4,7 +4,9 @@
  * and the optional Test Connection check, the contexts the host passes them, `defineProvider` and `checkProviderModule`, which make and check the
  * record a package's entry default-exports, the function table's slots `FUNCTION_TABLE_SLOTS` with
  * `readFunctionSlots`, the reader of the names an engine states there, and `checkFunctionAnswer`, which holds what a
- * function Studio calls answered to its slot's form and bound (clause M-32), `envReader`, the declared environment behind `ctx.env`, `SocketEgress`, the
+ * function Studio calls answered to its slot's form and bound (clause M-32), `dialectRequestArguments`, the arguments
+ * Studio hands a dialect's request function (`DialectRequestFunction`): the object's path and its columns' names and
+ * types (`DialectRequestColumn`), `envReader`, the declared environment behind `ctx.env`, `SocketEgress`, the
  * host's socket egress service behind `ctx.socketEgress`, `ReadAllowance`, the host's billed-read allowance service
  * behind `ctx.readAllowance`, and the host's
  * checks of a call: `checkExecuteRequest`, which refuses a request field the session does not honour,
@@ -95,6 +97,9 @@ export {
   checkFunctionAnswer,
   COMPOSED_STATEMENT_MAX_BYTES,
   DIALECT_REQUEST_MAX_BYTES,
+  type DialectRequestColumn,
+  type DialectRequestFunction,
+  dialectRequestArguments,
   ESTIMATE_NAME_MAX_CHARACTERS,
   FUNCTION_ANSWER_FORMS,
   FUNCTION_TABLE_SLOTS,

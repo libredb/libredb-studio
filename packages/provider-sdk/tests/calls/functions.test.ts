@@ -12,7 +12,10 @@ import {
   CAPTURE_TEXT_MAX_CHARACTERS,
   checkFunctionAnswer,
   COMPOSED_STATEMENT_MAX_BYTES,
+  type ColumnSchema,
   DIALECT_REQUEST_MAX_BYTES,
+  type DialectRequestFunction,
+  dialectRequestArguments,
   ESTIMATE_NAME_MAX_CHARACTERS,
   FUNCTION_ANSWER_FORMS,
   FUNCTION_TABLE_SLOTS,
@@ -236,13 +239,13 @@ describe("checkFunctionAnswer", () => {
     expect(read).toEqual({ kind: "read", answer: "SELECT 1" });
   });
 
-  test("a request answer is a text of 1 to 4,096 bytes with no control character but a line feed, or null", () => {
-    expect(DIALECT_REQUEST_MAX_BYTES).toBe(4_096);
+  test("a request answer is a text of 1 to 2,097,152 bytes with no control character but a line feed, or null", () => {
+    expect(DIALECT_REQUEST_MAX_BYTES).toBe(2_097_152);
     for (const slot of [TREE_CLICK, GENERATE_QUERY] as const) {
       expect(FUNCTION_ANSWER_FORMS[slot]).toBe("request");
       const within = {
         one: verdict(slot, "x"),
-        bound: verdict(slot, "x".repeat(4_096)),
+        bound: verdict(slot, "x".repeat(2_097_152)),
         lineFeed: verdict(slot, '{\n  "read": ["coil"]\n}'),
         decline: verdict(slot, null),
       };
@@ -253,7 +256,7 @@ describe("checkFunctionAnswer", () => {
       const wide = "\u00e9".repeat(DIALECT_REQUEST_MAX_BYTES / 2 + 1);
       expect(wide.length).toBeLessThan(DIALECT_REQUEST_MAX_BYTES);
       expect({
-        past: verdict(slot, "x".repeat(4_097)),
+        past: verdict(slot, "x".repeat(2_097_153)),
         wide: verdict(slot, wide),
         empty: verdict(slot, ""),
         number: verdict(slot, 42),
@@ -641,5 +644,63 @@ describe("checkFunctionAnswer", () => {
       });
     }
     expect(calls).toBe(0);
+  });
+});
+
+describe("dialectRequestArguments", () => {
+  test("a dialect request function receives the object's columns, deep-frozen", () => {
+    const path = ["db", "items"];
+    const rows: ColumnSchema[] = [
+      {
+        name: "embedding",
+        type: "Vector(3, cosine, hnsw)",
+        baseType: "vector",
+        declaredType: "vector",
+        nullable: true,
+        isPrimary: false,
+        defaultValue: "none",
+        defaultExpression: "none()",
+        provenance: "sampled",
+        projectable: false,
+      },
+      { name: "title", type: "text", nullable: false, isPrimary: true },
+    ];
+    const handed = dialectRequestArguments(path, rows);
+    expect(handed).toEqual([
+      path,
+      [
+        { name: "embedding", type: "Vector(3, cosine, hnsw)" },
+        { name: "title", type: "text" },
+      ],
+    ]);
+    const [handedPath, columns] = handed;
+    expect(handedPath).not.toBe(path);
+    expect(columns).not.toBe(rows);
+    expect(columns.map((column) => Object.keys(column))).toEqual([
+      ["name", "type"],
+      ["name", "type"],
+    ]);
+    expect(columns.every((column, index) => column !== rows[index])).toBe(true);
+    expect([handed, handedPath, columns, ...columns].every((value) => Object.isFrozen(value))).toBe(true);
+
+    // A planted function reads what it was handed; a write into any level throws in strict mode.
+    const seen: { path?: readonly string[]; columns?: readonly unknown[] } = {};
+    const select: DialectRequestFunction = (objectPath, objectColumns) => {
+      seen.path = objectPath;
+      seen.columns = objectColumns;
+      return [objectPath.at(-1), ...objectColumns.map(({ name, type }) => `${name} ${type}`)].join("\n");
+    };
+    expect(select(...handed)).toBe("items\nembedding Vector(3, cosine, hnsw)\ntitle text");
+    expect(() => (seen.path as string[]).push("x")).toThrow(TypeError);
+    expect(() => (seen.columns as unknown[]).push({})).toThrow(TypeError);
+    expect(() => {
+      (columns[0] as { name: string }).name = "other";
+    }).toThrow(TypeError);
+
+    // The caller's rows are untouched, and an empty list is handed as a frozen empty list.
+    expect(Object.keys(rows[0])).toHaveLength(10);
+    const none = dialectRequestArguments(path, []);
+    expect(none).toEqual([path, []]);
+    expect(Object.isFrozen(none[1])).toBe(true);
   });
 });
