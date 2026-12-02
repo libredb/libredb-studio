@@ -54,16 +54,16 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/connection-fingerprint.ts` | host service: connection fingerprint | Which fields name the server a plan was made against is a host decision the apply step checks, so the host computes the fingerprint and passes it. |
 | `src/lib/db/connection-string/shared.ts` | SDK /manifest | Pure parsing helpers a connection string row composes. |
 | `src/lib/db/connection-string/types.ts` | SDK /manifest | The types of the connection string functions a declaration names, and what a paste parses to. |
-| `src/lib/db/console/bounds.ts` | SDK /console | Pure UTF-8 length arithmetic, the unit every console bound is stated in. |
+| `src/lib/db/console/bounds.ts` | SDK /console | Pure UTF-8 length arithmetic, the unit every console bound is stated in; the SDK's, re-exported here. |
 | `src/lib/db/console/completion.ts` | SDK /console | Pure code of the shared console layer, the same for every console provider. |
-| `src/lib/db/console/dialect.ts` | SDK /console | A console dialect as data, the contract a console provider fills in. |
+| `src/lib/db/console/dialect.ts` | SDK /console | A console dialect as data, the contract a console provider fills in; the SDK's shapes, re-exported here with core's error class. |
 | `src/lib/db/console/format.ts` | SDK /console | Pure code of the shared console layer, the same for every console provider. |
 | `src/lib/db/console/guard.ts` | SDK /console | Pure code of the shared console layer, the same for every console provider. |
-| `src/lib/db/console/parser.ts` | SDK /console | Pure code of the shared console layer, the same for every console provider. |
-| `src/lib/db/console/route-pattern.ts` | SDK /console | Pure route pattern matching and the refused-route sentence every request console writes its table for, shipped to the browser as well. |
+| `src/lib/db/console/parser.ts` | SDK /console | The console grammar's one reader; the SDK's, re-exported here with core's error class. |
+| `src/lib/db/console/route-pattern.ts` | SDK /console | Pure route pattern matching and the refused-route sentence every request console writes its table for, shipped to the browser as well; the SDK's, re-exported here. |
 | `src/lib/db/console/shell-words.ts` | SDK /console | Pure POSIX shell word reading, shipped to the browser as well. |
 | `src/lib/db/console/tagged-json.ts` | SDK /console | The pure JSON value form a console body is read into; the SDK's, re-exported here. |
-| `src/lib/db/console/tagged-readers.ts` | SDK /console | Pure readers of a tagged JSON body, raising through the language's own refusal function, shipped to the browser as well. |
+| `src/lib/db/console/tagged-readers.ts` | SDK /console | Pure readers of a tagged JSON body, raising through the language's own refusal function, shipped to the browser as well; the SDK's, re-exported here. |
 | `src/lib/db/credential-warnings.ts` | core only | The seed credential refusal is a core check over a core table keyed by type-id; core runs it before it builds the provider, as FND-2 did for the other connection checks. |
 | `src/lib/db/destructive-vocabulary.ts` | core only | The shape of the confirmation gate's rows, which move into core statement-language family modules in PR 8b and the language slices, so no provider declares one. |
 | `src/lib/db/editor-language/types.ts` | SDK /manifest | The editor language row contract; its Monaco types go with the browser catalog of phase 3. |

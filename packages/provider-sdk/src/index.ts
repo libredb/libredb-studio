@@ -5,9 +5,9 @@
  * grammar facts, Studio's shared SQL writing functions, the vocabulary of its shared migration DDL functions, the
  * declared column types collector, Studio's SQL span and word readers and the grammar compiler
  * (`@libredb/provider-sdk/sql`), the row helpers (`@libredb/provider-sdk/rows`), the JSON values a console body is
- * read into (`@libredb/provider-sdk/console`), the vector family's pure layer (`@libredb/provider-sdk/vector`), the
- * order of object paths (`@libredb/provider-sdk/objects`), the HTTP request a provider dials with
- * (`@libredb/provider-sdk/net`), what an SQL dialect composes agent statements with (`@libredb/provider-sdk/agent`) and
+ * read into and the console grammar (`@libredb/provider-sdk/console`), the vector family's pure layer
+ * (`@libredb/provider-sdk/vector`), the order of object paths (`@libredb/provider-sdk/objects`), the HTTP request a
+ * provider dials with (`@libredb/provider-sdk/net`), what an SQL dialect composes agent statements with (`@libredb/provider-sdk/agent`) and
  * the bounded XML reader (`@libredb/provider-sdk/xml`), each also published under its own name.
  * `ValueTag` reaches this entry through the manifest and the values entries, as the one binding the manifest types
  * declare.
