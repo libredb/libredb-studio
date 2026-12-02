@@ -10,7 +10,8 @@
  * length per character of the rest of the text.
  *
  * Every step, one thread visited or moved, is counted on the caller's scratch, and the VM stops with `EXHAUSTED` at the
- * first position where the count is past the scratch's limit; so a caller bounds the work of many attempts together.
+ * start of an attempt or at the first position where the count is past the scratch's limit; so a caller bounds the
+ * work of many attempts together, attempts whose opening closure dies on an assertion included.
  *
  * Characters are UTF-16 code units, as RegExp reads them without the unicode flag. Under ignoreCase an ASCII letter
  * matches a set holding either of its cases; nothing outside ASCII folds, which is RegExp's non-unicode case folding
@@ -282,11 +283,14 @@ function addThreads(
 
 /**
  * The length of the prefix of `text` from `start` that `program` takes, as RegExp's `^(?:pattern)` takes it from the
- * same rest of the text, or `NO_MATCH`; or `EXHAUSTED` once the scratch's steps pass its limit, checked before each
- * character is read.
+ * same rest of the text, or `NO_MATCH`; or `EXHAUSTED` once the scratch's steps pass its limit, checked before the
+ * opening closure and before each character is read. Between two checks an attempt counts at most twice the program's
+ * length: the opening closure visits each instruction once, and one character moves each live thread once and visits
+ * each instruction once more.
  */
 export function matchPrefix(program: PatternProgram, text: string, start: number, scratch: MatchScratch): number {
   const { operations, first, sets } = program;
+  if (scratch.steps > scratch.limit) return EXHAUSTED;
   let current = scratch.current;
   let next = scratch.next;
   let count = addThreads(program, scratch, current, 0, 0, text, start, start, ++scratch.generation);

@@ -16,8 +16,9 @@
  * tokenizer has no path for an overflow, an underflow or an undeclared state.
  *
  * The step budget: a line of n characters may cost `TOKENIZER_STEPS_PER_CHARACTER * (n + 1)` matcher steps over all
- * its attempts (matcher.ts counts one step per thread visited or moved). The matcher checks the count before each
- * character it reads, so a line's steps stay within its budget plus twice the longest program of the tokenizer. Past
+ * its attempts (matcher.ts counts one step per thread visited or moved). The matcher checks the count at the start of
+ * each attempt and before each character it reads, and counts at most twice its program's length between two checks,
+ * so a line's steps stay within its budget plus twice the longest program of the tokenizer. Past
  * the budget the rest of the line is one `plain` token, the state is the one reached, the line end applied, and the answer says
  * `exhausted: true`. That is a stated bound of a drawing function, as Monaco's own `maxTokenizationLineLength` is: an
  * honest grammar stays far below it (tests/tokenizer/backtracking-child.test.ts records the margin), and a package's

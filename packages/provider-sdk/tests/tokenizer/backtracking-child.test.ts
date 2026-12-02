@@ -76,6 +76,27 @@ function runCase(deps: ChildDeps, name: string): ChildReport {
       },
       "z".repeat(length),
     ],
+    deadClosures: () => [
+      {
+        ignoreCase: false,
+        wordLists: [],
+        states: [
+          {
+            name: "root",
+            rules: Array.from({ length: 24 }, () => ({
+              pattern: Array.from(
+                { length: 32 },
+                (_, index) => `\\B${"ab"[index >> 4]}${"abcdefghijklmnop"[index & 15]}`,
+              ).join("|"),
+              token: "keyword",
+            })),
+          },
+        ],
+        lineComment: null,
+        autoClosingPairs: [],
+      },
+      "a".repeat(length),
+    ],
     honest: () => {
       const commands = 'SET user:1 "a b" EX 60 GET user:1 SCAN 0 MATCH user:* COUNT 50 HSET h f -2.5 ';
       return [deps.commandWords, commands.repeat(Math.ceil(length / commands.length)).slice(0, length)];
@@ -137,6 +158,16 @@ describe(`the tokenizer's line budget in a Node child under --max-old-space-size
   test("24 rules of four alternatives each, only the last matching, keep within the step bound", async () => {
     const report = await child.run<ChildReport>("rules");
     expect(report.steps).toBeLessThanOrEqual(STEP_BOUND);
+  }, 30_000);
+
+  test("24 rules whose every attempt dies on \\B before a character is read stop at the step budget", async () => {
+    // At each position `\B` sees no character before it and a word character after it, so every option of every
+    // rule dies in its opening closure, and no attempt reads a character: the budget must be checked before a closure.
+    const report = await child.run<ChildReport>("deadClosures");
+    expect({ exhausted: report.exhausted, withinBound: report.steps <= STEP_BOUND }).toEqual({
+      exhausted: true,
+      withinBound: true,
+    });
   }, 30_000);
 
   test("a 64 KiB line of honest commands is drawn whole, within its budget", async () => {
