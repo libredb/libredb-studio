@@ -170,7 +170,8 @@ function parseRange(body: Record<string, unknown>): ReadRequest {
         `A ${table} carries bits, not registers, so there is no "type" to decode it as.`,
       );
     if (typeof type !== "string") refuse("type-not-text", `"type" must be text, and it is ${describe(type)}.`);
-    const span = REGISTERS_OF_TYPE[type];
+    // Read as an own member only: a name every object inherits, such as "constructor", is no type this provider decodes.
+    const span = Object.hasOwn(REGISTERS_OF_TYPE, type) ? REGISTERS_OF_TYPE[type] : undefined;
     if (span === undefined)
       refuse(
         "unknown-type",

@@ -186,11 +186,15 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the compatibility names the fixture image Studio's compose file pins, by its digest", () => {
+  test("the compatibility names the fixture image the package's compose file pins, by its digest, and so declares no relative", () => {
+    // The product is the engine's own display name: a product of another name is read as a wire-compatible relative,
+    // which Studio's login line lists beside the engines, and the legacy engine had none. The image keeps its name.
+    expect(engine?.displayName).toBe("Modbus");
+    expect(manifest.compatibility?.[0]?.product).toBe(engine?.displayName);
     expect(manifest.compatibility).toEqual([
       {
         engine: "modbus",
-        product: "oitc modbus-server",
+        product: "Modbus",
         versions: { kind: "list", list: ["2.3.0"] },
         tested: [
           {

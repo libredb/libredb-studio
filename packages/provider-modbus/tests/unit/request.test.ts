@@ -197,6 +197,21 @@ describe("one range by address", () => {
       expect(run).toThrow(/float32/);
     });
 
+    test("a type an object inherits, such as constructor, is no type this provider decodes", () => {
+      // The decoded types are read from an object literal, so a name every object inherits must not be found there:
+      // it is refused as an unknown type, never measured against a register span it does not have.
+      for (const type of ["constructor", "toString", "__proto__", "valueOf"]) {
+        const run = () => parse(`{"unit":1,"table":"holding_register","address":0,"count":2,"type":"${type}"}`);
+        expect(run).toThrow(ModbusRequestError);
+        expect(run).toThrow(/not a type this provider decodes/);
+        try {
+          run();
+        } catch (error) {
+          expect((error as ModbusRequestError).rule).toBe("unknown-type");
+        }
+      }
+    });
+
     test("a count that does not divide by the type's span is refused, not silently cut", () => {
       expect(() => parse('{"unit":1,"table":"holding_register","address":0,"count":5,"type":"float32"}')).toThrow(
         /does not divide by 2/,

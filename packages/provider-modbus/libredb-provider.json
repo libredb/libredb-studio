@@ -875,7 +875,7 @@
   "compatibility": [
     {
       "engine": "modbus",
-      "product": "oitc modbus-server",
+      "product": "Modbus",
       "versions": {
         "kind": "list",
         "list": [
