@@ -555,7 +555,7 @@ Inside a root the operator vouches for the subtree: the standard identity proper
 ### A read-only cluster for everyone
 
 `readOnly: true` makes a connection refuse every write, value edit and maintenance operation before any request, on an engine whose write reach is `guarded` or `none` in the [write reach](DATABASE_PROVIDERS.md#write-reach) table; on a `none` engine there is no write to refuse, and the flag loads so that a file marking every seed read-only still loads.
-The providers of etcd, Neo4j, Milvus, Qdrant, Weaviate, both InfluxDB types, Oxia, S3 and Kubernetes keep it ([providers/etcd.md](providers/etcd.md), section 3.4, the Neo4j recipe below, [providers/milvus.md](providers/milvus.md), section 3.4, [packages/provider-qdrant/docs/qdrant.md](../packages/provider-qdrant/docs/qdrant.md#connection) and [packages/provider-weaviate/docs/weaviate.md](../packages/provider-weaviate/docs/weaviate.md#connection), "Connection" of each, the InfluxDB recipes above, [providers/oxia.md](providers/oxia.md), section 3.5, [providers/s3.md](providers/s3.md), section 3.5, and [providers/kubernetes.md](providers/kubernetes.md), section 9), and on every engine whose write reach is `open` the file is refused at load, with a sentence naming the type and the field.
+The providers of etcd, Neo4j, Milvus, Qdrant, Weaviate, both InfluxDB types, Oxia, S3 and Kubernetes keep it ([providers/etcd.md](providers/etcd.md), section 3.4, the Neo4j recipe below, [packages/provider-milvus/docs/milvus.md](../packages/provider-milvus/docs/milvus.md#connection), [packages/provider-qdrant/docs/qdrant.md](../packages/provider-qdrant/docs/qdrant.md#connection) and [packages/provider-weaviate/docs/weaviate.md](../packages/provider-weaviate/docs/weaviate.md#connection), "Connection" of each, the InfluxDB recipes above, [providers/oxia.md](providers/oxia.md), section 3.5, [providers/s3.md](providers/s3.md), section 3.5, and [providers/kubernetes.md](providers/kubernetes.md), section 9), and on every engine whose write reach is `open` the file is refused at load, with a sentence naming the type and the field.
 The recipe is two seeds of one cluster: one every role reaches, read-only, and one for the people who may write.
 
 ```yaml
@@ -595,7 +595,7 @@ The mode is a boundary only where etcd authenticates the client with a secret on
 A read-only connection shows a Read-only marker beside its name in the sidebar and in the editor header.
 
 A connection type can declare credentials that would make a read-only seed a promise nobody keeps: a published default user and password, or, where the engine accepts a connection with no secret, no password at all.
-Milvus declares both: its documented default `root` pair, and no password ([providers/milvus.md](providers/milvus.md), section 4.2).
+Milvus declares both: its documented default `root` pair, and no password ([packages/provider-milvus/docs/milvus.md](../packages/provider-milvus/docs/milvus.md#connection), "Connection").
 A Milvus seed's read-only mode is a boundary only when the server has authorization enabled, which is not Milvus's default.
 Qdrant declares the second: a read-only Qdrant seed with no key is refused, because a Qdrant server without a key accepts any key or none ([packages/provider-qdrant/docs/qdrant.md](../packages/provider-qdrant/docs/qdrant.md#connection), section 4.2).
 Give a read-only Qdrant seed the server's read-only key or a read-scoped JWT, through a reference such as `password: "${QDRANT_READ_ONLY_KEY}"`.

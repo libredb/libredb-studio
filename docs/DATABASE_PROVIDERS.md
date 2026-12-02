@@ -291,7 +291,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | RabbitMQ | `rabbitmq` | Stream (JSON stream read requests over AMQP 0-9-1, read-only) | [providers/rabbitmq.md](./providers/rabbitmq.md) |
 | etcd | `etcd` | Key-Value (etcdctl commands over gRPC) | [providers/etcd.md](./providers/etcd.md) |
 | Neo4j | `neo4j` | Graph (Cypher over Bolt, read-only) | [providers/neo4j.md](./providers/neo4j.md) |
-| Milvus | `milvus` | Vector (Milvus REST v2 requests over gRPC) | [providers/milvus.md](./providers/milvus.md) |
+| Milvus | `milvus` | Vector (Milvus REST v2 requests over gRPC) | [packages/provider-milvus/docs/milvus.md](../packages/provider-milvus/docs/milvus.md) |
 | Qdrant | `qdrant` | Vector (Qdrant REST requests, read-only) | [packages/provider-qdrant/docs/qdrant.md](../packages/provider-qdrant/docs/qdrant.md) |
 | Weaviate | `weaviate` | Vector (Weaviate REST requests, read-only) | [packages/provider-weaviate/docs/weaviate.md](../packages/provider-weaviate/docs/weaviate.md) |
 | Oxia | `oxia` | Key-Value (oxia client read commands over gRPC, read-only) | [providers/oxia.md](./providers/oxia.md) |
@@ -549,7 +549,7 @@ examples live in their prime docs:
 - **RabbitMQ** (a JSON stream read request): [providers/rabbitmq.md](./providers/rabbitmq.md).
 - **etcd** (one etcdctl command): [providers/etcd.md](./providers/etcd.md).
 - **Neo4j** (one read-only Cypher statement): [providers/neo4j.md](./providers/neo4j.md).
-- **Milvus** (one Milvus REST v2 request): [providers/milvus.md](./providers/milvus.md).
+- **Milvus** (one Milvus REST v2 request): [packages/provider-milvus/docs/milvus.md](../packages/provider-milvus/docs/milvus.md).
 - **Qdrant** (one Qdrant REST request): [packages/provider-qdrant/docs/qdrant.md](../packages/provider-qdrant/docs/qdrant.md).
 - **Weaviate** (one Weaviate REST request): [packages/provider-weaviate/docs/weaviate.md](../packages/provider-weaviate/docs/weaviate.md).
 - **LibreDB** (one command: `get`, `put`, `delete`, `prefix` or `range`): [providers/libredb.md](./providers/libredb.md).
