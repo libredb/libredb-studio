@@ -1232,7 +1232,7 @@ describe("useConnectionForm", () => {
     // alone would not have caught this, because the earlier eligibility tests built
     // their "edited" copy by hand rather than through the editor that produces it.
     const served = { ...seedCopy, createdAt: seedCopy.createdAt.toISOString() };
-    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] })).toEqual({ id: "seed:sample" });
+    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] }, [])).toEqual({ id: "seed:sample" });
   });
 
   // Read roots never reach the browser, so they decide nothing here: the run resolves the seed's own roots on the
@@ -1248,7 +1248,7 @@ describe("useConnectionForm", () => {
       createdAt: new Date(),
     } as DatabaseConnection;
     const served = { ...copy, agentReadRoots: ["nsu=urn:plant;s=Line1"], createdAt: copy.createdAt.toISOString() };
-    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] })).toEqual({ id: "seed:plant" });
+    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, [])).toEqual({ id: "seed:plant" });
   });
 
   // The policy URI and the client certificate and key paths never reach the browser either, so they decide nothing
@@ -1271,7 +1271,7 @@ describe("useConnectionForm", () => {
       clientPrivateKeyPath: "/run/secrets/client.key",
       createdAt: new Date(served.createdAt),
     } as DatabaseConnection;
-    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] })).toEqual({ id: "seed:plant" });
+    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, [])).toEqual({ id: "seed:plant" });
   });
 
   /*
@@ -1343,7 +1343,7 @@ describe("useConnectionForm", () => {
     expect(saved.password).toBeUndefined();
 
     const served = { ...fileSeed, createdAt: fileSeed.createdAt.toISOString() };
-    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] })).toEqual({
+    expect(resolveAgentRunConnectionId(saved, { loaded: true, seeds: [served] }, [])).toEqual({
       id: "seed:file-sample",
     });
   });

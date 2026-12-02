@@ -272,6 +272,18 @@ export function servedEngine(catalog: ClientCatalog, value: unknown): ClientEngi
 }
 
 /**
+ * The names of the connection fields the engine `value` names in `catalog` declares for itself
+ * (`client.connection.declaredFields`), in declaration order: what a connection of that engine holds beside core's
+ * fields that decides where it reaches, so the payload's resolution key reads them (`connectionResolutionKey` in
+ * src/hooks/use-connection-payload.ts). Empty for an engine that declares none, every bundled engine among them, and
+ * for a value `catalog` does not serve, whose connection is read by core's fields alone.
+ */
+export function declaredFieldNames(catalog: ClientCatalog, value: unknown): readonly string[] {
+  const engine = engineOf(catalog, value);
+  return engine === null ? [] : engine.client.connection.declaredFields.map(({ name }) => name);
+}
+
+/**
  * Why a component cannot read the connection a host describes with `databaseType` and `capabilities`, or null when it
  * can: an engine `catalog` serves, with or without capabilities, or neither value, which is no connection open.
  * Capabilities without a type are refused as `absent` with `UNTYPED_CAPABILITIES_SENTENCE`, since an engine's facts are

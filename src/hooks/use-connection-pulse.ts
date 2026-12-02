@@ -4,6 +4,8 @@ import { appFetch } from "@/lib/config/base-path";
 import { useEffect, useState } from "react";
 import type { DatabaseConnection } from "@/lib/types";
 import type { ProviderMetadata } from "./use-provider-metadata";
+import { type ClientCatalog, declaredFieldNames } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "./use-client-catalog";
 import { buildConnectionPayload, connectionResolutionKey } from "./use-connection-payload";
 
 /**
@@ -23,9 +25,12 @@ export function connectionPulseTitle(pulse: ConnectionPulse): string {
     : `Connection: ${pulse}`;
 }
 
-/** The target an answer belongs to: the connection and every field that decides where it resolves. */
-function answerKey(connection: DatabaseConnection): string {
-  return `${connection.id}:${connectionResolutionKey(connection)}`;
+/**
+ * The target an answer belongs to: the connection and every field that decides where it resolves, the fields its engine
+ * declares for itself in `catalog` among them.
+ */
+function answerKey(connection: DatabaseConnection, catalog: ClientCatalog): string {
+  return `${connection.id}:${connectionResolutionKey(connection, declaredFieldNames(catalog, connection.type))}`;
 }
 
 /** How often the pulse asks `POST /api/db/health` about the active connection. */
@@ -48,6 +53,7 @@ export function useConnectionPulse(
   connection: DatabaseConnection | null,
   metadata: ProviderMetadata | null,
 ): ConnectionPulse | null {
+  const engineCatalog = useEngineCatalog();
   const [answer, setAnswer] = useState<{ key: string; pulse: ConnectionPulse } | null>(null);
   const ready = metadata !== null;
   const silent = metadata?.capabilities.resumesBilledCompute === true;
@@ -55,7 +61,7 @@ export function useConnectionPulse(
   useEffect(() => {
     if (connection === null || !ready || silent) return;
     let current = true;
-    const key = answerKey(connection);
+    const key = answerKey(connection, engineCatalog);
     const checkHealth = async () => {
       try {
         const res = await appFetch("/api/db/health", {
@@ -74,9 +80,9 @@ export function useConnectionPulse(
       current = false;
       clearInterval(interval);
     };
-  }, [connection, ready, silent]);
+  }, [connection, engineCatalog, ready, silent]);
 
   if (connection === null || !ready) return null;
   if (silent) return "not-checked";
-  return answer?.key === answerKey(connection) ? answer.pulse : null;
+  return answer?.key === answerKey(connection, engineCatalog) ? answer.pulse : null;
 }

@@ -36,7 +36,7 @@ import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
 import type { SchemaDiff as SchemaDiffType, TableDiff } from "@/lib/schema-diff/types";
 import { SnapshotTimeline } from "@/components/SnapshotTimeline";
 import { UnavailableTypeMarker } from "@/components/connection-type-label";
-import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, declaredFieldNames, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 
 interface SchemaDiffProps {
@@ -85,13 +85,13 @@ function readPayload(conn: DatabaseConnection): { connectionId: string } | { con
  * order key differently, and the cost of that is one extra read - the safe direction - so it
  * is not worth the recursion; within one panel the object comes from one builder.
  */
-function readTargetKey(conn: DatabaseConnection): string {
+function readTargetKey(conn: DatabaseConnection, catalog: ClientCatalog): string {
   const payload = readPayload(conn);
   // A managed connection is read BY ITS SEED: the route resolves the credentials at the
   // other end and is sent nothing else, so nothing else about the object can change what
   // comes back - not even a host field a caller has filled in beside it.
   if (!("connection" in payload)) return payload.connectionId;
-  return connectionResolutionKey(payload.connection);
+  return connectionResolutionKey(payload.connection, declaredFieldNames(catalog, payload.connection.type));
 }
 
 /** A diffed object's identity in the list: two schemas' `t1` are two rows (SF-047). */
@@ -436,7 +436,7 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
    * another connection is a different entry and does not. What the id cannot answer is
    * whether the objects in hand came from where this connection now points.
    */
-  const readTarget = connection ? readTargetKey(connection) : "";
+  const readTarget = connection ? readTargetKey(connection, engineCatalog) : "";
 
   /**
    * The connection object itself, for the two effects below that are keyed on `readTarget`.
@@ -500,7 +500,7 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
   const beginRead = useCallback(
     (conn: DatabaseConnection) => {
       // A pick made on another connection narrows nothing here.
-      const pick = pickRef.current?.target === readTargetKey(conn) ? pickRef.current : null;
+      const pick = pickRef.current?.target === readTargetKey(conn, engineCatalog) ? pickRef.current : null;
       return {
         read: readLiveSchema(conn, engineCatalog, pick === null ? undefined : { container: pick.container }),
         isCurrent: reads.begin(),

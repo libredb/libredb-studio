@@ -72,7 +72,7 @@ import { useFavoriteConnections } from "@/hooks/use-favorite-connections";
 import { storage } from "@/lib/storage";
 import { applyConnectionOrder } from "@/lib/connection-order";
 import { connectionAllowed, connectionsUnderPolicy, mergeVisibleOrder } from "@/lib/connection-policy";
-import { engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
+import { declaredFieldNames, engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { generatorRefusalFor } from "@/lib/query-generators";
 import {
@@ -739,8 +739,14 @@ export default function Studio() {
   // memoized: a fresh one per keystroke re-rendered the whole rail (X5).
   const agentConnectionId = useMemo(
     () =>
-      conn.activeConnection === null ? null : resolveAgentRunConnectionId(conn.activeConnection, conn.servedSeeds),
-    [conn.activeConnection, conn.servedSeeds],
+      conn.activeConnection === null
+        ? null
+        : resolveAgentRunConnectionId(
+            conn.activeConnection,
+            conn.servedSeeds,
+            declaredFieldNames(engineCatalog, conn.activeConnection.type),
+          ),
+    [conn.activeConnection, conn.servedSeeds, engineCatalog],
   );
 
   /*
