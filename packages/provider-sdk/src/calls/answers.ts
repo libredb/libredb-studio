@@ -217,6 +217,24 @@ function readAt(target: unknown, key: string, at: string, out: Refusals): OwnRea
   }
 }
 
+/**
+ * Whether `target`, an object that does not own `key`, inherits it: whether any object on its prototype chain owns
+ * `key`, read by descriptor, so no getter is called. A reading that throws, a revoked Proxy or a trap that throws, is
+ * refused at `at`, and false is answered for it.
+ */
+function inheritsAt(target: unknown, key: string, at: string, out: Refusals): boolean {
+  if (typeof target !== "object" || target === null) return false;
+  try {
+    for (let link: unknown = Object.getPrototypeOf(target); link !== null; link = Object.getPrototypeOf(link)) {
+      if (Object.getOwnPropertyDescriptor(link, key) !== undefined) return true;
+    }
+    return false;
+  } catch {
+    refuse(out, at);
+    return false;
+  }
+}
+
 /** Whether `value` is a count: a non-negative safe integer. */
 function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -325,8 +343,10 @@ const warningForm: Form = guarded((warning, pointer, out) => {
  * The first result's columns, a list that can key a row (`listForm`, bounded by `ANSWER_LIST_MAX.columns`): a column
  * that is no object, or whose name is missing, an accessor, not text or empty, refused at the name's pointer, and a
  * name an earlier column of the result already has, refused at the later column's name. A column whose name is read
- * then has its vector shape read: an accessor refused at its pointer, and an own data value other than `undefined`
- * read as `vectorShapeForm`. A fresh form for each answer, since it holds the names it has read.
+ * then has its vector shape read: an accessor refused at its pointer, an own data value other than `undefined` read as
+ * `vectorShapeForm`, and a vector the column does not own but inherits (`inheritsAt`) refused at its pointer, since a
+ * reader of `column.vector` would find a shape this form never read. A fresh form for each answer, since it holds the
+ * names it has read.
  */
 function columnListForm(): Form {
   const seen = new Set<string>();
@@ -341,7 +361,11 @@ function columnListForm(): Form {
     seen.add(name.value);
     const vectorAt = pointerTo(pointer, "vector");
     const vector = readAt(value, "vector", vectorAt, out);
-    if (vector === undefined || vector.kind === "absent") return;
+    if (vector === undefined) return;
+    if (vector.kind === "absent") {
+      if (inheritsAt(value, "vector", vectorAt, out)) refuse(out, vectorAt);
+      return;
+    }
     if (vector.kind === "accessor") refuse(out, vectorAt);
     else if (vector.value !== undefined) vectorShapeForm(vector.value, vectorAt, out);
   };

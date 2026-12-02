@@ -12,8 +12,9 @@ import type { VectorColumn } from "@/lib/db/vector/types";
  * The declared types of `columns`, those that state one as text, as `columnTypes`, and the vector shapes of those that
  * state one, as `vectorColumns`, each keyed by the column's name. Each key is absent when no column states its member,
  * never an empty object, as `QueryResult` documents both. The host core read each vector shape as the SDK's closed
- * record before it pumped the page (`checkExecuteAnswer`, `@libredb/provider-sdk/calls`), so none is checked again
- * here; each is served as a fresh frozen copy of its members, `sparseEncoding` only where the column states it, so a
+ * record before it pumped the page, and refused a vector a column inherits rather than owns (`checkExecuteAnswer`,
+ * `@libredb/provider-sdk/calls`), so the `column.vector` read here finds only a shape that was read, and none is
+ * checked again here; each is served as a fresh frozen copy of its members, `sparseEncoding` only where the column states it, so a
  * result holds none of the package's objects. Both records are built with `Object.fromEntries`, so a column named
  * `__proto__` stays a key.
  */

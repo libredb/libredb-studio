@@ -316,6 +316,22 @@ describe("checkExecuteAnswer", () => {
       executeRefusals(answerOf({ results: [sourceOf([withAccessor({ name: "a" }, "vector", reads, {})])] })),
     ).toEqual([unreadable(at(0))]);
 
+    // A vector a column inherits, as a getter or a data value anywhere on its prototype chain, is refused at the
+    // vector, its getter never called: a reader of `column.vector` would find it, and it was never read as a shape.
+    const inheritedGetter = new (class Column {
+      name = "a";
+      get vector(): unknown {
+        reads.count += 1;
+        return { kind: marker(), dtype: { nested: marker() }, dimension: marker() };
+      }
+    })();
+    const inheritedData = Object.create(Object.create({ vector: { kind: marker() } }), {
+      name: { value: "a", enumerable: true },
+    });
+    for (const column of [inheritedGetter, inheritedData]) {
+      expect(executeRefusals(answerOf({ results: [sourceOf([column])] }))).toEqual([unreadable(at(0))]);
+    }
+
     // A key outside the four is named; a member missing, an accessor or outside its vocabulary is refused at its pointer.
     const extra = marker();
     expect(refusalsOf({ kind: "dense", dtype: "float32", dimension: 4, [extra]: marker() })).toEqual([
