@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { fenceTagEngine, isQueryFenceTag } from "@/lib/sql/fence-tags";
-import type { DatabaseType } from "@/lib/types";
 import { BUNDLED_FENCE_TAGS } from "../../../helpers/bundled-fence-tags";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 /**
  * The two questions a fence's info string answers, and why they are two (#396 review).
@@ -16,33 +16,9 @@ import { BUNDLED_FENCE_TAGS } from "../../../helpers/bundled-fence-tags";
 
 describe("fenceTagEngine", () => {
   test("a canonical type-id names its own engine", () => {
-    const engines = [
-      "postgres",
-      "mysql",
-      "mongodb",
-      "redis",
-      "oracle",
-      "db2",
-      "mssql",
-      "libredb",
-      "couchbase",
-      "druid",
-      "trino",
-      "cassandra",
-      "duckdb",
-      "prometheus",
-      "etcd",
-      "neo4j",
-      "milvus",
-      "qdrant",
-      "influxdb",
-      "influxdb3",
-      "oxia",
-      "databend",
-      "s3",
-      "firestore",
-      "spark",
-    ] satisfies DatabaseType[];
+    // Every legacy engine's id, read from the declarations the bundled fence tags are projected from.
+    const engines = legacyEngineIds();
+    expect(engines.length).toBeGreaterThan(0);
 
     for (const engine of engines) expect(fenceTagEngine(engine, BUNDLED_FENCE_TAGS)).toBe(engine);
   });
@@ -188,12 +164,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("neo4j", BUNDLED_FENCE_TAGS)).toBe("neo4j");
   });
 
-  test("milvus has no alias: json, http and rest name other things, so none of them names Milvus (vector-family spec 5.7)", () => {
-    for (const tag of ["json", "http", "rest"]) expect(fenceTagEngine(tag, BUNDLED_FENCE_TAGS)).not.toBe("milvus");
-    expect(fenceTagEngine("milvus", BUNDLED_FENCE_TAGS)).toBe("milvus");
-    expect(isQueryFenceTag("milvus", BUNDLED_FENCE_TAGS)).toBe(true);
-  });
-
   test("qdrant has no alias: json, http and rest name other things, so none of them names Qdrant (vector-family spec 6.7)", () => {
     for (const tag of ["json", "http", "rest"]) expect(fenceTagEngine(tag, BUNDLED_FENCE_TAGS)).not.toBe("qdrant");
     expect(fenceTagEngine("qdrant", BUNDLED_FENCE_TAGS)).toBe("qdrant");
@@ -218,12 +188,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("rediscli", BUNDLED_FENCE_TAGS)).toBe("redis");
     expect(isQueryFenceTag("rediscli", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("redis", BUNDLED_FENCE_TAGS)).toBe("redis");
-  });
-
-  test("milvusrpc names milvus, the agent's name for the only request language milvus runs", () => {
-    expect(fenceTagEngine("milvusrpc", BUNDLED_FENCE_TAGS)).toBe("milvus");
-    expect(isQueryFenceTag("milvusrpc", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("milvus", BUNDLED_FENCE_TAGS)).toBe("milvus");
   });
 
   test("qdrantapi names qdrant, the agent's name for the only request language qdrant runs", () => {

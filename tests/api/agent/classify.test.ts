@@ -315,20 +315,6 @@ describe("POST /api/agent/classify", () => {
     });
   });
 
-  test("a Milvus connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:vectors", name: "Vectors", type: "milvus" });
-
-    const res = await POST(
-      classifyRequest({ objective: "which collections are loaded", connectionId: "seed:vectors", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("which collections are loaded", {
-      statementLanguage: "milvusrpc",
-      workflows: openWorkflows("agent", legacyAgentEngine("milvus")),
-    });
-  });
-
   test("a Redis connection is classified in its own family's terms", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:cache", name: "Cache", type: "redis" });
 

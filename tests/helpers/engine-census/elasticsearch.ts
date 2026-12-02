@@ -94,4 +94,5 @@ export const census = {
   },
   fieldRuleBaseOverrides: null,
   groundingWalkScope: null,
+  maintenanceExtension: null,
 } satisfies EngineCensus;

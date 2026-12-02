@@ -3,7 +3,7 @@
  * backlog U69; docs/providers/CONTRACT.md, clause M-50).
  *
  * R46 C4 measured the Export menu of seven engines offering SQL INSERT and DDL; each keeps both here, under its own
- * entry. Qdrant's, Milvus's and Oxia's rows decline them, and so does a crafted copy of an entry that offers them and a
+ * entry. Qdrant's and Oxia's rows decline them, and so does a crafted copy of an entry that offers them and a
  * planted package engine's own dialect row, which no shipped engine states, so the rule is pinned apart from any
  * engine: both the Export and the Copy items must leave them out. Nothing is mocked: each case renders the panel
  * inside the catalog it names.
@@ -138,10 +138,6 @@ describe("the result export menu offers the SQL formats where the engine's diale
 
   test("with no active connection both are kept, as the menu always did", async () => {
     expect(await exportMenuItems(null, null)).toEqual(ALL_ITEMS);
-  });
-
-  test("milvus, whose record declines them, loses both from the Export and the Copy items (vector-family spec 5.7)", async () => {
-    expect(await exportMenuItems(capabilitiesOf({ queryDialect: "milvus" }), "milvus")).toEqual(WITHOUT_SQL);
   });
 
   test("qdrant, whose record declines them, loses both from the Export and the Copy items (vector-family spec 3.10)", async () => {

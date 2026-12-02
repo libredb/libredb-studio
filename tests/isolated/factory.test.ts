@@ -1020,20 +1020,6 @@ describe("createDatabaseProvider", () => {
     await expect(operations.connect()).rejects.not.toBeInstanceOf(ExecutionProfileError);
   });
 
-  test("the execution context rides along to milvus: an agent open that names no user is refused before any request", async () => {
-    // Port 1 on loopback answers nothing, so an open that dialled would fail as unreachable, not as this refusal.
-    const conn = makeConnection("milvus", { host: "127.0.0.1", port: 1, user: "", password: "" });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const error = await profiled.connect().then(
-      () => undefined,
-      (failure: unknown) => failure,
-    );
-    expect(error).toBeInstanceOf(ExecutionProfileError);
-    expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_SERVER_UNENFORCED");
-    const operations = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: false });
-    await expect(operations.connect()).rejects.not.toBeInstanceOf(ExecutionProfileError);
-  });
-
   test("the execution context rides along to neo4j: queryReadOnly answers only under the agent profile", async () => {
     const conn = makeConnection("neo4j", {
       port: 17687,
@@ -1328,24 +1314,6 @@ describe("createDatabaseProvider", () => {
     const provider = await createDatabaseProvider(conn);
     expect(provider.type).toBe("oxia");
     expect(summarizeWriteReach(provider.getCapabilities().writeReach)).toBe("none");
-  });
-
-  test('creates provider for type "milvus"', async () => {
-    // The constructor validates nothing and opens nothing, as etcd's, so the provider is built, and declares its
-    // language, its dialect and its read-only enforcement, with no Milvus running (vector-family spec 5.7).
-    const conn = makeConnection("milvus", { port: 19530, database: undefined });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider.type).toBe("milvus");
-    expect(provider.getCapabilities().queryLanguage).toBe("json");
-    expect(provider.getCapabilities().queryDialect).toBe("milvus");
-    expect(summarizeWriteReach(provider.getCapabilities().writeReach)).toBe("guarded");
-    expect(provider.isConnected()).toBe(false);
-  });
-
-  test("a milvus connection with readOnly: true is built, since its provider keeps the mode (vector-family E8)", async () => {
-    const conn = { ...makeConnection("milvus", { port: 19530, database: undefined }), readOnly: true };
-    expect(() => assertReadOnlyHonoured(conn)).not.toThrow();
-    expect((await createDatabaseProvider(conn)).type).toBe("milvus");
   });
 
   test("a kubernetes connection is built unconnected, with the kubectl dialect, and keeps readOnly", async () => {

@@ -84,4 +84,5 @@ export const census = {
   seedOnlyRefusals: null,
   fieldRuleBaseOverrides: {},
   groundingWalkScope: null,
+  maintenanceExtension: null,
 } satisfies EngineCensus;

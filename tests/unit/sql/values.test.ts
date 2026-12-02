@@ -115,8 +115,6 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("a\\b", "prometheus")).toBe("'a\\b'");
     // Nor for an etcdctl command (#1089).
     expect(quoteLiteral("a\\b", "etcd")).toBe("'a\\b'");
-    // Nor for a Milvus request (vector-family spec 5.4): its body is JSON, and no SQL statement is built for it.
-    expect(quoteLiteral("a\\b", "milvus")).toBe("'a\\b'");
     // Nor for an `oxia client` command (SB2-4.3): the command table's own quoting writes every word.
     expect(quoteLiteral("a\\b", "oxia")).toBe("'a\\b'");
   });
@@ -206,8 +204,6 @@ describe("positionalPlaceholder", () => {
     expect(positionalPlaceholder("prometheus", 1)).toBeNull();
     // Nor an etcdctl command: the provider refuses bound params outright (#1089 5.4).
     expect(positionalPlaceholder("etcd", 1)).toBeNull();
-    // Nor a Milvus request: its values are typed into the JSON body, and the provider binds nothing.
-    expect(positionalPlaceholder("milvus", 1)).toBeNull();
     // Nor a Cypher statement: Cypher binds named `$name` parameters only, and the provider sends none in
     // this version, so the read policy refuses a parameter in the text before it is sent.
     expect(positionalPlaceholder("neo4j", 1)).toBeNull();

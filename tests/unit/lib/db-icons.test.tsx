@@ -21,7 +21,6 @@ import {
   Db2Icon,
   Neo4jIcon,
   QdrantIcon,
-  MilvusIcon,
   InfluxDBIcon,
   OxiaIcon,
   DatabendIcon,
@@ -52,7 +51,6 @@ describe("db-icons", () => {
     { name: "Db2Icon", Component: Db2Icon },
     { name: "Neo4jIcon", Component: Neo4jIcon },
     { name: "QdrantIcon", Component: QdrantIcon },
-    { name: "MilvusIcon", Component: MilvusIcon },
     { name: "InfluxDBIcon", Component: InfluxDBIcon },
     { name: "OxiaIcon", Component: OxiaIcon },
     // Databend's published icon rather than a drawn mark: fixed fills, no stroke (see its own test below).

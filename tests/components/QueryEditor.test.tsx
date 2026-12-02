@@ -106,7 +106,7 @@ mock.module("@monaco-editor/react", () => ({
           // The etcd language's tokens provider is the provider's own lexer, not a Monarch grammar (#1089).
           setTokensProvider: mock(() => {}),
           setLanguageConfiguration: mock(() => {}),
-          // The Milvus and Qdrant console languages register their route completion before the editor mounts (vector-family spec 3.5).
+          // Each console language registers its route completion before the editor mounts (vector-family spec 3.5).
           registerCompletionItemProvider: mock(() => ({ dispose: () => {} })),
         },
       };
@@ -840,18 +840,6 @@ describe("QueryEditor", () => {
     const { queryByText } = render(React.createElement(QueryEditor, createDefaultProps({ language: "json" })));
     const formatBtn = queryByText("Format")!.closest("button");
     expect(formatBtn?.getAttribute("title")).toContain("Format JSON");
-  });
-
-  test("FORMAT button names a Milvus request in milvus mode, never SQL (vector-family spec 5.7)", () => {
-    const { queryByText } = render(
-      React.createElement(
-        QueryEditor,
-        createDefaultProps({ language: "milvus", value: 'POST /v2/vectordb/collections/list\n{"dbName": "default"}' }),
-      ),
-    );
-    const formatBtn = queryByText("Format")!.closest("button");
-    expect(formatBtn?.getAttribute("title")).toContain("Format Milvus request");
-    expect(formatBtn?.getAttribute("title")).not.toContain("SQL");
   });
 
   test("FORMAT button names a Qdrant request in qdrant mode, never SQL (vector-family spec 6.7)", () => {

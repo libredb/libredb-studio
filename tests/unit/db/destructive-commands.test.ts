@@ -24,8 +24,6 @@ import { KUBECTL_MAX_TEXT_BYTES } from "@/lib/languages/kubectl/commands";
 import { kubectlRefusal } from "@/lib/languages/kubectl/guard";
 import { firestoreRefusal } from "@/lib/db/providers/document/firestore/console/guard";
 import { LIMITS as FIRESTORE_LIMITS } from "@/lib/db/providers/document/firestore/constants";
-import { milvusRefusal } from "@/lib/db/providers/vector/milvus/guard";
-import { MILVUS_CONSOLE } from "@/lib/db/providers/vector/milvus/routes";
 import { qdrantRefusal } from "@/lib/db/providers/vector/qdrant/guard";
 import { QDRANT_CONSOLE } from "@/lib/db/providers/vector/qdrant/routes";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
@@ -913,46 +911,6 @@ describe("the oxia row", () => {
     const over = `get /${"x".repeat(OXIA_MAX_TEXT_BYTES - 4)}`;
     expect(Buffer.byteLength(over, "utf8")).toBe(OXIA_MAX_TEXT_BYTES + 1);
     expect(statementRefusal(over, "oxia")).toContain(`over the ${OXIA_MAX_TEXT_BYTES}-byte limit`);
-  });
-});
-
-/**
- * Milvus's row (vector-family spec 5.7, E10): the provider's own guard.ts decides, a v1 request only reads, so no
- * operation asks, the row keeps every statement from the AI analysis, and the editor refuses what guard.ts refuses,
- * before the lexer, past the dialect's own byte bound.
- */
-describe("the milvus row", () => {
-  const READ = 'POST /v2/vectordb/entities/query\n{"collectionName": "docs_int64", "filter": "seq > 1", "limit": 5}';
-  const WRITE = 'POST /v2/vectordb/entities/insert\n{"collectionName": "docs_int64", "data": [{"seq": 1}]}';
-
-  test("decides alone, names no destructive operation and asks about no read", () => {
-    const row = NON_SQL_DESTRUCTIVE_VOCABULARY.milvus;
-    expect(row?.decidesAlone).toBe(true);
-    expect(row?.operations.size).toBe(0);
-    // guard.ts answers the route's class, and no class a v1 route has is a destructive operation.
-    expect(row?.read(READ)).toEqual(["read"]);
-    expect(row?.operations.has("read")).toBe(false);
-    expect(rowAsks(READ, "milvus")).toBe(false);
-    expect(row?.typedConfirmation).toBeUndefined();
-  });
-
-  test("keeps every statement from the AI analysis", () => {
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY.milvus?.safetyAnalysis).toBe(false);
-    expect(vocabularySendsToModel("milvus")).toBe(false);
-  });
-
-  test("refuses with guard.ts's verdict, by reference, and declares the dialect's byte bound", () => {
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY.milvus?.refuse).toBe(milvusRefusal);
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY.milvus?.maxTextBytes).toBe(MILVUS_CONSOLE.maxTextBytes);
-    expect(consoleTextByteLimit("milvus")).toBe(1_048_576);
-    expect(statementRefusal(WRITE, "milvus")).toBe(milvusRefusal(WRITE));
-    expect(statementRefusal(WRITE, "milvus")).toBeDefined();
-    expect(statementRefusal(READ, "milvus")).toBeUndefined();
-  });
-
-  test("refuses a text one byte past the bound before guard.ts reads it", () => {
-    const over = `# ${"x".repeat(MILVUS_CONSOLE.maxTextBytes)}\n${READ}`;
-    expect(statementRefusal(over, "milvus")).toContain(`over the ${MILVUS_CONSOLE.maxTextBytes}-byte limit`);
   });
 });
 

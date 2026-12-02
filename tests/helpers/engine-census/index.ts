@@ -31,6 +31,7 @@ import type {
   CreateTableSpec,
   DatabaseConnection,
   DatabaseProvider,
+  DeclaredEntityOperation,
   ProviderCapabilities,
   ProviderExecutionContext,
 } from "@/lib/db/types";
@@ -44,6 +45,19 @@ export interface MaintenanceSurface {
   readonly tree: string;
   /** Declared operations outside `MaintenanceType` that a per-row control could offer. */
   readonly outsideMaintenanceType: string;
+}
+
+/**
+ * A maintenance extension of spec 3.11 as its provider declares it, as tests/unit/db/maintenance-surface-census.test.ts
+ * reads it: the per-row operations outside `MaintenanceType`, how many specs show a preview and how many ask for the
+ * typed target, and whether the provider implements `previewMaintenance` and `engineUser`.
+ */
+export interface MaintenanceExtension {
+  readonly entityOperations: readonly DeclaredEntityOperation[];
+  readonly previews: number;
+  readonly typedTargets: number;
+  readonly previewMaintenance: "function" | "undefined";
+  readonly engineUser: "function" | "undefined";
 }
 
 /** An export hook an engine's SQL writing row may define, as tests/unit/db/sql-writing/census.test.ts reads it. */
@@ -427,6 +441,11 @@ export interface EngineCensus {
    * (tests/unit/lib/agent/grounding-walk-scope-providers.test.ts).
    */
   readonly groundingWalkScope: "one level" | "parent" | null;
+  /**
+   * The maintenance extension of spec 3.11 the engine's provider declares, or null where it declares none
+   * (tests/unit/db/maintenance-surface-census.test.ts).
+   */
+  readonly maintenanceExtension: MaintenanceExtension | null;
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -491,6 +510,7 @@ const KEYS = {
   seedOnlyRefusals: true,
   fieldRuleBaseOverrides: true,
   groundingWalkScope: true,
+  maintenanceExtension: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

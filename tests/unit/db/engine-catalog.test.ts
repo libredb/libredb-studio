@@ -240,6 +240,28 @@ function plantedDialect(): BundledDeclaration {
   });
 }
 
+/**
+ * A planted engine stating the query dialect `acmeconsole`, which offers nothing, written in a console editor language
+ * of its own under the Monaco id `acmeconsole`.
+ */
+function plantedConsoleDialect(): BundledDeclaration {
+  return planted("acmeconsole", (engine) => {
+    engine.editor = {
+      ...engine.editor,
+      dialect: {
+        name: "acmeconsole",
+        offersColumnProfiling: false,
+        offersCodeGeneration: false,
+        offersCountQuery: false,
+        offersSqlExport: false,
+        historyMask: null,
+        generators: null,
+      },
+      language: { queryLanguage: "json", monacoId: "acmeconsole", accent: "border-hue-teal/40", console: true },
+    };
+  });
+}
+
 /** The refusal line of `plantedRefusedDdl`'s migration DDL. */
 const PLANTED_DDL_REFUSAL = "-- Acme: Cannot generate table DDL. A planted engine writes no table.";
 
@@ -264,6 +286,19 @@ function plantedRefusedDdl(): BundledDeclaration {
 function uncountedDialectDeclaration(except: readonly string[] = []): BundledDeclaration {
   const declaration = ADMITTED.find((d) => !except.includes(d.id) && d.editor.dialect?.offersCountQuery === false);
   if (declaration === undefined) throw new Error("no committed declaration states a dialect offering no count query");
+  return declaration;
+}
+
+/**
+ * The first committed declaration, in id order, writing its queries in a Monaco language of its own (neither `sql` nor
+ * `json`): the subject of a generator run that edits that language's accent, chosen by shape so the case names no
+ * engine. A planted declaration cannot be that subject: the generator refuses an id with no legacy provider module.
+ *
+ * @throws {Error} When no committed declaration states such a language.
+ */
+function ownLanguageDeclaration(): BundledDeclaration {
+  const declaration = ADMITTED.find((d) => !["sql", "json"].includes(d.editor.language.monacoId));
+  if (declaration === undefined) throw new Error("no committed declaration states a Monaco language of its own");
   return declaration;
 }
 
@@ -782,13 +817,23 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the query dialects, the tab type editors and the editor languages hold one entry per stated key, keyed in ascending order whatever order the declarations come in", () => {
-    const set = ["postgres", "neo4j", "milvus", "mongodb", "kubernetes"].map(admitted);
+    const set = ["postgres", "neo4j", "mongodb", "kubernetes"].map(admitted);
+    set.splice(2, 0, plantedConsoleDialect());
     set.push(plantedDialect(), admitted("mysql"));
     const facts = projectQueryEditorFacts(set);
 
     expect(Object.keys(facts)).toEqual(["queryDialects", "dialectEditors", "editorLanguages"]);
     // One dialect entry per stated dialect, its tab type the dialect's name and every member present, in one order.
     expect(facts.queryDialects).toEqual({
+      acmeconsole: {
+        tabType: "acmeconsole",
+        offersColumnProfiling: false,
+        offersCodeGeneration: false,
+        offersCountQuery: false,
+        offersSqlExport: false,
+        historyMask: null,
+        generators: null,
+      },
       acmedial: {
         tabType: "acmedial",
         offersColumnProfiling: false,
@@ -807,17 +852,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         historyMask: admitted("kubernetes").editor.dialect?.historyMask ?? null,
         generators: null,
       },
-      milvus: {
-        tabType: "milvus",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: false,
-        historyMask: null,
-        generators: null,
-      },
     });
-    expect(Object.keys(facts.queryDialects)).toEqual(["acmedial", "kubectl", "milvus"]);
+    expect(Object.keys(facts.queryDialects)).toEqual(["acmeconsole", "acmedial", "kubectl"]);
     for (const entry of Object.values(facts.queryDialects)) {
       expect(Object.keys(entry)).toEqual([
         "tabType",
@@ -833,23 +869,30 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // One editor per tab type: a dialect engine's tabs open under the dialect's name, a dialect-less one's under its
     // query language's tab type, so MongoDB's JSON opens as mongodb and Neo4j's Cypher as cypher.
     expect(facts.dialectEditors).toEqual({
+      acmeconsole: { monacoId: "acmeconsole" },
       acmedial: { monacoId: "json" },
       cypher: { monacoId: "graph-cypher" },
       kubectl: { monacoId: "kubectl" },
-      milvus: { monacoId: "milvus" },
       mongodb: { monacoId: "json" },
       sql: { monacoId: "sql" },
     });
-    expect(Object.keys(facts.dialectEditors)).toEqual(["acmedial", "cypher", "kubectl", "milvus", "mongodb", "sql"]);
+    expect(Object.keys(facts.dialectEditors)).toEqual([
+      "acmeconsole",
+      "acmedial",
+      "cypher",
+      "kubectl",
+      "mongodb",
+      "sql",
+    ]);
     // One language entry per Monaco id, holding the accent and console the declarations state.
     expect(facts.editorLanguages).toEqual({
+      acmeconsole: { accent: "border-hue-teal/40", console: true },
       "graph-cypher": { accent: "border-hue-purple/40", console: false },
       json: { accent: "border-hue-cyan/40", console: false },
       kubectl: { accent: "border-hue-teal-alt/40", console: false },
-      milvus: { accent: "border-hue-teal/40", console: true },
       sql: { accent: "border-hue-blue/40", console: false },
     });
-    expect(Object.keys(facts.editorLanguages)).toEqual(["graph-cypher", "json", "kubectl", "milvus", "sql"]);
+    expect(Object.keys(facts.editorLanguages)).toEqual(["acmeconsole", "graph-cypher", "json", "kubectl", "sql"]);
     // The same answer for the set reversed and shuffled.
     expect(projectQueryEditorFacts([...set].reverse())).toEqual(facts);
     const shuffled = [set[3], set[0], set[6], set[1], set[5], set[2], set[4]];
@@ -2667,14 +2710,15 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         writeFileSync(file, `${JSON.stringify(edited, null, 2)}\n`);
         return edited;
       };
-      // The dialect's subject is chosen by shape, never milvus, whose editor language this run edits.
-      const subject = uncountedDialectDeclaration(["milvus"]);
+      // Both subjects are chosen by shape, and the dialect's is never the one whose editor language this run edits.
+      const languaged = ownLanguageDeclaration();
+      const subject = uncountedDialectDeclaration([languaged.id]);
       const dialect = subject.editor.dialect as NonNullable<BundledDeclaration["editor"]["dialect"]>;
       const counted = edit(subject.id, (editor) => ({
         ...editor,
         dialect: { ...(editor.dialect as NonNullable<typeof editor.dialect>), offersCountQuery: true },
       }));
-      const milvus = edit("milvus", (editor) => ({
+      const recoloured = edit(languaged.id, (editor) => ({
         ...editor,
         language: { ...editor.language, accent: "border-hue-orange/40" },
       }));
@@ -2687,10 +2731,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const of = (id: string) => regenerated.find((d) => d.id === id);
       // The declaration generator writes both members back unchanged.
       expect(of(subject.id)).toEqual(counted);
-      expect(of("milvus")).toEqual(milvus);
+      expect(of(languaged.id)).toEqual(recoloured);
       const queryEditorModule = readFileSync(path.join(copy.root, ENGINE_QUERY_EDITOR_MODULE), "utf8");
       expect(queryEditorModule).toBe(renderQueryEditorFacts(projectQueryEditorFacts(regenerated)));
-      expect(queryEditorModule).toContain('milvus: Object.freeze({ accent: "border-hue-orange/40", console: true }),');
+      const { monacoId, console: isConsole } = languaged.editor.language;
+      const key = /^[a-z][a-z0-9]*$/.test(monacoId) ? monacoId : JSON.stringify(monacoId);
+      expect(queryEditorModule).toContain(
+        `${key}: Object.freeze({ accent: "border-hue-orange/40", console: ${String(isConsole)} }),`,
+      );
       expect(projectQueryEditorFacts(regenerated).queryDialects[dialect.name]?.offersCountQuery).toBe(true);
       for (const generated of [
         ENGINE_CATALOG_MODULE,
@@ -2705,7 +2753,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         );
       }
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => ![subject.id, "milvus"].includes(d.id))) {
+      for (const declaration of ADMITTED.filter((d) => ![subject.id, languaged.id].includes(d.id))) {
         const name = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
       }
