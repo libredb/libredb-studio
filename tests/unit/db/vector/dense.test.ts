@@ -1,6 +1,6 @@
 /**
  * Dense and multivector element checks (vector-family spec 3.3): the range table at its boundaries, integers read
- * exactly, and every dense and multivector cell of both engines' fixtures checked against its field.
+ * exactly, and crafted multivector cells. Each engine's captured cells are held by its own unit tests.
  */
 import { describe, expect, test } from "bun:test";
 import { taggedNumber, type TaggedJson } from "@/lib/db/console/tagged-json";
@@ -13,7 +13,7 @@ import {
   vectorNumbers,
 } from "@/lib/db/vector/dense";
 import { VECTOR_DTYPES, type VectorDType } from "@/lib/db/vector/types";
-import { ENGINES, expectedCells, MULTIVECTOR_ELEMENTS, tagged, targetOf } from "../../../helpers/vector-fixtures";
+import { tagged } from "../../../helpers/vector-fixtures";
 
 const target = (dtype: VectorDType, dimension: number | null = null, name = "v"): VectorTarget => ({
   name,
@@ -171,49 +171,6 @@ describe("checkMultiVector", () => {
         'Vector field "m" (float32): row 1, element 1 is 1e+39, not a finite number of absolute value at most 3.4028234663852886e+38.',
     });
     expect(checkMultiVector({ ...multi, dimension: null }, [[1], [2, 3]], 4)).toBeNull();
-  });
-});
-
-for (const engine of ENGINES) {
-  describe(`${engine}'s dense and multivector cells`, () => {
-    const cells = expectedCells(engine).cells.filter((cell) => cell.kind !== "sparse");
-
-    test("each passes its field's check, and an element the engine could not store is refused by position", () => {
-      expect(cells.length).toBeGreaterThan(0);
-      for (const cell of cells) {
-        const field = targetOf(engine, cell.collection, cell.field);
-        const where = `${cell.collection} seq ${cell.seq} ${cell.field}`;
-        if (cell.kind === "multi") {
-          const rows = (cell.cell as unknown[][]).map((row) => vectorNumbers(field, row.map(tagged)) as number[]);
-          expect(checkMultiVector(field, rows, MULTIVECTOR_ELEMENTS[engine]), where).toBeNull();
-          continue;
-        }
-        const elements = cell.cell as (number | null)[];
-        const numbers = vectorNumbers(field, elements.map(tagged));
-        if (elements.includes(null)) {
-          expect((numbers as VectorRefusal).index, where).toBe(elements.indexOf(null));
-        } else {
-          expect(checkDenseElements(field, numbers as number[]), where).toBeNull();
-        }
-      }
-    });
-  });
-}
-
-describe("Milvus's embedding-list cells (spec 3.3)", () => {
-  test("each emb_list row is a multivector cell that passes checkMultiVector at Milvus's element bound", () => {
-    const multi = expectedCells("milvus").cells.filter((cell) => cell.kind === "multi");
-    expect(multi.map((cell) => `${cell.collection} ${cell.field} ${String(cell.match.value)}`)).toEqual([
-      "default/emb_list chunks[emb] 1",
-      "default/emb_list chunks[emb] 2",
-      "default/emb_list chunks[emb] 3",
-    ]);
-    for (const cell of multi) {
-      const field = targetOf("milvus", cell.collection, cell.field);
-      expect(field).toMatchObject({ kind: "multi", dtype: "float32", dimension: 4 });
-      const rows = (cell.cell as unknown[][]).map((row) => vectorNumbers(field, row.map(tagged)) as number[]);
-      expect(checkMultiVector(field, rows, MULTIVECTOR_ELEMENTS.milvus)).toBeNull();
-    }
   });
 });
 

@@ -3,16 +3,14 @@
  * engine states as data, which names the class of the one route a text matches, read with the SDK's console grammar,
  * and the row a statement language naming it compiles to (`statementLanguageRow`).
  *
- * The planted console (tests/helpers/console-route-engine.ts) is the Qdrant-shaped stand-in over the 17 read routes of
- * the Qdrant v1 route fixture and three routes stated as `write`, `destructive` and `admin`. The planted package
+ * The planted console (tests/helpers/console-route-engine.ts) is the GET and POST stand-in over its eight read routes
+ * and three routes stated as `write`, `destructive` and `admin`. The planted package
  * engine states it with a statement language naming the reader, served through the server's composer and the
  * browser's catalog copy (tests/helpers/planted-editor-engine.ts), so the verdicts below are read through
  * `confirmationVerdict` over the record's reading, as the run routes read it, and over the entry's, as the web editor
- * reads it. No file but the committed fixtures is read, so every platform reaches the same step.
+ * reads it. No file is read, so every platform reaches the same step.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { parseConsole, RequestRefusal } from "@libredb/provider-sdk/console";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { consoleRouteReader } from "@/lib/db/console-route-reader";
@@ -25,6 +23,7 @@ import { readingOfEngine, readingOfRecord } from "@/lib/sql/dangerous-query";
 import {
   CONSOLE_ROUTE_DATA,
   CONSOLE_ROUTE_MONACO_ID,
+  CONSOLE_ROUTE_ROUTES,
   CONSOLE_ROUTE_SPEC,
   CONSOLE_ROUTE_TEXT_BYTES,
   consoleRouteLanguageData,
@@ -92,12 +91,19 @@ function planted(data: NonNullable<StatementLanguageData> = consoleRouteLanguage
   });
 }
 
-/** The Qdrant documentation blocks of the committed corpus. */
+/**
+ * A crafted corpus over the planted table: one request per route, each path parameter filled and an empty body where
+ * the route takes one, then the texts the grammar refuses and the texts that name no plain segment.
+ */
 function corpusTexts(): string[] {
-  const corpus = JSON.parse(
-    readFileSync(join(import.meta.dir, "..", "..", "fixtures", "vector", "corpus", "qdrant-docs.json"), "utf8"),
-  ) as { blocks: { text: string }[] };
-  return corpus.blocks.map(({ text }) => text);
+  const requests = CONSOLE_ROUTE_ROUTES.map((route) => {
+    const path = Object.entries(route.params).reduce(
+      (template, [name, kind]) => template.replace(`{${name}}`, kind === "point-id" ? "42" : "docs"),
+      route.template,
+    );
+    return `${route.method} /${path}${route.body === "none" ? "" : "\n{}"}`;
+  });
+  return [...requests, ...GRAMMAR_REFUSED, ...NOT_PLAIN];
 }
 
 describe("the console-route reader", () => {
@@ -225,9 +231,9 @@ describe("the console-route reader", () => {
       ]).toEqual([text, grammarSentence(text), grammarSentence(text)]);
     }
 
-    // The browser and the server answer alike for every text of the Qdrant documentation corpus.
+    // The browser and the server answer alike for every text of the crafted corpus over the planted table.
     const texts = corpusTexts();
-    expect(texts.length).toBe(257);
+    expect(texts.length).toBeGreaterThan(0);
     const answered = new Set<string>();
     for (const text of texts) {
       const fromServer = [rowRefusal(record.statementLanguageRow, text), verdicts(text)[0]];

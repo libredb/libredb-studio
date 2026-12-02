@@ -31,11 +31,9 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import {
   consoleDataOf,
-  MILVUS_STAND_IN,
-  QDRANT_ROUTES,
-  QDRANT_STAND_IN,
-  type RouteTableJson,
-  standInRoutes,
+  GET_POST_STAND_IN,
+  GET_POST_STAND_IN_ROUTES,
+  POST_STAND_IN,
 } from "../../helpers/console-stand-ins";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
@@ -128,7 +126,7 @@ describe("composeEditorLanguages", () => {
   const register = (): void => {};
   const format = (text: string): string => text.trim();
   // A planted console dialect registering under `id`: composing reads only the console's Monaco id, not its routes.
-  const consoleOf = (id: string) => ({ spec: { ...MILVUS_STAND_IN, id }, routes: [] });
+  const consoleOf = (id: string) => ({ spec: { ...POST_STAND_IN, id }, routes: [] });
   /** Studio's code for three planted languages, in an order that is not their ids' ascending order. */
   const code: Readonly<Record<"gamma" | "alpha" | "beta", EditorLanguageCode>> = {
     gamma: { monacoId: "gamma", console: consoleOf("gamma"), format },
@@ -301,12 +299,11 @@ describe("a console stated as data", () => {
 
   test("composeEditorLanguages refuses by name a console stated both as data and in Studio's code", () => {
     const facts = { gamma: { accent, console: true, consoleData: data } };
-    const consoleCode = EDITOR_LANGUAGES.milvus.console;
-    if (consoleCode === undefined) throw new Error("the milvus editor language is no console dialect");
+    const consoleCode = { spec: { ...GET_POST_STAND_IN, id: "gamma" }, routes: GET_POST_STAND_IN_ROUTES };
 
     expect(() =>
       composeEditorLanguages(facts, {
-        gamma: { monacoId: "gamma", console: { ...consoleCode, spec: { ...consoleCode.spec, id: "gamma" } } },
+        gamma: { monacoId: "gamma", console: consoleCode },
       }),
     ).toThrow('The editor language "gamma" is stated as console data, and Studio\'s code holds a row for it too.');
   });
@@ -527,14 +524,8 @@ describe("the formatters", () => {
   });
 
   test("a console stated as data formats with the console formatter where a route takes a body, and has no formatter where none does", () => {
-    const qdrantV1 = JSON.parse(
-      readFileSync(join(import.meta.dir, "..", "..", "fixtures", "vector", "routes", "qdrant-v1.json"), "utf8"),
-    ) as RouteTableJson;
-    const spec = { ...QDRANT_STAND_IN, maxTextBytes: 1_048_576 };
-    const bodied = consoleDataOf(
-      spec,
-      standInRoutes(qdrantV1, () => "read"),
-    );
+    const spec = { ...GET_POST_STAND_IN, maxTextBytes: 1_048_576 };
+    const bodied = consoleDataOf(spec, GET_POST_STAND_IN_ROUTES);
     const bodiless = { ...bodied, routes: bodied.routes.filter((route) => route.body === "none") };
     expect(bodied.routes.some((route) => route.body !== "none")).toBe(true);
     expect(bodiless.routes.length).toBeGreaterThan(0);
@@ -601,7 +592,7 @@ describe("registerEditorLanguages", () => {
     const rows: Record<string, EditorLanguageContribution> = {
       first: {
         monacoId: "first",
-        console: { spec: { ...QDRANT_STAND_IN, id: "first-console" }, routes: QDRANT_ROUTES },
+        console: { spec: { ...GET_POST_STAND_IN, id: "first-console" }, routes: GET_POST_STAND_IN_ROUTES },
         accent: "a",
       },
       plain: { monacoId: "plain", accent: "b" },

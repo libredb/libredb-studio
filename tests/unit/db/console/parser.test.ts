@@ -14,7 +14,12 @@ import {
   readConsoleBody,
 } from "@/lib/db/console/parser";
 import { isTaggedFloat, isTaggedInt, toJsonText } from "@/lib/db/console/tagged-json";
-import { MILVUS_ROUTES, MILVUS_STAND_IN, QDRANT_ROUTES, QDRANT_STAND_IN } from "../../../helpers/console-stand-ins";
+import {
+  GET_POST_STAND_IN,
+  GET_POST_STAND_IN_ROUTES,
+  POST_STAND_IN,
+  POST_STAND_IN_ROUTES,
+} from "../../../helpers/console-stand-ins";
 
 function refusalOf(spec: ConsoleDialectSpec, routes: readonly RouteSpec[], text: string): ConsoleRefusal {
   try {
@@ -26,8 +31,8 @@ function refusalOf(spec: ConsoleDialectSpec, routes: readonly RouteSpec[], text:
   throw new Error(`expected ${JSON.stringify(text)} to be refused`);
 }
 
-const M = [MILVUS_STAND_IN, MILVUS_ROUTES] as const;
-const Q = [QDRANT_STAND_IN, QDRANT_ROUTES] as const;
+const M = [POST_STAND_IN, POST_STAND_IN_ROUTES] as const;
+const Q = [GET_POST_STAND_IN, GET_POST_STAND_IN_ROUTES] as const;
 
 describe("every refusal code, by name, at its line and column", () => {
   test.each([
@@ -423,7 +428,7 @@ describe("what the bounds charge, and where the read stops", () => {
   });
 
   test("the read stops at the first token the body's grammar cannot take, so the rest of the text is never tokenised", () => {
-    const kept = (text: string) => consoleTokens(QDRANT_STAND_IN, text).tokens.flat().length;
+    const kept = (text: string) => consoleTokens(GET_POST_STAND_IN, text).tokens.flat().length;
     const head = 'POST collections/docs/points/query {"a": [';
     const wellFormed = kept(head);
     for (const flood of [":", ",", '"k":', "x ", "}", "# ", "1 "]) {
@@ -436,17 +441,17 @@ describe("what the bounds charge, and where the read stops", () => {
   });
 
   test("a blank line and a line of whitespace keep no token, so a text of them costs its lines alone", () => {
-    const read = consoleTokens(QDRANT_STAND_IN, `POST collections {\n\n \t\r\n${" \n".repeat(1_000)}}`);
+    const read = consoleTokens(GET_POST_STAND_IN, `POST collections {\n\n \t\r\n${" \n".repeat(1_000)}}`);
     expect(read.tokens.length).toBe(1_004);
     expect(read.tokens.flat().length).toBe(4);
     expect(new Set(read.tokens.slice(1, 1_003)).size).toBe(1);
-    expect(toJsonText(readConsoleBody(QDRANT_STAND_IN, read) ?? "none")).toBe("{}");
+    expect(toJsonText(readConsoleBody(GET_POST_STAND_IN, read) ?? "none")).toBe("{}");
   });
 
   test("whitespace is never kept, and comments only for a reader that asks, so neither grows what a request holds", () => {
     const text = '// a\nPOST collections/docs/points/query // b\n{ "a" : 1 // c\n// d\n}\n// e';
     const kinds = (comments?: boolean) =>
-      consoleTokens(QDRANT_STAND_IN, text, comments).tokens.map((line) => line.map((token) => token.kind).join(" "));
+      consoleTokens(GET_POST_STAND_IN, text, comments).tokens.map((line) => line.map((token) => token.kind).join(" "));
     expect(kinds()).toEqual(["", "method path", "punctuation key punctuation number", "", "punctuation", ""]);
     expect(kinds(true)).toEqual([
       "comment",
@@ -456,7 +461,7 @@ describe("what the bounds charge, and where the read stops", () => {
       "punctuation",
       "comment",
     ]);
-    const flood = consoleTokens(QDRANT_STAND_IN, `POST collections {${"\n//".repeat(100_000)}\n}`);
+    const flood = consoleTokens(GET_POST_STAND_IN, `POST collections {${"\n//".repeat(100_000)}\n}`);
     expect(flood.tokens.flat().length).toBe(4);
     expect(
       toJsonText(parseConsole(...Q, `POST collections/docs/points/scroll {${"\n// note".repeat(10_000)}\n}`).body),
@@ -582,7 +587,7 @@ describe("line endings", () => {
 
 describe("consoleTokens and readConsoleBody", () => {
   test("find the request line and read the body from the end of its target", () => {
-    const read = consoleTokens(QDRANT_STAND_IN, '// a\n\n  GET collections {"x": 1}');
+    const read = consoleTokens(GET_POST_STAND_IN, '// a\n\n  GET collections {"x": 1}');
     expect(read.request).toEqual({
       line: 2,
       method: "GET",
@@ -591,7 +596,9 @@ describe("consoleTokens and readConsoleBody", () => {
       targetColumn: 6,
       bodyColumn: 17,
     });
-    expect(toJsonText(readConsoleBody(QDRANT_STAND_IN, read) ?? "none")).toBe('{"x":1}');
-    expect(readConsoleBody(QDRANT_STAND_IN, consoleTokens(QDRANT_STAND_IN, "GET collections // no body"))).toBeNull();
+    expect(toJsonText(readConsoleBody(GET_POST_STAND_IN, read) ?? "none")).toBe('{"x":1}');
+    expect(
+      readConsoleBody(GET_POST_STAND_IN, consoleTokens(GET_POST_STAND_IN, "GET collections // no body")),
+    ).toBeNull();
   });
 });
