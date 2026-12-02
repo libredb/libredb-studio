@@ -17,7 +17,7 @@ import type { GetLoadingProgressResponse, MilvusClient, WireIndexDescription } f
 import type { MilvusReadOnlySource } from "./connection-options";
 import { isEgressRefusal } from "./egress";
 import { statusFailure, toProviderError } from "./error-table";
-import { MilvusFailure, QueryCancelledError, QueryError, TimeoutError } from "./errors";
+import { MilvusFailure, QueryCancelledError, QueryError, RefusedBeforeSendError, TimeoutError } from "./errors";
 import {
   formatMilvusBytes,
   loadStateWord,
@@ -303,7 +303,7 @@ export async function previewMilvusMaintenance(
   // The run itself is refused on a read-only connection, so a preview would describe a Load that cannot happen and
   // offer the confirm button the route then answers 400 to (#1418). Refused here in the same sentence, before any read.
   const readOnly = refuseReadOnly(context);
-  if (readOnly !== undefined) throw new QueryError(readOnly);
+  if (readOnly !== undefined) throw new RefusedBeforeSendError(readOnly);
   if (type !== "load" && type !== "release") throw notRun(type);
   const target = maintenanceTarget(path, context.database);
   const describe = await surfaceCall(context, `preview of collection ${target.collection}`, target, (options) =>
@@ -505,7 +505,7 @@ export async function runMilvusMaintenance(
 ): Promise<MaintenanceRunAnswer> {
   const started = context.now();
   const readOnly = refuseReadOnly(context);
-  if (readOnly !== undefined) throw new QueryError(readOnly);
+  if (readOnly !== undefined) throw new RefusedBeforeSendError(readOnly);
   if (type !== "load" && type !== "release") throw notRun(type);
   if (target === undefined) throw new QueryError(NO_COLLECTION);
   const where = maintenanceTarget(container === undefined ? [target] : [container, target], context.database);

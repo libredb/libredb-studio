@@ -381,6 +381,35 @@ describe("a read-only connection, down to the session's client", () => {
     },
   );
 
+  test("the read-only refusal of Load, Release and their previews is answered as not sent, as the host reads it", async () => {
+    const { record, provider, client } = await connected(CATALOG, {
+      policy: READ_ONLY_CONNECTION,
+      connection: { user: "reader", password: TEST_PASSWORD },
+    });
+    const handle = provider.opened().handle;
+    for (const operation of ["load", "release"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one refusal at a time, each sending nothing.
+      const run = await rejection(
+        record.maintenance?.run?.(handle, { operation, target: "docs_int64", container: "default" }, callContext()),
+      );
+      expect(refusalOf(run)).toEqual({
+        kind: "refused-before-send",
+        outcome: "not-sent",
+        message: readOnlySentence("connection"),
+      });
+      // oxlint-disable-next-line no-await-in-loop -- the preview of the same operation, refused the same way.
+      const preview = await rejection(
+        record.maintenance?.preview?.(handle, { operation, path: ["default", "docs_int64"] }, callContext()),
+      );
+      expect(refusalOf(preview)).toEqual({
+        kind: "refused-before-send",
+        outcome: "not-sent",
+        message: readOnlySentence("connection"),
+      });
+    }
+    expect(client.calls).toEqual([]);
+  });
+
   test("every read still answers in read-only mode, and the Load preview is refused as the Load is", async () => {
     const { provider, client } = await connected(CATALOG, { policy: READ_ONLY_CONNECTION });
     expect(await provider.listObjects(["default"], "collection")).toHaveLength(2);

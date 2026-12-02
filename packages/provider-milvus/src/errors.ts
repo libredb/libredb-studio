@@ -78,7 +78,10 @@ export class QueryError extends MilvusFailure {
   }
 }
 
-/** A request the agent's read refuses before anything is sent: the contract's `refused-before-send` kind. */
+/**
+ * A request the package refuses before anything is sent, an agent read past its rules or Load and Release on a
+ * read-only connection: the contract's `refused-before-send` kind.
+ */
 export class RefusedBeforeSendError extends QueryError {
   constructor(message: string) {
     super(message, "refused-before-send");
