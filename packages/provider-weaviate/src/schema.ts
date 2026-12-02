@@ -16,7 +16,7 @@
  * request reader that takes them, and this module builds them.
  */
 import { QueryError } from "./errors";
-import type { VectorFieldInfo, VectorIndexKind, VectorMetric } from "./sdk-pending/vector/types";
+import type { VectorFieldInfo, VectorIndexKind, VectorMetric } from "@libredb/provider-sdk/vector";
 import type { SelectionField, WeaviateCollectionFacts, WeaviateVector } from "./collection-facts";
 import type { ColumnSchema, IndexSchema } from "@libredb/provider-sdk/calls";
 

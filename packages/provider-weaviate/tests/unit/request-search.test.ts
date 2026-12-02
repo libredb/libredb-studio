@@ -4,7 +4,7 @@
  * REST and the GraphQL paths answer the same rows.
  */
 import { describe, expect, test } from "bun:test";
-import { type TaggedJson, toJsonText } from "../../src/sdk-pending/console/tagged-json";
+import { type TaggedJson, toJsonText } from "@libredb/provider-sdk/console";
 import { bodyText, plan, refused, searchOf } from "../helpers/request-fixtures";
 
 const UUID = "9e6866af-ef70-5a5a-9b61-1ae7a41bad0d";

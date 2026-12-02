@@ -1,9 +1,11 @@
-// A copy of Studio's src/lib/db/console/parser.ts at 573a67f6e with its imports pointed at the package; stage 1b of the
-// Weaviate move deletes it when #2925 publishes it as `@libredb/provider-sdk/console`, and it is never merged as a copy.
+// A copy of Studio's src/lib/db/console/parser.ts at 573a67f6e with its imports pointed at the package and its tagged
+// JSON values read from `@libredb/provider-sdk/console`, the one module whose tags the SDK's vector readers accept; stage
+// 1b of the Weaviate move deletes it when #2925 publishes it as `@libredb/provider-sdk/console`, and it is never merged
+// as a copy.
 import { exceedsUtf8Bytes, utf8ByteLength } from "./bounds";
 import { type ConsoleDialectSpec, RequestRefusal, type RouteSpec } from "./dialect";
 import { type ConsoleToken, INITIAL_CONSOLE_STATE, tokenizeLine } from "./lexer";
-import { type TaggedJson, type TaggedObject, taggedNumber } from "./tagged-json";
+import { type TaggedJson, type TaggedObject, taggedNumber } from "@libredb/provider-sdk/console";
 
 /**
  * The console grammar's one reader (vector-family spec 3.4): a text is comment lines, one request line and one JSON

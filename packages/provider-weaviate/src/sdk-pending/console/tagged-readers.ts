@@ -1,6 +1,14 @@
-// A copy of Studio's src/lib/db/console/tagged-readers.ts at 573a67f6e with its imports pointed at the package; stage 1b of the
-// Weaviate move deletes it when #2925 publishes it as `@libredb/provider-sdk/console`, and it is never merged as a copy.
-import { checkIntRange, isTaggedFloat, isTaggedInt, type TaggedJson, type TaggedObject } from "./tagged-json";
+// A copy of Studio's src/lib/db/console/tagged-readers.ts at 573a67f6e with its imports pointed at the package and its tagged
+// JSON values read from `@libredb/provider-sdk/console`, the one module whose tags the SDK's vector readers accept; stage
+// 1b of the Weaviate move deletes it when #2925 publishes it as `@libredb/provider-sdk/console`, and it is never merged
+// as a copy.
+import {
+  checkIntRange,
+  isTaggedFloat,
+  isTaggedInt,
+  type TaggedJson,
+  type TaggedObject,
+} from "@libredb/provider-sdk/console";
 
 /**
  * The readers of a console request's tagged JSON body: each takes the value at one place in the request and answers

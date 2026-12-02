@@ -4,7 +4,7 @@
  * whole filter is bounded at 256 conditions, 8 levels and 64 KiB. Each rule is read in phase 0 with no call.
  */
 import { describe, expect, test } from "bun:test";
-import { toJsonText } from "../../src/sdk-pending/console/tagged-json";
+import { toJsonText } from "@libredb/provider-sdk/console";
 import { refused, searchOf } from "../helpers/request-fixtures";
 
 const search = (where: string) => `POST /v1/search/Article/bm25 {"query": "x", "where": ${where}}`;

@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { RequestRefusal } from "../../src/sdk-pending/console/dialect";
-import { toJsonText } from "../../src/sdk-pending/console/tagged-json";
+import { toJsonText } from "@libredb/provider-sdk/console";
 import { parseWeaviateRequest, type WeaviatePlan, type WeaviateSearchModel, weaviatePhase0 } from "../../src/request";
 import { readWeaviateSchema, weaviateCollectionFacts } from "../../src/schema";
 import type { WeaviateCollectionFacts, WeaviateVector } from "../../src/collection-facts";

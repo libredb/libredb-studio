@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { ConsoleRefusal } from "../../src/sdk-pending/console/parser";
-import { type TaggedJson, toJsonText } from "../../src/sdk-pending/console/tagged-json";
+import { type TaggedJson, toJsonText } from "@libredb/provider-sdk/console";
 import {
   parseWeaviateRequest,
   serverClassName,
