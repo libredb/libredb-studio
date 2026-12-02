@@ -266,9 +266,9 @@ import { ProviderUnavailableError } from "@/lib/db/errors";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
-import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import { formatConsole } from "@/lib/db/console/format";
 import { consoleDataOf, QDRANT_ROUTES as QDRANT_STAND_IN_ROUTES, QDRANT_STAND_IN } from "../helpers/console-stand-ins";
+import { CONSOLE_ROUTE_DATA } from "../helpers/console-route-engine";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { FORMATTER_LANGUAGES, sqlTextOf } from "@/lib/db/sql-grammar";
@@ -2194,29 +2194,21 @@ describe("QueryEditor", () => {
   });
 
   test("registers a console a served package engine states as data before the editor mounts, after the registry's languages", () => {
-    const consoleData = BUNDLED_EDITOR_LANGUAGES.mtconnect.consoleData;
-    if (consoleData === undefined) throw new Error("MTConnect states no console data");
+    const consoleData = CONSOLE_ROUTE_DATA;
     const { catalog } = plantedEditorEngine({
       console: { monacoId: "acme-console", accent: "border-hue-teal/40", consoleData },
     });
     render(React.createElement(QueryEditor, createDefaultProps({ language: "sql", value: "SELECT 1" })), { catalog });
 
-    expect(capturedLanguageRegistrations).toEqual([
-      "libredb",
-      "redis",
-      "promql",
-      "etcd",
-      "oxia",
-      "s3",
-      "kubectl",
-      "firestore",
-      "graph-cypher",
-      "influxql",
-      "milvus",
-      "qdrant",
-      "mtconnect",
-      "acme-console",
-    ]);
+    // The registry's languages, each once, as the case above reads them from the census, and the package's console
+    // after every one of them.
+    const stated = legacyEngineIds().flatMap((id) => {
+      const language = censusOf(id).editorLanguage;
+      return language === null ? [] : [language.id];
+    });
+    expect(stated.length).toBeGreaterThan(0);
+    expect(capturedLanguageRegistrations.slice(0, -1).sort()).toEqual([...stated].sort());
+    expect(capturedLanguageRegistrations.at(-1)).toBe("acme-console");
   });
 
   describe("the Cypher completion provider registers for a graph-cypher editor only", () => {

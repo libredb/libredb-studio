@@ -97,6 +97,7 @@ import { READ_QUERY_FORMS } from "@/lib/sql/read-query-forms";
 import { readingOfEngine, readingOfRecord, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog } from "../../../helpers/bundled-client-catalog";
+import { CONSOLE_ROUTE_DATA } from "../../../helpers/console-route-engine";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
@@ -1650,39 +1651,48 @@ describe("the set rules", () => {
   });
 
   test("a package engine's console stated as data reaches its client entry, and a bundled console language stated with other data is refused as editor-language", () => {
-    const stated = BUNDLED_EDITOR_LANGUAGES.mtconnect.consoleData;
-    if (stated === undefined) throw new Error("MTConnect states no console data");
-    const consoleOf = (monacoId: string, accent: string, consoleData: ConsoleData) => (engine: EditableEngine) => {
-      (engine.editor as Record<string, unknown>).dialect = {
-        name: `${engine.id}tab`,
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: false,
-        historyMask: null,
-        generators: null,
+    // A console language this build bundles, read from the bundled rows rather than named.
+    const bundled = Object.entries<{
+      readonly accent: string;
+      readonly console: boolean;
+      readonly consoleData?: ConsoleData;
+    }>(BUNDLED_EDITOR_LANGUAGES).find(([, language]) => language.console);
+    if (bundled === undefined) throw new Error("this build bundles no console language");
+    const [bundledId, bundledLanguage] = bundled;
+    const bundledData = bundledLanguage.consoleData;
+    const consoleOf =
+      (monacoId: string, accent: string, consoleData: ConsoleData | undefined) => (engine: EditableEngine) => {
+        (engine.editor as Record<string, unknown>).dialect = {
+          name: `${engine.id}tab`,
+          offersColumnProfiling: false,
+          offersCodeGeneration: false,
+          offersCountQuery: false,
+          offersSqlExport: false,
+          historyMask: null,
+          generators: null,
+        };
+        (engine.editor as Record<string, unknown>).language = {
+          queryLanguage: "json",
+          monacoId,
+          accent,
+          console: true,
+          ...(consoleData === undefined ? {} : { consoleData: structuredClone(consoleData) }),
+        };
+        (engine as Record<string, unknown>).sqlText = null;
+        (engine as Record<string, unknown>).sqlWriting = null;
+        (engine as Record<string, unknown>).migrationDdl = null;
       };
-      (engine.editor as Record<string, unknown>).language = {
-        queryLanguage: "json",
-        monacoId,
-        accent,
-        console: true,
-        consoleData: structuredClone(consoleData),
-      };
-      (engine as Record<string, unknown>).sqlText = null;
-      (engine as Record<string, unknown>).sqlWriting = null;
-      (engine as Record<string, unknown>).migrationDdl = null;
-    };
-    const accent = BUNDLED_EDITOR_LANGUAGES.mtconnect.accent;
-    const alike = admittedFor("acme-alike", admittedManifest("acmealike", consoleOf("mtconnect", accent, stated)));
-    const changed: ConsoleData = {
-      ...stated,
-      routes: stated.routes.map((route, index) => (index === 0 ? Object.assign({}, route, { op: "changed" }) : route)),
-    };
-    const other = admittedFor("acme-other", admittedManifest("acmeother", consoleOf("mtconnect", accent, changed)));
+    const alike = admittedFor(
+      "acme-alike",
+      admittedManifest("acmealike", consoleOf(bundledId, bundledLanguage.accent, bundledData)),
+    );
+    const other = admittedFor(
+      "acme-other",
+      admittedManifest("acmeother", consoleOf(bundledId, bundledLanguage.accent, CONSOLE_ROUTE_DATA)),
+    );
     const own = admittedFor(
       "acme-own",
-      admittedManifest("acmeown", consoleOf("acme-console", "border-hue-teal/40", changed)),
+      admittedManifest("acmeown", consoleOf("acme-console", "border-hue-teal/40", CONSOLE_ROUTE_DATA)),
     );
 
     expect(named([alike, other, own])).toEqual(["acme-other 1.0.0 editor-language"]);
@@ -1690,12 +1700,16 @@ describe("the set rules", () => {
     expect(served.get("acmeown")?.client.editor.language).toEqual({
       accent: "border-hue-teal/40",
       console: true,
-      consoleData: changed,
+      consoleData: CONSOLE_ROUTE_DATA,
     });
     expect(served.get("acmeown")?.client.editor.tabEditor).toEqual({ monacoId: "acme-console" });
-    expect(served.get("acmealike")?.client.editor.language).toEqual(BUNDLED_EDITOR_LANGUAGES.mtconnect);
-    // An engine stating no console data carries no member for it, as every bundled language but MTConnect's.
-    expect(Object.keys(BUNDLED_EDITOR_LANGUAGES.milvus)).toEqual(["accent", "console"]);
+    expect(served.get("acmealike")?.client.editor.language).toEqual(bundledLanguage);
+    // A bundled language stating no console data carries no member for it.
+    const dataless = Object.values(BUNDLED_EDITOR_LANGUAGES).filter(
+      (language) => !Object.hasOwn(language, "consoleData"),
+    );
+    expect(dataless.length).toBeGreaterThan(0);
+    for (const language of dataless) expect(Object.keys(language)).toEqual(["accent", "console"]);
   });
 
   test("a dialect's request templates are part of its row: a package stating Studio's is admitted, and one stating others or none is refused as query-dialect", () => {
