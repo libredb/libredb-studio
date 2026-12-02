@@ -1,6 +1,7 @@
 /**
  * The bounds the MTConnect reader works inside, each sized from a measurement rather than a guess
- * (issue #1722 section 6 item 6, MT-S5).
+ * (issue #1722 section 6 item 6, MT-S5). Their members and units are the SDK's `XmlBounds`
+ * (`@libredb/provider-sdk/xml`); the numbers are MTConnect's.
  *
  * The measurements behind them, all taken on 2026-10-13 against the Institute's public demo agent
  * (2.8.0.3) and against the pinned `mtconnect/agent:2.8.0.3` image on generated models:
@@ -19,26 +20,21 @@
  * A document that passes these bounds still has to pass the transport's own byte cap, which is the
  * first line of defence; these are the reader's.
  */
-export interface MtcXmlBounds {
-  /** Deepest element nesting. Measured worst: 15. */
-  readonly maxDepth: number;
-  /** Elements in one document. Measured worst: about 60,000 on a 500-device probe. */
-  readonly maxElements: number;
-  /** Attributes on one element. Measured worst: 9. */
-  readonly maxAttributes: number;
-  /** Characters in one element or attribute name. Measured worst: 25. */
-  readonly maxNameLength: number;
-  /** Characters of character data in one element. Measured worst: 65,536 (a 64 KB MESSAGE). */
-  readonly maxTextLength: number;
-  /** Characters in one attribute value. Measured worst: 100. */
-  readonly maxAttributeLength: number;
-}
+import type { XmlBounds } from "@libredb/provider-sdk/xml";
+
+export type MtcXmlBounds = XmlBounds;
 
 export const MTC_XML_BOUNDS = Object.freeze({
+  /** Deepest element nesting. Measured worst: 15. */
   maxDepth: 64,
+  /** Elements in one document. Measured worst: about 60,000 on a 500-device probe. */
   maxElements: 500_000,
+  /** Attributes on one element. Measured worst: 9. */
   maxAttributes: 64,
+  /** Characters in one element or attribute name. Measured worst: 25. */
   maxNameLength: 256,
+  /** Characters of character data in one element. Measured worst: 65,536 (a 64 KB MESSAGE). */
   maxTextLength: 4 * 1024 * 1024,
+  /** Characters in one attribute value. Measured worst: 100. */
   maxAttributeLength: 64 * 1024,
 } satisfies MtcXmlBounds);

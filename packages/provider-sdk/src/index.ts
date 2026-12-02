@@ -7,8 +7,8 @@
  * (`@libredb/provider-sdk/sql`), the row helpers (`@libredb/provider-sdk/rows`), the JSON values a console body is
  * read into (`@libredb/provider-sdk/console`), the vector family's pure layer (`@libredb/provider-sdk/vector`), the
  * order of object paths (`@libredb/provider-sdk/objects`), the HTTP request a provider dials with
- * (`@libredb/provider-sdk/net`) and what an SQL dialect composes agent statements with (`@libredb/provider-sdk/agent`),
- * each also published under its own name.
+ * (`@libredb/provider-sdk/net`), what an SQL dialect composes agent statements with (`@libredb/provider-sdk/agent`) and
+ * the bounded XML reader (`@libredb/provider-sdk/xml`), each also published under its own name.
  * `ValueTag` reaches this entry through the manifest and the values entries, as the one binding the manifest types
  * declare.
  * Studio's core imports a subpath, never this entry, since this entry also carries the manifest validator.
@@ -24,3 +24,4 @@ export * from "./vector";
 export * from "./objects";
 export * from "./net";
 export * from "./agent";
+export * from "./xml";
