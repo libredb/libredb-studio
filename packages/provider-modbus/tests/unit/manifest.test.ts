@@ -53,11 +53,12 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the empty map's
     // `connectWarnings`), its grants, its object model and its presentation, and the editor write path's proof, which
-    // names the package's own valve, and the statement language data, which the legacy language leg stated in code. The
-    // connection, the register map's declared field included, is the declaration's own; the click requests stay as the
-    // legacy declaration has them until the item that makes them data merges.
+    // names the package's own valve, the statement language data, which the legacy language leg stated in code, and
+    // the dialect's request functions, which the legacy generators held in code. The connection, the register map's
+    // declared field included, is the declaration's own.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
+      "/editor/dialect/requestFunctions (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -118,8 +119,12 @@ describe("the manifest", () => {
   test("the entry's record carries the function table its manifest names", () => {
     const { names, unread } = readFunctionSlots(engine);
     expect(unread).toEqual([]);
-    expect(names).toEqual([{ slot: "/statementLanguageData/agent/request/reader", name: "modbusAgentRequest" }]);
-    expect(Object.keys(record.functions?.modbus ?? {}).sort()).toEqual(["modbusAgentRequest"]);
+    expect(names).toEqual([
+      { slot: "/statementLanguageData/agent/request/reader", name: "modbusAgentRequest" },
+      { slot: "/editor/dialect/requestFunctions/table", name: "modbusTreeRequest" },
+      { slot: "/editor/dialect/requestFunctions/select", name: "modbusTreeRequest" },
+    ]);
+    expect(Object.keys(record.functions?.modbus ?? {}).sort()).toEqual(["modbusAgentRequest", "modbusTreeRequest"]);
     expect(record.functions?.modbus?.modbusAgentRequest).toBe(readModbusAgentRequest);
     expect(checkProviderModule(record)).toEqual([]);
   });

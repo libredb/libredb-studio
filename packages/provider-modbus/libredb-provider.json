@@ -411,7 +411,11 @@
           "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null
+          "generators": null,
+          "requestFunctions": {
+            "table": "modbusTreeRequest",
+            "select": "modbusTreeRequest"
+          }
         },
         "language": {
           "queryLanguage": "json",
