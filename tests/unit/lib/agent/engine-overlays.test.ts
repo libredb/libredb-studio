@@ -274,7 +274,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("libredb")).toBe(agentLanguagePack("libredbkv"));
     expect(agentEnginePack("influxdb")).toBe(agentLanguagePack("influxql"));
     expect(agentEnginePack("neo4j")).toBe(agentLanguagePack("cypher"));
-    expect(agentEnginePack("milvus")).toBe(agentLanguagePack("milvusrpc"));
     expect(agentEnginePack("redis")).toBe(agentLanguagePack("rediscli"));
     expect(agentEnginePack("etcd")).toBe(agentLanguagePack("etcdctl"));
     expect(agentEnginePack("oxia")).toBe(agentLanguagePack("oxiacli"));
@@ -396,7 +395,6 @@ describe("engineServerDialect", () => {
       "libredb",
       "influxdb",
       "neo4j",
-      "milvus",
       "redis",
       "etcd",
       "oxia",
@@ -622,7 +620,6 @@ describe("the client dialect", () => {
       "libredb",
       "influxdb",
       "neo4j",
-      "milvus",
       "redis",
       "etcd",
       "oxia",

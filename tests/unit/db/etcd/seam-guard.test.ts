@@ -1271,11 +1271,11 @@ describe("planted violations: spec E11's import lists fail by name", () => {
 
   test("the Milvus provider's files are the Milvus seam guard's, while any other stray still fails by name", () => {
     const milvusFiles = {
-      "src/lib/db/providers/vector/milvus/grpc-client.ts": `import * as grpc from "${GRPC_JS}";\n`,
-      "tests/live/milvus-evidence.ts": `import * as grpc from "${GRPC_JS}";\n`,
-      "tests/unit/db/milvus/grpc-client.test.ts": `import * as grpc from "${GRPC_JS}";\n`,
-      "tests/helpers/milvus-wire.ts": `import * as grpc from "${GRPC_JS}";\n`,
-      "scripts/generate-milvus-descriptor.mjs": `import "${PROTO_LOADER}";\n`,
+      "packages/provider-milvus/src/grpc-client.ts": `import * as grpc from "${GRPC_JS}";\n`,
+      "packages/provider-milvus/tests/live/milvus-evidence.ts": `import * as grpc from "${GRPC_JS}";\n`,
+      "packages/provider-milvus/tests/unit/grpc-client.test.ts": `import * as grpc from "${GRPC_JS}";\n`,
+      "packages/provider-milvus/tests/helpers/wire.ts": `import * as grpc from "${GRPC_JS}";\n`,
+      "packages/provider-milvus/scripts/generate-milvus-descriptor.mjs": `import "${PROTO_LOADER}";\n`,
     };
     const findings = (name: string, planted: Readonly<Record<string, string>>) =>
       inPlantedRepository({ ...HOLDING[name], ...planted }, (root, env) =>
@@ -1285,7 +1285,8 @@ describe("planted violations: spec E11's import lists fail by name", () => {
     expect(findings("@grpc/proto-loader importers", milvusFiles)).toEqual([]);
     expect(
       findings("descriptor readers", {
-        "tests/unit/db/milvus/wire-fields.test.ts": 'const file = join(dir, "proto", "descriptor.ts");\n',
+        "packages/provider-milvus/tests/unit/wire-fields.test.ts":
+          'const file = join(dir, "proto", "descriptor.ts");\n',
       }),
     ).toEqual([]);
     // A provider directory beside Milvus's is no one else's: the rule still names it.

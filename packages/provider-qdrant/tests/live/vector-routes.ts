@@ -1,7 +1,7 @@
 /**
  * Writes tests/fixtures/routes/ from the pinned OpenAPI document (tests/evidence/route-tables.ts), refusing a document
  * whose sha256 is not the pinned one, so the two files are a function of that input alone. The Qdrant half of
- * Studio's tests/live/vector-routes.ts, which wrote them first under this same path.
+ * what was Studio's tests/live/vector-routes.ts, which wrote them first under this same path.
  *
  * Run by hand, never by `bun run test`, from the package directory:
  *   bun tests/live/vector-routes.ts --openapi <qdrant v1.19.1 openapi.json>

@@ -6,7 +6,8 @@
  * Each block is derived from one `http.md` snippet of the Qdrant documentation source at a pinned commit: its http
  * block, with the placeholders filled as the design's corpus fills them, and the prose of every comment replaced by
  * "note", keeping the comment marker where it stood, so the lexer meets every comment the documentation holds without
- * the corpus carrying the documentation's words. The Qdrant half of Studio's tests/live/vector-corpus-derive.ts.
+ * the corpus carrying the documentation's words. The Qdrant half of what was Studio's
+ * tests/live/vector-corpus-derive.ts.
  */
 
 export const QDRANT_DOCS_REPOSITORY = "github.com/qdrant/landing_page";

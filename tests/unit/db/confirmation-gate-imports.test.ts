@@ -195,10 +195,10 @@ describe("the confirmation gate's imports", () => {
     expect(closure.filter((member) => /\.tsx?$/.test(member) && valueImportsOf(member).includes(table))).toEqual([
       "src/lib/db/console-route-reader.ts",
     ]);
-    // The gate modules that parse or classify a console text, each over the route table its own code holds: Milvus's
-    // guard and request reader over MILVUS_ROUTES, and the shared guard, which classifies by the table its caller
-    // passes. A module added here is read for where its table comes from: a route class stated
-    // as data reaches confirmation only through the console-route reader above.
+    // No gate module parses or classifies a console text over a route table its own code holds: the last two, a legacy
+    // provider's guard and request reader, left with its provider, and the shared console guard, which only they
+    // reached, left the gate's closure with them. A module added here is read for where its table comes from: a route
+    // class stated as data reaches confirmation only through the console-route reader above.
     const consoleReaders = closure.filter(
       (member) =>
         /\.tsx?$/.test(member) &&
@@ -206,11 +206,7 @@ describe("the confirmation gate's imports", () => {
           (imported) => imported === "src/lib/db/console/guard.ts" || imported === "src/lib/db/console/parser.ts",
         ),
     );
-    expect(consoleReaders).toEqual([
-      "src/lib/db/console/guard.ts",
-      "src/lib/db/providers/vector/milvus/guard.ts",
-      "src/lib/db/providers/vector/milvus/request.ts",
-    ]);
+    expect(consoleReaders).toEqual([]);
     // Vacuity: the editor, which is no gate module, reaches the reader of a console stated as data.
     expect(valueImportClosure("src/components/QueryEditor.tsx").modules).toContain(
       "src/lib/db/editor-language/declared-console.ts",

@@ -6,7 +6,6 @@ import { CYPHER_MCP_FACET } from "@/lib/agent/languages/cypher/mcp";
 import { ETCDCTL_MCP_FACET } from "@/lib/agent/languages/etcdctl/mcp";
 import { KUBECTL_MCP_FACET } from "@/lib/agent/languages/kubectl/mcp";
 import { LIBREDBKV_MCP_FACET } from "@/lib/agent/languages/libredbkv/mcp";
-import { MILVUSRPC_MCP_FACET } from "@/lib/agent/languages/milvusrpc/mcp";
 import { MONGO_MCP_FACET } from "@/lib/agent/languages/mongo/mcp";
 import { OPCUAREAD_MCP_FACET } from "@/lib/agent/languages/opcuaread/mcp";
 import { RABBITREAD_MCP_FACET } from "@/lib/agent/languages/rabbitread/mcp";
@@ -22,7 +21,6 @@ export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
   influxql: null,
   kubectl: KUBECTL_MCP_FACET,
   libredbkv: LIBREDBKV_MCP_FACET,
-  milvusrpc: MILVUSRPC_MCP_FACET,
   mongo: MONGO_MCP_FACET,
   netconfrpc: null,
   opcuaread: OPCUAREAD_MCP_FACET,

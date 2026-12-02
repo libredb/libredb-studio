@@ -18,6 +18,9 @@
         "scripts/*.ts"
       ]
     },
+    "packages/provider-milvus": {
+      "entry": ["tests/fixtures/milvus/*-probe.ts"]
+    },
     "packages/provider-qdrant": {
       "entry": ["tests/fixtures/qdrant/*-probe.mjs"]
     },

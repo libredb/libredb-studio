@@ -1656,18 +1656,21 @@ describe("the set rules", () => {
     expect(named([studioRow])).toEqual([]);
   });
 
-  test("a package engine's console stated as data reaches its client entry, and a bundled console language stated with other data is refused as editor-language", () => {
-    // A console language this build bundles, read from the bundled rows rather than named.
+  test("a package engine's console stated as data reaches its client entry, and a bundled language stated with console data under its Monaco id is refused as editor-language", () => {
+    // A language this build bundles that is none of the installed editor's own, read from the bundled rows rather than
+    // named. No bundled language is a console since the last console engine moved into its provider package, so the
+    // package that states the bundled row alike states it as it is, and the other states console data under its id.
     const bundled = Object.entries<{
       readonly accent: string;
       readonly console: boolean;
       readonly consoleData?: ConsoleData;
-    }>(BUNDLED_EDITOR_LANGUAGES).find(([, language]) => language.console);
-    if (bundled === undefined) throw new Error("this build bundles no console language");
+    }>(BUNDLED_EDITOR_LANGUAGES).find(([id]) => !MONACO_OWN_LANGUAGES.includes(id));
+    if (bundled === undefined) throw new Error("this build bundles no language of its own");
     const [bundledId, bundledLanguage] = bundled;
     const bundledData = bundledLanguage.consoleData;
     const consoleOf =
-      (monacoId: string, accent: string, consoleData: ConsoleData | undefined) => (engine: EditableEngine) => {
+      (monacoId: string, accent: string, consoleData: ConsoleData | undefined, statesConsole = true) =>
+      (engine: EditableEngine) => {
         (engine.editor as Record<string, unknown>).dialect = {
           name: `${engine.id}tab`,
           offersColumnProfiling: false,
@@ -1681,7 +1684,7 @@ describe("the set rules", () => {
           queryLanguage: "json",
           monacoId,
           accent,
-          console: true,
+          console: statesConsole,
           ...(consoleData === undefined ? {} : { consoleData: structuredClone(consoleData) }),
         };
         (engine as Record<string, unknown>).sqlText = null;
@@ -1690,7 +1693,7 @@ describe("the set rules", () => {
       };
     const alike = admittedFor(
       "acme-alike",
-      admittedManifest("acmealike", consoleOf(bundledId, bundledLanguage.accent, bundledData)),
+      admittedManifest("acmealike", consoleOf(bundledId, bundledLanguage.accent, bundledData, bundledLanguage.console)),
     );
     const other = admittedFor(
       "acme-other",

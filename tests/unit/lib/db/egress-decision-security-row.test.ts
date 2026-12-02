@@ -72,7 +72,7 @@ describe("control 0.6 names the egress decision", () => {
 
   test("the control says the factory hands the decision to every provider but Spark, core's gRPC binding reads it for the gRPC dials, and which origins and requests are checked against it", () => {
     expect(control).toContain(
-      "refuses such a value by name, and the factory hands the decision to every provider but Spark, and core's gRPC binding reads it at each channel open for the gRPC dials of etcd, Milvus, Oxia and Apache Spark, so every guarded connection is checked against the process's decision: the address literal of each origin it builds, its HTTP requests and node transports, the AMQP, MQTT, Modbus, NETCONF and Sparkplug B dials, the gRPC dials and SNMP's name lookup",
+      "refuses such a value by name, and the factory hands the decision to every provider but Spark, and core's gRPC binding reads it at each channel open for the gRPC dials of etcd, Oxia and Apache Spark, so every guarded connection is checked against the process's decision: the address literal of each origin it builds, its HTTP requests and node transports, the AMQP, MQTT, Modbus, NETCONF and Sparkplug B dials, the gRPC dials and SNMP's name lookup",
     );
     expect(control).not.toContain("on the provider's behalf");
   });

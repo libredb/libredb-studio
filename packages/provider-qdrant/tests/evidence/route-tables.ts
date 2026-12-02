@@ -3,8 +3,8 @@
  * operations of the v1 console and the full v1.19.1 table, read from the OpenAPI document at tag v1.19.1, pinned by
  * its sha256: method, path, path parameters, query keys, and the body's presence and schema.
  *
- * The Qdrant half of Studio's tests/live/vector-route-tables.ts: the pin, the 17 operations, the v1 query keys, the
- * table's types, the digest a pinned source is checked by, and the derivation `qdrantRoutesFromOpenApi` that
+ * The Qdrant half of what was Studio's tests/live/vector-route-tables.ts: the pin, the 17 operations, the v1 query
+ * keys, the table's types, the digest a pinned source is checked by, and the derivation `qdrantRoutesFromOpenApi` that
  * tests/live/vector-routes.ts runs to write tests/fixtures/routes/; the package's routes.test.ts and
  * routes-drift.test.ts hold routes.ts equal to the v1 file route for route. Pure: it hashes and reads, and writes
  * nothing.

@@ -8,7 +8,6 @@ import { FSQUERY_CLIENT_PACK } from "@/lib/agent/languages/fsquery/client";
 import { INFLUXQL_CLIENT_PACK } from "@/lib/agent/languages/influxql/client";
 import { KUBECTL_CLIENT_PACK } from "@/lib/agent/languages/kubectl/client";
 import { LIBREDBKV_CLIENT_PACK } from "@/lib/agent/languages/libredbkv/client";
-import { MILVUSRPC_CLIENT_PACK } from "@/lib/agent/languages/milvusrpc/client";
 import { MONGO_CLIENT_PACK } from "@/lib/agent/languages/mongo/client";
 import { NETCONFRPC_CLIENT_PACK } from "@/lib/agent/languages/netconfrpc/client";
 import { OPCUAREAD_CLIENT_PACK } from "@/lib/agent/languages/opcuaread/client";
@@ -27,7 +26,6 @@ export const LEGACY_LANGUAGE_CLIENT_PACKS = Object.freeze({
   influxql: INFLUXQL_CLIENT_PACK,
   kubectl: KUBECTL_CLIENT_PACK,
   libredbkv: LIBREDBKV_CLIENT_PACK,
-  milvusrpc: MILVUSRPC_CLIENT_PACK,
   mongo: MONGO_CLIENT_PACK,
   netconfrpc: NETCONFRPC_CLIENT_PACK,
   opcuaread: OPCUAREAD_CLIENT_PACK,

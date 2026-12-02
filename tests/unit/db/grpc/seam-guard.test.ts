@@ -768,8 +768,8 @@ describe("planted violations: each rule fails by name", () => {
   test(
     "G4: a comment naming an engine fails, in any case; a word that only holds one passes",
     () => {
-      expect(planted({ [TLS]: "// as Milvus's server does\nexport {};\n" }, g4NoEngineName)).toEqual([
-        `no engine name: ${TLS}:1 names milvus`,
+      expect(planted({ [TLS]: "// as Oxia's server does\nexport {};\n" }, g4NoEngineName)).toEqual([
+        `no engine name: ${TLS}:1 names oxia`,
       ]);
       expect(planted({ [TLS]: "export {};\n/** The ETCD and libredb rule. */\n" }, g4NoEngineName)).toEqual([
         `no engine name: ${TLS}:2 names etcd`,

@@ -14,7 +14,6 @@ export const LEGACY_LANGUAGE_EXECUTIONS = Object.freeze({
   influxql: NO_TOOL_EXECUTION,
   kubectl: KUBECTL_EXECUTION,
   libredbkv: NO_TOOL_EXECUTION,
-  milvusrpc: NO_TOOL_EXECUTION,
   mongo: MONGO_EXECUTION,
   netconfrpc: NO_TOOL_EXECUTION,
   opcuaread: NO_TOOL_EXECUTION,

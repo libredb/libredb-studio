@@ -2,8 +2,8 @@
 /**
  * Writes src/lib/db/providers/keyvalue/oxia/proto/descriptor.ts: Oxia's client API at v0.16.10 and the gRPC health
  * service as the JSON descriptor that `@grpc/proto-loader`'s `fromJSON` reads, so the Oxia client loads no `.proto`
- * file at run time (SB1-1.2). It has the shape of scripts/generate-milvus-descriptor.mjs, written again here because
- * each provider keeps its own files.
+ * file at run time (SB1-1.2). It has the shape of the Milvus provider package's scripts/generate-milvus-descriptor.mjs,
+ * written again here because each provider keeps its own files.
  *
  * The input is the vendored proto directory beside that file (its README.md records each file's SHA-256). The output
  * is committed and never edited by hand; tests/unit/db/oxia/descriptor.test.ts regenerates it in memory and fails on
@@ -18,9 +18,9 @@ import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 // Imported first on purpose, although neither vendored file imports google/protobuf/*: the generator then loads the
-// one protobufjs copy proto-loader resolves, the copy the etcd and Milvus generators load. package.json's exact
-// protobufjs pin keeps it there, which the etcd and Milvus dependency-resolution tests hold; there is no Oxia
-// dependency-resolution test (consistency ruling 18).
+// one protobufjs copy proto-loader resolves, the copy the etcd generator loads. package.json's exact protobufjs pin
+// keeps it there, which the etcd dependency-resolution test holds; there is no Oxia dependency-resolution test
+// (consistency ruling 18).
 import "@grpc/proto-loader";
 import protobuf from "protobufjs";
 

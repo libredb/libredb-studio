@@ -167,18 +167,6 @@
   "selectQuery": "# LibreDB commands for \"Order\\\"Items\" — select a line and Run Selected.\n\n# Read the value\nget Order\"Items\n\n# Create or update it\nput Order\"Items '{\"id\":\"example\",\"name\":\"example\"}'\n\n# Delete it\ndelete Order\"Items",
   "countQuery": null
  },
- "milvus": {
-  "queryLanguage": "json",
-  "queryDialect": "milvus",
-  "tabType": "milvus",
-  "monacoLanguage": "milvus",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "POST /v2/vectordb/entities/query\n{\"dbName\": \"c0\", \"collectionName\": \"Order\\\"Items\", \"filter\": \"\", \"limit\": 100}",
-  "selectQuery": "# Collection Order\"Items has no vector field, so there is nothing to search: this reads its entities.\nPOST /v2/vectordb/entities/query\n{\"dbName\": \"c0\", \"collectionName\": \"Order\\\"Items\", \"filter\": \"\", \"limit\": 100}",
-  "countQuery": null
- },
  "mongodb": {
   "queryLanguage": "json",
   "queryDialect": null,

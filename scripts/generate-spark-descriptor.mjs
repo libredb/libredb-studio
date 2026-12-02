@@ -2,8 +2,8 @@
 /**
  * Writes src/lib/db/providers/sql/spark/proto/descriptor.ts: Spark Connect's gRPC API at apache/spark v4.2.0 as the
  * JSON descriptor that `@grpc/proto-loader`'s `fromJSON` reads, so the Apache Spark client loads no `.proto` file at
- * run time. It has the shape of scripts/generate-milvus-descriptor.mjs, written again here because each
- * provider keeps its own files.
+ * run time. It has the shape of the Milvus provider package's scripts/generate-milvus-descriptor.mjs, written again
+ * here because each provider keeps its own files.
  *
  * The input is the vendored proto directory beside that file (its README.md records each file's SHA-256). The output
  * is committed and never edited by hand; tests/unit/db/spark/descriptor.test.ts regenerates it in memory and fails on

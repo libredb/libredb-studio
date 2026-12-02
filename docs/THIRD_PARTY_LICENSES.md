@@ -59,7 +59,7 @@ The Oxia provider vendors two protocol definitions, unmodified, and ships the de
 Each file keeps its upstream license header, and each upstream's `LICENSE` is vendored beside it (`proto/LICENSE`, `proto/grpc/LICENSE`), with Oxia's `NOTICE` (`proto/NOTICE`); `proto/README.md` records every file's SHA-256, which `tests/unit/db/oxia/descriptor.test.ts` holds.
 `grpc/grpc-proto` ships no NOTICE file at that commit.
 The etcd provider vendors etcd's v3 API definitions from [`etcd-io/etcd`](https://github.com/etcd-io/etcd) at tag `v3.7.2` (commit `68c065e562994b89e333e77b039ad066f933c586`), Apache-2.0, with upstream's `LICENSE` beside them (`src/lib/db/providers/keyvalue/etcd/proto/LICENSE`).
-The Milvus provider vendors Milvus's API definitions from [`milvus-io/milvus-proto`](https://github.com/milvus-io/milvus-proto) at tag `go-api/v3.0.2` (commit `9e4f0ebc92af3ecf9e13c12350c6fce13d0893fa`), Apache-2.0, with upstream's `LICENSE` beside them (`src/lib/db/providers/vector/milvus/proto/LICENSE`).
+The Milvus provider package vendors Milvus's API definitions from [`milvus-io/milvus-proto`](https://github.com/milvus-io/milvus-proto) at tag `go-api/v3.0.2` (commit `9e4f0ebc92af3ecf9e13c12350c6fce13d0893fa`), Apache-2.0, with upstream's `LICENSE` beside them (`packages/provider-milvus/src/proto/LICENSE`).
 The Apache Spark provider vendors Spark Connect's API definitions from [`apache/spark`](https://github.com/apache/spark) at tag `v4.2.0` (commit `32f7299601108917fb01920a54e084595b7b3bf8`), Apache-2.0, with upstream's `LICENSE` and `NOTICE` beside them (`src/lib/db/providers/sql/spark/proto/LICENSE`, `proto/NOTICE`).
 
 See the backlog entry C8 for the broader, not-yet-generated NOTICE this file is a manual

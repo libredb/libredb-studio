@@ -587,7 +587,8 @@ describe("the formatters", () => {
     const formatted = Object.entries(EDITOR_LANGUAGES)
       .filter(([, language]) => language.format !== undefined)
       .map(([key]) => key);
-    expect(statedIds((language) => language.formats).length).toBeGreaterThan(0);
+    // No language Studio states holds a formatter now that the last console engine moved into its provider package,
+    // whose console formats through its composed row (the stated console's test below), so only SQL and JSON do.
     expect(formatted.sort()).toEqual(["sql", "json", ...statedIds((language) => language.formats)].sort());
   });
 
@@ -638,24 +639,6 @@ describe("the formatters", () => {
 
   test("text that is not JSON throws, so the editor leaves it as written", () => {
     expect(() => formatterForLanguage("json")?.("{ not json")).toThrow(SyntaxError);
-  });
-
-  test("a console request formats through formatConsole bound to its own dialect", () => {
-    // Every row Studio holds with a console and a formatter, each read on a text of its own first route that takes a
-    // body: the row's formatter is formatConsole bound to the row's own dialect, and it does not leave the text as
-    // written. formatConsole reads the dialect alone, never the routes, so the path is the test's own.
-    const consoles = Object.entries(EDITOR_LANGUAGES).flatMap(([id, row]) =>
-      row.console !== undefined && row.format !== undefined ? [[id, row.console] as const] : [],
-    );
-    expect(consoles.length).toBeGreaterThan(0);
-    for (const [id, { spec, routes }] of consoles) {
-      const bodied = routes.find((route) => route.body !== "none" && spec.methods.includes(route.method));
-      if (bodied === undefined) throw new Error(`the ${id} row holds a console with no route that takes a body`);
-      const text = `${bodied.method} /probe\n{"a":   [1,2]}`;
-      const own = formatConsole(spec, text);
-      expect(formatterForLanguage(id as EditorLanguage)?.(text), id).toBe(own);
-      expect(own, id).not.toBe(text);
-    }
   });
 
   test("a console stated as data formats with the console formatter where a route takes a body, and has no formatter where none does", () => {
@@ -716,7 +699,8 @@ describe("the console field", () => {
     const carrying = Object.entries(EDITOR_LANGUAGES)
       .filter(([, language]) => language.console !== undefined)
       .map(([key]) => key);
-    expect(statedIds((language) => language.console).length).toBeGreaterThan(0);
+    // No language Studio states holds a console now that the last console engine moved into its provider package,
+    // whose console is stated as data (the stated console's tests above), so no row carries one.
     expect(carrying.sort()).toEqual(statedIds((language) => language.console));
   });
 });
@@ -753,9 +737,10 @@ describe("registerEditorLanguages", () => {
     const ids = registered.map((language) => language.id);
     expect(ids).toEqual(Object.keys(EDITOR_LANGUAGES).filter((key) => key !== "sql" && key !== "json"));
     expect([...ids].sort()).toEqual(statedIds());
+    // The order is held over the console languages the census states, none since the last console engine moved into
+    // its provider package.
     const consoles = new Set(statedIds((language) => language.console));
-    expect(consoles.size).toBeGreaterThan(0);
-    expect(ids.findIndex((id) => consoles.has(id))).toBe(ids.length - consoles.size);
+    expect(ids).toEqual([...ids.filter((id) => !consoles.has(id)), ...ids.filter((id) => consoles.has(id))]);
   });
 });
 

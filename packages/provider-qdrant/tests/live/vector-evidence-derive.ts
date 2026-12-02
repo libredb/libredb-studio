@@ -9,8 +9,9 @@
  *   REST answer.
  * - The comparison of one expected cell with the cell a REST answer holds, as float32.
  *
- * The Qdrant half of Studio's tests/live/vector-evidence-derive.ts, which derived the package's tests/fixtures/vector/
- * expected-fields.json and expected-cells.json under this same path, so their `$derived.by` names this file.
+ * The Qdrant half of what was Studio's tests/live/vector-evidence-derive.ts, which derived the package's
+ * tests/fixtures/vector/expected-fields.json and expected-cells.json under this same path, so their `$derived.by`
+ * names this file.
  */
 
 export type VectorKindJson = "dense" | "sparse" | "multi";

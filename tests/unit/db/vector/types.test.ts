@@ -1,7 +1,7 @@
 /**
- * The vector family's shared types (vector-family spec 3.3): the closed element types, the remaining unions, and the
- * captured field shape equal to VectorFieldInfo. Each engine's expected fields are held against these sets by its own
- * unit tests.
+ * The vector family's shared types (vector-family spec 3.3): the closed element types and the remaining unions. Each
+ * engine's expected fields are held against these sets, and its captured field shape against VectorFieldInfo, by its
+ * provider package's own unit tests.
  */
 import { describe, expect, test } from "bun:test";
 import { countLabel } from "@/lib/db/vector/count";
@@ -13,9 +13,7 @@ import {
   type SparseEncoding,
   VECTOR_DTYPES,
   type VectorDType,
-  type VectorFieldInfo,
 } from "@/lib/db/vector/types";
-import type { ExpectedVectorField } from "../../../live/vector-evidence-derive";
 
 // A Record keyed by VectorDType has to name every member, so a renderer or a range table cannot miss one.
 // @ts-expect-error binary is missing, which is exactly what this line proves the type refuses
@@ -28,12 +26,6 @@ const missing: Record<VectorDType, string> = {
   uint8: "",
 };
 void missing;
-
-// The fixtures' field shape is VectorFieldInfo's, both ways, so the expected files and the type cannot drift.
-const asInfo = (field: ExpectedVectorField): VectorFieldInfo => field;
-const asExpected = (field: VectorFieldInfo): ExpectedVectorField => field;
-void asInfo;
-void asExpected;
 
 const ENCODINGS: readonly SparseEncoding[] = ["index-map", "indices-values"];
 const SCORE_KINDS: readonly ScoreKind[] = ["similarity", "distance", "fused", "computed", "unranked"];

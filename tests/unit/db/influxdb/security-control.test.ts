@@ -132,7 +132,7 @@ describe.each(Object.entries(ROWS))("row %s", (id, cited) => {
 describe("the notes state what the code does", () => {
   test("Known limits names the InfluxDB (InfluxQL) row among the rows that declare a refusal and a byte bound", () => {
     expect(SECURITY).toContain(
-      "The Milvus, InfluxDB (InfluxQL), Oxia, S3, Kubernetes and Firestore rows declare both, and the Redis row declares a refusal and no bound; no other shipped engine declares either.",
+      "The InfluxDB (InfluxQL), Oxia, S3, Kubernetes and Firestore rows declare both, and the Redis row declares a refusal and no bound; no other shipped engine declares either.",
     );
     expect(SECURITY).toContain(
       "Of these, the InfluxDB (InfluxQL), Oxia, S3 and Kubernetes controls are rows 3.12, 3.15, 3.18 and 3.20 of the table above.",

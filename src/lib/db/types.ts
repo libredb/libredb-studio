@@ -1067,8 +1067,8 @@ export interface ProviderCapabilities {
    * of either field, or a test pinning that the branch it falls into is right for etcd.
    *
    * `"milvus"` is the Milvus provider's (vector-family spec 5.7): its editor text is one `POST /v2/vectordb/<route>`
-   * line and one JSON body, the closed console the provider lowers to typed gRPC calls. It landed through one record
-   * in each registry and no arm anywhere else.
+   * line and one JSON body, the closed console its provider package states as data and lowers to typed gRPC calls; no
+   * arm of Studio's names it.
    *
    * `"qdrant"` is the Qdrant provider's (vector-family spec 6.4): its editor text is one `METHOD /path` request
    * line and one JSON body, the closed console its provider package states as data and re-serialises from its own

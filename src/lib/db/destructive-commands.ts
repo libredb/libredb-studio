@@ -7,7 +7,6 @@ import { OXIA_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/oxiacli/destructive
 import { S3_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/objectstore/s3/destructive";
 import { KUBERNETES_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/kubectl/destructive";
 import { INFLUXDB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/influxql/destructive";
-import { MILVUS_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/vector/milvus/destructive";
 import {
   rowRefusal,
   rowTextByteLimit,
@@ -69,7 +68,6 @@ export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseTyp
   firestore: FIRESTORE_DESTRUCTIVE_VOCABULARY,
   influxdb: INFLUXDB_DESTRUCTIVE_VOCABULARY,
   kubernetes: KUBERNETES_DESTRUCTIVE_VOCABULARY,
-  milvus: MILVUS_DESTRUCTIVE_VOCABULARY,
   mongodb: MONGODB_DESTRUCTIVE_VOCABULARY,
   neo4j: NEO4J_DESTRUCTIVE_VOCABULARY,
   netconf: NETCONF_DESTRUCTIVE_VOCABULARY,

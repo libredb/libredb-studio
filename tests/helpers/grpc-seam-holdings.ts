@@ -42,19 +42,9 @@ export const GRPC_SEAM_HOLDINGS: Readonly<Record<string, GrpcSeamHolding>> = {
     providerDirectory: "src/lib/db/providers/keyvalue/etcd",
   },
   milvus: {
-    held: [
-      /^src\/lib\/db\/providers\/vector\/milvus\//,
-      /^scripts\/generate-milvus-descriptor\.mjs$/,
-      /^tests\/unit\/db\/milvus\//,
-      /^tests\/helpers\/milvus-/,
-      /^tests\/live\/milvus-/,
-      /^tests\/fixtures\/milvus\/(?:agent-boundary|mcp-scope)-probe\.ts$/,
-    ],
-    transportImporters: [
-      "src/lib/db/providers/vector/milvus/grpc-client.ts",
-      "src/lib/db/providers/vector/milvus/connection-options.ts",
-    ],
-    providerDirectory: "src/lib/db/providers/vector/milvus",
+    held: [/^packages\/provider-milvus\//],
+    transportImporters: [],
+    providerDirectory: "packages/provider-milvus/src",
   },
   oxia: {
     held: [

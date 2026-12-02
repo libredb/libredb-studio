@@ -251,7 +251,8 @@ async function rejection(work: Promise<unknown>): Promise<unknown> {
 
 describe("the sessions of a provider package's engine", () => {
   test("an engine an admitted package serves opens through the package's open with core's context, and no legacy class is built", async () => {
-    expect(LEGACY_MODULES.length).toBeGreaterThan(30);
+    // Vacuity: a module for more than half of the index's rows, so the walk mocks the legacy builds the index names.
+    expect(LEGACY_MODULES.length).toBeGreaterThan(legacyProviderRows().length / 2);
     const connection = connectionOf(MAIN, {
       user: "writer",
       sshTunnel: { enabled: false, host: "bastion", port: 22, username: "u", authMethod: "password" },
