@@ -117,8 +117,12 @@ describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {
       host: "seed.internal",
       createdAt: new Date(0),
     });
+    // An engine of the reach-none population, read by property: the packaged surface draws the dialog inside the
+    // library's own catalog, so a crafted catalog handed to the render would not reach it.
+    const noWritePath = byReach("none")[0];
+    if (noWritePath === undefined) throw new Error("no shipped engine has write reach none");
     const { unmount } = render(
-      <Modal isOpen onClose={() => {}} onConnect={() => {}} editConnection={seed("qdrant")} />,
+      <Modal isOpen onClose={() => {}} onConnect={() => {}} editConnection={seed(noWritePath)} />,
     );
     expect(document.getElementById("readOnly-label")?.textContent).toBe("Read-only");
     expect(hint()).toBe(FIXED_HINT);

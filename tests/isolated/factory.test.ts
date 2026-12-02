@@ -7803,44 +7803,57 @@ describe("every refusal raised while a provider is built answers outcome not-sen
   );
 });
 
-const { QdrantProvider } = await import("@/lib/db/providers/vector/qdrant/index");
+const { PostgresProvider } = await import("@/lib/db/providers/sql/postgres");
+const { withEngineRecord } = await import("../helpers/package-catalog");
 
 describe("a field its engine refuses is refused by core on every connect path (FND-2 slice 6c)", () => {
+  // The rule reads the installed record's refusals, so the file's PostgreSQL stand-in holds it under a crafted record
+  // that refuses `user` with a sentence of its own; the pg driver is mocked, so the spied connect is the only connect.
+  const CRAFTED_REFUSAL = "Acme refuses a user name here: clear the connection's user. Nothing was sent.";
   const ENTRIES = [
     {
-      type: "qdrant",
+      type: "postgres",
       field: "user",
-      prototype: QdrantProvider.prototype,
-      record: (value: string) =>
-        makeConnection("qdrant", { id: "qdrant-s6c", port: 6333, database: undefined, user: value }),
+      prototype: PostgresProvider.prototype,
+      catalog: withEngineRecord(craftedCatalog({}), "postgres", (engine) => ({
+        ...engine,
+        connection: Object.freeze({ ...engine.connection, refused: Object.freeze({ user: CRAFTED_REFUSAL }) }),
+      })),
+      sentence: CRAFTED_REFUSAL,
+      record: (value: string) => makeConnection("postgres", { id: "postgres-s6c", user: value }),
     },
   ] as const;
 
   test.each(ENTRIES.map((entry) => [`${entry.type} ${entry.field}`, entry] as const))(
     "%s is refused by name on createDatabaseProvider, getOrCreateProvider, acquireExecutionProfileProvider and testConnection, and nothing is cached or connected",
     async (_name, entry) => {
-      const sentence = (REFUSED_CONNECTION_FIELDS[entry.type] as Readonly<Record<string, string>>)[entry.field];
+      const sentence = entry.sentence;
       const connect = spyOn(entry.prototype, "connect").mockImplementation(async () => {});
       const log = spyOn(console, "log").mockImplementation(() => {});
       try {
         const value = `refused-${crypto.randomUUID()}`;
         const record = entry.record(value);
-        for (const attempt of [
-          () => createDatabaseProvider(record),
-          () => getOrCreateProvider(record),
-          () => acquireExecutionProfileProvider(record, "agent-operations"),
-          () =>
-            testConnection(record, legacyProviderEngine(record.type), {}, "/api/db/test-connection", {
-              logged: false,
-            }),
-        ]) {
-          // oxlint-disable-next-line no-await-in-loop -- each path is refused before the next is tried.
-          const error: unknown = await attempt().catch((e: unknown) => e);
-          expect(error).toBeInstanceOf(DatabaseConfigError);
-          expect((error as Error).message).toBe(sentence);
-          expect((error as Error).message).not.toContain(value);
-          expect(databaseErrorBody(error)?.body.outcome).toBe("not-sent");
-        }
+        await withCatalog(entry.catalog, async () => {
+          expect(
+            (legacyProviderEngine(record.type).connection.refused as Readonly<Record<string, string>>)[entry.field],
+          ).toBe(sentence);
+          for (const attempt of [
+            () => createDatabaseProvider(record),
+            () => getOrCreateProvider(record),
+            () => acquireExecutionProfileProvider(record, "agent-operations"),
+            () =>
+              testConnection(record, legacyProviderEngine(record.type), {}, "/api/db/test-connection", {
+                logged: false,
+              }),
+          ]) {
+            // oxlint-disable-next-line no-await-in-loop -- each path is refused before the next is tried.
+            const error: unknown = await attempt().catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(DatabaseConfigError);
+            expect((error as Error).message).toBe(sentence);
+            expect((error as Error).message).not.toContain(value);
+            expect(databaseErrorBody(error)?.body.outcome).toBe("not-sent");
+          }
+        });
         expect(log.mock.calls.some(([line]) => String(line).startsWith(`[DB] Creating ${entry.type} provider`))).toBe(
           false,
         );
@@ -7873,9 +7886,11 @@ describe("a field its engine refuses is refused by core on every connect path (F
       const record = entry.record(`refused-${crypto.randomUUID()}`);
       const without: Record<string, unknown> = { ...record };
       delete without[entry.field];
-      const declarations = await readProviderDeclarations(record);
-      const expected = await readProviderDeclarations(without as unknown as DatabaseConnection);
-      expect(declarations).toEqual(expected);
+      await withCatalog(entry.catalog, async () => {
+        const declarations = await readProviderDeclarations(record);
+        const expected = await readProviderDeclarations(without as unknown as DatabaseConnection);
+        expect(declarations).toEqual(expected);
+      });
     },
   );
 });
