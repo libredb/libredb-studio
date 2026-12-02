@@ -11,7 +11,10 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "descriptor": "node scripts/generate-milvus-descriptor.mjs"
+    "descriptor": "node scripts/generate-milvus-descriptor.mjs",
+    "evidence:vector": "bun tests/live/vector-evidence.ts",
+    "evidence:routes": "bun tests/live/vector-routes.ts",
+    "evidence:corpus": "bun tests/live/vector-corpus.ts"
   },
   "devDependencies": {
     "@grpc/grpc-js": "1.14.7",
