@@ -647,6 +647,34 @@ export function withFieldRules(engine: EditableEngine): void {
 }
 
 /**
+ * The host path fields the SDK's manifest schema states (`$defs.hostPathField`), in its order: the one place the tests
+ * of a package engine's host files name them.
+ */
+export const PLANTED_HOST_PATH_FIELDS = Object.freeze(["clientCertificatePath", "clientPrivateKeyPath"] as const);
+
+/** One host path field of `PLANTED_HOST_PATH_FIELDS`. */
+export type PlantedHostPathField = (typeof PLANTED_HOST_PATH_FIELDS)[number];
+
+/**
+ * An engine edit that states `fields` as the engine's seed-only fields and as its host path fields
+ * (`connection.hostPathFields`), the only form the SDK's validator admits a host path field in: a field a seed file
+ * alone sets, naming a file on Studio's host.
+ */
+export function withHostPathFields(
+  fields: readonly PlantedHostPathField[] = PLANTED_HOST_PATH_FIELDS,
+): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.connection.seedOnly = {
+      fields: [...fields],
+      scope: "each",
+      refusal: "{field} is set only by the operator's seed file.",
+      projectionRefusal: null,
+    };
+    engine.connection.hostPathFields = [...fields];
+  };
+}
+
+/**
  * `catalog` with the record of each engine `legacyProvider` names replaced by a frozen copy whose offer of the legacy
  * provider surface is the value given: a crafted catalog, which no composition answers and `installServerCatalog`
  * refuses, for the test that holds the install to refuse a record whose offer disagrees with its id.

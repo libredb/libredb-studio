@@ -30,7 +30,8 @@
  * - `connection.hostPathFields`, a set a gate admits: the union of the request and the row, the row's fields first and
  *   the request's others after them in its order, the row itself where the request adds nothing; where no row exists,
  *   the union of the request and every host path field among the engine's seed-only fields, the claim's restrictive
- *   value, which `grantEngineClaims` reads from the seed-only rows it is handed.
+ *   value, which `grantEngineClaims` reads from the seed-only rows it is handed. Whether a row reviewed those fields,
+ *   which a package engine's offer of host files follows, is `hostFilesGranted`: the union cannot say it.
  * - `connection.serverLevelWithoutDatabase`, read per gate, since its two gates refuse at opposite values: at
  *   governance admission, which never grants a definition with no database of such an engine, restrictive when true,
  *   true where the request or the row is or no row exists; at the choice of database, which honours a caller's choice
@@ -610,6 +611,27 @@ function grantedHostPathFields(
   const base = row ?? Object.freeze(HOST_PATH_FIELD_NAMES.filter((field) => (seedOnly?.fields ?? []).includes(field)));
   const added = requested.filter((field, index) => !base.includes(field) && requested.indexOf(field) === index);
   return added.length === 0 ? base : Object.freeze([...base, ...added]);
+}
+
+/**
+ * Whether `row`, an engine's register row or null, grants it the host files it requests: true exactly where a row
+ * exists, `requested`, the host path fields its declaration names (`connection.hostPathFields`), names at least one
+ * field, and the row's `hostPathFields` names every field of `granted`, the engine's `grants.hostPathFields`. All or
+ * nothing: a grant holding a field the row does not name, which the union holds where the declaration requests it,
+ * turns no host file on, and an engine whose declaration requests none is offered none whatever its row names. The
+ * grant's value cannot answer this alone, since with no row it is the union of the request and the engine's seed-only
+ * host path fields, the same names a row naming them answers. The server catalog's composer reads it for a package
+ * engine's `offers.hostFiles` and for the claims an operator's lock grant loosens (`loosenedClaims` in
+ * ./server-catalog-compose).
+ */
+export function hostFilesGranted(
+  requested: readonly HostPathField[],
+  granted: readonly HostPathField[],
+  row: RegisterRow | null,
+): boolean {
+  if (row === null || requested.length === 0) return false;
+  const reviewed: readonly HostPathField[] = row.grants.hostPathFields;
+  return granted.every((field) => reviewed.includes(field));
 }
 
 /** Whether a request and a row are the same form with the same superseding fields, by name, in the same order. */

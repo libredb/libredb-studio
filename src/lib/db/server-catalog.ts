@@ -296,8 +296,8 @@ export interface EngineSource {
  * What an engine offers the server paths that tell a legacy engine from a package's engine today, one member per
  * difference, each true for a legacy engine, served by a legacy `DatabaseProvider`, and false for a package's engine,
  * served through the provider contract, except the ones a package's engine offers where its package, its declaration or
- * its grant states the fact: `readOnlyStatements`, `sshTunnel`, `keyScan`, `editorStatements`, `testCautions`,
- * `unboundedPage`, `explain` and `columnProfile` (`packageOffers` in ./server-catalog-compose).
+ * its grant states the fact: `readOnlyStatements`, `sshTunnel`, `hostFiles`, `keyScan`, `editorStatements`,
+ * `testCautions`, `unboundedPage`, `explain` and `columnProfile` (`packageOffers` in ./server-catalog-compose).
  */
 export interface EngineOffers {
   /**
@@ -332,10 +332,12 @@ export interface EngineOffers {
   /** An SSH tunnel core opens for the connection. */
   readonly sshTunnel: boolean;
   /**
-   * Host files, a legacy provider's offer: the host path fields a connection may set, which the open check refuses
-   * where this is false (`assertHostFilesOffered` in ./open-check). The local file a connection names is admitted by
-   * the record's `grants.opensLocalFile` on either source, not by this offer (`admittedFile` in ./provider-files), and
-   * MCP's connection list cuts that file to its name by the same grant (`databaseIsHostFile` in
+   * Host files: the host path fields a connection may set, each file admitted by core before the open, which the open
+   * check refuses where this is false (`assertHostFilesOffered` in ./open-check). A legacy provider's offer, and a
+   * package engine's exactly where its declaration names a host path field and its register row names every one its
+   * grant holds (`hostFilesGranted` in ./claim-grants). The local file a connection names is admitted by the record's
+   * `grants.opensLocalFile` on either source, not by this offer (`admittedFile` in ./provider-files), and MCP's
+   * connection list cuts that file to its name by the same grant (`databaseIsHostFile` in
    * src/lib/mcp/tools/list-connections.ts).
    */
   readonly hostFiles: boolean;

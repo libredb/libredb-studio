@@ -36,7 +36,16 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import * as typeId from "@/lib/db/type-id";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { TUNNEL_FAR_END } from "@/lib/types";
-import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../../../helpers/package-catalog";
+import { parseGrantRegister } from "@libredb/grant-register";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  packageRow,
+  PLANTED_HOST_PATH_FIELDS,
+  withHostPathFields,
+} from "../../../helpers/package-catalog";
 import {
   DECLARED_FIELD_GRANTS,
   DECLARING_ENGINE,
@@ -160,6 +169,10 @@ const NOT_OPENED =
   "This connection's SSH tunnel is on and no tunnel was opened for it, so no provider was built and nothing was sent: build the provider inside withOneShotTunnel, or get it from getOrCreateProvider, which open the tunnel first.";
 const TUNNEL_TEXT = "The connection's sshTunnel.host and sshTunnel.username must be text; nothing was sent.";
 
+/** The refusal of `field`, a host path field set on a record that offers no host file (step 9). */
+const ungrantedHostFile = (field: string) =>
+  `No grant of this LibreDB Studio admits a host file for this provider package's engine, so it does not hand on ${field}.`;
+
 afterEach(() => {
   delete process.env.LIBREDB_ENABLED_PROVIDERS;
   delete process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
@@ -250,12 +263,7 @@ describe("the one ordered open check", () => {
       if (source === "legacy") {
         expect(() => assertOpenable(hostFiles, withPath, {}, "connect")).not.toThrow();
       } else {
-        expect(openRefusal(hostFiles, withPath)).toEqual(
-          refusal(
-            engine,
-            "This LibreDB Studio admits no host file for an engine of a provider package, so it does not hand on clientCertificatePath.",
-          ),
-        );
+        expect(openRefusal(hostFiles, withPath)).toEqual(refusal(engine, ungrantedHostFile("clientCertificatePath")));
       }
 
       // 10. The process's egress decision: an invalid setting is refused, as the decision refuses it.
@@ -471,10 +479,7 @@ describe("the one ordered open check", () => {
       connection: Object.freeze({ ...PACKAGE.connection, refused: Object.freeze({ database: "No database." }) }),
     });
     expect(openRefusal(both, connectionOf(PACKAGE, { clientCertificatePath: "/etc/c.pem", database: "d" }))).toEqual(
-      refusal(
-        PACKAGE,
-        "This LibreDB Studio admits no host file for an engine of a provider package, so it does not hand on clientCertificatePath.",
-      ),
+      refusal(PACKAGE, ungrantedHostFile("clientCertificatePath")),
     );
     // A refused field, then a required secret.
     const refusedAndSecret = crafted(LEGACY, {
@@ -597,5 +602,58 @@ describe("a package's host and port (clause C-109)", () => {
     expect(openRefusal(secret, connectionOf(PACKAGE, { ...malformed, password: "" }))).toEqual(
       refusal(PACKAGE, "Enter the password. Nothing was sent."),
     );
+  });
+});
+
+describe("a package engine's host path fields", () => {
+  const granted = admittedFor("acme-hostfiles", admittedManifest("acmehostgranted", withHostPathFields()));
+  const noRow = admittedFor("acme-hostfiles-norow", admittedManifest("acmehostnorow", withHostPathFields()));
+  const partial = admittedFor("acme-hostfiles-partial", admittedManifest("acmehostpartial", withHostPathFields()));
+  const catalog = composeServerCatalog(
+    [granted, noRow, partial],
+    [],
+    parseGrantRegister(
+      [
+        packageRow(granted, "acmehostgranted", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] }),
+        packageRow(partial, "acmehostpartial", { hostPathFields: ["clientCertificatePath"] }),
+      ],
+      LEGACY_ENGINE_IDS,
+    ),
+  );
+  const record = (id: string) => catalog.engines.get(id) as EngineRecord;
+
+  test("a package engine's granted host path field is admitted as a legacy engine's, and refused without the grant", () => {
+    for (const field of PLANTED_HOST_PATH_FIELDS) {
+      // Granted: the check refuses nothing here, since the open admits each file by name after it.
+      const GRANTED = record("acmehostgranted");
+      const withPath = connectionOf(GRANTED, { [field]: "/etc/acme/client.pem" });
+      expect(() => assertOpenable(GRANTED, withPath, {}, "connect")).not.toThrow();
+      expect(() => assertOpenableBeforeTunnel(GRANTED, withPath, {})).not.toThrow();
+
+      // No row, or a row that names one field of two: refused at step 9, naming no provider, not-sent.
+      for (const id of ["acmehostnorow", "acmehostpartial"]) {
+        const engine = record(id);
+        expect(openRefusal(engine, connectionOf(engine, { [field]: "/etc/acme/client.pem" }))).toEqual(
+          refusal(engine, ungrantedHostFile(field)),
+        );
+        expect(
+          answerOf(thrownBy(() => assertOpenableBeforeTunnel(engine, connectionOf(engine, { [field]: "x" }), {}))),
+        ).toEqual(refusal(engine, ungrantedHostFile(field)));
+        // Unset, the field is no host file to refuse.
+        for (const unset of [undefined, null, ""]) {
+          expect(() => assertOpenable(engine, connectionOf(engine, { [field]: unset }), {}, "connect")).not.toThrow();
+        }
+      }
+    }
+    // Before a refused field or a required secret, as the one order puts step 9.
+    const ungranted = crafted(record("acmehostnorow"), {
+      connection: Object.freeze({
+        ...record("acmehostnorow").connection,
+        refused: Object.freeze({ database: "No database." }),
+      }),
+    });
+    expect(
+      openRefusal(ungranted, connectionOf(ungranted, { clientPrivateKeyPath: "/etc/acme/k.pem", database: "d" })),
+    ).toEqual(refusal(ungranted, ungrantedHostFile("clientPrivateKeyPath")));
   });
 });

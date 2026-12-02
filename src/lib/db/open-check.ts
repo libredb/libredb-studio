@@ -28,7 +28,8 @@
  *    declaration's refusal, its grant row's, or `UNGRANTED_SSH_TUNNEL_SENTENCE` in ./claim-grants), and one that is off
  *    must hold its `host` and `username` as text, which the cache key's route frames;
  * 9. host files: for a record whose `offers.hostFiles` is false, a field `grants.hostPathFields` names, set; a record
- *    that offers host files refuses nothing here, since its open admits each file by name after the check;
+ *    that offers host files, every legacy record and a package record whose register row names every host path field
+ *    its grant holds, refuses nothing here, since its open admits each file by name after the check;
  * 10. the process's egress decision (./egress-decision), an invalid setting refused;
  * 11. Studio's storage location (`storageLocation` in @/lib/data-dir), taken so the first open of a process with no
  *     boot hook takes it, whatever its engine;
@@ -58,7 +59,9 @@
  * context refuses a value form or a TLS mode it cannot hand on, then, where the record's grant opens a local file,
  * admits the file the connection names exactly as a legacy build does, refusing by name one of Studio's own storage
  * files, a path in a providers directory, a path in a state directory a served engine record declares and a path it
- * cannot check (`admittedFile` in ./provider-files), and hands the package the admitted file
+ * cannot check (`admittedFile` in ./provider-files), and hands the package the admitted file, and, where the record
+ * offers host files, admits each file its host path fields name exactly as a legacy build does, by the same refusals
+ * but the state directory's (`admittedHostPaths` in ./provider-files), and hands the package the admitted paths
  * (src/lib/provider-host/open-context.ts). A legacy build is also handed the root of the state directory its record
  * declares, a relative variable refused by name (`stateDirectoryRoot` in ./provider-files).
  */
@@ -207,14 +210,17 @@ function assertTunnelOffered(engine: EngineRecord, connection: EngineConnection,
   }
 }
 
-/** The host files step (9 in the module's docblock). */
+/**
+ * The host files step (9 in the module's docblock). Only a package record offers no host files, so its sentence names
+ * the provider package's engine whose register row does not grant them.
+ */
 function assertHostFilesOffered(engine: EngineRecord, connection: EngineConnection): void {
   if (engine.offers.hostFiles) return;
   for (const field of engine.grants.hostPathFields) {
     if (sets(connection, field)) {
       throw refusal(
         engine,
-        `This LibreDB Studio admits no host file for an engine of a provider package, so it does not hand on ${field}.`,
+        `No grant of this LibreDB Studio admits a host file for this provider package's engine, so it does not hand on ${field}.`,
       );
     }
   }

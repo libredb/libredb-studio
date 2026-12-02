@@ -121,6 +121,7 @@ import {
   withDeclaredFields,
   withDeclaredRelative,
   withHostPaging,
+  withHostPathFields,
   withReadQueryForms,
   withSchemaRefresh,
   withPlan,
@@ -2475,6 +2476,59 @@ describe("a package engine's register row", () => {
       expect([id, servedRecord(id).client.connection.declaredFields]).toEqual([id, []]);
     }
     forgetServerCatalog();
+  });
+
+  test("a package engine offers host files exactly where its register row names every host path field its declaration names", () => {
+    const both = admittedManifest("acmehostgranted", withHostPathFields());
+    const granted = admittedFor("acme-hostfiles", both);
+    const noRow = admittedFor("acme-hostfiles-norow", admittedManifest("acmehostnorow", withHostPathFields()));
+    const partial = admittedFor("acme-hostfiles-partial", admittedManifest("acmehostpartial", withHostPathFields()));
+    const plain = admittedFor("acme-hostfiles-plain", admittedManifest("acmehostplain"));
+    const plainRowless = admittedFor("acme-hostfiles-plainrowless", admittedManifest("acmehostplainrowless"));
+    const twin = admittedFor("acme-hostfiles-twin", admittedManifest("acmehosttwin", withHostPathFields()));
+    const register = registerOf(
+      packageRow(granted, "acmehostgranted", { hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"] }),
+      packageRow(partial, "acmehostpartial", { hostPathFields: ["clientCertificatePath"] }),
+      packageRow(plain, "acmehostplain", { hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"] }),
+      packageRow(twin, "acmehosttwin", { hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"] }),
+    );
+    const catalog = composeServerCatalog([granted, noRow, partial, plain, plainRowless, twin], [], register);
+    const offers = (id: string) => (catalog.engines.get(id) as EngineRecord).offers;
+
+    // The row names both fields the declaration names: Studio reads the engine's host files.
+    expect(offers("acmehostgranted").hostFiles).toBe(true);
+    // No row: the declaration's request alone opens nothing.
+    expect(offers("acmehostnorow").hostFiles).toBe(false);
+    // A row that names one field of two: all or nothing, so none.
+    expect(offers("acmehostpartial").hostFiles).toBe(false);
+    // A declaration that names no host path field offers none, with a row naming both or with no row.
+    expect(offers("acmehostplain").hostFiles).toBe(false);
+    expect(offers("acmehostplainrowless").hostFiles).toBe(false);
+    // Two engines with the same facets share one frozen offers object.
+    expect(offers("acmehosttwin")).toBe(offers("acmehostgranted"));
+    expect(Object.isFrozen(offers("acmehostgranted"))).toBe(true);
+    // The grant itself is the union either way, so it never told the two apart.
+    expect((catalog.engines.get("acmehostnorow") as EngineRecord).grants.hostPathFields).toEqual(
+      (catalog.engines.get("acmehostgranted") as EngineRecord).grants.hostPathFields,
+    );
+  });
+
+  test("a lock grant that admits a package engine's host files is named among the claims it loosens", () => {
+    const declared = admittedFor("acme-hostfiles", admittedManifest("acmehostgranted", withHostPathFields()));
+    const both = packageRow(declared, "acmehostgranted", {
+      hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"],
+    });
+    const one = packageRow(declared, "acmehostgranted", { hostPathFields: ["clientCertificatePath"] });
+    const none = packageRow(declared, "acmehostgranted");
+
+    const named = (row: RegisterRow) => loosenedClaims(declared, "acmehostgranted", registerOf(row));
+
+    // The row that names both fields loosens exactly one claim more than the row that names none: the host files.
+    expect(named(both)).toEqual([...named(none), "hostPathFields"].sort());
+    // A row naming one field of two turns no host file on, so it loosens nothing more than a row naming none.
+    expect(named(one)).toEqual(named(none));
+    expect(named(none)).not.toContain("hostPathFields");
+    expect(loosenedClaims(declared, "acmehostgranted", STUDIO_GRANT_REGISTER)).toEqual([]);
   });
 
   test("a package record's SQL text grants are its register row's for the grammar the row reviewed, and restrictive without a row or for another grammar", () => {

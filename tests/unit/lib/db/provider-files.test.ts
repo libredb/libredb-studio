@@ -11,6 +11,7 @@ import {
   admittedFile,
   admittedFileConnection,
   admittedHostPathConnection,
+  admittedHostPaths,
   FILE_NAME_NOT_TEXT,
   NO_FILE_AFTER_SCHEME,
   NUL_IN_DATABASE_PATH,
@@ -582,6 +583,79 @@ describe("core admits OPC UA's certificate and key paths like a database file", 
     const named = (Object.keys(hostPathFields) as DatabaseType[]).filter((type) => hostPathFields[type].length > 0);
     expect(holders.sort()).toEqual(named.sort());
     expect(named).toEqual(["opcua"]);
+  });
+});
+
+/**
+ * The host path admission over a record (`admittedHostPaths`), read in the legacy form, which names the connection's
+ * type and the filesystem's message, and in the package form, which names no provider and the filesystem's error code
+ * alone: one verdict either way, on the legacy stand-in crafted to name both host path fields. A path through a regular
+ * file is `ENOTDIR` on POSIX and absent on Windows, so that case runs off Windows only.
+ */
+describe("the host path admission over a record", () => {
+  const FIELDS = ["clientCertificatePath", "clientPrivateKeyPath"] as const satisfies readonly HostPathField[];
+  const HOSTED = craftedCatalog({ [STAND_IN]: { hostPathFields: Object.freeze([...FIELDS]) } });
+  const LEGACY_FORM = Object.freeze({ provider: STAND_IN, filesystemDetail: "message" } as const);
+  const PACKAGE_FORM = Object.freeze({ provider: undefined, filesystemDetail: "code" } as const);
+
+  test("the host path admission answers one verdict in the legacy form and in the package form", () => {
+    const engine = HOSTED.engines.get(STAND_IN) as EngineRecord;
+    const unhosted = servedEngineRecord(STAND_IN);
+    const thrown = (fields: Record<string, unknown>, form: typeof LEGACY_FORM | typeof PACKAGE_FORM) => {
+      try {
+        admittedHostPaths(engine, connection(STAND_IN, fields as Partial<DatabaseConnection>), form);
+      } catch (error) {
+        return error as DatabaseConfigError;
+      }
+      throw new Error("expected a refusal");
+    };
+
+    // Admitted: the same frozen record of absolute paths in either form, an empty one where none is set, and none at
+    // all for a record whose grant names no host path field.
+    process.chdir(scratch);
+    const both = { clientCertificatePath: "pki/c.pem", clientPrivateKeyPath: path.join(scratch, "k.pem") };
+    for (const form of [LEGACY_FORM, PACKAGE_FORM]) {
+      const admitted = admittedHostPaths(engine, connection(STAND_IN, both), form);
+      expect(admitted).toEqual({
+        clientCertificatePath: path.join(scratch, "pki", "c.pem"),
+        clientPrivateKeyPath: path.join(scratch, "k.pem"),
+      });
+      expect(Object.isFrozen(admitted)).toBe(true);
+      expect(admittedHostPaths(engine, connection(STAND_IN), form)).toEqual({});
+      expect(admittedHostPaths(unhosted, connection(STAND_IN, both), form)).toBeNull();
+    }
+
+    // Refused: the same sentence in either form, naming the connection's type or no provider.
+    const { storageFile } = storageLocation();
+    for (const field of FIELDS) {
+      for (const [value, sentence] of [
+        [storageFile, `${field}: ${RESERVED_STORAGE_PATH}`],
+        [42, `Invalid ${field}: the file it names must be text`],
+        [`${path.join(scratch, "c.pem")}\0.txt`, `Invalid ${field}: NUL bytes are not allowed`],
+      ] as const) {
+        const legacy = thrown({ [field]: value }, LEGACY_FORM);
+        const pkg = thrown({ [field]: value }, PACKAGE_FORM);
+        expect([field, legacy.message, legacy.provider]).toEqual([field, sentence, STAND_IN]);
+        expect([field, pkg.message, pkg.provider]).toEqual([field, sentence, undefined]);
+      }
+    }
+
+    // A path the check cannot read: the filesystem's message and its cause in the legacy form, its code alone in the
+    // package form, so the package's refusal never holds the path (POSIX: ENOTDIR).
+    if (process.platform !== "win32") {
+      const plain = path.join(scratch, "plain-host-path");
+      fs.writeFileSync(plain, "");
+      const through = path.join(plain, "c.pem");
+      for (const field of FIELDS) {
+        const legacy = thrown({ [field]: through }, LEGACY_FORM);
+        expect(legacy.message.startsWith(`${field}: ${PATH_NOT_CHECKED}: ENOTDIR: `)).toBe(true);
+        expect((legacy.cause as NodeJS.ErrnoException).code).toBe("ENOTDIR");
+        const pkg = thrown({ [field]: through }, PACKAGE_FORM);
+        expect(pkg.message).toBe(`${field}: ${PATH_NOT_CHECKED}: ENOTDIR`);
+        expect(pkg.cause).toBeUndefined();
+        expect(pkg.provider).toBeUndefined();
+      }
+    }
   });
 });
 

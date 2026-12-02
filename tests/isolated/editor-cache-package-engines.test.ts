@@ -776,7 +776,7 @@ describe("the sessions of a provider package's engine", () => {
         connectionOf(MAIN, { clientCertificatePath: "/etc/x.pem" }),
         { ...main, grants: { ...main.grants, hostPathFields: ["clientCertificatePath"] } } as EngineRecord,
         ADMIN,
-        "This LibreDB Studio admits no host file for an engine of a provider package, so it does not hand on clientCertificatePath.",
+        "No grant of this LibreDB Studio admits a host file for this provider package's engine, so it does not hand on clientCertificatePath.",
       ],
       [
         connectionOf(MAIN, { database: "d" }),

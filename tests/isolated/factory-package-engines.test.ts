@@ -18,7 +18,8 @@
  * timers, advanced past the close deadline before the case awaits the close; no case awaits a timer.
  *
  * Three planted engines open a local file: one whose register row grants it, one that declares it with no row, and one
- * that declares none with no row, whose claim reads its restrictive value. Their reserved paths are Studio's storage
+ * that declares none with no row, whose claim reads its restrictive value. Three more name both host path fields: one
+ * whose register row grants both, one with no row and one whose row grants one of the two. Their reserved paths are Studio's storage
  * location and providers directories taken under a scratch directory by its real path
  * (tests/helpers/reserved-file-paths.ts), so each refusal reaches the same step on every platform; the path through a
  * regular file is `ENOTDIR` on POSIX only and is not listed on Windows, where the filesystem reports it absent.
@@ -73,9 +74,16 @@ import {
   admittedManifest,
   opensLocalFile,
   packageRow,
+  PLANTED_HOST_PATH_FIELDS,
   withEngineRecord,
+  withHostPathFields,
 } from "../helpers/package-catalog";
-import { type ReservedScratch, reservedFileCases, takeReservedScratch } from "../helpers/reserved-file-paths";
+import {
+  type ReservedScratch,
+  reservedFileCases,
+  reservedHostPathCases,
+  takeReservedScratch,
+} from "../helpers/reserved-file-paths";
 import {
   builtLegacyStandIn,
   FakeLegacyProvider,
@@ -146,6 +154,9 @@ beforeAll(() => {
   const filed = admittedFor("acme-filed", admittedManifest("acmefiled", opensLocalFile));
   const filedNoRow = admittedFor("acme-filednorow", admittedManifest("acmefilednorow", opensLocalFile));
   const serverNoRow = admittedFor("acme-servernorow", admittedManifest("acmeservernorow"));
+  const hostGranted = admittedFor("acme-hostfiles", admittedManifest("acmehostgranted", withHostPathFields()));
+  const hostNoRow = admittedFor("acme-hostfiles-norow", admittedManifest("acmehostnorow", withHostPathFields()));
+  const hostPartial = admittedFor("acme-hostfiles-partial", admittedManifest("acmehostpartial", withHostPathFields()));
   // The one-session package's record names a reason its connections serve one session, as a register row would.
   installServerCatalog(
     withEngineRecord(
@@ -158,13 +169,19 @@ beforeAll(() => {
           { ...filed, record: { ...filed.record, impl: hookImpl() } },
           { ...filedNoRow, record: { ...filedNoRow.record, impl: hookImpl() } },
           { ...serverNoRow, record: { ...serverNoRow.record, impl: hookImpl() } },
+          { ...hostGranted, record: { ...hostGranted.record, impl: hookImpl() } },
+          { ...hostNoRow, record: { ...hostNoRow.record, impl: hookImpl() } },
+          { ...hostPartial, record: { ...hostPartial.record, impl: hookImpl() } },
         ],
         [{ name: "acme-factory-gone", version: "1.0.0", engines: ["acmefactorygone"], code: "PROVIDER_LOAD_FAILED" }],
         // The tunnelled package's row grants its engine the SSH tunnel its declaration offers, and the filed package's
-        // grants its engine the local file its declaration opens.
+        // grants its engine the local file its declaration opens; the host files package's row grants its engine both
+        // host path fields its declaration names, and the partial one's names one of the two.
         STUDIO_GRANT_REGISTER.withPackageRows([
           packageRow(tunnelled, "acmetunnelled", { sshTunnel: null }),
           packageRow(filed, "acmefiled", { opensLocalFile: true }),
+          packageRow(hostGranted, "acmehostgranted", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] }),
+          packageRow(hostPartial, "acmehostpartial", { hostPathFields: ["clientCertificatePath"] }),
         ]),
       ),
       "acmeone",
@@ -859,6 +876,57 @@ describe("the local file of a provider package's engine", () => {
       ["acmefilednorow", file],
       ["acmeservernorow", file],
     ]);
+    await clearProviderCache();
+  });
+
+  test("a package engine's host path that names one of Studio's storage files is refused before its open, once per session kind", async () => {
+    await clearProviderCache();
+    const logged = (["debug", "info", "warn", "error"] as const).map((level) =>
+      spyOn(logger, level).mockImplementation(() => undefined),
+    );
+    try {
+      const found: string[] = [];
+      for (const field of PLANTED_HOST_PATH_FIELDS) {
+        for (const { label, fields, sentence } of reservedHostPathCases(scratch, field)) {
+          found.push(...(await mismatches("acmehostgranted", fields, sentence, `${field}, ${label}`)));
+        }
+        // Without the grant, no row or a row naming one field of two, the open check's step 9 refuses the field.
+        for (const type of ["acmehostnorow", "acmehostpartial"]) {
+          found.push(
+            ...(await mismatches(
+              type,
+              { [field]: path.join(scratch.directory, "client.pem") },
+              `No grant of this LibreDB Studio admits a host file for this provider package's engine, so it does not hand on ${field}.`,
+              `${field}, ungranted`,
+            )),
+          );
+        }
+      }
+      expect(found).toEqual([]);
+      // No log line holds a refused path: the unreadable one is named by its error code alone.
+      const lines = logged.flatMap((spy) => spy.mock.calls.map((call) => JSON.stringify(call)));
+      expect(lines.filter((line) => line.includes(scratch.plainFile))).toEqual([]);
+    } finally {
+      for (const spy of logged) spy.mockRestore();
+    }
+
+    // A path core admits reaches the open as `admittedHostPaths`, absolute, and never as a connection value.
+    hooks = packageHooks();
+    const contexts: OpenContext[] = [];
+    const open = hooks.open as (...args: unknown[]) => Promise<unknown>;
+    hooks.open = (...args) => {
+      contexts.push(args[0] as OpenContext);
+      return open(...args);
+    };
+    const key = path.join(scratch.directory, "client-k.pem");
+    await getOrCreateEditorSession(
+      fileConnection("acmehostgranted", { clientCertificatePath: "pki/c.pem", clientPrivateKeyPath: key }),
+      engineOf("acmehostgranted"),
+      ADMIN,
+    );
+    expect(
+      contexts.map((ctx) => [ctx.admittedHostPaths, Object.hasOwn(ctx.connection, "clientPrivateKeyPath")]),
+    ).toEqual([[{ clientCertificatePath: path.resolve("pki/c.pem"), clientPrivateKeyPath: key }, false]]);
     await clearProviderCache();
   });
 });

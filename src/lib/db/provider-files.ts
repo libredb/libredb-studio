@@ -17,9 +17,11 @@
  * legacy adapter's entry: the provider opens the absolute path it is handed under `ADMITTED_FILE` (`@/lib/types`),
  * through `requireAdmittedFile` in `./utils/admitted-file`. A package's `open` is handed it as `admittedFile`.
  *
- * `admittedHostPathConnection`: the files on Studio's host the fields its engine record's `hostPathFields` grant names
- * (OPC UA's client certificate and private key), admitted the same way and handed to the provider under
- * `ADMITTED_HOST_PATHS`, which it reads through `requireAdmittedHostPath` in `./utils/admitted-file`.
+ * `admittedHostPaths`: the files on Studio's host the fields its engine record's `hostPathFields` grant names (OPC UA's
+ * client certificate and private key), admitted the same way, read from the record alone, whichever source serves the
+ * engine. `admittedHostPathConnection` is the legacy adapter's entry: the provider is handed them under
+ * `ADMITTED_HOST_PATHS`, which it reads through `requireAdmittedHostPath` in `./utils/admitted-file`. A package's `open`
+ * is handed them as `admittedHostPaths` where its record offers host files (`EngineOffers.hostFiles`).
  *
  * Both admissions also refuse, by name, a path in the server's providers directory or its bundled providers directory
  * (`providersDirectoryCheck` in `@/lib/provider-host/providers-dir`): each directory, anything in it and its lock, from
@@ -100,7 +102,7 @@ function withoutAdmittedFile<T extends DatabaseConnection>(connection: T): T {
 /**
  * How the refusals of one caller of the file admission read, which the caller states and the record never decides.
  */
-interface FileRefusalForm {
+export interface FileRefusalForm {
   /** The provider each refusal names: the connection's type for a legacy provider, none for a provider package. */
   readonly provider: DatabaseType | undefined;
   /**
@@ -228,46 +230,72 @@ function withoutAdmittedHostPaths<T extends DatabaseConnection>(connection: T): 
 /**
  * The connection a provider that reads files on Studio's own host is built from: a copy carrying, under
  * `ADMITTED_HOST_PATHS`, the files core admitted for the fields its engine record's `hostPathFields` grant names (OPC
- * UA's client certificate and private key), on the footing of `admittedFileConnection`.
- *
- * 1. An engine whose grant names no field: the connection, without an `ADMITTED_HOST_PATHS` a caller set.
- * 2. Each field in row order: absent, `null` or empty is not admitted, so the provider's own rules answer it (OPC UA's
- *    pair rule refuses a certificate without its key).
- * 3. Not text: refused by name (`Invalid <field>: the file it names must be text`).
- * 4. Holding a NUL byte: refused by name (`Invalid <field>: NUL bytes are not allowed`), before anything is resolved.
- * 5. Resolved against the working directory now; one of Studio's own storage files (`reservedStorageCheck`) is refused
- *    by name (`<field>: ` and `RESERVED_STORAGE_PATH`), a path in the providers directory (`providersDirectoryCheck`)
- *    by its own name (`<field>: ` and `RESERVED_PROVIDERS_PATH`), and a path the check cannot read is refused by name too
- *    (`<field>: ` and `PATH_NOT_CHECKED`, followed by the filesystem's message, the original error kept as `cause`).
- *    An error reading Studio's own storage files or the providers directory is the server's, and is raised as it is.
- *    A path in a declared state directory is admitted: only a database file may not name one.
- * 6. Otherwise admitted as that absolute path; text of spaces only is a path, as the library would be handed it.
+ * UA's client certificate and private key), on the footing of `admittedFileConnection`: an engine whose grant names no
+ * field comes back without an `ADMITTED_HOST_PATHS` a caller set, and any other is admitted by `admittedHostPaths`,
+ * steps 2 to 6, in the legacy form.
  *
  * The admitted paths are a frozen record on an object spread of the connection, so every other marker survives and the
  * fields stay as the record holds them; the caller's record is never written, and an `ADMITTED_HOST_PATHS` a caller set
- * never survives. Every refusal is a `DatabaseConfigError` naming the connection's own type.
+ * never survives. Every refusal is a `DatabaseConfigError` naming the connection's own type, with the filesystem's
+ * message for a path the check cannot read.
  *
  * @throws {UnknownProviderError} When the connection's type is absent, not text, or names no engine the server knows.
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
  */
 export function admittedHostPathConnection<T extends DatabaseConnection>(connection: T): T {
-  const fields = servedEngineRecord(connection.type).grants.hostPathFields;
-  if (fields.length === 0) return withoutAdmittedHostPaths(connection);
+  const admitted = admittedHostPaths(servedEngineRecord(connection.type), connection, legacyForm(connection));
+  if (admitted === null) return withoutAdmittedHostPaths(connection);
+  return { ...connection, [ADMITTED_HOST_PATHS]: admitted };
+}
+
+/**
+ * The files core admits for the host path fields of `connection` of `engine`, read from the record alone, whichever
+ * source serves the engine:
+ *
+ * 1. A record whose grant names no host path field (`grants.hostPathFields`): null.
+ * 2. Each field in the grant's order: absent, `null` or empty is not admitted, so the engine's own rules answer it (OPC
+ *    UA's pair rule refuses a certificate without its key).
+ * 3. Not text: refused by name (`Invalid <field>: the file it names must be text`).
+ * 4. Holding a NUL byte: refused by name (`Invalid <field>: NUL bytes are not allowed`), before anything is resolved.
+ * 5. Resolved against the working directory now; one of Studio's own storage files (`reservedStorageCheck`) is refused
+ *    by name (`<field>: ` and `RESERVED_STORAGE_PATH`), a path in the providers directory (`providersDirectoryCheck`)
+ *    by its own name (`<field>: ` and `RESERVED_PROVIDERS_PATH`), and a path the check cannot read is refused by name too
+ *    (`<field>: ` and `PATH_NOT_CHECKED`, followed by the filesystem's detail in `form`). An error reading Studio's own
+ *    storage files or the providers directory is the server's, and is raised as it is. A path in a declared state
+ *    directory is admitted: only a database file may not name one.
+ * 6. Otherwise admitted as that absolute path; text of spaces only is a path, as the library would be handed it.
+ *
+ * The answer is a frozen record of the admitted absolute paths, empty where the connection sets none. Each refusal is a
+ * `DatabaseConfigError` in `form`: naming its provider, and, for a path the check cannot read, followed by the
+ * filesystem's message with the original error kept as `cause`, or by its error code alone. A provider package's open
+ * context (`packageOpenContext` in src/lib/provider-host/open-context.ts) hands the outcome to the package's `open` as
+ * `admittedHostPaths` where the record offers host files, in the package form: no provider named, the error code alone.
+ *
+ * @throws {DatabaseConfigError} For a value that is not text, a NUL byte, one of Studio's own storage files, a path in
+ * a providers directory or a path the check cannot read.
+ */
+export function admittedHostPaths(
+  engine: EngineRecord,
+  connection: EngineConnection,
+  form: FileRefusalForm,
+): Readonly<Partial<Record<HostPathField, string>>> | null {
+  const fields = engine.grants.hostPathFields;
+  if (fields.length === 0) return null;
   const admitted: Partial<Record<HostPathField, string>> = {};
   for (const field of fields) {
     const named: unknown = connection[field];
     if (named === undefined || named === null || named === "") continue;
     if (typeof named !== "string") {
-      throw new DatabaseConfigError(`Invalid ${field}: the file it names must be text`, connection.type);
+      throw new DatabaseConfigError(`Invalid ${field}: the file it names must be text`, form.provider);
     }
     if (named.includes("\0"))
-      throw new DatabaseConfigError(`Invalid ${field}: NUL bytes are not allowed`, connection.type);
+      throw new DatabaseConfigError(`Invalid ${field}: NUL bytes are not allowed`, form.provider);
     const absolute = path.resolve(named);
-    const reserved = reservedOrUnchecked(absolute, legacyForm(connection), `${field}: `, "host-path");
-    if (reserved !== null) throw new DatabaseConfigError(`${field}: ${reserved}`, connection.type);
+    const reserved = reservedOrUnchecked(absolute, form, `${field}: `, "host-path");
+    if (reserved !== null) throw new DatabaseConfigError(`${field}: ${reserved}`, form.provider);
     admitted[field] = absolute;
   }
-  return { ...connection, [ADMITTED_HOST_PATHS]: Object.freeze(admitted) };
+  return Object.freeze(admitted);
 }
 
 /** Which admission asks `reservedOrUnchecked`: a connection's database file, or a host path field's file. */
