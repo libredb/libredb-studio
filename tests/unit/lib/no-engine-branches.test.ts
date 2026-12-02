@@ -374,6 +374,13 @@ export const FALSE_POSITIVES: readonly Listed[] = [
     reason: "the `kubernetes` install platform of the channel showcase",
   },
   {
+    path: "src/lib/editor/monaco-languages.generated.ts",
+    declaration: "MONACO_OWN_LANGUAGES",
+    count: 1,
+    reason:
+      "the Monaco languages the installed editor registers itself, generated from monaco-editor: `mysql`, `redis` and the like name Monaco's own languages, not the engines",
+  },
+  {
     path: "src/lib/distribution/deploy-groups.ts",
     declaration: "DEPLOY_GROUP_ORDER",
     count: 1,

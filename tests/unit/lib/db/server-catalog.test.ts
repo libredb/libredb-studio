@@ -83,6 +83,7 @@ import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import type {
   ConsoleData,
+  EditorTokenizer,
   EngineDeclaration,
   GrammarFacts,
   StatementLanguageData,
@@ -94,6 +95,7 @@ import {
 } from "@/lib/db/destructive-commands";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
 import { READ_QUERY_FORMS } from "@/lib/sql/read-query-forms";
+import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { readingOfEngine, readingOfRecord, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog } from "../../../helpers/bundled-client-catalog";
@@ -139,6 +141,8 @@ import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.gene
 import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
+/** The SDK's tokenizer fixture: a command language's tokenizer stated as data. */
+const TOKENIZER_FIXTURE_FILE = path.join(ROOT, "packages/provider-sdk/tests/fixtures/tokenizer/command-words.json");
 
 /** Every member of an engine record, legacy or package. */
 const RECORD_KEYS = [
@@ -1711,6 +1715,68 @@ describe("the set rules", () => {
     );
     expect(dataless.length).toBeGreaterThan(0);
     for (const language of dataless) expect(Object.keys(language)).toEqual(["accent", "console"]);
+  });
+
+  test("a package tokenizer stated as data under a Monaco id a bundled language holds is refused as editor-language, and two packages stating one tokenizer id differently are both refused", () => {
+    // A bundled language that is no console and none of the installed editor's own, read at run time, so no engine id
+    // is written here; the packages state its accent and console alike, so only the tokenizer differs.
+    const bundled = Object.entries<{ readonly accent: string; readonly console: boolean }>(
+      BUNDLED_EDITOR_LANGUAGES,
+    ).find(([id, language]) => !language.console && !MONACO_OWN_LANGUAGES.includes(id));
+    if (bundled === undefined) throw new Error("this build bundles no language of its own that is no console");
+    const [bundledId, bundledLanguage] = bundled;
+    const tokenizer: EditorTokenizer = JSON.parse(readFileSync(TOKENIZER_FIXTURE_FILE, "utf8"));
+    const otherTokenizer: EditorTokenizer = { ...tokenizer, lineComment: null };
+    const ownId = `acme-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const tokenizerOf =
+      (monacoId: string, accent: string, tokenizerData: EditorTokenizer) => (engine: EditableEngine) => {
+        (engine.editor as Record<string, unknown>).dialect = {
+          name: `${engine.id}tab`,
+          offersColumnProfiling: false,
+          offersCodeGeneration: false,
+          offersCountQuery: false,
+          offersSqlExport: false,
+          historyMask: null,
+          generators: null,
+        };
+        (engine.editor as Record<string, unknown>).language = {
+          queryLanguage: "json",
+          monacoId,
+          accent,
+          console: false,
+          tokenizerData: structuredClone(tokenizerData),
+        };
+        (engine as Record<string, unknown>).sqlText = null;
+        (engine as Record<string, unknown>).sqlWriting = null;
+        (engine as Record<string, unknown>).migrationDdl = null;
+      };
+    const held = admittedFor(
+      "acme-held",
+      admittedManifest("acmeheld", tokenizerOf(bundledId, bundledLanguage.accent, tokenizer)),
+    );
+    const first = admittedFor(
+      "acme-first",
+      admittedManifest("acmefirst", tokenizerOf(ownId, "border-hue-teal/40", tokenizer)),
+    );
+    const second = admittedFor(
+      "acme-second",
+      admittedManifest("acmesecond", tokenizerOf(ownId, "border-hue-teal/40", otherTokenizer)),
+    );
+    const alike = admittedFor(
+      "acme-alike",
+      admittedManifest("acmealike", tokenizerOf(ownId, "border-hue-teal/40", tokenizer)),
+    );
+
+    expect(named([held])).toEqual(["acme-held 1.0.0 editor-language"]);
+    expect(named([first, second])).toEqual(["acme-first 1.0.0 editor-language", "acme-second 1.0.0 editor-language"]);
+    expect(named([first, alike])).toEqual([]);
+    const served = composeServerCatalog([first, alike], [], STUDIO_GRANT_REGISTER).engines;
+    expect(served.get("acmefirst")?.client.editor.language).toEqual({
+      accent: "border-hue-teal/40",
+      console: false,
+      tokenizerData: tokenizer,
+    });
+    expect(served.get("acmefirst")?.client.editor.tabEditor).toEqual({ monacoId: ownId });
   });
 
   test("a dialect's request templates are part of its row: a package stating Studio's is admitted, and one stating others or none is refused as query-dialect", () => {

@@ -13,6 +13,7 @@ import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { BUNDLED_DIALECT_EDITORS, BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
+import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { type NamingEngine, unheldNamePointers } from "@/lib/provider-host/held-names";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
@@ -22,7 +23,7 @@ const DECLARATIONS = path.join(import.meta.dir, "../../../../src/lib/db/engine-d
 const sorted = (names: Iterable<string>): string[] => [...names].sort();
 
 describe("STUDIO_HELD_NAMES", () => {
-  test("Studio's held names are its editor languages, the formatter languages its declarations state, its explain strategies and its query languages' tab types", () => {
+  test("Studio's held names are its editor languages, the installed editor's own languages, the formatter languages its declarations state, its explain strategies and its query languages' tab types", () => {
     const stated = new Set(Object.values(BUNDLED_SQL_TEXT).map((entry) => entry.grammar.formatterLanguage));
     const tabTypes: Readonly<Record<string, string>> = QUERY_LANGUAGE_TAB_TYPES;
 
@@ -34,6 +35,7 @@ describe("STUDIO_HELD_NAMES", () => {
     expect(EXPLAIN_FORMATS.length).toBeGreaterThan(0);
     expect(EXPLAIN_FORMATS.filter((format) => getExplainStrategy(format)?.format !== format)).toEqual([]);
     expect(STUDIO_HELD_NAMES.queryLanguages).toEqual(Object.keys(QUERY_LANGUAGE_TAB_TYPES));
+    expect(STUDIO_HELD_NAMES.editorOwnLanguages).toBe(MONACO_OWN_LANGUAGES);
     expect(
       STUDIO_HELD_NAMES.queryLanguages.filter((name) => !Object.hasOwn(BUNDLED_DIALECT_EDITORS, tabTypes[name] ?? "")),
     ).toEqual([]);
@@ -46,6 +48,7 @@ describe("STUDIO_HELD_NAMES", () => {
       "explainFormats",
       "queryLanguages",
       "monacoLanguages",
+      "editorOwnLanguages",
       "formatterLanguages",
     ]);
     expect(STUDIO_HELD_NAMES.monacoLanguages).toEqual(Object.keys(BUNDLED_EDITOR_LANGUAGES));

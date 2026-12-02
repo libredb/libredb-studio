@@ -35,11 +35,12 @@
  * The query editor facts answer, per query dialect, the row its declarations state (`editor.dialect`), its tab type the
  * dialect's name; per tab type, the Monaco language its tabs render in (`editor.language.monacoId`), the tab type a
  * declaration's tabs open under being its dialect's name or, for a declaration with no dialect, its query language's
- * tab type; and per Monaco language, its accent, whether it is a console dialect and, where the declaration states it,
- * the console's dialect and routes as data (`editor.language.accent`, `console` and `consoleData`). Several
+ * tab type; and per Monaco language, its accent, whether it is a console dialect and, where the declaration states them,
+ * the console's dialect and routes as data and the language's tokenizer as data (`editor.language.accent`, `console`,
+ * `consoleData` and `tokenizerData`). Several
  * declarations may state one dialect, one tab type or one language, and each must state it alike: a dialect stated with
- * different rows, a tab type stated in different languages and a language stated with a different accent, console or
- * console data are refused by name, naming both engines, before any entry is built. The dialect, tab
+ * different rows, a tab type stated in different languages and a language stated with a different accent, console,
+ * console data or tokenizer data are refused by name, naming both engines, before any entry is built. The dialect, tab
  * type and Monaco language vocabularies are closed, so the SDK's validator refuses a value outside them.
  *
  * The SQL text answers, per engine, whether its statement text is SQL, its grammar facts, its update target words and
@@ -124,6 +125,7 @@
 import type {
   ConnectBudget,
   ConsoleData,
+  EditorTokenizer,
   CredentialWarning,
   DeclaredConnectionField,
   DialectRequests,
@@ -435,13 +437,15 @@ export interface DialectEditorEntry {
 }
 
 /**
- * One Monaco language's facts: the accent an agent answer's statement block takes, whether it is a console, and the
- * console's dialect and routes where its declaration states them as data, a member absent otherwise.
+ * One Monaco language's facts: the accent an agent answer's statement block takes, whether it is a console, the
+ * console's dialect and routes where its declaration states them as data, and the language's tokenizer where its
+ * declaration states it as data, each member absent otherwise.
  */
 export interface EditorLanguageEntry {
   readonly accent: EditorAccent;
   readonly console: boolean;
   readonly consoleData?: ConsoleData;
+  readonly tokenizerData?: EditorTokenizer;
 }
 
 /**
@@ -741,7 +745,7 @@ function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEn
  *
  * @throws {Error} When two declarations state the same `id`, naming it; and, declarations taken in ascending id order,
  * when a later one states a dialect with another row, a tab type in another language or a language with another accent,
- * console or console data than an earlier one, naming the dialect, tab type or language and both engines; and when a declaration
+ * console, console data or tokenizer data than an earlier one, naming the dialect, tab type or language and both engines; and when a declaration
  * with no dialect states a query language Studio holds no tab type for, naming the engine and the language.
  */
 export function projectQueryEditorFacts(declarations: readonly AuthoredDeclaration[]): QueryEditorFacts {
@@ -760,12 +764,13 @@ export function projectQueryEditorFacts(declarations: readonly AuthoredDeclarati
       accent: language.accent,
       console: language.console,
       ...(language.consoleData === undefined ? {} : { consoleData: language.consoleData }),
+      ...(language.tokenizerData === undefined ? {} : { tokenizerData: language.tokenizerData }),
     });
     stateOnce(
       languages,
       { key: language.monacoId, value: facts, id },
       "editor language",
-      "with a different accent or console",
+      "with a different accent, console or tokenizer",
     );
   }
   return Object.freeze({

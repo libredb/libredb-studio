@@ -1644,14 +1644,18 @@ describe("statement languages", () => {
   });
 
   test("a generated core module that projects no engine data is read by no counter, though a word in it reads as an engine id", () => {
-    expect(NON_ENGINE_GENERATED).toEqual(["src/lib/distribution/channels.generated.ts"]);
-    const [channels] = NON_ENGINE_GENERATED;
-    expect(readFileSync(channels, "utf8")).toContain("export ");
+    expect(NON_ENGINE_GENERATED).toEqual([
+      "src/lib/distribution/channels.generated.ts",
+      "src/lib/editor/monaco-languages.generated.ts",
+    ]);
     const empty = measureFiles({}).baseline.counters;
-    const measured = measureFiles({ [channels]: 'export const group = "alpha";\n' });
+    for (const listed of NON_ENGINE_GENERATED) {
+      expect(readFileSync(listed, "utf8")).toContain("export ");
+      const measured = measureFiles({ [listed]: 'export const group = "alpha";\n' });
 
-    expect(LINE_GATES.filter((name) => measured.lineGateFiles[name].includes(channels))).toEqual([]);
-    expect(measured.baseline.counters).toEqual(empty);
+      expect(LINE_GATES.filter((name) => measured.lineGateFiles[name].includes(listed))).toEqual([]);
+      expect(measured.baseline.counters).toEqual(empty);
+    }
     expect(
       measureFiles({ "src/lib/distribution/other.generated.ts": 'export const group = "alpha";\n' }).baseline.counters[
         "coreGenerated.lines"

@@ -80,6 +80,7 @@ import { CYPHER_LANGUAGE_ID } from "@/lib/db/providers/graph/neo4j/editor-syntax
 import { ETCD_LANGUAGE_ID } from "@/lib/db/providers/keyvalue/etcd/editor-syntax";
 import { FIRESTORE_LANGUAGE_ID } from "@/lib/db/providers/document/firestore/editor-syntax";
 import { INFLUXQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/influxdb/influxql-editor-syntax";
+import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { KUBECTL_LANGUAGE_ID } from "@/lib/db/providers/platform/kubernetes/editor-syntax";
 import { PROMQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/prometheus/editor-syntax";
 import type { DatabaseType } from "@/lib/types";
@@ -352,6 +353,13 @@ describe("the installed editor's language ids", () => {
       expect(rich).not.toContain(id);
       expect(core.has(id)).toBe(false);
     }
+  });
+
+  test("the generated list of the editor's own languages is every id the served bundle registers", () => {
+    // Admission refuses a language stated as data under one of these ids (`HeldNames.editorOwnLanguages`). The
+    // generator reads them from the ESM entry's `getLanguages()`; the browser loads this `min/vs` bundle, so the list
+    // is held to the bundle's three places too.
+    expect([...MONACO_OWN_LANGUAGES]).toEqual([...new Set([...basic, ...rich, ...core])].sort());
   });
 
   describe("over the built fleet", () => {

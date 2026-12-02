@@ -8,11 +8,12 @@ import { join } from "node:path";
 import type * as Monaco from "monaco-editor";
 import { formatConsole } from "@/lib/db/console/format";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import type { ConsoleData } from "@libredb/provider-sdk/manifest";
+import type { ConsoleData, EditorTokenizer } from "@libredb/provider-sdk/manifest";
 import { ConsoleRefusal, parseConsole } from "@/lib/db/console/parser";
 import {
   composeEditorLanguages,
   declaredConsoleLanguages,
+  declaredTokenizerLanguages,
   EDITOR_LANGUAGES,
   type EditorLanguage,
   formatterForLanguage,
@@ -37,7 +38,7 @@ import {
 } from "../../helpers/console-stand-ins";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
-import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
+import { craftedCatalog, engineIn, plantedEditorEngine, type Writable } from "../../helpers/planted-editor-engine";
 
 /** True only where the two types are the same type, checked by the compiler in `bun run typecheck`. */
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -391,6 +392,140 @@ describe("a console stated as data", () => {
 
     expect(() => declaredConsoleLanguages(twice)).toThrow(
       'The console "acme-console" is stated with different data by acmeeditorjson and acmeeditorjson2.',
+    );
+  });
+});
+
+describe("a tokenizer stated as data", () => {
+  const accent = "border-hue-teal/40";
+  const monacoId = "acme-commands";
+  /** The SDK's tokenizer fixture: a command language's tokenizer stated as data, with `#` comments. */
+  const data: EditorTokenizer = JSON.parse(
+    readFileSync(
+      join(import.meta.dir, "../../../packages/provider-sdk/tests/fixtures/tokenizer/command-words.json"),
+      "utf8",
+    ),
+  );
+
+  /** A Monaco that records the registrations a tokenizer row makes, keeping each tokens provider by id. */
+  function tokenizerRecordingMonaco() {
+    const registered: string[] = [];
+    const tokensProviders: [string, Monaco.languages.TokensProvider][] = [];
+    const monarch: string[] = [];
+    const configurations: [string, Monaco.languages.LanguageConfiguration][] = [];
+    const languages = {
+      getLanguages: () => registered.map((id) => ({ id })),
+      register: (language: { id: string }) => registered.push(language.id),
+      setTokensProvider: (id: string, provider: Monaco.languages.TokensProvider) => {
+        tokensProviders.push([id, provider]);
+        return { dispose: () => {} };
+      },
+      setMonarchTokensProvider: (id: string) => {
+        monarch.push(id);
+        return { dispose: () => {} };
+      },
+      setLanguageConfiguration: (id: string, configuration: Monaco.languages.LanguageConfiguration) => {
+        configurations.push([id, configuration]);
+        return { dispose: () => {} };
+      },
+    };
+    return { monaco: { languages } as unknown as typeof Monaco, registered, tokensProviders, monarch, configurations };
+  }
+
+  test("a package engine's tokenizer stated as data registers from its catalog entry under its Monaco id, through setTokensProvider, once, with its comment marker and closing pairs", () => {
+    const { catalog } = plantedEditorEngine({ tokenizer: { monacoId, accent, tokenizerData: data } });
+
+    const rows = declaredTokenizerLanguages(catalog);
+    expect(Object.keys(rows)).toEqual([monacoId]);
+    expect(rows[monacoId]).toEqual({ monacoId, accent, register: expect.any(Function) });
+    expect(Object.isFrozen(rows)).toBe(true);
+    expect(Object.isFrozen(rows[monacoId])).toBe(true);
+    // A console stated as data is no tokenizer row, and the bundled catalog states no tokenizer.
+    expect(declaredConsoleLanguages(catalog)).toEqual({});
+    expect(
+      declaredTokenizerLanguages({
+        ...catalog,
+        engines: catalog.engines.filter((engine) => engine.id !== "acmeeditorjson"),
+      }),
+    ).toEqual({});
+
+    const recording = tokenizerRecordingMonaco();
+    registerEditorLanguages(recording.monaco, rows);
+    registerEditorLanguages(recording.monaco, rows);
+    expect(recording.registered).toEqual([monacoId]);
+    expect(recording.tokensProviders.map(([id]) => id)).toEqual([monacoId]);
+    expect(recording.monarch).toEqual([]);
+    expect(recording.configurations).toEqual([
+      [monacoId, { comments: { lineComment: "#" }, autoClosingPairs: [...data.autoClosingPairs] }],
+    ]);
+
+    const [[, provider]] = recording.tokensProviders as [[string, Monaco.languages.TokensProvider]];
+    const initial = provider.getInitialState();
+    expect(initial.equals(provider.getInitialState())).toBe(true);
+    expect(initial.clone().equals(initial)).toBe(true);
+    const first = provider.tokenize('SET user:1 "open', initial);
+    expect(first.tokens).toEqual([
+      { startIndex: 0, scopes: "keyword" },
+      { startIndex: 3, scopes: "" },
+      { startIndex: 4, scopes: "identifier" },
+      { startIndex: 10, scopes: "" },
+      { startIndex: 11, scopes: "string" },
+    ]);
+    // The quote is still open, so the next line starts in another state than a text's first line.
+    expect(first.endState.equals(initial)).toBe(false);
+    const second = provider.tokenize('still" GET', first.endState);
+    expect(second.tokens).toEqual([
+      { startIndex: 0, scopes: "string" },
+      { startIndex: 6, scopes: "" },
+      { startIndex: 7, scopes: "keyword" },
+    ]);
+    expect(second.endState.equals(initial)).toBe(true);
+  });
+
+  test("a tokenizer stated with no comment marker configures no comments", () => {
+    const { catalog } = plantedEditorEngine({
+      tokenizer: { monacoId, accent, tokenizerData: { ...data, lineComment: null } },
+    });
+    const recording = tokenizerRecordingMonaco();
+    registerEditorLanguages(recording.monaco, declaredTokenizerLanguages(catalog));
+
+    expect(recording.configurations).toEqual([[monacoId, { autoClosingPairs: [...data.autoClosingPairs] }]]);
+  });
+
+  test("two served engines stating one tokenizer id with different data are refused by name", () => {
+    const { catalog } = plantedEditorEngine({ tokenizer: { monacoId, accent, tokenizerData: data } });
+    const twice = (change: (stated: Writable<EditorTokenizer>) => void) =>
+      craftedCatalog(catalog, (copy) => {
+        const second = structuredClone(engineIn(copy, "acmeeditorjson"));
+        second.id = "acmeeditorjson2";
+        const stated = second.client.editor.language.tokenizerData;
+        if (stated === undefined) throw new Error("the planted engine states no tokenizer data");
+        change(stated);
+        copy.engines.push(second);
+      });
+
+    expect(() =>
+      declaredTokenizerLanguages(
+        twice((stated) => {
+          stated.lineComment = null;
+        }),
+      ),
+    ).toThrow(
+      `The tokenizer ${JSON.stringify(monacoId)} is stated with different data by acmeeditorjson and acmeeditorjson2.`,
+    );
+    expect(Object.keys(declaredTokenizerLanguages(twice(() => {})))).toEqual([monacoId]);
+  });
+
+  test("a served engine's tokenizer under a Monaco id Studio's registry holds is refused by name", () => {
+    const { catalog } = plantedEditorEngine({ tokenizer: { monacoId, accent, tokenizerData: data } });
+    const [held] = Object.keys(EDITOR_LANGUAGES);
+    if (held === undefined) throw new Error("Studio's registry holds no language");
+    const underHeld = craftedCatalog(catalog, (copy) => {
+      engineIn(copy, "acmeeditorjson").client.editor.tabEditor.monacoId = held;
+    });
+
+    expect(() => declaredTokenizerLanguages(underHeld)).toThrow(
+      `The tokenizer ${JSON.stringify(held)} stated by acmeeditorjson is under a Monaco id Studio's editor registry holds.`,
     );
   });
 });

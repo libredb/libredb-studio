@@ -33,7 +33,7 @@ import type { ColumnSchema, DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { generatorEngine } from "../../helpers/generator-engine";
 
-const PATHS: readonly (readonly string[])[] = [
+export const PATHS: readonly (readonly string[])[] = [
   [],
   ["orders"],
   ["public", "Order"],
@@ -57,7 +57,7 @@ const PATHS: readonly (readonly string[])[] = [
 
 const NAMES: readonly string[] = ["id", "ORDERS", "Order", "when", "a b", 'q"t', "b`t", "br]k", "x$y", "count", ""];
 
-const COLUMN_SETS: readonly (readonly ColumnSchema[])[] = [
+export const COLUMN_SETS: readonly (readonly ColumnSchema[])[] = [
   [],
   [
     { name: "id", type: "integer", nullable: false, isPrimary: true },
@@ -83,7 +83,7 @@ const COLUMN_SETS: readonly (readonly ColumnSchema[])[] = [
   ],
 ];
 
-const SCOPES = [
+export const SCOPES = [
   undefined,
   { readOnly: true },
   { readOnly: false, namesKey: true },

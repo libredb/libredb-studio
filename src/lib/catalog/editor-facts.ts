@@ -18,8 +18,8 @@
  * M-50): it is typed as `QueryTab["type"]` at this one boundary because the union names only Studio's bundled tab types
  * until the one release widens it, and every reader of a tab's type reads it as text (`editorLanguageOfTabType` here,
  * the tab bar's comparison with `sql`, the restore path). The Monaco id is a member: admission holds a package's Monaco
- * id to the names Studio holds, unless the package states that language's console as data
- * (src/lib/provider-host/held-names.ts), the composer refuses a package whose dialect, tab
+ * id to the names Studio holds, unless the package states that language's console or tokenizer as data under an id the
+ * installed editor does not register itself (src/lib/provider-host/held-names.ts), the composer refuses a package whose dialect, tab
  * type or editor language row differs from Studio's or another package's (`catalogConflicts` in
  * src/lib/db/server-catalog-compose.ts), and a bundled engine's entry is projected from the same records, which
  * tests/unit/editor/tab-language-inputs.test.ts holds for every bundled engine.

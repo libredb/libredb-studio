@@ -13,3 +13,9 @@ The container is removed when the run ends; `REDIS_PREFIX` names it and `REDIS_P
 - `<principal>.json`: per principal, the no-op write probes with what the server held before and after them, the table's reads, and the reads outside the table, each on a connection of its own.
 - `midrun.json`: the probes before and after the admin grants `+del` to a user that passed them.
 - `notifications.json`: what the table's reads and the refused probes publish on a server that notifies every keyspace class.
+
+## The editor grammar
+
+`editor-grammar.json` is Redis's editor grammar stated as data, in the form a package engine's manifest states `editor.language.tokenizerData`.
+It is written by hand from the Monarch grammar `registerRedisLanguage` registers, word lists in that grammar's order, and it is the data Redis's switch states.
+`tests/unit/editor/package-tokenizer.test.ts` holds it to the legacy grammar token by token, through the real Monaco editor.

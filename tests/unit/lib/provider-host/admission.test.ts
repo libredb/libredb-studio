@@ -64,6 +64,28 @@ const MINIMAL_MANIFEST_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/
 const SCHEMA_BYTES = fs.readFileSync(SCHEMA_FILE);
 const VALIDATOR = hostManifestValidator(SCHEMA_BYTES);
 const DEADLINE_MS = 10_000;
+/** The SDK's tokenizer fixture: a command language's tokenizer stated as data. */
+const TOKENIZER_FIXTURE_FILE = path.join(
+  REPOSITORY_ROOT,
+  "packages/provider-sdk/tests/fixtures/tokenizer/command-words.json",
+);
+
+/** A console stated as data: one read route under `/`, of the dialect's least bounds. */
+const STATED_CONSOLE = {
+  dialect: {
+    methods: ["GET"],
+    pathPrefix: "/",
+    shortForm: false,
+    commentMarkers: ["#"],
+    bodyComments: false,
+    maxTextBytes: 4096,
+    maxDepth: 32,
+    maxNodes: 4096,
+    maxNumericLeaves: 262_144,
+    maxScalarLeaves: 32_768,
+  },
+  routes: [{ method: "GET", template: "items", op: "items", class: "read", params: [], query: [], body: "none" }],
+};
 
 const scratch = scratchDirectory("libredb-admission-");
 let counter = 0;
@@ -723,6 +745,50 @@ describe("before the import", () => {
       1,
     ]);
     expect(fs.existsSync(written.sentinel)).toBe(false);
+  });
+
+  test("admission refuses a console or tokenizer stated as data under a Monaco id the installed editor registers itself, by name at its pointer, and admits the same data under an id of its own", async () => {
+    // The editor's own id is read at run time from the generated list, and the id of its own is generated, of the
+    // monacoLanguageId form, so no engine id is written here.
+    const [shipped] = STUDIO_HELD_NAMES.editorOwnLanguages;
+    if (shipped === undefined) throw new Error("the installed editor registers no language of its own");
+    const ownId = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const tokenizerData: unknown = JSON.parse(fs.readFileSync(TOKENIZER_FIXTURE_FILE, "utf8"));
+    const stated: [string, Record<string, unknown>][] = [
+      ["console", { console: true, consoleData: STATED_CONSOLE }],
+      ["tokenizer", { console: false, tokenizerData }],
+    ];
+    for (const [label, data] of stated) {
+      for (const [monacoId, expected] of [
+        [shipped, "refused"],
+        [ownId, "admitted"],
+      ] as const) {
+        const own = names();
+        const manifest = manifestFor(own.id);
+        const { language } = engineOf(manifest).editor;
+        Object.assign(language, data, { monacoId });
+        const written = write({ name: own.name, id: own.id, manifest });
+        const answer = await admit(verified(written));
+        if (expected === "admitted") {
+          expect([label, monacoId, answer.admitted]).toEqual([label, monacoId, true]);
+          continue;
+        }
+        const refusal = refusalOf(answer);
+        expect([label, refusal]).toEqual([
+          label,
+          {
+            code: "PROVIDER_SCHEMA_INVALID",
+            rule: "value-not-allowed",
+            name: own.name,
+            version: "1.0.0",
+            pointer: "/engines/0/editor/language/monacoId",
+            more: 0,
+            sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/editor/language/monacoId`,
+          },
+        ]);
+        expect(fs.existsSync(written.sentinel)).toBe(false);
+      }
+    }
   });
 
   test("admission refuses a declared tool rule naming a tool its workflow does not offer as PROVIDER_SCHEMA_INVALID at the rule's pointer", async () => {

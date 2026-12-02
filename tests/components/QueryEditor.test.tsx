@@ -259,6 +259,8 @@ mock.module("lucide-react", () => {
 // ── Imports AFTER mocks ─────────────────────────────────────────────────────
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { render as renderBare, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
 import { QueryEditor } from "@/components/QueryEditor";
 import { QueryEditor as PublishedQueryEditor } from "@/exports/components";
@@ -281,6 +283,12 @@ import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, shapeOfRefusal } from "../helpers/outside-the-union";
 import { censusOf } from "../helpers/engine-census";
 import { legacyEngineIds } from "../helpers/shipped-engines";
+
+/** The SDK's tokenizer fixture: a command language's tokenizer stated as data. */
+const TOKENIZER_FIXTURE_FILE = path.join(
+  import.meta.dir,
+  "../../packages/provider-sdk/tests/fixtures/tokenizer/command-words.json",
+);
 
 // =============================================================================
 // QueryEditor Tests
@@ -2200,6 +2208,23 @@ describe("QueryEditor", () => {
     expect(stated.length).toBeGreaterThan(0);
     expect(capturedLanguageRegistrations.slice(0, -1).sort()).toEqual([...stated].sort());
     expect(capturedLanguageRegistrations.at(-1)).toBe("acme-console");
+  });
+
+  test("a served package engine's tokenizer stated as data registers under its Monaco id before the editor mounts, and offers no Format", () => {
+    const tokenizerData = JSON.parse(readFileSync(TOKENIZER_FIXTURE_FILE, "utf8"));
+    const monacoId = "acme-commands";
+    const { catalog } = plantedEditorEngine({
+      tokenizer: { monacoId, accent: "border-hue-teal/40", tokenizerData },
+    });
+    const { queryByText } = render(
+      React.createElement(QueryEditor, createDefaultProps({ language: monacoId as "sql", value: "GET user:1" })),
+      { catalog },
+    );
+
+    // The registry's languages come first, each once, and the package's tokenizer after every one of them.
+    expect(capturedLanguageRegistrations.filter((id) => id === monacoId)).toEqual([monacoId]);
+    expect(capturedLanguageRegistrations.at(-1)).toBe(monacoId);
+    expect(queryByText("Format")).toBeNull();
   });
 
   describe("the Cypher completion provider registers for a graph-cypher editor only", () => {

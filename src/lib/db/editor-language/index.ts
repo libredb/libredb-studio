@@ -14,10 +14,12 @@ import { MILVUS_EDITOR_LANGUAGE } from "@/lib/db/providers/vector/milvus/editor-
 import { QDRANT_EDITOR_LANGUAGE } from "@/lib/db/providers/vector/qdrant/editor-language";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
-import type { ConsoleData } from "@libredb/provider-sdk/manifest";
+import type { ConsoleData, EditorTokenizer } from "@libredb/provider-sdk/manifest";
+import { compileTokenizer } from "@libredb/provider-sdk/tokenizer";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { formatConsole } from "@/lib/db/console/format";
 import { registerConsoleLanguage } from "@/lib/editor/console-language";
+import { registerTokenizerLanguage } from "@/lib/editor/tokenizer-language";
 import { declaredConsoleLanguage } from "./declared-console";
 import { JSON_EDITOR_LANGUAGE } from "./json";
 import { SQL_EDITOR_LANGUAGE } from "./sql";
@@ -33,7 +35,9 @@ import type { EditorCompletionContext, EditorLanguageCode, EditorLanguageContrib
  * code beside its provider, or a console its declaration states as data. `sql` and `json`, which Monaco ships and no
  * one engine owns, are declared in this directory, and an engine's completion source joins the shared row here. The
  * order is the order the languages register in before an editor mounts, the custom languages first, then the console
- * dialects, which no registration depends on, and after them the consoles stated as data.
+ * dialects, which no registration depends on, and after them the consoles stated as data. A served package engine's
+ * console or tokenizer stated as data has no row here either: the editor composes it from the page's catalog
+ * (`declaredConsoleLanguages`, `declaredTokenizerLanguages`) and registers it after these.
  */
 const EDITOR_LANGUAGE_CODE = Object.freeze({
   sql: SQL_EDITOR_LANGUAGE,
@@ -245,6 +249,68 @@ export function declaredConsoleLanguages(catalog: ClientCatalog): Readonly<Recor
       ]),
     ),
   );
+}
+
+/**
+ * The tokenizers the served engines of `catalog` state as data, as rows `registerEditorLanguages` registers, keyed by
+ * Monaco id in catalog order: each served engine whose entry states `editor.language.tokenizerData`, under its tab
+ * editor's Monaco id. A row holds its accent and a `register` that registers the tokenizer, compiled once here, through
+ * `registerTokenizerLanguage`; it has no formatter, so the tab has no Format button, no completion source and no
+ * console. No bundled declaration states a tokenizer as data: `composeEditorLanguages` refuses one at load as a
+ * language Studio holds no code for.
+ *
+ * @throws {Error} Naming the id and both engines, where two served engines state one tokenizer id with different
+ * facts; naming the id and the engine, where an engine states a tokenizer under an id `EDITOR_LANGUAGES` holds. The
+ * server's catalog refuses both before it serves them (its `editor-language` set rule), so each is a host defect.
+ * @throws {TokenizerDataError} Where a stated tokenizer is one the SDK's validator refuses, which admission refuses
+ * before it is served, so a host defect too.
+ */
+export function declaredTokenizerLanguages(
+  catalog: ClientCatalog,
+): Readonly<Record<string, EditorLanguageContribution>> {
+  const stated = new Map<
+    string,
+    { readonly engine: string; readonly language: EditorLanguageEntry; readonly data: EditorTokenizer }
+  >();
+  for (const { id, client } of catalog.engines) {
+    const { language, tabEditor } = client.editor;
+    const data = language.tokenizerData;
+    if (data === undefined) continue;
+    if (Object.hasOwn(EDITOR_LANGUAGES, tabEditor.monacoId)) {
+      throw new Error(
+        `The tokenizer ${JSON.stringify(tabEditor.monacoId)} stated by ${id} is under a Monaco id Studio's editor registry holds.`,
+      );
+    }
+    const earlier = stated.get(tabEditor.monacoId);
+    if (earlier === undefined) stated.set(tabEditor.monacoId, { engine: id, language, data });
+    else if (JSON.stringify(earlier.language) !== JSON.stringify(language)) {
+      throw new Error(
+        `The tokenizer ${JSON.stringify(tabEditor.monacoId)} is stated with different data by ${earlier.engine} and ${id}.`,
+      );
+    }
+  }
+  return Object.freeze(
+    Object.fromEntries(
+      [...stated].map(([monacoId, { language, data }]) => [
+        monacoId,
+        declaredTokenizerContribution(monacoId, data, language.accent),
+      ]),
+    ),
+  );
+}
+
+/** The frozen row of a tokenizer stated as data under `monacoId`: its accent, and its registration. */
+function declaredTokenizerContribution(
+  monacoId: string,
+  data: EditorTokenizer,
+  accent: string,
+): Readonly<EditorLanguageContribution> {
+  const tokenizer = compileTokenizer(data);
+  return Object.freeze<EditorLanguageContribution>({
+    monacoId,
+    accent,
+    register: (monaco) => registerTokenizerLanguage(monaco, monacoId, tokenizer, data),
+  });
 }
 
 /**
