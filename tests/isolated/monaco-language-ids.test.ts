@@ -393,8 +393,8 @@ describe("the installed editor's language ids", () => {
       // Non-vacuous in CONTENT and not only in count: these are the distinct languages the census
       // modules state for the fleet's source-bearing kinds (each entry is `kind/language`), so a
       // population that reached only the SQL engines fails here rather than passing a membership loop
-      // that never saw `json`. MTConnect's asset declares `xml` (#1722): an asset IS an XML document,
-      // which is why the Source tab shows the agent's own bytes rather than a re-encoding of them. And
+      // that never saw `json`. `xml` is declared by the kinds whose object IS an XML document, which is
+      // why the Source tab shows the provider's own bytes rather than a re-encoding of them. And
       // NETCONF's node declares an ABSENCE rather than a language: it answers a YANG module's text, the
       // bundle registers no YANG, and `plaintext` says so instead of pretending. The editor CORE
       // registers it, which is why it passes the membership check above (#1724). MariaDB's two kinds

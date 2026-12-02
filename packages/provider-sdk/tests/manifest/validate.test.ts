@@ -3566,7 +3566,7 @@ describe("schema refusals", () => {
       body: "none",
       ...rest,
     });
-    // MTConnect's table as Studio's legacy declaration states it: one method, every route a read with no body.
+    // A read-only table: one GET method, every route a read with no body.
     const readTable = (): Json => ({
       dialect: {
         methods: ["GET"],
