@@ -215,18 +215,6 @@
   "selectQuery": "SELECT TOP 100\n  id,\n  name\nFROM c0.[Order\"Items]\nWHERE 1=1;",
   "countQuery": "SELECT COUNT_BIG(*) AS row_count\nFROM c0.[Order\"Items];"
  },
- "mtconnect": {
-  "queryLanguage": "json",
-  "queryDialect": "mtconnect",
-  "tabType": "mtconnect",
-  "monacoLanguage": "mtconnect",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "# Order\"Items: one row of this answer\nGET /c0/current",
-  "selectQuery": "# Order\"Items: one row of this answer\nGET /c0/current",
-  "countQuery": null
- },
  "mysql": {
   "queryLanguage": "sql",
   "queryDialect": null,

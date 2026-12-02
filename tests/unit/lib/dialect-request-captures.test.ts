@@ -8,7 +8,7 @@
  * Each captured row is held to whatever writes its dialect's requests today, chosen by the served engine's catalog
  * entry and never by an id: Studio's dispatcher in the browser (`generateTableQuery`, `generateSelectQuery`), or, for an
  * engine whose package's dialect row names request functions, the package's functions on the server
- * (`writePackageRequest`). So a switch whose package writes other bytes, or none, turns its rows red, and a switch that
+ * (`writePackageRequest`), admitted with the function table its entry exports. So a switch whose package writes other bytes, or none, turns its rows red, and a switch that
  * states an answer change removes its dialect's rows in its own diff. The engines and dialects are read from the
  * published catalog at run time, so this file names none.
  */
@@ -20,7 +20,7 @@ import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { writePackageRequest } from "@/lib/provider-host/dialect-requests";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
-import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { publishedServerCatalogWithFunctions } from "../../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -81,11 +81,11 @@ function differingRows(catalog: ServerCatalog, captures: Captures): readonly unk
 }
 
 describe("the captured legacy generator requests", () => {
-  test("each captured legacy generator request is what the engine's request writer answers", () => {
+  test("each captured legacy generator request is what the engine's request writer answers", async () => {
     // Vacuity: six dialects, each with every captured path.
     expect(Object.keys(CAPTURED)).toHaveLength(6);
     for (const rows of Object.values(CAPTURED)) expect(rows.length).toBeGreaterThan(20);
-    expect(differingRows(publishedServerCatalog(), CAPTURED)).toEqual([]);
+    expect(differingRows(await publishedServerCatalogWithFunctions(), CAPTURED)).toEqual([]);
   });
 
   test("a package engine whose request functions write other bytes than its captured rows is held red", () => {

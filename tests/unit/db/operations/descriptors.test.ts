@@ -253,7 +253,6 @@ describe("the statement-read operations", () => {
       "milvusrpc.query.read",
       "modbusread.query.read",
       "mongo.query.read",
-      "mtconnectread.query.read",
       "netconfrpc.query.read",
       "opcuaread.query.read",
       "oxiacli.query.read",

@@ -68,7 +68,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   modbusread: true,
   promql: true,
   opcuaread: true,
-  mtconnectread: true,
 };
 
 /** Every language this build holds: the module languages, then each one a shipped declaration states as data. */
