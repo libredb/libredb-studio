@@ -101,10 +101,17 @@ export function readAmqpPort(value: unknown): number | null {
 }
 
 /**
+ * A RabbitMQ connection: Studio's connection and the AMQP port of stream reads, a field RabbitMQ's declaration declares
+ * for itself (`connection.declaredFields`), which reaches the provider by name (`providerConnection`); empty means browse
+ * only.
+ */
+export type RabbitMQConnection = DatabaseConnection & { readonly amqpPort?: string };
+
+/**
  * Every refusal of the connection rules before any socket, each an own error from errors.ts. `egress` is the decision
  * the provider was built with, which the management origin's address literal is checked against.
  */
-export function readConnectionOptions(config: DatabaseConnection, egress: EgressDecision): RabbitMQEndpoints {
+export function readConnectionOptions(config: RabbitMQConnection, egress: EgressDecision): RabbitMQEndpoints {
   const username = usernameOf(config);
   const password = passwordOf(config);
   const pathPrefix = readPathPrefix(config.apiPath);

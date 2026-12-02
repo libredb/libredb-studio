@@ -22,7 +22,7 @@ import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { DatabaseType } from "@/lib/types";
 import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
-import type { EngineForm } from "../../../src/protocol";
+import type { EngineField, EngineForm } from "../../../src/protocol";
 import {
   DECLARED_FIELD_GRANTS,
   DECLARED_FIELDS,
@@ -55,6 +55,15 @@ function legacy(id: DatabaseType): EngineRecord {
 const declared = (text: string | undefined): string | null => (text === undefined || text === "" ? null : text);
 
 /**
+ * The fields a legacy engine declares for itself, each with the class its register row grants and the input its
+ * declared control asks for: RabbitMQ's AMQP port, a text box, and Modbus's register map, a text area asked nothing.
+ */
+const OWN_FIELDS: Partial<Record<BundledEngineId, Record<string, EngineField["declared"]>>> = {
+  rabbitmq: { amqpPort: { class: "identity", input: "text" } },
+  modbus: { registerMap: { class: "public", input: "none" } },
+};
+
+/**
  * The form engines/list carried for `type` before it read the served records: projected here from Studio's bundled
  * tables, the oracle the record's client facts must equal for every legacy engine.
  */
@@ -74,8 +83,10 @@ function bundledForm(type: BundledEngineId): EngineForm {
       label: declared(connectionFieldLabel(spec, name, "")),
       hint: declared(connectionFieldHint(spec, name)),
       placeholder: declared(connectionFieldPlaceholder(spec, name, "")),
-      placement: placeable.has(name) ? connectionFieldPlacement(spec, name as PlaceableField) : "open",
-      declared: null,
+      placement: (placeable as ReadonlySet<string>).has(name)
+        ? connectionFieldPlacement(spec, name as PlaceableField)
+        : "open",
+      declared: OWN_FIELDS[type]?.[name] ?? null,
     })),
   };
 }

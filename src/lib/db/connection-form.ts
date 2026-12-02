@@ -130,7 +130,8 @@ export interface ConnectionFormSpec {
   /**
    * The connection dialog's placeholder for a field, where this engine's example differs from the dialog's own.
    * Read through `connectionFieldPlaceholder`; the `host`, `user`, `password`, `database`, `schema`, `region`,
-   * `location`, `privateKey`, `amqpPort` and `connectionString` boxes read it. A declared `schema` example also stands in for the dialog's
+   * `location`, `privateKey` and `connectionString` boxes and every box of a field the engine declares for itself read
+   * it. A declared `schema` example also stands in for the dialog's
    * own sentence under that box, so the engine's hint is the only one drawn there.
    */
   fieldPlaceholders?: Partial<Record<DialogField, string>>;

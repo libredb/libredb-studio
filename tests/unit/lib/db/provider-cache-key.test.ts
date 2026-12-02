@@ -525,7 +525,7 @@ describe("providerCacheKey frames each field a package engine declares that the 
   });
 
   test("a connection that sets no declared secret keeps the key it had, byte for byte", async () => {
-    // The pinned key of `base`, which the owner case above pins too: no legacy engine declares a field.
+    // The pinned key of `base`, which the owner case above pins too: PostgreSQL declares no field of its own.
     expect(await providerCacheKey(base)).toBe(
       "7:cluster64:e2db789313b86b9d6312f61cf097d28ccb162834df6429c22d049c2d64f138c564:a955208a182148bc3f483b9983aab19b4d188b568948e46de77efd445e57d7c210:read-write",
     );

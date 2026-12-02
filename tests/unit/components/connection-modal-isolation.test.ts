@@ -116,7 +116,7 @@ describe("the connection dialog's isolation from engines", () => {
     // Held to known positives through the same functions, so a scan that stopped matching would not pass the cases
     // above in silence.
     expect(literals('const a = "postgres"; const b = `s3`;', isTypeId)).toEqual(["1: postgres", "1: s3"]);
-    expect(literals('const c = "registerMap";', isBodyField)).toEqual(["1: registerMap"]);
+    expect(literals('const c = "namespaces";', isBodyField)).toEqual(["1: namespaces"]);
     expect([...identifiers("const registerMap = setRegisterMap; const o = { region: a.namespaces };")]).toEqual([
       "registerMap",
       "setRegisterMap",

@@ -203,14 +203,17 @@ function readMap(config: DatabaseConnection): ReturnType<typeof parseRegisterMap
 }
 
 /**
- * Read from the connection. A declared field, so the map travels with the connection it belongs to
- * and the dialog can offer a box for it.
- *
- * The cast this replaced read the property off `unknown`, which was the honest shape while the
- * field was not on `DatabaseConnection`: it said "whatever is there, if a string". Now the type
- * carries it and the three write-list readers classify it, so the property is read as what it is.
+ * A Modbus connection: Studio's connection and the register map, a field Modbus's declaration declares for itself
+ * (`connection.declaredFields`), which reaches the provider by name (`providerConnection`) and Studio stores at the
+ * class its register row grants.
  */
-function mapOf(config: DatabaseConnection): string | undefined {
+type ModbusConnection = DatabaseConnection & { readonly registerMap?: string };
+
+/**
+ * Read from the connection, where the field Modbus declares for itself travels with the connection it belongs to, and
+ * the dialog draws a box for it from the declaration.
+ */
+function mapOf(config: ModbusConnection): string | undefined {
   return config.registerMap;
 }
 

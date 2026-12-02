@@ -3,6 +3,7 @@
  * a valid record maps to.
  */
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import type { RabbitMQConnection } from "@/lib/db/providers/stream/rabbitmq/connection-options";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseConfigError } from "@/lib/db/errors";
@@ -42,7 +43,7 @@ function refusal(read: () => unknown): string {
   throw new Error("expected a refusal");
 }
 
-const refuse = (overrides: Partial<DatabaseConnection>) =>
+const refuse = (overrides: Partial<RabbitMQConnection>) =>
   refusal(() => readConnectionOptions(rabbitmqConnection(overrides), ALLOWS_PRIVATE_HOSTS));
 
 describe("the endpoints of a valid record", () => {

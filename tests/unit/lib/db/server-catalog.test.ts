@@ -135,6 +135,7 @@ import {
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
@@ -2657,9 +2658,12 @@ describe("a package engine's register row", () => {
       "tenantPhrase",
       "routeMap",
     ]);
-    // Every legacy engine declares none.
+    // A legacy engine carries the fields its declaration declares for itself the same way, its name and dialog.
     for (const id of legacyEngineIds()) {
-      expect([id, servedRecord(id).client.connection.declaredFields]).toEqual([id, []]);
+      expect([id, servedRecord(id).client.connection.declaredFields]).toEqual([
+        id,
+        BUNDLED_DECLARED_FIELDS[id].map(({ name, dialog }) => ({ name, dialog })),
+      ]);
     }
     forgetServerCatalog();
   });

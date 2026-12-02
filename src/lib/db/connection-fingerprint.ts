@@ -201,10 +201,8 @@ export async function connectionFingerprint(
     // both pick the server. Framed only when set and tagged, so every other connection's digest is unchanged.
     ...(connection.apiPath ? [`apiPath=${connection.apiPath}`] : []),
     ...(connection.tlsServerName ? [`tlsServerName=${connection.tlsServerName}`] : []),
-    // An AMQP port: a read goes to that listener, which can belong to another server than the one at host and port.
-    // Framed only when set and tagged, as the two above, so every other connection's digest is unchanged.
-    ...(connection.amqpPort ? [`amqpPort=${connection.amqpPort}`] : []),
-    // Each field the engine declares for the fingerprint, only when set and tagged, after core's parts.
+    // Each field the engine declares for the fingerprint, only when set and tagged, after core's parts, where core
+    // framed RabbitMQ's AMQP port before RabbitMQ declared it, so its digest is unchanged.
     ...declaredFields.flatMap((field) => (record[field] ? [`${field}=${record[field]}`] : [])),
   ]
     .map((value) => `${value.length}:${value}`)

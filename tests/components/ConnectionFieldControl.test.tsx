@@ -25,6 +25,23 @@ function spec(extra: Partial<ConnectionFormSpec> = {}): ConnectionFormSpec {
   };
 }
 
+/**
+ * The form of an engine that declares `name` for itself, granted public, drawn by `control` and saved by `save`, as
+ * RabbitMQ declares its AMQP port and Modbus its register map.
+ */
+function declaringSpec(
+  name: string,
+  control: NonNullable<ConnectionFormSpec["declaredFields"]>[string]["control"],
+  save: NonNullable<ConnectionFormSpec["declaredFields"]>[string]["save"],
+): ConnectionFormSpec {
+  return spec({
+    connectionFields: ["host", name],
+    fieldLabels: { [name]: name },
+    declaredFields: { [name]: { slot: "body", save, label: name, control } },
+    fieldClasses: { [name]: "public" },
+  });
+}
+
 function draw(field: DialogField, value = "", config = spec(), extra: { credentialWarning?: string } = {}) {
   const onChange = mock<(field: DialogField, value: string) => void>(() => {});
   const view = render(
@@ -93,7 +110,12 @@ describe("a text field", () => {
     expect(unfilled.getAttribute("autocomplete")).toBe("off");
     expect(unfilled.hasAttribute("spellcheck")).toBe(false);
     cleanup();
-    const numeric = draw("amqpPort").container.querySelector("input#amqpPort") as HTMLInputElement;
+    const numericSpec = declaringSpec(
+      "brokerPort",
+      { kind: "text", typing: "unchecked", monospace: true, numeric: true },
+      "typed",
+    );
+    const numeric = draw("brokerPort", "", numericSpec).container.querySelector("input#brokerPort") as HTMLInputElement;
     expect(numeric.getAttribute("inputmode")).toBe("numeric");
     expect(numeric.getAttribute("spellcheck")).toBe("false");
     expect(numeric.hasAttribute("autocapitalize")).toBe(false);
@@ -188,12 +210,13 @@ describe("a toggle", () => {
 
 describe("a text area", () => {
   test("draws a verbatim multi-line box of the declared height", () => {
-    const { container, onChange } = draw("registerMap", "{}");
-    const area = container.querySelector("textarea#registerMap") as HTMLTextAreaElement;
+    const areaSpec = declaringSpec("pointMap", { kind: "textarea", rows: 6 }, "nonEmpty");
+    const { container, onChange } = draw("pointMap", "{}", areaSpec);
+    const area = container.querySelector("textarea#pointMap") as HTMLTextAreaElement;
     expect(area.getAttribute("rows")).toBe("6");
     expect(area.getAttribute("spellcheck")).toBe("false");
     fireEvent.change(area, { target: { value: "[]" } });
-    expect(onChange).toHaveBeenCalledWith("registerMap", "[]");
+    expect(onChange).toHaveBeenCalledWith("pointMap", "[]");
   });
 });
 

@@ -52,14 +52,15 @@ export const PROVIDER_CORE_FIELDS = Object.freeze([
  *    `servedEngineRecord` in ./server-catalog, is null), because core writes the tunnel's local endpoint there; an
  *    engine whose tunnel the grant refuses has no tunnel, so nothing it receives is a tunnel's endpoint;
  * 6. `PROVIDER_CORE_FIELDS`, Studio's own fields every provider receives.
- * Each field once, in that order. The answer is frozen. A field its engine refuses by name (`REFUSED_CONNECTION_FIELDS`)
+ * Each field once, in that order, by name: a field of `DatabaseConnection` or one the engine declares for itself (the
+ * first two rows hold such a name). The answer is frozen. A field its engine refuses by name (`REFUSED_CONNECTION_FIELDS`)
  * is in none of those rows, so no provider receives one: the open check refuses a connection to be built to connect that
  * sets one (`assertOpenable` in ./open-check, which reads the record's `connection.refused`), and drops it otherwise.
  *
  * @throws {UnknownProviderError} When `type` is absent, not text, or names no provider.
  */
-export function providerFields(type: DatabaseType): readonly (keyof DatabaseConnection)[] {
-  const fields: (keyof DatabaseConnection)[] = [
+export function providerFields(type: DatabaseType): readonly string[] {
+  const fields: string[] = [
     ...typeIdRow(CONNECTION_FIELDS, type),
     ...(typeIdRow(SEED_ONLY_FIELDS, type)?.fields ?? []),
     ...(typeIdRow(CONNECTION_STRING_ACCEPTED, type) ? (["connectionString"] as const) : []),
@@ -216,8 +217,9 @@ export function providerConnection(connection: DatabaseConnection): ProviderConn
   assertConnectionIsPlainData(connection);
   const tunnel: unknown = connection.sshTunnel;
   const copy: Record<string | symbol, unknown> = {};
+  const record = connection as unknown as Readonly<Record<string, unknown>>;
   for (const field of providerFields(connection.type)) {
-    if (Object.hasOwn(connection, field)) copy[field] = connection[field];
+    if (Object.hasOwn(connection, field)) copy[field] = record[field];
   }
   for (const marker of CALLER_MARKERS) {
     if (Object.hasOwn(connection, marker)) copy[marker] = Reflect.get(connection, marker);

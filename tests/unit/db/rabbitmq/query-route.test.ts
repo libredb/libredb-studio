@@ -17,6 +17,7 @@
  * raise that exact message from the seams, so the boundary is held to it under Bun too.
  */
 import { afterAll, beforeAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { RabbitMQConnection } from "@/lib/db/providers/stream/rabbitmq/connection-options";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as actualDb from "@/lib/db";
 import * as actualFactory from "@/lib/db/factory";
@@ -132,7 +133,7 @@ async function provider(
   management: ManagementTransportFactory,
   options: {
     readonly dial?: AmqpDial;
-    readonly connection?: Partial<DatabaseConnection>;
+    readonly connection?: Partial<RabbitMQConnection>;
     readonly connect?: boolean;
   } = {},
 ): Promise<RabbitMQProvider> {
@@ -158,7 +159,7 @@ async function post(
   route: typeof query,
   path: string,
   body: Record<string, unknown>,
-  connection: Partial<DatabaseConnection> = {},
+  connection: Partial<RabbitMQConnection> = {},
 ): Promise<{ readonly status: number; readonly text: string }> {
   const res = await route(
     createMockRequest(path, {

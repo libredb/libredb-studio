@@ -586,7 +586,7 @@ function readImported(
  */
 const WHOLE_VALUE_INPUTS: ReadonlySet<string> = new Set(["insertFromPaste", "insertFromDrop"]);
 
-/** A drawn field's setter by its own name, `setRegisterMap` for `registerMap`. */
+/** A drawn field's setter by its own name, `setNamespaces` for `namespaces`. */
 type NamedFieldSetters = { readonly [F in BodyConnectionField as `set${Capitalize<F>}`]: (value: string) => void };
 
 function setterName(field: BodyConnectionField): string {
@@ -1671,7 +1671,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
         });
 
   /**
-   * Each drawn field's value and setter by its own name (`registerMap`, `setRegisterMap`), derived from the record, for
+   * Each drawn field's value and setter by its own name (`namespaces`, `setNamespaces`), derived from the record, for
    * a caller that reads one field: the dialog itself reads the record through `fieldValues` and `setFieldValue`.
    */
   const fieldsByName = {

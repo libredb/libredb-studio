@@ -23,6 +23,7 @@
  * src/lib/db-ui-config.ts because that module imports React icon components, which the seed loader must not load, the
  * reason src/lib/db/credential-warnings.ts is a module of its own.
  */
+import type { DeclaredFieldName } from "@libredb/provider-sdk/manifest";
 import type { DatabaseConnection } from "@/lib/types";
 import type { BundledEngineId } from "./engine-catalog/catalog.generated";
 import {
@@ -72,8 +73,6 @@ export type ConnectionField =
   | "apiPath"
   | "namespaces"
   | "tlsServerName"
-  // An AMQP 0-9-1 port, one text box of digits; no engine declares it yet.
-  | "amqpPort"
   // Snowflake only: the sign-in method (a select), the pasted private key and its passphrase for a key pair, and
   // the role every statement runs as.
   | "authMethod"
@@ -85,9 +84,6 @@ export type ConnectionField =
   // Studio's SSL modes, which have no meaning to a server offering None, Sign and SignAndEncrypt.
   | "securityMode"
   | "serverCertificateThumbprint"
-  // Modbus only: the register map, a JSON document rather than a word, drawn as a text area. The
-  // protocol answers no discovery request, so this is the only thing that can name a point.
-  | "registerMap"
   // NETCONF only: the device's SSH host key fingerprint, pasted from `ssh-keygen -lf`. A field of
   // its own rather than `serverCertificateThumbprint`: a host key is not a certificate, the two
   // are checked by different code, and one box for both would carry a label that is wrong half
@@ -152,7 +148,7 @@ export type ConnectionFieldInput =
   | { readonly kind: "select"; readonly offerNone: boolean }
   /** A row of buttons, one per choice; an empty value presses `unset`, the choice the provider makes for it. */
   | { readonly kind: "toggle"; readonly choices: readonly string[]; readonly unset: string }
-  /** A verbatim multi-line box, for a document such as a register map. */
+  /** A verbatim multi-line box, for a document. */
   | { readonly kind: "textarea"; readonly rows: number }
   /** A pasted private key, drawn as text only while it is being typed or after Show key. */
   | { readonly kind: "key" };
@@ -313,25 +309,8 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     control: UNCHECKED_MONO,
   },
   namespaces: { slot: "body", save: "typed", label: "Namespaces", icon: "database", control: UNCHECKED_MONO },
-  amqpPort: {
-    slot: "body",
-    save: "typed",
-    label: "AMQP port",
-    placeholder: "",
-    icon: "server",
-    control: { kind: "text", typing: "unchecked", monospace: true, numeric: true },
-  },
   apiPath: { slot: "body", save: "typed", label: "API path", icon: "server", control: UNCHECKED_MONO },
   tlsServerName: { slot: "body", save: "typed", label: "TLS server name", icon: "server", control: UNCHECKED_MONO },
-  // Saved byte for byte: the provider parses the document and its refusals quote positions in what was written.
-  registerMap: {
-    slot: "body",
-    save: "nonEmpty",
-    label: "Register map",
-    placeholder: "",
-    icon: "database",
-    control: { kind: "textarea", rows: 6 },
-  },
   // An empty mode is not saved, so the provider's own default, SignAndEncrypt, applies.
   securityMode: {
     slot: "body",
@@ -497,16 +476,17 @@ export function savedFieldValues(values: BodyFieldValues): Partial<Record<BodyCo
 
 /**
  * Each type's connection fields, in the order the connection dialog draws them unless the entry says otherwise: each
- * engine's `connection.fields`, projected from its declaration. The generated record keeps each row's literals, so a
- * declared field outside `ConnectionField` fails the typecheck here.
+ * engine's `connection.fields`, projected from its declaration, each a field of `ConnectionField` or one the engine
+ * declares for itself (`connection.declaredFields`). The SDK's validator, which admits every declaration before the
+ * generator projects it, refuses a name that is neither (`field-not-declared`).
  */
-export const CONNECTION_FIELDS: Readonly<Record<BundledEngineId, readonly ConnectionField[]>> =
+export const CONNECTION_FIELDS: Readonly<Record<BundledEngineId, readonly (ConnectionField | DeclaredFieldName)[]>> =
   BUNDLED_CONNECTION_FIELDS;
 
 /** The fields only one engine's provider reads, and how a seed of another type that carries one is refused. */
 export interface SeedOnlyFields {
   /** The fields only this engine's provider reads, in the order a seed of another type is refused for them. */
-  readonly fields: readonly (ConnectionField | SeedOnlyField)[];
+  readonly fields: readonly (ConnectionField | SeedOnlyField | DeclaredFieldName)[];
   /** "each": one issue per present field at its path; "set": one issue for the whole set at the first present field. */
   readonly kind: "each" | "set";
   /** The refusal's template, in which `{field}` stands for the field refused; `seedOnlyRefusal` renders it. */

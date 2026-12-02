@@ -7,7 +7,10 @@
  * under the roots the slice 5b tunnel scan names), built once and shared by the tests below. A read is any property
  * access, element access, destructuring or `in` test whose property the type checker resolves to a member of
  * `DatabaseConnection` (src/lib/types.ts), through `getRootSymbols`, so a read through a `Pick`, a spread or an
- * intersection counts and a field of the same name on another type (a tunnel's `host`) does not. A comment or a
+ * intersection counts and a field of the same name on another type (a tunnel's `host`) does not. A field a bundled
+ * engine declares for itself (`BUNDLED_DECLARED_FIELDS`) is no member of `DatabaseConnection`: its provider reads it
+ * through a connection type of its own, `DatabaseConnection` and a type literal naming the field, and a member of such a
+ * literal whose name is a declared field counts as that field. A comment or a
  * sentence naming a field is no read. Code whose reads the checker cannot name is reported as an escape: a dynamic key
  * typed as text, a connection handed to code declared outside the repository or to a parameter that is not a
  * connection, a `for-in` over one, or a cast of one to a type that holds no connection field.
@@ -26,6 +29,7 @@ import ts from "typescript";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import { CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { CONNECTION_FIELDS, REFUSED_CONNECTION_FIELDS, SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { offersSslPanel } from "@/lib/db/connection-form";
 import { BaseDatabaseProvider } from "@/lib/db/base-provider";
 import { UnknownProviderError } from "@/lib/db/errors";
@@ -76,6 +80,11 @@ const DECLARED_AND_UNREAD: Readonly<Record<string, readonly string[]>> = Object.
       return unread.length === 0 ? [] : [[id, unread]];
     }),
   ),
+);
+
+/** The fields the bundled engines declare for themselves, each read through its provider's own connection type. */
+const DECLARED_FIELD_NAMES: ReadonlySet<string> = new Set(
+  Object.values(BUNDLED_DECLARED_FIELDS).flatMap((declared) => declared.map(({ name }) => name)),
 );
 
 /** Every test that builds or reads the program takes this timeout: the program takes seconds on a slow runner. */
@@ -154,11 +163,20 @@ function scanModule(program: ts.Program, file: ts.SourceFile): ModuleScan {
   const escapes: Finding[] = [];
   const at = (node: ts.Node): number => file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
 
-  /** The field a property symbol is, when it or one of its root symbols is declared in `DatabaseConnection`. */
+  /**
+   * The field a property symbol is, when it or one of its root symbols is declared in `DatabaseConnection`, or in a type
+   * literal under the name of a field a bundled engine declares for itself.
+   */
   const fieldOf = (symbol: ts.Symbol | undefined): string | undefined => {
     if (symbol === undefined) return undefined;
     for (const candidate of [symbol, ...checker.getRootSymbols(symbol)]) {
       if ((candidate.declarations ?? []).some((node) => node.parent === declaration)) return candidate.name;
+      const ownField =
+        DECLARED_FIELD_NAMES.has(candidate.name) &&
+        (candidate.declarations ?? []).some(
+          (node) => ts.isPropertySignature(node) && ts.isTypeLiteralNode(node.parent),
+        );
+      if (ownField) return candidate.name;
     }
     return undefined;
   };

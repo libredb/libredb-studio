@@ -433,7 +433,7 @@ connections:
 | `connections[].namespaces` | No | absent | Kubernetes only: the namespaces the tree lists, DNS-1123 labels separated by commas or spaces; when set, no namespace list is read, and a `database` (the Default namespace) outside the list is refused at connect. |
 | `connections[].apiPath` | No | absent | Kubernetes and RabbitMQ, each with its own rule. Kubernetes: a path every request goes under, such as Rancher's `/k8s/clusters/<cluster id>`; no segment may be `api`, `apis`, `proxy`, `namespaces`, `nodes`, `services`, `pods`, `openapi` or `version`. RabbitMQ (Path prefix): the management API's path, such as `/rabbitmq`; a plain path with no `%`, `?` or `#`, no empty, `.` or `..` segment, and no segment `api`. |
 | `connections[].tlsServerName` | No | absent | Kubernetes only: the name the API server's certificate is checked against and sent as SNI, a kubeconfig's `tls-server-name`. |
-| `connections[].amqpPort` | No | absent | An AMQP 0-9-1 port as a quoted string of digits, such as `"5672"`; an unquoted number is refused, naming the field. RabbitMQ only: the AMQP port of stream reads; absent or empty means browse only. |
+| `connections[].amqpPort` | No | absent | An AMQP 0-9-1 port as a quoted string of digits, such as `"5672"`; an unquoted number is refused, naming the field. RabbitMQ only, a field its declaration declares for itself: the AMQP port of stream reads; absent or empty means browse only. A seed of another engine that writes it is listed without it. |
 | `connections[].securityMode` | No | absent | OPC UA only: `None`, `Sign` or `SignAndEncrypt`, the server's own words. A literal: it is neither a credential nor an address, so a `${ENV}` or `${vault:...}` reference in it is refused when the file loads, naming the field. A mode the server does not offer is refused at connect rather than quietly weakened |
 | `connections[].serverCertificateThumbprint` | No | absent | OPC UA only: the SHA-256 thumbprint the server's certificate must present, 64 hexadecimal characters (colons and spaces are ignored), which is `openssl x509 -fingerprint -sha256`. Without it, the trust list decides, and the library's default trusts a server on first sight and keeps trusting a replacement certificate after that server is rebuilt. Not a secret: the server publishes it |
 | `connections[].hostKeyFingerprint` | No | absent | NETCONF only: the device's SSH host key pin, `SHA256:` and base64 as `ssh-keygen -lf` prints it. The provider refuses an empty pin, so a NETCONF seed without one never opens. Not a secret: the device publishes its host key, so it is a literal and never resolved from a reference |
@@ -660,7 +660,7 @@ connections:
 4. A literal `password` or `agentPassword` is used as written and logs a warning once per connection and field, naming the field.
 5. With `SEED_LITERAL_VALUES=true`, steps 2 to 4 do not happen: every value is used as written (see [Literal values written by a platform](#literal-values-written-by-a-platform))
 
-**Resolvable fields:** `password`, `connectionString`, `user`, `host`, `database`, `dataServers`, `warehouse`, `region`, `apiPath`, `tlsServerName`, `amqpPort`, `authMethod`, `privateKey`, `privateKeyPassphrase`, `role`, `apiKeyId`, `apiKeySecret`, `agentUser`, `agentPassword`, and the TLS material under `ssl`: `ssl.caCert`, `ssl.clientCert` and `ssl.clientKey`.
+**Resolvable fields:** `password`, `connectionString`, `user`, `host`, `database`, `dataServers`, `warehouse`, `region`, `apiPath`, `tlsServerName`, `authMethod`, `privateKey`, `privateKeyPassphrase`, `role`, `apiKeyId`, `apiKeySecret`, `agentUser`, `agentPassword`, the TLS material under `ssl`: `ssl.caCert`, `ssl.clientCert` and `ssl.clientKey`, and each field the connection's engine declares resolvable for itself, such as RabbitMQ's `amqpPort`.
 
 ### Literal values written by a platform
 
@@ -699,7 +699,7 @@ The part before `#` is the KV v2 path (`<mount>/data/<name>`) and the part after
 
 **Quote the value.** YAML reads an unquoted `#` as the start of a comment, so `password: ${vault:secret/data/prod/postgres#password}` sets the password to the literal text `${vault:secret/data/prod/postgres` and drops the key. The quotes above are not optional.
 
-Whole-value match only, exactly like `${ENV_VAR}`: no partial interpolation, no concatenation, and the same resolvable fields (`password`, `connectionString`, `user`, `host`, `database`, `dataServers`, `warehouse`, `region`, `apiPath`, `tlsServerName`, `amqpPort`, `authMethod`, `privateKey`, `privateKeyPassphrase`, `role`, `apiKeyId`, `apiKeySecret`, `agentUser`, `agentPassword`, `ssl.caCert`, `ssl.clientCert`, `ssl.clientKey`).
+Whole-value match only, exactly like `${ENV_VAR}`: no partial interpolation, no concatenation, and the same resolvable fields (`password`, `connectionString`, `user`, `host`, `database`, `dataServers`, `warehouse`, `region`, `apiPath`, `tlsServerName`, `authMethod`, `privateKey`, `privateKeyPassphrase`, `role`, `apiKeyId`, `apiKeySecret`, `agentUser`, `agentPassword`, `ssl.caCert`, `ssl.clientCert`, `ssl.clientKey`, and a field the engine declares resolvable for itself, such as RabbitMQ's `amqpPort`).
 A reference with no `#key` fails when the connection is opened.
 
 A Vault reference is read lazily, one connection at a time:

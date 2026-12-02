@@ -631,14 +631,12 @@ const FIELD_CHECKLIST: Record<ConnectionField, true> = {
   apiPath: true,
   namespaces: true,
   tlsServerName: true,
-  amqpPort: true,
   authMethod: true,
   privateKey: true,
   privateKeyPassphrase: true,
   role: true,
   securityMode: true,
   serverCertificateThumbprint: true,
-  registerMap: true,
   hostKeyFingerprint: true,
 };
 const EVERY_FIELD = Object.keys(FIELD_CHECKLIST) as ConnectionField[];

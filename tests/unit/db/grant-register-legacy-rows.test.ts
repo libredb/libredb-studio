@@ -256,6 +256,29 @@ describe("the legacy rows' agent overlay claim", () => {
   });
 });
 
+describe("the legacy rows' connection field classes", () => {
+  test("the rows of the two engines grant their declared field its class", () => {
+    const rows = legacyRows();
+    const granting = rows.filter((row) => row.grants.connectionFieldClasses.length > 0);
+    // The class each grants is the one the base stored the field at, so every stored record keeps its envelope digest:
+    // RabbitMQ's AMQP port identity, Modbus's register map public.
+    expect(granting.map((row) => [row.engine, row.grants.connectionFieldClasses])).toEqual([
+      ["modbus", [{ field: "registerMap", class: "public" }]],
+      ["rabbitmq", [{ field: "amqpPort", class: "identity" }]],
+    ]);
+    // Each with a one-sentence review note, and each field one its engine's declaration declares for itself at that
+    // class, which the record then grants.
+    for (const row of granting) {
+      expect([row.engine, oneSentence(row.reasons?.connectionFieldClasses)]).toEqual([row.engine, true]);
+      const record = LEGACY_ENGINES.get(row.engine) as NonNullable<ReturnType<typeof LEGACY_ENGINES.get>>;
+      expect([row.engine, record.grants.connectionFieldClasses]).toEqual([
+        row.engine,
+        row.grants.connectionFieldClasses,
+      ]);
+    }
+  });
+});
+
 describe("the register's forms", () => {
   const defs = registerSchema.$defs;
 

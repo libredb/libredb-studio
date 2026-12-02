@@ -39,6 +39,7 @@ import type { DatabaseType } from "@/lib/types";
 import { fixtureEngineDeclaration } from "../../../helpers/fixture-engine-declaration";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const MODULE = join(ROOT, "src/lib/db/connection-form.ts");
@@ -413,7 +414,8 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     );
     // A table holding only what the declarations name composes every engine.
     for (const type of EVERY_TYPE) {
-      expect(() => composeConnectionForm(type, formOf(type), CONNECTION_FORM_FUNCTIONS, [])).not.toThrow();
+      const declared = BUNDLED_DECLARED_FIELDS[type].map(({ name }) => name);
+      expect(() => composeConnectionForm(type, formOf(type), CONNECTION_FORM_FUNCTIONS, declared)).not.toThrow();
     }
   });
 

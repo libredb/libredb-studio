@@ -18,6 +18,7 @@ import {
 } from "@/lib/db/connection-fields";
 import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connection-field-layout";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { engineConnectionForm } from "@/lib/db-ui-config";
 import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
 import { DECLARING_ENGINE, declaredFieldsCatalog } from "../../../helpers/planted-declared-fields";
@@ -29,7 +30,11 @@ import { DECLARING_ENGINE, declaredFieldsCatalog } from "../../../helpers/plante
  */
 const EVERY_DECLARED_FIELD = [
   ...new Set([
-    ...Object.values(CONNECTION_FIELDS).flat(),
+    // A bundled engine's fields, but each it declares for itself, which no core descriptor describes.
+    ...Object.entries(CONNECTION_FIELDS).flatMap(([id, fields]) => {
+      const declared = new Set(BUNDLED_DECLARED_FIELDS[id as BundledEngineId].map(({ name }) => name));
+      return fields.filter((field) => !declared.has(field));
+    }),
     // A package engine's fields, but each it declares for itself, which no core descriptor describes.
     ...publishedPackageEngineDeclarations().flatMap((engine) => {
       const { fields, declaredFields } = engine.connection as {
@@ -133,9 +138,9 @@ describe("what a field's descriptor says about its value", () => {
   });
 
   test("saves a field written when not empty byte for byte, and nothing for an empty box", () => {
-    expect(savedFieldValue("registerMap", "  {}\n")).toBe("  {}\n");
+    expect(savedFieldValue("privateKey", "  {}\n")).toBe("  {}\n");
     expect(savedFieldValue("region", "  ")).toBe("  ");
-    expect(savedFieldValue("registerMap", "")).toBeUndefined();
+    expect(savedFieldValue("privateKey", "")).toBeUndefined();
   });
 
   test("saves a field written when typed as typed, and nothing for a box of spaces", () => {

@@ -77,7 +77,7 @@ export type SecretFieldRecord = Omit<DatabaseConnection, "createdAt" | "type"> &
  * into or out of `identity`, or removing an identity field from the type, changes the digest of
  * every record that carries it, and every sealed value of those records then reads as
  * undecryptable. That is a new envelope version with its own re-seal, never an edit here;
- * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty-nine identity paths. The one exception is a field
+ * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty-eight identity paths. The one exception is a field
  * that leaves these maps for the declaration of the one engine that takes it, granted the class it had here: that
  * engine's records keep their digest, and a record of another engine that carries the field reads it as a stray text
  * key, sealed (tests/unit/lib/storage/stored-record-corpus.test.ts holds both).
@@ -152,8 +152,6 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   apiPath: "identity",
   namespaces: "public",
   tlsServerName: "identity",
-  // An AMQP port: an address, as `port` is. It grants nothing. Identity, as `port` is.
-  amqpPort: "identity",
   // Identity: the OPC UA channel protection the credential travels under.
   securityMode: "identity",
   // A thumbprint is the PUBLIC fingerprint of a public certificate: it identifies a server, it does not
@@ -182,10 +180,6 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   // leak has to guess from two values to one. See the field's own doc in types.ts.
   apiKeyId: "secret",
   apiKeySecret: "secret",
-  // Addresses on a device the user wrote down, not a credential: Modbus TCP defines no authentication at
-  // all, so there is nothing here to leak. Storing it `secret` would also mask it in the dialog, and a
-  // document nobody can read is a document nobody can correct.
-  registerMap: "public",
 };
 
 export const SSL_FIELDS: Record<keyof SSLConfig, FieldClass> = {
