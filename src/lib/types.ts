@@ -224,14 +224,14 @@ export type DatabaseType =
   // port 802, rides on the SSL panel the other engines already use.
   | "modbus"
   // NETCONF (issue #1724), the configuration protocol RFC 6241 defines, read over SSH on port 830
-  // with `ssh2` and no NETCONF library: this provider writes its own framing, both of RFC 6242's
-  // forms, and sends five operations and nothing else - `get`, `get-config`, `get-data`,
-  // `get-schema` and `close-session`. Read-only is structural rather than a mode, as it is for the
-  // three above: there is no function here that can encode an `edit-config`, a `lock` or a
-  // `commit`. A device's tree is addressed by datastore and then by YANG module, which is the only
-  // engine here whose container levels are two kinds of thing rather than one. The module list and
-  // every namespace come from the device's own YANG library, never from a guess, because a wrong
-  // namespace answers an empty document rather than an error on both servers measured.
+  // with `ssh2` and no NETCONF library: its provider writes its own framing, both of RFC 6242's
+  // forms, and sends five operations and nothing else: `get`, `get-config`, `get-data`,
+  // `get-schema` and `close-session`. Read-only is structural rather than a mode: its request
+  // builder encodes no `edit-config`, `lock` or `commit`. A device's tree is addressed by
+  // datastore and then by YANG module, so its container levels are two kinds of thing rather than
+  // one. The module list and every namespace come from the device's own YANG library, never from a
+  // guess, because a wrong namespace answers an empty document rather than an error on both
+  // servers measured.
   | "netconf"
   | "snmp"
   // Eclipse Sparkplug B (#1720). One MQTT subscription read only, served from its provider package
