@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "07b3328cdcb306fd8b95d0457f7c56a1a5fcaaf89be61ba58d383d1caf200e5a";
+export const MANIFEST_SCHEMA_SHA256 = "7fe63c98347f203f21a9c3763da04014b7f8bb15eb3285d775959c2c8e03f7db";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1257,18 +1257,72 @@ export interface RequestTemplateMember {
 /** A member name of a request template: a lower-case letter, then up to 63 letters, digits or underscores, so it is never an array index or __proto__ and a JavaScript object built from the template keeps its order and holds it as its own member. */
 export type RequestMemberName = string;
 
-/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages. accent: that language's accent. console: whether the language is a console dialect, registered under its Monaco id, which is also its dialect id, so no second id is stated. */
+/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages or the console this engine states as data. accent: that language's accent. console: whether the language is a console dialect, registered under its Monaco id, which is also its dialect id, so no second id is stated. consoleData: the console dialect and its route table, stated as data, only where console is true; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. */
 export interface EditorLanguageFacts {
   readonly queryLanguage: QueryLanguage;
   readonly monacoId: MonacoLanguageId;
   readonly accent: EditorAccent;
   readonly console: boolean;
+  readonly consoleData?: ConsoleData;
 }
+
+/** A console dialect and its route table, stated as data: the request grammar Studio's shared console draws, completes and parses a tab's text by. The dialect's id is the engine's Monaco id, so none is stated here. */
+export interface ConsoleData {
+  readonly dialect: ConsoleDialect;
+  readonly routes: readonly ConsoleRoute[];
+}
+
+/** A console's grammar facts and bounds. methods: the methods a request line may name, each once. pathPrefix: the prefix a route is written after, a slash, then segments each closed by a slash. shortForm: whether a route may be written without the prefix. commentMarkers: the markers a line before the request line may start with, each once. bodyComments: whether // opens a comment to the end of the line after the request line, outside strings. maxTextBytes: the bound on the whole text in UTF-8 bytes. maxDepth: the deepest nesting of objects and arrays the body may hold, the body object counting as one. maxNodes: the objects, the arrays that are neither all numbers nor all strings, and every value outside such arrays. maxNumericLeaves: the numbers inside arrays whose elements are all numbers. maxScalarLeaves: the strings inside arrays whose elements are all strings. */
+export interface ConsoleDialect {
+  readonly methods: readonly ConsoleMethod[];
+  readonly pathPrefix: string;
+  readonly shortForm: boolean;
+  readonly commentMarkers: readonly ("#" | "//")[];
+  readonly bodyComments: boolean;
+  readonly maxTextBytes: number;
+  readonly maxDepth: number;
+  readonly maxNodes: number;
+  readonly maxNumericLeaves: number;
+  readonly maxScalarLeaves: number;
+}
+
+/** An HTTP method a console's request line names, one of the methods the shared console's parser reads. */
+export type ConsoleMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
+
+/** One route of a console's table. method: one of the dialect's methods. template: the route after the dialect's prefix, empty for the prefix itself, or segments joined by single slashes, each a literal segment or a path parameter written as {name}, at most 128 characters; no method and template appear twice in one table. op: the engine's own word for what the route does, which Studio answers with a parsed request and reads for nothing else. class: what the route does, read, write, destructive or admin; Studio's editor reads it, and no confirmation path reads a class stated here. params: the route's path parameters, exactly the names its template writes, each once. query: the query keys the route takes, each once. body: whether the route takes a JSON body, none, optional (an absent body is read as {}) or required. */
+export interface ConsoleRoute {
+  readonly method: ConsoleMethod;
+  readonly template: string;
+  readonly op: string;
+  readonly class: "read" | "write" | "destructive" | "admin";
+  readonly params: readonly ConsoleRouteParam[];
+  readonly query: readonly ConsoleQueryKey[];
+  readonly body: "none" | "optional" | "required";
+}
+
+/** One path parameter of a console route: its name, as its template writes it, and what it holds, name (a non-empty segment) or point-id (unsigned 64-bit digits or a UUID). */
+export interface ConsoleRouteParam {
+  readonly name: ConsoleKeyName;
+  readonly kind: "name" | "point-id";
+}
+
+/** One query key of a console route: its name, the values it takes, and the words it takes. kind: positive-int, a positive safe integer; positive-int-or-words, one of those or one of the words; word-list, a comma-separated list of the words; text, any non-empty value up to the dialect's maxTextBytes. words: stated exactly for positive-int-or-words and word-list, each once. */
+export interface ConsoleQueryKey {
+  readonly name: ConsoleKeyName;
+  readonly kind: "positive-int" | "positive-int-or-words" | "word-list" | "text";
+  readonly words?: readonly ConsoleWord[];
+}
+
+/** A console route's path parameter or query key name: a lower-case letter, then up to 31 letters, digits or underscores, so it is never an array index or __proto__ and the table Studio builds from it holds it as its own member. */
+export type ConsoleKeyName = string;
+
+/** A word a console query key takes: a lower-case letter, then up to 31 lower-case letters, digits or underscores, so a comma never falls inside one. */
+export type ConsoleWord = string;
 
 /** A query language Studio's editor reads: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a query language it holds a tab type for. */
 export type QueryLanguage = string;
 
-/** A Monaco language Studio's query editor renders a tab in: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a language it holds its own registration, completion and formatting code for, until Studio's browser catalog reads them. graph-cypher and not cypher, which Monaco's own bundle registers. */
+/** A Monaco language Studio's query editor renders a tab in: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a language it holds its own registration, completion and formatting code for, or a console the engine states as data in consoleData. graph-cypher and not cypher, which Monaco's own bundle registers. */
 export type MonacoLanguageId = string;
 
 /** The border class an agent answer's statement block takes in the language, up to 32 characters: border-hue-, one hue of Studio's palette in lower-case letters that is none of the three status hues (amber, rose, emerald), optionally -alt, then /40. */
