@@ -15,6 +15,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import type { LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
@@ -41,6 +42,7 @@ import {
   withCatalog,
   withEngineRecord,
   withHostPathFields,
+  withStateDirectory,
 } from "../../../helpers/package-catalog";
 import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
 import { withStudioVersion } from "../../../helpers/studio-version";
@@ -686,5 +688,49 @@ describe("the host files a package's open is handed", () => {
         clientCertificatePath: inState,
       });
     });
+  });
+});
+
+describe("the state directory a package's open is handed", () => {
+  test("a package Studio ships is handed the root of the state directory its manifest states, resolved at each open", () => {
+    const variable = `ACME_OC_STATE_${randomUUID().replaceAll("-", "_").toUpperCase()}`;
+    const stated = admittedManifest("acmeocstate", undefined, [], withStateDirectory("acme-state", variable));
+    const engine = composeServerCatalog(
+      [admittedFor("acme-ocstate", stated, { bundled: true })],
+      [],
+      STUDIO_GRANT_REGISTER,
+    ).engines.get("acmeocstate") as EngineRecord;
+    const contextOf = (record: EngineRecord) =>
+      packageOpenContext({
+        connection: connectionOf(record),
+        engine: record,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    const defaultRoot = path.join(path.dirname(scratch.storageFile), "acme-state");
+    try {
+      delete process.env[variable];
+      expect(contextOf(engine).stateDirectory).toBe(defaultRoot);
+      // The host creates nothing there.
+      expect(existsSync(defaultRoot)).toBe(false);
+      // The variable is read at each open.
+      const elsewhere = path.join(scratch.directory, "acme-elsewhere");
+      process.env[variable] = elsewhere;
+      expect(contextOf(engine).stateDirectory).toBe(elsewhere);
+
+      process.env[variable] = "relative/state";
+      const refused = refusalOf(() => contextOf(engine));
+      expect(refused).toBeInstanceOf(DatabaseConfigError);
+      expect(refused.message).toBe(
+        `${variable} is an absolute path, and this one is relative: relative/state. A relative path would resolve against whatever directory the server happened to start in.`,
+      );
+      expect(refused.provider).toBeUndefined();
+      expect(errorOutcome(refused)).toBe("not-sent");
+    } finally {
+      delete process.env[variable];
+    }
+    // A package whose manifest states none is handed no key.
+    expect(Object.hasOwn(contextOf(plain), "stateDirectory")).toBe(false);
   });
 });

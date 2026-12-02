@@ -63,7 +63,9 @@
  * offers host files, admits each file its host path fields name exactly as a legacy build does, by the same refusals
  * but the state directory's (`admittedHostPaths` in ./provider-files), and hands the package the admitted paths
  * (src/lib/provider-host/open-context.ts). A legacy build is also handed the root of the state directory its record
- * declares, a relative variable refused by name (`stateDirectoryRoot` in ./provider-files).
+ * declares, a relative variable refused by name (`stateDirectoryRoot` in ./provider-files), and so is a package's open,
+ * where its record declares one, a default root that is one of Studio's own storage files or lies in a providers
+ * directory refused by name too (`packageStateDirectory` in ./provider-files).
  */
 import { storageLocation } from "@/lib/data-dir";
 import { requiredSecretOf } from "./connection-field-rules";

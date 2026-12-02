@@ -43,6 +43,13 @@
  *   carries. A record that offers no host files is handed none: the one ordered open check refuses a host path field
  *   such a connection sets (`assertOpenable` in src/lib/db/open-check.ts, step 9, which `openEngine` in ./open-engine
  *   runs before it builds this context).
+ * - `stateDirectory`: exactly where the record declares a state directory, which the server catalog's composer leaves
+ *   only for a package Studio's own distribution ships whose manifest states one (`runtime.stateDirectory`; any other
+ *   package that states one is refused at every open by the open check's claims step), the root core resolved at this
+ *   open, as a legacy build's (`packageStateDirectory` in src/lib/db/provider-files.ts): the variable's trimmed value
+ *   where it is set and absolute, the variable read at each open, and otherwise `<name>` under Studio's data
+ *   directory. A relative value, and a default root that is one of Studio's own storage files or lies in a providers
+ *   directory, are refused by name, naming no provider and no path. Core creates nothing there.
  * - `tunnelFarEnd`: exactly where core opened the tunnel, a frozen copy of the address it forwards to, read off the
  *   tunnel and never off the record. `tunnelRoute` is never handed: no package keys anything on the bastion.
  * - `tls`: a copy of the connection's `ssl` when it sets one whose mode the declaration lists (`connection.tls.modes`),
@@ -86,7 +93,7 @@ import { callStudioVersion } from "@/lib/app-version";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
 import { socketEgress } from "@/lib/db/http/egress-policy";
-import { admittedFile, admittedHostPaths, type FileRefusalForm } from "@/lib/db/provider-files";
+import { admittedFile, admittedHostPaths, type FileRefusalForm, packageStateDirectory } from "@/lib/db/provider-files";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
@@ -310,6 +317,21 @@ function packageHostPaths(
   }
 }
 
+/**
+ * The root of the state directory `engine`'s record declares, resolved at this open, and undefined where it declares
+ * none (`packageStateDirectory` in src/lib/db/provider-files.ts).
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a relative variable or a default root that is one of Studio's own paths.
+ */
+function stateDirectoryOf(engine: EngineRecord): string | undefined {
+  try {
+    return packageStateDirectory(engine);
+  } catch (error) {
+    markNotSent(error);
+    throw error;
+  }
+}
+
 /** Whether `connection` is the operator's seed its `seedId` names: its id is that seed's `seed:` id. */
 function isOperatorSeed(connection: EngineConnection): connection is EngineConnection & { readonly seedId: string } {
   return typeof connection.seedId === "string" && connection.id === `seed:${connection.seedId}`;
@@ -319,8 +341,9 @@ function isOperatorSeed(connection: EngineConnection): connection is EngineConne
  * The open context core hands `request.engine`'s package for `request.connection`; see the module's docblock.
  *
  * @throws {DatabaseConfigError} Not-sent: for a field value outside the contract's value forms, for a TLS setting the
- * declaration does not take, for a local file or a host path file core does not admit, for an invalid `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and,
- * for an engine that reads trust material, for an invalid file `NODE_EXTRA_CA_CERTS` names.
+ * declaration does not take, for a local file or a host path file core does not admit, for a state directory root it
+ * refuses, for an invalid `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and, for an engine that reads trust material, for an invalid
+ * file `NODE_EXTRA_CA_CERTS` names.
  */
 export function packageOpenContext(request: PackageOpenRequest): OpenContext & { readonly socketEgress: SocketEgress } {
   const { connection, engine, execution } = request;
@@ -333,6 +356,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
   const values = declaredValues(connection, engine, farEnd);
   const file = packageFile(connection, engine);
   const hostPaths = packageHostPaths(connection, engine);
+  const stateDirectory = stateDirectoryOf(engine);
   const studioVersion = callStudioVersion();
   return {
     engine: engine.id,
@@ -341,6 +365,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
     connection: values,
     ...(file !== null && { admittedFile: file }),
     ...(hostPaths !== null && { admittedHostPaths: hostPaths }),
+    ...(stateDirectory !== undefined && { stateDirectory }),
     ...(farEnd !== undefined && { tunnelFarEnd: Object.freeze({ host: farEnd.host, port: farEnd.port }) }),
     ...(tls !== undefined && { tls }),
     egress: decision,

@@ -20,7 +20,9 @@
  *
  * A state directory an engine declares (`EngineRecord.stateDirectory`) is reserved the same way: a second planted
  * package engine, whose row grants a local file and takes a denied file-access posture, declares one on its record, so
- * the refusal is read at the route both as an administrator and as a non-admin, whose posture is denied.
+ * the refusal is read at the route both as an administrator and as a non-admin, whose posture is denied. A third
+ * planted package, one Studio's distribution ships, states a state directory in its manifest, and the database file
+ * admission reserves it through the composed record alone.
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -44,6 +46,7 @@ import {
   opensLocalFile,
   packageRow,
   withEngineRecord,
+  withStateDirectory,
 } from "../helpers/package-catalog";
 import { type ReservedScratch, takeReservedScratch } from "../helpers/reserved-file-paths";
 
@@ -70,6 +73,9 @@ const STATED = "acmesecstated";
 /** The state directory `STATED`'s record declares: its name under the data directory and its variable. */
 const DECLARED = Object.freeze({ name: "acme-state", environment: "ACME_STATE_ROOT" });
 
+/** The state directory the shipped planted package's manifest states. */
+const SHIPPED_STATE = Object.freeze({ name: "acme-shipped-state", environment: "ACME_SHIPPED_STATE_ROOT" });
+
 /** The names of the package calls a case saw, in order. */
 const seen: string[] = [];
 
@@ -94,10 +100,21 @@ beforeAll(() => {
   installHostCore(createHostCore(), "test");
   const filed = admittedFor("acme-sec-filed", admittedManifest(FILED, opensLocalFile));
   const stated = admittedFor("acme-sec-stated", admittedManifest(STATED, opensLocalFile));
+  const shipped = admittedFor(
+    "acme-sec-shipped",
+    admittedManifest(
+      "acmesecshipped",
+      undefined,
+      [],
+      withStateDirectory(SHIPPED_STATE.name, SHIPPED_STATE.environment),
+    ),
+    { bundled: true },
+  );
   const composed = composeServerCatalog(
     [
       { ...filed, record: { ...filed.record, impl: recordingImpl() } },
       { ...stated, record: { ...stated.record, impl: recordingImpl() } },
+      shipped,
     ],
     [],
     STUDIO_GRANT_REGISTER.withPackageRows([
@@ -258,6 +275,22 @@ describe("the local file of a provider package's engine", () => {
       }
     } finally {
       mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));
+    }
+  });
+
+  test("a database file in a state directory a shipped package's manifest states is refused at the route", async () => {
+    const root = path.join(path.dirname(scratch.storageFile), SHIPPED_STATE.name);
+    for (const file of [path.join(root, "acme.db"), root]) {
+      seen.length = 0;
+      // oxlint-disable-next-line no-await-in-loop -- each answer is read before the next post.
+      const answer = await routeAnswer({ database: file });
+      expect([file, answer.status]).toEqual([file, 400]);
+      expect(answer.body).toMatchObject({
+        code: "CONFIG_ERROR",
+        error: RESERVED_STATE_DIRECTORY_PATH,
+        outcome: "not-sent",
+      });
+      expect(seen).toEqual([]);
     }
   });
 
