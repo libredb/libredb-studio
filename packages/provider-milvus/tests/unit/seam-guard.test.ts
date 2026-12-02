@@ -347,6 +347,76 @@ describe("the lazy boundary: one door to the driver's side", () => {
   });
 });
 
+/**
+ * Who may name each narrow client method: the seam that declares it, the adapter that implements it, and its one
+ * consumer. Load and Release are maintenance.ts's alone, the bulk describe is objects.ts's alone, GetMetrics is
+ * read by the Load preview alone, and the user list, a user's roles and a role's grants are the agent read-only
+ * proof's alone, so no other module can send any of them.
+ */
+const METHOD_HOLDERS: Readonly<Record<string, readonly string[]>> = {
+  loadCollection: ["src/client.ts", ADAPTER, "src/maintenance.ts"],
+  releaseCollection: ["src/client.ts", ADAPTER, "src/maintenance.ts"],
+  batchDescribeCollection: ["src/client.ts", ADAPTER, "src/objects.ts"],
+  getMetricsSystemInfo: ["src/client.ts", ADAPTER, "src/maintenance.ts"],
+  listCredUsers: ["src/client.ts", ADAPTER, "src/read-only-proof.ts"],
+  selectUser: ["src/client.ts", ADAPTER, "src/read-only-proof.ts"],
+  selectGrant: ["src/client.ts", ADAPTER, "src/read-only-proof.ts"],
+};
+
+/** Whether a file names `method` as an identifier or as a string, which is how a `Pick<MilvusClient, "x">` names it. */
+function namesMethod(file: RepositoryFile, method: string): boolean {
+  let found = false;
+  const visit = (node: ts.Node) => {
+    if (
+      (ts.isIdentifier(node) || ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+      node.text === method
+    ) {
+      found = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file.sf);
+  return found;
+}
+
+/** The holders' findings among the package's modules (src/, but the vendored protos and the generated descriptor). */
+function holderFindings(files: readonly RepositoryFile[]): string[] {
+  const modules = files.filter((file) => file.path.startsWith("src/") && !file.path.startsWith("src/proto/"));
+  return Object.entries(METHOD_HOLDERS).flatMap(([method, holders]) => {
+    const naming = modules.filter((file) => namesMethod(file, method)).map((file) => file.path);
+    const strangers = naming
+      .filter((path) => !holders.includes(path))
+      .map((path) => `${method}: ${path} names it and is not one of its holders`);
+    const silent = holders
+      .filter((path) => !naming.includes(path))
+      .map((path) => `${method}: ${path} is a holder and does not name it`);
+    return strangers.concat(silent);
+  });
+}
+
+describe("only the modules that own them hold the narrow client methods", () => {
+  test("the real sources pass", () => {
+    expect(holderFindings(REAL)).toEqual([]);
+  });
+
+  test("a planted call fails by name", () => {
+    const planted = "export const run = (client: { loadCollection(): void }) => client.loadCollection();\n";
+    expect(holderFindings(replaced("src/monitoring-reads.ts", planted))).toEqual([
+      "loadCollection: src/monitoring-reads.ts names it and is not one of its holders",
+    ]);
+  });
+
+  test("a planted slice fails by name, and a holder that stops naming its method fails too", () => {
+    const slice = 'export type Wide = Pick<{ batchDescribeCollection(): void }, "batchDescribeCollection">;\n';
+    expect(holderFindings(replaced("src/source.ts", slice))).toEqual([
+      "batchDescribeCollection: src/source.ts names it and is not one of its holders",
+    ]);
+    expect(holderFindings(replaced("src/objects.ts", "export {};\n"))).toEqual([
+      "batchDescribeCollection: src/objects.ts is a holder and does not name it",
+    ]);
+  });
+});
+
 describe("E19: no logger and no console in the package's modules", () => {
   test("the real sources pass", () => {
     expect(loggerFindings(REAL)).toEqual([]);
