@@ -18,6 +18,8 @@ import {
   FUNCTION_TABLE_SLOTS,
   REQUEST_IDENTITY_MAX_CHARACTERS,
   readFunctionSlots,
+  SEED_REFUSAL_SENTENCE_MAX_CHARACTERS,
+  SEED_REFUSALS_MAX,
   SHAPE_TEST_MAX_BYTES,
 } from "@libredb/provider-sdk/calls";
 
@@ -29,6 +31,7 @@ const CAPTURE = "/agent/overlay/dialect/catalogCapture/build";
 const READER = "/statementLanguageData/agent/request/reader";
 const TREE_CLICK = "/editor/dialect/requestFunctions/table";
 const GENERATE_QUERY = "/editor/dialect/requestFunctions/select";
+const SEED_CHECK = "/connection/connectionString/seedCheck";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -50,9 +53,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's sixteen slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(16);
-    expect(FUNCTION_TABLE_SLOTS.slice(-3)).toEqual([READER, TREE_CLICK, GENERATE_QUERY]);
+  test("reads the names an engine states at the table's seventeen slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(17);
+    expect(FUNCTION_TABLE_SLOTS.slice(-4)).toEqual([READER, TREE_CLICK, GENERATE_QUERY, SEED_CHECK]);
     const engine = {
       agent: {
         overlay: {
@@ -72,6 +75,7 @@ describe("readFunctionSlots", () => {
       },
       statementLanguageData: { agent: { request: { reader: "readRequest" } } },
       editor: { dialect: { name: "acme", requestFunctions: { table: "treeClick", select: "generateQuery" } } },
+      connection: { connectionString: { accepted: false, urlTls: "readUrlTls", seedCheck: "checkSeed" } },
     };
 
     expect(readFunctionSlots(engine)).toEqual({
@@ -86,6 +90,7 @@ describe("readFunctionSlots", () => {
         { slot: READER, name: "readRequest" },
         { slot: TREE_CLICK, name: "treeClick" },
         { slot: GENERATE_QUERY, name: "generateQuery" },
+        { slot: SEED_CHECK, name: "checkSeed" },
       ],
       unread: [],
     });
@@ -102,6 +107,10 @@ describe("readFunctionSlots", () => {
     // A dialect of null, or one stating no request functions, states no name at the editor's slots.
     for (const editor of [{ dialect: null }, { dialect: { name: "acme", generators: null } }]) {
       expect(readFunctionSlots({ agent: { overlay: null }, editor })).toEqual({ names: [], unread: [] });
+    }
+    // A connection string offer of null, or one whose seed check is null, states no seed check.
+    for (const connection of [{ connectionString: null }, { connectionString: { seedCheck: null } }]) {
+      expect(readFunctionSlots({ agent: { overlay: null }, connection })).toEqual({ names: [], unread: [] });
     }
   });
 
@@ -291,6 +300,96 @@ describe("checkFunctionAnswer", () => {
     }
   });
 
+  test("a seed check's answer is a bounded list of a field and a one-line sentence", () => {
+    expect(FUNCTION_ANSWER_FORMS[SEED_CHECK]).toBe("seed-refusals");
+    expect([SEED_REFUSALS_MAX, SEED_REFUSAL_SENTENCE_MAX_CHARACTERS]).toEqual([64, 2_000]);
+    const refusal = (field: string, sentence: string) => ({ field, sentence });
+    const seed = (answer: unknown) => verdict(SEED_CHECK, answer, [{ fields: {}, unjudged: [], nonBlankSecrets: [] }]);
+
+    // The empty list admits the entry; a list is read as Studio's own frozen copy of frozen records.
+    expect(checkFunctionAnswer(SEED_CHECK, [], [])).toEqual({ kind: "read", answer: [] });
+    const one = [refusal("agentReadRoots", "List at most 32 read roots.")];
+    const read = checkFunctionAnswer(SEED_CHECK, one, []);
+    expect(read).toEqual({ kind: "read", answer: one });
+    if (read.kind !== "read") throw new Error("the seed check's answer was refused");
+    expect(read.answer).not.toBe(one);
+    expect(read.answer[0]).not.toBe(one[0]);
+    expect([Object.isFrozen(read.answer), Object.isFrozen(read.answer[0])]).toEqual([true, true]);
+    const most = Array.from({ length: SEED_REFUSALS_MAX }, (_, index) => refusal(`field${index}`, "Refused."));
+    expect(seed(most)).toBe("read");
+    expect(seed([...most, refusal("host", "Refused.")])).toBe("over-bound");
+    expect(seed(Promise.resolve([]))).toBe("thenable");
+
+    // A list of another kind, an item of another form, a getter or a field name of another form is of another form.
+    class Refusals extends Array<unknown> {}
+    const holed: unknown[] = [refusal("host", "Refused.")];
+    holed.length = 2;
+    const accessorIndex: unknown[] = [];
+    let getterCalls = 0;
+    Object.defineProperty(accessorIndex, "0", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return refusal("host", "Refused.");
+      },
+    });
+    const accessorSentence = { field: "host" };
+    Object.defineProperty(accessorSentence, "sentence", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return "Refused.";
+      },
+    });
+    const wrongForms: [string, unknown][] = [
+      ["null", null],
+      ["a record", { field: "host", sentence: "Refused." }],
+      ["a set", new Set([refusal("host", "Refused.")])],
+      ["an array subclass", Refusals.from([refusal("host", "Refused.")])],
+      ["a hole", holed],
+      ["an accessor index", accessorIndex],
+      ["a text item", ["host"]],
+      ["an item with a third key", [{ ...refusal("host", "Refused."), code: "x" }]],
+      ["an item without a sentence", [{ field: "host" }]],
+      ["a getter sentence", [accessorSentence]],
+      ["a sentence that is no text", [refusal("host", 42 as unknown as string)]],
+      ["a field with an upper-case start", [refusal("Host", "Refused.")]],
+      ["a field with a hyphen", [refusal("read-roots", "Refused.")]],
+      ["an empty field", [refusal("", "Refused.")]],
+      ["a field past 64 characters", [refusal(`f${"x".repeat(64)}`, "Refused.")]],
+    ];
+    for (const [name, answer] of wrongForms) {
+      expect({ name, verdict: seed(answer) }).toEqual({ name, verdict: "wrong-form" });
+    }
+    expect(getterCalls).toBe(0);
+    expect(seed([refusal(`f${"x".repeat(63)}`, "Refused.")])).toBe("read");
+
+    // A sentence is 1 to 2,000 UTF-16 code units on one line, with no control and no format character.
+    const sentence = (text: string) => seed([refusal("host", text)]);
+    expect(sentence("x".repeat(SEED_REFUSAL_SENTENCE_MAX_CHARACTERS))).toBe("read");
+    expect(sentence("x".repeat(SEED_REFUSAL_SENTENCE_MAX_CHARACTERS + 1))).toBe("over-bound");
+    expect(sentence("")).toBe("empty");
+    expect(sentence("Enter the caf\u00e9's host.")).toBe("read");
+    for (const [name, character] of [
+      ["line feed", "\n"],
+      ["tab", "\t"],
+      ["null", "\u0000"],
+      ["carriage return", "\r"],
+      ["delete", "\u007f"],
+      ["next line", "\u0085"],
+    ]) {
+      expect({ name, verdict: sentence(`Refused${character}here.`) }).toEqual({ name, verdict: "control-character" });
+    }
+    for (const [name, character] of [
+      ["right-to-left override", "\u202e"],
+      ["zero width space", "\u200b"],
+      ["line separator", "\u2028"],
+      ["paragraph separator", "\u2029"],
+    ]) {
+      expect({ name, verdict: sentence(`Refused${character}here.`) }).toEqual({ name, verdict: "format-character" });
+    }
+  });
+
   test("a statistics builder's answer is copied into Studio's own map of frozen plain objects, held to the rows it was handed", () => {
     const rows = [{ t: "a" }, { t: "b" }, { t: "c" }];
     const answer = new Map([
@@ -370,7 +469,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(12);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(13);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {
