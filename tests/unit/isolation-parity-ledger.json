@@ -1639,6 +1639,114 @@
       "legacy": "A connection sending host \"\" beside a connectionString connected through the URL (ClickHouseProvider's connection resolution in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6).",
       "now": "It is refused before anything is sent, 400 CONFIG_ERROR, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address. The web form sends no host in connection-string mode, so only an API caller or a hand-written seed meets it.",
       "why": "Core's open check holds a package record's host field, when set, to validateHost (assertHostAndPort in src/lib/db/open-check.ts)."
+    },
+    {
+      "id": "weaviate/consolePreSendRefusal",
+      "engine": "weaviate",
+      "surface": "consolePreSendRefusal",
+      "openedBy": "#2933",
+      "legacy": "The editor's confirmation row refused in the browser, before the request was sent, a request a phase 0 rule refuses: an alpha other than 0, a key that calls a model such as nearText, rerank or a generative key, and a body key its route does not declare (weaviateRefusal in src/lib/languages/weaviateapi/guard.ts@31403c4a4), so it reached no route and was not written to query history.",
+      "now": "The browser's console-route reader refuses only what the console grammar refuses, a request on no read route or past the console's bounds; a request a phase 0 rule refuses reaches POST /api/db/query, where the package refuses it with the rule's own sentence before anything is sent to Weaviate, and query history keeps it as it keeps any statement the server refuses.",
+      "why": "Under the console-route reader Studio reads the route classes of a package's console from its data (src/lib/db/console-route-reader.ts) and runs no package code in the browser; the package's request reader holds the rules beyond the grammar."
+    },
+    {
+      "id": "weaviate/agentRefusalSentence",
+      "engine": "weaviate",
+      "surface": "agentRefusalSentence",
+      "openedBy": "#2933",
+      "legacy": "The agent's admission answered a grammar or phase 0 refusal under the code request with the rule's own sentence, which could name the refused key, metadata-only opening with the request's route line and aggregate-shape naming the refused key (readWeaviateAgentStatement in src/lib/languages/weaviateapi/metadata-request.ts@31403c4a4).",
+      "now": "Each refusal answers the code of the rule that refused it, a console grammar reason or a phase 0 rule, with the sentence the manifest declares for that code, which quotes no part of the request and ends with the reads agent mode may send and Nothing was sent; the verdict of every request of the corpus is unchanged.",
+      "why": "A statement language stated as data declares one fixed sentence per refusal code (statementLanguageData.agent.request.readerRefusals), so no admission answer quotes the request."
+    },
+    {
+      "id": "weaviate/agentReaderFailedCode",
+      "engine": "weaviate",
+      "surface": "agentReaderFailedCode",
+      "openedBy": "#2933",
+      "legacy": "readWeaviateAgentStatement in src/lib/languages/weaviateapi/metadata-request.ts@31403c4a4 answered three codes, request, metadata-only and aggregate-shape, and had no code of its own for a reading that failed.",
+      "now": "A reading that fails is answered under the declared code unreadable.",
+      "why": "The SDK's reader check refuses a failure code that an answered refusal repeats (rule request-reader-refusal-repeated)."
+    },
+    {
+      "id": "weaviate/agentRowCapAdvice",
+      "engine": "weaviate",
+      "surface": "agentRowCapAdvice",
+      "openedBy": "#2933",
+      "legacy": "A read past the row cap was answered with its own advice where the read had one: the schema, tenant and node lists each named how to narrow them (weaviateapiRowCapAdvice in src/lib/agent/languages/weaviateapi/adapter.ts@31403c4a4), and every other read the generic sentence.",
+      "now": "Every read past the row cap is answered with the one row-cap advice the manifest states, the legacy generic sentence.",
+      "why": "A language stated as data has no advice keys: its row-cap advice is one declared text (statementLanguageData.agent.text.advice.rowCap)."
+    },
+    {
+      "id": "weaviate/agentEmptyRequest",
+      "engine": "weaviate",
+      "surface": "agentEmptyRequest",
+      "openedBy": "#2933",
+      "legacy": "A blank agent request was refused under the code request, the code of every grammar refusal (admitWeaviateapiStatement in src/lib/db/operations/weaviateapi-admission.ts@31403c4a4).",
+      "now": "It is refused under the reader's declared code empty, with that code's declared sentence.",
+      "why": "The reader declares a code of its own for a blank text, and the declared request form answers that code and its sentence, so one code names one sentence."
+    },
+    {
+      "id": "weaviate/egressLiteralOrder",
+      "engine": "weaviate",
+      "surface": "egressLiteralOrder",
+      "openedBy": "#2933",
+      "legacy": "With a blocking egress decision, a private address literal as the host was refused before anything else of the connection was read (the address check in src/lib/db/providers/vector/weaviate/connection-options.ts@31403c4a4).",
+      "now": "The call's socket egress service refuses the literal when the package builds its transport, after the connection's TLS, plaintext and key rules, so a connection that also breaks one of those rules is refused with that rule's sentence first; nothing is sent on either.",
+      "why": "A package dials only through the egress service its call carries (packages/provider-weaviate/src/egress.ts), which answers for the address when a socket is asked for."
+    },
+    {
+      "id": "weaviate/agentPlainExecute",
+      "engine": "weaviate",
+      "surface": "agentPlainExecute",
+      "openedBy": "#2933",
+      "legacy": "WeaviateProvider.query in src/lib/db/providers/vector/weaviate/index.ts@31403c4a4 ran a plain console execute on a provider opened under the agent read-only profile; no Studio caller sent one.",
+      "now": "The host refuses a plain console execute on a read-only statement session before the package is called; an operations session, which sends no statements, still takes one and runs it with the server's words withheld.",
+      "why": "Studio's host core holds the session kinds a call may reach, so an agent's statement session answers its agent reads only."
+    },
+    {
+      "id": "weaviate/zeroDeadlineSentence",
+      "engine": "weaviate",
+      "surface": "zeroDeadlineSentence",
+      "openedBy": "#2933",
+      "legacy": "A request that met its deadline was refused naming the deadline in exact seconds, such as 0.03 s (src/lib/db/providers/vector/weaviate/execute.ts@31403c4a4).",
+      "now": "The deadline is named in whole seconds, so a call with less than half a second left names 0 s, and an agent read names 0ms as its time budget.",
+      "why": "The package reads its time from the call's deadline, which the host hands it in whole milliseconds and the package words in whole seconds."
+    },
+    {
+      "id": "weaviate/hostTypedOptions",
+      "engine": "weaviate",
+      "surface": "hostTypedOptions",
+      "openedBy": "#2933",
+      "legacy": "The provider checked the types of readOnly, seedId and the connection's query timeout and refused a wrong one with its own sentence (src/lib/db/providers/vector/weaviate/connection-options.ts@31403c4a4).",
+      "now": "Studio's host types them before the package is called, readOnly and seedId as the open policy's booleans and the seed id, the query timeout as the call's deadline, each refused in Studio's own sentence.",
+      "why": "The package receives the open policy and the deadline as the host built them, so it states no rule of its own for them."
+    },
+    {
+      "id": "weaviate/executeParams",
+      "engine": "weaviate",
+      "surface": "executeParams",
+      "openedBy": "#2933",
+      "legacy": "A console execute with bound params was refused with Bound params are not supported: a Weaviate request has no placeholders (src/lib/db/providers/vector/weaviate/index.ts@31403c4a4).",
+      "now": "The SDK refuses an execute request carrying params before the package is called, under request-field-not-honoured, since the manifest honours only readOnly.",
+      "why": "A package states the request fields it honours; the SDK holds every other field."
+    },
+    {
+      "id": "weaviate/treeContainerPath",
+      "engine": "weaviate",
+      "surface": "treeContainerPath",
+      "openedBy": "#2933",
+      "legacy": "A tree read with a container path was refused by requireRoot in src/lib/db/providers/vector/weaviate/index.ts@31403c4a4: A Weaviate connection has no container level, naming the path received.",
+      "now": "The SDK's tree check refuses a container path whose levels the engine's object model does not state, before the package is called, and nothing is sent.",
+      "why": "The object model in the manifest states no container level, and the SDK holds every tree call to it."
+    },
+    {
+      "id": "weaviate/agentProfileRequired",
+      "engine": "weaviate",
+      "surface": "agentProfileRequired",
+      "openedBy": "#2933",
+      "legacy": "An agent read on a provider not opened under the agent read-only profile was refused by the provider with Read-only execution requires a provider opened under the agent read-only profile (src/lib/db/providers/vector/weaviate/index.ts@31403c4a4).",
+      "now": "The host refuses an agent read on a session not opened as a read-only statement session (request-read-only-not-opened) before the package is called, in Studio's own sentence.",
+      "why": "Studio's host opens the session an agent read takes and holds every call to the kind of session it opened."
     }
   ]
 }
