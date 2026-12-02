@@ -540,7 +540,54 @@
           "offersCountQuery": false,
           "offersSqlExport": false,
           "historyMask": null,
-          "generators": null
+          "generators": {
+            "table": {
+              "objectMember": null,
+              "segments": [
+                {
+                  "name": "vhost",
+                  "segment": 0
+                },
+                {
+                  "name": "stream",
+                  "segment": 1
+                }
+              ],
+              "members": [
+                {
+                  "name": "from",
+                  "value": "last"
+                },
+                {
+                  "name": "limit",
+                  "value": 50
+                }
+              ]
+            },
+            "select": {
+              "objectMember": null,
+              "segments": [
+                {
+                  "name": "vhost",
+                  "segment": 0
+                },
+                {
+                  "name": "stream",
+                  "segment": 1
+                }
+              ],
+              "members": [
+                {
+                  "name": "from",
+                  "value": "first"
+                },
+                {
+                  "name": "limit",
+                  "value": 50
+                }
+              ]
+            }
+          }
         },
         "language": {
           "queryLanguage": "json",

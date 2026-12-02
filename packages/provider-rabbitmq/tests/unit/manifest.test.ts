@@ -52,11 +52,12 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the empty AMQP
     // port's `connectWarnings`), its grants, its object model and its presentation, and the editor write path's proof,
-    // which names the package's own encoder table, and rabbitread as data, which the legacy language leg stated in
-    // code. The AMQP port is the declaration's own declared field, byte equal. The click requests stay as the legacy
-    // declaration has them until the item that makes them data merges.
+    // which names the package's own encoder table, rabbitread as data, which the legacy language leg stated in code,
+    // and the tree click's and Generate Read Request's templates, which the legacy generators wrote in code. The AMQP
+    // port is the declaration's own declared field, byte equal.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
+      "/editor/dialect/generators",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
