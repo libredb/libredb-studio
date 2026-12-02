@@ -18,7 +18,7 @@ const AGENT_READS =
 
 /** Each reading an agent-mode session does not take, with its reason. No sentence names a value the agent holds. */
 export const MTCONNECT_AGENT_WITHHELD = {
-  query: `${AGENT_READS} The console reads with the editor's own row cap and cuts a long read where agent mode refuses it, so it is refused on an agent-mode handle; agent reads go through queryReadOnly.`,
+  query: `${AGENT_READS} The console reads with the editor's own row cap and cuts a long read where agent mode refuses it, so it is refused on an agent-mode session; agent mode reads through Studio's read-only execute.`,
   assets: `${AGENT_READS} An agent's device model does not hold its assets, so they are not listed as objects and no count of them is taken; this is not a count of none. Read them with run_read_query: /assets, /{device}/assets or /asset/{assetIds}.`,
   withheldItem: `${AGENT_READS} ${MTCONNECT_WITHHELD_SENTENCE}`,
   overview: `${AGENT_READS} An MTConnect agent reports no uptime, connection limit or size, and the overview's figures would be Studio's own, so no overview is taken; this is not a reading of none. Its devices and data items are the object tree, and /probe reads its model.`,

@@ -866,6 +866,9 @@ describe("an agent-mode handle's other surfaces", () => {
     recorded.length = 0;
     await expect(provider.query("/current")).rejects.toThrow(MTCONNECT_AGENT_WITHHELD.query);
     expect(recorded).toEqual([]);
+    // The sentence names the session and the read path in a user's words, never a method of the record.
+    expect(MTCONNECT_AGENT_WITHHELD.query).toContain("refused on an agent-mode session");
+    expect(MTCONNECT_AGENT_WITHHELD.query).not.toContain("queryReadOnly");
   });
 
   test("the tree lists the model with the adapter connections left out, and assets answer their reason", async () => {

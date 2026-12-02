@@ -274,7 +274,7 @@
                 {
                   "fill": "seconds"
                 },
-                " s per read, one request at a time on this connection's agent-mode handle and four MTConnect requests at once across Studio, over a client that sends only GET of nine routes"
+                " s per read, one request at a time on this connection's agent-mode session and four MTConnect requests at once across Studio, over a client that sends only GET of nine routes"
               ],
               "title": "Agent mode reads the MTConnect agent's device model, observations and assets, and never writes",
               "body": [
@@ -286,7 +286,7 @@
                 {
                   "fill": "seconds"
                 },
-                " seconds each and refused past them rather than cut. Withheld are the agent's own adapter connections, the Adapter components under its Agent device, because their names, data item ids and ADAPTER_URI values carry the network address of the adapter the agent reads from; an answer counts what it withheld and lists none of it. Each read reads the agent's device model first, and the reads of this agent-mode handle never overlap. Studio's agent client sends GET of nine routes and nothing else, so it cannot set an observation, add an asset, cancel a stream or open one. Nothing reaches your editor."
+                " seconds each and refused past them rather than cut. Withheld are the agent's own adapter connections, the Adapter components under its Agent device, because their names, data item ids and ADAPTER_URI values carry the network address of the adapter the agent reads from; an answer counts what it withheld and lists none of it. Each read reads the agent's device model first, and the reads of this agent-mode session never overlap. Studio's agent client sends GET of nine routes and nothing else, so it cannot set an observation, add an asset, cancel a stream or open one. Nothing reaches your editor."
               ],
               "handover": "An MTConnect answer is never run in your editor: the hand-over is not offered on this engine, so the run produces its answer on its own read-only path only."
             },
@@ -930,7 +930,7 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "ca64d70cf4b4ae385e307d77e9feb33e432dc78186e5eb577055949fc1b02551",
+          "languageSha256": "51a96520acb61d8fb1fac939275a6112fd6ba03eae81aa60794c35b59daaf211",
           "connectionFieldClasses": []
         },
         "reasons": {

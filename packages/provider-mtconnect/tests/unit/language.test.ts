@@ -159,9 +159,15 @@ describe("the language's words", () => {
     expect(text.investigation).toEqual(legacy.investigation as never);
     const { budget } = legacy.posture;
     const values = { rows: String(budget.maxResultRows), seconds: String(budget.statementTimeoutMs / 1000) };
-    expect(filled(text.posture.qualifier, values)).toBe(legacy.posture.qualifier);
+    // The qualifier and the body name an agent-mode session where the legacy pack named an agent-mode handle, Studio's
+    // own word for what the connection holds; every other word is the legacy pack's.
+    const session = (legacyText: string): string => {
+      expect(legacyText).toContain("agent-mode handle");
+      return legacyText.replaceAll("agent-mode handle", "agent-mode session");
+    };
+    expect(filled(text.posture.qualifier, values)).toBe(session(legacy.posture.qualifier));
     expect(filled(text.posture.title, values)).toBe(legacy.posture.title);
-    expect(filled(text.posture.body, values)).toBe(legacy.posture.body);
+    expect(filled(text.posture.body, values)).toBe(session(legacy.posture.body));
     expect(filled(text.posture.handover)).toBe(legacy.posture.handover);
     // The shared plan posture holds: the device model read when the connection opens is plan mode's one read.
     expect(text.posture.plan ?? null).toBeNull();
