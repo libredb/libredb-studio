@@ -266,7 +266,8 @@ export interface ServingPackage {
    * Whether Studio's own distribution ships it: true for a package admitted from Studio's bundled providers directory
    * and for one the published library's build composed, false for one of the operator's providers directory. Stated by
    * whoever admitted the package, never derived from its directory; the sample service reads a declared sample only
-   * from a bundled package (src/lib/provider-host/declared-samples.ts).
+   * from a bundled package (src/lib/provider-host/declared-samples.ts), and the server catalog's composer declares the
+   * state directory a manifest states only for one (./server-catalog-compose).
    */
   readonly bundled: boolean;
   /** The manifest admission validated and froze. */
@@ -501,9 +502,12 @@ export interface EngineRecord {
   readonly maintenance: readonly MaintenanceOperation[];
   /**
    * The state directory the engine declares, frozen, or null where it declares none: a legacy engine's from its
-   * `ENGINE_FACETS` row (./engine-facets), and null for every package engine, since the provider manifest states none.
-   * Core resolves its root for the engine's open (`stateDirectoryRoot` in ./provider-files), and the database file
-   * admission refuses a path in the root of every served record that declares one (`admittedFile` in ./provider-files).
+   * `ENGINE_FACETS` row (./engine-facets), and a package engine's from its manifest's `runtime.stateDirectory`, shared
+   * by every engine of the package, only where Studio's own distribution ships the package (`ServingPackage.bundled`);
+   * any other package's engine declares none and is refused at every open by its grants (`ungrantedRefusals`). Core
+   * resolves its root for the engine's open (`stateDirectoryRoot` and `packageStateDirectory` in ./provider-files), and
+   * the database file admission refuses a path in the root of every served record that declares one (`admittedFile` in
+   * ./provider-files).
    */
   readonly stateDirectory: StateDirectoryDeclaration | null;
   /**

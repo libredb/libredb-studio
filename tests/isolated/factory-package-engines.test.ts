@@ -29,6 +29,8 @@ import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from "
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { CLEANUP_DEADLINE_MS, type OpenContext, type ProviderImpl } from "@libredb/provider-sdk/calls";
+import * as dataDir from "@/lib/data-dir";
+import { UNGRANTED_STATE_DIRECTORY_SENTENCE } from "@/lib/db/claim-grants";
 import { DatabaseConfigError, PackageEngineUnsupportedError, ProviderUnavailableError } from "@/lib/db/errors";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
 import {
@@ -77,6 +79,7 @@ import {
   PLANTED_HOST_PATH_FIELDS,
   withEngineRecord,
   withHostPathFields,
+  withStateDirectory,
 } from "../helpers/package-catalog";
 import {
   type ReservedScratch,
@@ -157,6 +160,16 @@ beforeAll(() => {
   const hostGranted = admittedFor("acme-hostfiles", admittedManifest("acmehostgranted", withHostPathFields()));
   const hostNoRow = admittedFor("acme-hostfiles-norow", admittedManifest("acmehostnorow", withHostPathFields()));
   const hostPartial = admittedFor("acme-hostfiles-partial", admittedManifest("acmehostpartial", withHostPathFields()));
+  // A package Studio's distribution ships and one of the operator's, each stating a state directory of its own.
+  const stateShipped = admittedFor(
+    "acme-stated",
+    admittedManifest("acmestated", undefined, [], withStateDirectory("acme-state", "ACME_STATE_ROOT")),
+    { bundled: true },
+  );
+  const stateOperator = admittedFor(
+    "acme-stated-operator",
+    admittedManifest("acmestatedop", undefined, [], withStateDirectory("acme-operator-state", "ACME_OPERATOR_ROOT")),
+  );
   // The one-session package's record names a reason its connections serve one session, as a register row would.
   installServerCatalog(
     withEngineRecord(
@@ -172,6 +185,8 @@ beforeAll(() => {
           { ...hostGranted, record: { ...hostGranted.record, impl: hookImpl() } },
           { ...hostNoRow, record: { ...hostNoRow.record, impl: hookImpl() } },
           { ...hostPartial, record: { ...hostPartial.record, impl: hookImpl() } },
+          { ...stateShipped, record: { ...stateShipped.record, impl: hookImpl() } },
+          { ...stateOperator, record: { ...stateOperator.record, impl: hookImpl() } },
         ],
         [{ name: "acme-factory-gone", version: "1.0.0", engines: ["acmefactorygone"], code: "PROVIDER_LOAD_FAILED" }],
         // The tunnelled package's row grants its engine the SSH tunnel its declaration offers, and the filed package's
@@ -927,6 +942,33 @@ describe("the local file of a provider package's engine", () => {
     expect(
       contexts.map((ctx) => [ctx.admittedHostPaths, Object.hasOwn(ctx.connection, "clientPrivateKeyPath")]),
     ).toEqual([[{ clientCertificatePath: path.resolve("pki/c.pem"), clientPrivateKeyPath: key }, false]]);
+    await clearProviderCache();
+  });
+
+  test("a package Studio does not ship that states a state directory is refused at every open, before its open is called", async () => {
+    await clearProviderCache();
+    const location = spyOn(dataDir, "storageLocation");
+    try {
+      const found = await mismatches("acmestatedop", {}, UNGRANTED_STATE_DIRECTORY_SENTENCE, "the operator's package");
+      expect(found).toEqual([]);
+      // Step 3 refuses before step 11 takes Studio's storage location.
+      expect(location).not.toHaveBeenCalled();
+    } finally {
+      location.mockRestore();
+    }
+
+    // The package Studio ships is handed the root its manifest states, under Studio's data directory.
+    hooks = packageHooks();
+    const contexts: OpenContext[] = [];
+    const open = hooks.open as (...args: unknown[]) => Promise<unknown>;
+    hooks.open = (...args) => {
+      contexts.push(args[0] as OpenContext);
+      return open(...args);
+    };
+    await getOrCreateEditorSession(fileConnection("acmestated", {}), engineOf("acmestated"), ADMIN);
+    expect(contexts.map((ctx) => ctx.stateDirectory)).toEqual([
+      path.join(path.dirname(scratch.storageFile), "acme-state"),
+    ]);
     await clearProviderCache();
   });
 });

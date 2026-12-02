@@ -41,6 +41,7 @@ function openContext(change: (draft: Json) => void = () => {}): Json {
     tunnelRoute: marker(),
     admittedFile: ":memory:",
     admittedHostPaths: { clientCertificatePath: `/${marker()}`, clientPrivateKeyPath: `/${marker()}` },
+    stateDirectory: `/${marker()}`,
     tls: { mode: "verify-full", caCert: marker(), clientCert: marker(), clientKey: marker(), rejectUnauthorized: true },
     egress: { blocksPrivateHosts: true, source: "default" },
     trust: { certificates: [marker()] },
@@ -306,7 +307,16 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
       "open",
       "context",
       openContext((c) => {
-        for (const key of ["seedId", "tunnelFarEnd", "tunnelRoute", "admittedFile", "admittedHostPaths", "tls", "pool"])
+        for (const key of [
+          "seedId",
+          "tunnelFarEnd",
+          "tunnelRoute",
+          "admittedFile",
+          "admittedHostPaths",
+          "stateDirectory",
+          "tls",
+          "pool",
+        ])
           delete c[key];
         delete c.timezone;
         c.connection = {};

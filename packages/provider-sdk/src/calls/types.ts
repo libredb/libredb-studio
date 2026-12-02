@@ -326,6 +326,11 @@ export interface OpenContext extends CallContext {
   readonly admittedFile?: string;
   /** The files the connection's host path fields name, as core admitted them. */
   readonly admittedHostPaths?: AdmittedHostPaths;
+  /**
+   * The absolute root of the state directory the package's manifest states (`runtime.stateDirectory`), as the host
+   * resolved it at this open. The host creates nothing there; absent where the manifest states none.
+   */
+  readonly stateDirectory?: string;
   readonly tls?: TlsSettings;
   readonly egress: EgressDecision;
   readonly trust: TrustMaterial;

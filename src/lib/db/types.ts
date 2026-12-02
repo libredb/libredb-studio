@@ -3027,7 +3027,8 @@ export interface ProviderBuildContext extends ProviderExecutionContext {
  * root, and `environment` the variable an operator sets to an absolute path to put the root elsewhere. Core alone
  * resolves the root (`stateDirectoryRoot` in `./provider-files`), and no connection's database file may name a path in
  * it (`admittedFile` in `./provider-files`). A legacy engine states it in its engine facets row (`EngineFacets` in
- * `./engine-facets/types`). Internal: the package does not export this type.
+ * `./engine-facets/types`), and a provider package Studio's own distribution ships in its manifest's
+ * `runtime.stateDirectory`. Internal: the package does not export this type.
  */
 export interface StateDirectoryDeclaration {
   readonly name: string;

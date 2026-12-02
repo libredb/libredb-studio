@@ -7,8 +7,9 @@
  * Studio's, would answer by whatever the process's working directory and environment were then. The legacy adapter's
  * open (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts), which the provider factory's
  * `createDatabaseProvider` (`./factory`) opens through, calls the functions here and hands the provider their outcome;
- * a provider package's open context (`packageOpenContext` in src/lib/provider-host/open-context.ts) calls `admittedFile`
- * and hands the package's `open` its outcome (docs/providers/CONTRACT.md, clause C-109).
+ * a provider package's open context (`packageOpenContext` in src/lib/provider-host/open-context.ts) calls
+ * `admittedFile`, `admittedHostPaths` and `packageStateDirectory` and hands the package's `open` their outcome
+ * (docs/providers/CONTRACT.md, clause C-109).
  *
  * `admittedFile`: the file a connection names where its engine record grants `opensLocalFile`, read from the record
  * alone, whichever source serves the engine (SQLite, DuckDB and LibreDB today; any package whose grant reads true),
@@ -31,7 +32,10 @@
  * keeps beside an engine's own identity.
  *
  * `stateDirectoryRoot`: the root of a declared state directory, which the legacy adapter's open hands the engine's
- * build (`LegacyProviderHost` in `./types`). This module is the only code under src/ outside the provider modules that
+ * build (`LegacyProviderHost` in `./types`). `packageStateDirectory`: the same root for a provider package's engine,
+ * whose record declares the directory only where Studio's own distribution ships the package, and whose open context
+ * hands it as `stateDirectory`; a default root that is one of Studio's own storage files or lies in a providers
+ * directory is refused there by name. This module is the only code under src/ outside the provider modules that
  * reads a declared state directory's variable, and it reads it by the declaration, never by a name of its own;
  * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it, and holds that no provider module reaches
  * `@/lib/data-dir`.
@@ -398,6 +402,38 @@ export function stateDirectoryRoot(declared: StateDirectoryDeclaration, provider
       `${declared.environment} is an absolute path, and this one is relative: ${root}. A relative path would ` +
         "resolve against whatever directory the server happened to start in.",
       provider,
+    );
+  }
+  return root;
+}
+
+/**
+ * The root of the state directory `engine`'s record declares for a provider package's engine, which its open context
+ * hands the package (`packageOpenContext` in src/lib/provider-host/open-context.ts); undefined where the record declares
+ * none, which the server catalog's composer leaves for every package Studio's own distribution does not ship. The root
+ * is resolved as a legacy engine's (`stateDirectoryRoot`), in the package form, naming no provider: the variable's
+ * trimmed value where it is set and absolute, a relative value refused by name, and otherwise the default root, `<name>`
+ * under the data directory of the storage location this process took, refused by name where it is one of Studio's own
+ * storage files (`reservedStorageCheck` in `@/lib/data-dir`) or lies in a providers directory
+ * (`providersDirectoryCheck`), so the operator answers it by setting the variable. An absolute value the operator set is
+ * the operator's own choice and is not checked here. It creates nothing and reads the variable at each call.
+ *
+ * @throws {DatabaseConfigError} Naming no provider and no path: when the variable is set to a relative path, or when
+ * the default root is one of Studio's own paths. An error reading Studio's own files or a providers directory is raised
+ * as it is, the server's and not the connection's.
+ */
+export function packageStateDirectory(engine: EngineRecord): string | undefined {
+  const declared = engine.stateDirectory;
+  if (declared === null) return undefined;
+  const root = stateDirectoryRoot(declared, undefined);
+  const value = declaredValue(declared);
+  if (value !== undefined && value !== "") return root;
+  if (reservedStorageCheck()(root) || providersDirectoryCheck()(root)) {
+    throw new DatabaseConfigError(
+      `The directory this engine's provider keeps its state in, ${declared.name} under the server's data directory, ` +
+        "is one of the server's own storage files or lies in a providers directory. " +
+        `Set ${declared.environment} to an absolute directory elsewhere.`,
+      undefined,
     );
   }
   return root;

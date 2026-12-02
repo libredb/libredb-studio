@@ -719,6 +719,7 @@ describe("each projection of the admitted declarations, built with and without a
             { declaredFields: [] },
             Object.hasOwn(legacyRows, id) ? legacyRows[id] : null,
             seedOnly,
+            { stated: false, shipped: true },
           ),
         ]),
       );

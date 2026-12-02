@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "58d5df1f68dd167e4a9bd4d4a7a608def1e80febf73670c3cc98b0e28f9d1140";
+export const MANIFEST_SCHEMA_SHA256 = "af27c78523ffdcea63ba03466f67e7b3acefd0607dea10c1749b036d435f5ddc";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -36,6 +36,15 @@ export interface Runtime {
   readonly native?: readonly NativePackage[];
   /** The environment variables the package reads, each with the reason it reads it. */
   readonly env?: readonly EnvDeclaration[];
+  readonly stateDirectory?: StateDirectory;
+}
+
+/** The one directory every engine of the package keeps its own state in across restarts. The host resolves its root at each open, as the variable's value where it is set and absolute, refused when relative, else the name under Studio's data directory, and hands the root on the open context; it creates nothing. The host honours it only for a package Studio's own distribution ships: any other package that states it is refused at every open. */
+export interface StateDirectory {
+  /** One path segment of lower-case letters, digits and single hyphens, opening and closing with a letter or digit. */
+  readonly name: string;
+  /** The environment variable an operator sets to an absolute directory to place the root elsewhere; the manifest declares it in runtime.env. */
+  readonly environment: string;
 }
 
 /** A native package pinned to one version, the platforms it serves and the Node-API version it is built for. */

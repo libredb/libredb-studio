@@ -25,7 +25,7 @@ import {
 } from "@/lib/provider-host/composed-admission";
 import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME } from "@/lib/provider-host/legacy-adapter/identity";
 import type { PackageName } from "@/lib/provider-host/provider-refusals";
-import { type EditableEngine, rawManifest, VALIDATOR } from "../../../helpers/package-catalog";
+import { type EditableEngine, rawManifest, VALIDATOR, withStateDirectory } from "../../../helpers/package-catalog";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 
 const scratch = scratchDirectory("libredb-composed-admission-");
@@ -341,6 +341,18 @@ describe("the composed admission's record", () => {
     expect(answer.refused.map(({ name, code, refusal, engines }) => [name, code, refusal.rule, engines])).toEqual([
       [first.name, "PROVIDER_CATALOG_CONFLICT", "engine-id", [first.engine]],
       [second.name, "PROVIDER_CATALOG_CONFLICT", "engine-id", [first.engine]],
+    ]);
+  });
+
+  test("two composed packages that state one state directory variable are both refused by the state-directory set rule", async () => {
+    const first = plain(names(), withStateDirectory("acme-state", "ACME_STATE_ROOT"));
+    const second = plain(names(), withStateDirectory("acme-other-state", "ACME_STATE_ROOT"));
+    const quiet = plain();
+    const answer = await composedAdmission([first.row, quiet.row, second.row], options());
+    expect(answer.admitted.map(({ name }) => name)).toEqual([quiet.own.name]);
+    expect(answer.refused.map(({ name, code, refusal }) => [name, code, refusal.rule])).toEqual([
+      [first.own.name, "PROVIDER_CATALOG_CONFLICT", "state-directory"],
+      [second.own.name, "PROVIDER_CATALOG_CONFLICT", "state-directory"],
     ]);
   });
 });

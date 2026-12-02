@@ -18,9 +18,12 @@ import {
   PATH_NOT_CHECKED,
   RESERVED_PROVIDERS_PATH,
   RESERVED_STATE_DIRECTORY_PATH,
+  packageStateDirectory,
   RESERVED_STORAGE_PATH,
   stateDirectoryRoot,
 } from "@/lib/db/provider-files";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { DatabaseConnection } from "@/lib/db/types";
 import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
@@ -39,7 +42,14 @@ import {
 import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
 import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
-import { craftedCatalog, withCatalog, withEngineRecord } from "../../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  craftedCatalog,
+  withCatalog,
+  withEngineRecord,
+  withStateDirectory,
+} from "../../../helpers/package-catalog";
 
 const opensLocalFile = legacyRegisterTable("opensLocalFile");
 const hostPathFields = legacyRegisterTable("hostPathFields");
@@ -1040,4 +1050,151 @@ describe("core refuses a file in a declared state directory", () => {
       expect((refused as DatabaseConfigError).message).toBe(`${field}: ${RESERVED_STORAGE_PATH}`);
     });
   });
+});
+
+/**
+ * The root of the state directory a provider package's manifest states (`packageStateDirectory`), read from its engine
+ * record alone: each record is composed in memory from a planted manifest, a package Studio's distribution ships
+ * (`bundled`) declaring the directory and any other package declaring none. The storage location is this file's
+ * scratch, so the default root is `<scratch>/studio/<name>`, a drive path on the Windows leg.
+ */
+describe("a package's declared state directory", () => {
+  const DECLARED = Object.freeze({ name: "acme-state", environment: "ACME_STATE_ROOT" });
+  const onWindows = process.platform === "win32";
+
+  /** The record of engine `id` of package `name`, stating `declared`, composed alone and shipped where `bundled`. */
+  function recordOf(
+    name: string,
+    id: string,
+    bundled: boolean,
+    declared: { readonly name: string; readonly environment: string } = DECLARED,
+  ): EngineRecord {
+    const manifest = admittedManifest(id, undefined, [], withStateDirectory(declared.name, declared.environment));
+    const { engines } = composeServerCatalog([admittedFor(name, manifest, { bundled })], [], STUDIO_GRANT_REGISTER);
+    return engines.get(id) as EngineRecord;
+  }
+
+  /** The error `run` throws, settled into a value before it is asserted on. */
+  function thrownBy(run: () => unknown): unknown {
+    try {
+      run();
+    } catch (error) {
+      return error;
+    }
+    throw new Error("nothing was thrown");
+  }
+
+  afterEach(() => {
+    delete process.env[DECLARED.environment];
+  });
+
+  test("a package's declared state directory resolves as a legacy one does, and only for a package Studio ships", () => {
+    const shipped = recordOf("acme-stated", "acmestated", true);
+    const root = path.join(scratch, "state");
+    process.env[DECLARED.environment] = `  ${root}  `;
+    expect(packageStateDirectory(shipped)).toBe(root);
+    expect(stateDirectoryRoot(DECLARED, undefined)).toBe(root);
+
+    for (const value of [undefined, "", "   "]) {
+      if (value === undefined) delete process.env[DECLARED.environment];
+      else process.env[DECLARED.environment] = value;
+      process.chdir(scratch);
+      const expected = path.join(scratch, "studio", DECLARED.name);
+      expect([value, packageStateDirectory(shipped)]).toEqual([value, expected]);
+      expect([value, stateDirectoryRoot(DECLARED, undefined)]).toEqual([value, expected]);
+      // Nothing is created.
+      expect(fs.existsSync(expected)).toBe(false);
+    }
+
+    process.env[DECLARED.environment] = "relative/state";
+    const refused = thrownBy(() => packageStateDirectory(shipped));
+    expect(refused).toBeInstanceOf(DatabaseConfigError);
+    expect((refused as DatabaseConfigError).message).toBe(
+      "ACME_STATE_ROOT is an absolute path, and this one is relative: relative/state. A relative path would " +
+        "resolve against whatever directory the server happened to start in.",
+    );
+    expect((refused as DatabaseConfigError).provider).toBeUndefined();
+
+    // A package Studio's distribution does not ship, and one whose manifest states none, are handed no root.
+    process.env[DECLARED.environment] = root;
+    expect(packageStateDirectory(recordOf("acme-stated-operator", "acmestatedop", false))).toBeUndefined();
+    const quiet = composeServerCatalog(
+      [admittedFor("acme-quiet", admittedManifest("acmequiet"), { bundled: true })],
+      [],
+      STUDIO_GRANT_REGISTER,
+    ).engines.get("acmequiet") as EngineRecord;
+    expect(packageStateDirectory(quiet)).toBeUndefined();
+  });
+
+  test("a state directory whose default root is one of Studio's own paths is refused by name, and the variable answers it", () => {
+    const saved = [process.env.STORAGE_SQLITE_PATH, process.env.LIBREDB_PROVIDERS_DIR] as const;
+    // A storage file whose name holds no dot, so a state directory's name may equal it; the providers directory lies
+    // in the data directory.
+    const data = path.join(scratch, "reserved-names");
+    const providers = path.join(data, "acme-providers");
+    fs.mkdirSync(providers, { recursive: true });
+    process.env.STORAGE_SQLITE_PATH = path.join(data, "acmestore");
+    process.env.LIBREDB_PROVIDERS_DIR = providers;
+    forgetStorageLocation();
+    forgetProvidersDirectory();
+    try {
+      expect(storageLocation().dataDirectory).toBe(data);
+      ["acmestore", "acmestore-wal", "acme-providers"].forEach((name, index) => {
+        const engine = recordOf(`acme-reserved-${index}`, `acmereserved${index}`, true, {
+          name,
+          environment: DECLARED.environment,
+        });
+        const refused = thrownBy(() => packageStateDirectory(engine));
+        expect([name, refused instanceof DatabaseConfigError]).toEqual([name, true]);
+        expect((refused as DatabaseConfigError).message).toBe(
+          `The directory this engine's provider keeps its state in, ${name} under the server's data directory, is one of the server's own storage files or lies in a providers directory. Set ACME_STATE_ROOT to an absolute directory elsewhere.`,
+        );
+        expect((refused as DatabaseConfigError).provider).toBeUndefined();
+        expect((refused as DatabaseConfigError).message).not.toContain(data);
+
+        const elsewhere = path.join(scratch, `elsewhere-${index}`);
+        process.env[DECLARED.environment] = elsewhere;
+        expect([name, packageStateDirectory(engine)]).toEqual([name, elsewhere]);
+        delete process.env[DECLARED.environment];
+      });
+      // A name that is none of Studio's paths is its default root.
+      const free = recordOf("acme-reserved-free", "acmereservedfree", true);
+      expect(packageStateDirectory(free)).toBe(path.join(data, DECLARED.name));
+    } finally {
+      for (const [name, value] of [
+        ["STORAGE_SQLITE_PATH", saved[0]],
+        ["LIBREDB_PROVIDERS_DIR", saved[1]],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      forgetStorageLocation();
+      forgetProvidersDirectory();
+    }
+  });
+
+  // POSIX answers ENOTDIR for a path through a regular file; Windows reports such a path absent, so nothing throws.
+  test.skipIf(onWindows)(
+    "a declared root below a regular file is the server's error at a database file's admission, not the connection's refusal",
+    async () => {
+      const shipped = admittedFor(
+        "acme-stated-below",
+        admittedManifest("acmestatedbelow", undefined, [], withStateDirectory(DECLARED.name, DECLARED.environment)),
+        { bundled: true },
+      );
+      const catalog = composeServerCatalog([shipped], [], STUDIO_GRANT_REGISTER);
+      const file = path.join(scratch, "regular-file");
+      fs.writeFileSync(file, "");
+      const below = path.join(file, "state");
+      process.env[DECLARED.environment] = below;
+      await withCatalog(catalog, () => {
+        const database = path.join(scratch, "elsewhere.db");
+        const error = thrownBy(() => admittedFileConnection(connection("duckdb", { database })));
+        expect(error).not.toBeInstanceOf(DatabaseConfigError);
+        expect((error as NodeJS.ErrnoException).code).toBe("ENOTDIR");
+        // The declaring engine's open is handed the path, and its own library fails when it makes the tree.
+        expect(packageStateDirectory(catalog.engines.get("acmestatedbelow") as EngineRecord)).toBe(below);
+      });
+    },
+  );
 });

@@ -35,6 +35,7 @@ export const CATALOG_CONFLICT_RULES = Object.freeze([
   "statement-language",
   "mcp-tool",
   "paste-scheme",
+  "state-directory",
 ] as const);
 
 export type CatalogConflictRule = (typeof CATALOG_CONFLICT_RULES)[number];
@@ -341,6 +342,8 @@ const CATALOG_CONFLICT_SENTENCES: Readonly<Record<CatalogConflictRule, string>> 
   "mcp-tool":
     "it is granted a statement language whose MCP statement tool Studio's catalog or another engine's granted language holds",
   "paste-scheme": "it states a paste URL scheme a reader bundled with Studio claims or another package states",
+  "state-directory":
+    "it states a state directory name or variable that an engine bundled with Studio or another package states",
 };
 
 /**

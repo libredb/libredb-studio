@@ -63,7 +63,9 @@
  * offers host files, admits each file its host path fields name exactly as a legacy build does, by the same refusals
  * but the state directory's (`admittedHostPaths` in ./provider-files), and hands the package the admitted paths
  * (src/lib/provider-host/open-context.ts). A legacy build is also handed the root of the state directory its record
- * declares, a relative variable refused by name (`stateDirectoryRoot` in ./provider-files).
+ * declares, a relative variable refused by name (`stateDirectoryRoot` in ./provider-files), and so is a package's open,
+ * where its record declares one, a default root that is one of Studio's own storage files or lies in a providers
+ * directory refused by name too (`packageStateDirectory` in ./provider-files).
  */
 import { storageLocation } from "@/lib/data-dir";
 import { requiredSecretOf } from "./connection-field-rules";
@@ -141,7 +143,9 @@ export function assertReadOnlyHonoured(engine: EngineRecord, connection: EngineC
 /**
  * Refuse every open of an engine whose claims leave a refusal no grant covers (docs/providers/CONTRACT.md, clause
  * M-54), with the sentence its record's `grants.ungrantedRefusals` holds: an engine whose single-writer file request is
- * not Studio's grant, whose second read-write handle on one file could lose committed rows. It runs right after
+ * not Studio's grant, whose second read-write handle on one file could lose committed rows, or an engine whose provider
+ * package states a state directory and is not one Studio's own distribution ships (`UNGRANTED_STATE_DIRECTORY_SENTENCE`
+ * in ./claim-grants), before Studio's storage location is read. It runs right after
  * `assertReadOnlyHonoured`, wherever that function runs, so a refused engine opens no cache entry, tunnel or provider.
  */
 export function assertClaimsGranted(engine: EngineRecord): void {

@@ -96,6 +96,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "credential-warning-field-undeclared",
   "no-secret-warning-duplicate",
   "env-proxy-variable",
+  "state-directory-environment-undeclared",
   "field-rule-duplicate",
   "field-rule-empty",
   "pattern-invalid",
@@ -2052,9 +2053,9 @@ function urlFormSchemeRuleRefusals(engines: readonly EngineDeclaration[]): Schem
 const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]);
 
 /**
- * The rules of a whole manifest the schema cannot state: no proxy variable in the environment, unique engine ids,
- * compatibility entries that match, fence aliases that name one engine each, an object model stated by every
- * engine where the package offers objects.tree, objects.source or objects.keyScan, since each is read only through it,
+ * The rules of a whole manifest the schema cannot state: no proxy variable in the environment, a state directory
+ * whose variable the environment declares, unique engine ids, compatibility entries that match, fence aliases that
+ * name one engine each, an object model stated by every engine where the package offers objects.tree, objects.source or objects.keyScan, since each is read only through it,
  * no kind with source where the package does not offer objects.source, since an engine's source is read only through
  * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent shape read as null
  * and an absent offer as not-offered (M-8's amendment), no maintenance spec kind or catalog capture kind word in an
@@ -2073,6 +2074,10 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       refusals.push(schemaRefusal("env-proxy-variable", `/runtime/env/${index}/name`));
     }
   });
+  const { stateDirectory } = manifest.runtime;
+  if (stateDirectory !== undefined && !manifest.runtime.env?.some(({ name }) => name === stateDirectory.environment)) {
+    refusals.push(schemaRefusal("state-directory-environment-undeclared", "/runtime/stateDirectory/environment"));
+  }
   const { honours, sessions } = manifest.calls.console.execute;
   if (sessions !== undefined && sessions.includes("readOnly") !== honours.includes("readOnly")) {
     refusals.push(schemaRefusal("execute-sessions-honours-mismatch", "/calls/console/execute/sessions"));
@@ -2300,6 +2305,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The credential warning at ${at} is a second no-secret warning of its engine.`;
     case "env-proxy-variable":
       return `The environment variable at ${at} is a proxy setting, which a package never reads.`;
+    case "state-directory-environment-undeclared":
+      return `The state directory variable at ${at} is not one the manifest declares in runtime.env.`;
     case "field-rule-duplicate":
       return `The field named at ${at} already has a rule earlier in the engine's field rules.`;
     case "field-rule-empty":

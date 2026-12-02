@@ -264,6 +264,8 @@ const STATE_MEMBER = "stateDirectory";
  */
 const STATE_MEMBER_READERS: Readonly<Record<string, string>> = {
   "src/lib/db/provider-files.ts": "the database file admission reserves each served record's declared directory",
+  "src/lib/db/server-catalog-compose.ts":
+    "a package record holds its shipped manifest's declaration, and the set rule reads every declaration",
   "src/lib/provider-host/legacy-adapter/records.ts": "a legacy record copies its engine facets row's declaration",
   "src/lib/provider-host/legacy-adapter/open.ts": "the legacy open resolves the record's root for the build's host",
 };

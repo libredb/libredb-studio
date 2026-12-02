@@ -22,6 +22,11 @@
  *   and one handle shared between users both overreach: the row where the request equals it, false where no row exists;
  *   any other request leaves the engine refused at every open with `UNGRANTED_SINGLE_WRITER_FILE_SENTENCE`, which the
  *   engine's `ungrantedRefusals` holds and the open check's `assertClaimsGranted` raises before anything is touched.
+ * - `runtime.stateDirectory`, a claim of the package's manifest and not of an engine's request, which no row grants:
+ *   honoured only for a package Studio's own distribution ships, and any other package that states one leaves each of
+ *   its engines refused at every open with `UNGRANTED_STATE_DIRECTORY_SENTENCE`, held in `ungrantedRefusals` after the
+ *   single-writer refusal (`StateDirectoryClaim`). A legacy engine has no manifest: the state directory its engine
+ *   facets row declares is Studio's own record, so its claim states none.
  * - `agentCredentialForm`, unordered: the row where the request equals it, the record's null row read as `pair`, and
  *   `none` otherwise or where no row exists. The grant keeps the record's vocabulary, null for the pair.
  * - `maskingExemptColumns`, unordered: the row where the request equals it, column pattern and reason, and null
@@ -348,6 +353,26 @@ export const UNGRANTED_DENIED_FILE_ACCESS_SENTENCE =
 /** The sentence every open of an engine whose single-writer file request is not its grant is refused with. */
 export const UNGRANTED_SINGLE_WRITER_FILE_SENTENCE =
   "Studio opens no connection of this engine because its request for how many handles one file may hold is not the one Studio granted, and a second read-write handle on one file can lose committed rows";
+
+/**
+ * The sentence every open of an engine is refused with whose provider package states a state directory
+ * (`runtime.stateDirectory`) and is not one Studio's own distribution ships.
+ */
+export const UNGRANTED_STATE_DIRECTORY_SENTENCE =
+  "Studio opens no connection of this engine because its provider package states a state directory, and this LibreDB Studio hands one only to a provider package its own distribution ships";
+
+/**
+ * Whether an engine's provider package states a state directory in its manifest (`runtime.stateDirectory`), and
+ * whether Studio's own distribution ships the package (`ServingPackage.bundled` in ./server-catalog), as
+ * `grantEngineClaims` reads them: the server catalog's composer hands a package engine's.
+ */
+export interface StateDirectoryClaim {
+  readonly stated: boolean;
+  readonly shipped: boolean;
+}
+
+/** A legacy engine's state directory claim: it has no manifest, and Studio's own distribution ships it. */
+const LEGACY_STATE_DIRECTORY_CLAIM: StateDirectoryClaim = Object.freeze({ stated: false, shipped: true });
 
 /** Core's sentence for a connection whose tunnel is on, on an engine Studio holds no tunnel row for. */
 export const UNGRANTED_SSH_TUNNEL_SENTENCE =
@@ -998,9 +1023,10 @@ function rowRecords(engine: string, grants: RegisterGrants): ClaimRecords {
  * `engine`, with `languageData` the digest of the statement language data it states and `connectionFields` the fields it
  * declares for itself, against `row`, the engine's row of
  * the grant register, or null where the register holds none, so every claim is read at its restrictive value; with
- * `seedOnly` the seed-only fields of every engine, read for the host path fields where no row exists. The one call that
- * grants an engine's claims, for a legacy engine and a package's alike: a legacy engine is handed its legacy row, a
- * package's engine its row keyed by the package's name, version and digest. The answer is frozen, each value the
+ * `seedOnly` the seed-only fields of every engine, read for the host path fields where no row exists, and with
+ * `stateDirectory` whether its package states a state directory and is one Studio's distribution ships. The one call
+ * that grants an engine's claims, for a legacy engine and a package's alike: a legacy engine is handed its legacy row,
+ * a package's engine its row keyed by the package's name, version and digest. The answer is frozen, each value the
  * register's own deep-frozen value or a fresh frozen one.
  *
  * @throws {Error} Naming both engines, for a row of another engine: a host defect, the row is never read. Naming the
@@ -1017,6 +1043,7 @@ export function grantEngineClaims(
   connectionFields: ConnectionFieldRequest,
   row: RegisterRow | null,
   seedOnly: Rows<SeedOnlyRow>,
+  stateDirectory: StateDirectoryClaim,
 ): EngineGrants {
   if (row !== null && row.engine !== engine) {
     throw new Error(`grantEngineClaims was handed the register row of ${row.engine} for ${engine}`);
@@ -1025,8 +1052,10 @@ export function grantEngineClaims(
   const reviewedLanguage = row !== null && languageSha256 === row.grants.languageSha256;
   const records = row === null ? NO_ROW : rowRecords(engine, row.grants);
   const granted = grantEngine(engine, requested, records, seedOnly);
+  const unshippedState = stateDirectory.stated && !stateDirectory.shipped;
   return Object.freeze({
     ...granted,
+    ungrantedRefusals: granted.ungrantedRefusals ?? (unshippedState ? UNGRANTED_STATE_DIRECTORY_SENTENCE : null),
     connectionFieldClasses: grantedFieldClasses(engine, connectionFields.declaredFields, records),
     statementLanguage: reviewedLanguage ? granted.statementLanguage : null,
     ownWords: row === null ? "code-only" : row.grants.ownWords,
@@ -1077,6 +1106,7 @@ const LEGACY_ENGINE_GRANTS: ReadonlyMap<string, EngineGrants> = new Map(
       LEGACY_CONNECTION_FIELD_REQUEST,
       LEGACY_GRANT_ROWS[id],
       SEED_ONLY_FIELDS,
+      LEGACY_STATE_DIRECTORY_CLAIM,
     ),
   ]),
 );

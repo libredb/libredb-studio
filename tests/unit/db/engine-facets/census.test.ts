@@ -303,7 +303,7 @@ describe("engine facets registry census", () => {
     expect(names.size).toBe(declaring.length);
     expect(variables.size).toBe(declaring.length);
 
-    // A package engine's record declares none: the provider manifest states none.
+    // A package engine's record declares none where its manifest states none.
     const pkg = composeServerCatalog(
       [admittedFor("acme-facets-state", admittedManifest("acmefacetsstate"))],
       [],

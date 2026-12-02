@@ -38,8 +38,10 @@ import {
   STUDIO_GRANT_REGISTER,
   type StatementLanguageRequest,
   UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
+  type StateDirectoryClaim,
   UNGRANTED_SINGLE_WRITER_FILE_SENTENCE,
   UNGRANTED_SSH_TUNNEL_SENTENCE,
+  UNGRANTED_STATE_DIRECTORY_SENTENCE,
 } from "@/lib/db/claim-grants";
 import * as claimGrants from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -172,8 +174,9 @@ function legacyGrantTable<M extends keyof EngineGrants>(member: M): Readonly<Rec
 /**
  * The grants of one engine `engine` requesting `requested` against the register row `row`, its legacy row by default
  * and none for an id with none, with `seedOnly` as its seed-only rows, `sqlTextOf(engine)` as its SQL text request,
- * `languageDataOf(engine)` as its statement language data request and `connectionFields` as the fields it declares for
- * itself, none by default, as every legacy engine declares.
+ * `languageDataOf(engine)` as its statement language data request, `connectionFields` as the fields it declares for
+ * itself, none by default, as every legacy engine declares, and `stateDirectory` as its state directory claim, stating
+ * none by default, as a legacy engine's.
  */
 function grantOf(
   engine: string,
@@ -181,6 +184,7 @@ function grantOf(
   row: RegisterRow | null = shippedRow(engine),
   seedOnly: SeedOnlyRows = { ...SEED_ONLY_FIELDS, [UNRECORDED]: null },
   connectionFields: ConnectionFieldRequest = { declaredFields: [] },
+  stateDirectory: StateDirectoryClaim = { stated: false, shipped: true },
 ) {
   return grantEngineClaims(
     engine,
@@ -190,6 +194,7 @@ function grantOf(
     connectionFields,
     row,
     seedOnly,
+    stateDirectory,
   );
 }
 
@@ -335,6 +340,23 @@ describe("Studio's grant of each policy and MCP claim", () => {
     }
     expect(UNGRANTED_SINGLE_WRITER_FILE_SENTENCE).toBe(
       "Studio opens no connection of this engine because its request for how many handles one file may hold is not the one Studio granted, and a second read-write handle on one file can lose committed rows",
+    );
+  });
+
+  test("a state directory an engine states is refused at every open unless Studio's distribution ships its package", () => {
+    const of = (engine: string, stateDirectory: StateDirectoryClaim, singleWriterFile = false) =>
+      grantOf(engine, request({ singleWriterFile }), undefined, undefined, undefined, stateDirectory).ungrantedRefusals;
+
+    for (const engine of [UNRECORDED, "postgres"]) {
+      expect(of(engine, { stated: true, shipped: false })).toBe(UNGRANTED_STATE_DIRECTORY_SENTENCE);
+      expect(of(engine, { stated: true, shipped: true })).toBeNull();
+      expect(of(engine, { stated: false, shipped: false })).toBeNull();
+      expect(of(engine, { stated: false, shipped: true })).toBeNull();
+    }
+    // The single-writer refusal, which a row could never lift, is the one an open reads first.
+    expect(of(UNRECORDED, { stated: true, shipped: false }, true)).toBe(UNGRANTED_SINGLE_WRITER_FILE_SENTENCE);
+    expect(UNGRANTED_STATE_DIRECTORY_SENTENCE).toBe(
+      "Studio opens no connection of this engine because its provider package states a state directory, and this LibreDB Studio hands one only to a provider package its own distribution ships",
     );
   });
 
@@ -1117,6 +1139,7 @@ describe("Studio's grant of each SQL text claim", () => {
       { declaredFields: [] },
       row,
       SEED_ONLY_FIELDS,
+      { stated: false, shipped: true },
     );
     return { redaction, readsSqlText, confirmExemptForms, decidesAlone, reviewedGrammar };
   };
@@ -1240,6 +1263,7 @@ describe("Studio's grant of each SQL text claim", () => {
         { declaredFields: [] },
         row,
         { ...SEED_ONLY_FIELDS, [UNRECORDED]: null },
+        { stated: false, shipped: true },
       ).redaction;
 
     expect(redactionOf(NAMES, rowOf(NAMES))).toEqual(NAMES);
@@ -1274,6 +1298,7 @@ describe("Studio's grant of each SQL text claim", () => {
           { declaredFields: [] },
           legacyRow("postgres"),
           SEED_ONLY_FIELDS,
+          { stated: false, shipped: true },
         ),
       ).toThrow(`postgres requests ${refusal}, which is not a value of the claim`);
     }
@@ -1322,6 +1347,7 @@ describe("Studio's grant of an engine's statement language data", () => {
         { declaredFields: [] },
         plantedRow({ languageSha256: reviewed }),
         SEED_ONLY,
+        { stated: false, shipped: true },
       );
     return { statementLanguage, decidesAlone, readsSqlText, redaction, confirmExemptForms, reviewedGrammar };
   };
@@ -1355,6 +1381,7 @@ describe("Studio's grant of an engine's statement language data", () => {
       { declaredFields: [] },
       null,
       SEED_ONLY,
+      { stated: false, shipped: true },
     );
     expect([unrowed.statementLanguage, unrowed.decidesAlone, unrowed.readsSqlText]).toEqual([null, false, true]);
     // A request digest outside the form is refused by name, naming the request member and the engine.
@@ -1389,6 +1416,7 @@ describe("Studio's grant of an engine's statement language data", () => {
         { declaredFields: [] },
         row,
         SEED_ONLY,
+        { stated: false, shipped: true },
       );
       return { decidesAlone, readsSqlText, redaction, confirmExemptForms, reviewedGrammar };
     };
@@ -1426,6 +1454,7 @@ describe("Studio's grant of an engine's statement language data", () => {
       { declaredFields: [] },
       plantedRow({ grammarSha256: null, languageSha256: reviewed }),
       SEED_ONLY,
+      { stated: false, shipped: true },
     );
     expect([stating.readsSqlText, stating.decidesAlone, stating.reviewedGrammar]).toEqual([true, false, false]);
   });
