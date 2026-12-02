@@ -6629,6 +6629,29 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(manifest((m) => (m.engines[0].statementLanguageData = languageData("acmeql"))))).toEqual([]);
   });
 
+  test("a confirmation function is paired with the package-function reader, both ways", () => {
+    const confirming = (reader: string, name?: string) =>
+      manifest((m) => {
+        m.engines[0].statementLanguageData = languageData("acmeql");
+        const confirmation = confirmationOf(m);
+        confirmation.reader = reader;
+        confirmation.operations = reader === "names-no-operation" ? [] : ["drop", "lease revoke"];
+        if (name !== undefined) confirmation.function = name;
+      });
+
+    expect(refusalsFor(confirming("package-function", "readConfirmation"))).toEqual([]);
+    expect(refusalsFor(confirming("package-function"))).toEqual([
+      refusal("confirmation-function-unpaired", `${CONFIRMATION}/reader`),
+    ]);
+    expect(refusalsFor(confirming("names-no-operation", "readConfirmation"))).toEqual([
+      refusal("confirmation-function-unpaired", `${CONFIRMATION}/function`),
+    ]);
+    // The name is a function name of the schema's form.
+    expect(refusalsFor(confirming("package-function", "Read-Confirmation"))).toEqual([
+      refusal("pattern-mismatch", `${CONFIRMATION}/function`),
+    ]);
+  });
+
   test("a statement language's agent part states its request form as data: a bound in characters, the closed key set, each key's value rule, the keys each read requires or refuses, and each refusal's code and sentence, and names no function but its reader", () => {
     const AGENT = `${LANGUAGE_DATA}/agent`;
     // A form is one of two kinds, an object form or a text form, so a form the schema refuses anywhere under it fits

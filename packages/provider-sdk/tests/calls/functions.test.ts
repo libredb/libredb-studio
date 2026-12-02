@@ -12,6 +12,11 @@ import {
   CAPTURE_TEXT_MAX_CHARACTERS,
   checkFunctionAnswer,
   COMPOSED_STATEMENT_MAX_BYTES,
+  CONFIRMATION_REFUSAL_MAX_CHARACTERS,
+  CONFIRMATION_TARGET_MAX_CHARACTERS,
+  CONFIRMATION_TARGETS_MAX,
+  CONFIRMATION_TEXT_MAX_BYTES,
+  CONFIRMATION_TYPED_TEXT_MAX_CHARACTERS,
   type ColumnSchema,
   DIALECT_REQUEST_MAX_BYTES,
   type DialectRequestFunction,
@@ -37,6 +42,7 @@ const TREE_CLICK = "/editor/dialect/requestFunctions/table";
 const GENERATE_QUERY = "/editor/dialect/requestFunctions/select";
 const SEED_CHECK = "/connection/connectionString/seedCheck";
 const REDACTION_READER = "/sqlText/redaction/reader";
+const CONFIRMATION_READER = "/statementLanguageData/confirmation/function";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -58,9 +64,16 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's eighteen slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(18);
-    expect(FUNCTION_TABLE_SLOTS.slice(-5)).toEqual([READER, TREE_CLICK, GENERATE_QUERY, SEED_CHECK, REDACTION_READER]);
+  test("reads the names an engine states at the table's nineteen slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(19);
+    expect(FUNCTION_TABLE_SLOTS.slice(-6)).toEqual([
+      READER,
+      TREE_CLICK,
+      GENERATE_QUERY,
+      SEED_CHECK,
+      REDACTION_READER,
+      CONFIRMATION_READER,
+    ]);
     const engine = {
       agent: {
         overlay: {
@@ -78,7 +91,10 @@ describe("readFunctionSlots", () => {
           grounding: "grounding",
         },
       },
-      statementLanguageData: { agent: { request: { reader: "readRequest" } } },
+      statementLanguageData: {
+        confirmation: { reader: "package-function", function: "readConfirmation" },
+        agent: { request: { reader: "readRequest" } },
+      },
       editor: { dialect: { name: "acme", requestFunctions: { table: "treeClick", select: "generateQuery" } } },
       connection: { connectionString: { accepted: false, urlTls: "readUrlTls", seedCheck: "checkSeed" } },
       sqlText: { readsSqlText: true, redaction: { kind: "command", reader: "redactionReader" } },
@@ -98,6 +114,7 @@ describe("readFunctionSlots", () => {
         { slot: GENERATE_QUERY, name: "generateQuery" },
         { slot: SEED_CHECK, name: "checkSeed" },
         { slot: REDACTION_READER, name: "redactionReader" },
+        { slot: CONFIRMATION_READER, name: "readConfirmation" },
       ],
       unread: [],
     });
@@ -108,6 +125,7 @@ describe("readFunctionSlots", () => {
       { agent: null },
       { agent: { request: {} } },
       { agent: { request: { reader: null } } },
+      { confirmation: { reader: "names-no-operation" }, agent: null },
     ]) {
       expect(readFunctionSlots({ agent: { overlay: null }, statementLanguageData })).toEqual({ names: [], unread: [] });
     }
@@ -441,6 +459,150 @@ describe("checkFunctionAnswer", () => {
     expect(getterCalls).toBe(0);
   });
 
+  test("a confirmation reading is operations of declared form, unreadable, or a bounded refusal sentence", () => {
+    expect(FUNCTION_ANSWER_FORMS[CONFIRMATION_READER]).toBe("confirmation-reading");
+    expect([
+      CONFIRMATION_TEXT_MAX_BYTES,
+      CONFIRMATION_TYPED_TEXT_MAX_CHARACTERS,
+      CONFIRMATION_TARGETS_MAX,
+      CONFIRMATION_TARGET_MAX_CHARACTERS,
+      CONFIRMATION_REFUSAL_MAX_CHARACTERS,
+    ]).toEqual([1_048_576, 65_536, 256, 4_096, 2_000]);
+    const reading = (answer: unknown) => verdict(CONFIRMATION_READER, answer, ["del k"]);
+    const operations = (names: unknown, typed?: unknown) =>
+      reading(
+        typed === undefined
+          ? { kind: "operations", operations: names }
+          : { kind: "operations", operations: names, typed },
+      );
+
+    // Each of the three readings is answered as Studio's own frozen copy.
+    for (const answer of [
+      { kind: "operations", operations: [] },
+      { kind: "operations", operations: ["del", "lease revoke"] },
+      { kind: "operations", operations: ["del"], typed: { type: "text", text: "k" } },
+      { kind: "operations", operations: ["del"], typed: { type: "connection-name", targets: ["every key"] } },
+      { kind: "operations", operations: ["del"], typed: { type: "connection-name", targets: [] } },
+      Object.assign(Object.create(null), { kind: "unreadable" }),
+      { kind: "refusal", sentence: "Send one command per statement." },
+    ]) {
+      const read = checkFunctionAnswer(CONFIRMATION_READER, answer, ["del k"]);
+      expect(read).toEqual({ kind: "read", answer: { ...answer } });
+      if (read.kind !== "read") throw new Error("the reading was refused");
+      expect(read.answer).not.toBe(answer);
+      expect(Object.isFrozen(read.answer)).toBe(true);
+      if (read.answer.kind === "operations") {
+        expect(Object.isFrozen(read.answer.operations)).toBe(true);
+        if (read.answer.typed !== undefined) expect(Object.isFrozen(read.answer.typed)).toBe(true);
+        if (read.answer.typed?.type === "connection-name")
+          expect(Object.isFrozen(read.answer.typed.targets)).toBe(true);
+      }
+    }
+
+    // Operations: a plain list of at most 256 names of the schema's operation name form, no name twice.
+    const most = Array.from({ length: 256 }, (_, index) => `op${index}`);
+    expect(operations(most)).toBe("read");
+    expect(operations([...most, "op256"])).toBe("over-bound");
+    expect(operations(["a".repeat(64)])).toBe("read");
+    expect(operations(["a".repeat(65)])).toBe("over-bound");
+    expect(operations([""])).toBe("empty");
+    for (const [name, names] of [
+      ["a repeated name", ["del", "del"]],
+      ["a name off the form", ["del!"]],
+      ["two spaces between words", ["lease  revoke"]],
+      ["a leading digit", ["1del"]],
+      ["a name that is no text", [1]],
+      ["a text", "del"],
+      ["a set", new Set(["del"])],
+    ] as const) {
+      expect({ name, verdict: operations(names) }).toEqual({ name, verdict: "wrong-form" });
+    }
+
+    // A typed ask stands only beside a named operation, and each of its texts is bounded in code units.
+    expect(operations([], { type: "text", text: "k" })).toBe("wrong-form");
+    expect(operations(["del"], { type: "text", text: "k".repeat(CONFIRMATION_TYPED_TEXT_MAX_CHARACTERS) })).toBe(
+      "read",
+    );
+    expect(operations(["del"], { type: "text", text: "k".repeat(CONFIRMATION_TYPED_TEXT_MAX_CHARACTERS + 1) })).toBe(
+      "over-bound",
+    );
+    expect(operations(["del"], { type: "text", text: "" })).toBe("empty");
+    // The person types the text exactly, so no character rule reads it.
+    expect(operations(["del"], { type: "text", text: "a\tb\u202ec" })).toBe("read");
+    const targets = (list: unknown) => operations(["del"], { type: "connection-name", targets: list });
+    expect(targets(Array.from({ length: CONFIRMATION_TARGETS_MAX }, () => "k"))).toBe("read");
+    expect(targets(Array.from({ length: CONFIRMATION_TARGETS_MAX + 1 }, () => "k"))).toBe("over-bound");
+    expect(targets(["k".repeat(CONFIRMATION_TARGET_MAX_CHARACTERS)])).toBe("read");
+    expect(targets(["k".repeat(CONFIRMATION_TARGET_MAX_CHARACTERS + 1)])).toBe("over-bound");
+    expect(targets([""])).toBe("empty");
+    for (const [name, typed] of [
+      ["no type", { text: "k" }],
+      ["an unknown type", { type: "name", text: "k" }],
+      ["a text ask with targets", { type: "text", text: "k", targets: [] }],
+      ["a name ask with a text", { type: "connection-name", targets: [], text: "k" }],
+      ["a text that is no text", { type: "text", text: 1 }],
+      ["targets that are no list", { type: "connection-name", targets: "k" }],
+      ["a target that is no text", { type: "connection-name", targets: [1] }],
+      ["undefined", undefined],
+      ["a text", "k"],
+    ] as const) {
+      const answer = { kind: "operations", operations: ["del"], typed };
+      expect({ name, verdict: reading(answer) }).toEqual({ name, verdict: "wrong-form" });
+    }
+
+    // A refusal's sentence is 1 to 2,000 code units on one line, with no control and no format character.
+    const sentence = (text: unknown) => reading({ kind: "refusal", sentence: text });
+    expect(sentence("x".repeat(CONFIRMATION_REFUSAL_MAX_CHARACTERS))).toBe("read");
+    expect(sentence("x".repeat(CONFIRMATION_REFUSAL_MAX_CHARACTERS + 1))).toBe("over-bound");
+    expect(sentence("")).toBe("empty");
+    expect(sentence(1)).toBe("wrong-form");
+    expect(sentence("Refused\nhere.")).toBe("control-character");
+    expect(sentence("Refused\u202ehere.")).toBe("format-character");
+    expect(sentence("Refused\u2028here.")).toBe("format-character");
+
+    // Any other value, key or member of another kind is of another form, and a getter is never called.
+    let getterCalls = 0;
+    const getterOperations = { kind: "operations" };
+    Object.defineProperty(getterOperations, "operations", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return [];
+      },
+    });
+    const getterKind = {};
+    Object.defineProperty(getterKind, "kind", {
+      enumerable: true,
+      get() {
+        getterCalls += 1;
+        return "unreadable";
+      },
+    });
+    class Reading {
+      readonly kind = "unreadable";
+    }
+    for (const [name, answer] of [
+      ["a number", 42],
+      ["null", null],
+      ["undefined", undefined],
+      ["a list", [{ kind: "unreadable" }]],
+      ["a String object", new String("unreadable")],
+      ["a class instance", new Reading()],
+      ["an unknown kind", { kind: "asks" }],
+      ["no kind", { operations: [] }],
+      ["an extra key", { kind: "unreadable", note: "x" }],
+      ["an operations reading with no operations", { kind: "operations" }],
+      ["a refusal with no sentence", { kind: "refusal" }],
+      ["a refusal beside operations", { kind: "refusal", sentence: "No.", operations: [] }],
+      ["a getter member", getterOperations],
+      ["a getter kind", getterKind],
+    ] as const) {
+      expect({ name, verdict: reading(answer) }).toEqual({ name, verdict: "wrong-form" });
+    }
+    expect(getterCalls).toBe(0);
+    expect(reading(Promise.resolve({ kind: "unreadable" }))).toBe("thenable");
+  });
+
   test("a statistics builder's answer is copied into Studio's own map of frozen plain objects, held to the rows it was handed", () => {
     const rows = [{ t: "a" }, { t: "b" }, { t: "c" }];
     const answer = new Map([
@@ -520,7 +682,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(14);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(15);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {

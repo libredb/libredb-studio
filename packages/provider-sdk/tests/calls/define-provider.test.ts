@@ -1438,6 +1438,38 @@ describe("the function table", () => {
     ).toEqual([refusal("function-undeclared", "/functions/exampledb/redactionReader", { key: "redactionReader" })]);
   });
 
+  test("a confirmation reader a statement language names is a function of its engine's table", () => {
+    const READER_AT = "/manifest/engines/0/statementLanguageData/confirmation/function";
+    const withReader = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].statementLanguageData = {
+            confirmation: { reader: "package-function", function: "confirmationReader" },
+            agent: null,
+          };
+        });
+        r.functions = { exampledb: { confirmationReader: () => ({ kind: "unreadable" }) } };
+        change(r);
+      });
+
+    expect(checkProviderModule(withReader())).toEqual([]);
+    expect(checkProviderModule(withReader((r) => delete r.functions.exampledb.confirmationReader))).toEqual([
+      refusal("function-missing", READER_AT),
+    ]);
+    expect(
+      checkProviderModule(withReader((r) => (r.functions.exampledb.confirmationReader = "confirmationReader"))),
+    ).toEqual([refusal("function-not-a-function", "/functions/exampledb/confirmationReader")]);
+    expect(
+      checkProviderModule(
+        withReader(
+          (r) => (r.manifest.engines[0].statementLanguageData.confirmation = { reader: "names-no-operation" }),
+        ),
+      ),
+    ).toEqual([
+      refusal("function-undeclared", "/functions/exampledb/confirmationReader", { key: "confirmationReader" }),
+    ]);
+  });
+
   test("a function inherited from an object's prototype is never the export of a name the manifest states", () => {
     const named = sqlRecord((r) => {
       r.manifest.engines[0].agent.overlay.dialect.catalogRead.declaredSchema = "toString";

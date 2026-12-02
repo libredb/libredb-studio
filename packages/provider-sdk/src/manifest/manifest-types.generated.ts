@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "11026ecc91d560855b52539baf975d2d2f24cc8336a5ef81e17f8e7e59af9454";
+export const MANIFEST_SCHEMA_SHA256 = "71a8c1bf4b993d8f3d3100f570d1ee9f93820332cb52f581934dc3cca069af7e";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -966,10 +966,11 @@ export type StatementLanguageData = {
   readonly agent: StatementLanguageAgent;
 } | null;
 
-/** What the confirmation gate reads of a statement in the language, as data only. operations: the operations that ask a confirmation, under the console-route reader the route classes that ask. reader: the kind of core's reader that names the operations a statement runs. decidesAlone: true where the reader's answer is the gate's whole answer. safetyAnalysis: true where Studio may send the language's statements to the AI safety analysis. maxTextBytes: the most UTF-8 bytes a statement may hold, or null where the language bounds none. */
+/** What the confirmation gate reads of a statement in the language. operations: the operations that ask a confirmation, under the console-route reader the route classes that ask. reader: the kind of reader that names the operations a statement runs, one of core's or the package's own. function: the package's confirmation reader at the function table, stated exactly where reader is package-function. decidesAlone: true where the reader's answer is the gate's whole answer. safetyAnalysis: true where Studio may send the language's statements to the AI safety analysis. maxTextBytes: the most UTF-8 bytes a statement may hold, or null where the language bounds none. */
 export interface StatementConfirmation {
   readonly operations: readonly OperationName[];
   readonly reader: OperationReaderKind;
+  readonly function?: FunctionName;
   readonly decidesAlone: boolean;
   readonly safetyAnalysis: boolean;
   readonly maxTextBytes: number | null;
@@ -1217,8 +1218,8 @@ export interface AgentRequestRefusedNames {
 /** An operation a statement runs: words separated by single spaces, each a letter, then letters, digits, underscores, dots, colons or hyphens. */
 export type OperationName = string;
 
-/** One of core's engine-neutral readers of the operations a statement runs. names-no-operation: the language is a request language whose statements name no operation, so the reader names none. console-route: the language is the console the same engine states as data (editor.language.consoleData), and the reader names the class of the one route a statement matches, read with the console's own grammar; it names nothing, so the gate asks, for a statement the grammar refuses, whose path parameter, decoded, is not one plain segment, or whose canonical form, each path parameter percent-encoded from its decoded value as a package sends it, matches another route. Under console-route, operations lists exactly the route classes other than read that ask, every such class a route of the table states among them, and maxTextBytes is the dialect's maxTextBytes. */
-export type OperationReaderKind = "names-no-operation" | "console-route";
+/** The reader of the operations a statement runs: one of core's engine-neutral readers, or the package's own. names-no-operation: the language is a request language whose statements name no operation, so the reader names none. console-route: the language is the console the same engine states as data (editor.language.consoleData), and the reader names the class of the one route a statement matches, read with the console's own grammar; it names nothing, so the gate asks, for a statement the grammar refuses, whose path parameter, decoded, is not one plain segment, or whose canonical form, each path parameter percent-encoded from its decoded value as a package sends it, matches another route. Under console-route, operations lists exactly the route classes other than read that ask, every such class a route of the table states among them, and maxTextBytes is the dialect's maxTextBytes. package-function: the function the package's table exports by the name function states, which Studio calls on its server only, handed the statement alone, and whose answer names only operations the language lists; Studio calls it only for a text of at most the SDK's CONFIRMATION_TEXT_MAX_BYTES and within maxTextBytes, only where the engine's register row reviewed the language data, and asks for a confirmation of every statement it is not called for, every failure of the call among them. */
+export type OperationReaderKind = "names-no-operation" | "console-route" | "package-function";
 
 /** The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans, its query dialect, the language its tabs are written and rendered in, and, where it states one, the pattern of the statements after which its object tree is re-read. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl and the SQL generator forms sqlGenerators. */
 export interface Editor {
