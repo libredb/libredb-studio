@@ -17,6 +17,7 @@ import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.g
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
 import type { ConsoleData } from "@libredb/provider-sdk/manifest";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import { formatConsole } from "@/lib/db/console/format";
 import { registerConsoleLanguage } from "@/lib/editor/console-language";
 import { declaredConsoleLanguage } from "./declared-console";
 import { JSON_EDITOR_LANGUAGE } from "./json";
@@ -166,16 +167,23 @@ export function composeEditorLanguages<Id extends string>(
   >;
 }
 
-/** The frozen row of a console stated as data under `monacoId`: its console language and its accent, no code. */
+/**
+ * The frozen row of a console stated as data under `monacoId`: its console language, its accent, and the console
+ * formatter bound to its dialect where a route of the data takes a body, since Format re-indents a body and leaves
+ * every other byte as typed. A console whose routes all take none has nothing to format, so no Format button.
+ */
 function declaredContribution(
   monacoId: string,
   data: ConsoleData,
   accent: string,
 ): Readonly<EditorLanguageContribution> {
+  const language = declaredConsoleLanguage(monacoId, data);
+  const formats = data.routes.some((route) => route.body !== "none");
   return Object.freeze<EditorLanguageContribution>({
     monacoId,
-    console: declaredConsoleLanguage(monacoId, data),
+    console: language,
     accent,
+    ...(formats ? { format: (text: string) => formatConsole(language.spec, text) } : {}),
   });
 }
 
@@ -207,8 +215,9 @@ export function registerEditorLanguages(
  * The consoles the served engines of `catalog` state as data, as rows `registerEditorLanguages` registers, keyed by
  * Monaco id in catalog order: each served engine whose entry states `editor.language.consoleData`, under its tab
  * editor's Monaco id, where `EDITOR_LANGUAGES` holds no row for that id. A held id's row is composed from the same
- * declaration, and the server's catalog refuses a package that states it otherwise. A package console has no formatter
- * and no completion row: its route completion is registered with its console language.
+ * declaration, and the server's catalog refuses a package that states it otherwise. A package console formats as a
+ * console stated as data does (`declaredContribution`), and has no completion row: its route completion is registered
+ * with its console language.
  *
  * @throws {Error} Naming the id and both engines, where two served engines state one console id with different facts,
  * which the server's catalog refuses before it serves them, so a host defect.
@@ -252,9 +261,18 @@ export function registerEditorCompletions(
   return contributionOf(language)?.completions?.(monaco, context);
 }
 
-/** The formatter of `language`, or undefined where it has none: the tab then has no Format button. */
-export function formatterForLanguage(language: EditorLanguage): EditorLanguageContribution["format"] {
-  return contributionOf(language)?.format;
+/**
+ * The formatter of `language`, or undefined where it has none: the tab then has no Format button. A language
+ * `EDITOR_LANGUAGES` holds answers from its row; any other answers from the row `declared` holds under its id, the
+ * consoles the page's catalog states as data (`declaredConsoleLanguages`).
+ */
+export function formatterForLanguage(
+  language: EditorLanguage,
+  declared: Readonly<Record<string, EditorLanguageContribution>> = {},
+): EditorLanguageContribution["format"] {
+  const held = contributionOf(language);
+  if (held !== undefined) return held.format;
+  return Object.hasOwn(declared, language) ? declared[language].format : undefined;
 }
 
 /**

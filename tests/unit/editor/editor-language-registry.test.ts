@@ -32,7 +32,13 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import type { EditorLanguage as TabEditorLanguage } from "@/lib/editor/tab-language";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
-import { QDRANT_ROUTES, QDRANT_STAND_IN } from "../../helpers/console-stand-ins";
+import {
+  consoleDataOf,
+  QDRANT_ROUTES,
+  QDRANT_STAND_IN,
+  type RouteTableJson,
+  standInRoutes,
+} from "../../helpers/console-stand-ins";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
@@ -268,6 +274,7 @@ describe("a console stated as data", () => {
         ],
       },
       accent,
+      format: expect.any(Function),
     });
     // The spec's members in ConsoleDialectSpec's order, the id first, and every object and list frozen.
     expect(Object.keys(composed.gamma.console?.spec ?? {})).toEqual([
@@ -517,6 +524,58 @@ describe("the formatters", () => {
     expect(formatterForLanguage("milvus")?.(milvus)).toBe(formatConsole(MILVUS_CONSOLE, milvus));
     const qdrant = 'POST /collections/docs/points/scroll\n{"limit":1,"with_payload":true}';
     expect(formatterForLanguage("qdrant")?.(qdrant)).toBe(formatConsole(QDRANT_CONSOLE, qdrant));
+  });
+
+  test("a console stated as data formats with the console formatter where a route takes a body, and has no formatter where none does", () => {
+    const qdrantV1 = JSON.parse(
+      readFileSync(join(import.meta.dir, "..", "..", "fixtures", "vector", "routes", "qdrant-v1.json"), "utf8"),
+    ) as RouteTableJson;
+    const spec = { ...QDRANT_STAND_IN, maxTextBytes: 1_048_576 };
+    const bodied = consoleDataOf(
+      spec,
+      standInRoutes(qdrantV1, () => "read"),
+    );
+    const bodiless = { ...bodied, routes: bodied.routes.filter((route) => route.body === "none") };
+    expect(bodied.routes.some((route) => route.body !== "none")).toBe(true);
+    expect(bodiless.routes.length).toBeGreaterThan(0);
+
+    const composed = composeEditorLanguages(
+      {
+        bodied: { accent: "border-hue-teal/40", console: true, consoleData: bodied },
+        bodiless: { accent: "border-hue-blue/40", console: true, consoleData: bodiless },
+      },
+      {},
+    );
+    const text =
+      'POST /collections/docs/points/scroll\n{"limit":1,"filter":{"must":[{"key":"a","match":{"value":2}}]}}';
+    expect(composed.bodied.format?.(text)).toBe(formatConsole({ ...spec, id: "bodied" }, text));
+    expect(composed.bodied.format?.(text)).not.toBe(text);
+    expect(composed.bodiless.format).toBeUndefined();
+
+    const monacoId = "acme-request";
+    const { catalog } = plantedEditorEngine({
+      console: { monacoId, accent: "border-hue-teal/40", consoleData: bodied },
+    });
+    const declared = declaredConsoleLanguages(catalog);
+    expect(formatterForLanguage(monacoId as EditorLanguage, declared)?.(text)).toBe(
+      formatConsole({ ...spec, id: monacoId }, text),
+    );
+    expect(formatterForLanguage(monacoId as EditorLanguage)).toBeUndefined();
+    // A text the grammar refuses is refused by name, so the editor leaves it as written.
+    expect(() =>
+      formatterForLanguage(monacoId as EditorLanguage, declared)?.('POST /collections/docs/points/scroll\n{"a": 1,}'),
+    ).toThrow(ConsoleRefusal);
+    // A row Studio holds answers before the catalog's rows.
+    expect(formatterForLanguage("qdrant", { qdrant: declared[monacoId] })).toBe(EDITOR_LANGUAGES.qdrant.format);
+
+    const stated = BUNDLED_EDITOR_LANGUAGES.mtconnect.consoleData;
+    if (stated === undefined) throw new Error("MTConnect states no console data");
+    const bodilessEngine = plantedEditorEngine({
+      console: { monacoId, accent: "border-hue-teal/40", consoleData: stated },
+    });
+    expect(
+      formatterForLanguage(monacoId as EditorLanguage, declaredConsoleLanguages(bodilessEngine.catalog)),
+    ).toBeUndefined();
   });
 
   test("answers none for a language without one, and for an id that is no key", () => {
