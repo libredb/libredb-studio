@@ -158,12 +158,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("neo4j", BUNDLED_FENCE_TAGS)).toBe("neo4j");
   });
 
-  test("qdrant has no alias: json, http and rest name other things, so none of them names Qdrant (vector-family spec 6.7)", () => {
-    for (const tag of ["json", "http", "rest"]) expect(fenceTagEngine(tag, BUNDLED_FENCE_TAGS)).not.toBe("qdrant");
-    expect(fenceTagEngine("qdrant", BUNDLED_FENCE_TAGS)).toBe("qdrant");
-    expect(isQueryFenceTag("qdrant", BUNDLED_FENCE_TAGS)).toBe(true);
-  });
-
   test("influxql names influxdb, the only type-id that runs InfluxQL; flux names nothing and is no query tag", () => {
     // The `promql` rule: InfluxQL is a language, and `influxdb3` runs SQL, so a ```influxql block on
     // any other connection was written for another engine.
@@ -182,12 +176,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("rediscli", BUNDLED_FENCE_TAGS)).toBe("redis");
     expect(isQueryFenceTag("rediscli", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("redis", BUNDLED_FENCE_TAGS)).toBe("redis");
-  });
-
-  test("qdrantapi names qdrant, the agent's name for the only request language qdrant runs", () => {
-    expect(fenceTagEngine("qdrantapi", BUNDLED_FENCE_TAGS)).toBe("qdrant");
-    expect(isQueryFenceTag("qdrantapi", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("qdrant", BUNDLED_FENCE_TAGS)).toBe("qdrant");
   });
 
   test("libredbkv names libredb, the agent's name for the only command language libredb runs", () => {

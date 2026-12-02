@@ -46,7 +46,6 @@ pinMcpTestEnvironment();
 const RUN_KUBECTL_READ_ARM = mcpStatementArm("run_kubectl_read");
 const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
-const RUN_QDRANT_READ_ARM = mcpStatementArm("run_qdrant_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
 const RUN_RABBITMQ_READ_ARM = mcpStatementArm("run_rabbitmq_read");
@@ -204,12 +203,6 @@ describe("the tool descriptions", () => {
     expect(RUN_LIBREDB_READ_ARM.description).toContain("Runs on LibreDB; other engines refuse it.");
     expect(RUN_LIBREDB_READ_ARM.description).toContain("The file's own internal catalog keys are never answered.");
     expect(RUN_LIBREDB_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_qdrant_read names Qdrant, the one engine its handler gates on, and says its answers are metadata only", () => {
-    expect(RUN_QDRANT_READ_ARM.description).toContain("Runs on Qdrant; other engines refuse it.");
-    expect(RUN_QDRANT_READ_ARM.description).toContain("names, counts and flags only, never a stored payload or vector");
-    expect(RUN_QDRANT_READ_ARM.description).toContain("this tool takes no offset");
   });
 
   test("run_opcua_read names OPC UA, its three reads, the units, the read roots and the two facts an answer reveals", () => {

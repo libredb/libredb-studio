@@ -285,24 +285,6 @@ describe("POST /api/agent/classify", () => {
     });
   });
 
-  test("a Qdrant connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:points", name: "Points", type: "qdrant" });
-
-    const res = await POST(
-      classifyRequest({
-        objective: "how many points each collection holds",
-        connectionId: "seed:points",
-        mode: "agent",
-      }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("how many points each collection holds", {
-      statementLanguage: "qdrantapi",
-      workflows: openWorkflows("agent", legacyAgentEngine("qdrant")),
-    });
-  });
-
   test("a Neo4j connection is classified in its own family's terms", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:graph", name: "Graph", type: "neo4j" });
 

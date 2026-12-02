@@ -954,20 +954,6 @@ describe("createDatabaseProvider", () => {
     expect(sent).toEqual(["SELECT 1"]);
   });
 
-  test("the execution context rides along to qdrant: a keyless agent open is refused before any request", async () => {
-    // Port 1 on loopback answers nothing, so an open that dialled would fail as unreachable, not as this refusal.
-    const conn = makeConnection("qdrant", { host: "127.0.0.1", port: 1, user: "", password: "" });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const error = await profiled.connect().then(
-      () => undefined,
-      (failure: unknown) => failure,
-    );
-    expect(error).toBeInstanceOf(ExecutionProfileError);
-    expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_SERVER_UNENFORCED");
-    const operations = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: false });
-    await expect(operations.connect()).rejects.not.toBeInstanceOf(ExecutionProfileError);
-  });
-
   test("the execution context rides along to neo4j: queryReadOnly answers only under the agent profile", async () => {
     const conn = makeConnection("neo4j", {
       port: 17687,
@@ -1221,26 +1207,6 @@ describe("createDatabaseProvider", () => {
     expect(() => assertReadOnlyHonoured(conn)).not.toThrow();
     const provider = await createDatabaseProvider(conn);
     expect(provider.type).toBe("neo4j");
-  });
-
-  test('creates provider for type "qdrant"', async () => {
-    // No user and no database: Qdrant has neither. The constructor validates nothing and opens nothing, as
-    // etcd's, so the provider is built, and declares its language, its dialect and its read-only enforcement,
-    // with no Qdrant running.
-    const conn = makeConnection("qdrant", { port: 6333, user: undefined, database: undefined });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider.type).toBe("qdrant");
-    expect(provider.getCapabilities().queryLanguage).toBe("json");
-    expect(provider.getCapabilities().queryDialect).toBe("qdrant");
-    expect(summarizeWriteReach(provider.getCapabilities().writeReach)).toBe("none");
-    expect(provider.getCapabilities().supportsMaintenance).toBe(false);
-    expect(provider.isConnected()).toBe(false);
-  });
-
-  test("a qdrant connection with readOnly: true is built, since its provider keeps the mode (vector-family spec 4.4)", async () => {
-    const conn = { ...makeConnection("qdrant", { port: 6333, user: undefined, database: undefined }), readOnly: true };
-    expect(() => assertReadOnlyHonoured(conn)).not.toThrow();
-    expect((await createDatabaseProvider(conn)).type).toBe("qdrant");
   });
 
   test('creates provider for type "oxia"', async () => {
@@ -4568,24 +4534,6 @@ describe("acquireExecutionProfileProvider", () => {
           connect.mockRestore();
         }
       });
-    });
-
-    test.each(["qdrant"])("%s takes the agent's token alone and refuses an agent user", async (type) => {
-      const base = makeConnection(type, { id: `${type}-agent`, user: undefined, port: 6333 });
-      const connect = await connectStubbed(base);
-      try {
-        const agent = await acquireExecutionProfileProvider(
-          { ...base, agentPassword: "agent-key" },
-          "agent-operations",
-        );
-        expect(agent.config.password).toBe("agent-key");
-
-        const error = await refusal({ ...base, id: `${type}-agent-user`, agentUser: "a", agentPassword: "agent-key" });
-        expect(error.message).toContain("takes the agent's token alone");
-        expect(connect).toHaveBeenCalledTimes(1);
-      } finally {
-        connect.mockRestore();
-      }
     });
 
     /** Spies `getCapabilities` on the prototype of `conn`'s provider so the built provider declares `form`. */

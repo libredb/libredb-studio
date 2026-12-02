@@ -530,7 +530,7 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "Milvus receives the password or token on every call, so a password needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection.",
     },
   },
-  // Mirrored from the real entry (vector-family spec 6.2); tests/unit/lib/db-ui-config.test.ts pins the real one.
+  // Mirrored from the real entry (vector-family spec 6.2); tests/unit/db/qdrant/declared-facts.test.ts pins it.
   qdrant: {
     fieldLabels: { password: "API key or JWT" },
     fieldHints: {
