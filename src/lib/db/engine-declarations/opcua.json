@@ -10,7 +10,42 @@
       "securityMode",
       "serverCertificateThumbprint"
     ],
-    "declaredFields": [],
+    "declaredFields": [
+      {
+        "name": "securityMode",
+        "class": "identity",
+        "cacheKey": true,
+        "resolvable": false,
+        "fingerprint": false,
+        "agentIdentity": false,
+        "dialog": {
+          "control": {
+            "kind": "select",
+            "offerNone": false
+          },
+          "save": "trimmed",
+          "icon": "shield"
+        }
+      },
+      {
+        "name": "serverCertificateThumbprint",
+        "class": "identity",
+        "cacheKey": true,
+        "resolvable": false,
+        "fingerprint": false,
+        "agentIdentity": false,
+        "dialog": {
+          "control": {
+            "kind": "text",
+            "typing": "unchecked",
+            "monospace": true,
+            "numeric": false
+          },
+          "save": "trimmed",
+          "icon": "shield"
+        }
+      }
+    ],
     "defaults": {
       "port": 4840
     },
@@ -110,7 +145,25 @@
         }
       ],
       "placement": [],
-      "options": [],
+      "options": [
+        {
+          "field": "securityMode",
+          "choices": [
+            {
+              "value": "SignAndEncrypt",
+              "label": "SignAndEncrypt"
+            },
+            {
+              "value": "Sign",
+              "label": "Sign"
+            },
+            {
+              "value": "None",
+              "label": "None"
+            }
+          ]
+        }
+      ],
       "shownWhen": [],
       "absentValues": []
     },

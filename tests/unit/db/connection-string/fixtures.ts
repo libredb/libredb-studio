@@ -1,6 +1,6 @@
 import { ENGINE_URI_SCHEMES, parseConnectionString } from "@/lib/connection-string-parser";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { SeedConnectionSchema } from "@/lib/seed/types";
+import { SeedConfigSchema, SeedConnectionSchema } from "@/lib/seed/types";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -73,6 +73,16 @@ export function seedBase(type: DatabaseType): Record<string, unknown> {
 export function seedIssues(input: Record<string, unknown>): { path: PropertyKey[]; message: string }[] {
   const result = SeedConnectionSchema.safeParse(input);
   return result.success ? [] : result.error.issues.map(({ path, message }) => ({ path, message }));
+}
+
+/**
+ * A seed file's issues for its one entry `input` as `{ path, message }`, in issue order, each path from the entry's own
+ * members, as `seedIssues` gives them: a field an engine declares for itself is no member of the core connection
+ * schema, so only the file's schema of an entry's engine reads it, and refuses it on another engine's entry.
+ */
+export function seedFileIssues(input: Record<string, unknown>): { path: PropertyKey[]; message: string }[] {
+  const result = SeedConfigSchema.safeParse({ version: "1", connections: [input] });
+  return result.success ? [] : result.error.issues.map(({ path, message }) => ({ path: path.slice(2), message }));
 }
 
 function schemeLine(key: string): string {

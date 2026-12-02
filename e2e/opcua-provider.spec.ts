@@ -45,19 +45,15 @@ test.describe("OPC UA in the connection dialog", () => {
     await expect(dialog.getByText("Connection String", { exact: true })).toHaveCount(0);
   });
 
-  test("draws the security mode as three buttons and the certificate pin as a box", async ({ page }) => {
+  test("draws the security mode as a select of three choices and the certificate pin as a box", async ({ page }) => {
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByRole("button", { name: "OPC UA", exact: true }).click();
 
     await expect(dialog.getByText("Security mode", { exact: true })).toBeVisible();
-    for (const mode of ["None", "Sign", "SignAndEncrypt"]) {
-      await expect(dialog.getByRole("button", { name: mode, exact: true })).toBeVisible();
-    }
-    // SignAndEncrypt is the standing choice, because that is what an empty field means.
-    await expect(dialog.getByRole("button", { name: "SignAndEncrypt", exact: true })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    const mode = dialog.locator("select#securityMode");
+    await expect(mode.locator("option")).toHaveText(["SignAndEncrypt", "Sign", "None"]);
+    // SignAndEncrypt is the standing choice, because that is the mode the provider reads an absent one as.
+    await expect(mode).toHaveValue("SignAndEncrypt");
     await expect(dialog.getByText("Server certificate", { exact: true })).toBeVisible();
     await expect(dialog.locator("#serverCertificateThumbprint")).toBeVisible();
   });

@@ -1037,8 +1037,6 @@ const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   namespaces: field,
   apiPath: field,
   tlsServerName: field,
-  securityMode: field,
-  serverCertificateThumbprint: field,
   schema: field,
   role: field,
   authSource: field,

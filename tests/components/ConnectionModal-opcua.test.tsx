@@ -1,12 +1,14 @@
 import "../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { randomUUID } from "node:crypto";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
 import { getDBConfig } from "@/lib/db-ui-config";
+import type { DatabaseConnection } from "@/lib/types";
 
 /**
  * The OPC UA entry's own two fields, in the real dialog (#1677).
@@ -18,7 +20,8 @@ import { getDBConfig } from "@/lib/db-ui-config";
  * reads the controls out of the DOM.
  *
  * The security mode is chosen rather than typed, because there are exactly three and a typo would
- * otherwise be refused at connect time; the pin is a text box, because a thumbprint is pasted.
+ * otherwise be refused at connect time; the pin is a text box, because a thumbprint is pasted. Both are fields OPC UA's
+ * declaration declares for itself: the mode a select of its three declared choices, strongest first, the pin a box.
  */
 
 // The dialog's banners animate in; happy-dom cancels an animation still running when the test ends.
@@ -30,6 +33,55 @@ function openOpcua(): void {
   render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: "OPC UA" }));
 }
+
+/** The security mode's select. */
+const modeSelect = () => document.getElementById("securityMode") as HTMLSelectElement;
+
+/** The members a saved connection holds, read by name: the mode and the pin are no core type's members. */
+const membersOf = (connection: DatabaseConnection | undefined) => connection as unknown as Record<string, unknown>;
+
+/**
+ * The dialog opened on OPC UA, or on `editConnection`, the endpoint typed for a new one, `choose` run, and its Save
+ * pressed; resolves the connection it saved.
+ */
+async function saveOpcua(
+  editConnection?: DatabaseConnection,
+  choose: () => void = () => {},
+): Promise<DatabaseConnection | undefined> {
+  const saved: DatabaseConnection[] = [];
+  render(
+    <ConnectionModal
+      isOpen
+      onClose={() => {}}
+      onConnect={(connection) => {
+        saved.push(connection);
+      }}
+      onTestConnection={async () => ({ success: true })}
+      {...(editConnection === undefined ? {} : { editConnection })}
+    />,
+  );
+  if (editConnection === undefined) {
+    fireEvent.click(screen.getByRole("button", { name: "OPC UA" }));
+    fireEvent.change(document.getElementById("host") as HTMLInputElement, {
+      target: { value: "opc.tcp://plc.example.net:4840/" },
+    });
+  }
+  choose();
+  fireEvent.click(screen.getByRole("button", { name: /Establish Connection|Save Changes/ }));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  return saved[0];
+}
+
+/** A stored OPC UA connection holding `extra`, for the dialog's Edit. */
+const storedPlant = (extra: Record<string, unknown> = {}) =>
+  ({
+    id: "plant-1",
+    name: "Plant",
+    type: "opcua",
+    host: "opc.tcp://plc.example.net:4840/",
+    createdAt: new Date(0),
+    ...extra,
+  }) as unknown as DatabaseConnection;
 
 describe("the OPC UA entry in the connection dialog", () => {
   test("is offered as its own driver, with the endpoint URL in the Host box", () => {
@@ -50,7 +102,7 @@ describe("the OPC UA entry in the connection dialog", () => {
    * reader who picked OPC UA and pressed Test Connection was refused for a value they never typed.
    */
   /* The chosen engine is said, not only tinted: a screen reader was told nothing about which of the
-   * 33 cards is active. The security-mode buttons below already answer this way. */
+   * 33 cards is active. */
   test("the engine grid says which card is chosen", () => {
     openOpcua();
 
@@ -86,24 +138,62 @@ describe("the OPC UA entry in the connection dialog", () => {
     expect(host().value).toBe("plc.example.net");
   });
 
-  test("draws the security mode as three buttons, with SignAndEncrypt the standing choice", () => {
+  test("draws the security mode as a select of three choices, with SignAndEncrypt the standing choice", () => {
     openOpcua();
-    for (const mode of ["None", "Sign", "SignAndEncrypt"]) {
-      expect(screen.getByRole("button", { name: mode })).toBeDefined();
-    }
-    // Nothing typed yet, and the connection reader's own default is SignAndEncrypt, so that is the
-    // one drawn as chosen: a dialog that showed none would read as "no mode decided".
-    expect(screen.getByRole("button", { name: "SignAndEncrypt" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "None" }).getAttribute("aria-pressed")).toBe("false");
+    const select = modeSelect();
+    expect(select.tagName).toBe("SELECT");
+    // The three modes, strongest first, and no None choice that stores nothing beside the mode None.
+    expect(Array.from(select.options).map((option) => [option.value, option.text])).toEqual([
+      ["SignAndEncrypt", "SignAndEncrypt"],
+      ["Sign", "Sign"],
+      ["None", "None"],
+    ]);
+    // Nothing chosen yet, and the connection reader's own default is SignAndEncrypt, so that is the one shown: a
+    // dialog that showed none would read as "no mode decided".
+    expect(select.value).toBe("SignAndEncrypt");
   });
 
-  test("choosing None moves the choice, which is what a reader needs for an unsecured server", () => {
+  test("choosing None moves the choice, which is what a reader needs for an unsecured server", async () => {
     openOpcua();
-    fireEvent.click(screen.getByRole("button", { name: "None" }));
-    expect(screen.getByRole("button", { name: "None" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "SignAndEncrypt" }).getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(screen.getByRole("button", { name: "Sign" }));
-    expect(screen.getByRole("button", { name: "Sign" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.change(modeSelect(), { target: { value: "None" } });
+    expect(modeSelect().value).toBe("None");
+    fireEvent.change(modeSelect(), { target: { value: "Sign" } });
+    expect(modeSelect().value).toBe("Sign");
+    cleanup();
+    const saved = await saveOpcua(undefined, () => fireEvent.change(modeSelect(), { target: { value: "None" } }));
+    expect(membersOf(saved).securityMode).toBe("None");
+  });
+
+  /*
+   * A SELECT WRITES WHAT IT SHOWS: a new form shows SignAndEncrypt and a save writes it, the mode the provider reads an
+   * absent one as, so a saved connection states the mode its channel uses.
+   */
+  test("a connection saved without touching the mode states SignAndEncrypt", async () => {
+    expect(membersOf(await saveOpcua()).securityMode).toBe("SignAndEncrypt");
+  });
+
+  test("an edit of a connection holding Sign shows Sign, and one with no mode shows SignAndEncrypt", () => {
+    render(
+      <ConnectionModal
+        isOpen
+        onClose={() => {}}
+        onConnect={() => {}}
+        editConnection={storedPlant({ securityMode: "Sign" })}
+      />,
+    );
+    expect(modeSelect().value).toBe("Sign");
+    cleanup();
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} editConnection={storedPlant()} />);
+    expect(modeSelect().value).toBe("SignAndEncrypt");
+  });
+
+  test("the pin is saved trimmed, and left out when the box is empty", async () => {
+    const pin = `${randomUUID()}${randomUUID()}`.replaceAll("-", "");
+    expect(
+      membersOf(await saveOpcua(storedPlant({ serverCertificateThumbprint: ` ${pin} ` }))).serverCertificateThumbprint,
+    ).toBe(pin);
+    cleanup();
+    expect(Object.hasOwn(membersOf(await saveOpcua()), "serverCertificateThumbprint")).toBe(false);
   });
 
   test("draws the certificate pin as a box, and keeps what is typed into it", () => {

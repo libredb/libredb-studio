@@ -12,19 +12,19 @@
  * and both containers, Kafka records with each mechanism and with none, an editable copy of a Kafka seed, a record of
  * another engine holding a SASL mechanism, a record of a type naming no engine, OPC UA records with each security
  * mode, with none, with a server certificate pin alone, with both fields the empty text and behind an SSH tunnel that
- * pins its own bastion's key, an editable copy of an OPC UA seed, two records of another engine holding an OPC UA
- * security mode or a server certificate pin, and five records whose answer is
- * expected to change: a stray text key outside DatabaseConnection on a served engine, which is now secret, and the
- * records of another engine holding a SASL mechanism, an AMQP port, a register map or a host key pin, which Kafka,
- * RabbitMQ, Modbus and NETCONF now declare for themselves, so each is a stray text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
+ * pins its own bastion's key, an editable copy of an OPC UA seed, and seven records whose answer is expected to change:
+ * a stray text key outside DatabaseConnection on a served engine, which is now secret, and the records of another
+ * engine holding a SASL mechanism, an AMQP port, a register map, a host key pin, a security mode or a server
+ * certificate pin, which Kafka, RabbitMQ, Modbus, NETCONF and OPC UA now declare for themselves, so each is a stray
+ * text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
  * only Kafka classifies the field, and opens as on the base once it is; so is a Modbus record, which holds its register
  * map, while Modbus's package is not served, and a RabbitMQ record that holds its AMQP port, while RabbitMQ's package
  * is not served. Each record is read
  * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
  * rows. For each Kafka, RabbitMQ, Modbus, NETCONF and OPC UA record the capture also kept the base's server fingerprint, agent
  * identity and provider cache key of its plaintext record (`frames`), Kafka's bundled package admitted, which the record
- * opened today must answer, except the provider cache key of a NETCONF record holding a pin, which NETCONF's
- * declaration now frames in the key; the RabbitMQ, Modbus and NETCONF records include ones without their field, an editable copy
+ * opened today must answer, except the provider cache key of a NETCONF record holding a pin or an OPC UA record
+ * holding a mode or a pin, which each engine's declaration now frames in the key; the RabbitMQ, Modbus and NETCONF records include ones without their field, an editable copy
  * of a seed of each, a RabbitMQ copy holding a role, a sign-in method and a location, which the agent identity frames
  * after the AMQP port, and a NETCONF record behind an SSH tunnel that pins its own bastion's key. `seedCopies` holds,
  * for a RabbitMQ seed with a literal and a resolved AMQP port, a Modbus seed with a register map, two PostgreSQL seeds
@@ -33,7 +33,8 @@
  * Elasticsearch API key id, OPC UA seeds with a literal mode and pin, with neither, with every field OPC UA takes, with a
  * pin written as a reference, and with a mode outside the three modes, written as a reference or written as a number,
  * and PostgreSQL seeds carrying the mode Sign or a mode outside the three, the base's listed connection without its
- * creation time, or the issues the base refused the file with.
+ * creation time, or the issues the base refused the file with. The refusals of an OPC UA mode outside the three, or not
+ * text, and of a PostgreSQL seed's mode outside the three keep the base's path, each in today's sentence.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
@@ -121,6 +122,15 @@ const REGISTER_MAP_ID = "postgres-map";
 
 /** The fifth: another engine's record holding a host key pin, which NETCONF now declares for itself. */
 const HOST_KEY_PIN_ID = "postgres-pin";
+
+/**
+ * The sixth and seventh: another engine's records holding a security mode or a server certificate pin, which OPC UA now
+ * declares for itself, each with the field it holds.
+ */
+const OPCUA_FIELD_RECORDS = [
+  ["postgres-mode", "securityMode"],
+  ["postgres-thumbprint", "serverCertificateThumbprint"],
+] as const;
 
 const sha256Tagged = (text: string) => `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 const sha256Url = (text: string) => createHash("sha256").update(text, "utf8").digest("base64url");
@@ -227,18 +237,28 @@ const NETCONF_RECORDS = CORPUS.records.filter((record) => record.stored.type ===
 /** The corpus's OPC UA records, each with the frames the capture kept. */
 const OPCUA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "opcua");
 
-/** The corpus's OPC UA seed entries and the two PostgreSQL seeds carrying a security mode, in the capture's order. */
-const OPCUA_SEED_IDS = [
-  "plant-literal",
-  "plant-none",
-  "plant-every",
-  "plant-pin-reference",
-  "plant-mode-unknown",
-  "plant-mode-reference",
-  "plant-mode-number",
-  "pg-mode",
-  "pg-mode-unknown",
-] as const;
+/**
+ * The corpus's OPC UA seed entries and the two PostgreSQL seeds carrying a security mode whose answer is the base's, in
+ * the capture's order.
+ */
+const OPCUA_SEED_IDS = ["plant-literal", "plant-none", "plant-every", "plant-pin-reference", "pg-mode"] as const;
+
+/** The load's refusal of an OPC UA seed's mode outside the three choices its engine declares. */
+const undeclaredModeSentence = (id: string) =>
+  `Seed connection "${id}": securityMode is refused: it is not one of the choices the opcua engine declares for this field. Write one of the choices its connection dialog offers, or remove securityMode from this connection.`;
+
+/**
+ * The OPC UA seed entries whose refusal keeps the base's path in today's sentence: a mode outside the three choices OPC
+ * UA declares, or a reference, refused by the declared choice check; a mode that is not text, refused as a declared
+ * field is; and a PostgreSQL seed's mode outside the three, refused with OPC UA's seed-only sentence.
+ */
+const OPCUA_RESENTENCED_SEEDS: Readonly<Record<string, (id: string) => string>> = {
+  "plant-mode-unknown": (id) => undeclaredModeSentence(id),
+  "plant-mode-reference": (id) => undeclaredModeSentence(id),
+  "plant-mode-number": () => "Invalid input: expected string, received number",
+  "pg-mode-unknown": () =>
+    "securityMode is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove securityMode from this connection.",
+};
 
 /**
  * Holds today's answer for the corpus's seed entries `ids`, in the capture's order, to the base's: each entry's listed
@@ -312,9 +332,15 @@ describe("the stored-record corpus of the base", () => {
       install();
       const records = CORPUS.records.filter(
         (record) =>
-          ![STRAY_ID, MECHANISM_ID, AMQP_PORT_ID, REGISTER_MAP_ID, HOST_KEY_PIN_ID, ...unserved].includes(
-            record.stored.id as string,
-          ),
+          ![
+            STRAY_ID,
+            MECHANISM_ID,
+            AMQP_PORT_ID,
+            REGISTER_MAP_ID,
+            HOST_KEY_PIN_ID,
+            ...OPCUA_FIELD_RECORDS.map(([id]) => id),
+            ...unserved,
+          ].includes(record.stored.id as string),
       );
       expect(records.length).toBeGreaterThan(40);
       for (const record of records) {
@@ -511,6 +537,31 @@ describe("the stored-record corpus of the base", () => {
     }
   });
 
+  test("a record of another engine that holds a security mode or a server certificate pin no longer opens its sealed values, the sixth and seventh answers the corpus expects to change", () => {
+    for (const [id, field] of OPCUA_FIELD_RECORDS) {
+      const record = corpusRecord(id);
+      expect({ id, outside: record.keysOutsideTheRecordType }).toEqual({ id, outside: [] });
+      for (const install of [() => undefined, installBundledPackages]) {
+        install();
+        const answer = readBack(record);
+        // The field is a stray text key of a postgres record now, read as secret: out of the identity projection, so
+        // the digest every sealed value was bound to moves and the password no longer opens.
+        expect({ id, moved: answer.digest !== record.digest }).toEqual({ id, moved: true });
+        expect(JSON.parse(answer.identity)).toEqual(
+          Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== field)),
+        );
+        expect(answer.omitted).toEqual([
+          { id, path: "password", reason: "unopenable" },
+          { id, path: field, reason: "retired" },
+        ]);
+        expect(answer.openedSecrets).toEqual({});
+        expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+        expect(Object.hasOwn(answer.readable, field)).toBe(false);
+        forgetServerCatalog();
+      }
+    }
+  });
+
   test("a record of another engine that holds a register map has it omitted, the fourth answer the corpus expects to change", () => {
     const record = corpusRecord(REGISTER_MAP_ID);
     expect(record.keysOutsideTheRecordType).toEqual([]);
@@ -617,7 +668,7 @@ describe("the stored-record corpus of the base", () => {
     }
   });
 
-  test("each OPC UA record's fingerprint, agent identity and provider cache key are the base's, byte for byte", async () => {
+  test("each OPC UA record's fingerprint and agent identity are the base's, and its provider cache key is the base's where it holds neither a mode nor a pin and its own for each", async () => {
     expect(OPCUA_RECORDS.map((record) => record.stored.id)).toEqual([
       "corpus-opcua",
       "opcua-none",
@@ -634,10 +685,20 @@ describe("the stored-record corpus of the base", () => {
       for (const record of OPCUA_RECORDS) {
         const { opened } = readBack(record);
         const id = record.stored.id;
-        expect({ id, ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) }).toEqual({
+        expect({ id, ...(await frameRolesOf(opened)) }).toEqual({
           id,
-          ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
+          ...framesOf(record, "fingerprint", "agentIdentity"),
         });
+        // OPC UA's declaration frames a mode and a pin in the key wherever one is set, so a record holding one answers a
+        // key of its own and a cached provider opened under an earlier mode or pin is never handed to it; a record
+        // holding neither, or each as the empty text, keeps the base's key.
+        const key = await providerCacheKey(opened);
+        const base = framesOf(record, "providerKey");
+        const holds = ["securityMode", "serverCertificateThumbprint"].some(
+          (field) => typeof record.stored[field] === "string" && record.stored[field] !== "",
+        );
+        if (holds) expect({ id, key }).not.toEqual({ id, key: base.providerKey });
+        else expect({ id, key }).toEqual({ id, key: base.providerKey });
       }
       forgetServerCatalog();
     }
@@ -679,7 +740,19 @@ describe("the stored-record corpus of the base", () => {
     ]);
   });
 
-  test("each seed copy of an OPC UA seed is the base's", () => {
+  test("each seed copy of an OPC UA seed is the base's, and each refusal keeps its path", () => {
     expectSeedCopiesOfTheBase(OPCUA_SEED_IDS);
+    const changed = CORPUS.seedCopies.filter(({ entry }) => Object.hasOwn(OPCUA_RESENTENCED_SEEDS, entry.id as string));
+    expect(changed.map(({ entry }) => entry.id)).toEqual(Object.keys(OPCUA_RESENTENCED_SEEDS));
+    for (const { entry, issues } of changed) {
+      const id = entry.id as string;
+      const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
+      // The base refused each at the field, and so does today's load, in the sentence of the check that refuses it.
+      expect({ id, paths: issues?.map(({ path }) => path) }).toEqual({ id, paths: ["connections.0.securityMode"] });
+      expect<unknown>({
+        id,
+        issues: parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+      }).toEqual({ id, issues: [{ path: "connections.0.securityMode", message: OPCUA_RESENTENCED_SEEDS[id]?.(id) }] });
+    }
   });
 });

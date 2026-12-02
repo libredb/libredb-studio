@@ -190,24 +190,6 @@ describe("a select", () => {
   });
 });
 
-describe("a toggle", () => {
-  test("presses the choice the provider makes for an empty value, and reports a pressed one", () => {
-    const { container, onChange } = draw("securityMode", "");
-    const fieldset = container.querySelector("fieldset#securityMode") as HTMLFieldSetElement;
-    expect(fieldset.getAttribute("aria-label")).toBe("Security mode");
-    const pressed = Array.from(fieldset.querySelectorAll("button")).map((b) => b.getAttribute("aria-pressed"));
-    expect(pressed).toEqual(["false", "false", "true"]);
-    fireEvent.click(screen.getByText("Sign"));
-    expect(onChange).toHaveBeenCalledWith("securityMode", "Sign");
-  });
-
-  test("presses the stored choice", () => {
-    const { container } = draw("securityMode", "None");
-    const pressed = Array.from(container.querySelectorAll("button")).map((b) => b.getAttribute("aria-pressed"));
-    expect(pressed).toEqual(["true", "false", "false"]);
-  });
-});
-
 describe("a text area", () => {
   test("draws a verbatim multi-line box of the declared height", () => {
     const areaSpec = declaringSpec("pointMap", { kind: "textarea", rows: 6 }, "nonEmpty");

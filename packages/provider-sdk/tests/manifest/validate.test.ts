@@ -5147,6 +5147,28 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(pinning)).toEqual([]);
   });
 
+  test("an engine may declare securityMode and serverCertificateThumbprint for itself, names core's connection field vocabulary no longer holds", () => {
+    const declaring = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("securityMode", "serverCertificateThumbprint");
+      connection.declaredFields = ["securityMode", "serverCertificateThumbprint"].map((name) => ({
+        name,
+        class: "identity",
+        cacheKey: true,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: TEXT_DIALOG,
+      }));
+      connection.dialog.labels = [
+        { field: "securityMode", text: "Security mode" },
+        { field: "serverCertificateThumbprint", text: "Server certificate" },
+      ];
+    });
+
+    expect(refusalsFor(declaring)).toEqual([]);
+  });
+
   test("secretFields is no name an engine declares", () => {
     const reserved = declaringFields([
       {

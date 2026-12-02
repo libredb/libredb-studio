@@ -60,6 +60,15 @@ const declared = (text: string | undefined): string | null => (text === undefine
  */
 const OWN_FIELDS: Partial<Record<BundledEngineId, Record<string, EngineField["declared"]>>> = {
   netconf: { hostKeyFingerprint: { class: "identity", input: "text" } },
+  opcua: {
+    securityMode: {
+      class: "identity",
+      input: "select",
+      choices: ["SignAndEncrypt", "Sign", "None"].map((value) => ({ value, label: value })),
+      offerNone: false,
+    },
+    serverCertificateThumbprint: { class: "identity", input: "text" },
+  },
 };
 
 /**

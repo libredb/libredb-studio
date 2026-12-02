@@ -224,13 +224,7 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     apiPath: conn.apiPath,
     namespaces: conn.namespaces,
     tlsServerName: conn.tlsServerName,
-    // OPC UA's mode and certificate pin (#1677), copied for the reason skipObjectScan is, and
-    // this is the pair where dropping them is worst: the seeded connection would still open, to
-    // the right address, and it would trust whatever certificate the server presented. A
-    // connection listed as pinned that is not pinned is the failure the pin exists to prevent.
-    securityMode: conn.securityMode,
-    serverCertificateThumbprint: conn.serverCertificateThumbprint,
-    // And the three with no dialog box, copied for the same reason: dropped here, a deployment
+    // OPC UA's three fields with no dialog box, copied for the reason skipObjectScan is: dropped here, a deployment
     // that mounted a client certificate would dial with a freshly generated one instead, which
     // a server holding a trust list refuses with BadSecurityChecksFailed.
     securityPolicyUri: conn.securityPolicyUri,

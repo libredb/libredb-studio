@@ -471,7 +471,7 @@ export function ConnectionModal({
                        * WHICH ENGINE IS CHOSEN IS SAID, not only drawn. The chosen card is a tint and a
                        * glow and nothing else, so a screen reader was told the grid holds 33 buttons and
                        * nothing about which one is active - found by reading the accessibility tree of the
-                       * dialog. The security-mode buttons three fields below already answer this way.
+                       * dialog.
                        */
                       aria-pressed={type === db.value}
                       className={cn(

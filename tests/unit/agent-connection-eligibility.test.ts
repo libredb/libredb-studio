@@ -533,9 +533,12 @@ describe("a field an engine declares for itself decides where a connection reach
 
   test("every shipped engine's connection keeps its resolution key", () => {
     const bundled = bundledClientCatalog();
-    // NETCONF declares a field of its own, which its key reads as a fourth group; every other shipped engine declares
-    // none.
-    const ownFields: Record<string, readonly string[]> = { netconf: ["hostKeyFingerprint"] };
+    // NETCONF and OPC UA declare fields of their own, which their key reads as a fourth group; every other shipped
+    // engine declares none.
+    const ownFields: Record<string, readonly string[]> = {
+      netconf: ["hostKeyFingerprint"],
+      opcua: ["securityMode", "serverCertificateThumbprint"],
+    };
     for (const engine of bundled.engines) {
       expect([engine.id, declaredFieldNames(bundled, engine.id)]).toEqual([engine.id, ownFields[engine.id] ?? []]);
     }

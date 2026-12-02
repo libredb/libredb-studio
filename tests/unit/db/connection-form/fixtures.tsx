@@ -16,7 +16,7 @@ import { filterByRoles } from "@/lib/seed/connection-filter";
 import type { SeedConnection } from "@/lib/seed/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 
-import { seedBase, seedIssues } from "../connection-string/fixtures";
+import { seedBase, seedFileIssues, seedIssues } from "../connection-string/fixtures";
 
 /**
  * Today's connection form per engine, with the real dialog, the real form hook and the real field declarations, as
@@ -128,7 +128,7 @@ function seedForeignLines(type: DatabaseType): string[] {
   const base = seedBase(type);
   return [
     JSON.stringify(
-      seedIssues({
+      seedFileIssues({
         ...base,
         securityMode: "Sign",
         serverCertificateThumbprint: "aa",

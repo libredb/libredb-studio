@@ -829,12 +829,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     reason:
       "NETCONF's legacy read request takes on every read a name key of at least one character, its keypath grammar left to its reader: parseReadRequest in src/lib/db/providers/network/netconf/read-request.ts refuses a path that is no string or empty by READ_SENTENCES.noPath before parsePathArgument reads it",
   },
-  {
-    member: "engines[].connection.declaredFields[].dialog.control|select",
-    engines: ["snowflake"],
-    reason:
-      "Snowflake alone takes authMethod, which core draws as a select of its own descriptor (CONNECTION_FIELD_DESCRIPTORS.authMethod in src/lib/db/connection-fields.ts, control kind select), so its move declares the field for itself as a select",
-  },
 ];
 
 /** The code extensions of core source: `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. */

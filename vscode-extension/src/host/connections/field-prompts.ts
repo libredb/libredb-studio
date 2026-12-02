@@ -49,8 +49,6 @@ export const FIELD_PROMPTS: Readonly<Record<ConnectionField, { readonly label: s
     privateKey: { label: "Private key", input: "none" },
     privateKeyPassphrase: { label: "Private key passphrase", input: "text" },
     role: { label: "Role", input: "text" },
-    securityMode: { label: "Security mode", input: "text" },
-    serverCertificateThumbprint: { label: "Server certificate thumbprint", input: "text" },
   });
 
 /**

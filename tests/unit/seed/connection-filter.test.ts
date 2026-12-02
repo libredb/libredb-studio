@@ -259,22 +259,41 @@ describe("filterByRoles: engine-specific fields", () => {
           securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
           clientCertificatePath: "/run/secrets/opcua/client.der",
           clientPrivateKeyPath: "/run/secrets/opcua/client.pem",
-        },
+        } as SeedConnection,
       ],
       ["user"],
     );
     const [none] = filterByRoles([{ ...baseConn, type: "opcua", host: "opc.tcp://plc:4840" }], ["user"]);
 
-    expect(managed.securityMode).toBe("SignAndEncrypt");
-    expect(managed.serverCertificateThumbprint).toBe(
+    // The mode and the pin are fields OPC UA declares for itself, read by name: no core type names either.
+    const memberOf = (connection: object, field: string) => (connection as Readonly<Record<string, unknown>>)[field];
+    expect(memberOf(managed, "securityMode")).toBe("SignAndEncrypt");
+    expect(memberOf(managed, "serverCertificateThumbprint")).toBe(
       "b9432ed131e30092d2a0619284763a403c33fc3929546728864b27b475c9529a",
     );
     expect(managed.securityPolicyUri).toBe("http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256");
     expect(managed.clientCertificatePath).toBe("/run/secrets/opcua/client.der");
     expect(managed.clientPrivateKeyPath).toBe("/run/secrets/opcua/client.pem");
     // And absent stays absent, so the copy is of what the file said rather than of a default.
-    expect(none.securityMode).toBeUndefined();
-    expect(none.serverCertificateThumbprint).toBeUndefined();
+    expect(memberOf(none, "securityMode")).toBeUndefined();
+    expect(memberOf(none, "serverCertificateThumbprint")).toBeUndefined();
+  });
+
+  it("carries an OPC UA connection's mode and pin through, and a connection of another engine carries neither", () => {
+    // OPC UA declares both for itself, so only a seed of its engine keeps them: no provider of another engine reads them.
+    const pin = "b9432ed131e30092d2a0619284763a403c33fc3929546728864b27b475c9529a";
+    const fields = { securityMode: "Sign", serverCertificateThumbprint: pin };
+    const [managed, other] = filterByRoles(
+      [
+        { ...baseConn, id: "plant", type: "opcua", host: "opc.tcp://plc:4840", ...fields } as SeedConnection,
+        { ...baseConn, id: "other", ...fields } as SeedConnection,
+      ],
+      ["user"],
+    );
+
+    expect(managed).toMatchObject(fields);
+    expect(Object.hasOwn(other, "securityMode")).toBe(false);
+    expect(Object.hasOwn(other, "serverCertificateThumbprint")).toBe(false);
   });
 
   it("carries a NETCONF connection's host key pin through, and a connection of another engine does not carry one", () => {
