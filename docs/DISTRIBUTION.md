@@ -2222,9 +2222,10 @@ hold it — the Sealos template in `labring-actions/templates`, the Unraid CA te
 [App catalogs](#app-catalogs-unraid-sealos); TrueNAS SCALE is pinned the same way against
 `truenas/apps`, CasaOS against `IceWhaleTech/CasaOS-AppStore`, YunoHost against
 `YunoHost-Apps/libredb_studio_ynh`, the [Dokku plugin](#dokku-plugin) against
-`libredb/dokku-libredb-studio`, and Pethost against `pethost-dev/templates`, where Pethost
-authors the template. The three open submissions (Umbrel, Easypanel, Portainer) have nothing to
-pin until their upstream PR merges, and each entry's note names the pin to add on that day.
+`libredb/dokku-libredb-studio`, Pethost against `pethost-dev/templates`, where Pethost
+authors the template, Umbrel against `getumbrel/umbrel-apps` and Easypanel against
+`easypanel-io/templates`. The open Portainer submission has nothing to
+pin until its upstream PR merges, and its entry's note names the pin to add on that day.
 [Google Cloud Marketplace](#google-cloud-marketplace) and [Railyard](https://railyard.run/templates/libredb-studio) have nothing to pin even in principle: Google holds the artefacts in its Producer Portal and a private Artifact Registry, and Railyard keeps the template on its own side and says it builds `main` at deploy time.
 Neither Fly.io nor
 Render has a marketplace or template gallery to publish into, which is why the repo file itself is the
