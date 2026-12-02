@@ -1,7 +1,8 @@
 /**
  * One implementation: the row helpers, the shared SQL writing functions core exports and binds, the composed
  * statement primitives and catalog rows module of agent mode, the declared column types collector the legacy SQL
- * providers import, and Studio's SQL span and word readers with the grammar compiler are the SDK's own, by identity,
+ * providers import, Studio's SQL span and word readers with the grammar compiler, the console's tagged JSON values and
+ * the vector family's pure layer are the SDK's own, by identity,
  * so Studio and a provider package built on the same SDK version compute one answer, and core's `keyRowsByPosition`
  * adds only its error class to the SDK's rule.
  */
@@ -10,6 +11,7 @@ import * as sdkAgent from "@libredb/provider-sdk/agent";
 import * as sdkConsole from "@libredb/provider-sdk/console";
 import * as sdkRows from "@libredb/provider-sdk/rows";
 import * as sdkSql from "@libredb/provider-sdk/sql";
+import * as sdkVector from "@libredb/provider-sdk/vector";
 import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
 import * as catalogRows from "@/lib/agent/catalog-rows";
 import * as primitives from "@/lib/agent/composed-sql-primitives";
@@ -28,6 +30,13 @@ import * as exportShared from "@/lib/db/sql-writing/export-shared";
 import * as shared from "@/lib/db/sql-writing/shared";
 import { keyRowsByPosition } from "@/lib/db/utils/positional-rows";
 import * as resultFields from "@/lib/db/utils/result-fields";
+import * as vectorCount from "@/lib/db/vector/count";
+import * as vectorDense from "@/lib/db/vector/dense";
+import * as vectorFloat32 from "@/lib/db/vector/float32";
+import * as vectorProbe from "@/lib/db/vector/probe";
+import * as vectorScore from "@/lib/db/vector/score";
+import * as vectorSparse from "@/lib/db/vector/sparse";
+import * as vectorTypes from "@/lib/db/vector/types";
 
 describe("core's shared helpers are the SDK's", () => {
   test("each name core's result-fields module exports is the SDK's row helper of that name, and core's object-path module states no comparePaths", () => {
@@ -186,5 +195,30 @@ describe("core's shared helpers are the SDK's", () => {
     }
     // The readers of a typed number check its tag by class, so a tag core's parser builds is the SDK's tag.
     expect(sdkConsole.isTaggedInt(taggedJson.taggedNumber("7"))).toBe(true);
+  });
+
+  test("each name core's vector modules export is the SDK's vector entry's binding of that name", () => {
+    const modules: [string, Record<string, unknown>, readonly string[]][] = [
+      ["count", vectorCount, ["countLabel"]],
+      ["dense", vectorDense, ["DTYPE_RANGES", "checkDenseElements", "checkMultiVector", "vectorNumbers"]],
+      ["float32", vectorFloat32, ["isFiniteFloat32"]],
+      ["probe", vectorProbe, ["probeVector"]],
+      ["score", vectorScore, ["nonFiniteScoreWarning", "scoreCell", "scoreColumnType"]],
+      ["sparse", vectorSparse, ["checkSparse", "sparseFromCell", "sparseFromIndexMap", "sparseFromIndicesValues"]],
+      ["types", vectorTypes, ["VECTOR_DTYPES"]],
+    ];
+    for (const [module, exported, expected] of modules) {
+      const names = Object.keys(exported).sort();
+      expect({ module, names }).toEqual({ module, names: [...expected] });
+      for (const name of names) {
+        const sdk = (sdkVector as Record<string, unknown>)[name];
+        expect({ module, name, defined: sdk !== undefined, same: exported[name] === sdk }).toEqual({
+          module,
+          name,
+          defined: true,
+          same: true,
+        });
+      }
+    }
   });
 });

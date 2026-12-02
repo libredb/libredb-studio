@@ -34,6 +34,7 @@ import type { SessionState } from "../errors";
 import type { SocketEgress } from "./egress";
 import type { EnvReader } from "./env";
 import type { ProviderFunctions } from "./functions";
+import type { SparseEncoding, VectorDType, VectorKind } from "../vector/types";
 
 /** The provider contract this SDK's calls serve, the one the manifest schema names. */
 export const PROVIDER_CONTRACT = "0.1" satisfies ProviderManifest["contract"];
@@ -463,15 +464,15 @@ export interface Warning {
  * shape.
  */
 export interface VectorColumnShape {
-  readonly kind: "dense" | "sparse" | "multi";
-  readonly dtype: "float32" | "float64" | "float16" | "bfloat16" | "int8" | "uint8" | "binary";
+  readonly kind: VectorKind;
+  readonly dtype: VectorDType;
   /**
    * Elements per vector, bits for a binary vector, and the size of one row for a multivector; null for a sparse
    * column and where the engine declares no dimension. A count otherwise: a non-negative safe integer.
    */
   readonly dimension: number | null;
   /** How a sparse cell is encoded: set on every sparse column and on no other. */
-  readonly sparseEncoding?: "index-map" | "indices-values";
+  readonly sparseEncoding?: SparseEncoding;
 }
 
 /** One column of a result: its name, unique in its result, its type as the engine spells it, and its vector shape. */

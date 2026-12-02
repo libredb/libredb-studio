@@ -117,8 +117,14 @@ const SDK_SQL_DIR = "packages/provider-sdk/src/sql/";
  */
 const SDK_ROWS_DIR = "packages/provider-sdk/src/rows/";
 /**
+ * The SDK's vector entry, `@libredb/provider-sdk/vector`: the vector family's pure layer, whose sparse cell reader the
+ * grid's vector renderer imports through Studio's src/lib/db/vector/sparse.ts. A package entry the webview carries; it
+ * imports nothing outside its own directory but the tagged JSON values below and the calls' types.
+ */
+const SDK_VECTOR_DIR = "packages/provider-sdk/src/vector/";
+/**
  * The SDK's tagged JSON values, `@libredb/provider-sdk/console`, which Studio's src/lib/db/console/tagged-json.ts
- * re-exports, so the webview reaches them through the grid's vector cell reader. The entry file and the one module it
+ * re-exports, so the webview reaches them through the vector entry's readers. The entry file and the one module it
  * re-exports, by name, never the console directory: a module the entry gains later enters the webview only by an edit
  * of this list. Neither file imports anything outside the two.
  */
@@ -130,7 +136,7 @@ const SDK_TAGGED_JSON_FILES = [
 /**
  * The webview's input rules (part 4 criterion 3). The grid reads every engine fact from its grid context, so the
  * webview bundles no engine catalog module, no provider file and no workspace package code but the SDK's SQL grammar,
- * row helper and tagged JSON entries. Drivers reach a bundle only through a provider module, which the provider rule refuses; the
+ * row helper, vector and tagged JSON entries. Drivers reach a bundle only through a provider module, which the provider rule refuses; the
  * driver names are kept beside it because pg is also imported outside the providers.
  */
 export function webviewViolations(metafile, workingDir) {
@@ -148,10 +154,11 @@ export function webviewViolations(metafile, workingDir) {
       path.startsWith(PACKAGES_DIR) &&
       !path.startsWith(SDK_SQL_DIR) &&
       !path.startsWith(SDK_ROWS_DIR) &&
+      !path.startsWith(SDK_VECTOR_DIR) &&
       !SDK_TAGGED_JSON_FILES.includes(path)
     ) {
       violations.push(
-        `${path}: the webview never bundles workspace package code but the SDK's SQL, row helper and tagged JSON entries`,
+        `${path}: the webview never bundles workspace package code but the SDK's SQL, row helper, vector and tagged JSON entries`,
       );
     } else if (path.startsWith("vscode-extension/src/host/") || path.startsWith("vscode-extension/src/backend/")) {
       violations.push(`${path}: the webview never bundles host or backend code`);
