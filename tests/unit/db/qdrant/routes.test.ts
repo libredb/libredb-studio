@@ -15,7 +15,7 @@ import {
   QDRANT_RUNS,
   refusedRouteSentence,
 } from "@/lib/db/providers/vector/qdrant/routes";
-import type { RouteTableJson } from "../../../helpers/console-stand-ins";
+import type { RouteTableJson } from "../../../helpers/qdrant-routes";
 
 const VECTOR = join(import.meta.dir, "..", "..", "..", "fixtures", "vector");
 const v1 = JSON.parse(readFileSync(join(VECTOR, "routes", "qdrant-v1.json"), "utf8")) as RouteTableJson;

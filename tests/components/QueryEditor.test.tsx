@@ -267,7 +267,7 @@ import { bundledClientCatalog, renderWithEngineCatalog as render } from "../help
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { formatConsole } from "@/lib/db/console/format";
-import { consoleDataOf, QDRANT_ROUTES as QDRANT_STAND_IN_ROUTES, QDRANT_STAND_IN } from "../helpers/console-stand-ins";
+import { consoleDataOf, GET_POST_STAND_IN, GET_POST_STAND_IN_ROUTES } from "../helpers/console-stand-ins";
 import { CONSOLE_ROUTE_DATA } from "../helpers/console-route-engine";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { servedEngine } from "@/lib/catalog/client-catalog";
@@ -844,12 +844,12 @@ describe("QueryEditor", () => {
 
   test("a served package engine's console stated as data offers Format, and formats as the console formatter", () => {
     const monacoId = "acme-request";
-    const spec = { ...QDRANT_STAND_IN, maxTextBytes: 1_048_576 };
+    const spec = { ...GET_POST_STAND_IN, maxTextBytes: 1_048_576 };
     const { catalog } = plantedEditorEngine({
       console: {
         monacoId,
         accent: "border-hue-teal/40",
-        consoleData: consoleDataOf(spec, QDRANT_STAND_IN_ROUTES),
+        consoleData: consoleDataOf(spec, GET_POST_STAND_IN_ROUTES),
       },
     });
     const typed =

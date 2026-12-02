@@ -1,16 +1,13 @@
 /**
  * A package engine's console stated as data draws, completes, formats and refuses as the same table held as code.
  *
- * The planted package engine states the Qdrant-shaped stand-in dialect (tests/helpers/console-stand-ins.ts, its text
- * bound at the schema's maximum) and the 17 routes of the committed Qdrant v1 route fixture as `consoleData`, which
- * the SDK's validator admits; the browser composes its console from the served catalog entry
- * (`declaredConsoleLanguages`). The same dialect and routes held as code are the oracle, read over the 257 Qdrant
- * documentation blocks under tests/fixtures/vector/corpus/ and a refusal corpus, through `corpusOutcomes`
- * (tests/helpers/console-corpus.ts). No legacy provider module is read here.
+ * The planted package engine states the GET and POST stand-in dialect (tests/helpers/console-stand-ins.ts, its text
+ * bound at the schema's maximum) and the stand-in's route table as `consoleData`, which the SDK's validator admits;
+ * the browser composes its console from the served catalog entry (`declaredConsoleLanguages`). The same dialect and
+ * routes held as code are the oracle, read over one request per route and a refusal corpus, through `corpusOutcomes`
+ * (tests/helpers/console-corpus.ts). No provider module and no fixture file is read here.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type * as Monaco from "monaco-editor";
 import type { RouteSpec } from "@/lib/db/console/dialect";
 import { formatConsole } from "@/lib/db/console/format";
@@ -22,22 +19,24 @@ import {
   registerEditorLanguages,
 } from "@/lib/db/editor-language";
 import { type CorpusCase, type CorpusTable, corpusOutcomes } from "../../helpers/console-corpus";
-import { consoleDataOf, QDRANT_STAND_IN, type RouteTableJson, standInRoutes } from "../../helpers/console-stand-ins";
+import { consoleDataOf, GET_POST_STAND_IN, GET_POST_STAND_IN_ROUTES } from "../../helpers/console-stand-ins";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
-
-const FIXTURES = join(import.meta.dir, "..", "..", "fixtures", "vector");
-const readJson = <T>(...path: string[]): T => JSON.parse(readFileSync(join(FIXTURES, ...path), "utf8")) as T;
 
 const MONACO_ID = "acme-request";
 /** The stand-in under the planted engine's Monaco id, its text bound the schema's maximum. */
-const SPEC = { ...QDRANT_STAND_IN, id: MONACO_ID, maxTextBytes: 1_048_576 };
-const ROUTES: readonly RouteSpec[] = standInRoutes(readJson<RouteTableJson>("routes", "qdrant-v1.json"), () => "read");
+const SPEC = { ...GET_POST_STAND_IN, id: MONACO_ID, maxTextBytes: 1_048_576 };
+const ROUTES: readonly RouteSpec[] = GET_POST_STAND_IN_ROUTES;
 
-/** The documentation blocks, then one text per rule the dialect can break. */
+/** One request per route, its parameters filled and a body where it takes one, then one text per rule the dialect can break. */
 const CASES: readonly CorpusCase[] = [
-  ...readJson<{ blocks: { file: string; text: string }[] }>("corpus", "qdrant-docs.json").blocks.map(
-    (block, index) => ({ name: `${block.file}#${index}`, table: "t", text: block.text, full: true }),
-  ),
+  ...ROUTES.map((route) => {
+    const path = Object.entries(route.params).reduce(
+      (template, [name, kind]) => template.replace(`{${name}}`, kind === "point-id" ? "42" : "docs"),
+      route.template,
+    );
+    const text = `${route.method} /${path}${route.body === "none" ? "" : '\n{"a": 1}'}`;
+    return { name: route.op, table: "t", text, full: true };
+  }),
   ...[
     "DELETE /collections/docs",
     "GET /collections/{collection_name}",
@@ -117,7 +116,7 @@ describe("a package engine's declared console", () => {
     );
   });
 
-  test("it completes, formats and refuses every text of the Qdrant corpus as the same table held as code", () => {
+  test("it completes, formats and refuses every text of the stand-in corpus as the same table held as code", () => {
     const { declared, console } = declaredConsole();
     const code: CorpusTable = { spec: SPEC, routes: ROUTES };
     const asCode = corpusOutcomes({ t: code }, CASES);

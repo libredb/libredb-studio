@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import type * as Monaco from "monaco-editor";
 import { INITIAL_CONSOLE_STATE } from "@/lib/db/console/lexer";
 import { type ConsoleLanguage, ConsoleTokensState, registerConsoleLanguage } from "@/lib/editor/console-language";
-import { QDRANT_ROUTES, QDRANT_STAND_IN } from "../../helpers/console-stand-ins";
+import { GET_POST_STAND_IN, GET_POST_STAND_IN_ROUTES } from "../../helpers/console-stand-ins";
 
 interface MockState {
   registered: Monaco.languages.ILanguageExtensionPoint[];
@@ -44,7 +44,10 @@ function createMockMonaco() {
   return monaco as unknown as typeof Monaco & { _state: MockState };
 }
 
-const SYNTHETIC: ConsoleLanguage = { spec: { ...QDRANT_STAND_IN, id: "synthetic-console" }, routes: QDRANT_ROUTES };
+const SYNTHETIC: ConsoleLanguage = {
+  spec: { ...GET_POST_STAND_IN, id: "synthetic-console" },
+  routes: GET_POST_STAND_IN_ROUTES,
+};
 
 /** A text model of the given lines, as much of one as the completion provider reads. */
 function model(lines: readonly string[]): Monaco.editor.ITextModel {

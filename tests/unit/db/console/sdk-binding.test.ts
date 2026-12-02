@@ -15,11 +15,16 @@ import {
   readConsoleBody,
 } from "@/lib/db/console/parser";
 import { QueryError } from "@/lib/db/errors";
-import { MILVUS_ROUTES, MILVUS_STAND_IN, QDRANT_ROUTES, QDRANT_STAND_IN } from "../../../helpers/console-stand-ins";
+import {
+  GET_POST_STAND_IN,
+  GET_POST_STAND_IN_ROUTES,
+  POST_STAND_IN,
+  POST_STAND_IN_ROUTES,
+} from "../../../helpers/console-stand-ins";
 
-/** The Qdrant-shaped stand-in with bounds small enough to cross in one line. */
+/** The GET and POST stand-in with bounds small enough to cross in one line. */
 const SMALL: ConsoleDialectSpec = {
-  ...QDRANT_STAND_IN,
+  ...GET_POST_STAND_IN,
   maxTextBytes: 4_096,
   maxDepth: 3,
   maxNodes: 8,
@@ -30,38 +35,38 @@ const QUERY = "POST collections/c/points/query\n";
 
 /** One text per refusal reason, with the dialect and table it is read against. */
 const CASES: readonly [ConsoleRefusalCode, ConsoleDialectSpec, readonly RouteSpec[], string][] = [
-  ["empty", SMALL, QDRANT_ROUTES, " \n\t"],
-  ["too-large", SMALL, QDRANT_ROUTES, `GET collections\n${" ".repeat(5_000)}`],
-  ["too-deep", SMALL, QDRANT_ROUTES, `${QUERY}{"a": [[[1]]]}`],
+  ["empty", SMALL, GET_POST_STAND_IN_ROUTES, " \n\t"],
+  ["too-large", SMALL, GET_POST_STAND_IN_ROUTES, `GET collections\n${" ".repeat(5_000)}`],
+  ["too-deep", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": [[[1]]]}`],
   [
     "too-many-nodes",
     SMALL,
-    QDRANT_ROUTES,
+    GET_POST_STAND_IN_ROUTES,
     `${QUERY}{"a": {}, "b": {}, "c": {}, "d": {}, "e": {}, "f": {}, "g": {}, "h": {}}`,
   ],
-  ["too-many-numbers", SMALL, QDRANT_ROUTES, `${QUERY}{"a": [1, 2, 3, 4, 5]}`],
-  ["too-many-scalars", SMALL, QDRANT_ROUTES, `${QUERY}{"a": ["a", "b", "c", "d", "e"]}`],
-  ["no-request", SMALL, QDRANT_ROUTES, "# only a comment"],
-  ["second-request", SMALL, QDRANT_ROUTES, "GET collections\nGET collections"],
-  ["comment-position", SMALL, QDRANT_ROUTES, "GET collections # note"],
-  ["body-comment", MILVUS_STAND_IN, MILVUS_ROUTES, "POST entities/search\n{} // note"],
-  ["unknown-method", SMALL, QDRANT_ROUTES, "DELETE collections"],
-  ["unknown-route", SMALL, QDRANT_ROUTES, "POST collections"],
-  ["absolute-url", SMALL, QDRANT_ROUTES, "GET //elsewhere.example/collections"],
-  ["header-line", SMALL, QDRANT_ROUTES, `${QUERY}Accept: anything\n{}`],
-  ["fragment", SMALL, QDRANT_ROUTES, "GET collections#top"],
-  ["query-key", SMALL, QDRANT_ROUTES, "GET collections?x=1"],
-  ["query-value", SMALL, QDRANT_ROUTES, "GET collections/c/points/1?timeout=0"],
-  ["path-template", SMALL, QDRANT_ROUTES, "GET collections/{collection_name}"],
-  ["path-param", SMALL, QDRANT_ROUTES, "GET collections/c/points/abc"],
-  ["body-not-allowed", SMALL, QDRANT_ROUTES, "GET collections\n{}"],
-  ["body-required", SMALL, QDRANT_ROUTES, "POST collections/c/points/query"],
-  ["malformed-json", SMALL, QDRANT_ROUTES, `${QUERY}{"a" 1}`],
-  ["unterminated-string", SMALL, QDRANT_ROUTES, `${QUERY}{"a": "x\n}`],
-  ["ellipsis", SMALL, QDRANT_ROUTES, `${QUERY}{"a": ...}`],
-  ["trailing-comma", SMALL, QDRANT_ROUTES, `${QUERY}{"a": 1,}`],
-  ["duplicate-key", SMALL, QDRANT_ROUTES, `${QUERY}{"a": 1, "a": 2}`],
-  ["prototype-key", SMALL, QDRANT_ROUTES, `${QUERY}{"__proto__": 1}`],
+  ["too-many-numbers", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": [1, 2, 3, 4, 5]}`],
+  ["too-many-scalars", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": ["a", "b", "c", "d", "e"]}`],
+  ["no-request", SMALL, GET_POST_STAND_IN_ROUTES, "# only a comment"],
+  ["second-request", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections\nGET collections"],
+  ["comment-position", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections # note"],
+  ["body-comment", POST_STAND_IN, POST_STAND_IN_ROUTES, "POST entities/search\n{} // note"],
+  ["unknown-method", SMALL, GET_POST_STAND_IN_ROUTES, "DELETE collections"],
+  ["unknown-route", SMALL, GET_POST_STAND_IN_ROUTES, "POST collections"],
+  ["absolute-url", SMALL, GET_POST_STAND_IN_ROUTES, "GET //elsewhere.example/collections"],
+  ["header-line", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}Accept: anything\n{}`],
+  ["fragment", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections#top"],
+  ["query-key", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections?x=1"],
+  ["query-value", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections/c/points/1?timeout=0"],
+  ["path-template", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections/{collection_name}"],
+  ["path-param", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections/c/points/abc"],
+  ["body-not-allowed", SMALL, GET_POST_STAND_IN_ROUTES, "GET collections\n{}"],
+  ["body-required", SMALL, GET_POST_STAND_IN_ROUTES, "POST collections/c/points/query"],
+  ["malformed-json", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a" 1}`],
+  ["unterminated-string", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": "x\n}`],
+  ["ellipsis", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": ...}`],
+  ["trailing-comma", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": 1,}`],
+  ["duplicate-key", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"a": 1, "a": 2}`],
+  ["prototype-key", SMALL, GET_POST_STAND_IN_ROUTES, `${QUERY}{"__proto__": 1}`],
 ];
 
 /** What `read` threw. */
