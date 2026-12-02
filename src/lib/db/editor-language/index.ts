@@ -53,12 +53,22 @@ const EDITOR_LANGUAGE_CODE = Object.freeze({
   weaviate: WEAVIATE_EDITOR_LANGUAGE,
 } satisfies Readonly<Record<string, EditorLanguageCode>>);
 
+/** The Monaco ids of the consoles the admitted declarations state as data (`editor.language.consoleData`). */
+type DeclaredConsoleLanguage = {
+  [Id in keyof typeof BUNDLED_EDITOR_LANGUAGES]: (typeof BUNDLED_EDITOR_LANGUAGES)[Id] extends {
+    readonly consoleData: ConsoleData;
+  }
+    ? Id
+    : never;
+}[keyof typeof BUNDLED_EDITOR_LANGUAGES];
+
 /**
- * The Monaco language ids a query tab renders in, `QueryEditor`'s `language` prop: the languages the admitted
- * declarations state, which composition holds equal to Studio's code and the consoles stated as data when this module
- * loads.
+ * The Monaco language ids a query tab renders in, `QueryEditor`'s `language` prop: the keys of Studio's code and the
+ * consoles the admitted declarations state as data, the two sources `EDITOR_LANGUAGES` composes. Keying it by Studio's
+ * code keeps that code's row type, and with it `EditorCompletionContext`, in the published declarations, as they were
+ * before a console could be stated as data (tests/unit/exports-database-type.test.ts).
  */
-export type EditorLanguage = keyof typeof BUNDLED_EDITOR_LANGUAGES;
+export type EditorLanguage = keyof typeof EDITOR_LANGUAGE_CODE | DeclaredConsoleLanguage;
 
 /**
  * Throws an error naming the first Monaco id `facts` states that `code` holds no row for, a console stated as data
