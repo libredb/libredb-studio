@@ -333,36 +333,19 @@ describe("db-ui-config", () => {
       expect(offersSshTunnel(CATALOG, "couchbase")).toBe(false);
     });
 
-    test("only bigquery's, snowflake's, firestore's, opcua's, netconf's and snmp's connections withhold the SSL panel, and only because their entries declare it", () => {
-      // BigQuery always speaks HTTPS to googleapis.com with the system trust store, and Snowflake to the account host with
-      // the certificate checked against that name, so an SSL mode is read by nothing.
-      // OPC UA's transport security is its own: a security mode of None, Sign or SignAndEncrypt and a pinned server
-      // certificate, with the client's key pair in the installation's PKI directory. The shared panel's vocabulary
-      // names nothing a server offers, and a reader who chose `require` there was refused with a word this engine
-      // does not know (#1677).
-      // NETCONF is the same shape with one difference worth stating: RFC 6242 carries it over SSH, so the host key pin in
-      // `hostKeyFingerprint` is what secures the dial, and MEASURED, no file under `providers/network/netconf/` read
-      // `sslMode`, `sslCa`, `sslCert`, `sslKey` or `rejectUnauthorized`. The panel was not answered with the wrong word
-      // there; it was read by nothing at all, so a reader who chose `verify-full` was shown no objection and given no
-      // verification (#1722).
-      // SNMP has no session to secure at all: the transport is bare UDP (`createSocket("udp4")`), and MEASURED,
-      // the nineteen files of that provider read `sslMode`, `sslCa`, `sslCert`, `sslKey` and `rejectUnauthorized`
-      // zero times. Its own consent hint says there is no transport security under a v2c datagram, which a panel
-      // offering `verify-full` beside it would contradict; v3's answer is USM, inside the message (#1721).
+    test("exactly the engines whose census says so withhold the SSL panel, and only because their entries declare it", () => {
+      // Each engine that withholds the panel says why above `sslPanelWithheld` in its census module
+      // (tests/helpers/engine-census/), where an SSL mode would be read by nothing or answered with a word
+      // the engine does not know.
       for (const type of ALL_TYPES) {
         expect({ type, offered: offersSslPanel(type) }).toEqual({
           type,
           offered: getDBConfig(type).showSslPanel !== false,
         });
       }
-      expect(ALL_TYPES.filter((type) => !offersSslPanel(type)).sort()).toEqual([
-        "bigquery",
-        "firestore",
-        "netconf",
-        "opcua",
-        "snmp",
-        "snowflake",
-      ]);
+      const withheld = ALL_TYPES.filter((type) => censusOf(type).sslPanelWithheld);
+      expect(withheld.length).toBeGreaterThan(0);
+      expect(ALL_TYPES.filter((type) => !offersSslPanel(type)).sort()).toEqual([...withheld].sort());
     });
 
     test("a field an engine draws as a select is a field it takes, and the SASL select is drawn exactly where the field is taken", () => {

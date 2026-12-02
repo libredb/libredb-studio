@@ -86,7 +86,6 @@ const RUN_CYPHER_READ_ARM = mcpStatementArm("run_cypher_read");
 const RUN_REDIS_READ_ARM = mcpStatementArm("run_redis_read");
 const RUN_MTCONNECT_READ_ARM = mcpStatementArm("run_mtconnect_read");
 const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
-const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_S3_READ_ARM = mcpStatementArm("run_s3_read");
 const RunKubectlReadInputSchema = RUN_KUBECTL_READ_ARM.inputSchema;
@@ -198,9 +197,9 @@ describe("the statement arms", () => {
       const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
       expect(arm.answersWarnings).toBe(facet.answersWarnings === true);
     }
-    // SNMP names the withheld subtrees a read stepped over or answered; S3 says a pinned connection's bucket list holds
-    // its one bucket; OPC UA lists the read roots and counts a member's references that lead outside them.
-    for (const arm of [RUN_SNMP_READ_ARM, RUN_S3_READ_ARM, RUN_OPCUA_READ_ARM]) expect(arm.answersWarnings).toBe(true);
+    // S3 says a pinned connection's bucket list holds its one bucket; OPC UA lists the read roots and counts a member's
+    // references that lead outside them.
+    for (const arm of [RUN_S3_READ_ARM, RUN_OPCUA_READ_ARM]) expect(arm.answersWarnings).toBe(true);
     expect(RUN_READ_QUERY_ARM.answersWarnings).toBe(false);
     expect(RUN_ETCD_READ_ARM.answersWarnings).toBe(false);
   });
@@ -1729,7 +1728,7 @@ describe("the rabbitread arm", () => {
  * to its provider's own declaration: no relation kind where the arm says none, at least one where it does not.
  */
 describe("the arms whose engines hold no table", () => {
-  test("kubectl and S3 declare it, SQL, MongoDB, libredbkv, Qdrant, etcd, rabbitread, Cypher, Milvus, Redis, MTConnect and SNMP do not", () => {
+  test("kubectl and S3 declare it, SQL, MongoDB, libredbkv, Qdrant, etcd, rabbitread, Cypher, Milvus, Redis and MTConnect do not", () => {
     expect(RUN_KUBECTL_READ_ARM.holdsNoTables).toBe(true);
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
     expect(RUN_MONGO_COMMAND_ARM.holdsNoTables).toBe(false);
@@ -1745,8 +1744,6 @@ describe("the arms whose engines hold no table", () => {
     // A Redis key grouping is a `keyspace` relation, which inspect_schema lists.
     expect(RUN_REDIS_READ_ARM.holdsNoTables).toBe(false);
     expect(RUN_MTCONNECT_READ_ARM.holdsNoTables).toBe(false);
-    // A conceptual table and a group of scalars are relation kinds, so inspect_schema lists the bundled catalog's.
-    expect(RUN_SNMP_READ_ARM.holdsNoTables).toBe(false);
     // A bucket and an object are config kinds, not relations, so inspect_schema refuses an S3 connection by name.
     expect(RUN_S3_READ_ARM.holdsNoTables).toBe(true);
   });

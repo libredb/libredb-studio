@@ -45,6 +45,12 @@ export const census = {
   createTable: null,
   scriptReadingClass: null,
   keyScan: true,
+  // NETCONF is the same shape as OPC UA with one difference worth stating: RFC 6242 carries it over SSH, so the
+  // host key pin in `hostKeyFingerprint` is what secures the dial, and MEASURED, no file under
+  // `providers/network/netconf/` read `sslMode`, `sslCa`, `sslCert`, `sslKey` or `rejectUnauthorized`. The panel
+  // was not answered with the wrong word there; it was read by nothing at all, so a reader who chose `verify-full`
+  // was shown no objection and given no verification (#1722).
+  sslPanelWithheld: true,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
   agentDialect: null,
   inlineEditTypeNames: "shared words",

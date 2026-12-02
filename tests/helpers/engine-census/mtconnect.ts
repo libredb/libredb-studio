@@ -58,6 +58,7 @@ export const census = {
   createTable: null,
   scriptReadingClass: null,
   keyScan: false,
+  sslPanelWithheld: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
   agentDialect: null,
   inlineEditTypeNames: "shared words",

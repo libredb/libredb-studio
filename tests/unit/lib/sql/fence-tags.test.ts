@@ -95,12 +95,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("netconf", BUNDLED_FENCE_TAGS)).toBe("netconf");
   });
 
-  test("snmpget names snmp, the agent's name for the only read command language SNMP runs", () => {
-    expect(fenceTagEngine("snmpget", BUNDLED_FENCE_TAGS)).toBe("snmp");
-    expect(isQueryFenceTag("snmpget", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("snmp", BUNDLED_FENCE_TAGS)).toBe("snmp");
-  });
-
   test("etcdctl names etcd, the agent's name for the only command language etcd runs", () => {
     expect(fenceTagEngine("etcdctl", BUNDLED_FENCE_TAGS)).toBe("etcd");
     expect(isQueryFenceTag("etcdctl", BUNDLED_FENCE_TAGS)).toBe(true);

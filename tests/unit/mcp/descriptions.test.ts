@@ -48,7 +48,6 @@ const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RUN_QDRANT_READ_ARM = mcpStatementArm("run_qdrant_read");
 const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
-const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
 const RUN_RABBITMQ_READ_ARM = mcpStatementArm("run_rabbitmq_read");
@@ -212,21 +211,6 @@ describe("the tool descriptions", () => {
     expect(RUN_QDRANT_READ_ARM.description).toContain("Runs on Qdrant; other engines refuse it.");
     expect(RUN_QDRANT_READ_ARM.description).toContain("names, counts and flags only, never a stored payload or vector");
     expect(RUN_QDRANT_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_snmp_read names SNMP, says what it withholds and why its notes say so, that the community is no principal, and takes no offset", () => {
-    expect(RUN_SNMP_READ_ARM.description).toContain("Runs on SNMP; other engines refuse it.");
-    expect(RUN_SNMP_READ_ARM.description).toContain("the running processes (hrSWRun, 1.3.6.1.2.1.25.4)");
-    expect(RUN_SNMP_READ_ARM.description).toContain(
-      "the commands the agent runs and what they print (1.3.6.1.4.1.8072.1.3, 1.3.6.1.4.1.2021.8 and 1.3.6.1.4.1.2021.2.1.103)",
-    );
-    expect(RUN_SNMP_READ_ARM.description).toContain(
-      "Cisco's copy tables (1.3.6.1.4.1.9.9.96 and 1.3.6.1.4.1.9.9.10.1.2.1)",
-    );
-    expect(RUN_SNMP_READ_ARM.description).toContain("the answer's notes name each and why");
-    expect(RUN_SNMP_READ_ARM.description).toContain("The community is no principal");
-    expect(RUN_SNMP_READ_ARM.description).toContain("none inside a withheld subtree");
-    expect(RUN_SNMP_READ_ARM.description).toContain("this tool takes no offset");
   });
 
   test("run_opcua_read names OPC UA, its three reads, the units, the read roots and the two facts an answer reveals", () => {

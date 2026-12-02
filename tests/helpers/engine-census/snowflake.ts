@@ -67,6 +67,9 @@ export const census = {
   createTable: null,
   scriptReadingClass: "pair-dollar-plain-quote",
   keyScan: false,
+  // Snowflake speaks HTTPS to the account host with the certificate checked against that name, so an
+  // SSL mode is read by nothing.
+  sslPanelWithheld: true,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
   agentDialect: null,
   inlineEditTypeNames: "shared words",
