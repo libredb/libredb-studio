@@ -312,6 +312,84 @@ describe("checkProviderModule", () => {
     ]);
   });
 
+  test("a module's Test Connection check and its manifest's offer are held to each other both ways", () => {
+    const check = async () => ({ cautions: [] });
+    const name = "testConnection.check";
+    const pointer = "/impl/testConnection/check";
+    const offered = manifest((m) => (m.calls.testConnection = { check: "offered" }));
+    const implemented = impl((i) => (i.testConnection = { check }));
+
+    // The minimal manifest leaves the segment out, as every manifest written before it does: it offers no check.
+    expect(Object.hasOwn(manifest().calls, "testConnection")).toBe(false);
+    expect(checkProviderModule(record())).toEqual([]);
+    expect(checkProviderModule(record((r) => (r.impl.testConnection = undefined)))).toEqual([]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.testConnection = { check: "not-offered" })))).toEqual(
+      [],
+    );
+    // A function the manifest does not offer, by leaving the segment out or declaring it not-offered, is undeclared.
+    expect(checkProviderModule(record((r) => (r.impl = implemented)))).toEqual([
+      refusal("facet-undeclared", pointer, { name }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest.calls.testConnection = { check: "not-offered" };
+          r.impl = implemented;
+        }),
+      ),
+    ).toEqual([refusal("facet-undeclared", pointer, { name })]);
+    // Offered, its function is required, and a function is kept as given, its segment frozen.
+    const defined = defineProvider(offered, implemented);
+    expect(defined.impl.testConnection?.check).toBe(check);
+    expect(Object.isFrozen(defined.impl.testConnection)).toBe(true);
+    expect(checkProviderModule(record((r) => (r.manifest = offered)))).toEqual([
+      refusal("facet-unimplemented", pointer, { name }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest = offered;
+          r.impl.testConnection = { check: "check" };
+        }),
+      ),
+    ).toEqual([refusal("facet-unimplemented", pointer, { name })]);
+    // The segment is read as the other segments are: no record, an accessor, or a key the contract does not define.
+    for (const shape of [null, "calls", [check]]) {
+      expect(checkProviderModule(record((r) => (r.impl.testConnection = shape)))).toEqual([
+        refusal("impl-segment-not-a-record", "/impl/testConnection", { key: "testConnection" }),
+      ]);
+    }
+    let called = false;
+    const accessor = impl((i) =>
+      Object.defineProperty(i, "testConnection", {
+        enumerable: true,
+        get: () => {
+          called = true;
+          return { check };
+        },
+      }),
+    );
+    expect(checkProviderModule(record((r) => (r.impl = accessor)))).toEqual([
+      refusal("property-not-data", "/impl/testConnection"),
+    ]);
+    expect(called).toBe(false);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest = offered;
+          r.impl.testConnection = { check, probe: check };
+        }),
+      ),
+    ).toEqual([refusal("impl-key-unknown", "/impl/testConnection/probe", { key: "probe" })]);
+    // The manifest's segment is read defensively: a value outside the offer's vocabulary, or no record, is unreadable.
+    expect(checkProviderModule(record((r) => (r.manifest.calls.testConnection = { check: "maybe" })))).toEqual([
+      refusal("manifest-unreadable", "/manifest/calls/testConnection/check"),
+    ]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.testConnection = "offered")))).toEqual([
+      refusal("manifest-unreadable", "/manifest/calls/testConnection"),
+    ]);
+  });
+
   test("the maintenance facets are declared and implemented both ways, like every console facet", () => {
     const run = async () => ({ success: true, executionTime: 0, message: "done" });
     const preview = async () => ({ summary: "nothing", facts: [] });

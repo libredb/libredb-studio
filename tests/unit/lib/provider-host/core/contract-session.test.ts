@@ -603,6 +603,39 @@ describe("a session opened on a provider package", () => {
     expect(log.at(-1)).toEqual({ name: "keyScan", self: true, args: [handle, request, ctx] });
   });
 
+  test("a session holds its package's Test Connection check exactly where its calls offer it", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const answer = { cautions: [{ text: `a caution ${randomUUID()}` }] };
+    const testConnection = {
+      check(this: unknown, ...args: unknown[]) {
+        log.push({ name: "check", self: this === testConnection, args });
+        return Promise.resolve(answer);
+      },
+    };
+    const impl = { ...implOf(async () => ({ handle }), log), testConnection } as ProviderImpl<unknown>;
+    const offering = await sessionOf(impl, { ...callsOf(), testConnection: { check: OFFERED } });
+    const notOffered = await sessionOf(impl, { ...callsOf(), testConnection: { check: NOT } });
+    const leftOut = await sessionOf(impl, callsOf());
+
+    expect(typeof offering.testConnectionCheck).toBe("function");
+    expect(Object.hasOwn(notOffered, "testConnectionCheck")).toBe(false);
+    expect(Object.hasOwn(leftOut, "testConnectionCheck")).toBe(false);
+    const ctx = callContext();
+    expect(await offering.testConnectionCheck?.(ctx)).toBe(answer);
+    expect(log.at(-1)).toEqual({ name: "check", self: true, args: [handle, ctx] });
+
+    // The host core's call runs on the session unchanged, and answers Studio's copy of the cautions.
+    const record = await createHostCore().testConnectionCheckCall(offering, callContext(), { late: onLate });
+    expect(record).toEqual({ kind: "answered", cautions: answer.cautions });
+    const refused = await createHostCore().testConnectionCheckCall(leftOut, callContext(), { late: onLate });
+    expect(refused).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "facet-not-offered", pointer: "/testConnection/check", name: "testConnection.check" }],
+    });
+  });
+
   test("a refinement narrows the calls and the maintenance; a widening one is refused and the handle is closed under a cleanup context", async () => {
     const handle = { session: randomUUID() };
     const narrowed = await sessionOf(

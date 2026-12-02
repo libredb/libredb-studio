@@ -82,6 +82,8 @@ import type {
   SourceRequest,
   StorageStats,
   TableStats,
+  TestConnectionCheckAnswer,
+  CheckCaution,
   TlsSettings,
   TransactionAnswer,
   TransactionRequest,
@@ -203,6 +205,10 @@ export interface FrameShapes {
     readonly answer: MonitoringPanelAnswer;
   };
   readonly "monitoring.poolStats": { readonly context: ContextData<CallContext>; readonly answer: PoolStats };
+  readonly "testConnection.check": {
+    readonly context: ContextData<CallContext>;
+    readonly answer: TestConnectionCheckAnswer;
+  };
   readonly "result.next": { readonly request: BatchLimitData; readonly answer: RowBatch };
   readonly "result.close": Readonly<Record<never, never>>;
 }
@@ -955,6 +961,10 @@ const poolStats = record<PoolStats>({
   max: optional(number),
 });
 
+const testConnectionCheck = record<TestConnectionCheckAnswer>({
+  cautions: required(listOf(record<CheckCaution>({ text: required(text), id: optional(text) }))),
+});
+
 const health = record<HealthInfo>({
   activeConnections: optional(number),
   databaseSize: required(text),
@@ -1176,6 +1186,7 @@ const READERS = Object.freeze<{
   "maintenance.preview": { context: callContext, request: maintenancePreviewRequest, answer: maintenancePreview },
   "monitoring.panel": { context: callContext, request: panelRequest, answer: panelAnswer },
   "monitoring.poolStats": { context: callContext, answer: poolStats },
+  "testConnection.check": { context: callContext, answer: testConnectionCheck },
   "result.next": {
     request: record<BatchLimitData>({ maxRows: required(number), maxBytes: required(number) }),
     answer: record<RowBatch>({ rows: required(listOf(listOf(anyValue))), done: required(boolean) }),

@@ -340,8 +340,9 @@ export interface EngineOffers {
    */
   readonly hostFiles: boolean;
   /**
-   * Test Connection's cautions: a legacy provider's connect warnings and test-only cautions, or the cautions a package's
-   * engine declares, which its open names (docs/providers/CONTRACT.md, clause C-120).
+   * Test Connection's cautions: a legacy provider's connect warnings and test-only cautions, or, for a package's engine,
+   * the cautions its declaration states, which its open names (docs/providers/CONTRACT.md, clause C-120), and the ones its
+   * package's Test Connection check answers, where the package offers `testConnection.check`.
    */
   readonly testCautions: boolean;
   /**

@@ -9,7 +9,8 @@
  * is checked by the host's copy.
  *
  * The check reads only what the calls need: the two contracts, the manifest's `calls` segment, its console facets, its
- * object facets, its maintenance facets and its monitoring facets, each engine's facets, of each maintenance spec only
+ * object facets, its maintenance facets, its monitoring facets and its Test Connection facets, a segment a manifest may
+ * leave out, which then offers none, each engine's facets, of each maintenance spec only
  * whether it previews, the implementation's functions, and each engine's id and the names its agent overlay and its
  * dialect row state at the function table's slots (`FUNCTION_TABLE_SLOTS`), which the table holds both ways: every name stated is an own
  * function of the engine's table, and the table holds no other name and no engine the manifest does not declare. An
@@ -36,6 +37,7 @@ import {
   PROVIDER_CONTRACT,
   type ProviderImpl,
   type ProviderModule,
+  TEST_CONNECTION_FACETS,
 } from "./types";
 
 /** Every rule a definition refusal can name. */
@@ -98,6 +100,7 @@ const IMPL_KEYS: readonly string[] = Object.freeze([
   "objects",
   "maintenance",
   "monitoring",
+  "testConnection",
 ]);
 /** The mandatory calls at the top level of the implementation, in the order they are read. */
 const MANDATORY_CALLS: readonly string[] = Object.freeze(["open", "close", "health"]);
@@ -217,9 +220,10 @@ function readOffers(
 }
 
 /**
- * The manifest's console, object, maintenance and monitoring facet offers, by contract name, each `true` when offered,
- * `false` when not, and absent when it cannot be read, with a refusal for every key the check reads that is missing, of
- * the wrong type or an accessor.
+ * The manifest's console, object, maintenance, monitoring and Test Connection facet offers, by contract name, each
+ * `true` when offered, `false` when not, and absent when it cannot be read, with a refusal for every key the check reads
+ * that is missing, of the wrong type or an accessor. The Test Connection segment, added after M-8's amendment, may be
+ * left out, which records its facets as not offered.
  */
 function readCalls(manifest: Fields, refusals: DefinitionRefusal[]): Offers {
   const offers: Offers = {};
@@ -239,6 +243,14 @@ function readCalls(manifest: Fields, refusals: DefinitionRefusal[]): Offers {
   }
   const monitoringCalls = manifestRecord(calls, "monitoring", "/manifest/calls/monitoring", refusals);
   if (monitoringCalls !== undefined) readOffers(monitoringCalls, "monitoring", MONITORING_FACETS, offers, refusals);
+  if (readOwn(calls, "testConnection").kind === "absent") {
+    for (const facet of TEST_CONNECTION_FACETS) offers[`testConnection.${facet}`] = false;
+    return offers;
+  }
+  const testConnectionCalls = manifestRecord(calls, "testConnection", "/manifest/calls/testConnection", refusals);
+  if (testConnectionCalls !== undefined) {
+    readOffers(testConnectionCalls, "testConnection", TEST_CONNECTION_FACETS, offers, refusals);
+  }
   return offers;
 }
 
@@ -465,6 +477,10 @@ function readImpl(value: unknown, offers: Offers, refusals: DefinitionRefusal[])
   if (!monitoringSegment.unread) {
     readFacetImpls(monitoringSegment.fields, "monitoring", MONITORING_FACETS, offers, refusals);
   }
+  const testConnectionSegment = segmentOf(impl, "testConnection", TEST_CONNECTION_FACETS, refusals);
+  if (!testConnectionSegment.unread) {
+    readFacetImpls(testConnectionSegment.fields, "testConnection", TEST_CONNECTION_FACETS, offers, refusals);
+  }
 }
 
 /**
@@ -615,8 +631,8 @@ function deepFreeze<T>(value: T): T {
  *
  * The record is frozen. Its manifest is a deep-frozen `structuredClone` of the one passed, so freezing never touches
  * the package's own object, which an import may share; a manifest holding a value JSON cannot hold, such as a function,
- * makes the clone throw its `DataCloneError`. The implementation, its `console`, and its `objects`, `maintenance` and
- * `monitoring`, where it has them, are frozen in place, and so are the function table and each engine's table in it, so
+ * makes the clone throw its `DataCloneError`. The implementation, its `console`, and its `objects`, `maintenance`,
+ * `monitoring` and `testConnection`, where it has them, are frozen in place, and so are the function table and each engine's table in it, so
  * the functions the check read are the ones the host calls.
  *
  * @throws {ProviderDefinitionError} With every refusal `checkProviderModule` answers, before anything is cloned or
@@ -635,6 +651,7 @@ export function defineProvider<Handle>(
   if (impl.objects !== undefined) Object.freeze(impl.objects);
   if (impl.maintenance !== undefined) Object.freeze(impl.maintenance);
   if (impl.monitoring !== undefined) Object.freeze(impl.monitoring);
+  if (impl.testConnection !== undefined) Object.freeze(impl.testConnection);
   if (functions !== undefined) {
     for (const engineTable of Object.values(functions)) Object.freeze(engineTable);
     Object.freeze(functions);

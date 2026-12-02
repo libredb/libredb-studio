@@ -10,8 +10,10 @@
  * execute to the session's read-only policy with `checkReadOnlyRequest`, so a read-only execute goes only to a session
  * opened to be sent read-only statements and such a session takes no other, and every
  * console facet call to it with `checkConsoleFacet`, every object facet call with `checkObjectsFacet`, every
- * maintenance facet call with `checkMaintenanceFacet` and every monitoring facet call with `checkMonitoringFacet`, so a
- * package is never called on a facet the session does not offer. It holds every maintenance run and preview request to
+ * maintenance facet call with `checkMaintenanceFacet`, every monitoring facet call with `checkMonitoringFacet` and every
+ * Test Connection facet call with `checkTestConnectionFacet`, so a package is never called on a facet the session does
+ * not offer. The Test Connection segment is the manifest's alone: no refinement names it, so a session offers its check
+ * exactly where the manifest does. It holds every maintenance run and preview request to
  * the session's maintenance with `checkMaintenanceRunRequest` and `checkMaintenancePreviewRequest`, so a package is
  * never sent an operation or a placement its session's maintenance does not offer, and every monitoring panel request
  * to the panels the session's engine offers with `checkMonitoringPanelRequest`, so a package is never asked for a panel
@@ -27,6 +29,7 @@ import type {
   ExecuteRequestField,
   ExecuteSession,
   FacetOffer,
+  TestConnectionCalls,
   KeyScanShape,
   MaintenanceOperation,
   MaintenanceSpec,
@@ -56,6 +59,7 @@ import {
   type ObjectsFacet,
   type Refinement,
   type SourceRequest,
+  type TestConnectionFacet,
   type TreeRequest,
 } from "./types";
 
@@ -145,6 +149,16 @@ export function checkMaintenanceFacet(calls: Calls, facet: MaintenanceFacet): re
 export function checkMonitoringFacet(calls: Calls, facet: MonitoringFacet): readonly CallRefusal[] {
   if (calls.monitoring[facet] === "offered") return [];
   return [{ rule: "facet-not-offered", pointer: pointerTo("/monitoring", facet), name: `monitoring.${facet}` }];
+}
+
+/**
+ * The refusal of a call to the Test Connection facet `facet` when `calls`, the session's calls, do not offer it: one
+ * `facet-not-offered` at the facet's pointer into the calls, named by its call name; none when the session offers it. A
+ * session whose manifest leaves the segment out offers no Test Connection facet.
+ */
+export function checkTestConnectionFacet(calls: Calls, facet: TestConnectionFacet): readonly CallRefusal[] {
+  if (calls.testConnection?.[facet] === "offered") return [];
+  return [{ rule: "facet-not-offered", pointer: pointerTo("/testConnection", facet), name: `testConnection.${facet}` }];
 }
 
 /**
@@ -498,10 +512,14 @@ function readMonitoring(value: unknown, declared: Calls, pointer: string, refusa
   );
 }
 
+/** The segments of the manifest's calls no refinement names: the Test Connection check, which a session cannot withdraw. */
+type UnrefinedSegment = "testConnection";
+
 /**
- * The reader of each segment a refinement's `calls` may have, one per segment of the manifest's calls, in schema order.
- * It satisfies a type over every segment, so a segment the calls gain fails typecheck here until it has a reader of
- * its own, and is never read by another segment's, and a reader for a segment the calls do not have fails it too.
+ * The reader of each segment a refinement's `calls` may have, one per segment of the manifest's calls other than the
+ * ones no refinement names (`UnrefinedSegment`), in schema order. It satisfies a type over those segments, so a segment
+ * the calls gain fails typecheck here until it has a reader of its own or is named unrefined, and is never read by
+ * another segment's, and a reader for a segment the calls do not have fails it too.
  */
 const SEGMENT_READERS = Object.freeze({
   console: readConsole,
@@ -509,14 +527,19 @@ const SEGMENT_READERS = Object.freeze({
   maintenance: readMaintenance,
   monitoring: readMonitoring,
 } satisfies {
-  readonly [S in keyof Calls]: (value: unknown, declared: Calls, pointer: string, refusals: CallRefusal[]) => void;
+  readonly [S in Exclude<keyof Calls, UnrefinedSegment>]: (
+    value: unknown,
+    declared: Calls,
+    pointer: string,
+    refusals: CallRefusal[],
+  ) => void;
 });
 
 /**
  * The keys a refinement's `calls` may have: the segments `SEGMENT_READERS` reads. Any other key is refused by name as
  * `refinement-key-unknown` before any reader runs.
  */
-const CALLS_KEYS = Object.freeze(Object.keys(SEGMENT_READERS) as (keyof Calls)[]);
+const CALLS_KEYS = Object.freeze(Object.keys(SEGMENT_READERS) as Exclude<keyof Calls, UnrefinedSegment>[]);
 
 /** Whether `key` is one of `keys`. */
 function isOneOf<Key extends string>(keys: readonly Key[], key: string): key is Key {
@@ -743,9 +766,20 @@ function executeSessions(sessions: readonly ExecuteSession[] | undefined): {
 }
 
 /**
+ * The session's `testConnection` segment: a frozen copy of the one the manifest states, and no member where it states
+ * none, which reads as no check offered, so a manifest that leaves the segment out answers calls of the same keys it
+ * declared. No refinement names it.
+ */
+function testConnectionSegment(declared: TestConnectionCalls | undefined): {
+  readonly testConnection?: TestConnectionCalls;
+} {
+  return declared === undefined ? {} : { testConnection: Object.freeze({ check: declared.check }) };
+}
+
+/**
  * The session's calls: `declared`, the manifest's calls, narrowed by `refine`, frozen at every depth. `declared` is
  * left as it is. A key the refinement leaves out keeps the declared value, and the statement sessions execute serves
- * are the declared ones (`executeSessions`).
+ * are the declared ones (`executeSessions`), and so is the Test Connection segment (`testConnectionSegment`).
  *
  * @throws {CallRefusalError} With every refusal `checkRefinement` answers, for a refinement it does not admit.
  */
@@ -780,5 +814,6 @@ export function sessionCalls(declared: Calls, refine: Refinement | undefined): C
       panel: narrowedMonitoring?.panel ?? declared.monitoring.panel,
       poolStats: narrowedMonitoring?.poolStats ?? declared.monitoring.poolStats,
     }),
+    ...testConnectionSegment(declared.testConnection),
   });
 }

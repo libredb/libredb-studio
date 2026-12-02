@@ -138,6 +138,7 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "metadata-only-answer-unreadable": "package",
   "key-scan-answer-unreadable": "package",
   "open-answer-unreadable": "package",
+  "test-connection-answer-unreadable": "package",
 });
 
 /** The words that open the message of the error logged for a refusal of what a provider package answered. */
@@ -298,17 +299,21 @@ function raisedKindAnswer(
 /**
  * Logs `refusals`, of what a provider package's `call` answered that Studio answers without failing the call, once as
  * the package's defect: `loggedDefect`'s words through core's scrub of the connection, under `route`, with each rule
- * refused. Test Connection logs a refused list of cautions an open answered here (src/lib/api/test-connection.ts).
+ * refused and the caller's `fields`, which name no value of the answer. Test Connection logs here a refused list of
+ * cautions an open answered, and a Test Connection check's answer the host core refused, with its engine and kind
+ * (src/lib/api/test-connection.ts).
  */
 export function logPackageDefect(
   call: PackageCall,
   refusals: readonly CallRefusal[],
   scrub: ProviderTextScrub,
   route: string,
+  fields: Readonly<Record<string, string>> = {},
 ): void {
   const defect = loggedDefect(new HostDefectError(refusals), scrub);
   logger.error(`A provider package's ${call} answered what the provider host refused`, defect, {
     route,
+    ...fields,
     rules: [...new Set(refusals.map((refusal) => refusal.rule))],
   });
 }
@@ -407,7 +412,8 @@ export type PackageCall =
   | "maintenance run"
   | "maintenance preview"
   | "cancel"
-  | "transaction";
+  | "transaction"
+  | "Test Connection check";
 
 /**
  * The error a route answers for `error`, a failure of the `call` of `engine`'s session, the one answer of a provider

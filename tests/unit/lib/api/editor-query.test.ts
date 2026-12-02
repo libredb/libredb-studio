@@ -1024,6 +1024,7 @@ describe("runEditorQuery on the host core", () => {
         panelCall: real.panelCall,
         poolStatsCall: real.poolStatsCall,
         healthCall: real.healthCall,
+        testConnectionCheckCall: real.testConnectionCheckCall,
       },
       "test",
     );
@@ -1081,6 +1082,7 @@ describe("runEditorQuery on the host core", () => {
         panelCall: real.panelCall,
         poolStatsCall: real.poolStatsCall,
         healthCall: real.healthCall,
+        testConnectionCheckCall: real.testConnectionCheckCall,
       },
       "test",
     );

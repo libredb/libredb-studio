@@ -6932,6 +6932,28 @@ describe("the calls segment", () => {
     );
   });
 
+  test("a manifest may state its Test Connection check, and one that leaves the segment out offers none", () => {
+    const CHECK = "/calls/testConnection";
+    // The segment is optional: the fixture, which writes none, is admitted as it is.
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = { check: "offered" })))).toEqual([]);
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = { check: "not-offered" })))).toEqual([]);
+    // Stated, the segment is closed and its one facet required.
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = {})))).toEqual([
+      refusal("missing-key", CHECK, "check"),
+    ]);
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = { check: "maybe" })))).toEqual([
+      refusal("value-not-allowed", `${CHECK}/check`),
+    ]);
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = { check: true })))).toEqual([
+      refusal("value-not-allowed", `${CHECK}/check`),
+      refusal("wrong-type", `${CHECK}/check`),
+    ]);
+    expect(refusalsFor(manifest((m) => (m.calls.testConnection = { check: "offered", extra: 1 })))).toEqual([
+      refusal("unknown-key", CHECK, "extra"),
+    ]);
+  });
+
   test("a console facet offer outside the vocabulary, or a key the calls segment does not define, is refused", () => {
     expect(refusalsFor(manifest((m) => (m.calls.console.cancel = "maybe")))).toEqual([
       refusal("value-not-allowed", "/calls/console/cancel"),

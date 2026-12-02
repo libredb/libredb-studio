@@ -137,8 +137,11 @@ let hooks: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
 /** The names of the package calls a case saw, in order. */
 const seen: string[] = [];
 
-/** An implementation whose every function records its name and calls the case's hook. */
-function hookImpl(): ProviderImpl<unknown> {
+/**
+ * An implementation whose every function records its name and calls the case's hook, with a Test Connection check
+ * where `checks` says so, for a package whose manifest offers one.
+ */
+function hookImpl(checks = false): ProviderImpl<unknown> {
   const call =
     (name: string) =>
     (...args: unknown[]) => {
@@ -151,14 +154,20 @@ function hookImpl(): ProviderImpl<unknown> {
     health: call("health"),
     console: { execute: call("execute") },
     monitoring: { panel: call("panel") },
+    ...(checks && { testConnection: { check: call("check") } }),
   } as unknown as ProviderImpl<unknown>;
 }
 
 const HEALTH = { databaseSize: "1 MB", cacheHitRatio: "99%", slowQueries: [], activeSessions: [] };
 
-/** `pkg` with its record's implementation replaced by one that calls the case's hooks. */
-function withHookImpl(pkg: AdmittedForCatalog): AdmittedForCatalog {
-  return { ...pkg, record: { ...pkg.record, impl: hookImpl() } };
+/** `pkg` with its record's implementation replaced by one that calls the case's hooks, its check where `checks`. */
+function withHookImpl(pkg: AdmittedForCatalog, checks = false): AdmittedForCatalog {
+  return { ...pkg, record: { ...pkg.record, impl: hookImpl(checks) } };
+}
+
+/** The manifest of a package that offers its Test Connection check. */
+function offersCheck(manifest: Record<string, unknown>): void {
+  (manifest.calls as Record<string, unknown>).testConnection = { check: "offered" };
 }
 
 /** A request of write reach none, which states every write path absent. */
@@ -200,6 +209,12 @@ function withCautions(engine: EditableEngine): void {
   ] as unknown as Record<string, unknown>;
 }
 
+/**
+ * The connect budget of the short-budget package that offers a check: long enough for its open to answer at once,
+ * short enough that a check that never settles ends the test long before the check's own bound.
+ */
+const CHECKED_BRIEF_BUDGET_MS = 300;
+
 beforeAll(() => {
   installHostCore(createHostCore(), "test");
   const tested = admittedFor("acme-tested", admittedManifest("acmetested", withFieldRules));
@@ -217,25 +232,57 @@ beforeAll(() => {
       engine.policy = { ...engine.policy, singleWriterFile: true };
     }),
   );
+  // The packages that offer a Test Connection check: one granted its own words that also declares cautions, one with no
+  // register row, one on a short budget, and a single-writer one whose handle a test may borrow.
+  const checked = admittedFor("acme-checked", admittedManifest("acmetestchecked", withCautions, [], offersCheck));
+  const checkedPlain = admittedFor(
+    "acme-checked-plain",
+    admittedManifest("acmetestcheckedplain", undefined, [], offersCheck),
+  );
+  const checkedBrief = admittedFor(
+    "acme-checked-brief",
+    admittedManifest("acmetestcheckedbrief", undefined, [], offersCheck),
+  );
+  const checkedBorrowing = admittedFor(
+    "acme-checked-borrowing",
+    admittedManifest(
+      "acmetestcheckedborrowing",
+      (engine) => {
+        engine.policy = { ...engine.policy, singleWriterFile: true };
+      },
+      [],
+      offersCheck,
+    ),
+  );
   const register = parseGrantRegister(
     [
       packageRow(words, "acmetestwords", { ownWords: "scrubbed" }),
       packageRow(reach, "acmetestreach", { writeReach: "none" }),
       packageRow(tunnel, "acmetesttunnel", { sshTunnel: null }),
       packageRow(borrowing, "acmetestborrowing", { singleWriterFile: true }),
+      packageRow(checked, "acmetestchecked", { ownWords: "scrubbed" }),
+      packageRow(checkedBorrowing, "acmetestcheckedborrowing", { singleWriterFile: true }),
     ],
     LEGACY_ENGINE_IDS,
   );
   const composed = composeServerCatalog(
-    [tested, brief, words, reach, unreached, tunnel, cautioned, borrowing].map(withHookImpl),
+    [
+      ...[tested, brief, words, reach, unreached, tunnel, cautioned, borrowing].map((pkg) => withHookImpl(pkg)),
+      ...[checked, checkedPlain, checkedBrief, checkedBorrowing].map((pkg) => withHookImpl(pkg, true)),
+    ],
     [{ name: "acme-gone", version: "1.0.0", engines: ["acmetestgone"], code: "PROVIDER_LOAD_FAILED" }],
     register,
   );
   const briefEngine = composed.engines.get("acmetestbrief") as EngineRecord;
+  const checkedBriefEngine = composed.engines.get("acmetestcheckedbrief") as EngineRecord;
   installServerCatalog({
     engines: new Map([
       ...composed.engines,
       ["acmetestbrief", { ...briefEngine, catalog: { ...briefEngine.catalog, connectBudgetMs: 50 } }],
+      [
+        "acmetestcheckedbrief",
+        { ...checkedBriefEngine, catalog: { ...checkedBriefEngine.catalog, connectBudgetMs: CHECKED_BRIEF_BUDGET_MS } },
+      ],
     ]),
     unavailable: composed.unavailable,
   });
@@ -866,5 +913,216 @@ describe("Test Connection's cautions for a provider package's engine", () => {
       { message: `The server named ${declaredSecret} in its greeting.` },
       { message: "No register map is declared." },
     ]);
+  });
+});
+
+describe("Test Connection's check of a provider package's engine", () => {
+  const CHECKED = { type: "acmetestchecked", host: "db.local" };
+  const PLAIN = { type: "acmetestcheckedplain", host: "db.local" };
+  /** Hooks of a healthy package whose check answers `cautions`. */
+  const checking = (cautions: unknown): typeof hooks => ({
+    ...healthyHooks(),
+    check: () => Promise.resolve({ cautions }),
+  });
+  /** The `logger.error` lines a case's run wrote for a check that did not finish, threw or ran past its bound. */
+  const unfinishedLines = (error: ReturnType<typeof spyOn<typeof logger, "error">>) =>
+    error.mock.calls.filter(([line]) => line === "A provider package's Test Connection check did not finish");
+  /** The `logger.error` lines a case's run wrote for a check answer the host refused. */
+  const refusedLines = (error: ReturnType<typeof spyOn<typeof logger, "error">>) =>
+    error.mock.calls.filter(
+      ([line]) => line === "A provider package's Test Connection check answered what the provider host refused",
+    );
+
+  test("a package's Test Connection check answers its cautions, and a check that throws answers Studio's caution", async () => {
+    const first = `The account can take messages from the queue "q-${randomUUID()}".`;
+    const second = `The broker raised a resource alarm ${randomUUID()}.`;
+    hooks = checking([{ id: "readable-queues", text: first }, { text: second }]);
+    const { status, body } = await routeAnswer(CHECKED);
+    expect(status).toBe(200);
+    expect([body.success, body.message, typeof body.latency]).toEqual([true, "Connection successful", "number"]);
+    expect(body.warnings).toEqual([{ message: first }, { message: second }]);
+    expect(seen).toEqual(["open", "check", "health", "close"]);
+
+    // A check with nothing to say answers no warnings.
+    seen.length = 0;
+    hooks = checking([]);
+    const quiet = await routeAnswer(CHECKED);
+    expect([quiet.status, quiet.body.message, "warnings" in quiet.body]).toEqual([200, "Connection successful", false]);
+    expect(seen).toEqual(["open", "check", "health", "close"]);
+
+    // A degraded success carries them too.
+    hooks = { ...checking([{ text: first }]), health: () => Promise.reject(new Error(randomUUID())) };
+    const degraded = await routeAnswer(CHECKED);
+    expect([degraded.status, degraded.body.degraded, degraded.body.warnings]).toEqual([
+      200,
+      true,
+      [{ message: first }],
+    ]);
+
+    // A check that throws is the package's defect: Studio's caution, the test still a success, logged once.
+    const marker = randomUUID();
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      seen.length = 0;
+      hooks = { ...healthyHooks(), check: () => Promise.reject(new Error(marker)) };
+      const thrown = await routeAnswer(CHECKED);
+      expect([thrown.status, thrown.body.success, thrown.body.message, thrown.body.warnings]).toEqual([
+        200,
+        true,
+        "Connection successful",
+        [{ message: CHECKS_DID_NOT_FINISH }],
+      ]);
+      expect(seen).toEqual(["open", "check", "health", "close"]);
+      expect(JSON.stringify(thrown.body)).not.toContain(marker);
+      const lines = unfinishedLines(error);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]?.[2]).toMatchObject({ engine: "acmetestchecked", kind: "threw" });
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a malformed check answer answers Studio's caution, logged by engine, kind and rule, with no text of the package's", async () => {
+    const planted = randomUUID();
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const cautions of [
+        [{ text: `${planted}${"x".repeat(4_096)}` }],
+        [{ text: `${planted}${String.fromCodePoint(0x2066)}` }],
+        [{ text: `${planted}${String.fromCodePoint(0x0a)}` }],
+        Array.from({ length: 17 }, () => ({ text: planted })),
+      ]) {
+        error.mockClear();
+        seen.length = 0;
+        hooks = checking(cautions);
+        const refused = await routeAnswer(CHECKED);
+        expect([refused.status, refused.body.success, refused.body.message, refused.body.warnings]).toEqual([
+          200,
+          true,
+          "Connection successful",
+          [{ message: CHECKS_DID_NOT_FINISH }],
+        ]);
+        expect(seen).toEqual(["open", "check", "health", "close"]);
+        const lines = refusedLines(error);
+        expect(lines).toHaveLength(1);
+        expect(lines[0]?.[2]).toMatchObject({
+          engine: "acmetestchecked",
+          kind: "malformed",
+          rules: ["test-connection-answer-unreadable"],
+        });
+        expect(unfinishedLines(error)).toEqual([]);
+        expect(JSON.stringify(refused.body)).not.toContain(planted);
+        expect(JSON.stringify(error.mock.calls)).not.toContain(planted);
+        expect(String((lines[0]?.[1] as Error | undefined)?.message)).not.toContain(planted);
+      }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a check's cautions follow the open's named ones, and Studio's caution is shown once", async () => {
+    const text = `The broker raised a resource alarm ${randomUUID()}.`;
+    hooks = {
+      ...checking([{ text }]),
+      open: () => Promise.resolve({ handle: { session: randomUUID() }, cautions: [{ id: "empty-map" }] }),
+    };
+    expect((await routeAnswer(CHECKED)).body.warnings).toEqual([
+      { message: "No register map is declared." },
+      { message: text },
+    ]);
+
+    // The open's cautions refused and the check failing in one test: Studio's caution once.
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooks = {
+        ...healthyHooks(),
+        open: () => Promise.resolve({ handle: { session: randomUUID() }, cautions: [{ id: randomUUID() }] }),
+        check: () => Promise.reject(new Error(randomUUID())),
+      };
+      expect((await routeAnswer(CHECKED)).body.warnings).toEqual([{ message: CHECKS_DID_NOT_FINISH }]);
+      // The open's refused cautions and the check's answer it refused: each logged, and Studio's caution once.
+      hooks = {
+        ...checking(Array.from({ length: 17 }, () => ({ text }))),
+        open: () => Promise.resolve({ handle: { session: randomUUID() }, cautions: [{ id: randomUUID() }] }),
+      };
+      expect((await routeAnswer(CHECKED)).body.warnings).toEqual([{ message: CHECKS_DID_NOT_FINISH }]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a check's caution passes core's scrub of the connection", async () => {
+    const password = randomUUID();
+    const other = `The broker raised a resource alarm ${randomUUID()}.`;
+    hooks = checking([{ text: `The server greeted the account ${password}.` }, { text: other }]);
+    const withheld = await routeAnswer({ ...CHECKED, password });
+    expect(withheld.body.warnings).toEqual([{ message: PROVIDER_TEXT_WITHHELD }, { message: other }]);
+    expect(JSON.stringify(withheld.body)).not.toContain(password);
+  });
+
+  test("a package with no words grant has its check's cautions counted in Studio's sentence and logged", async () => {
+    const first = randomUUID();
+    const second = randomUUID();
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const gave = () =>
+      warn.mock.calls.filter(([line]) => line === "A provider package's Test Connection check gave a caution");
+    try {
+      hooks = checking([{ id: "named-one", text: first }, { text: second }]);
+      const two = await routeAnswer(PLAIN);
+      expect([two.status, two.body.message]).toEqual([200, "Connection successful"]);
+      expect(two.body.warnings).toEqual([
+        {
+          message: "The provider package's Test Connection check gave 2 cautions; the server's log holds their words.",
+        },
+      ]);
+      for (const word of [first, second, "named-one"]) expect(JSON.stringify(two.body)).not.toContain(word);
+      expect(gave().map(([, fields]) => fields)).toEqual([
+        expect.objectContaining({ engine: "acmetestcheckedplain", id: "named-one", caution: first }),
+        expect.objectContaining({ engine: "acmetestcheckedplain", caution: second }),
+      ]);
+      expect(Object.hasOwn(gave()[1]?.[1] as object, "id")).toBe(false);
+
+      warn.mockClear();
+      hooks = checking([{ text: first }]);
+      expect((await routeAnswer(PLAIN)).body.warnings).toEqual([
+        { message: "The provider package's Test Connection check gave 1 caution; the server's log holds its words." },
+      ]);
+      expect(gave()).toHaveLength(1);
+
+      hooks = checking([]);
+      expect("warnings" in (await routeAnswer(PLAIN)).body).toBe(false);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a check is never called on a borrowed handle", async () => {
+    lent = createMockProvider();
+    hooks = checking([{ text: randomUUID() }]);
+    const { status, body } = await routeAnswer({ type: "acmetestcheckedborrowing", host: "db.local" });
+    expect([status, body.success, body.message]).toEqual([200, true, "Connection successful"]);
+    expect("warnings" in body).toBe(false);
+    expect(seen).toEqual([]);
+  });
+
+  test("a check still pending at the test's deadline answers the connection error naming the budget", async () => {
+    let closed!: () => void;
+    const closing = new Promise<void>((resolve) => {
+      closed = resolve;
+    });
+    hooks = {
+      ...healthyHooks(),
+      check: () => new Promise(() => undefined),
+      close: () => {
+        closed();
+        return Promise.resolve();
+      },
+    };
+    const { status, body } = await routeAnswer({ type: "acmetestcheckedbrief", host: "db.local" });
+    expect([status, body.code]).toEqual([503, "CONNECTION_ERROR"]);
+    expect(body.error).toStartWith("The connection test got no answer within");
+    expect("warnings" in body).toBe(false);
+    await closing;
+    expect(seen).toEqual(["open", "check", "close"]);
   });
 });

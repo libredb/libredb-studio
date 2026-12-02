@@ -1,7 +1,7 @@
 // A provider package in the backend's bundled directory, through the forked child on the runtime
 // LIBREDB_BACKEND_RUNTIME names: the child admits the package at its start, before it answers initialize, lists its
 // engine by the display name and fields its manifest declares, opens a connection of it and runs a statement through
-// its package session. The package is planted on disk with neutral names (test/fakes/planted-package.ts) and answers by
+// its package session, and a second package's Test Connection check answers through connection/test as on the server. The package is planted on disk with neutral names (test/fakes/planted-package.ts) and answers by
 // itself, since the child is another process; no container is started. The child is forked with the supervisor's
 // options, the bundled directory pointed at the planted one in place of the extension's own dist/providers, and
 // NEXT_PUBLIC_APP_VERSION set, which the backend reads as Studio's version and hands every package call's context.
@@ -18,10 +18,17 @@ import {
   type OpenResult,
   type QueryPage,
   type RunTargetResult,
+  type TestConnectionResult,
   type WireConnection,
 } from "../../src/protocol";
 import { type BackendSession, openSession } from "../backend-session";
-import { PLANTED_ROWS, PLANTED_VERSION_STATEMENT, writePlantedPackages } from "../fakes/planted-package";
+import {
+  PLANTED_FAILURE_CUES,
+  PLANTED_FAILURE_WORDS,
+  PLANTED_ROWS,
+  PLANTED_VERSION_STATEMENT,
+  writePlantedPackages,
+} from "../fakes/planted-package";
 import { type BackendRuntime, backendRuntime } from "./runtime";
 
 const EXTENSION_ROOT = join(__dirname, "..", "..");
@@ -36,6 +43,19 @@ const PLANTED = {
   commitKeyword: "SETTLE",
 };
 
+/** A second package, offering its Test Connection check; no register row grants it its own words. */
+const CHECKED = {
+  name: "acme-it-checked",
+  engine: "acmeitchecked",
+  displayName: "Acme It Checked",
+  commitKeyword: "SETTLE",
+  offersTestCheck: true,
+};
+
+/** Studio's caution in place of a package's cautions it refused (src/lib/api/test-connection.ts). */
+const CHECKS_DID_NOT_FINISH =
+  "The extra checks Test Connection runs for this connection did not finish, so a caution they would give may be missing.";
+
 describe("a provider package in the backend child's bundled directory", () => {
   let runtime: BackendRuntime;
   let session: BackendSession;
@@ -47,7 +67,7 @@ describe("a provider package in the backend child's bundled directory", () => {
   before(async () => {
     runtime = await backendRuntime();
     console.log(`runtime ${runtime.name}: ${runtime.execPath}`);
-    writePlantedPackages(dir, [PLANTED]);
+    writePlantedPackages(dir, [PLANTED, CHECKED]);
     const options = backendForkOptions(EXTENSION_ROOT, runtime.execPath);
     session = openSession(
       fork(join(EXTENSION_ROOT, "dist", "backend.js"), [], {
@@ -144,5 +164,39 @@ describe("a provider package in the backend child's bundled directory", () => {
       versionPage.rows.map((row) => [row.key, row.value]),
       [["studioVersion", STUDIO_VERSION]],
     );
+  });
+
+  // Runs after the case above initialized the child, as mocha runs a describe's cases in order.
+  it("a planted package's Test Connection check answers through connection/test as on the server", async () => {
+    const tested = (user: string) =>
+      session.connection.sendRequest<TestConnectionResult>(METHODS.testConnection, {
+        connection: {
+          id: `checked-${randomUUID()}`,
+          name: "it checked",
+          type: CHECKED.engine,
+          host: "acme.example",
+          port: 7000,
+          user,
+          password: randomUUID(),
+          database: join(data, "checked.db"),
+          createdAt: new Date(0).toISOString(),
+        } as WireConnection,
+        posture: { allowExternalFileAccess: true },
+      });
+
+    // No register row grants the package its words: the server's sentence naming the count, never the caution itself.
+    const user = `reader-${randomUUID()}`;
+    const answered = await tested(user);
+    assert.equal(answered.success, true);
+    assert.deepEqual(answered.warnings, [
+      { message: "The provider package's Test Connection check gave 1 caution; the server's log holds its words." },
+    ]);
+    assert.ok(!JSON.stringify(answered).includes(user));
+
+    // A check that throws answers Studio's caution, the test still a success, and none of the package's words.
+    const failed = await tested(PLANTED_FAILURE_CUES.check);
+    assert.equal(failed.success, true);
+    assert.deepEqual(failed.warnings, [{ message: CHECKS_DID_NOT_FINISH }]);
+    assert.ok(!JSON.stringify(failed).includes(PLANTED_FAILURE_WORDS));
   });
 });

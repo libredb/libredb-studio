@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "587ff9e7ac0c0045ee61890efb734fc8c01276ab75c8773c525f18550bc8b75c";
+export const MANIFEST_SCHEMA_SHA256 = "07b3328cdcb306fd8b95d0457f7c56a1a5fcaaf89be61ba58d383d1caf200e5a";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -76,12 +76,13 @@ export interface EnvDeclaration {
   readonly purpose: string;
 }
 
-/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan, whose absence reads as not-offered, and console.execute.sessions, whose absence reads as its description says. */
+/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan, whose absence reads as not-offered, console.execute.sessions, whose absence reads as its description says, and testConnection, whose absence reads as a check not offered. */
 export interface Calls {
   readonly console: ConsoleCalls;
   readonly objects: ObjectsCalls;
   readonly maintenance: MaintenanceCalls;
   readonly monitoring: MonitoringCalls;
+  readonly testConnection?: TestConnectionCalls;
 }
 
 /** The console's calls: execute, which every package answers, and each optional console facet, keyed by the path to its function under the implementation's console. */
@@ -109,6 +110,11 @@ export interface MaintenanceCalls {
 export interface MonitoringCalls {
   readonly panel: FacetOffer;
   readonly poolStats: FacetOffer;
+}
+
+/** The Test Connection facets, keyed by the path to each function under the implementation's testConnection. check: answer the cautions a user's Test Connection shows beside a successful open, read on the session the test opened, once, after its open and before its health read; added after M-8's amendment, so a package that leaves the segment out offers no check. */
+export interface TestConnectionCalls {
+  readonly check: FacetOffer;
 }
 
 /** What the package's console execute does with the optional fields of its request, and which statement sessions it serves. sessions was added after M-8's amendment (docs/providers/CONTRACT.md): absent, execute serves the editor's session, and the read-only statement session where honours lists readOnly. */

@@ -121,6 +121,7 @@ describe("the host core's boundary", () => {
       "open-once.ts",
       "page-budget.ts",
       "teardown.ts",
+      "test-connection.ts",
       "turns.ts",
     ]);
     expect(importRefusals(REPOSITORY_ROOT, CORE_DIRECTORY, files)).toEqual([]);

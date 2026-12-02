@@ -28,6 +28,7 @@ import {
   checkMaintenanceRunAnswer,
   checkPanelAnswer,
   checkPoolStatsAnswer,
+  checkTestConnectionAnswer,
   checkProviderModule,
   checkSourceAnswer,
   checkTreeAnswer,
@@ -179,6 +180,8 @@ function fixture(
     readonly listsMaintenance?: boolean;
     /** Whether the engine states its object model: one level and the kinds `table` and `view`; true by default. */
     readonly statesModel?: boolean;
+    /** Whether the package offers its Test Connection check; false by default, the segment left out. */
+    readonly check?: boolean;
   } = {},
 ): Fixture {
   const manifest = JSON.parse(readFileSync(path.join(import.meta.dir, "../fixtures/minimal-manifest.json"), "utf8"));
@@ -199,6 +202,7 @@ function fixture(
     manifest.calls.objects.keyScan = "offered";
     if (options.statesModel !== false) manifest.engines[0].objects.keyScan = KEY_SCAN_SHAPE;
   }
+  if (options.check === true) manifest.calls.testConnection = { check: "offered" };
   if (options.listsMaintenance === true) {
     const placed: [string, boolean, boolean, boolean][] = [
       ["vacuum", true, true, false],
@@ -255,6 +259,7 @@ function fixture(
     preview: () => ({ summary: marker(), facts: [] }),
     panel: () => ({ storage: [] }),
     poolStats: () => ({ total: 1, idle: 1, active: 0, waiting: 0 }),
+    check: () => ({ cautions: [{ text: marker() }] }),
   };
   const impl: Json = {
     open: async (ctx: OpenContext) => {
@@ -342,6 +347,14 @@ function fixture(
     };
   }
   impl.monitoring = monitoring;
+  if (options.check === true) {
+    impl.testConnection = {
+      check: async (h: unknown, ...rest: unknown[]) => {
+        seen.push({ call: "testConnection.check", handle: h, ctx: rest[0] as CallContext, request: rest.slice(1) });
+        return answers.check();
+      },
+    };
+  }
   return { module: defineProvider(manifest, impl as ProviderImpl<unknown>), seen, handle, answers };
 }
 
@@ -1963,6 +1976,61 @@ describe("serve", () => {
     expect((unknownKey as FrameRefusalError).refusals).toEqual([
       { rule: "frame-key-unknown", call: "health", part: "answer", pointer: "/uptime", name: "uptime" },
     ]);
+  });
+
+  test("the transport serves the Test Connection check through the SDK's check", async () => {
+    const fx = fixture({ check: true });
+    const { impl, frames } = served(fx);
+    const opened = await impl.open(openContext());
+    const before = frames.length;
+    const answer = { cautions: [{ text: marker() }, { id: "named-object", text: marker() }] };
+    fx.answers.check = () => answer;
+    const ctx = callContext();
+
+    const got = await impl.testConnection?.check?.(opened.handle, ctx);
+    const seen = fx.seen.at(-1) as Seen;
+
+    // The answer is the SDK's checked copy, frozen, of the decoded frame.
+    expect(got).toEqual(answer);
+    expect(got).not.toBe(answer);
+    expect(Object.isFrozen(got)).toBe(true);
+    expect(frames.slice(before).map((frame) => `${frame.direction} ${frame.call}`)).toEqual([
+      "to-provider testConnection.check",
+      "to-host testConnection.check",
+    ]);
+    // A call with no request part: its frame carries its context only.
+    expect(JSON.parse((frames[before] as ServedFrame).text)).toEqual({
+      call: "testConnection.check",
+      session: opened.handle.session,
+      context: dataOf(ctx),
+    });
+    expect(seen.call).toBe("testConnection.check");
+    expect(seen.handle).toBe(fx.handle);
+    expect(seen.request).toEqual([]);
+    expect(Object.isFrozen(seen.ctx)).toBe(true);
+    expect(seen.ctx?.signal).toBe(ctx.signal);
+
+    // An answer outside the form is refused as the SDK's check refuses it.
+    const over = { cautions: [{ text: "x".repeat(4_097) }] };
+    fx.answers.check = () => over;
+    const malformed = await failure(async () => impl.testConnection?.check?.(opened.handle, callContext()));
+    expect(malformed).toBeInstanceOf(CallRefusalError);
+    const sdk = checkTestConnectionAnswer(over);
+    expect((malformed as CallRefusalError).refusals).toEqual(sdk.kind === "refused" ? sdk.refusals : []);
+    expect((malformed as CallRefusalError).refusals).toEqual([
+      { rule: "test-connection-answer-unreadable", pointer: "/cautions/0/text" },
+    ]);
+    // A handle not open is refused before any frame.
+    await impl.close(opened.handle, callContext());
+    const afterClose = frames.length;
+    const closed = await failure(async () => impl.testConnection?.check?.(opened.handle, callContext()));
+    expect(closed).toBeInstanceOf(FrameRefusalError);
+    expect((closed as FrameRefusalError).refusals).toEqual([
+      { rule: "session-not-open", call: "testConnection.check", part: "handle", pointer: "" },
+    ]);
+    expect(frames.length).toBe(afterClose);
+    // A module that offers no check is served with no check.
+    expect(serve(fixture().module).testConnection).toBeUndefined();
   });
 
   test("a served open whose maintenance narrowing names an operation its engine does not list is refused, and the session it opened is closed", async () => {

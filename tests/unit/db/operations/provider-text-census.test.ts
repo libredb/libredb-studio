@@ -547,6 +547,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [testConnectionCore, "test", "scrubProviderWarnings"],
   [testConnectionCore, "healthFailureSentence", "withheldProviderError"],
   [testConnectionCore, "testConnectionCautions", "withholdProviderError"],
+  [testConnectionCore, "packageCheckCautions", "withholdProviderError"],
   [editorQuery, "editorPageBody", "withScrubbedWarnings"],
   // A provider package's warnings reach the client by its record's grant of its own words, a statement's page and a
   // unit of the editor's script alike: through core's scrub, or only as Studio's count sentence, each logged through

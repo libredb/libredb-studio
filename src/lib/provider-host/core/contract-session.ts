@@ -43,7 +43,7 @@
  * down with it, and Test Connection its one session.
  *
  * The session (`ContractSession`) is the object the host core's calls take: frozen, each member present exactly when its
- * calls offer it, each calling the package's own function as a method of the object that holds it, with the handle
+ * calls offer it, the Test Connection check (`testConnectionCheck`) among them, each calling the package's own function as a method of the object that holds it, with the handle
  * first, as a served module calls `open` as a method of its implementation. `execute`, `health` and `close` are always
  * present. The host core's calls check every call against the session's `calls` before it is made, so a facet the
  * package does not offer is refused as a record and the package is never called.
@@ -62,6 +62,7 @@ import {
   checkMaintenanceFacet,
   checkMonitoringFacet,
   checkObjectsFacet,
+  checkTestConnectionFacet,
   OBJECTS_FACETS,
   checkOpenCautions,
   checkRefinement,
@@ -97,6 +98,7 @@ import {
 import type { MaintenanceSession } from "./maintenance";
 import type { HealthSession, MonitoringSession } from "./monitoring";
 import type { ObjectsSession } from "./objects";
+import type { TestConnectionSession } from "./test-connection";
 import {
   settleWithin,
   TEARDOWN_CLOSE_MS,
@@ -112,7 +114,8 @@ export interface ContractSession
     ObjectsSession,
     MaintenanceSession,
     MonitoringSession,
-    HealthSession {
+    HealthSession,
+    TestConnectionSession {
   /** Closes the session's handle; called once, under a cleanup context. */
   close(ctx: CallContext): Promise<void>;
 }
@@ -230,7 +233,8 @@ function narrowed(
  * `objects.source` or `objects.keyScan`, and `metadataOnly`, the declaration's, where it states some and the session is a read-only
  * statement session, and `withholdsInventory` where `readOnly`, the open's policy, is true, `calls` offers
  * `objects.tree` and the model states an agent walk scope of `none`, and `runsStatementsOnHostThread` where `onHostThread`,
- * the claim its open stated, is true.
+ * the claim its open stated, is true. Its Test Connection check is bound where `calls` offer it, which no refinement
+ * withdraws.
  */
 function bindSession(
   impl: ProviderImpl<unknown>,
@@ -244,7 +248,7 @@ function bindSession(
   readOnly: boolean,
   onHostThread: boolean,
 ): ContractSession {
-  const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring } = impl;
+  const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring, testConnection } = impl;
   const offered = (refusals: readonly CallRefusal[]) => refusals.length === 0;
   return Object.freeze({
     calls,
@@ -288,6 +292,9 @@ function bindSession(
     }),
     ...(offered(checkMonitoringFacet(calls, "poolStats")) && {
       poolStats: (ctx) => monitoring?.poolStats?.(handle, ctx),
+    }),
+    ...(offered(checkTestConnectionFacet(calls, "check")) && {
+      testConnectionCheck: (ctx) => testConnection?.check?.(handle, ctx),
     }),
     health: (ctx) => impl.health(handle, ctx),
     close: (ctx) => impl.close(handle, ctx),

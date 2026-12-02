@@ -388,6 +388,7 @@ describe("the child entry", () => {
       "panelCall",
       "poolStatsCall",
       "sourceCall",
+      "testConnectionCheckCall",
       "transactionCall",
       "treeCall",
     ]);

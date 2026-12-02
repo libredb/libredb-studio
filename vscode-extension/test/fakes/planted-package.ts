@@ -3,14 +3,16 @@
 // package.json, its manifest and an entry that imports nothing, beside the lock Studio's own serializer writes, its
 // digest computed by Studio's own walk. The manifest is the SDK's minimal manifest, read by path and never copied, with
 // its engine id, display name, commit keyword and object model changed, offering the object tree and nothing else beyond
-// the execute call, and `console.cancel` too where the package says so; where it states the statement sessions its
-// execute serves, its execute honours `readOnly` and states them. The entry answers by itself, with no hook a test
-// sets, so a forked child admits it as the unit leg's process does: every open answers a handle, every statement
+// the execute call, `console.cancel` too where the package says so, and its Test Connection check,
+// `testConnection.check`, where it says so; where it states the statement sessions its execute serves, its execute
+// honours `readOnly` and states them. The entry answers by itself, with no hook a test sets, so a forked child admits
+// it as the unit leg's process does: every open answers a handle that carries the connection's user, every statement
 // `PLANTED_ROWS` under `PLANTED_COLUMNS` but `PLANTED_CELLS_STATEMENT`, which answers one row of every cell kind outside
 // plain JSON, and `PLANTED_VERSION_STATEMENT`, which answers the Studio version its call's context carries, every tree
-// request one container and one object of the one kind its model states, and every cancel that the run was not
-// cancelled. A call whose cue (`PLANTED_FAILURE_CUES`) is a failure cue
-// rejects instead, in `PLANTED_FAILURE_WORDS`: with a kind raised as data, as the SDK's `providerError` builds it, or
+// request one container and one object of the one kind its model states, every cancel that the run was not cancelled,
+// and every check one caution naming the connection's user in quotes. A call whose cue (`PLANTED_FAILURE_CUES`) is a
+// failure cue rejects instead, in `PLANTED_FAILURE_WORDS`: with a kind raised as data, as the SDK's `providerError`
+// builds it, or with a plain `Error`, and a check whose connection's user is the `check` cue
 // with a plain `Error`. An open whose connection's user is `PLANTED_HOST_THREAD_USER` answers a refinement that
 // withdraws `console.cancel` and states that its statements run on the host's own thread. A package that says how
 // (`requests`) states a query dialect of its own, speaking json in the editor of the bundled engine that speaks json with
@@ -44,6 +46,8 @@ export interface PlantedPackage {
   readonly commitKeyword: string;
   /** Whether the package offers `console.cancel`; absent, it does not. */
   readonly offersCancel?: boolean;
+  /** Whether the package offers its Test Connection check, `testConnection.check`; absent, its manifest leaves it out. */
+  readonly offersTestCheck?: boolean;
   /**
    * The statement sessions its execute serves, written with `honours: ["readOnly"]` only where set; absent, the
    * manifest's execute is the minimal manifest's.
@@ -104,10 +108,15 @@ const PLANTED_CELL_ROW_SOURCE = [
 
 /**
  * The values that make a planted call reject, each read from the call's cue: the connection's `user` field for the
- * open, the statement for an execute, the first segment of the parent, container or path for a tree read, and the run
- * id for a cancel. `kind` rejects with the kind of `PLANTED_FAILURE_KINDS` raised as data, `plain` with a plain `Error`.
+ * open and for the Test Connection check, the statement for an execute, the first segment of the parent, container or
+ * path for a tree read, and the run id for a cancel. `kind` rejects with the kind of `PLANTED_FAILURE_KINDS` raised as
+ * data, `plain` with a plain `Error`, and `check` only the check, with a plain `Error`.
  */
-export const PLANTED_FAILURE_CUES = Object.freeze({ kind: "planted-fail-kind", plain: "planted-fail-plain" });
+export const PLANTED_FAILURE_CUES = Object.freeze({
+  kind: "planted-fail-kind",
+  plain: "planted-fail-plain",
+  check: "planted-fail-check",
+});
 
 /**
  * The connection user under which a planted open answers a refinement that withdraws `console.cancel` and states that
@@ -175,6 +184,7 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   (manifest.compatibility[0] as Record<string, unknown>).engine = pkg.engine;
   (manifest.calls.objects as Record<string, unknown>).tree = "offered";
   if (pkg.offersCancel === true) (manifest.calls.console as Record<string, unknown>).cancel = "offered";
+  if (pkg.offersTestCheck === true) manifest.calls.testConnection = { check: "offered" };
   if (pkg.sessions !== undefined) {
     (manifest.calls.console as Record<string, unknown>).execute = {
       honours: ["readOnly"],
@@ -320,7 +330,7 @@ function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string
     "const impl = {",
     "  open: (ctx) =>",
     "    answering(ctx.connection.user, kinds.open, () => ({",
-    "      handle: { session: 'planted' },",
+    "      handle: { session: 'planted', user: ctx.connection.user },",
     "      ...(ctx.connection.user === hostThreadUser ? { refine: hostThread } : {}),",
     "    })),",
     "  close: () => Promise.resolve(),",
@@ -349,6 +359,16 @@ function entryOf(manifest: Record<string, unknown>, pkg: PlantedPackage): string
     "  },",
     "  maintenance: {},",
     "  monitoring: {},",
+    ...((manifest.calls as Record<string, Record<string, unknown>>).testConnection?.check === "offered"
+      ? [
+          "  testConnection: {",
+          "    check: (handle) =>",
+          "      handle.user === cues.check",
+          "        ? Promise.reject(new Error(words))",
+          "        : Promise.resolve({ cautions: [{ id: 'planted-user', text: `The account ${JSON.stringify(handle.user)} was checked.` }] }),",
+          "  },",
+        ]
+      : []),
     "};",
     `export default { contract: "0.1", manifest, impl${functionsSource(pkg)} };`,
     "",

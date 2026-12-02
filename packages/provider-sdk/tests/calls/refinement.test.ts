@@ -325,6 +325,31 @@ describe("checkRefinement and sessionCalls", () => {
     ).toEqual([refused("refinement-key-unknown", "/calls/console/execute/sessions", "sessions")]);
   });
 
+  test("a session's calls carry the declared Test Connection segment, which no refinement names", () => {
+    const checking: Calls = { ...DECLARED, testConnection: { check: "offered" } };
+    const calls = sessionCalls(checking, undefined);
+
+    expect(calls.testConnection).toEqual({ check: "offered" });
+    expect(Object.isFrozen(calls.testConnection)).toBe(true);
+    expect(calls.testConnection).not.toBe(checking.testConnection);
+    expect(sessionCalls({ ...DECLARED, testConnection: { check: "not-offered" } }, undefined).testConnection).toEqual({
+      check: "not-offered",
+    });
+    // A refinement narrowing another segment leaves the declared check as it is.
+    expect(sessionCalls(checking, { calls: { console: { cancel: "not-offered" } } }).testConnection).toEqual({
+      check: "offered",
+    });
+    // A manifest that leaves the segment out answers calls of the same keys as before it existed.
+    expect(Object.hasOwn(sessionCalls(DECLARED, undefined), "testConnection")).toBe(false);
+    expect(Object.keys(sessionCalls(DECLARED, undefined))).toEqual(["console", "objects", "maintenance", "monitoring"]);
+    // No refinement names the segment: a session cannot withdraw its check.
+    for (const declared of [DECLARED, checking]) {
+      expect(checkRefinement(declared, { calls: { testConnection: { check: "not-offered" } } })).toEqual([
+        refused("refinement-key-unknown", "/calls/testConnection", "testConnection"),
+      ]);
+    }
+  });
+
   test("a refinement may withdraw maintenance.run and maintenance.preview, and never offer one the manifest does not", () => {
     const notOffering: Calls = { ...DECLARED, maintenance: { run: "not-offered", preview: "not-offered" } };
     let reads = 0;
