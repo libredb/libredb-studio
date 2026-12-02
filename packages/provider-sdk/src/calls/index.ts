@@ -107,6 +107,7 @@ export {
   type FunctionAnswerCheck,
   type FunctionAnswerRefusal,
   type FunctionTableSlot,
+  KEPT_STATEMENT_MAX_BYTES,
   type ProviderFunction,
   type ProviderFunctions,
   REQUEST_IDENTITY_MAX_CHARACTERS,

@@ -17,7 +17,8 @@
  *   nothing after its opening quote is kept under either reading.
  * - A MongoDB command is the JSON document the provider parses, and a Redis command is the one command
  *   `readRedisCommandText()` reads for the provider; each engine's reader is bound by the SQL grammar's function
- *   table.
+ *   table. A package engine granted a command redaction is read by the reader its package's function table exports,
+ *   and keeps nothing of the statement where that reader fails.
  * - Every other engine, and a SQL engine with no grammar of its own, keeps nothing: its statement is stored as
  *   `?`, because a reader guessing where a literal ends can store the literal.
  *

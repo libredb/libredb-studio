@@ -1415,6 +1415,29 @@ describe("the function table", () => {
     ).toEqual([refusal("function-undeclared", "/functions/exampledb/checkSeed", { key: "checkSeed" })]);
   });
 
+  test("a command redaction reader an engine names is a function of its table", () => {
+    const READER_AT = "/manifest/engines/0/sqlText/redaction/reader";
+    const withReader = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].sqlText.redaction = { kind: "command", reader: "redactionReader" };
+        });
+        r.functions = { exampledb: { redactionReader: (text: string) => text } };
+        change(r);
+      });
+
+    expect(checkProviderModule(withReader())).toEqual([]);
+    expect(checkProviderModule(withReader((r) => delete r.functions.exampledb.redactionReader))).toEqual([
+      refusal("function-missing", READER_AT),
+    ]);
+    expect(checkProviderModule(withReader((r) => (r.functions.exampledb.redactionReader = "redactionReader")))).toEqual(
+      [refusal("function-not-a-function", "/functions/exampledb/redactionReader")],
+    );
+    expect(
+      checkProviderModule(withReader((r) => (r.manifest.engines[0].sqlText.redaction = { kind: "none" }))),
+    ).toEqual([refusal("function-undeclared", "/functions/exampledb/redactionReader", { key: "redactionReader" })]);
+  });
+
   test("a function inherited from an object's prototype is never the export of a name the manifest states", () => {
     const named = sqlRecord((r) => {
       r.manifest.engines[0].agent.overlay.dialect.catalogRead.declaredSchema = "toString";

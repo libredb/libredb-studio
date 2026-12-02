@@ -51,6 +51,15 @@
  * write; any failure, a throw of any value, an answer the check refuses or a refusal of any other field, is answered
  * as failed and logged once by engine, slot and kind, nothing the package wrote among them.
  *
+ * A command redaction reader is called through `readPackageKeptStatement`, never `callPackageFunction`: its failure
+ * ends no call but keeps nothing of the statement the query event log records. It is handed the statement's text alone,
+ * and answers the text the log keeps (the SDK's `kept-statement` form, 1 to `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes); any
+ * failure, a throw of any value, a composed SQL reason code among them, or an answer the check refuses, is answered as
+ * failed and logged once by engine, slot and kind, nothing the package wrote or the statement held among them. It is
+ * called only for an engine whose grant states a command redaction by the name its manifest states at the slot, a grant
+ * a register row keyed by the package's name, version and digest gives under the grammar it reviewed, so the reader
+ * called is the code that row reviewed.
+ *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
  * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
@@ -107,6 +116,7 @@ export interface PackageFunctionArguments {
   ];
   readonly "/editor/dialect/requestFunctions/select": PackageFunctionArguments["/editor/dialect/requestFunctions/table"];
   readonly "/connection/connectionString/seedCheck": readonly [entry: SeedCheckEntry];
+  readonly "/sqlText/redaction/reader": readonly [text: string];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -115,8 +125,17 @@ const READER_SLOT = "/statementLanguageData/agent/request/reader";
 /** The slot of a connection string's seed check, read through `checkPackageSeed` alone. */
 const SEED_CHECK_SLOT = "/connection/connectionString/seedCheck";
 
-/** A slot `callPackageFunction` binds: every bound slot but the request reader's and the seed check's. */
-export type ComposingFunctionSlot = Exclude<AnsweredFunctionSlot, typeof READER_SLOT | typeof SEED_CHECK_SLOT>;
+/** The slot of a command redaction reader, read through `readPackageKeptStatement` alone. */
+const REDACTION_SLOT = "/sqlText/redaction/reader";
+
+/**
+ * A slot `callPackageFunction` binds: every bound slot but the request reader's, the seed check's and the command
+ * redaction reader's.
+ */
+export type ComposingFunctionSlot = Exclude<
+  AnsweredFunctionSlot,
+  typeof READER_SLOT | typeof SEED_CHECK_SLOT | typeof REDACTION_SLOT
+>;
 
 /** How a package's function failed: it threw, or its answer was refused. */
 export type PackageFunctionFailure = "threw" | FunctionAnswerRefusal;
@@ -147,6 +166,10 @@ const EDITOR_FAILURE_LINE =
 /** The line a seed check's failure is logged under. */
 const SEED_FAILURE_LINE = "[seed] A provider package's seed check failed, so Studio did not load the connection.";
 
+/** The line a command redaction reader's failure is logged under. */
+const REDACTION_FAILURE_LINE =
+  "[query-events] A provider package's command redaction reader failed, so the query event log kept nothing of the statement.";
+
 /** What each bound slot is for, in Studio's words. */
 const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "its catalog read of columns",
@@ -162,6 +185,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/editor/dialect/requestFunctions/table": "its tree click request",
   "/editor/dialect/requestFunctions/select": "its Generate Query request",
   "/connection/connectionString/seedCheck": "its seed check",
+  "/sqlText/redaction/reader": "its command redaction reader",
 });
 
 /** How a function failed, in Studio's words. */
@@ -178,7 +202,8 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
 /**
  * The line a failure is logged under, by slot: an editor's request functions are not the agent's, so they are logged
  * under their own prefix, every slot of the agent overlay under the agent's, the request reader under the agent's
- * with the refusal Studio answered in its place, and the seed check under the seed load's.
+ * with the refusal Studio answered in its place, the seed check under the seed load's, and the command redaction reader
+ * under the query event log's.
  */
 const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
@@ -194,6 +219,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/editor/dialect/requestFunctions/table": EDITOR_FAILURE_LINE,
   "/editor/dialect/requestFunctions/select": EDITOR_FAILURE_LINE,
   "/connection/connectionString/seedCheck": SEED_FAILURE_LINE,
+  "/sqlText/redaction/reader": REDACTION_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */
@@ -440,6 +466,49 @@ export function checkPackageSeed(
     kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
   }
   logFailure(engine.id, SEED_CHECK_SLOT, kind);
+  return { kind: "failed" };
+}
+
+/** What a command redaction reader's call came to: the text the query event log keeps, or its failure. */
+export type PackageKeptStatement = { readonly kind: "read"; readonly statement: string } | { readonly kind: "failed" };
+
+/**
+ * Reads, from the statement `text` of `engine`, the text the query event log keeps of it with the command redaction
+ * reader its package exports, the function its granted redaction names (`sqlText.redaction.reader`), through the same
+ * entry as `callPackageFunction`: the reader is called synchronously in Studio's process, with `this` undefined and the
+ * text as its one argument, and its answer is held to the slot's form, a text of 1 to `KEPT_STATEMENT_MAX_BYTES` UTF-8
+ * bytes. Every failure, a throw of any value, a composed SQL reason code among them, or an answer the check refuses,
+ * answers failed, logged once by engine, slot and kind and nothing the reader wrote or the statement held; its caller
+ * then keeps nothing of the statement. An answer that keeps the statement as it is, is read: a reader may keep a
+ * command whole, and the reader called is the one the engine's register row reviewed.
+ *
+ * No worker runs it and no timeout bounds it: a reader that never returns blocks the process, as any in-process package
+ * code can, and a slow one delays the one query event it serves; it is called once per recorded statement, only under
+ * the `redacted` capture.
+ *
+ * @throws {TypeError} A host defect: `engine` is served by no package, its grant states no command redaction, the
+ * reader its grant names is not the name its manifest states at the slot, or, as `callPackageFunction`'s, admission
+ * copied no function by that name.
+ */
+export function readPackageKeptStatement(engine: EngineRecord, text: string): PackageKeptStatement {
+  const served = engine.source.package;
+  if (served === null) {
+    throw new TypeError(`readPackageKeptStatement: the engine ${engine.id} is served by no provider package`);
+  }
+  const granted = engine.grants.redaction;
+  if (granted.kind !== "command") {
+    throw new TypeError(`readPackageKeptStatement: the engine ${engine.id} is granted no command redaction`);
+  }
+  const declaration = served.record.manifest.engines.find((candidate) => candidate.id === engine.id);
+  const stated = declaration && readFunctionSlots(declaration).names.find((item) => item.slot === REDACTION_SLOT)?.name;
+  if (stated !== granted.reader) {
+    throw new TypeError(
+      `readPackageKeptStatement: the engine ${engine.id} is granted a command redaction reader its manifest does not name at ${REDACTION_SLOT}`,
+    );
+  }
+  const invoked = invokePackageFunction(engine, REDACTION_SLOT, [text]);
+  if (invoked.kind === "read") return { kind: "read", statement: invoked.answer };
+  logFailure(engine.id, REDACTION_SLOT, invoked.kind === "threw" ? "threw" : invoked.refusal);
   return { kind: "failed" };
 }
 

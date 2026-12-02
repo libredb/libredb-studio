@@ -20,6 +20,7 @@ import { analyzeQuery } from "@/lib/db/utils/query-limiter";
 import { buildQueryEvent, contractConnectionId, queryEventPolicy, queryEventStart } from "@/lib/query-events/build";
 import { maskCredentials, redactStatement } from "@/lib/query-events/redact";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { KEPT_STATEMENT_MAX_BYTES, type ProviderFunctions } from "@libredb/provider-sdk/calls";
 import { UnknownProviderError } from "@/lib/db/errors";
 import {
   type EngineRecord,
@@ -30,6 +31,7 @@ import {
 import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { logger } from "@/lib/logger";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type {
   QueryEventConnection,
@@ -47,6 +49,9 @@ import {
   packageRow,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
+import { namingRedactionReader, PLANTED_REDACTION_READER } from "../../../helpers/planted-redaction-readers";
+import { counting } from "../../../helpers/planted-request-readers";
+import { throwing } from "../../../helpers/planted-seed-checks";
 
 interface ManifestColumn {
   readonly name: string;
@@ -190,6 +195,8 @@ interface EnginesCase {
   readonly grants?: Readonly<Record<string, Partial<EngineGrants>>>;
   /** Each record's statement grammar, replaced by the value named for its engine after the composition. */
   readonly statementGrammar?: Readonly<Record<string, EngineRecord["statementGrammar"]>>;
+  /** The package's function table, none where it is absent. */
+  readonly functions?: ProviderFunctions;
 }
 
 /**
@@ -198,9 +205,9 @@ interface EnginesCase {
  * the package declares, each record's grants then changed by the case's edit: what the builder reads an event's engine
  * from.
  */
-function installEngines({ declare, row, grants = {}, statementGrammar = {} }: EnginesCase = {}): void {
+function installEngines({ declare, row, grants = {}, statementGrammar = {}, functions }: EnginesCase = {}): void {
   const manifest = admittedManifest("acmeevents", declare);
-  const pkg = admittedFor("acmeevents-package", manifest);
+  const pkg = admittedFor("acmeevents-package", manifest, { functions });
   const declared = (manifest.engines[0] as { sqlText: { grammar: unknown } | null }).sqlText;
   const register =
     row === undefined
@@ -456,6 +463,38 @@ describe("buildQueryEvent", () => {
       expect(text).toContain("[REDACTED]");
       expect(text).not.toContain(password);
     }
+  });
+
+  test("a package engine whose command reader fails is recorded with nothing of its statement", () => {
+    const marker = randomUUID();
+    const statement = `SET session:${marker} ${marker}`;
+    const kv = { ...ORDERS, id: "seed:kv", engine: "acmeevents" } as const;
+    const counted = counting(throwing(new Error(marker)));
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      installEngines({
+        declare: namingRedactionReader,
+        row: { redaction: { kind: "command", reader: PLANTED_REDACTION_READER } },
+        functions: { acmeevents: { [PLANTED_REDACTION_READER]: counted.reader } },
+      });
+      const redacted = build(input({ connection: kv, statement }), REDACTED);
+      expect(redacted).toMatchObject({ statement: "?", statement_fingerprint: sha256("?") });
+      expect(JSON.stringify(redacted)).not.toContain(marker);
+      expect(counted.calls).toHaveLength(1);
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(logged.mock.calls)).not.toContain(marker);
+      // The full capture masks the statement's credentials and never calls the reader.
+      const full = build(input({ connection: kv, statement }), FULL);
+      expect(full.statement).toBe(statement);
+      expect(counted.calls).toHaveLength(1);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("the kept statement bound is the statement column's CHECK", () => {
+    const column = VIEW_COLUMNS.find((candidate) => candidate.name === "statement");
+    expect(column?.check).toMatchObject({ kind: "bytes", max: KEPT_STATEMENT_MAX_BYTES });
   });
 
   test("a package engine's statement type is read under its own grammar where its granted readsSqlText is true, and is OTHER where it is false", () => {

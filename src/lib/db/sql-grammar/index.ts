@@ -48,7 +48,8 @@ export interface SqlGrammarFunctions {
 /**
  * The functions the committed declarations and the legacy engines' granted redactions name, each the one Studio's
  * source holds for that engine at that slot: MongoDB's and Redis's command redaction readers, bound per event by
- * ./statement-redaction.ts, and PostgreSQL's completion quoting. The completion readers run in the browser, so only
+ * ./statement-redaction.ts for their legacy records, a package engine's reader being bound through its package's
+ * function table instead, and PostgreSQL's completion quoting. The completion readers run in the browser, so only
  * Studio's own functions are bound here: a name this table does not hold is refused when the grammar is composed, and
  * a package's engine names none, since the SDK's manifest validator, which admission runs, refuses a completion reader
  * it names (packages/provider-sdk/src/manifest/validate.ts; docs/providers/CONTRACT.md, clauses S-9 and S-10).

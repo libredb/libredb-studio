@@ -2,27 +2,32 @@
  * The statement redaction the query event log keeps a statement's text by is composed per event from the engine
  * record's grant of its redaction (`EngineGrants.redaction`, read from the engine's register row): a `sql` and a `none`
  * redaction as granted, and a `command` redaction with the reader it names bound through Studio's grammar function
- * table under the record's legacy engine's id, so the log reads the grant and never a request.
+ * table under the record's legacy engine's id for a legacy record, and, for a package engine, through the package's
+ * function table by the name its grant states, so the log reads the grant and never a request.
  *
  * The module sits beside the grammar rows rather than in them, because the browser bundles the grammar module
  * (src/lib/db/sql-grammar/index.ts), and the server catalog's closure holds the grant reader and the register package,
  * which stay on the server; the last test holds that boundary.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import type { StatementRedaction } from "@libredb/provider-sdk/manifest";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sql-grammar";
 import { REDIS_REDACTION_READER } from "@/lib/db/providers/keyvalue/redis-sql-grammar";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { SQL_GRAMMAR_FUNCTIONS, type SqlGrammarFunctions } from "@/lib/db/sql-grammar";
 import { LEGACY_KEY, readGrantRegister } from "@libredb/grant-register";
+import { REDACTED_VALUE } from "@/lib/db/sql-grammar/shared";
 import { composeStatementRedaction } from "@/lib/db/sql-grammar/statement-redaction";
+import { logger } from "@/lib/logger";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
+import { commandRedactionRecord, PLANTED_REDACTION_READER } from "../../../helpers/planted-redaction-readers";
+import { counting } from "../../../helpers/planted-request-readers";
+import { throwing } from "../../../helpers/planted-seed-checks";
 import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..", "..", "..");
@@ -102,20 +107,31 @@ describe("the statement redaction composed from the engine record's grant", () =
     );
   });
 
-  test("a command redaction granted to an engine no legacy provider serves is refused as a host defect", () => {
-    const catalog = composeServerCatalog(
-      [admittedFor("acmecommand-package", admittedManifest("acmecommand"))],
-      [],
-      STUDIO_GRANT_REGISTER,
-    );
-    const record = catalog.engines.get("acmecommand") as EngineRecord;
-    // Vacuity: the composed package record grants none, which composes.
-    expect(composeStatementRedaction(record)).toEqual({ kind: "none" });
-    expect(() =>
-      composeStatementRedaction(grantingRedaction(record, { kind: "command", reader: "redactionReader" })),
-    ).toThrow(
-      "The engine \"acmecommand\" is granted a command redaction, whose reader Studio's grammar function table binds by a legacy engine's id, and its record offers no legacy provider: a host defect.",
-    );
+  test("a package engine granted a command redaction is redacted by its bound reader, and a throw keeps nothing", () => {
+    const marker = `marker-${randomUUID()}`;
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const counted = counting((text: string) => `KEPT ${text.length}`);
+      const record = commandRedactionRecord("acmecommand", counted.reader as ProviderFunction);
+      expect(record.grants.redaction).toEqual({ kind: "command", reader: PLANTED_REDACTION_READER });
+      const redaction = composeStatementRedaction(record);
+      expect(Object.isFrozen(redaction)).toBe(true);
+      if (redaction.kind !== "command") throw new Error(`the package engine's redaction composed to ${redaction.kind}`);
+      // The reader the package exports answers the text kept, handed the statement alone.
+      expect(redaction.read(`GET ${marker}`)).toBe(`KEPT ${`GET ${marker}`.length}`);
+      expect(counted.calls).toEqual([{ self: undefined, args: [`GET ${marker}`] }]);
+      expect(logged).not.toHaveBeenCalled();
+
+      // A reader that throws keeps nothing of the statement: the none redaction's answer.
+      const throwingRecord = commandRedactionRecord("acmecommandthrows", throwing(new Error(marker)));
+      const failing = composeStatementRedaction(throwingRecord);
+      if (failing.kind !== "command") throw new Error(`the package engine's redaction composed to ${failing.kind}`);
+      expect(failing.read(`GET ${marker}`)).toBe(REDACTED_VALUE);
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(logged.mock.calls)).not.toContain(marker);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
 

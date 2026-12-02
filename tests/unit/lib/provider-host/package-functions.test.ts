@@ -17,6 +17,9 @@
  * are passed through, and every failure, a refusal of any other field among them, answers failed, logged once by
  * engine, slot and kind.
  *
+ * `readPackageKeptStatement` runs a command redaction reader through the same entry: the reader is handed the statement
+ * alone and its text is passed through, and every failure answers failed, logged once by engine, slot and kind.
+ *
  * Engines are planted (`acme<case>` ids), built from the SDK's minimal manifest with an SQL overlay naming eight of the
  * nine overlay functions, and the capture builder where a case states one, or with a text language read by its
  * package's reader (tests/helpers/declared-agent-language.ts, `acmetextData`) and granted under its digest, served
@@ -36,11 +39,18 @@ import {
   callPackageFunction,
   checkPackageSeed,
   PackageFunctionError,
+  readPackageKeptStatement,
   readPackageRequest,
 } from "@/lib/provider-host/package-functions";
 import { mcpPackageLanguageCatalog, offByOneByte } from "../../../helpers/agent-package-catalog";
 import { acmetextData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
+import {
+  answering,
+  commandRedactionRecord,
+  echoing,
+  PLANTED_REDACTION_READER,
+} from "../../../helpers/planted-redaction-readers";
 import { counting, readAcmeText } from "../../../helpers/planted-request-readers";
 import { namingSeedCheck, PLANTED_SEED_CHECK, refusing, throwing } from "../../../helpers/planted-seed-checks";
 
@@ -783,5 +793,101 @@ describe("checkPackageSeed", () => {
       logged.mockRestore();
       process.off("unhandledRejection", onUnhandled);
     }
+  });
+});
+
+const REDACTION_READER = "/sqlText/redaction/reader";
+
+/** A planted package engine granted a command redaction whose manifest names `PLANTED_REDACTION_READER`, exported as `reader`. */
+function redactionEngine(reader: ProviderFunction): EngineRecord {
+  counter += 1;
+  return commandRedactionRecord(`acmeredaction${counter}`, reader);
+}
+
+describe("readPackageKeptStatement", () => {
+  test("a command redaction reader is handed the statement alone, and its text is passed through", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const statement = `GET ${randomUUID()}`;
+      const counted = counting(answering("GET ?") as ProviderFunction);
+      const engine = redactionEngine(counted.reader as ProviderFunction);
+      expect(readPackageKeptStatement(engine, statement)).toEqual({ kind: "read", statement: "GET ?" });
+      expect(counted.calls).toEqual([{ self: undefined, args: [statement] }]);
+      // A reader that keeps the statement as it is, which a granted reader may, is passed through as it answered.
+      expect(readPackageKeptStatement(redactionEngine(echoing as ProviderFunction), statement)).toEqual({
+        kind: "read",
+        statement,
+      });
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("a command redaction reader's failure keeps nothing, logged once by engine, slot and kind, and nothing it wrote", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const statement = `SET ${marker} ${marker}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const cases: [string, ProviderFunction, string][] = [
+        ["an Error", throwing(new Error(marker)), "threw"],
+        ["a text thrown", throwing(marker), "threw"],
+        [
+          "a composed SQL reason code",
+          throwing(Object.assign(new Error(marker), { reasonCode: "INVALID_STATEMENT" })),
+          "threw",
+        ],
+        ["a number", answering(42) as ProviderFunction, "wrong-form"],
+        ["null", answering(null) as ProviderFunction, "wrong-form"],
+        ["a record holding the marker", answering({ statement: marker }) as ProviderFunction, "wrong-form"],
+        ["a proxy", answering(new Proxy({ statement: marker }, {})) as ProviderFunction, "wrong-form"],
+        ["a promise of the statement", (text: string) => Promise.resolve(text), "thenable"],
+        ["a rejected promise", () => Promise.reject(new Error(marker)), "thenable"],
+        ["an empty text", answering("") as ProviderFunction, "empty"],
+        ["a text past the bound", answering(marker.padEnd(65_537, "x")) as ProviderFunction, "over-bound"],
+      ];
+      for (const [name, reader, kind] of cases) {
+        logged.mockClear();
+        const engine = redactionEngine(reader);
+        const answer = readPackageKeptStatement(engine, statement);
+        expect({ name, answer }).toEqual({ name, answer: { kind: "failed" } });
+        expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
+        expect({ name, line: logged.mock.calls[0]?.[0], named: logged.mock.calls[0]?.[1] }).toEqual({
+          name,
+          line: "[query-events] A provider package's command redaction reader failed, so the query event log kept nothing of the statement.",
+          named: { engine: engine.id, slot: REDACTION_READER, kind },
+        });
+        expect(JSON.stringify([logged.mock.calls, answer])).not.toContain(marker);
+      }
+      // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("a host defect is thrown before the reader is called", () => {
+    const counted = counting(echoing as ProviderFunction);
+    const engine = redactionEngine(counted.reader as ProviderFunction);
+    const regranted = (redaction: unknown): EngineRecord =>
+      Object.freeze({
+        ...engine,
+        grants: Object.freeze({ ...engine.grants, redaction: redaction as EngineRecord["grants"]["redaction"] }),
+      });
+    // A record granted no command redaction, one whose grant names another reader than its manifest states, and an
+    // engine no package serves.
+    expect(() => readPackageKeptStatement(regranted({ kind: "none" }), "GET k")).toThrow(TypeError);
+    expect(() =>
+      readPackageKeptStatement(regranted({ kind: "command", reader: `${PLANTED_REDACTION_READER}Other` }), "GET k"),
+    ).toThrow(TypeError);
+    const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
+    expect(() => readPackageKeptStatement(legacy, "GET k")).toThrow(TypeError);
+    expect(counted.calls).toEqual([]);
   });
 });
