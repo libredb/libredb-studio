@@ -29,6 +29,7 @@ The package has no run-time dependency: the management API is read through the S
 The connection's fields are the manifest's `connection.fields` and its own declared field, the AMQP port: Host, Management port (15672 by default), AMQP port, Path prefix, the user and password, and the "Send the password without TLS" box.
 The labels, hints and rules the dialog draws are the manifest's `connection.dialog` and `connection.fieldRules`.
 
+- Username and Password are required: their field rules state the sentence a blank one is refused with, so the dialog and a seed file's load refuse it before anything is sent, Studio refuses a blank password before the provider is built, and the provider refuses either at connect as the last guard.
 - Host takes a host name or a pasted `https://` management address; a path goes in Path prefix, and an `amqp://` URL is not taken.
 - AMQP port takes 1 to 65535, or nothing: a connection with no AMQP port browses only, and its open answers the manifest's one caution, `amqp-port-empty`.
 - Path prefix is the path the management API is served under, for `management.path_prefix` or a reverse proxy location.

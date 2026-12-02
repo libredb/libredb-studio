@@ -184,6 +184,20 @@
         ],
         "fieldRules": [
           {
+            "field": "user",
+            "required": "Username is required: RabbitMQ checks a user on the management API and on AMQP, such as studio-reader. Nothing was sent.",
+            "format": null,
+            "charRange": null,
+            "check": null
+          },
+          {
+            "field": "password",
+            "required": "Password is required: RabbitMQ checks one on the management API and on AMQP. Nothing was sent.",
+            "format": null,
+            "charRange": null,
+            "check": null
+          },
+          {
             "field": "amqpPort",
             "required": null,
             "format": {

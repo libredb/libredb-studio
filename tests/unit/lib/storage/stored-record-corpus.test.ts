@@ -31,7 +31,7 @@
  * file with.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
@@ -218,8 +218,21 @@ function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
   try {
     const copies = CORPUS.seedCopies.filter(({ entry }) => ids.includes(entry.id as string));
     expect(copies.map(({ entry }) => entry.id)).toEqual([...ids]);
-    for (const { entry, listed, issues } of copies) {
-      const id = entry.id;
+    for (const { entry: base, listed: baseListed, issues } of copies) {
+      const id = base.id;
+      // RabbitMQ's manifest requires a password, which the base's RabbitMQ seeds left out (the parity ledger's
+      // rabbitmq/requiredCredentialsDialog answer change): the base entry is now refused by that rule alone, and the
+      // entry with a generated password lists the base's copy beside it.
+      const password = base.type === "rabbitmq" ? randomUUID() : undefined;
+      if (password !== undefined) {
+        const refused = SeedConfigSchema.safeParse({ version: "1", connections: [base] });
+        expect({ id, paths: refused.error?.issues.map((issue) => issue.path.join(".")) }).toEqual({
+          id,
+          paths: ["connections.0.password"],
+        });
+      }
+      const entry = password === undefined ? base : { ...base, password };
+      const listed = password === undefined ? baseListed : { ...baseListed, password };
       const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
       if (issues !== undefined) {
         expect<unknown>({

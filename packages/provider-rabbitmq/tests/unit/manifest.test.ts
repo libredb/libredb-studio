@@ -53,10 +53,12 @@ describe("the manifest", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the empty AMQP
     // port's `connectWarnings`), its grants, its object model and its presentation, and the editor write path's proof,
     // which names the package's own encoder table, rabbitread as data, which the legacy language leg stated in code,
-    // and the tree click's and Generate Read Request's templates, which the legacy generators wrote in code. The AMQP
-    // port is the declaration's own declared field, byte equal.
+    // the tree click's and Generate Read Request's templates, which the legacy generators wrote in code, and the
+    // required Username and Password, which the legacy provider refused only at connect. The AMQP port is the
+    // declaration's own declared field, byte equal.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
+      "/connection/fieldRules",
       "/editor/dialect/generators",
       "/grants (added)",
       "/objects (added)",

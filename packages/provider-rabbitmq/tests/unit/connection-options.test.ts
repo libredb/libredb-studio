@@ -253,6 +253,29 @@ describe("the server name a trailing-dot host sends", () => {
 });
 
 describe("declared field rules (Databend design 6.3)", () => {
+  test("RabbitMQ's form rules state Username and Password as required, with the sentences the provider refuses a blank one with", () => {
+    // The requirement is data, so the dialog refuses a blank Username or Password before Test Connection and Save, and
+    // core refuses a blank password before the provider is built; the provider's own refusal stays the last guard and
+    // answers the same sentence.
+    const rules = new Map(manifest.engines[0]?.connection.fieldRules.map((rule) => [rule.field, rule]));
+    expect(rules.get("user")).toEqual({
+      field: "user",
+      required: E.USER_REQUIRED,
+      format: null,
+      charRange: null,
+      check: null,
+    });
+    expect(rules.get("password")).toEqual({
+      field: "password",
+      required: E.PASSWORD_REQUIRED,
+      format: null,
+      charRange: null,
+      check: null,
+    });
+    expect(rules.get("user")?.required).toBe(refuse({ user: "" }));
+    expect(rules.get("password")?.required).toBe(refuse({ password: "" }));
+  });
+
   test("RabbitMQ's form rules accept exactly what the provider's rules accept, which the dialog cannot import", () => {
     // The dialog runs the manifest's `fieldRules` before anything is sent, compiled as Studio compiles them, and never
     // imports the package's readers; so each rule admits exactly what the reader of its field admits.
