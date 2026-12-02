@@ -146,6 +146,8 @@ mock.module("@/workspace/hooks/use-query-adapter", () => ({
 // ---- Mock shared studio hooks ----
 
 mock.module("@/hooks/use-tab-manager", () => ({
+  // The shell draws this sentence for an engine whose requests its host cannot write; no case here reaches one.
+  SERVER_REQUEST_UNAVAILABLE_SENTENCE: "the tab manager's request unavailable sentence",
   // Named as a hook because it is one: it holds state for the tests that set `tabManagerHoldsState`.
   useTabManager: mock(function useTabManagerDouble(args: Record<string, unknown>) {
     capturedTabManagerArgs = args;
