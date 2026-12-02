@@ -4,6 +4,10 @@
  * type-only import is erased), no module of Studio's provider host, which calls a package's functions on the server
  * (src/lib/provider-host/dialect-requests.ts), and no provider package's code: of the workspace packages, only the SDK.
  *
+ * The published library's browser entries (its workspace and components entries) hold the same line for the request
+ * writer of the library's server: the embedded workspace asks its host, so neither entry reaches the module that calls a
+ * package's request function, the module that calls any package function, or the library's server admission.
+ *
  * The scanner is the one tests/unit/lib/agent/client-import-boundary.test.ts walks with: double-quoted specifiers only
  * (`biome.json` sets `quoteStyle: "double"`), comments stripped first, and an import whose every name is a type erased.
  */
@@ -71,7 +75,8 @@ function walk(entries: readonly string[], read: (file: string) => string): strin
       }
       const resolved = resolveSource(specifier, file);
       if (resolved === null) {
-        if (specifier.endsWith(".css")) continue;
+        // A stylesheet or a JSON document holds no code to follow.
+        if (specifier.endsWith(".css") || specifier.endsWith(".json")) continue;
         throw new Error(`${file} imports ${specifier}, which resolves to no source file`);
       }
       queue.push(resolved);
@@ -94,5 +99,39 @@ describe("the browser's request writers", () => {
     const planted = `${fromDisk(ENTRIES[0] as string)}\nimport { writePackageRequest } from "@/lib/provider-host/dialect-requests";\n`;
     const reached = walk(ENTRIES, (file) => (file === ENTRIES[0] ? planted : fromDisk(file)));
     expect(reached).toContain("src/lib/provider-host/dialect-requests.ts");
+  });
+});
+
+/** The published library's browser entries. */
+const LIBRARY_BROWSER_ENTRIES = ["src/exports/workspace.ts", "src/exports/components.ts"];
+
+/** The server modules that write a package engine's request, call a package's function, or admit the library's packages. */
+const REQUEST_WRITERS_OF_THE_SERVER = [
+  "src/lib/provider-host/dialect-requests.ts",
+  "src/lib/provider-host/package-functions.ts",
+  "src/lib/provider-host/library-admission.ts",
+];
+
+/** What of `reached` is a request writer of the server or a provider package's code other than the SDK's. */
+function serverRequestReach(reached: readonly string[]): string[] {
+  return reached.filter(
+    (file) =>
+      REQUEST_WRITERS_OF_THE_SERVER.includes(file) || SERVER_ONLY.slice(1).some((pattern) => pattern.test(file)),
+  );
+}
+
+describe("the library's browser entries", () => {
+  test("the library's browser entries reach no request writer of the server", () => {
+    const reached = walk(LIBRARY_BROWSER_ENTRIES, fromDisk);
+    // Vacuity: the walk reaches the adapter that asks the host for a request.
+    expect(reached).toContain("src/workspace/hooks/use-connection-adapter.ts");
+    expect(serverRequestReach(reached)).toEqual([]);
+  });
+
+  test("the walker sees a value import of the server's request writer planted in the adapter, the control", () => {
+    const adapter = "src/workspace/hooks/use-connection-adapter.ts";
+    const planted = `${fromDisk(adapter)}\nimport { writePackageRequest } from "@/lib/provider-host/dialect-requests";\n`;
+    const reached = walk(LIBRARY_BROWSER_ENTRIES, (file) => (file === adapter ? planted : fromDisk(file)));
+    expect(serverRequestReach(reached)).toContain("src/lib/provider-host/dialect-requests.ts");
   });
 });

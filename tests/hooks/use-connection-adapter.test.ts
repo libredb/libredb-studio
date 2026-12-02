@@ -9,7 +9,14 @@ import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import { useConnectionAdapter } from "@/workspace/hooks/use-connection-adapter";
 import type { WorkspaceConnection, WorkspaceObjectReader } from "@/workspace/types";
 import { relationObjects, type DetailedObject } from "@/lib/db/detailed-object";
-import type { Container, DatabaseObject, KindCount, ObjectDetail, ProviderCapabilities } from "@/lib/db/types";
+import type {
+  Container,
+  DatabaseObject,
+  KindCount,
+  ObjectDetail,
+  ObjectRequestInput,
+  ProviderCapabilities,
+} from "@/lib/db/types";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
 
@@ -1362,5 +1369,97 @@ describe("useConnectionAdapter and the describe seam", () => {
   test("readsColumns is true only where the host declared the member", () => {
     expect(adapterFor(new HostWithDetail({})).result.current.readsColumns).toBe(true);
     expect(adapterFor(noObjectReads).result.current.readsColumns).toBe(false);
+  });
+});
+
+describe("useConnectionAdapter and the object request seam", () => {
+  /**
+   * A host as a CLASS whose `writeObjectRequest` reaches its answer through `this`, so a seam that called it with no
+   * receiver gets a TypeError rather than the text. Each answer is a promise the case settles itself.
+   */
+  class HostWritingRequests implements WorkspaceObjectReader {
+    public readonly asked: { connectionId: string; input: ObjectRequestInput; receiver: unknown }[] = [];
+    constructor(private readonly answer: () => Promise<unknown>) {}
+    async listContainers(): Promise<readonly Container[]> {
+      return [];
+    }
+    async countObjects(): Promise<Record<string, KindCount>> {
+      return {};
+    }
+    async listObjects(): Promise<readonly DatabaseObject[]> {
+      return [];
+    }
+    writeObjectRequest(connectionId: string, input: ObjectRequestInput): Promise<string> {
+      this.asked.push({ connectionId, input, receiver: this });
+      return this.answer() as Promise<string>;
+    }
+  }
+
+  function adapterFor(onObjectsFetch: WorkspaceObjectReader) {
+    const connections = [makeWorkspaceConnection({ id: "host-conn-1" })];
+    return renderHook(() => useConnectionAdapter({ connections, onSchemaFetch: async () => [], onObjectsFetch }));
+  }
+
+  /** What the seam answered for a `select` request of `["app", "orders"]`, or the error it rejected with. */
+  async function outcome(host: WorkspaceObjectReader): Promise<{ text?: string; error?: unknown }> {
+    const { result } = adapterFor(host);
+    const writer = result.current.requestWriter;
+    if (writer === undefined) throw new Error("the host declared a request writer and the seam holds none");
+    try {
+      return { text: await writer(result.current.connections[0], { form: "select", path: ["app", "orders"] }) };
+    } catch (error) {
+      return { error };
+    }
+  }
+
+  const UNREADABLE = "This host answered no request this workspace can open for this object.";
+  const WITHOUT_SENTENCE = "This host's request writer failed without a sentence.";
+
+  test("a host that declares no request writer gives the seam none", () => {
+    expect(adapterFor(noObjectReads).result.current.requestWriter).toBeUndefined();
+  });
+
+  test("a request reaches the host's method, bound, with the connection id and a frozen input, and answers its text", async () => {
+    const text = `read ${crypto.randomUUID()}`;
+    const host = new HostWritingRequests(async () => text);
+    expect(await outcome(host)).toEqual({ text });
+    expect(host.asked).toHaveLength(1);
+    const [asked] = host.asked;
+    expect(asked.connectionId).toBe("host-conn-1");
+    expect(asked.input).toEqual({ form: "select", path: ["app", "orders"] });
+    expect(Object.isFrozen(asked.input)).toBe(true);
+    expect(Object.isFrozen(asked.input.path)).toBe(true);
+    expect(asked.receiver).toBe(host);
+  });
+
+  test("a rejection with an Error keeps its sentence, and any other rejection is the seam's own sentence", async () => {
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const withError = await outcome(new HostWritingRequests(() => Promise.reject(new Error(sentence))));
+    expect((withError.error as Error).message).toBe(sentence);
+    for (const reason of ["a string", { sentence }, new Error("")]) {
+      const { error } = await outcome(new HostWritingRequests(() => Promise.reject(reason)));
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe(WITHOUT_SENTENCE);
+    }
+  });
+
+  test("a method that throws before returning, or returns no promise, rejects rather than throwing out of the call", async () => {
+    const sentence = `thrown ${crypto.randomUUID()}`;
+    const throwing = await outcome(
+      new HostWritingRequests(() => {
+        throw new Error(sentence);
+      }),
+    );
+    expect((throwing.error as Error).message).toBe(sentence);
+    const returningNothing = await outcome(new HostWritingRequests(() => undefined as never));
+    expect((returningNothing.error as Error).message).toBe(UNREADABLE);
+  });
+
+  test("an answer that is not a request of the request form is refused in the seam's own sentence", async () => {
+    const answers: unknown[] = [42, null, "", `walk ${"x".repeat(4_096)}`, "walk\u0009orders", "walk\u202Eorders"];
+    for (const answer of answers) {
+      const { error } = await outcome(new HostWritingRequests(async () => answer));
+      expect({ answer, message: (error as Error | undefined)?.message }).toEqual({ answer, message: UNREADABLE });
+    }
   });
 });

@@ -382,7 +382,9 @@ const { SOURCE_BILLED_COMPUTE_HOLD } = await import("@/components/object-source/
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
+import { mockToastError } from "../../helpers/mock-sonner";
 import type { DatabaseObject } from "@/lib/db/types";
 import { StudioTabBar } from "@/components/studio/StudioTabBar";
 import type { StudioTabSummary } from "@/hooks/use-tab-summaries";
@@ -470,6 +472,11 @@ let applyAnswer: { status: number; body: unknown } = { status: 200, body: APPLIE
  */
 let applyHangs = false;
 let releaseApply: (() => void) | undefined;
+/**
+ * The object request route's answer, HELD until a test hands it over: the text a package engine's request function
+ * wrote, for the one case that answers a tree click's request after an apply began.
+ */
+let releaseRequest: ((text: string) => void) | undefined;
 
 const realFetch = globalThis.fetch;
 
@@ -490,6 +497,11 @@ function installFetch(): void {
       if (!applyHangs) return answer();
       return new Promise<Response>((resolve) => {
         releaseApply = () => resolve(answer());
+      });
+    }
+    if (text.includes("/api/db/objects/request")) {
+      return new Promise<Response>((resolve) => {
+        releaseRequest = (answer) => resolve(Response.json({ text: answer }));
       });
     }
     if (text.includes("/api/db/objects/source")) {
@@ -558,6 +570,7 @@ beforeEach(() => {
   applyAnswer = { status: 200, body: APPLIED };
   applyHangs = false;
   releaseApply = undefined;
+  releaseRequest = undefined;
   mockToast.mockClear();
   connectionManagerAnswer.activeConnection = pgConn;
   connectionManagerAnswer.activeAwaitsUse = false;
@@ -1891,6 +1904,51 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
       await Promise.resolve();
     });
     await waitFor(() => expect(screen.getByTestId("object-source-apply-conflict")).toBeTruthy());
+  });
+
+  test("a tree click's request answered after the apply began opens no tab, and says why", async () => {
+    /*
+     * The deferred door. On an engine whose provider package writes its requests, a tree click asks this shell's route
+     * for the text and opens its tab only when the answer lands, which can be after an apply began: the click was taken
+     * outside the window and only its answer is inside it. The connection's engine is given the dialect row of a
+     * planted package engine that names request functions, so the tab manager asks the route.
+     */
+    const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
+      .dialect;
+    const catalog = craftedCatalog(bundledClientCatalog(), (crafted) => {
+      engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
+    });
+    sourceAnswer = { status: 200, body: EDITABLE_DOCUMENT };
+    applyAnswer = { status: 200, body: CONFLICT };
+    applyHangs = true;
+    mockToastError.mockClear();
+    render(<Studio />, { catalog });
+
+    act(() => activate(TABLE));
+    await waitFor(() => expect(releaseRequest).toBeDefined());
+
+    await openFunctionTab();
+    await click("object-source-edit");
+    await waitFor(() => expect(screen.getByTestId("object-source-preview")).toBeTruthy());
+    await click("object-source-preview");
+    await waitFor(() => expect(screen.getByTestId("object-source-apply-confirm")).toBeTruthy());
+    await click("object-source-apply-confirm");
+    await waitFor(() =>
+      expect(screen.getByTestId("object-source-apply-dialog").textContent).toContain("Applying this definition"),
+    );
+
+    await act(async () => {
+      releaseRequest?.("walk orders");
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(
+        "The request was answered while an object apply was in flight, so no tab was opened.",
+      ),
+    );
+    expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)"]);
+    expect(screen.getByTestId("object-source-apply-dialog")).toBeTruthy();
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
   });
 
   test("a key activated in the key browser is refused in the same window, and opens once the answer is on screen", async () => {

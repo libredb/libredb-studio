@@ -14,12 +14,16 @@
 // connection, which `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on as on a
 // legacy engine's cached provider. The packages are the ones the library's build composed into
 // it, so a host that bundles the library carries them with no providers directory beside it.
+// `writeObjectRequest` answers, on a host's server, the request a provider package engine's own
+// function writes for an object, which the embedded workspace asks its host for through
+// `WorkspaceObjectReader.writeObjectRequest` (../workspace/types), after the same admission.
 export {
   admitBundledProviders,
   createDatabaseProvider,
   getOrCreateProvider,
   type LibraryAdmissionSummary,
   withOneShotTunnel,
+  writeObjectRequest,
 } from "../lib/provider-host/library-admission";
 export { removeProvider, clearProviderCache, getProviderCacheStats } from "../lib/db/factory";
 export { createLLMProvider, getDefaultProvider, resetDefaultProvider } from "../lib/llm/factory";

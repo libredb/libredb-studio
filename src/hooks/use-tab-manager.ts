@@ -52,8 +52,8 @@ export const SERVER_REQUEST_UNAVAILABLE_SENTENCE =
   "This workspace cannot open this object: its provider package writes the object's request on Studio's server, which this workspace does not reach.";
 
 /**
- * Fetches the request an engine's provider package writes for the object at `path` on Studio's server: the tree click's
- * (`table`) or Generate Query's (`select`). Rejects with a sentence the user reads where the server refused it.
+ * Fetches the request an engine's provider package writes for the object at `path` on a server: the tree click's
+ * (`table`) or Generate Query's (`select`). Rejects with a sentence the user reads where it was refused.
  */
 export type ServerRequestWriter = (form: "table" | "select", path: readonly string[]) => Promise<string>;
 
@@ -215,9 +215,10 @@ interface UseTabManagerParams {
   generateRowAction?: typeof generateRowActionQuery;
   /**
    * What fetches the request of an engine whose dialect row names request functions (`requestWrittenOnServer`), whose
-   * text its provider package writes on Studio's server: the standalone shell's fetch of `POST /api/db/objects/request`
-   * for the active connection. Absent where the shell reaches no such server, and then a tree click and Generate Query
-   * on such an engine are refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Every other engine's text is written in
+   * text its provider package writes on a server: the standalone shell's fetch of `POST /api/db/objects/request` for the
+   * active connection, and the embedded workspace's ask of its host's `writeObjectRequest` (src/workspace/types.ts),
+   * which the host's server answers with the library's providers entry. Absent where the shell reaches no such server,
+   * and then a tree click and Generate Query on such an engine are refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Every other engine's text is written in
    * the browser and never asks it.
    */
   writeServerRequest?: ServerRequestWriter;

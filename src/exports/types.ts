@@ -76,6 +76,8 @@ export type {
   ObjectSourceOrigin,
   ObjectSourcePart,
   ObjectSourceDocument,
+  ObjectRequestForm,
+  ObjectRequestInput,
   ObjectPartEdit,
   ObjectEditStrategy,
   ObjectEditSegment,

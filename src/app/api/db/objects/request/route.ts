@@ -4,15 +4,12 @@ import { GeneratorRefusedError, requestWrittenOnServer } from "@/lib/db/query-ge
 import {
   DIALECT_REQUEST_FORMS,
   type DialectRequestForm,
+  NOT_WRITTEN_ON_SERVER_SENTENCE,
   writePackageRequest,
 } from "@/lib/provider-host/dialect-requests";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 
 export const dynamic = "force-dynamic";
-
-/** The sentence an engine whose dialect row names no request functions is refused with, before any call. */
-const NOT_WRITTEN_ON_SERVER_SENTENCE =
-  "Studio writes this engine's requests in the browser: its query dialect names no request functions.";
 
 /** The body's `form`, one of the two request forms a dialect writes. */
 function requireRequestForm(body: Record<string, unknown>): DialectRequestForm {
