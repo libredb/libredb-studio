@@ -100,11 +100,14 @@ test("a type-id whose statement language is declared as data has no agent leg fi
   expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => declared(type) !== null)).toEqual(
     stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
   );
-  // Redis's rediscli is still a module of Studio's: its overlay module stays.
-  expect(declared("redis")).toBeNull();
-  const redis = providerTriad(REPOSITORY_ROOT, "redis").agent;
-  expect(redis).not.toBeNull();
-  expect(existsSync(redis?.overlay ?? "")).toBe(true);
+  // A statement language that is still a module of Studio's keeps its overlay module: the example is the first
+  // shipped type-id whose declaration states no language data and whose triad has an agent leg, read at run time.
+  const moduleLanguage = SHIPPED_DATABASE_TYPES.find(
+    (type) => declared(type) === null && providerTriad(REPOSITORY_ROOT, type).agent !== null,
+  );
+  if (moduleLanguage === undefined) throw new Error("no shipped type-id keeps a statement language module's agent leg");
+  const leg = providerTriad(REPOSITORY_ROOT, moduleLanguage).agent;
+  expect(existsSync(leg?.overlay ?? "")).toBe(true);
 });
 
 test("weaviate lives in the package layout with its language as data", () => {

@@ -55,7 +55,7 @@ const gates = (caps: ProviderCapabilities | undefined, row: DialectOffers | null
 describe("a dialect declared beside SQL", () => {
   test("is offered Profile and the code generator but withheld its count, the asymmetry kept on purpose", () => {
     // offersColumnProfiling reads a dialect only beside "json"; offersCountQuery reads any declared dialect.
-    for (const dialect of ["libredb", "redis"] as const) {
+    for (const dialect of ["libredb"] as const) {
       expect(gates(makeCaps({ queryLanguage: "sql", queryDialect: dialect }), QUERY_DIALECTS[dialect])).toEqual({
         profile: true,
         code: true,
@@ -77,7 +77,7 @@ describe("a host declaring a dialect its engine's row is not", () => {
     for (const dialect of ["a-later-engine", "constructor", "toString", "__proto__"]) {
       const caps = makeCaps({ queryDialect: dialect as ProviderCapabilities["queryDialect"] });
       expect(gates(caps, null)).toEqual({ profile: true, code: true, count: true });
-      expect(gates(caps, QUERY_DIALECTS.redis)).toEqual(gates(makeCaps(), QUERY_DIALECTS.redis));
+      expect(gates(caps, QUERY_DIALECTS.libredb)).toEqual(gates(makeCaps(), QUERY_DIALECTS.libredb));
       expect(gates({ ...caps, queryLanguage: "promql" }, null)).toEqual({ profile: false, code: false, count: false });
       expect(gates({ ...caps, queryLanguage: "influxql" }, null)).toEqual({
         profile: false,

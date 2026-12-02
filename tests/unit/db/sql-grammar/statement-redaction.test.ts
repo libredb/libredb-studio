@@ -17,7 +17,6 @@ import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import type { StatementRedaction } from "@libredb/provider-sdk/manifest";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sql-grammar";
-import { REDIS_REDACTION_READER } from "@/lib/db/providers/keyvalue/redis-sql-grammar";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { SQL_GRAMMAR_FUNCTIONS, type SqlGrammarFunctions } from "@/lib/db/sql-grammar";
 import { LEGACY_KEY, readGrantRegister } from "@libredb/grant-register";
@@ -28,6 +27,8 @@ import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { commandRedactionRecord, PLANTED_REDACTION_READER } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
 import { throwing } from "../../../helpers/planted-seed-checks";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..", "..", "..");
@@ -43,6 +44,14 @@ function sourceModules(): string[] {
     .map((file) => `src/${file.split("\\").join("/")}`)
     .filter((file) => /\.tsx?$/.test(file) && !file.endsWith(".d.ts"))
     .sort();
+}
+
+/** Each legacy engine whose record is granted a command redaction, with the reader the grant names, in id order. */
+function commandRedacted(): { readonly id: string; readonly reader: string }[] {
+  return legacyEngineIds().flatMap((id) => {
+    const { redaction } = servedEngineRecord(id).grants;
+    return redaction.kind === "command" ? [{ id, reader: redaction.reader }] : [];
+  });
 }
 
 /** `engine`'s record with its granted redaction replaced by `redaction`, which may be one no register row grants. */
@@ -81,10 +90,13 @@ describe("the statement redaction composed from the engine record's grant", () =
       kind: "command",
       read: MONGODB_REDACTION_READER,
     });
-    expect(composeStatementRedaction(servedEngineRecord("redis"))).toEqual({
-      kind: "command",
-      read: REDIS_REDACTION_READER,
-    });
+    // Each legacy record granted a command redaction composes to the reader its engine's census names.
+    for (const { id, reader } of commandRedacted()) {
+      expect<{ id: string; redaction: unknown }>({
+        id,
+        redaction: composeStatementRedaction(servedEngineRecord(id)),
+      }).toEqual({ id, redaction: { kind: "command", read: censusOf(id).namedFunctions[reader] } });
+    }
     // The composition reads the grant it is handed: a granted none redacts to nothing whatever the engine.
     const mongodb = grantingRedaction(servedEngineRecord("mongodb"), { kind: "none" });
     expect(composeStatementRedaction(mongodb)).toEqual({ kind: "none" });
@@ -102,8 +114,11 @@ describe("the statement redaction composed from the engine record's grant", () =
     ).toThrow('mongodb names the function "toString", which Studio holds no function for.');
     // The reader is bound through the table handed in: one that holds none for the engine refuses it by name.
     const empty: SqlGrammarFunctions = { ...SQL_GRAMMAR_FUNCTIONS, redactionReaders: {} };
-    expect(() => composeStatementRedaction(servedEngineRecord("redis"), empty)).toThrow(
-      'redis names the function "redactionReader", which Studio holds no function for.',
+    const first = commandRedacted()[0];
+    if (first === undefined) throw new Error("no legacy record is granted a command redaction");
+    const { id, reader } = first;
+    expect(() => composeStatementRedaction(servedEngineRecord(id), empty)).toThrow(
+      `${id} names the function "${reader}", which Studio holds no function for.`,
     );
   });
 

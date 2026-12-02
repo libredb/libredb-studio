@@ -10,8 +10,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
+
+/** The stand-in legacy engine's id with its first letter uppercased, planted inside an identifier. */
+const STAND_IN_WORD = `${LEGACY_STAND_IN.type.charAt(0).toUpperCase()}${LEGACY_STAND_IN.type.slice(1)}`;
 const SHELL_WORDS = "src/lib/db/console/shell-words.ts";
 
 const ENGINE_NAMES: readonly string[] = [
@@ -41,7 +45,7 @@ describe("src/lib/db/console/shell-words.ts names no engine", () => {
   test.each([
     ['const label = "oxia";', ["oxia"]],
     ["// as etcdctl reads it", ["etcd", "etcdctl"]],
-    ["const isRedisWord = true;", ["redis"]],
+    [`const is${STAND_IN_WORD}Word = true;`, [LEGACY_STAND_IN.type]],
     ["/* a Pulsar key */", ["pulsar"]],
     ["const ZOOKEEPER = 1;", ["zookeeper"]],
   ])("a planted %s fails by name", (planted, names) => {
