@@ -74,4 +74,8 @@ export const census = {
   exportDdlOverrides: { numeric: "DOUBLE", timestamp: "DATETIME" },
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: [],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

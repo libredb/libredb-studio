@@ -71,4 +71,8 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: [],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: { id: "promql", accent: "border-hue-indigo/40", formats: false, console: false },
 } satisfies EngineCensus;

@@ -480,16 +480,6 @@ describe("wire-compatibility registry", () => {
     expect(CONNECTION_STRING_ACCEPTED.kubernetes).toBe(false);
   });
 
-  test("the Weaviate row of each record (#1566)", () => {
-    expect(SHIPPED_DATABASE_TYPES).toContain("weaviate");
-    expect(EXTERNAL_DATABASE_TYPES).toContain("weaviate");
-    // As Qdrant's: every console request is a read and the provider keeps the mode; no file to read.
-    expect(legacyEngineGrants("weaviate").readOnlyEnforced).toBe(true);
-    expect(readsFileAccessPosture.weaviate).toBe(false);
-    // As Milvus's and Qdrant's: list_connections and inspect_schema; run_read_query refuses it (no queryReadOnly).
-    expect(exposable.weaviate).toBe(true);
-  });
-
   test("the Apache Spark row of each record (#1736)", () => {
     expect(SHIPPED_DATABASE_TYPES).toContain("spark");
     expect(EXTERNAL_DATABASE_TYPES).toContain("spark");

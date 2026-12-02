@@ -79,4 +79,13 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: [],
+  refusedConnectionFields: {
+    apiKeyId:
+      "OpenSearch does not accept API key authentication. Elasticsearch publishes Authorization: ApiKey; nothing here has measured whether OpenSearch's security plugin accepts that scheme, so the pair is refused rather than sent as Basic or as a guessed header.",
+    apiKeySecret:
+      "OpenSearch does not accept API key authentication. Elasticsearch publishes Authorization: ApiKey; nothing here has measured whether OpenSearch's security plugin accepts that scheme, so the pair is refused rather than sent as Basic or as a guessed header.",
+  },
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

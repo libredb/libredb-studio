@@ -236,7 +236,6 @@ describe("the answer", () => {
       { id: "travel", type: "couchbase", host: "127.0.0.1", port: 8091, database: "travel" },
       CLUSTER,
       { id: "kv", type: "libredb", database: join(dir, "kv.libredb") },
-      { id: "semantic", type: "weaviate", host: "127.0.0.1", port: 8080 },
       { id: "vectors", type: "qdrant", host: "127.0.0.1", port: 6333 },
       { id: "embeddings", type: "milvus", host: "127.0.0.1", port: 19530 },
       { id: "broker", type: "rabbitmq", host: "127.0.0.1", port: 15672 },

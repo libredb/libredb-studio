@@ -78,4 +78,10 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: [],
+  refusedConnectionFields: {
+    user: "InfluxDB 3 has no user name: clear User and put the token in Token.",
+  },
+  credentialWarningKinds: ["no-secret"],
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

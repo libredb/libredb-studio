@@ -82,4 +82,8 @@ export const census = {
   exportDdlOverrides: { text: "VARCHAR2(4000)", integer: "NUMBER(19)", numeric: "BINARY_DOUBLE", boolean: "NUMBER(1)" },
   exportBinaryLiteral: "binaryHexToRaw",
   sqlWritingModules: ["src/lib/db/providers/sql/oracle-sql-writing.ts"],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

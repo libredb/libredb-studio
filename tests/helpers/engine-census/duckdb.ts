@@ -98,4 +98,8 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryUnhex",
   sqlWritingModules: ["src/lib/db/providers/sql/duckdb/typed-literals.ts"],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

@@ -276,6 +276,8 @@ import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
 import { logger } from "@/lib/logger";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, shapeOfRefusal } from "../helpers/outside-the-union";
+import { censusOf } from "../helpers/engine-census";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 
 // =============================================================================
 // QueryEditor Tests
@@ -2156,27 +2158,21 @@ describe("QueryEditor", () => {
     expect(capturedLanguageRegistrations).toContain("graph-cypher");
   });
 
-  test("registers the four console languages after the custom languages, before the editor mounts (vector-family spec 3.8)", () => {
+  test("registers the console languages after the custom languages, before the editor mounts (vector-family spec 3.8)", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "sql", value: "SELECT 1" })));
 
-    // registerEditorLanguages runs on every mount, and the Milvus, Qdrant, Weaviate and MTConnect rows are the ones that carry a console
-    // language, registered in the registry's order.
-    expect(capturedLanguageRegistrations).toEqual([
-      "libredb",
-      "redis",
-      "promql",
-      "etcd",
-      "oxia",
-      "s3",
-      "kubectl",
-      "firestore",
-      "graph-cypher",
-      "influxql",
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "mtconnect",
-    ]);
+    // registerEditorLanguages runs on every mount: each language an engine's census states is registered once, and the
+    // rows whose census states a console language come after every other.
+    const stated = legacyEngineIds().flatMap((id) => {
+      const language = censusOf(id).editorLanguage;
+      return language === null ? [] : [language];
+    });
+    const consoles = new Set(stated.filter((language) => language.console).map((language) => language.id));
+    expect(consoles.size).toBeGreaterThan(0);
+    expect([...capturedLanguageRegistrations].sort()).toEqual(stated.map((language) => language.id).sort());
+    expect(capturedLanguageRegistrations.findIndex((id) => consoles.has(id))).toBe(
+      capturedLanguageRegistrations.length - consoles.size,
+    );
   });
 
   describe("the Cypher completion provider registers for a graph-cypher editor only", () => {

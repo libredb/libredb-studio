@@ -65,4 +65,10 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: [],
+  refusedConnectionFields: {
+    user: "Qdrant has no user name: clear the connection's user, and put the API key or JWT in the password. Nothing was sent.",
+  },
+  credentialWarningKinds: ["jwt", "no-secret"],
+  consoleRefusal: "refusal and bound",
+  editorLanguage: { id: "qdrant", accent: "border-hue-pink/40", formats: true, console: true },
 } satisfies EngineCensus;

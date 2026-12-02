@@ -232,12 +232,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
   });
 
-  test("weaviateapi names weaviate, the agent's name for the only request language weaviate runs", () => {
-    expect(fenceTagEngine("weaviateapi", BUNDLED_FENCE_TAGS)).toBe("weaviate");
-    expect(isQueryFenceTag("weaviateapi", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("weaviate", BUNDLED_FENCE_TAGS)).toBe("weaviate");
-  });
-
   test("rediscli names redis, the agent's name for the only command language redis runs", () => {
     expect(fenceTagEngine("rediscli", BUNDLED_FENCE_TAGS)).toBe("redis");
     expect(isQueryFenceTag("rediscli", BUNDLED_FENCE_TAGS)).toBe(true);

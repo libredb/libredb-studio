@@ -67,4 +67,10 @@ export const census = {
   exportDdlOverrides: { text: "STRING", numeric: "DOUBLE", binary: "BINARY" },
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: ["src/lib/db/providers/sql/spark/typed-literals.ts"],
+  refusedConnectionFields: {
+    user: "Apache Spark connections take no user: every Studio request uses one fixed Spark Connect user id, and Token is the credential. Clear User. Nothing was sent.",
+  },
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

@@ -1294,7 +1294,6 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
       (type) => writeReach[type] === "none" && CREDENTIAL_WARNINGS[type]?.some((entry) => entry.kind === "no-secret"),
     );
     expect(declaring).toContain("qdrant");
-    expect(declaring).toContain("weaviate");
     for (const type of declaring) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type, readOnly: true });
       expect({ type, paths: result.error?.issues.map((issue) => issue.path.join(".")) }).toEqual({

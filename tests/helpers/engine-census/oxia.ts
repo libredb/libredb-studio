@@ -69,4 +69,10 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: [],
+  refusedConnectionFields: {
+    user: "Oxia has no user name: clear User. A bearer token goes under Token.",
+  },
+  credentialWarningKinds: ["jwt"],
+  consoleRefusal: "refusal and bound",
+  editorLanguage: { id: "oxia", accent: "border-hue-purple-alt/40", formats: false, console: false },
 } satisfies EngineCensus;

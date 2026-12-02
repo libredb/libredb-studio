@@ -63,4 +63,15 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: [],
+  refusedConnectionFields: {
+    database:
+      "RabbitMQ connections take no Database: Studio discovers the virtual hosts from the management API. Clear the field; nothing was sent.",
+    namespaces:
+      "RabbitMQ connections take no Namespaces: Studio discovers the virtual hosts from the management API. Clear the field; nothing was sent.",
+    tlsServerName:
+      "RabbitMQ connections take no TLS server name: the certificate is always checked against Host. Clear the field; nothing was sent.",
+  },
+  credentialWarningKinds: ["pair"],
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

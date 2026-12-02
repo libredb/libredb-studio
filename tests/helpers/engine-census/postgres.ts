@@ -74,4 +74,8 @@ export const census = {
   exportDdlOverrides: { binary: "BYTEA" },
   exportBinaryLiteral: "binaryPgBytea",
   sqlWritingModules: ["src/lib/db/providers/sql/postgres-typed-literals.ts"],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

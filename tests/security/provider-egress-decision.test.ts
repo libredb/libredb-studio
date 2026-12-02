@@ -272,9 +272,9 @@ async function factoryConnect(type: DatabaseType, host: string, port: number): P
 }
 
 /** The engines whose provider docs say how an address is refused (their "Where the connection may connect" subsection). */
-const N4_ENGINES: readonly DatabaseType[] = ["mtconnect", "influxdb", "influxdb3", "kubernetes", "weaviate"];
+const N4_ENGINES: readonly DatabaseType[] = ["mtconnect", "influxdb", "influxdb3", "kubernetes"];
 
-describe("what the provider docs of MTConnect, InfluxDB, InfluxDB 3, Kubernetes and Weaviate say about egress (FND-2 slice 2b-3a)", () => {
+describe("what the provider docs of MTConnect, InfluxDB, InfluxDB 3 and Kubernetes say about egress (FND-2 slice 2b-3a)", () => {
   test.each(N4_ENGINES.flatMap((type) => ["127.0.0.1", "localhost"].map((host) => [type, host] as const)))(
     "%s built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true refuses %s before any request with the guard's sentence",
     async (type, host) => {

@@ -109,4 +109,10 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: [],
+  refusedConnectionFields: {
+    user: "Kubernetes connections take no user name: basic authentication is refused. Clear User, and put a bearer token under Token or a client certificate under SSL / TLS. Nothing was sent.",
+  },
+  credentialWarningKinds: null,
+  consoleRefusal: "refusal and bound",
+  editorLanguage: { id: "kubectl", accent: "border-hue-teal-alt/40", formats: false, console: false },
 } satisfies EngineCensus;

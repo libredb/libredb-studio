@@ -80,4 +80,8 @@ export const census = {
   exportDdlOverrides: {},
   exportBinaryLiteral: "binaryStandardHex",
   sqlWritingModules: [],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: { id: "mtconnect", accent: "border-hue-slate-alt/40", formats: false, console: true },
 } satisfies EngineCensus;

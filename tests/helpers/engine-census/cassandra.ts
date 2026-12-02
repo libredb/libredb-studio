@@ -88,4 +88,8 @@ export const census = {
     "src/lib/db/providers/sql/cassandra/sql-writing.ts",
     "src/lib/db/providers/sql/cassandra/typed-literals.ts",
   ],
+  refusedConnectionFields: null,
+  credentialWarningKinds: null,
+  consoleRefusal: null,
+  editorLanguage: null,
 } satisfies EngineCensus;

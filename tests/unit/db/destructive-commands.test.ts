@@ -51,7 +51,7 @@ import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/out
 import { installStandInVocabulary, STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { statementLanguageFamilyDirectory } from "../../helpers/statement-language-family";
 import { legacyStatementLanguageTable } from "../../helpers/legacy-register";
-import { shippedEngines } from "../../helpers/shipped-engines";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
 const statementLanguage = legacyStatementLanguageTable();
 
@@ -718,11 +718,12 @@ describe("the etcd row", () => {
 
 /**
  * The editor's refusal: a statement a row's `refuse` or `maxTextBytes` refuses is never sent
- * and never stored. The first test below holds which shipped rows declare both fields and that Redis's declares a
- * refusal alone; every other rule here is driven by the stand-in row, so it is pinned apart from any shipped vocabulary
- * row, and the readers tested here hand the text to the row as written, so no grammar reads it.
- * An engine's own row is pinned in its describe block below, Weaviate's in tests/unit/db/weaviate/routes.test.ts,
- * S3's text bound in tests/unit/db/s3/console-constants.test.ts and Redis's beside its reader in
+ * and never stored. The first test below holds which shipped rows declare both fields and which a refusal alone, as
+ * each legacy engine's census states it (`consoleRefusal`); every other rule here is driven by the stand-in row, so it
+ * is pinned apart from any shipped vocabulary row, and the readers tested here hand the text to the row as written, so
+ * no grammar reads it.
+ * An engine's own row is pinned in its describe block below or in its own unit tests, S3's text bound in
+ * tests/unit/db/s3/console-constants.test.ts and Redis's beside its reader in
  * describe("a code row's named operations (rowNamesAsked)").
  */
 describe("statementRefusal and the console text bound", () => {
@@ -734,24 +735,28 @@ describe("statementRefusal and the console text bound", () => {
     remove = () => {};
   });
 
-  test("only milvus's, qdrant's, weaviate's, influxdb's, oxia's, s3's, kubernetes's and firestore's rows declare a refusal and a bound, and redis's a refusal alone", () => {
-    const declaring: readonly string[] = [
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "influxdb",
-      "oxia",
-      "s3",
-      "kubernetes",
-      "firestore",
-    ];
+  test("only the rows whose engine's census states a refusal and a bound declare both, and the ones stating a refusal alone declare a refusal alone", () => {
+    const stating = (refusal: "refusal and bound" | "refusal alone"): readonly string[] =>
+      legacyEngineIds().filter((id) => censusOf(id).consoleRefusal === refusal);
+    const declaring = stating("refusal and bound");
+    const refusingAlone = stating("refusal alone");
+    expect(declaring.length).toBeGreaterThan(0);
+    expect(refusingAlone.length).toBeGreaterThan(0);
     for (const [type, row] of Object.entries(NON_SQL_DESTRUCTIVE_VOCABULARY)) {
-      if (declaring.includes(type)) continue;
-      expect(row?.maxTextBytes).toBeUndefined();
-      // Redis's refusal is pinned beside its reader in describe("a code row's named operations (rowNamesAsked)"): it
-      // refuses a second command and never one command, so the oversize single-line text below still goes through.
-      if (type === "redis") continue;
-      expect(row?.refuse).toBeUndefined();
+      if (declaring.includes(type)) {
+        expect(row?.refuse, type).toBeDefined();
+        expect(row?.maxTextBytes, type).toBeDefined();
+        continue;
+      }
+      expect(row?.maxTextBytes, type).toBeUndefined();
+      // A refusal alone (Redis's) is pinned beside its reader in describe("a code row's named operations
+      // (rowNamesAsked)"): it refuses a second command and never one command, so the oversize single-line text below
+      // still goes through.
+      if (refusingAlone.includes(type)) {
+        expect(row?.refuse, type).toBeDefined();
+        continue;
+      }
+      expect(row?.refuse, type).toBeUndefined();
     }
     for (const type of SHIPPED_DATABASE_TYPES.filter((candidate) => !declaring.includes(candidate))) {
       expect(consoleTextByteLimit(type)).toBeUndefined();
