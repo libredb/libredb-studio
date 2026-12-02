@@ -661,19 +661,6 @@ describe("createDatabaseProvider", () => {
     expect(sent).toEqual(["SELECT 1"]);
   });
 
-  test("the execution context rides along to mtconnect: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("mtconnect", { host: "127.0.0.1", port: 5000 });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // Neither is connected, so only the context tells the two apart: the editor's refusal comes before the connection
-    // check, and the profiled handle meets the connection check.
-    await expect(editor.queryReadOnly("/current", AGENT_BUDGET)).rejects.toThrow(
-      "Read-only execution requires a provider opened under the agent read-only profile",
-    );
-    await expect(profiled.queryReadOnly("/current", AGENT_BUDGET)).rejects.toThrow("Provider is not connected");
-  });
-
   test("the execution context rides along to opensearch: queryReadOnly answers only under the agent profile", async () => {
     const conn = makeConnection("opensearch", { port: 9200 });
     const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });

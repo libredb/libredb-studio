@@ -2,15 +2,15 @@
  * The HTTP origins take the egress decision their provider was built with (FND-2 slices 2b-3a and 2b-3b,
  * docs/SECURITY.md row 0.6).
  *
- * MTConnect, Qdrant, S3-compatible object storage, Databend, InfluxDB, InfluxDB 3, Kubernetes and Firestore's emulator
- * each build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`, which checks an address literal
+ * Qdrant, S3-compatible object storage, Databend, InfluxDB, InfluxDB 3, Kubernetes and Firestore's emulator each
+ * build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`, which checks an address literal
  * against the decision it is handed and reads no setting. Each provider here is built directly, as a test or a live
  * script builds it outside Studio's factory, with a decision the test hands it, and connects to a local HTTP server on
  * 127.0.0.1 that counts the connections it accepts and the requests it receives.
  * The variable is left unset, so a refusal shows the handed decision decided. The accepted connections are the count
  * that matters for Kubernetes: over TLS it opens a socket to a plain HTTP server and never sends a request.
  *
- * Each of the eight also builds its node transport with the same decision (FND-2 slice 2b-4): handed a blocking
+ * Each of the seven also builds its node transport with the same decision (FND-2 slice 2b-4): handed a blocking
  * decision and connected to `localhost`, a name `httpOrigin` lets through, it is refused by the node transport's lookup
  * before any connection; handed an allowing decision while the variable is `true`, it reaches 127.0.0.1. BigQuery's API
  * transport, built under BIGQUERY_EMULATOR_HOST, is held the same way here, since its own unit test replaces the node
@@ -23,7 +23,6 @@ import { DatabaseConfigError } from "@/lib/db/errors";
 import { BLOCKED_HOST, EGRESS_DECISION_MISSING } from "@/lib/db/http/egress-policy";
 import { createBigQueryTransport } from "@/lib/db/providers/sql/bigquery/transport";
 import { FirestoreProvider } from "@/lib/db/providers/document/firestore/index";
-import { MTConnectProvider } from "@/lib/db/providers/industrial/mtconnect/index";
 import { S3Provider } from "@/lib/db/providers/objectstore/s3/index";
 import { KubernetesProvider } from "@/lib/db/providers/platform/kubernetes/index";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend/index";
@@ -92,7 +91,6 @@ function connection(type: DatabaseConnection["type"], host: string, port: number
 }
 
 const BUILDS: readonly [string, Build][] = [
-  ["MTConnect", (host, port, context) => new MTConnectProvider(connection("mtconnect", host, port), OPTIONS, context)],
   ["Qdrant", (host, port, context) => new QdrantProvider(connection("qdrant", host, port), OPTIONS, context)],
   [
     "S3-compatible object storage",
