@@ -3024,7 +3024,8 @@ describe("a provider package's engine", () => {
     commitKeyword: "SETTLE",
     presentation: { labels },
   };
-  // A fifth and a sixth package, whose dialect rows name request functions: one writes `walk <object>`, one declines.
+  // A fifth and a sixth package, whose dialect rows name request functions: one writes `walk <object> <column count>`,
+  // one declines.
   const requesting = {
     name: "acme-handlers-requests",
     engine: "acmehandlersrequests",
@@ -3357,7 +3358,7 @@ describe("a provider package's engine", () => {
     await handlers.openConnection({ connection: plantedWire("p-declining", declining.engine), posture: POSTURE });
     const object = { path: [PLANTED_CONTAINER, "thing"], name: "thing", kind: "item" };
     assert.deepEqual(await handlers.selectStatement({ connectionId: "p-requests", object }, idle), {
-      statement: "walk thing",
+      statement: "walk thing 0",
     });
     await assert.rejects(handlers.selectStatement({ connectionId: "p-declining", object }, idle), (failure) => {
       assert.ok(failure instanceof ResponseError, `expected a ResponseError, got ${String(failure)}`);
@@ -3366,6 +3367,16 @@ describe("a provider package's engine", () => {
       assert.equal(failure.message, PACKAGE_REQUEST_DECLINED_SENTENCE);
       assert.deepEqual(failure.data, { code: "REQUEST_DECLINED" });
       return true;
+    });
+  });
+
+  it("objects/selectStatement hands a package's request function the object's path and no columns", async () => {
+    const handlers = realHandlers();
+    await handlers.openConnection({ connection: plantedWire("p-columns", requesting.engine), posture: POSTURE });
+    // The backend holds no columns for the object, so the function is handed the path and an empty list: its count, 0.
+    const object = { path: [PLANTED_CONTAINER, "columned"], name: "columned", kind: "item" };
+    assert.deepEqual(await handlers.selectStatement({ connectionId: "p-columns", object }, idle), {
+      statement: "walk columned 0",
     });
   });
 

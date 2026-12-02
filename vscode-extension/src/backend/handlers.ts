@@ -775,8 +775,10 @@ export function createHandlers(
     // What the web's tree click writes (handleTableClick), with the columns read only where the engine declares a
     // projection for a kind that has them (part 3, "Backend additions" 1), through the host core's tree call under the
     // request's cancellation. A package engine whose dialect row names request functions is written by its package's
-    // function in this process, from the object's path alone (writePackageRequest), as the web's server writes it, and
-    // the function's decline is answered as POST /api/db/objects/request answers it: 422 with Studio's fixed sentence.
+    // function in this process (writePackageRequest), as the web's server writes it, from the object's path and an
+    // empty list of columns: the backend holds no columns for the object, and the read above that would describe them
+    // runs only under a previewProjection, which no provider manifest states. The function's decline is answered as
+    // POST /api/db/objects/request answers it: 422 with Studio's fixed sentence.
     async selectStatement(params, token) {
       const connectionId = connectionIdOf(params);
       const object = databaseObjectOf(fieldOf(params, "object"));
@@ -790,7 +792,7 @@ export function createHandlers(
       };
       const packageStatementOf = (engine: EngineRecord) => {
         try {
-          return { statement: writePackageRequest(engine, "table", object.path) };
+          return { statement: writePackageRequest(engine, "table", object.path, []) };
         } catch (error) {
           if (error instanceof GeneratorRefusedError) throw refusal(422, "REQUEST_DECLINED", error.message);
           throw refusal(500, "INTERNAL_ERROR", (error as Error).message);
