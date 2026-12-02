@@ -402,6 +402,22 @@ describe("the query path", () => {
     expect(served.warnings).toEqual(direct.warnings);
   });
 
+  test("a scroll's next-page warning is served with its code", async () => {
+    const request = 'POST /collections/docs/points/scroll\n{"limit": 5, "with_payload": ["seq"], "with_vector": true}';
+    // The captured scroll, answered as if more points followed it: its next page starts at the point 42.
+    const captured = JSON.parse(capturedText("scroll-docs")) as { result: Record<string, unknown> };
+    const paged = JSON.stringify({ ...captured, result: { ...captured.result, next_page_offset: 42 } });
+    const { provider } = await connected(answering("scroll_points", json(200, paged)));
+    const served = await provider.query(request);
+    const shape = qdrantPhase1(
+      qdrantPhase0(parseQdrantRequest(request)),
+      new Map([["docs", readQdrantConsoleFacts(capturedText("describe-docs"))]]),
+    ).shape;
+    const direct = qdrantResult(paged, shape, { executionTime: 0 });
+    expect(direct.warnings?.map((warning) => warning.code)).toContain("next_page_offset");
+    expect(served.warnings).toEqual(direct.warnings);
+  });
+
   test("cancelQuery answers false for a run it does not know", async () => {
     const { provider } = await connected();
     expect(await provider.cancelQuery("q-1-unknown")).toBe(false);

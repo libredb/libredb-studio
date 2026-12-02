@@ -220,7 +220,7 @@ export async function legacyResult(answer: ExecuteAnswer): Promise<QueryResult> 
     executionTime: answer.executionTimeMs,
     columnTypes,
     ...(Object.keys(vectorColumns).length === 0 ? {} : { vectorColumns }),
-    ...(answer.warnings.length === 0 ? {} : { warnings: answer.warnings.map(({ message }) => ({ message })) }),
+    ...(answer.warnings.length === 0 ? {} : { warnings: answer.warnings.map((warning) => ({ ...warning })) }),
     ...(answer.boundApplied === true
       ? {
           pagination: { limit: rows.length, offset: 0, hasMore: false, totalReturned: rows.length, wasLimited: true },

@@ -45,6 +45,7 @@ import type {
   ReadOnlyExecute,
   TreeAnswer,
   TreeRequest,
+  Warning,
 } from "@libredb/provider-sdk/calls";
 import { CallRefusalError, rowsSource } from "@libredb/provider-sdk/calls";
 import type {
@@ -351,10 +352,15 @@ async function surfaceCall<T>(
   }
 }
 
+/** One warning as the contract carries it: its message, and its code and severity where it states them. */
+function contractWarning({ message, code, severity }: Warning): Warning {
+  return { message, ...(code === undefined ? {} : { code }), ...(severity === undefined ? {} : { severity }) };
+}
+
 /**
  * One console result as the contract carries it: one positional result whose columns carry the type and the vector
- * shape the result states, its warnings and its time. A result the byte budget cut is `boundApplied`, as the legacy
- * bridge answered its `pagination.wasLimited`.
+ * shape the result states, its warnings with their codes and severities, and its time. A result the byte budget cut
+ * is `boundApplied`, as the legacy bridge answered its `pagination.wasLimited`.
  */
 function answerOf(result: QueryResult): ExecuteAnswer {
   const fields = result.fields;
@@ -372,7 +378,7 @@ function answerOf(result: QueryResult): ExecuteAnswer {
         result.rowCount,
       ),
     ],
-    warnings: (result.warnings ?? []).map((warning) => ({ message: warning.message })),
+    warnings: (result.warnings ?? []).map(contractWarning),
     executionTimeMs: Math.round(result.executionTime),
     pageApplied: false,
     ...(result.pagination?.wasLimited === true ? { boundApplied: true as const } : {}),
