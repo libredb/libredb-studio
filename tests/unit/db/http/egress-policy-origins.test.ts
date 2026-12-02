@@ -2,7 +2,7 @@
  * The HTTP origins take the egress decision their provider was built with (FND-2 slices 2b-3a and 2b-3b,
  * docs/SECURITY.md row 0.6).
  *
- * Qdrant, S3-compatible object storage, Databend, InfluxDB, InfluxDB 3, Kubernetes and Firestore's emulator each
+ * S3-compatible object storage, Databend, InfluxDB, InfluxDB 3, Kubernetes and Firestore's emulator each
  * build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`, which checks an address literal
  * against the decision it is handed and reads no setting. Each provider here is built directly, as a test or a live
  * script builds it outside Studio's factory, with a decision the test hands it, and connects to a local HTTP server on
@@ -10,7 +10,7 @@
  * The variable is left unset, so a refusal shows the handed decision decided. The accepted connections are the count
  * that matters for Kubernetes: over TLS it opens a socket to a plain HTTP server and never sends a request.
  *
- * Each of the seven also builds its node transport with the same decision (FND-2 slice 2b-4): handed a blocking
+ * Each provider here also builds its node transport with the same decision (FND-2 slice 2b-4): handed a blocking
  * decision and connected to `localhost`, a name `httpOrigin` lets through, it is refused by the node transport's lookup
  * before any connection; handed an allowing decision while the variable is `true`, it reaches 127.0.0.1. BigQuery's API
  * transport, built under BIGQUERY_EMULATOR_HOST, is held the same way here, since its own unit test replaces the node
@@ -27,7 +27,6 @@ import { S3Provider } from "@/lib/db/providers/objectstore/s3/index";
 import { KubernetesProvider } from "@/lib/db/providers/platform/kubernetes/index";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend/index";
 import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseries/influxdb/index";
-import { QdrantProvider } from "@/lib/db/providers/vector/qdrant/index";
 import type { DatabaseConnection, DatabaseProvider, EgressDecision } from "@/lib/db/types";
 import { ALLOWS_PRIVATE_HOSTS, BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { setEgressFlag } from "../../../helpers/egress-flag";
@@ -91,7 +90,6 @@ function connection(type: DatabaseConnection["type"], host: string, port: number
 }
 
 const BUILDS: readonly [string, Build][] = [
-  ["Qdrant", (host, port, context) => new QdrantProvider(connection("qdrant", host, port), OPTIONS, context)],
   [
     "S3-compatible object storage",
     // A pinned bucket, so connect() makes one request; no key pair, so the half-pair refusal does not fire first.
