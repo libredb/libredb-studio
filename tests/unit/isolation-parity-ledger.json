@@ -2593,6 +2593,78 @@
       "legacy": "On a read-only connection Load, Release and their previews were refused before any request by refuseReadOnly (src/lib/db/providers/vector/milvus/write-policy.ts@242a431e9) raised as a QueryError in src/lib/db/providers/vector/milvus/maintenance.ts@242a431e9, answered 400 QUERY_ERROR, kind query, outcome unknown.",
       "now": "The same refusal, in the same sentence, raised as RefusedBeforeSendError in the package's maintenance.ts, is answered 400 QUERY_ERROR, kind refused-before-send, outcome not-sent (measured on the pinned server's run: the package's live check passes 31 of 31).",
       "why": "Nothing is sent before the refusal, so its outcome says so; the maintenance route and the MCP and agent mappers read the outcome from the error record (toThrown in the package's errors.ts sets not-sent for the refused-before-send kind)."
+    },
+    {
+      "id": "rabbitmq/agentRefusalSentence",
+      "engine": "rabbitmq",
+      "surface": "agentRefusalSentence",
+      "openedBy": "#2912",
+      "legacy": "The agent's admission answered every refusal of the read request under the code request with the reader's sentence, and the repeated-key and unknown-key sentences quoted the key (readRabbitMQAgentStatement in src/lib/db/providers/stream/rabbitmq/agent-statement.ts and repeatedRequestKey and the unknown-key sentence in src/lib/db/providers/stream/rabbitmq/errors.ts@242a431e9); a request that broke the from rule and the limit rule answered the from sentence.",
+      "now": "Each refusal answers the code of the rule that refused it with the sentence the manifest declares for that code; the repeated-key and unknown-key sentences quote no key; and the request form's common checks run before the package's reader, so a request whose limit is also out of range answers the limit's sentence first. Every request is admitted or refused as before.",
+      "why": "A statement language stated as data declares one fixed sentence per refusal code (statementLanguageData.agent.request.readerRefusals), so no admission answer quotes the request, and the limit is a common integer rule of the form, which runs before the reader."
+    },
+    {
+      "id": "rabbitmq/treeClickRequest",
+      "engine": "rabbitmq",
+      "surface": "treeClickRequest",
+      "openedBy": "#2912",
+      "legacy": "A tree click and Generate Read Request wrote one line, {\"vhost\": ..., \"stream\": ..., \"from\": ..., \"limit\": 50}, with an empty string for a segment the path lacks (readRequest in src/lib/db/providers/stream/rabbitmq/generators.ts@242a431e9).",
+      "now": "Studio writes the dialect's two request templates: the same members in the same order, indented by two spaces, and a member whose path segment is absent or empty left out, which the read request then refuses by its names sentence as it refused the empty string.",
+      "why": "The package states its tree click as data (editor.dialect.generators), which Studio's request template writer writes, and runs no code for it."
+    },
+    {
+      "id": "rabbitmq/egressLiteralOrder",
+      "engine": "rabbitmq",
+      "surface": "egressLiteralOrder",
+      "openedBy": "#2912",
+      "legacy": "With a blocking egress decision, a private address literal as the host was refused before the plaintext and TLS rules of the connection were read (the address check of httpOrigin in readConnectionOptions, src/lib/db/providers/stream/rabbitmq/connection-options.ts@242a431e9).",
+      "now": "The call's socket egress service refuses the literal when the package builds its management transport or dials AMQP, after the connection's plaintext and TLS rules, so a connection that also breaks one of those rules is refused with that rule's sentence first; nothing is sent on either.",
+      "why": "A package dials only through the egress service its call carries (packages/provider-rabbitmq/src/egress.ts), which answers for the address when a socket is asked for."
+    },
+    {
+      "id": "rabbitmq/timeBudgetWording",
+      "engine": "rabbitmq",
+      "surface": "timeBudgetWording",
+      "openedBy": "#2912",
+      "legacy": "A management GET's timeout sentence named min(queryTimeout, 15 s), and an agent read's timer was the budget's statement time capped at 30 s (managementTimeout in src/lib/db/providers/stream/rabbitmq/management/client.ts and queryReadOnly in src/lib/db/providers/stream/rabbitmq/index.ts@242a431e9).",
+      "now": "Each timer is the call's exact time left before its deadline, capped as before, and a timeout sentence names that time rounded up to whole seconds, never 0 while time was left.",
+      "why": "A package's call is handed its deadline, not the budget or the configured timeout, so the time it can name is its own."
+    },
+    {
+      "id": "rabbitmq/zeroDeadlineSentence",
+      "engine": "rabbitmq",
+      "surface": "zeroDeadlineSentence",
+      "openedBy": "#2912",
+      "legacy": "An agent read had no refusal for a deadline already passed: its timer was the budget's statement time (queryReadOnly in src/lib/db/providers/stream/rabbitmq/index.ts@242a431e9).",
+      "now": "A read whose deadline passes between the SDK's call-start check and the package's clock read is answered as the time budget's refusal naming 0ms, outcome sent, never as a TypeError of a negative timer.",
+      "why": "The package reads its time from the call's deadline, and a time left of 0 is reachable only in that sub-millisecond window; the lead's stage 1b decision records it rather than adding a pre-send rule."
+    },
+    {
+      "id": "rabbitmq/agentSurfaceWording",
+      "engine": "rabbitmq",
+      "surface": "agentSurfaceWording",
+      "openedBy": "#2912",
+      "legacy": "On a handle opened for agent mode the editor's read and an object's source were refused in a sentence naming a RabbitMQ handle and queryReadOnly (src/lib/db/providers/stream/rabbitmq/index.ts@242a431e9).",
+      "now": "The sentence names a RabbitMQ session opened for agent mode and Studio's read-only execute; what it refuses is unchanged.",
+      "why": "A package's words name what a person sees, never a method of Studio's provider interface."
+    },
+    {
+      "id": "rabbitmq/grantReasonDocPath",
+      "engine": "rabbitmq",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#2912",
+      "legacy": "The statementRead reason of RabbitMQ's register row (packages/grant-register/src/register.json@242a431e9) named docs/providers/rabbitmq.md section 17.",
+      "now": "The reason names packages/provider-rabbitmq/docs/rabbitmq.md, \"Agent mode and MCP\"; the grant is unchanged.",
+      "why": "The per-engine doc moved into the package with the engine."
+    },
+    {
+      "id": "rabbitmq/governance",
+      "engine": "rabbitmq",
+      "surface": "governance",
+      "openedBy": "#2912",
+      "legacy": "The row admission in src/lib/governance/admission.ts@242a431e9 admitted a governed RabbitMQ connection, and GOVERNANCE_ALLOWED_ENGINES could name rabbitmq (src/lib/governance/preflight.ts@242a431e9).",
+      "now": "Governance mode admits no provider package engine: a governed RabbitMQ row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names rabbitmq does not start, refused in the sentence No provider for the connection type \"rabbitmq\" is installed in this LibreDB Studio.",
+      "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then RabbitMQ leaves governance mode, as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     }
   ]
 }
