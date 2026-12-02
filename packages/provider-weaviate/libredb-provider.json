@@ -1,0 +1,770 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "readOnly"
+        ]
+      },
+      "cancel": "offered",
+      "endScope": "not-offered",
+      "transaction": "not-offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "offered",
+      "keyScan": "not-offered"
+    },
+    "maintenance": {
+      "run": "not-offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "weaviate",
+      "displayName": "Weaviate",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "password"
+        ],
+        "declaredFields": [],
+        "defaults": {
+          "port": 8080
+        },
+        "seedOnly": null,
+        "refused": [
+          {
+            "field": "user",
+            "refusal": "Weaviate takes no user name: clear the connection's user, and put the API key or OIDC access token in the password. Nothing was sent."
+          }
+        ],
+        "connectionString": {
+          "accepted": false,
+          "dialogOffersUri": false,
+          "scheme": null,
+          "urlTls": null,
+          "paste": null,
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": [
+            "disable",
+            "require",
+            "verify-system",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": true
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": {
+          "form": "secret",
+          "supersededBy": []
+        },
+        "dialog": {
+          "order": null,
+          "labels": [
+            {
+              "field": "password",
+              "text": "API key or token"
+            }
+          ],
+          "hints": [
+            {
+              "field": "host",
+              "text": "A name or address, or a pasted http:// or https:// address such as a Weaviate Cloud endpoint, which is split into Host and Port. Studio dials this port only, never Weaviate's gRPC port 50051."
+            },
+            {
+              "field": "password",
+              "text": "Weaviate receives the API key or OIDC access token on every request, so a key needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection. A key for a user with only the viewer role is the safest choice."
+            }
+          ],
+          "placeholders": [],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [
+          "http",
+          "https"
+        ],
+        "credentialWarnings": [
+          {
+            "kind": "no-secret",
+            "message": "A Weaviate server with anonymous access on, its default, answers a request that carries no key and grants it every write, so a read-only seed without a key promises a boundary the server does not keep."
+          }
+        ],
+        "fieldRules": [],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "offered",
+          "performance": "not-offered",
+          "slowQueries": "not-offered",
+          "activeSessions": "not-offered",
+          "tables": "offered",
+          "indexes": "offered",
+          "storage": "not-offered"
+        },
+        "maintenance": [],
+        "maintenanceSpecs": [],
+        "agentReadings": [
+          "table-stats",
+          "index-stats",
+          "health"
+        ]
+      },
+      "agent": {
+        "statementLanguage": "weaviateapi",
+        "overlay": {
+          "dialect": null,
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [
+          "weaviateapi"
+        ],
+        "explainFormat": null,
+        "dialect": {
+          "name": "weaviate",
+          "offersColumnProfiling": false,
+          "offersCodeGeneration": false,
+          "offersCountQuery": false,
+          "offersSqlExport": false,
+          "historyMask": null,
+          "generators": null
+        },
+        "language": {
+          "queryLanguage": "json",
+          "monacoId": "weaviate",
+          "accent": "border-hue-lime-alt/40",
+          "console": true
+        }
+      },
+      "sqlText": {
+        "readsSqlText": false,
+        "grammar": {
+          "hash": "comment-unless-operator",
+          "bracket": "quoted-identifier",
+          "blockComment": "flat",
+          "alternateQuoting": false,
+          "doubleSlashComment": false,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "none"
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalStandard",
+        "unescapeLiteral": "unquoteStandard",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "TEXT",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "BLOB"
+          },
+          "standsAlone": [],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryStandardHex",
+          "nonFinite": {
+            "NaN": "NULL",
+            "Infinity": "NULL",
+            "-Infinity": "NULL"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null
+      },
+      "migrationDdl": {
+        "tableDdl": "refused",
+        "refusal": "-- Weaviate: Cannot generate table DDL. A collection's properties and vectors are declared through Weaviate's own schema API, not SQL DDL, so there is no column definition to change.",
+        "transactionWrapper": null,
+        "reasons": [
+          "A collection's properties and vectors are declared through Weaviate's own schema API, not SQL DDL, so there is no column definition to change."
+        ]
+      },
+      "sqlGenerators": null,
+      "policy": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "token",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "absent",
+            "proof": {
+              "module": "src/routes.ts",
+              "symbol": "WEAVIATE_ROUTES"
+            }
+          },
+          "objectEdit": {
+            "reach": "absent",
+            "proof": null
+          },
+          "maintenance": {
+            "reach": "absent",
+            "proof": null
+          },
+          "transaction": {
+            "reach": "absent",
+            "proof": null
+          }
+        },
+        "metadataOnly": [
+          {
+            "operation": "meta",
+            "columns": [
+              {
+                "column": "version",
+                "kind": "name"
+              },
+              {
+                "column": "modules",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "schema",
+            "columns": [
+              {
+                "column": "collection",
+                "kind": "name"
+              },
+              {
+                "column": "vectorizer",
+                "kind": "name"
+              },
+              {
+                "column": "properties",
+                "kind": "count"
+              },
+              {
+                "column": "named_vectors",
+                "kind": "count"
+              },
+              {
+                "column": "multi_tenant",
+                "kind": "flag"
+              },
+              {
+                "column": "auto_tenant_activation",
+                "kind": "flag"
+              },
+              {
+                "column": "replication_factor",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "collection",
+            "columns": [
+              {
+                "column": "property",
+                "kind": "name"
+              },
+              {
+                "column": "data_type",
+                "kind": "name"
+              },
+              {
+                "column": "tokenization",
+                "kind": "name"
+              },
+              {
+                "column": "filterable",
+                "kind": "flag"
+              },
+              {
+                "column": "searchable",
+                "kind": "flag"
+              }
+            ]
+          },
+          {
+            "operation": "shards",
+            "columns": [
+              {
+                "column": "shard",
+                "kind": "name"
+              },
+              {
+                "column": "status",
+                "kind": "name"
+              },
+              {
+                "column": "vector_queue_size",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "tenants",
+            "columns": [
+              {
+                "column": "tenant",
+                "kind": "name"
+              },
+              {
+                "column": "status",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "aliases",
+            "columns": [
+              {
+                "column": "alias",
+                "kind": "name"
+              },
+              {
+                "column": "collection",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "nodes",
+            "columns": [
+              {
+                "column": "node",
+                "kind": "name"
+              },
+              {
+                "column": "status",
+                "kind": "name"
+              },
+              {
+                "column": "version",
+                "kind": "name"
+              },
+              {
+                "column": "objects",
+                "kind": "count"
+              },
+              {
+                "column": "shards",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "node-shards",
+            "columns": [
+              {
+                "column": "node",
+                "kind": "name"
+              },
+              {
+                "column": "collection",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "aggregate",
+            "columns": [
+              {
+                "column": "collection",
+                "kind": "name"
+              },
+              {
+                "column": "tenant",
+                "kind": "name"
+              },
+              {
+                "column": "count",
+                "kind": "count"
+              }
+            ]
+          }
+        ],
+        "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "collection",
+            "role": "relation",
+            "label": "Collection",
+            "labelPlural": "Collections",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": true,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": false,
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false,
+        "agentWalkScope": null
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "none",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": "token",
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": true,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": null,
+          "agentCredential": {
+            "form": "secret",
+            "supersededBy": []
+          },
+          "statementLanguage": "weaviateapi",
+          "agentReadings": [
+            "table-stats",
+            "index-stats",
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "none"
+          },
+          "readsSqlText": false,
+          "confirmExemptForms": [],
+          "decidesAlone": true,
+          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "languageSha256": null,
+          "connectionFieldClasses": []
+        },
+        "reasons": {
+          "writeReach": "As Qdrant (#1566 spec 3.5): every console request is a read, the provider has no maintenance operation, and it refuses every route that is not a read, and every request that would wake a cold tenant, before any request.",
+          "agentCredentialForm": "The agent's API key, sent instead of the connection's own.",
+          "exposable": "As Milvus and Qdrant (#1566 spec 3.5): offered for the metadata tools, and for `run_weaviate_read`, which reads one metadata request under the agent's own boundary; inspect_schema lists a collection's properties and vectors and never its tenants or aliases.",
+          "statementRead": "Opened on its own: run_weaviate_read runs under the boundary agent mode uses, the provider's closed table of read requests and a key the server proves before every read to hold the viewer role's read actions only, answered through the metadata-only projection (docs/providers/weaviate.md section 15).",
+          "agentExecution": "The boundary is the provider's closed table of read requests, which can name no write, with a key the server proves a viewer before every request, so a connection with no key, an admin key, a role that writes and a server with RBAC off are refused; Studio's reader admits the meta, schema, shard, tenant, alias and node reads and a bare aggregate count, a COLD tenant is refused rather than woken, and every answer carries names, counts and flags only.",
+          "readsSqlText": "A Weaviate console request is a request line and one JSON body, parsed by the shared console parser (#1566, spec 5.1).",
+          "decidesAlone": "The provider's guard.ts reads a console request with the parser the provider runs, and a v1 request only reads (#1566, spec 3.4)."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Collection",
+          "entityNamePlural": "Collections",
+          "rowName": "Object",
+          "rowNamePlural": "Objects",
+          "selectAction": "Read Objects",
+          "generateAction": "Generate Request",
+          "analyzeAction": "Collection Statistics",
+          "vacuumAction": "Compact Collection",
+          "searchPlaceholder": "Search collections...",
+          "analyzeGlobalLabel": "Statistics",
+          "analyzeGlobalTitle": "Not available",
+          "analyzeGlobalDesc": "Weaviate keeps no statistics to update; the Tables tab counts each collection when it opens.",
+          "vacuumGlobalLabel": "Compact",
+          "vacuumGlobalTitle": "Not available",
+          "vacuumGlobalDesc": "Studio runs no Weaviate maintenance operation; Weaviate compacts its segments on its own.",
+          "tableStatsCaption": "The first 200 single-tenant collections, each with its exact object count (aggregate meta.count). A multi-tenant collection is counted per tenant: POST /v1/aggregate/{collection} with a tenant."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "path": {
+                "d": "M12 2.75 20 7.375v9.25L12 21.25 4 16.625v-9.25Z"
+              }
+            },
+            {
+              "path": {
+                "d": "M12 12V7.5M12 12l3.9 2.25M12 12l-3.9 2.25"
+              }
+            },
+            {
+              "circle": {
+                "cx": 12,
+                "cy": 6.25,
+                "r": 1.25
+              }
+            },
+            {
+              "circle": {
+                "cx": 17.4,
+                "cy": 15.1,
+                "r": 1.25
+              }
+            },
+            {
+              "circle": {
+                "cx": 6.6,
+                "cy": 15.1,
+                "r": 1.25
+              }
+            }
+          ]
+        },
+        "color": "hue-zinc"
+      },
+      "cautions": [
+        {
+          "id": "below-floor",
+          "sentence": "This Weaviate server is {major}.{minor}.{patch}, older than 1.37, the oldest line Studio supports; nothing below it is tested.",
+          "values": [
+            {
+              "name": "major",
+              "kind": "count"
+            },
+            {
+              "name": "minor",
+              "kind": "count"
+            },
+            {
+              "name": "patch",
+              "kind": "count"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "weaviate",
+      "product": "Weaviate",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "1.37.4",
+          "1.38.22",
+          "1.40.2"
+        ]
+      },
+      "tested": [
+        {
+          "version": "1.40.2",
+          "image": {
+            "repository": "cr.weaviate.io/semitechnologies/weaviate",
+            "digest": "sha256:0083587dc01f33112e5406ce9b471df1abea480c71a0407af903929a389ae08a"
+          }
+        },
+        {
+          "version": "1.38.22",
+          "image": {
+            "repository": "cr.weaviate.io/semitechnologies/weaviate",
+            "digest": "sha256:3b114db3992b8b4a62b623112b21a3d18c589e084dd9954b87b8d2ef08c6645c"
+          }
+        },
+        {
+          "version": "1.37.4",
+          "image": {
+            "repository": "cr.weaviate.io/semitechnologies/weaviate",
+            "digest": "sha256:fcd0d4dfe70ed38feb2c12df58f991f3437bdf34ac022d978a48844c3ac86ea0"
+          }
+        }
+      ],
+      "notes": [
+        "An open of a server older than 1.37 answers the below-floor caution: nothing below that line is tested."
+      ]
+    }
+  ]
+}

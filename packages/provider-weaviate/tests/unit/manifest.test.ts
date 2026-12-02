@@ -1,0 +1,161 @@
+/**
+ * The package's manifest, libredb-provider.json: Weaviate's declaration, its object model, its grants and the calls its
+ * record serves, read as the SDK's validator reads it and held to the legacy declaration, register row and
+ * capabilities it was composed from.
+ *
+ * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (573a67f6e), as
+ * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/weaviate.json, `legacy-register-row.json`
+ * is Weaviate's row of packages/grant-register/src/register.json, and `legacy-capabilities.json` is what the legacy
+ * `WeaviateProvider` answered from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's core, so
+ * the move's every difference is stated here against those copies.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
+import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
+import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
+
+const manifest = manifestJson as unknown as ProviderManifest;
+const [engine] = manifest.engines;
+
+/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
+function differences(a: unknown, b: unknown, at = ""): string[] {
+  const record = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  if (record(a) && record(b)) {
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
+      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
+      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
+      return differences(a[key], b[key], `${at}/${key}`);
+    });
+  }
+  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
+}
+
+/** Fills a caution's `{name}` slots from `values`, as Studio fills a caution an open answers. */
+function fill(sentence: string, values: Record<string, number>): string {
+  return sentence.replace(/\{(\w+)\}/g, (_slot, name: string) => String(values[name]));
+}
+
+describe("the manifest", () => {
+  test("the manifest validates with the SDK's validator for the one engine weaviate", () => {
+    const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
+    const verdict = compileManifestValidator(schema).validate(manifestJson);
+    expect(verdict).toMatchObject({ admitted: true });
+    expect(manifest.engines.map((declared) => declared.id)).toEqual(["weaviate"]);
+    expect(manifest.contract).toBe("0.1");
+    expect(manifest.runtime.entry).toBe("dist/index.mjs");
+  });
+
+  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
+    // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the below-floor
+    // warning of an open), its grants, its object model and its presentation, and the editor write path's proof, which
+    // names the package's own route table. The language data, the console data and the dialect's request functions
+    // stay as the legacy declaration has them until the items that make each data merge.
+    expect(differences(legacyDeclaration, engine)).toEqual([
+      "/cautions (added)",
+      "/grants (added)",
+      "/objects (added)",
+      "/presentation (added)",
+      "/safeguards/writePaths/editor/proof/module",
+    ]);
+  });
+
+  test("the grants equal the legacy register row, reasons and all", () => {
+    // The reasons keep the legacy paths until the switch rewrites them with the package's doc.
+    expect(engine?.grants).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
+    expect(engine?.grants?.grants.languageSha256).toBeNull();
+  });
+
+  test("the object model states no container level, the collection kind and no foreign keys, as the legacy capabilities did", () => {
+    const objects = engine?.objects;
+    if (objects === undefined) throw new Error("The manifest states no object model.");
+    const legacy = legacyCapabilities.capabilities;
+    expect(objects.containerLevels).toEqual([]);
+    expect(objects.containerLevels).toEqual(legacy.containerLevels as never);
+    expect(objects.containerPathShapes).toBe("exact");
+    expect(objects.declaresForeignKeys).toBe(false);
+    expect(objects.declaresForeignKeys).toBe(legacy.declaresForeignKeys);
+    expect(objects.agentWalkScope).toBeNull();
+    expect(
+      objects.objectKinds.map(
+        ({ id, role, label, labelPlural, hasColumns, hasSource, sourceLanguage, countIsListing }) => ({
+          id,
+          role,
+          label,
+          labelPlural,
+          ...(hasColumns ? { hasColumns } : {}),
+          hasSource,
+          sourceLanguage,
+          countIsListing,
+        }),
+      ),
+    ).toEqual(legacy.objectKinds as never);
+    // Nothing of a collection takes a row write or a source edit: the package is read only.
+    expect(objects.objectKinds.every((kind) => !kind.acceptsRowWrites && !kind.acceptsSourceEdits)).toBe(true);
+  });
+
+  test("the calls offer console execute with readOnly, cancel, the tree, the source and the panels, and nothing else", () => {
+    expect(manifest.calls).toEqual({
+      console: {
+        execute: { honours: ["readOnly"] },
+        cancel: "offered",
+        endScope: "not-offered",
+        transaction: "not-offered",
+      },
+      objects: { tree: "offered", source: "offered", keyScan: "not-offered" },
+      maintenance: { run: "not-offered", preview: "not-offered" },
+      monitoring: { panel: "offered", poolStats: "not-offered" },
+    });
+    const offered = Object.entries(engine?.facets.monitoring ?? {})
+      .filter(([, offer]) => offer !== "not-offered")
+      .map(([panel]) => panel);
+    expect(offered).toEqual(["overview", "tables", "indexes"]);
+    expect(engine?.facets.maintenance).toEqual([]);
+  });
+
+  test("the below-floor caution, filled with a version's three numbers, reads as the legacy warning", () => {
+    expect(engine?.cautions).toHaveLength(1);
+    const [caution] = engine?.cautions ?? [];
+    expect(caution?.id).toBe("below-floor");
+    expect(caution?.values).toEqual([
+      { name: "major", kind: "count" },
+      { name: "minor", kind: "count" },
+      { name: "patch", kind: "count" },
+    ]);
+    // The legacy `belowFloorWarning` for a server reporting 1.36.9, at 573a67f6e.
+    expect(fill(caution?.sentence ?? "", { major: 1, minor: 36, patch: 9 })).toBe(
+      "This Weaviate server is 1.36.9, older than 1.37, the oldest line Studio supports; nothing below it is tested.",
+    );
+  });
+
+  test("the compatibility names the three server images Studio's compose file pins, by their digests", () => {
+    const repository = "cr.weaviate.io/semitechnologies/weaviate";
+    expect(manifest.compatibility).toEqual([
+      {
+        engine: "weaviate",
+        product: "Weaviate",
+        versions: { kind: "list", list: ["1.37.4", "1.38.22", "1.40.2"] },
+        tested: [
+          {
+            version: "1.40.2",
+            image: { repository, digest: "sha256:0083587dc01f33112e5406ce9b471df1abea480c71a0407af903929a389ae08a" },
+          },
+          {
+            version: "1.38.22",
+            image: { repository, digest: "sha256:3b114db3992b8b4a62b623112b21a3d18c589e084dd9954b87b8d2ef08c6645c" },
+          },
+          {
+            version: "1.37.4",
+            image: { repository, digest: "sha256:fcd0d4dfe70ed38feb2c12df58f991f3437bdf34ac022d978a48844c3ac86ea0" },
+          },
+        ],
+        notes: [
+          "An open of a server older than 1.37 answers the below-floor caution: nothing below that line is tested.",
+        ],
+      },
+    ]);
+  });
+});
