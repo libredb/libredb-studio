@@ -2,7 +2,8 @@
  * The Milvus console's route table as test data (tests/fixtures/vector/routes/, derived by
  * tests/live/vector-route-tables.ts, which tests/live/vector-routes.ts runs; vector-family spec 3.4 and 8.2): the
  * derivation's rules over small inputs, and the committed table: its generator, its pinned source's sha256 and its
- * scope, the 15 v1 routes, and every body key's type.
+ * scope, that it is the derivation of the pinned source committed beside it, the 15 v1 routes, and every body key's
+ * type.
  *
  * The derivation's describes moved from Studio's tests/unit/db/vector/route-tables.test.ts, and the committed table's
  * from its tests/unit/db/milvus/route-fixtures.test.ts, with their titles and assertions kept.
@@ -83,6 +84,12 @@ describe("the committed route tables", () => {
       sha256: MILVUS_TSV_SHA256,
       scope: "v1",
     });
+  });
+
+  test("the Milvus table is the derivation of its committed pinned source, whose sha256 is the pinned one", () => {
+    const source = readFileSync(path.join(ROOT, "tests/fixtures/vector/routes/rest-summary-v3.0.x.tsv"), "utf8");
+    expect(sha256Hex(source)).toBe(MILVUS_TSV_SHA256);
+    expect(milvusRoutesFromTsv(source)).toEqual([...milvus.routes]);
   });
 
   test("Milvus v1 is the 15 routes, every one a POST under /v2/vectordb/ with no query string", () => {

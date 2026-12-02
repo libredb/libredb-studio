@@ -1,11 +1,12 @@
 /**
  * Writes tests/fixtures/vector/routes/milvus-v1.json from the pinned source (tests/live/vector-route-tables.ts),
- * refusing a source whose sha256 is not the pinned one, so the file is a function of that input alone.
+ * refusing a source whose sha256 is not the pinned one, so the file is a function of that input alone. The source is
+ * committed beside the table, as tests/fixtures/vector/routes/rest-summary-v3.0.x.tsv.
  *
  * Moved from Studio's tests/live/vector-routes.ts, which wrote the same file under Studio's tests/fixtures/vector/.
  *
  * Run by hand, never by `bun run test`, from the package directory:
- *   bun tests/live/vector-routes.ts --tsv <rest-summary-v3.0.x.tsv>
+ *   bun tests/live/vector-routes.ts --tsv tests/fixtures/vector/routes/rest-summary-v3.0.x.tsv
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
