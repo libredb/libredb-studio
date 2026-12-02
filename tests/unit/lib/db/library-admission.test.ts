@@ -15,7 +15,8 @@
  * row whose `load` imports it; no file mode or line ending is relied on. The packed library's admission under Node, in
  * both formats and by a bundling host, is scripts/check-lib-load.mjs's admission step.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -30,10 +31,18 @@ import {
   serverCatalogInstalled,
   serverEngine,
 } from "@/lib/db/server-catalog";
+import { GeneratorRefusedError } from "@/lib/db/query-generators";
+import type { ObjectRequestInput } from "@/lib/db/types";
+import { logger } from "@/lib/logger";
 import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
+import {
+  NOT_WRITTEN_ON_SERVER_SENTENCE,
+  PACKAGE_REQUEST_DECLINED_SENTENCE,
+} from "@/lib/provider-host/dialect-requests";
 import { libraryAdmission } from "@/lib/provider-host/library-admission";
+import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { DatabaseConnection } from "@/lib/types";
-import { packageRow } from "../../../helpers/package-catalog";
+import { type EditableEngine, packageRow } from "../../../helpers/package-catalog";
 import { composedSessionPackage, type SessionPackage, setHooks } from "../../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
@@ -345,6 +354,156 @@ describe("the published library's admission", () => {
   });
 });
 
+/** The names the request-writing fixture's dialect row states for its two request functions. */
+const REQUEST_FUNCTIONS = Object.freeze({ table: "treeClickRequest", select: "generateQueryRequest" });
+
+/**
+ * Gives a session fixture engine a query dialect of its own whose row names request functions in place of request
+ * templates, so the package's entry exports the two functions, each calling the hook of its own name.
+ */
+function writesRequests(engine: EditableEngine): void {
+  engine.editor = {
+    ...engine.editor,
+    dialect: {
+      name: `x${randomUUID().replaceAll("-", "").slice(0, 24)}`,
+      offersColumnProfiling: false,
+      offersCodeGeneration: false,
+      offersCountQuery: false,
+      offersSqlExport: false,
+      historyMask: null,
+      generators: null,
+      requestFunctions: { ...REQUEST_FUNCTIONS },
+    },
+  };
+}
+
+describe("the library's object requests", () => {
+  test("the library writes the request a package's function wrote for an object, admitting its packages first", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-requested", engine: "acmerequested", edit: writesRequests };
+    const composed = composedSessionPackage(scratch, pkg);
+    const list = composedList([composed.row]);
+    const library = libraryAdmission(list.read);
+    const marker = randomUUID();
+    const handed: unknown[][] = [];
+    const last = (args: unknown[]) => (args[0] as readonly string[]).at(-1);
+    setHooks(pkg.engine, {
+      [REQUEST_FUNCTIONS.table]: (...args) => {
+        handed.push(args);
+        return `walk ${last(args)}`;
+      },
+      [REQUEST_FUNCTIONS.select]: (...args) => {
+        handed.push(args);
+        return `read ${last(args)}`;
+      },
+    });
+    const path = ["u1", marker];
+
+    expect([list.reads(), composed.loads()]).toEqual([0, 0]);
+    expect(await library.writeObjectRequest(connection(pkg.engine), { form: "table", path })).toBe(`walk ${marker}`);
+    // The first request for the package's type admitted the composed list, once.
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
+    expect(await library.writeObjectRequest(connection(pkg.engine), { form: "select", path })).toBe(`read ${marker}`);
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
+    // Each function was handed the path alone, as a frozen copy.
+    expect(handed).toHaveLength(2);
+    for (const args of handed) {
+      expect(args).toEqual([path]);
+      expect(args[0]).not.toBe(path);
+      expect(Object.isFrozen(args[0])).toBe(true);
+    }
+  });
+
+  test("a declined or refused request rejects in Studio's sentence, quoting nothing the function wrote", async () => {
+    // The catalog the case before installed serves the request-writing package's engine.
+    const library = libraryAdmission(composedList([]).read);
+    const engine = "acmerequested";
+    const marker = randomUUID();
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      setHooks(engine, { [REQUEST_FUNCTIONS.table]: () => null, [REQUEST_FUNCTIONS.select]: () => null });
+      const declined = await rejection(() =>
+        library.writeObjectRequest(connection(engine), { form: "table", path: ["u1", marker] }),
+      );
+      expect(declined).toBeInstanceOf(GeneratorRefusedError);
+      expect((declined as Error).message).toBe(PACKAGE_REQUEST_DECLINED_SENTENCE);
+
+      const refused: [string, () => unknown][] = [
+        ["over its bound", () => `${marker}${"x".repeat(4_097)}`],
+        ["holding a tab", () => `walk\u0009${marker}`],
+        [
+          "a throw",
+          () => {
+            throw new Error(`no such object ${marker}`);
+          },
+        ],
+      ];
+      for (const [name, answer] of refused) {
+        setHooks(engine, { [REQUEST_FUNCTIONS.table]: answer, [REQUEST_FUNCTIONS.select]: answer });
+        const error = await rejection(() =>
+          library.writeObjectRequest(connection(engine), { form: "select", path: ["u1", marker] }),
+        );
+        expect({ name, refused: error instanceof PackageFunctionError }).toEqual({ name, refused: true });
+        expect((error as Error).message).not.toContain(marker);
+      }
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("the library refuses a request for an engine whose package writes none, a malformed input and an unknown type, each by name", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-unasked", engine: "acmeunasked", edit: writesRequests };
+    const composed = composedSessionPackage(scratch, pkg);
+    const list = composedList([composed.row]);
+    const library = libraryAdmission(list.read);
+    let calls = 0;
+    const counted = () => {
+      calls += 1;
+      return "walk";
+    };
+    setHooks(pkg.engine, { [REQUEST_FUNCTIONS.table]: counted, [REQUEST_FUNCTIONS.select]: counted });
+
+    // A malformed input is refused by the member it holds wrong, before anything is admitted or called.
+    const malformed: [unknown, string][] = [
+      [{ form: "count", path: ["a"] }, '"form"'],
+      [{ form: "table", path: [] }, '"path"'],
+      [{ form: "table", path: ["a", 1] }, '"path"'],
+      [{ form: "table" }, '"path"'],
+      [null, "input"],
+      [[], "input"],
+      [{ form: "table", path: ["a"], columns: [] }, '"columns"'],
+    ];
+    for (const [input, member] of malformed) {
+      const error = await rejection(() =>
+        library.writeObjectRequest(connection(pkg.engine), input as ObjectRequestInput),
+      );
+      expect({ input, type: error instanceof TypeError }).toEqual({ input, type: true });
+      expect((error as Error).message).toContain(member);
+    }
+    expect([list.reads(), composed.loads(), calls]).toEqual([0, 0, 0]);
+
+    // A bundled engine writes its requests in the browser: refused in the route's sentence, admitting nothing.
+    const bundled = await rejection(() =>
+      library.writeObjectRequest(connection("duckdb", { database: ":memory:" }), {
+        form: "table",
+        path: ["main", "t"],
+      }),
+    );
+    expect(bundled).toBeInstanceOf(Error);
+    expect((bundled as Error).message).toBe(NOT_WRITTEN_ON_SERVER_SENTENCE);
+    expect([list.reads(), composed.loads()]).toEqual([0, 0]);
+
+    // A type that names no engine admits first, then is refused by name and not-sent, as the factory refuses it.
+    const unknown = await rejection(() =>
+      library.writeObjectRequest(connection("acmenamesnone"), { form: "table", path: ["a"] }),
+    );
+    expect(unknown).toBeInstanceOf(UnknownProviderError);
+    expect((unknown as DatabaseError).outcome).toBe("not-sent");
+    expect([list.reads(), composed.loads(), calls]).toEqual([1, 1, 0]);
+  });
+});
+
 describe("the providers entry's reach", () => {
   test("the providers entry reaches no provider loader, lock reader, artifact reader, anchor file or boot admission", () => {
     const { modules, packages } = valueImportClosure("src/exports/providers.ts");
@@ -389,6 +548,7 @@ describe("the providers entry's reach", () => {
         "getOrCreateProvider",
         "LibraryAdmissionSummary",
         "withOneShotTunnel",
+        "writeObjectRequest",
         "removeProvider",
         "clearProviderCache",
         "getProviderCacheStats",

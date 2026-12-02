@@ -3974,6 +3974,22 @@ export interface ObjectSourceDocument {
   readonly parts: readonly [ObjectSourcePart, ...ObjectSourcePart[]];
 }
 
+/**
+ * Which request is asked for, of an engine whose provider package writes its own requests: the one an object's
+ * activation runs (`table`) or the one Generate Query writes into a tab (`select`). The words are the forms a package's
+ * dialect row names its request functions under (`editor.dialect.requestFunctions`).
+ */
+export type ObjectRequestForm = "table" | "select";
+
+/**
+ * What a request is written from: its form and the object's path. A record rather than arguments, so an input a later
+ * dialect needs is an optional member a host that forwards the record whole carries without a change.
+ */
+export interface ObjectRequestInput {
+  readonly form: ObjectRequestForm;
+  readonly path: readonly string[];
+}
+
 export type ObjectPartEdit = { readonly offered: true } | { readonly offered: false; readonly reason: string };
 
 /**

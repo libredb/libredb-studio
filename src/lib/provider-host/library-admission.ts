@@ -36,9 +36,13 @@
  *   a session of its own, `getOrCreateProvider`'s over the factory's cached session of the connection
  *   (`cachedSessionBackedProvider`), which `removeProvider`, `clearProviderCache`, `getProviderCacheStats` and the idle
  *   sweep act on as on a legacy engine's cached provider; `withOneShotTunnel` serves any record.
+ * - `writeObjectRequest` admits as the opens do, then answers the request a package engine's own function writes for an
+ *   object (`writePackageRequest`, ./dialect-requests), for a host's server to answer its browser's workspace with. It
+ *   holds its input to `ObjectRequestInput` before it admits anything, reads the engine's record as the opens read it,
+ *   and refuses an engine whose requests Studio writes in the browser with the route's own sentence.
  *
- * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel`,
- * which the providers entry exports (src/exports/providers.ts), are those of the instance over
+ * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider`, `withOneShotTunnel` and
+ * `writeObjectRequest`, which the providers entry exports (src/exports/providers.ts), are those of the instance over
  * `LIBRARY_BUNDLED_PACKAGES`, read on the first admission by a literal import of ./library-bundled-packages, the
  * module the library's build resolves to the list its stage step wrote. `libraryAdmission` itself is not exported by
  * the providers entry, so the list a package's manifest grants are read from has that one source. The library reserves
@@ -64,10 +68,12 @@ import {
   serverEngine,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { requestWrittenOnServer } from "@/lib/db/query-generators";
 import type {
   DatabaseConnection,
   DatabaseProvider,
   EditorExecutionContext,
+  ObjectRequestInput,
   ProviderExecutionContext,
   ProviderOptions,
 } from "@/lib/db/types";
@@ -75,6 +81,7 @@ import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { logLateSettle } from "./admission-log";
 import { PROVIDER_IMPORT_DEADLINE_MS } from "./admission-record";
 import { type ComposedPackage, composedAdmission } from "./composed-admission";
+import { DIALECT_REQUEST_FORMS, NOT_WRITTEN_ON_SERVER_SENTENCE, writePackageRequest } from "./dialect-requests";
 import { cachedSessionBackedProvider, sessionBackedProvider } from "./session-backed-provider";
 
 /** The route the library's admission logs a late settle under, as the composed admission logs its other lines. */
@@ -115,6 +122,41 @@ export interface LibraryAdmission {
     connection: DatabaseConnection,
     run: (effective: DatabaseConnection) => Promise<T>,
   ) => Promise<T>;
+  /** The request a package engine's own function writes for an object; see `writeObjectRequest` below. */
+  readonly writeObjectRequest: (connection: DatabaseConnection, input: ObjectRequestInput) => Promise<string>;
+}
+
+/** The members an object request's input holds: the only ones read, so any other is refused by name. */
+const OBJECT_REQUEST_MEMBERS: readonly string[] = Object.freeze(["form", "path"]);
+
+/**
+ * `input` held to `ObjectRequestInput` as a host's value, not trusted by its type, since a host's server passes on what
+ * its browser sent: a plain record holding `form`, one of the two request forms, and `path`, a list of one or more texts,
+ * and no other member. Answers a frozen copy.
+ *
+ * @throws {TypeError} Naming the input or the member it holds wrong.
+ */
+function objectRequestInput(input: unknown): ObjectRequestInput {
+  const prototype = typeof input === "object" && input !== null ? Object.getPrototypeOf(input) : undefined;
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError("The object request input must be a record holding a form and a path.");
+  }
+  const record = input as Record<PropertyKey, unknown>;
+  for (const key of Reflect.ownKeys(record)) {
+    if (typeof key !== "string" || !OBJECT_REQUEST_MEMBERS.includes(key)) {
+      throw new TypeError(
+        `The object request input holds ${JSON.stringify(String(key))}, a member Studio does not read.`,
+      );
+    }
+  }
+  const forms: readonly unknown[] = DIALECT_REQUEST_FORMS;
+  if (!forms.includes(record.form))
+    throw new TypeError('The object request input\'s "form" must be "table" or "select".');
+  const path = record.path;
+  if (!Array.isArray(path) || path.length === 0 || !path.every((segment) => typeof segment === "string")) {
+    throw new TypeError('The object request input\'s "path" must be a list of one or more texts naming an object.');
+  }
+  return Object.freeze({ form: record.form as ObjectRequestInput["form"], path: Object.freeze([...path]) });
 }
 
 /** Admits the packages `composed` answers and installs the catalog they compose; see the module's docblock. */
@@ -209,6 +251,14 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
       await admitFor(connection.type);
       return await factoryWithOneShotTunnel(connection, run);
     },
+    writeObjectRequest: async (connection: DatabaseConnection, input: ObjectRequestInput): Promise<string> => {
+      // Validate, then admit, then call: a malformed input admits nothing and calls no package.
+      const request = objectRequestInput(input);
+      await admitFor(connection.type);
+      const engine = await buildPhase(async () => servedEngineRecord(connection.type));
+      if (!requestWrittenOnServer(engine)) throw new Error(NOT_WRITTEN_ON_SERVER_SENTENCE);
+      return writePackageRequest(engine, request.form, request.path);
+    },
   });
 }
 
@@ -239,3 +289,25 @@ export const getOrCreateProvider = LIBRARY_ADMISSION.getOrCreateProvider;
 
 /** The provider factory's `withOneShotTunnel`, after the library's admission when the type asks for it. */
 export const withOneShotTunnel = LIBRARY_ADMISSION.withOneShotTunnel;
+
+/**
+ * The request a provider package engine's own function writes for the object at `input.path`, in `input.form`: the
+ * text a tree click runs (`table`) or Generate Query writes (`select`), for an engine whose dialect row names request
+ * functions. It is what a host's server answers its browser's `WorkspaceObjectReader.writeObjectRequest` with
+ * (src/workspace/types.ts): the workspace never runs a package's code, so its host asks here. The function is called as
+ * Studio's own server calls it (`writePackageRequest`, ./dialect-requests), after the library's admission when the type
+ * asks for it. Only `connection.type` is read; the whole connection is taken, as the other entry points take it.
+ *
+ * Every refusal is an `Error` whose message is Studio's own sentence, quoting nothing the function wrote, which a host
+ * may relay to its browser.
+ *
+ * @throws {TypeError} Naming the member, for an input that is not a record of a request form and an object path or
+ * holds a member Studio does not read, before anything is admitted or called.
+ * @throws {UnknownProviderError} For a type that names no engine, and `ProviderUnavailableError` for one that is
+ * unavailable, by name and not-sent.
+ * @throws {Error} With `NOT_WRITTEN_ON_SERVER_SENTENCE`, for an engine whose requests Studio writes in the browser.
+ * @throws {GeneratorRefusedError} With `PACKAGE_REQUEST_DECLINED_SENTENCE`, where the function writes none for the
+ * object.
+ * @throws {PackageFunctionError} Where the function threw or its answer was refused, logged once where it was raised.
+ */
+export const writeObjectRequest = LIBRARY_ADMISSION.writeObjectRequest;

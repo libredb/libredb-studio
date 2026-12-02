@@ -10,8 +10,10 @@
  * holding no control character but a line feed, no format character and no line or paragraph separator, or null where
  * the function writes no request for that object.
  *
- * The browser never calls a package's function: it fetches the text from the server (`POST /api/db/objects/request`),
- * and the VS Code extension's backend calls `writePackageRequest` in its own process. Which engines are written here is
+ * The browser never calls a package's function: the standalone shell fetches the text from Studio's server
+ * (`POST /api/db/objects/request`), the embedded workspace asks its host, whose server answers with the published
+ * library's `writeObjectRequest` (./library-admission), and the VS Code extension's backend calls `writePackageRequest`
+ * in its own process. Which engines are written here is
  * the engine's catalog entry, `requestWrittenOnServer` (src/lib/db/query-generators/index.ts), never a type.
  */
 import { GeneratorRefusedError } from "@/lib/db/query-generators";
@@ -37,6 +39,13 @@ const REQUEST_SLOTS = Object.freeze({
  */
 export const PACKAGE_REQUEST_DECLINED_SENTENCE =
   "Studio writes no request for this object: its provider package writes none for it.";
+
+/**
+ * The sentence a request for an engine whose dialect row names no request functions is refused with, before any call:
+ * Studio writes that engine's requests in the browser. The route and the library's writer both refuse with it.
+ */
+export const NOT_WRITTEN_ON_SERVER_SENTENCE =
+  "Studio writes this engine's requests in the browser: its query dialect names no request functions.";
 
 /**
  * The request the package serving `engine` writes for the object at `path`, in `form`: the text the function its
