@@ -2,13 +2,14 @@
  * The shared gRPC transport's seam guard, on the etcd guard's shape (tests/unit/db/etcd/seam-guard.test.ts).
  *
  * The transport is the SDK's gRPC entry, packages/provider-sdk/src/grpc/, the one place a gRPC channel is opened, and
- * src/lib/db/grpc/ is its binding: three files that re-export the entry for the legacy gRPC engines. This file keeps it
- * that way. It reads the repository through git's own lists (tracked, and untracked but not ignored), parses each
- * source file with the TypeScript compiler, resolves module names with the repository's tsconfig, and fails the build
- * when an ordinary edit crosses one of these lines:
+ * src/lib/db/grpc/ is its binding: three files that re-export the entry for the legacy gRPC engines, channel.ts with
+ * the entry's channel given Studio's egress rule as its lookup source. This file keeps it that way. It reads the
+ * repository through git's own lists (tracked, and untracked but not ignored), parses each source file with the
+ * TypeScript compiler, resolves module names with the repository's tsconfig, and fails the build when an ordinary edit
+ * crosses one of these lines:
  *
- * - G1: under the SDK's source, exactly the transport's channel.ts and credentials.ts load @grpc/grpc-js, and no file
- *   under src/ does; under src/, exactly the binding's three files import the SDK's grpc entry;
+ * - G1: under the SDK's source, exactly the transport's channel.ts, credentials.ts and resolver.ts load @grpc/grpc-js,
+ *   and no file under src/ does; under src/, exactly the binding's three files import the SDK's grpc entry;
  * - G2: no file of the transport or the binding loads @grpc/proto-loader, type-only included;
  * - G3: no file of the transport or the binding imports a provider;
  * - G4: no file of the transport or the binding names an engine, comments included;
@@ -45,6 +46,7 @@ const SDK_SOURCE = "packages/provider-sdk/src";
 const TRANSPORT = `${SDK_SOURCE}/grpc`;
 const CHANNEL = `${TRANSPORT}/channel.ts`;
 const CREDENTIALS = `${TRANSPORT}/credentials.ts`;
+const RESOLVER = `${TRANSPORT}/resolver.ts`;
 const INDEX = `${TRANSPORT}/index.ts`;
 const TLS = `${TRANSPORT}/tls.ts`;
 /** The specifier of the SDK's grpc entry, which the binding re-exports. */
@@ -61,6 +63,8 @@ const TLS_TEST = `${TRANSPORT_TESTS}/tls.test.ts`;
 const SERVER_STREAM_TEST = `${TRANSPORT_TESTS}/server-stream.test.ts`;
 const TRANSPORT_HELPERS = "packages/provider-sdk/tests/helpers/grpc-";
 const SERVER_STREAM_CASES = `${TRANSPORT_HELPERS}server-stream-cases.ts`;
+const LOOKUP_CASES = `${TRANSPORT_HELPERS}lookup-cases.ts`;
+const RESOLVER_TEST = `${TRANSPORT_TESTS}/resolver.test.ts`;
 const REGISTRY = "tests/helpers/grpc-seam-holdings.ts";
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
 
@@ -284,10 +288,11 @@ function exactly(
 }
 
 /**
- * G1: under src/ and the SDK's source, exactly the transport's channel.ts and credentials.ts load @grpc/grpc-js; under
- * src/, exactly the binding's three files import the SDK's grpc entry, by its name or by a path into it.
+ * G1: under src/ and the SDK's source, exactly the transport's channel.ts, credentials.ts and resolver.ts load
+ * @grpc/grpc-js; under src/, exactly the binding's three files import the SDK's grpc entry, by its name or by a path
+ * into it.
  */
-const GRPC_JS_SOURCES: readonly string[] = [CHANNEL, CREDENTIALS];
+const GRPC_JS_SOURCES: readonly string[] = [CHANNEL, CREDENTIALS, RESOLVER];
 const BINDING_FILES: readonly string[] = [BINDING_CHANNEL, BINDING_CREDENTIALS, BINDING_TLS];
 const g1GrpcJsImporters: Rule = (root, env) => {
   const { files, paths } = repositoryOf(root, env);
@@ -312,7 +317,7 @@ const g1GrpcJsImporters: Rule = (root, env) => {
   return [
     ...exactly("grpc-js importers under src", GRPC_JS, GRPC_JS_SOURCES, holding, paths, (path) =>
       inTransport(path)
-        ? `imports ${GRPC_JS}, and only channel.ts and credentials.ts may`
+        ? `imports ${GRPC_JS}, and only channel.ts, credentials.ts and resolver.ts may`
         : `imports ${GRPC_JS} outside ${TRANSPORT}/`,
     ),
     ...exactly(
@@ -381,7 +386,7 @@ const g5TransportImporters: Rule = (root, env) => {
 
 /** G6: among the transport's tests and helpers, who loads each client package, held exactly. */
 const TEST_IMPORTERS: readonly (readonly [string, readonly string[]])[] = [
-  [GRPC_JS, [CHANNEL_TEST, CREDENTIALS_TEST, SERVER_STREAM_TEST, SERVER_STREAM_CASES]],
+  [GRPC_JS, [CHANNEL_TEST, CREDENTIALS_TEST, SERVER_STREAM_TEST, SERVER_STREAM_CASES, RESOLVER_TEST, LOOKUP_CASES]],
   [PROTO_LOADER, [CHANNEL_TEST]],
 ];
 const g6TestImporters: Rule = (root, env) => {
@@ -566,10 +571,20 @@ describe("the real tree holds every rule", () => {
       CHANNEL,
       CREDENTIALS,
       INDEX,
+      RESOLVER,
       TLS,
     ]);
     expect(files.filter((file) => inBinding(file.path)).map((file) => file.path)).toEqual([...BINDING_FILES]);
-    for (const path of [CHANNEL_TEST, CREDENTIALS_TEST, TLS_TEST, SERVER_STREAM_TEST, SERVER_STREAM_CASES, REGISTRY]) {
+    for (const path of [
+      CHANNEL_TEST,
+      CREDENTIALS_TEST,
+      TLS_TEST,
+      SERVER_STREAM_TEST,
+      SERVER_STREAM_CASES,
+      RESOLVER_TEST,
+      LOOKUP_CASES,
+      REGISTRY,
+    ]) {
       expect(files.some((file) => file.path === path)).toBe(true);
     }
     expect(Object.values(GRPC_SEAM_HOLDINGS).flatMap((holding) => holding.transportImporters).length).toBeGreaterThan(
@@ -631,6 +646,7 @@ const PROVIDER_DIRECTORY = dirname(FIRST_IMPORTER);
 const HOLDING: Readonly<Record<string, string>> = {
   [CHANNEL]: `import { Client } from "${GRPC_JS}";\nimport type { GrpcTlsOptions } from "./tls";\nexport const open = (tls: GrpcTlsOptions) => new Client(String(tls), null as never);\n`,
   [CREDENTIALS]: `import { credentials } from "${GRPC_JS}";\nexport const insecure = () => credentials;\n`,
+  [RESOLVER]: `import { experimental } from "${GRPC_JS}";\nexport const register = () => experimental;\n`,
   [TLS]: "/** The transport's TLS options. */\nexport interface GrpcTlsOptions {}\n",
   [INDEX]: 'export { open } from "./channel";\n',
   [BINDING_CHANNEL]: `export { open } from "${SDK_ENTRY}";\n`,
@@ -641,6 +657,8 @@ const HOLDING: Readonly<Record<string, string>> = {
   [TLS_TEST]: `import type { GrpcTlsOptions } from "${SDK_ENTRY}";\n`,
   [SERVER_STREAM_TEST]: `import type { ServiceError } from "${GRPC_JS}";\n`,
   [SERVER_STREAM_CASES]: `import { Server } from "${GRPC_JS}";\n`,
+  [RESOLVER_TEST]: `import { experimental } from "${GRPC_JS}";\n`,
+  [LOOKUP_CASES]: `import { Server } from "${GRPC_JS}";\n`,
   [REGISTRY]: "export const GRPC_SEAM_HOLDINGS = {};\n",
   ...Object.fromEntries(IMPORTERS.map((path) => [path, 'import { open } from "@/lib/db/grpc/channel";\n'])),
 };
@@ -684,7 +702,7 @@ describe("planted violations: each rule fails by name", () => {
         ),
       ).toEqual([`grpc-js importers under src: ${BINDING_TLS} imports @grpc/grpc-js outside ${TRANSPORT}/`]);
       expect(planted({ [TLS]: `import type { VerifyOptions } from "${GRPC_JS}";\n` }, g1GrpcJsImporters)).toEqual([
-        `grpc-js importers under src: ${TLS} imports @grpc/grpc-js, and only channel.ts and credentials.ts may`,
+        `grpc-js importers under src: ${TLS} imports @grpc/grpc-js, and only channel.ts, credentials.ts and resolver.ts may`,
       ]);
       expect(planted({ [CREDENTIALS]: "export {};\n" }, g1GrpcJsImporters)).toEqual([
         `grpc-js importers under src: ${CREDENTIALS} is named, and no longer imports @grpc/grpc-js`,

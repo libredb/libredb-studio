@@ -5,7 +5,8 @@
  * - `openGrpcChannel`: one channel, with unary, bidirectional and server-streaming calls. Every call states its own
  *   deadline, a `Date`, and its own AbortSignal; a package derives both from its call context. The channel sends
  *   nothing and dials nothing until a call, and `close()` cancels every open stream first, then ends every socket its
- *   credentials still hold.
+ *   credentials still hold. The channel takes its caller's lookup source, as `/net`'s transports do, and dials only
+ *   addresses that lookup answered (resolver.ts).
  * - `grpcChannelOptions`: the option set, exactly. No service config from DNS, so a `grpc_config=` TXT record installs
  *   no retry policy and no balancer; the receive cap the caller passes, so no answer past it is read; no proxy from the
  *   environment (`grpc_proxy`, `https_proxy`, `http_proxy`), so the endpoint itself is dialled; the retry stance the
@@ -30,8 +31,12 @@
  * This entry imports grpc-js when it is imported, the package root does not carry it, and a package imports it from the
  * module its `open` loads, so its entry loads no driver.
  *
- * The entry applies no egress rule: grpc-js resolves names itself, so the call's socket egress service is not
- * consulted.
+ * Every address a channel dials is one its caller's lookup answered: the lookup source is asked once when the channel
+ * opens, with the target's bare host, and throws its refusal, answers the lookup, or answers null for the runtime's
+ * own resolver. A package passes its call's socket egress service, `(host) => ctx.socketEgress.lookup(host)`, so the
+ * host's egress rule holds every gRPC dial. grpc-js is handed IP literals only, never a name, a reconnect asks the
+ * lookup again, and a call that never got a transport while the lookup's latest answer is a refusal rejects with that
+ * refusal, the very object. channel.ts and resolver.ts state the mechanism and what it does not cover.
  *
  * Nothing here knows about an engine. Server-only.
  */

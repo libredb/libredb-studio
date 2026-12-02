@@ -26,6 +26,7 @@ import {
   QueryError,
   TimeoutError,
 } from "@/lib/db/errors";
+import { EGRESS_REFUSAL_SENTENCES } from "@/lib/db/http/egress-policy";
 import type { DatabaseType } from "@/lib/db/types";
 import { EtcdError, type EtcdErrorCategory, type EtcdTlsFailure, type EtcdWatchEnd } from "./client";
 
@@ -233,8 +234,18 @@ export class EtcdUnsentStatus extends Error {
  * transport (`EtcdUnsentStatus`) is a failure to connect, as grpc-js's pre-send deadline texts are,
  * because the request never left (spec 5.6); a cancel stays the caller's whether it left or not.
  */
+/**
+ * The egress guard's refusal of a dial, raised by core's gRPC binding and marked not-sent there: core's own sentence,
+ * which the adapter's half carries as the cause of an EtcdError and the provider's half answers unchanged, as the HTTP
+ * engines answer it.
+ */
+function isEgressRefusal(error: unknown): error is DatabaseConfigError {
+  return error instanceof DatabaseConfigError && EGRESS_REFUSAL_SENTENCES.has(error.message);
+}
+
 export function toEtcdError(error: unknown, signal?: AbortSignal): EtcdError {
   if (error instanceof EtcdError) return error;
+  if (isEgressRefusal(error)) return Object.assign(new EtcdError("unknown", error.message), { cause: error });
   const aborted = signal?.aborted === true;
   if (aborted && ((isGrpcStatus(error) && error.code === CANCELLED) || error === signal.reason)) {
     const timedOut = (signal.reason as { name?: unknown } | undefined)?.name === "TimeoutError";
@@ -454,6 +465,8 @@ function connectionError(error: EtcdError, context: EtcdErrorContext, lead: stri
 
 /** The provider's half: the one table from an etcd failure to the repository's classes (spec 5.6). */
 export function toProviderError(error: unknown, context: EtcdErrorContext): Error {
+  if (isEgressRefusal(error)) return error;
+  if (error instanceof EtcdError && isEgressRefusal(error.cause)) return error.cause;
   if (error instanceof DatabaseConfigError && error.provider === undefined) {
     return new DatabaseConfigError(error.message, PROVIDER);
   }

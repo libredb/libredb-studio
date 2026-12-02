@@ -138,7 +138,10 @@ export function grpcTlsIdentity(material: GrpcTlsMaterial, identity: string, ipS
   };
 }
 
-/** `dns:<host>:<port>`, a bare IPv6 host bracketed; grpc-js reads the text before the first colon as a resolver name. */
+/**
+ * `dns:<host>:<port>`, a bare IPv6 host bracketed: the target `openGrpcChannel` takes, which reads the host and port
+ * from it and builds the channel on the SDK's own resolver scheme, so grpc-js's own `dns:` resolver never reads it.
+ */
 export function grpcTarget(host: string, port: number): string {
   return `dns:${isIPv6(host) ? `[${host}]` : host}:${port}`;
 }

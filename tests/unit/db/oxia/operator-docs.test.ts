@@ -147,7 +147,7 @@ describe("the seed fixture and SECURITY.md on Oxia", () => {
 
   test("SECURITY.md's Known limits give Oxia's two facts", () => {
     expect(knownLimit("**The HTTP destination guard is opt-in and address-based.**")).toContain(
-      "Oxia is reached over gRPC, as Milvus is, and is outside this guard: grpc-js resolves names itself, so an address check would be believed and not hold; a pinned gRPC guard is a backlog entry (D212).",
+      "Each leader an Oxia server lists is checked the same way before its channel dials.",
     );
     expect(knownLimit("**Oxia has no authorization.**")).toBe(
       "- **Oxia has no authorization.** A token that authenticates reads and writes every namespace, so Studio's read-only mode is a property of what Studio sends (it has no write call at all, row 3.15), never of the token. A standalone server has no authentication. An advertised leader decides where reads go, which row 3.14 bounds, and a Data servers entry is the operator's statement that the token may go there.",

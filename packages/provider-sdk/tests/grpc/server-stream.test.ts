@@ -66,7 +66,13 @@ async function withChannel(
   receiveCapBytes = 1024 * 1024,
 ): Promise<void> {
   const served = await serveStreams();
-  const channel = openGrpcChannel({ target: served.target, receiveCapBytes, retries: "none", unsent: unsentNever });
+  const channel = openGrpcChannel({
+    target: served.target,
+    receiveCapBytes,
+    retries: "none",
+    unsent: unsentNever,
+    lookup: () => null,
+  });
   try {
     await body(channel, served);
   } finally {
@@ -151,6 +157,7 @@ describe("a server stream, under Bun", () => {
         statuses.push(status);
         return unsent;
       },
+      lookup: () => null,
     });
     const aborted = new AbortController();
     aborted.abort();

@@ -15,6 +15,7 @@ import {
   QueryCancelledError,
   QueryError,
 } from "@/lib/db/errors";
+import { EGRESS_REFUSAL_SENTENCES } from "@/lib/db/http/egress-policy";
 import { serverText } from "@/lib/db/utils/server-text";
 import { SPARK_ERROR_CAUSE_MAX_CHARS, SPARK_ERROR_CAUSES_MAX, SPARK_VERSION_TEXT_MAX_CHARS } from "./constants";
 import { readStatusDetails, type SparkErrorInfo } from "./status-details";
@@ -470,6 +471,11 @@ export function toDatabaseError(error: unknown, sql?: string): Error {
     return error instanceof Error ? error : new QueryError(String(error), "spark", sql);
   switch (error.category) {
     case "config":
+      // The egress guard's refusal of a dial, raised by core's gRPC binding and marked not-sent there, is core's own
+      // sentence and passes through unchanged, as the HTTP engines answer it.
+      if (error.cause instanceof DatabaseConfigError && EGRESS_REFUSAL_SENTENCES.has(error.cause.message)) {
+        return error.cause;
+      }
       return new DatabaseConfigError(error.message, "spark");
     case "unsent":
     case "cancelled":

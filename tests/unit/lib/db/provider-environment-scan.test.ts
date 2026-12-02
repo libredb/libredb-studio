@@ -28,6 +28,10 @@ const BOOT_PREFLIGHT = "src/lib/config/egress-preflight.ts";
 // context, with the socket egress service built from it (docs/providers/CONTRACT.md, clause C-109).
 const OPEN_CHECK = "src/lib/db/open-check.ts";
 const PACKAGE_OPEN_CONTEXT = "src/lib/provider-host/open-context.ts";
+// Core's binding of the SDK's gRPC channel for the legacy gRPC engines reads the decision at each open and gives the
+// channel core's socket rule as its lookup source, so no engine threads the decision. It exports no reader, and it is
+// the one route by which a provider module reaches the reader; both leave with the last legacy gRPC engine.
+const GRPC_BINDING = "src/lib/db/grpc/channel.ts";
 const PACKAGES = "packages/";
 
 function readsTheSetting(source: string, fileName = "probe.ts", variable = VARIABLE): boolean {
@@ -152,15 +156,43 @@ describe("a setting core owns has one reader, and no provider imports it (FND-2 
     expect(packageImportersOf(READER)).toEqual([]);
   });
 
-  test("the modules that import src/lib/db/egress-decision.ts are the boot preflight, the provider factory, the open check, the legacy adapter's open and the package open context", () => {
+  test("the modules that import src/lib/db/egress-decision.ts are the boot preflight, the provider factory, the open check, the legacy adapter's open, the package open context and core's gRPC binding", () => {
     expect(importersOfTheReader()).toEqual(
-      [BOOT_PREFLIGHT, FACTORY, OPEN_CHECK, LEGACY_OPEN, PACKAGE_OPEN_CONTEXT].sort(),
+      [BOOT_PREFLIGHT, FACTORY, OPEN_CHECK, LEGACY_OPEN, PACKAGE_OPEN_CONTEXT, GRPC_BINDING].sort(),
     );
   });
 
-  test("no module under src/lib/db/providers/ reaches src/lib/db/egress-decision.ts through its imports", () => {
-    const reaching = providerModules().filter((name) => valueImportClosure(name).modules.includes(READER));
+  test("no module under src/lib/db/providers/ reaches src/lib/db/egress-decision.ts through its imports, but through core's gRPC binding", () => {
+    // For each provider module whose closure holds the reader, the modules of that closure that import the reader:
+    // only the binding may, which hands a channel the rule and no provider the decision.
+    const reaching = providerModules().flatMap((name) => {
+      const { modules } = valueImportClosure(name);
+      if (!modules.includes(READER)) return [];
+      const importers = modules.filter((module) => /\.tsx?$/.test(module) && valueImportsOf(module).includes(READER));
+      return importers.filter((module) => module !== GRPC_BINDING).map((module) => `${name} through ${module}`);
+    });
     expect(reaching).toEqual([]);
+  });
+
+  test("core's gRPC binding exports no reader of the decision, so the route through it hands no provider the decision", () => {
+    const binding = ts.createSourceFile(
+      GRPC_BINDING,
+      readFileSync(join(process.cwd(), GRPC_BINDING), "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const exportedNames = binding.statements.flatMap((statement) => {
+      if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+        return statement.exportClause.elements.map((element) => element.name.text);
+      }
+      const modifiers = ts.canHaveModifiers(statement) ? (ts.getModifiers(statement) ?? []) : [];
+      if (!modifiers.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return [];
+      return (ts.isFunctionDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) && statement.name
+        ? [statement.name.text]
+        : ["an exported statement this test does not read"];
+    });
+    expect(exportedNames.filter((name) => /egress|decision/i.test(name))).toEqual([]);
+    expect(exportedNames).toContain("openGrpcChannel");
   });
 
   test("no module under src/lib/db/providers/ reaches the provider factory or the boot preflight through its imports", () => {

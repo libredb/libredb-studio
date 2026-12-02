@@ -26,8 +26,11 @@
  * `@/lib/provider-host/open-context` hands it to the package's `open` in its open context and, built from it, the
  * socket egress service every call of the session carries. Every open takes the
  * decision first in the one ordered open check (`./open-check`), and the provider factory (`./factory`) takes it before
- * it caches, dials or builds anything. No other module reads it. `tests/unit/lib/db/provider-environment-scan.test.ts`
- * holds who imports this module, that no provider module reaches it, and that no module under `packages/` imports it.
+ * it caches, dials or builds anything. Core's gRPC binding (`@/lib/db/grpc/channel`) reads it at each channel open, so
+ * the legacy gRPC engines, which take no decision of their own, dial under the socket rule; it exports no reader, and
+ * it leaves with the last legacy gRPC engine. No other module reads it.
+ * `tests/unit/lib/db/provider-environment-scan.test.ts` holds who imports this module, that no provider module reaches
+ * it but through that binding, and that no module under `packages/` imports it.
  *
  * `forgetEgressDecision` is a test seam.
  */

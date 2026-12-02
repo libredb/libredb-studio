@@ -79,7 +79,7 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/graph/graph-base-provider.ts` | core only | The graph half of the legacy provider bridge, extending `BaseDatabaseProvider`; a native graph provider declares the contract instead. |
 | `src/lib/db/graph/objects.ts` | SDK /graph | The pure graph object surface. |
 | `src/lib/db/graph/profile.ts` | SDK /graph | The pure half of a graph engine profile. |
-| `src/lib/db/grpc/channel.ts` | SDK /grpc | The gRPC channel a provider dials with, its option set, deadlines and cancellation, so a gRPC package builds without Studio; the SDK's, re-exported here. |
+| `src/lib/db/grpc/channel.ts` | SDK /grpc | The gRPC channel a provider dials with, its option set, deadlines and cancellation, so a gRPC package builds without Studio; the SDK's, re-exported here, with Studio's egress rule as the channel's lookup source. |
 | `src/lib/db/grpc/tls.ts` | SDK /grpc | It turns the connection's TLS settings into trust material and a client identity for the channel; the SDK's, re-exported here. |
 | `src/lib/db/http/bounded-body.ts` | SDK /net | Pure bounded UTF-8 reading of a response body. |
 | `src/lib/db/http/egress-policy.ts` | host service: egress | The egress decision and the guarded DNS and HTTP agents carry host policy; a provider package applies the socket rule through the `socketEgress` service of each call's context. |

@@ -70,9 +70,9 @@ describe("control 0.6 names the egress decision", () => {
     expect(control).toContain("logs the decision once, at info level,");
   });
 
-  test("the control says the factory hands the decision to every provider but Spark, and which origins and requests are checked against it", () => {
+  test("the control says the factory hands the decision to every provider but Spark, core's gRPC binding reads it for the gRPC dials, and which origins and requests are checked against it", () => {
     expect(control).toContain(
-      "refuses such a value by name, and the factory hands the decision to every provider but Spark, which passes no guard, so every guarded connection is checked against the decision its provider was handed: the address literal of each origin it builds, its HTTP requests and node transports, the AMQP, MQTT, Modbus, NETCONF and Sparkplug B dials and SNMP's name lookup",
+      "refuses such a value by name, and the factory hands the decision to every provider but Spark, and core's gRPC binding reads it at each channel open for the gRPC dials of etcd, Milvus, Oxia and Apache Spark, so every guarded connection is checked against the process's decision: the address literal of each origin it builds, its HTTP requests and node transports, the AMQP, MQTT, Modbus, NETCONF and Sparkplug B dials, the gRPC dials and SNMP's name lookup",
     );
     expect(control).not.toContain("on the provider's behalf");
   });
@@ -90,7 +90,7 @@ describe("control 0.6 names the egress decision", () => {
 
   test("Known limits lists every engine whose connections pass the guard, and row 0.6 points to it", () => {
     expect(GUARD_BULLET).toContain(
-      "When enabled, it covers ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, libSQL, Databend, BigQuery, Snowflake, Couchbase, Firestore, Prometheus, MTConnect, RabbitMQ's management API, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), S3-compatible object storage and Kubernetes HTTP requests, the dials of RabbitMQ's AMQP, MQTT, Modbus, NETCONF and Sparkplug B, and SNMP's agent lookup,",
+      "When enabled, it covers ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, libSQL, Databend, BigQuery, Snowflake, Couchbase, Firestore, Prometheus, MTConnect, RabbitMQ's management API, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), S3-compatible object storage and Kubernetes HTTP requests, the dials of RabbitMQ's AMQP, MQTT, Modbus, NETCONF and Sparkplug B, the gRPC dials of etcd, Milvus, Oxia and Apache Spark, and SNMP's agent lookup,",
     );
     expect(GUARD_BULLET).toContain("That list is complete: an engine it does not name, Kafka included,");
     expect(control).toContain("the engines that Known limits lists under the HTTP destination guard");

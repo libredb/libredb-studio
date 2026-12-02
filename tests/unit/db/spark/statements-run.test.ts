@@ -1323,7 +1323,11 @@ describe("Stop in a Node child, the production runtime", () => {
         child.exited,
       ]);
       if (exitCode !== 0) throw new Error(`The Node child exited ${exitCode}: ${stderr}`);
-      const { version, stops } = JSON.parse(stdout.trim()) as { version: string; stops: unknown[] };
+      // The report is the child's last line: the egress decision core's gRPC binding reads is logged once before it.
+      const { version, stops } = JSON.parse(stdout.trim().split("\n").at(-1) as string) as {
+        version: string;
+        stops: unknown[];
+      };
       expect(version).toMatch(/^v\d+\.\d+\.\d+/);
       expect(stops).toStrictEqual(
         Array.from({ length: NODE_STOPS }, () => ({ answered: true, category: "cancelled", first: "Interrupt" })),

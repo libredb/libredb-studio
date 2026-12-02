@@ -27,7 +27,7 @@ const E23_FRAGMENTS: readonly string[] = [
   "any user who knows a run's id can cancel it",
   "Milvus with `authorizationEnabled: false`, its default, accepts any credential or none",
   "TLS mode `require` sends the password to an unverified peer.",
-  "gRPC, and every request the Milvus server itself makes, is outside the HTTP egress guard.",
+  "Every request the Milvus server itself makes is outside the HTTP egress guard; Studio's own gRPC dial is inside it.",
   "REST `entities/get` and `entities/delete` by a VarChar id holding a quote differ from Studio's template on 3.0.2.",
   "A vendor address pasted into the connection-string box instead of the Host box still selects ClickHouse.",
   "Zilliz users should prefer a cluster-scoped user or key to a project-wide key",
