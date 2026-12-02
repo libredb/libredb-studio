@@ -15,7 +15,7 @@ import { SYNTHETIC_PAIR, SYNTHETIC_PASSWORD } from "../helpers/synthetic-credent
 /**
  * The Host box of an engine that declares `hostAcceptsUri`, and an engine's declared credential warnings, through the
  * real form hook and the real composer: unlike tests/hooks/use-connection-form.test.ts, nothing here mocks
- * `@/lib/db-ui-config`, because the form is composed from the engine's entry in the page's catalog. Qdrant and both
+ * `@/lib/db-ui-config`, because the form is composed from the engine's entry in the page's catalog. Both
  * InfluxDB types are among the shipped entries that declare an address; the synthetic cases render in a copy of
  * the bundled catalog whose etcd (or DuckDB) entry declares it (`withClientConnection`), and no shared table changes.
  */
@@ -370,57 +370,6 @@ describe("useConnectionForm: the declared credential warning", () => {
     act(() => result.current.setUser("root"));
     act(() => result.current.setPassword(SYNTHETIC_PASSWORD));
     expect(result.current.credentialWarning).toBeUndefined();
-  });
-});
-
-describe("useConnectionForm: the real qdrant row (vector-family spec 3.12, 6.2)", () => {
-  const TEST_PASSWORD = "password";
-
-  test("the real qdrant row splits a pasted address in the Host box and keeps the port as typed", () => {
-    const { result } = renderForm();
-    act(() => result.current.setType("qdrant"));
-    act(() => result.current.setHost("http://localhost:6333", "insertFromPaste"));
-    expect([result.current.type, result.current.host, result.current.port, result.current.sslMode]).toEqual([
-      "qdrant",
-      "localhost",
-      "6333",
-      "disable",
-    ]);
-    act(() => result.current.setHost("https://xyz-example.cloud.example.com:443", "insertFromPaste"));
-    expect([result.current.host, result.current.port, result.current.sslMode]).toEqual([
-      "xyz-example.cloud.example.com",
-      "443",
-      "verify-system",
-    ]);
-  });
-
-  test("the real qdrant row warns for a JWT that declares no expiry, before Test Connection", () => {
-    const jwt = CREDENTIAL_WARNINGS.qdrant?.find((entry) => entry.kind === "jwt");
-    if (jwt?.kind !== "jwt") throw new Error("the qdrant record declares no jwt entry");
-    const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
-    const token = `${b64url({ alg: "HS256" })}.${b64url({ access: "r" })}.c2ln`;
-    const { result, onTestConnection } = renderForm();
-    act(() => result.current.setType("qdrant"));
-    act(() => result.current.setPassword(token));
-    expect(result.current.credentialWarning).toBe(`Credential warning: ${jwt.message}`);
-    expect(onTestConnection).not.toHaveBeenCalled();
-  });
-
-  test("a user typed for another engine is neither saved nor tested on a Qdrant connection", async () => {
-    const { result, onConnect, onTestConnection } = renderForm();
-    act(() => result.current.setUser("root"));
-    act(() => result.current.setType("qdrant"));
-    act(() => result.current.setHost("127.0.0.1"));
-    act(() => result.current.setPassword(TEST_PASSWORD));
-    await act(async () => {
-      await result.current.handleTestConnection();
-    });
-    await act(async () => {
-      await result.current.handleConnect();
-    });
-    expect(onTestConnection.mock.calls[0][0].user).toBeUndefined();
-    expect(onConnect.mock.calls[0][0].user).toBeUndefined();
-    expect(onConnect.mock.calls[0][0].database).toBeUndefined();
   });
 });
 

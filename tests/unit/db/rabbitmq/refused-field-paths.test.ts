@@ -5,8 +5,8 @@
  * kept. The factory functions are imported directly: RabbitMQ's provider needs no native driver stand-in, and this file
  * runs in its own process, so the shared file's rule that the factory is imported after its driver mocks does not reach
  * it. The rule over every engine (a refused field is refused by core on every connect path, and a connection's
- * declarations are read without it) stays held in that file, on Qdrant's entry. RabbitMQ's switch ports or removes
- * tests/unit/db/rabbitmq/ whole and names each title here in its case table.
+ * declarations are read without it) stays held in that file, on its crafted PostgreSQL entry. RabbitMQ's switch ports
+ * or removes tests/unit/db/rabbitmq/ whole and names each title here in its case table.
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { databaseErrorBody } from "@/lib/api/error-body";

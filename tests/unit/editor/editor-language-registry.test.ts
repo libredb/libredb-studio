@@ -25,7 +25,6 @@ import type {
   EditorLanguageContribution,
 } from "@/lib/db/editor-language/types";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
-import { QDRANT_CONSOLE, QDRANT_ROUTES as QDRANT_ROUTES_REAL } from "@/lib/db/providers/vector/qdrant/routes";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { EditorLanguage as TabEditorLanguage } from "@/lib/editor/tab-language";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
@@ -510,8 +509,21 @@ describe("the formatters", () => {
   });
 
   test("a console request formats through formatConsole bound to its own dialect", () => {
-    const qdrant = 'POST /collections/docs/points/scroll\n{"limit":1,"with_payload":true}';
-    expect(formatterForLanguage("qdrant")?.(qdrant)).toBe(formatConsole(QDRANT_CONSOLE, qdrant));
+    // Every row Studio holds with a console and a formatter, each read on a text of its own first route that takes a
+    // body: the row's formatter is formatConsole bound to the row's own dialect, and it does not leave the text as
+    // written. formatConsole reads the dialect alone, never the routes, so the path is the test's own.
+    const consoles = Object.entries(EDITOR_LANGUAGES).flatMap(([id, row]) =>
+      row.console !== undefined && row.format !== undefined ? [[id, row.console] as const] : [],
+    );
+    expect(consoles.length).toBeGreaterThan(0);
+    for (const [id, { spec, routes }] of consoles) {
+      const bodied = routes.find((route) => route.body !== "none" && spec.methods.includes(route.method));
+      if (bodied === undefined) throw new Error(`the ${id} row holds a console with no route that takes a body`);
+      const text = `${bodied.method} /probe\n{"a":   [1,2]}`;
+      const own = formatConsole(spec, text);
+      expect(formatterForLanguage(id as EditorLanguage)?.(text), id).toBe(own);
+      expect(own, id).not.toBe(text);
+    }
   });
 
   test("a console stated as data formats with the console formatter where a route takes a body, and has no formatter where none does", () => {
@@ -554,7 +566,7 @@ describe("the formatters", () => {
       formatterForLanguage(monacoId as EditorLanguage, declared)?.('POST /collections/docs/points/scroll\n{"a": 1,}'),
     ).toThrow(ConsoleRefusal);
     // A row Studio holds answers before the catalog's rows.
-    expect(formatterForLanguage("qdrant", { qdrant: declared[monacoId] })).toBe(EDITOR_LANGUAGES.qdrant.format);
+    expect(formatterForLanguage("json", { json: declared[monacoId] })).toBe(EDITOR_LANGUAGES.json.format);
 
     const bodilessEngine = plantedEditorEngine({
       console: { monacoId, accent: "border-hue-teal/40", consoleData: bodiless },
@@ -580,8 +592,6 @@ describe("the console field", () => {
       .map(([key]) => key);
     expect(statedIds((language) => language.console).length).toBeGreaterThan(0);
     expect(carrying.sort()).toEqual(statedIds((language) => language.console));
-    expect(EDITOR_LANGUAGES.qdrant.console?.spec).toBe(QDRANT_CONSOLE);
-    expect(EDITOR_LANGUAGES.qdrant.console?.routes).toBe(QDRANT_ROUTES_REAL);
   });
 });
 

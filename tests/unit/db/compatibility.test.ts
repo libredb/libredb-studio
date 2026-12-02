@@ -368,16 +368,6 @@ describe("wire-compatibility registry", () => {
     expect(exposable.db2).toBe(true);
   });
 
-  test("qdrant ships as an external engine that keeps the read-only mode and is offered to MCP (vector-family spec 6.7, 10.2)", () => {
-    // A server the user already runs, reached over its REST API. No relative is recorded: Qdrant Cloud speaks the
-    // same API and is claimed nowhere until a test cluster passes gate 4 (vector-family spec 6.2).
-    expect(SHIPPED_DATABASE_TYPES).toContain("qdrant");
-    expect(isExternalDatabaseType("qdrant")).toBe(true);
-    expect(compatibleEnginesFor("qdrant")).toEqual([]);
-    expect(legacyEngineGrants("qdrant").readOnlyEnforced).toBe(true);
-    expect(exposable.qdrant).toBe(true);
-  });
-
   test("influxdb and influxdb3 ship as external engines that keep the read-only mode and are offered to MCP (InfluxDB spec I2, I8, I13)", () => {
     // Two servers the user already runs, one per query language, served from one provider directory. No relative is
     // recorded: InfluxDB Cloud, Clustered and Enterprise 1.x are claimed nowhere until a gate-4 probe measures one.

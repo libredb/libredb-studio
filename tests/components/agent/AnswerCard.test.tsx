@@ -347,33 +347,6 @@ describe("AnswerCard — a plan run's statement", () => {
     }
   });
 
-  test("tints a Qdrant request in the qdrant language its tab renders in, in an accent of its own (vector-family spec 6.7)", () => {
-    // No guard here reads a Qdrant request (`validatePlanStatement` declines it), so the draft is shown beside the
-    // "not checked" chip, as a PromQL or etcd one is.
-    const qdrantDraft = planTimeline({
-      sql: 'POST /collections/docs/points/scroll\n{"limit": 5, "with_payload": true}',
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    const qdrant = render(<AnswerCard timeline={qdrantDraft} engine={engineFor("json", "qdrant")} />);
-    const block = qdrant.getByTestId("agent-answer-statement");
-    expect(block.getAttribute("data-language")).toBe("qdrant");
-    expect(block.className).toContain("border-hue-pink/40");
-    cleanup();
-
-    // The controls: SQL's blue, JSON's cyan and etcd's sky are not it, so the class above is Qdrant's own.
-    for (const [language, dialect] of [
-      ["sql", undefined],
-      ["json", undefined],
-      ["json", "etcd"],
-    ] as const) {
-      const other = render(<AnswerCard timeline={qdrantDraft} engine={engineFor(language, dialect)} />);
-      expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-pink/40");
-      cleanup();
-    }
-  });
-
   test("tints an InfluxQL read in the influxql language its tab renders in, in green (InfluxDB spec I12, R11)", () => {
     // No guard here reads InfluxQL (`validatePlanStatement` declines it), so the draft always stands beside the amber
     // "not checked" chip and never beside emerald's `checked` one, which is why green, emerald's neighbour, is safe.

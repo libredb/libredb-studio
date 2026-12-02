@@ -133,8 +133,7 @@ export type DatabaseType =
   // "json"` with a `queryDialect` of its own. The connection is one endpoint plus TLS, an optional user and a password
   // or token, and an optional database; `readOnly` is a mode its provider enforces.
   | "milvus"
-  // Qdrant (vector-family spec 6). A vector database read over its REST API by a client of this repository's own on
-  // the shared node transport (`src/lib/db/http/node-transport.ts`), a member of the `vector/` family. Its editor
+  // Qdrant (vector-family spec 6). A vector database read over its REST API by its provider's own client. Its editor
   // text is Qdrant's own `METHOD /path` request with one JSON body, so it declares `queryLanguage: "json"` with a
   // `queryDialect` of its own. The connection is one REST endpoint plus TLS and an API key or JWT in `password`;
   // there is no user and no database, and `readOnly` is a mode its provider enforces.

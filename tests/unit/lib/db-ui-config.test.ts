@@ -672,29 +672,6 @@ describe("declared connection-field copy (#1085)", () => {
     expect(connectionFieldHint(empty, "password")).toBeUndefined();
   });
 
-  test("qdrant declares its port, no Database box, no User field, API key or JWT, the hints and the Host box addresses (vector-family spec 6.2)", () => {
-    const qdrant = getDBConfig("qdrant");
-    expect(qdrant).toMatchObject({
-      label: "Qdrant",
-      color: "text-hue-rose-alt",
-      defaultPort: "6333",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "password"],
-    });
-    // The SSL panel and the SSH tunnel are both offered, the tunnel's far end being the TLS identity (vector-family spec 4.4).
-    expect(offersSshTunnel(CATALOG, "qdrant")).toBe(true);
-    expect(takesConnectionField("qdrant", "user")).toBe(false);
-    expect(takesConnectionField("qdrant", "database")).toBe(false);
-    expect(qdrant.fieldLabels).toEqual({ password: "API key or JWT" });
-    expect(qdrant.fieldHints).toEqual({
-      host: "A name or address, or a pasted http:// or https:// address such as http://localhost:6333, which is split into Host and Port. Studio dials this REST port only, never Qdrant's gRPC port 6334 or its cluster port 6335.",
-      password:
-        "Qdrant receives the API key or JWT on every request, so a key needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection. A read-only or collection-scoped key with an expiry is the safest choice.",
-    });
-    expect(hostUriSchemes(getDBConfig("qdrant"))).toEqual(["http", "https"]);
-    expect(qdrant.credentialWarnings).toBe(CREDENTIAL_WARNINGS.qdrant);
-  });
-
   test("oxia declares its label, port, fields, labels, the five hints and the read-only hint (SB3-1.5)", () => {
     const oxia = getDBConfig("oxia");
     expect(oxia.label).toBe("Oxia");

@@ -9,8 +9,8 @@ import React from "react";
  * with its title, describe path, inputs and assertions kept, and `createDefaultProps` copied. The Monaco editor is
  * mocked as a plain textarea that never mounts Monaco, since the button's title is read from the toolbar alone; the
  * shared file's full editor mock stays there. The rule over every console language, that the button names the
- * language's own request, stays in that file on the Qdrant title and the formatter census. Milvus's switch removes
- * tests/unit/db/milvus/ whole and names this title in its case table.
+ * language's own request, stays in that file on the planted console's Format title and the formatter census. Milvus's
+ * switch removes tests/unit/db/milvus/ whole and names this title in its case table.
  */
 mock.module("@monaco-editor/react", () => ({
   default: function MockEditor(props: { value?: string; defaultValue?: string; language?: string }) {
