@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "af27c78523ffdcea63ba03466f67e7b3acefd0607dea10c1749b036d435f5ddc";
+export const MANIFEST_SCHEMA_SHA256 = "b352699963d2a5bdb0716b30be84b0232ac1d53bcfa2578223c4f660d32e82f2";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -969,7 +969,7 @@ export type StatementLanguageData = {
   readonly agent: StatementLanguageAgent;
 } | null;
 
-/** What the confirmation gate reads of a statement in the language, as data only. operations: the operations that ask a confirmation. reader: the kind of core's reader that names the operations a statement runs. decidesAlone: true where the reader's answer is the gate's whole answer. safetyAnalysis: true where Studio may send the language's statements to the AI safety analysis. maxTextBytes: the most UTF-8 bytes a statement may hold, or null where the language bounds none. */
+/** What the confirmation gate reads of a statement in the language, as data only. operations: the operations that ask a confirmation, under the console-route reader the route classes that ask. reader: the kind of core's reader that names the operations a statement runs. decidesAlone: true where the reader's answer is the gate's whole answer. safetyAnalysis: true where Studio may send the language's statements to the AI safety analysis. maxTextBytes: the most UTF-8 bytes a statement may hold, or null where the language bounds none. */
 export interface StatementConfirmation {
   readonly operations: readonly OperationName[];
   readonly reader: OperationReaderKind;
@@ -1220,8 +1220,8 @@ export interface AgentRequestRefusedNames {
 /** An operation a statement runs: words separated by single spaces, each a letter, then letters, digits, underscores, dots, colons or hyphens. */
 export type OperationName = string;
 
-/** One of core's engine-neutral readers of the operations a statement runs. names-no-operation: the language is a request language whose statements name no operation, so the reader names none. */
-export type OperationReaderKind = "names-no-operation";
+/** One of core's engine-neutral readers of the operations a statement runs. names-no-operation: the language is a request language whose statements name no operation, so the reader names none. console-route: the language is the console the same engine states as data (editor.language.consoleData), and the reader names the class of the one route a statement matches, read with the console's own grammar; it names nothing, so the gate asks, for a statement the grammar refuses or whose path parameter, decoded, is not one plain segment. Under console-route, operations lists exactly the route classes other than read that ask, every such class a route of the table states among them, and maxTextBytes is the dialect's maxTextBytes. */
+export type OperationReaderKind = "names-no-operation" | "console-route";
 
 /** The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans, its query dialect, the language its tabs are written and rendered in, and, where it states one, the pattern of the statements after which its object tree is re-read. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl and the SQL generator forms sqlGenerators. */
 export interface Editor {
@@ -1315,7 +1315,7 @@ export interface ConsoleData {
   readonly routes: readonly ConsoleRoute[];
 }
 
-/** A console's grammar facts and bounds. methods: the methods a request line may name, each once. pathPrefix: the prefix a route is written after, a slash, then segments each closed by a slash. shortForm: whether a route may be written without the prefix. commentMarkers: the markers a line before the request line may start with, each once. bodyComments: whether // opens a comment to the end of the line after the request line, outside strings. maxTextBytes: the bound on the whole text in UTF-8 bytes. maxDepth: the deepest nesting of objects and arrays the body may hold, the body object counting as one. maxNodes: the objects, the arrays that are neither all numbers nor all strings, and every value outside such arrays. maxNumericLeaves: the numbers inside arrays whose elements are all numbers. maxScalarLeaves: the strings inside arrays whose elements are all strings. */
+/** A console's grammar facts and bounds. methods: the methods a request line may name, each once. pathPrefix: the prefix a route is written after, a slash, then segments each closed by a slash, none of them a single or a double dot. shortForm: whether a route may be written without the prefix. commentMarkers: the markers a line before the request line may start with, each once. bodyComments: whether // opens a comment to the end of the line after the request line, outside strings. maxTextBytes: the bound on the whole text in UTF-8 bytes. maxDepth: the deepest nesting of objects and arrays the body may hold, the body object counting as one. maxNodes: the objects, the arrays that are neither all numbers nor all strings, and every value outside such arrays. maxNumericLeaves: the numbers inside arrays whose elements are all numbers. maxScalarLeaves: the strings inside arrays whose elements are all strings. */
 export interface ConsoleDialect {
   readonly methods: readonly ConsoleMethod[];
   readonly pathPrefix: string;
@@ -1332,7 +1332,7 @@ export interface ConsoleDialect {
 /** An HTTP method a console's request line names, one of the methods the shared console's parser reads. */
 export type ConsoleMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
 
-/** One route of a console's table. method: one of the dialect's methods. template: the route after the dialect's prefix, empty for the prefix itself, or segments joined by single slashes, each a literal segment or a path parameter written as {name}, at most 128 characters; no method and template appear twice in one table. op: the engine's own word for what the route does, which Studio answers with a parsed request and reads for nothing else. class: what the route does, read, write, destructive or admin; Studio's editor reads it, and no confirmation path reads a class stated here. params: the route's path parameters, exactly the names its template writes, each once. query: the query keys the route takes, each once. body: whether the route takes a JSON body, none, optional (an absent body is read as {}) or required. */
+/** One route of a console's table. method: one of the dialect's methods. template: the route after the dialect's prefix, empty for the prefix itself, or segments joined by single slashes, each a literal segment, never . or .., or a path parameter written as {name}, at most 128 characters; no method and template appear twice in one table. op: the engine's own word for what the route does, which Studio answers with a parsed request and reads for nothing else. class: what the route does, read, write, destructive or admin; Studio's editor reads it, and no confirmation path reads a class stated here. params: the route's path parameters, exactly the names its template writes, each once. query: the query keys the route takes, each once. body: whether the route takes a JSON body, none, optional (an absent body is read as {}) or required. */
 export interface ConsoleRoute {
   readonly method: ConsoleMethod;
   readonly template: string;

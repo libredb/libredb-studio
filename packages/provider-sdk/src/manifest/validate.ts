@@ -151,6 +151,9 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "statement-language-name-differs",
   "statement-language-data-sql",
   "confirmation-operations-unread",
+  "console-route-without-console",
+  "console-route-operations",
+  "console-route-text-bound",
   "statement-language-agent-unspoken",
   "request-key-undeclared",
   "request-key-unruled",
@@ -1656,7 +1659,8 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
  * The rules of an engine's statement language data the schema cannot state, at pointers under `at`: the data's name is
  * the engine's agent statement language where both are stated; it is never the SQL family's name, since an engine that
  * speaks SQL states null; a reader kind that names no operation lists none, since no reader could ever answer one it
- * lists; and an agent part is stated only for an engine whose agent mode sends a statement, with a request form read
+ * lists; a `console-route` reader reads the console its own engine states as data (`consoleRouteRefusals`); and an
+ * agent part is stated only for an engine whose agent mode sends a statement, with a request form read
  * whole (`requestFormRefusals`), a text, and an MCP statement tool's texts where it states one, whose fills each name a
  * value Studio fills into that text (`agentTextRefusals`, `textFillRefusals`), whose investigation tool description,
  * tool rule and omission advice name only tools the investigation is offered (`agentToolTextRefusals`), and whose MCP
@@ -1675,6 +1679,11 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
   const { reader, operations } = data.confirmation;
   if (reader === "names-no-operation" && operations.length > 0) {
     refusals.push(schemaRefusal("confirmation-operations-unread", `${pointer}/confirmation/operations`));
+  }
+  if (reader === "console-route") {
+    refusals.push(
+      ...consoleRouteRefusals(data.confirmation, engine.editor.language.consoleData, `${pointer}/confirmation`),
+    );
   }
   if (data.agent !== null) {
     if (requested === null) refusals.push(schemaRefusal("statement-language-agent-unspoken", `${pointer}/agent`));
@@ -1696,6 +1705,37 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
         );
       }
     }
+  }
+  return refusals;
+}
+
+/** The route classes that are not a read, each of which asks under the `console-route` reader where a route states it. */
+const ASKING_ROUTE_CLASSES: readonly string[] = Object.freeze(["write", "destructive", "admin"]);
+
+/**
+ * The rules of a `console-route` confirmation reader, at pointers under `at`, the confirmation part: the reader reads
+ * the console its own engine states as data, so a language whose engine states none is refused at the reader; its
+ * operations are route classes other than read, every such class a route of the table states among them, so no stated
+ * route that is not a read runs unasked because the list left its class out; and its text bound is the dialect's, so
+ * the server's bound, the browser's and the parser's are one number.
+ */
+function consoleRouteRefusals(
+  confirmation: NonNullable<EngineDeclaration["statementLanguageData"]>["confirmation"],
+  consoleData: EngineDeclaration["editor"]["language"]["consoleData"],
+  at: string,
+): SchemaRefusal[] {
+  if (consoleData === undefined) return [schemaRefusal("console-route-without-console", `${at}/reader`)];
+  const refusals: SchemaRefusal[] = [];
+  const listed = new Set<string>(confirmation.operations);
+  const stated = new Set<string>(consoleData.routes.map((route) => route.class));
+  if (
+    [...listed].some((operation) => !ASKING_ROUTE_CLASSES.includes(operation)) ||
+    ASKING_ROUTE_CLASSES.some((klass) => stated.has(klass) && !listed.has(klass))
+  ) {
+    refusals.push(schemaRefusal("console-route-operations", `${at}/operations`));
+  }
+  if (confirmation.maxTextBytes !== consoleData.dialect.maxTextBytes) {
+    refusals.push(schemaRefusal("console-route-text-bound", `${at}/maxTextBytes`));
   }
   return refusals;
 }
@@ -2407,6 +2447,12 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The statement language data's name at ${at} is the SQL family's, whose engines state no statement language data.`;
     case "confirmation-operations-unread":
       return `The operations at ${at} are listed for a reader kind that names no operation, so no statement could ever run one.`;
+    case "console-route-without-console":
+      return `The console-route reader at ${at} is named for an engine that states no console as data, so it has no route class to read.`;
+    case "console-route-operations":
+      return `The operations at ${at} list a word that is not a route class other than read, or leave out such a class a route of the console states, so a stated route that is not a read could run unasked.`;
+    case "console-route-text-bound":
+      return `The text bound at ${at} is not the console dialect's maxTextBytes, which the console-route reader holds as the one bound of a statement.`;
     case "statement-language-agent-unspoken":
       return `The agent part at ${at} is stated for an engine whose agent mode sends no statement.`;
     case "request-key-undeclared":
