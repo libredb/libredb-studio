@@ -196,9 +196,9 @@ describe("the confirmation gate's imports", () => {
       "src/lib/db/console-route-reader.ts",
     ]);
     // The gate modules that parse or classify a console text, each over the route table its own code holds: Milvus's
-    // guard and request reader over MILVUS_ROUTES, Qdrant's over QDRANT_ROUTES, weaviateapi's over WEAVIATE_ROUTES, and
-    // the shared guard, which classifies by the table its caller passes. A module added here is read for where its
-    // table comes from: a route class stated as data reaches confirmation only through the console-route reader above.
+    // guard and request reader over MILVUS_ROUTES, Qdrant's over QDRANT_ROUTES, and the shared guard, which classifies
+    // by the table its caller passes. A module added here is read for where its table comes from: a route class stated
+    // as data reaches confirmation only through the console-route reader above.
     const consoleReaders = closure.filter(
       (member) =>
         /\.tsx?$/.test(member) &&
@@ -211,7 +211,6 @@ describe("the confirmation gate's imports", () => {
       "src/lib/db/providers/vector/milvus/guard.ts",
       "src/lib/db/providers/vector/milvus/request.ts",
       "src/lib/db/providers/vector/qdrant/request.ts",
-      "src/lib/languages/weaviateapi/request.ts",
     ]);
     // Vacuity: the editor, which is no gate module, reaches the reader of a console stated as data.
     expect(valueImportClosure("src/components/QueryEditor.tsx").modules).toContain(

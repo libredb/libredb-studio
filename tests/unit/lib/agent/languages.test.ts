@@ -161,7 +161,6 @@ const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   rediscli: true,
   s3api: true,
   snmpget: true,
-  weaviateapi: true,
 };
 
 describe("the module language ids", () => {
@@ -549,7 +548,6 @@ describe("the client packs", () => {
       mongo: null,
       libredbkv: null,
       influxql: null,
-      weaviateapi: null,
       qdrantapi: null,
       cypher: null,
       milvusrpc: null,

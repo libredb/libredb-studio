@@ -273,7 +273,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("kubernetes")).toEqual(agentLanguagePack("kubectl"));
     expect(agentEnginePack("libredb")).toBe(agentLanguagePack("libredbkv"));
     expect(agentEnginePack("influxdb")).toBe(agentLanguagePack("influxql"));
-    expect(agentEnginePack("weaviate")).toBe(agentLanguagePack("weaviateapi"));
     expect(agentEnginePack("qdrant")).toBe(agentLanguagePack("qdrantapi"));
     expect(agentEnginePack("neo4j")).toBe(agentLanguagePack("cypher"));
     expect(agentEnginePack("milvus")).toBe(agentLanguagePack("milvusrpc"));
@@ -399,7 +398,6 @@ describe("engineServerDialect", () => {
       "kubernetes",
       "libredb",
       "influxdb",
-      "weaviate",
       "qdrant",
       "neo4j",
       "milvus",
@@ -629,7 +627,6 @@ describe("the client dialect", () => {
       "kubernetes",
       "libredb",
       "influxdb",
-      "weaviate",
       "qdrant",
       "neo4j",
       "milvus",

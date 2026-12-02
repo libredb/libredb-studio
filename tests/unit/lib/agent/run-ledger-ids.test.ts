@@ -55,7 +55,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   mongo: true,
   libredbkv: true,
   influxql: true,
-  weaviateapi: true,
   qdrantapi: true,
   cypher: true,
   milvusrpc: true,

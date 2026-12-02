@@ -2214,7 +2214,6 @@ describe("QueryEditor", () => {
       "influxql",
       "milvus",
       "qdrant",
-      "weaviate",
       "mtconnect",
       "acme-console",
     ]);

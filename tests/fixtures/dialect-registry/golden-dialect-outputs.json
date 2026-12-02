@@ -430,17 +430,5 @@
   "tableQuery": "SELECT * FROM c0.\"Order\"\"Items\"",
   "selectQuery": "SELECT\n  id,\n  name\nFROM c0.\"Order\"\"Items\"\nWHERE 1=1\nLIMIT 100",
   "countQuery": "SELECT COUNT(*) AS row_count\nFROM c0.\"Order\"\"Items\""
- },
- "weaviate": {
-  "queryLanguage": "json",
-  "queryDialect": "weaviate",
-  "tabType": "weaviate",
-  "monacoLanguage": "weaviate",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "GET /v1/objects?class=Order%22Items&limit=50",
-  "selectQuery": "// Collection \"Order\\\"Items\" declares no vector to search.\nPOST /v1/search/Order%22Items/bm25\n{\"query\": \"your words\", \"limit\": 10}",
-  "countQuery": null
  }
 }
