@@ -375,9 +375,11 @@ function columnListForm(): Form {
 /**
  * The result list at `pointer`: an own data array, refused at the list otherwise, whose length is read once
  * (`lengthOf`) and refused at the list where it is no count or past `ANSWER_LIST_MAX.results`. Only its first result
- * is read, as an own data element: its columns (`columnListForm`), and an own row count that is an accessor or not a
- * count. A row count it does not have is not refused: a provider gives one only where its engine answered it. A first
- * result that is no object, a hole or an accessor, has no columns. No later result is read.
+ * is read, as an own data element: its columns (`columnListForm`), an own row count that is an accessor or not a
+ * count, and its statement of sparse rows, refused when it is an accessor, an own data value other than `true` and
+ * `undefined`, or inherited, since a reader of `source.sparseRows` would find a statement this form never read. A row
+ * count or a statement it does not have is not refused: a provider gives one only where its engine answered it. A
+ * first result that is no object, a hole or an accessor, has no columns. No later result is read.
  */
 const resultsForm: Form = guarded((value, pointer, out) => {
   if (!Array.isArray(value)) {
@@ -409,6 +411,14 @@ const resultsForm: Form = guarded((value, pointer, out) => {
       (rowCount.kind === "data" && rowCount.value !== undefined && !isCount(rowCount.value)))
   ) {
     refuse(out, rowCountAt);
+  }
+  const sparseAt = pointerTo(pointerTo(pointer, 0), "sparseRows");
+  const sparse = readAt(source, "sparseRows", sparseAt, out);
+  if (sparse === undefined) return;
+  if (sparse.kind === "absent") {
+    if (inheritsAt(source, "sparseRows", sparseAt, out)) refuse(out, sparseAt);
+  } else if (sparse.kind === "accessor" || (sparse.value !== undefined && sparse.value !== true)) {
+    refuse(out, sparseAt);
   }
 });
 

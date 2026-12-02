@@ -36,7 +36,8 @@
  * server accepts, `runsStatementsOnHostThread`, which reads whether the refinement states that the session's statements
  * run on the host's own thread, and `freezeContext` and `freezeData`, which deep-freeze the contexts and requests the host passes;
  * and the byte budgets of a result, `BATCH_MAX_BYTES` and `PAGE_MAX_BYTES`, with `encodedRowBytes`, the row measure,
- * `rowsSource`, a batch holder for rows already in memory, and `pumpPage`, the host's pump that cuts a page by size and
+ * `rowsSource`, a batch holder for rows already in memory, and `sparseRowsSource`, its twin for a result that states
+ * sparse rows, whose absent cell is a member a row lacks, and `pumpPage`, the host's pump that cuts a page by size and
  * hands each pull its own row measure, so each row is measured once; and a call's deadline: `deadlineSignal`, the
  * signal that aborts at it, `checkCallStart`, which refuses a call that would start after its deadline passed or its
  * signal aborted, and `awaitWithin`, the host's wait on an answer, ended by that signal, which hands an abandoned
@@ -153,6 +154,7 @@ export {
   type PumpLimits,
   pumpPage,
   rowsSource,
+  sparseRowsSource,
 } from "./results";
 export {
   checkConsoleFacet,

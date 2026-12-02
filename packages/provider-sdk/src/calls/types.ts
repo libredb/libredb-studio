@@ -506,7 +506,9 @@ export interface BatchLimit {
   /**
    * The size of `row`, as `encodedRowBytes` answers it, up to the page's byte limit, and one more than that limit for a
    * larger row, whose remaining cells it does not read: the pump's own measure for this pull, so a source sizes each
-   * row it answers with it, and the pump measures no such row again. Called after its pull answered, it throws.
+   * row it answers with it, and the pump measures no such row again. In a result that states `sparseRows`, an absent
+   * cell is measured as `null`, so the size is `encodedRowBytes` of the row with `null` in each absent place. Called
+   * after its pull answered, it throws.
    *
    * @throws {ValueCodecError} For a cell it reads that is outside the value codec's domain.
    * @throws {Error} When called after its pull answered, a defect of the source.
@@ -514,7 +516,11 @@ export interface BatchLimit {
   readonly measure: (row: readonly unknown[]) => number;
 }
 
-/** One batch of rows, each positional under the result's columns, and whether the result has no row left. */
+/**
+ * One batch of rows, each positional under the result's columns, and whether the result has no row left. Each row is
+ * exactly as wide as the columns; in a result that states `sparseRows`, a row's own cell whose value is `undefined` is
+ * a member the row lacks.
+ */
 export interface RowBatch {
   readonly rows: readonly (readonly unknown[])[];
   readonly done: boolean;
@@ -525,6 +531,12 @@ export interface ResultSource {
   readonly columns: readonly Column[];
   /** The provider's own count of rows the statement returned or changed, never a recount. */
   readonly rowCount?: number;
+  /**
+   * Set when the result's rows are sparse, as documents are: a row's own cell whose value is `undefined` is then a
+   * member the row lacks, which Studio leaves out of the row it answers, where a `null` cell stays a null member. A
+   * result that does not set it has its `undefined` cell refused. `sparseRowsSource` states it.
+   */
+  readonly sparseRows?: true;
   next(limit: BatchLimit): Promise<RowBatch>;
   close(): Promise<void>;
 }
