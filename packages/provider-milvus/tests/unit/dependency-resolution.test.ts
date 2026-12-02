@@ -3,6 +3,12 @@
  * package.json pins (vector-family spec 5.1, E21): the package's gRPC pins equal the SDK's optional peer pin, so the
  * install keeps one copy of each, and the generator works only on the protobufjs copy proto-loader resolves (the
  * generator's docblock states the dedupe rule).
+ *
+ * All three are `devDependencies`: the build bundles grpc-js and proto-loader into the driver chunk (build-steps.mjs),
+ * so the artifact carries them and nothing installs them at run time. A run-time member (`dependencies`,
+ * `optionalDependencies` or `peerDependencies`) would make them drivers this package declares to the build output check
+ * (scripts/check-build-output.ts, `DRIVER_FIELDS`), and core's own gRPC importers would then fail the core import rule
+ * of tests/unit/package-imports.test.ts.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -31,16 +37,16 @@ const resolveFrom = (fromFile: string, specifier: string) => createRequire(fromF
 const MANIFEST = readManifest(PACKAGE_MANIFEST);
 
 describe("the Milvus client's dependency pins", () => {
-  test("the two gRPC packages are the exact runtime pins etcd measured, and protobufjs a dev pin only", () => {
-    expect(MANIFEST.dependencies?.["@grpc/grpc-js"]).toBe("1.14.7");
-    expect(MANIFEST.dependencies?.["@grpc/proto-loader"]).toBe("0.8.1");
+  test("the two gRPC packages are the exact pins etcd measured and protobufjs's, all dev pins the bundle carries", () => {
+    expect(MANIFEST.devDependencies?.["@grpc/grpc-js"]).toBe("1.14.7");
+    expect(MANIFEST.devDependencies?.["@grpc/proto-loader"]).toBe("0.8.1");
     expect(MANIFEST.devDependencies?.protobufjs).toBe("7.6.6");
-    expect(MANIFEST.dependencies?.protobufjs).toBeUndefined();
+    expect(MANIFEST.dependencies).toBeUndefined();
     // The SDK's optional peer pin and its own proto-loader pin are the same versions, so one copy of each serves both.
     const sdk = readManifest(SDK_MANIFEST);
     expect(sdk.name).toBe("@libredb/provider-sdk");
-    expect(sdk.peerDependencies?.["@grpc/grpc-js"]).toBe(MANIFEST.dependencies?.["@grpc/grpc-js"]);
-    expect(sdk.devDependencies?.["@grpc/proto-loader"]).toBe(MANIFEST.dependencies?.["@grpc/proto-loader"]);
+    expect(sdk.peerDependencies?.["@grpc/grpc-js"]).toBe(MANIFEST.devDependencies?.["@grpc/grpc-js"]);
+    expect(sdk.devDependencies?.["@grpc/proto-loader"]).toBe(MANIFEST.devDependencies?.["@grpc/proto-loader"]);
     // And the installed copies, as the package resolves them, are those versions.
     expect(readManifest(resolveFrom(PACKAGE_MANIFEST, "@grpc/grpc-js/package.json")).version).toBe("1.14.7");
     expect(readManifest(resolveFrom(PACKAGE_MANIFEST, "@grpc/proto-loader/package.json")).version).toBe("0.8.1");
