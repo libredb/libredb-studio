@@ -11,7 +11,6 @@ import { LIBREDBKV_SERVER_PACK } from "@/lib/agent/languages/libredbkv/server";
 import { MILVUSRPC_SERVER_PACK } from "@/lib/agent/languages/milvusrpc/server";
 import { MODBUSREAD_SERVER_PACK } from "@/lib/agent/languages/modbusread/server";
 import { MONGO_SERVER_PACK } from "@/lib/agent/languages/mongo/server";
-import { MTCONNECTREAD_SERVER_PACK } from "@/lib/agent/languages/mtconnectread/server";
 import { NETCONFRPC_SERVER_PACK } from "@/lib/agent/languages/netconfrpc/server";
 import { OPCUAREAD_SERVER_PACK } from "@/lib/agent/languages/opcuaread/server";
 import { OXIACLI_SERVER_PACK } from "@/lib/agent/languages/oxiacli/server";
@@ -32,7 +31,6 @@ export const LEGACY_LANGUAGE_SERVER_PACKS = Object.freeze({
   milvusrpc: MILVUSRPC_SERVER_PACK,
   modbusread: MODBUSREAD_SERVER_PACK,
   mongo: MONGO_SERVER_PACK,
-  mtconnectread: MTCONNECTREAD_SERVER_PACK,
   netconfrpc: NETCONFRPC_SERVER_PACK,
   opcuaread: OPCUAREAD_SERVER_PACK,
   oxiacli: OXIACLI_SERVER_PACK,

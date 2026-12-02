@@ -166,7 +166,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   firestore: null,
   rabbitmq: null,
   opcua: null,
-  mtconnect: null,
   modbus: null,
   netconf: null,
   snmp: null,

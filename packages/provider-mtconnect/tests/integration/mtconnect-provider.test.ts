@@ -7,8 +7,8 @@
  * called through a back door. A request no capture matches fails the case by name rather than being answered with
  * something invented.
  *
- * The captures were taken by Studio's live evidence script from the compose fixture
- * (`mtconnect/agent:2.8.0.4@sha256:c42f9085...`), whose buffer's own edges are read from `current.xml` at run time
+ * The captures were taken by the live evidence script (tests/live/mtconnect-evidence.ts, Studio's until the move) from
+ * the compose fixture (`mtconnect/agent:2.8.0.4@sha256:c42f9085...`), whose buffer's own edges are read from `current.xml` at run time
  * rather than typed here, and the two sequence numbers the cases use are derived from them the way the evidence script
  * derives them.
  *
@@ -22,11 +22,14 @@
  * session that stayed open while the buffer moved is held by the live check, not here.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
+import path from "node:path";
 import { type AgentAnswer, type AgentServer, startAgentServer } from "../helpers/agent-server";
 import { capture, errorCapture } from "../helpers/captures";
 import { servedProvider, type ServedProvider } from "../helpers/served";
 import { makeTlsMaterial } from "../helpers/tls-material";
+import manifest from "../../libredb-provider.json" with { type: "json" };
 
 /** One Header field of one capture, read rather than typed. */
 const sequenceOf = (name: string, key: string): number => {
@@ -136,6 +139,24 @@ describe("the captures carry the fact the window rule rests on", () => {
     // the oldest it returned, and a `from` reports the sequence after the last row of the page it served.
     expect(windowed.map((one) => one.next)).toEqual([2, BUFFER.last - 5, FROM + 5]);
     expect(windowed.every((one) => one.next !== current.next)).toBe(true);
+  });
+
+  test("the captures, the README and the manifest's compatibility name one agent", () => {
+    // Three links, so a capture taken from another agent cannot arrive unnoticed: the image the manifest states as
+    // tested, the version the captures' own Header reports, and the README that records where they came from. A capture
+    // from a different build breaks the middle link; a compatibility bump without a re-capture breaks the outer two.
+    // The CI step holds the fourth link: the live check refuses an agent started from another digest.
+    const tested = manifest.compatibility.flatMap((entry) => entry.tested);
+    expect(tested).toHaveLength(1);
+    const [{ version, image }] = tested as [{ version: string; image: { repository: string; digest: string } }];
+    const readme = readFileSync(path.resolve(import.meta.dir, "..", "fixtures", "mtconnect", "README.md"), "utf8");
+    expect(readme).toContain(`${image.repository}:${version}@${image.digest}`);
+    expect(readme).toContain(`\`${version}\``);
+    for (const name of ["probe", "current", "assets"]) {
+      const header = /<Header[^>]*\sversion="([\d.]+)"/.exec(capture(name));
+      expect(header, `${name}.xml carries no Header version`).not.toBeNull();
+      expect((header as RegExpExecArray)[1], name).toBe(version);
+    }
   });
 
   test("probe carries no sequence at all, so it cannot be a window source", () => {

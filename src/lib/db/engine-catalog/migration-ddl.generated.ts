@@ -236,15 +236,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     dropTable: "dropTableStandard",
     reasons: Object.freeze([] as const),
   }),
-  mtconnect: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- MTConnect: Cannot generate table DDL. An MTConnect data item's shape is declared in the agent's own device model, not in columns a client can change, and every request this provider sends is a GET, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "An MTConnect data item's shape is declared in the agent's own device model, not in columns a client can change, and every request this provider sends is a GET, so there is no column definition to change.",
-    ] as const),
-  }),
   mysql: Object.freeze({
     tableDdl: "written",
     transactionWrapper: Object.freeze({ begin: "BEGIN;", commit: "COMMIT;" }),

@@ -4117,7 +4117,7 @@ services:
     depends_on:
       - mtconnect-adapter
     volumes:
-      - ./docker/mtconnect-init:/mtconnect/config:ro
+      - ./packages/provider-mtconnect/tests/fixtures/docker/init:/mtconnect/config:ro
     ports:
       - "127.0.0.1:17322:5000"
     healthcheck:
@@ -4134,7 +4134,7 @@ services:
     container_name: libredb-mtconnect-adapter
     init: true
     volumes:
-      - ./docker/mtconnect-init:/fixture:ro
+      - ./packages/provider-mtconnect/tests/fixtures/docker/init:/fixture:ro
     command: ["python", "/fixture/adapter.py"]
 
 volumes:

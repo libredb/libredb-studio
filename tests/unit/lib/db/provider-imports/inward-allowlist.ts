@@ -53,22 +53,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["industrial/modbus/agent-pacing.ts", "industrial/modbus/agent-read.ts"],
   },
   {
-    file: "src/lib/agent/languages/mtconnectread/adapter.ts",
-    modules: ["industrial/mtconnect/agent-statement.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/mtconnectread/definitions.ts",
-    modules: ["industrial/mtconnect/agent-statement.ts", "industrial/mtconnect/agent-withheld.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/mtconnectread/mcp.ts",
-    modules: ["industrial/mtconnect/agent-statement.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/mtconnectread/server.ts",
-    modules: ["industrial/mtconnect/agent-withheld.ts"],
-  },
-  {
     file: "src/lib/agent/languages/netconfrpc/adapter.ts",
     modules: ["network/netconf/agent-statement.ts"],
   },
@@ -196,7 +180,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "embedded/libredb-engine-facets.ts",
       "graph/neo4j/engine-facets.ts",
       "industrial/modbus/engine-facets.ts",
-      "industrial/mtconnect/engine-facets.ts",
       "industrial/opcua/engine-facets.ts",
       "keyvalue/etcd/engine-facets.ts",
       "keyvalue/oxia/engine-facets.ts",
@@ -252,7 +235,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "embedded/libredb.ts",
       "graph/neo4j/index.ts",
       "industrial/modbus/index.ts",
-      "industrial/mtconnect/index.ts",
       "industrial/opcua/index.ts",
       "keyvalue/etcd/index.ts",
       "keyvalue/oxia/index.ts",
@@ -318,10 +300,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["document/mongodb/envelope.ts"],
   },
   {
-    file: "src/lib/db/operations/mtconnectread-admission.ts",
-    modules: ["industrial/mtconnect/agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/operations/netconfrpc-admission.ts",
     modules: ["network/netconf/agent-statement.ts"],
   },
@@ -357,7 +335,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/generators.ts",
       "embedded/libredb-generators.ts",
       "industrial/modbus/generators.ts",
-      "industrial/mtconnect/generators.ts",
       "industrial/opcua/generators.ts",
       "keyvalue/etcd/generators.ts",
       "keyvalue/oxia/generators.ts",

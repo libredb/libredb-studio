@@ -18,7 +18,6 @@ export interface LegacyLanguageFamilies {
   readonly milvusrpc: ModuleLanguageFamily<"milvusrpc">;
   readonly modbusread: ModuleLanguageFamily<"modbusread">;
   readonly mongo: MongoFamily;
-  readonly mtconnectread: ModuleLanguageFamily<"mtconnectread">;
   readonly netconfrpc: ModuleLanguageFamily<"netconfrpc">;
   readonly opcuaread: ModuleLanguageFamily<"opcuaread">;
   readonly oxiacli: ModuleLanguageFamily<"oxiacli">;

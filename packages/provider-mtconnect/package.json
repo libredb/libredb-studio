@@ -10,7 +10,10 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:mtconnect": "bun tests/live/mtconnect-live.ts",
+    "live:mcp-read": "bun tests/live/mtconnect-mcp-read.ts",
+    "live:evidence": "bun tests/live/mtconnect-evidence.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

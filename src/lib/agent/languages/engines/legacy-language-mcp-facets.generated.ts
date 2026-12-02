@@ -8,7 +8,6 @@ import { KUBECTL_MCP_FACET } from "@/lib/agent/languages/kubectl/mcp";
 import { LIBREDBKV_MCP_FACET } from "@/lib/agent/languages/libredbkv/mcp";
 import { MILVUSRPC_MCP_FACET } from "@/lib/agent/languages/milvusrpc/mcp";
 import { MONGO_MCP_FACET } from "@/lib/agent/languages/mongo/mcp";
-import { MTCONNECTREAD_MCP_FACET } from "@/lib/agent/languages/mtconnectread/mcp";
 import { OPCUAREAD_MCP_FACET } from "@/lib/agent/languages/opcuaread/mcp";
 import { RABBITREAD_MCP_FACET } from "@/lib/agent/languages/rabbitread/mcp";
 import { REDISCLI_MCP_FACET } from "@/lib/agent/languages/rediscli/mcp";
@@ -26,7 +25,6 @@ export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
   milvusrpc: MILVUSRPC_MCP_FACET,
   modbusread: null,
   mongo: MONGO_MCP_FACET,
-  mtconnectread: MTCONNECTREAD_MCP_FACET,
   netconfrpc: null,
   opcuaread: OPCUAREAD_MCP_FACET,
   oxiacli: null,

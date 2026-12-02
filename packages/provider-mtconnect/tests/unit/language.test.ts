@@ -6,8 +6,8 @@
  * legacy reader, at the parent of the move, b2bb8d028) over the corpus the SDK's generator builds from
  * tests/helpers/reader-corpus.ts, plus the form's own steps (past the bound, blank): each admitted request with its
  * legacy repair fingerprint text, each refused one with its legacy code. tests/fixtures/legacy-language.json holds the
- * legacy pack's texts (the client, server, MCP and adapter facets of src/lib/agent/languages/mtconnectread and the
- * provider's statement language label), rendered for the fixed values it names. Both were written by the lane's
+ * legacy pack's texts (the client, server, MCP and adapter facets of Studio's src/lib/agent/languages/mtconnectread
+ * and the provider's statement language label, at the parent of the move), rendered for the fixed values it names. Both were written by the lane's
  * generators from Studio's tree, never typed.
  */
 import { describe, expect, test } from "bun:test";

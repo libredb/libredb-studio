@@ -64,7 +64,7 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data", () => {
+  test("the grants equal the legacy register row, and the reasons but the writeReach module, the statementRead doc and the digest's coverage, but the digest of the package's own language data", () => {
     const stated = engine?.grants;
     const consoleData = engine?.editor.language.consoleData;
     if (stated === undefined || engine?.statementLanguageData == null || consoleData === undefined)
@@ -79,12 +79,30 @@ describe("the manifest", () => {
       .digest("hex");
     expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
-    // The reasons keep the legacy paths until the switch rewrites them with the package's doc; the digest's own reason
-    // names what its review covered.
+    // The reasons are the legacy row's but two: writeReach names the package's route table and statementRead the
+    // package's doc, in place of the legacy provider's module and doc. The digest's own reason names what its review
+    // covered, the console data's route classes among it.
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons);
+    expect(reasons).toEqual({
+      ...legacyRow.reasons,
+      writeReach: legacyRow.reasons.writeReach.replace(
+        "src/lib/db/providers/industrial/mtconnect/routes.ts",
+        "src/routes.ts",
+      ),
+      statementRead: legacyRow.reasons.statementRead.replace(
+        "docs/providers/mtconnect.md section 14",
+        'packages/provider-mtconnect/docs/mtconnect.md, "Agent mode and MCP"',
+      ),
+    });
+    expect(reasons.writeReach).not.toBe(legacyRow.reasons.writeReach);
+    expect(reasons.statementRead).not.toBe(legacyRow.reasons.statementRead);
+    for (const reason of Object.values(stated.reasons as Record<string, string>))
+      expect(reason).not.toContain("src/lib/");
     expect(reviewed).toStartWith(
       "MTConnect: the provider's structural closed route table: nine routes, every one a GET",
+    );
+    expect(reviewed).toEndWith(
+      " The reviewed digest covers the console data with the language data: the console's nine route classes, each a read.",
     );
     expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
   });
@@ -175,11 +193,14 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the compatibility names the agent image Studio's compose file pins, by its digest", () => {
+  test("the compatibility names the agent image Studio's compose file pins, by its digest, and so declares no relative", () => {
+    // The product is the engine's own display name: a product of another name is read as a wire-compatible relative,
+    // which Studio's login line lists beside the engines, and the legacy engine had none.
+    expect(engine?.displayName).toBe("MTConnect");
     expect(manifest.compatibility).toEqual([
       {
         engine: "mtconnect",
-        product: "MTConnect agent",
+        product: engine?.displayName,
         versions: { kind: "list", list: ["2.8.0.4"] },
         tested: [
           {

@@ -41,7 +41,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
     selectList: "generatorSelectList",
     countExpression: "COUNT_BIG(*)",
   }),
-  mtconnect: null,
   mysql: Object.freeze({
     quote: "generatorQuote",
     table: null,

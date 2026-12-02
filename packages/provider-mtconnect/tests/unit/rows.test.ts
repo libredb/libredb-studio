@@ -391,7 +391,7 @@ describe("a DataSet entry the captures do not hold", () => {
    * to have come off an agent, which is the honest way round: the type is this module's own, and
    * the two shapes are the ones MTConnect Part 3 defines for a removed entry and for a table cell.
    *
-   * The alternative is to teach `docker/mtconnect-init/adapter.py` to emit both and re-capture,
+   * The alternative is to teach `tests/fixtures/docker/init/adapter.py` to emit both and re-capture,
    * which would make these real answers. It also re-dates every capture, so it is a change to
    * propose rather than to slip in beside a coverage fix.
    */

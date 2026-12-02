@@ -60,7 +60,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
       dialect: Object.freeze({ catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" }),
     }),
   }),
-  mtconnect: Object.freeze({ family: "mtconnectread", overlay: Object.freeze({}) }),
   mysql: Object.freeze({
     family: "sql",
     overlay: Object.freeze({

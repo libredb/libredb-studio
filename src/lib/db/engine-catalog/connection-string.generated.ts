@@ -52,7 +52,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     }),
     seedCheck: null,
   }),
-  mtconnect: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   mysql: Object.freeze({
     scheme: "mysql",
     urlTls: "urlTls",
