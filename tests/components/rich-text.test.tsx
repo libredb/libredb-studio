@@ -7,8 +7,8 @@ import path from "node:path";
 import { cleanup, fireEvent, render as renderOutsideCatalog } from "@testing-library/react";
 import { renderProse } from "@/components/rich-text";
 import { EngineCatalogOutsideProviderError } from "@/hooks/use-client-catalog";
-import type { DatabaseType } from "@/lib/types";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { BUNDLED_FENCE_TAGS } from "../helpers/bundled-fence-tags";
 import { PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, plantedFenceCatalog } from "../helpers/planted-fence-alias";
 
 /**
@@ -147,31 +147,12 @@ describe("renderProse code hand-off to the editor", () => {
   });
 
   test("offers a fence tagged with any engine the product speaks", () => {
-    // The record is total over `DatabaseType`, so this is the assertion that a NEW engine
-    // cannot ship without its tag: adding one to the union breaks the build, and adding
-    // it here without a tag breaks this.
-    const engines = [
-      "postgres",
-      "mysql",
-      "mongodb",
-      "redis",
-      "oracle",
-      "db2",
-      "mssql",
-      "libredb",
-      "couchbase",
-      "druid",
-      "trino",
-      "prometheus",
-      "etcd",
-      "influxdb",
-      "influxdb3",
-      "oxia",
-      "s3",
-    ] satisfies DatabaseType[];
-
-    // `influxql` is an alias rather than a type-id, so it rides beside the list instead of in it.
-    for (const engine of [...engines, "influxql"]) {
+    // Every tag the bundled catalog serves, read at run time: each engine's own id and each alias its entry names, so a
+    // NEW engine cannot ship without its tag reaching the editor. `influxql` is an alias rather than a type-id, and is
+    // named as the control that the aliases are read too.
+    const tags = [...BUNDLED_FENCE_TAGS.keys()];
+    expect(tags).toContain("influxql");
+    for (const engine of tags) {
       const onApplySql = mock((_sql: string) => {});
       const { getByTestId, unmount } = render(
         <div>{renderProse(`${FENCE}${engine}\nSELECT 1;\n${FENCE}`, { onApplySql })}</div>,

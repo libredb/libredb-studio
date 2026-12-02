@@ -2,11 +2,11 @@
  * The result export menu's SQL formats, read from the active engine's catalog entry (vector-family spec 3.10, R46 C4,
  * backlog U69; docs/providers/CONTRACT.md, clause M-50).
  *
- * R46 C4 measured the Export menu of seven engines offering SQL INSERT and DDL; each keeps both here, under its own
- * entry. Qdrant's and Oxia's rows decline them, and so does a crafted copy of an entry that offers them and a
- * planted package engine's own dialect row, which no shipped engine states, so the rule is pinned apart from any
- * engine: both the Export and the Copy items must leave them out. Nothing is mocked: each case renders the panel
- * inside the catalog it names.
+ * R46 C4 measured the Export menu of seven engines offering SQL INSERT and DDL; each keeps both under its own entry,
+ * here or in the engine's own tests. Qdrant's and Oxia's rows decline them, and so does a crafted copy of an entry that
+ * offers them and a planted package engine's own dialect row, which no shipped engine states, so the rule is pinned
+ * apart from any engine: both the Export and the Copy items must leave them out. Nothing is mocked: each case renders
+ * the panel inside the catalog it names.
  */
 import "../../setup-dom";
 import "../../helpers/mock-sonner";
@@ -114,13 +114,12 @@ async function exportMenuItems(
 }
 
 /**
- * The seven engines R46 C4 probed, each by the language and dialect its provider declares, and InfluxDB
+ * The engines R46 C4 probed, but one whose row lives in its own tests, each by the language and dialect its provider declares, and InfluxDB
  * (InfluxQL), whose language is neither SQL nor JSON and declares no dialect (InfluxDB spec A.11).
  */
 const PROBED: readonly (readonly [string, Partial<ProviderCapabilities>])[] = [
   ["postgres", { queryLanguage: "sql" }],
   ["mongodb", { queryLanguage: "json" }],
-  ["redis", { queryLanguage: "json", queryDialect: "redis" }],
   ["libredb", { queryLanguage: "json", queryDialect: "libredb" }],
   ["etcd", { queryLanguage: "json", queryDialect: "etcd" }],
   ["prometheus", { queryLanguage: "promql" }],

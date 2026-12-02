@@ -760,15 +760,15 @@ describe("StorageTab draws only the panels the engine offers (FND-4)", () => {
   });
 
   test("still says why the overview failed where the engine offers storage but not table statistics", () => {
-    const redis = ENGINE_FACETS.redis.monitoring;
-    expect(redis.storage).toBe("offered");
-    expect(redis.tables).toBe("not-offered");
+    const offer = withheld("tables");
+    expect(offer.storage).toBe("offered");
+    expect(offer.tables).toBe("not-offered");
     const reason = `NOPERM ${crypto.randomUUID()}`;
     const rest: MonitoringData = { ...makeMonitoringData(), tables: undefined } as MonitoringData;
     delete rest.overview;
     const data = { ...rest, errors: { overview: reason } } as MonitoringData;
 
-    const view = render(<StorageTab offer={redis} data={data} loading={false} />);
+    const view = render(<StorageTab offer={offer} data={data} loading={false} />);
 
     expect(view.getByTestId("panel-unavailable-message").textContent).toBe(reason);
     expect(view.queryByText("Storage Breakdown")).toBeNull();
