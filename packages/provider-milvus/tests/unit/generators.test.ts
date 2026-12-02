@@ -15,8 +15,22 @@ import {
 } from "../../src/generators";
 import { milvusPhase0, parseMilvusRequest } from "../../src/request";
 import { vectorTargetOfType } from "../../src/type-spelling";
-import type { ColumnSchema } from "@libredb/provider-sdk/calls";
+import {
+  type ColumnSchema,
+  checkFunctionAnswer,
+  DIALECT_REQUEST_MAX_BYTES,
+  type DialectRequestFunction,
+  dialectRequestArguments,
+} from "@libredb/provider-sdk/calls";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { checkDenseElements, type VectorTarget, vectorNumbers } from "@libredb/provider-sdk/vector";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { collectionColumns } from "../../src/schema";
+import legacyGenerators from "../fixtures/legacy-generators.json" with { type: "json" };
+import { describedCollection } from "../helpers/described";
+
+const [engine] = (manifestJson as unknown as ProviderManifest).engines;
 
 const column = (name: string, type: string, isPrimary = false, nullable = false): ColumnSchema => ({
   name,
@@ -201,5 +215,50 @@ describe("milvusProbeText", () => {
     expect(milvusProbeText(target("sparse", null))).toBe('[{"0": 1}]');
     expect(milvusProbeText(target("multi", 4))).toBe("[[[0.5, 0.5, 0.5, 0.5]]]");
     expect(milvusProbeText(target("dense", null))).toBeUndefined();
+  });
+});
+
+describe("the request functions Studio calls through the function table", () => {
+  /** What Studio's server answers for a request function at `slot`: the function's text, held to the request form. */
+  function written(slot: "table" | "select", path: readonly string[], columns: readonly ColumnSchema[]): unknown {
+    const name = engine?.editor.dialect?.requestFunctions?.[slot];
+    if (name === undefined) throw new Error(`The manifest names no request function at ${slot}.`);
+    const args = dialectRequestArguments(path, columns);
+    const write = record.functions?.milvus?.[name] as DialectRequestFunction | undefined;
+    if (write === undefined) throw new Error(`The function table serves no function ${name}.`);
+    return checkFunctionAnswer(`/editor/dialect/requestFunctions/${slot}`, write(...args), args);
+  }
+
+  test("the tree click and Generate Command are the legacy generators' texts for every captured collection", () => {
+    // tests/fixtures/legacy-generators.json holds what the legacy dialect generators wrote for each collection of the
+    // database default the captures describe, from the columns the legacy schema module declared for it, read from
+    // Studio's tree at the parent of the move by the lane's generator, never typed.
+    expect(legacyGenerators.collections).toHaveLength(11);
+    for (const { collection, columns, table, select } of legacyGenerators.collections) {
+      const declared = collectionColumns(describedCollection(collection));
+      expect(declared.map(({ name, type }) => ({ name, type }))).toEqual(columns);
+      const path = ["default", collection];
+      expect([collection, written("table", path, declared)]).toEqual([collection, { kind: "read", answer: table }]);
+      expect([collection, written("select", path, declared)]).toEqual([collection, { kind: "read", answer: select }]);
+    }
+  });
+
+  test("Studio hands an empty column list where it holds none, and Generate Command reads the entities", () => {
+    expect(written("select", PATH, [])).toEqual({ kind: "read", answer: milvusSelectQuery(PATH, []) });
+    expect(milvusSelectQuery(PATH, [])).toStartWith(
+      "# Collection docs_int64 has no vector field, so there is nothing to search",
+    );
+  });
+
+  test("Generate Command at Milvus's largest dense and binary dimensions fits the request form's bound", () => {
+    for (const type of ["FloatVector(32768)", "BinaryVector(262144)"]) {
+      const answer = written("select", PATH, [column("id", "Int64", true), column("vec", type)]) as {
+        kind: string;
+        answer: string;
+      };
+      expect([type, answer.kind]).toEqual([type, "read"]);
+      expect(Buffer.byteLength(answer.answer, "utf8")).toBeLessThanOrEqual(DIALECT_REQUEST_MAX_BYTES);
+      parsed(answer.answer);
+    }
   });
 });

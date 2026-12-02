@@ -515,7 +515,11 @@
           "offersCountQuery": false,
           "offersSqlExport": false,
           "historyMask": null,
-          "generators": null
+          "generators": null,
+          "requestFunctions": {
+            "table": "milvusTableQuery",
+            "select": "milvusSelectQuery"
+          }
         },
         "language": {
           "queryLanguage": "json",

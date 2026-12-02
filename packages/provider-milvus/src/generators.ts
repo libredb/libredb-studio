@@ -1,20 +1,20 @@
 /**
  * The Milvus texts the object tree writes: the tree click's query, run on the user's behalf, and Generate Command's
- * search, written into a tab and not run. Studio's dialect row names them as `table` and `select` while the legacy
- * provider is served; the package's function table states them as the dialect's request functions once the language
- * is data.
+ * search, written into a tab and not run: the dialect's two request functions, which the manifest names at
+ * `editor.dialect.requestFunctions` and the function table serves (`functions.ts`). Studio calls each on its server
+ * with the object's path and its columns, each column's name and type as the tree holds them (an empty list where it
+ * holds none), and holds the answer to the request form.
  *
  * Pure and browser-safe. It reads the collection's path, `[database, collection]`, and the columns describeObject
  * answered, whose type spelling carries each vector field's kind and dimension (`FloatVector(8)`, read by
- * type-spelling.ts), and nothing else: `generateSelectQuery` hands a generator only the path, the columns, the
- * capabilities and the scope, and a `ColumnSchema` carries no metric, index or function parameter, so the comment
- * names no metric and the score column states it once the search runs. The probe is `probeVector()`'s, printed
- * as the shortest decimal of each float32 element, so it passes the field's own dense check; a field whose dimension
- * Studio cannot read
- * gets a comment that asks for a vector, never a probe of a wrong length.
+ * type-spelling.ts), and nothing else: a request function is handed only the path and each column's name and type
+ * (`DialectRequestColumn`), which carry no metric, index or function parameter, so the comment names no metric and
+ * the score column states it once the search runs. The probe is `probeVector()`'s, printed as the shortest decimal of
+ * each float32 element, so it passes the field's own dense check; a field whose dimension Studio cannot read gets a
+ * comment that asks for a vector, never a probe of a wrong length.
  */
 import { type VectorTarget, probeVector } from "@libredb/provider-sdk/vector";
-import type { ColumnSchema } from "@libredb/provider-sdk/calls";
+import type { DialectRequestColumn } from "@libredb/provider-sdk/calls";
 import { shortestFloat32 } from "./float32-text";
 import { functionOfType, STRUCT_ARRAY_TYPE, vectorTargetOfType } from "./type-spelling";
 
@@ -52,7 +52,7 @@ export function milvusTableQuery(path: readonly string[]): string {
   return `${ROUTE}query\n{${address(path)}, "filter": "", "limit": ${MILVUS_CLICK_LIMIT}}`;
 }
 
-function vectorColumns(columns: readonly ColumnSchema[]): VectorColumn[] {
+function vectorColumns(columns: readonly DialectRequestColumn[]): VectorColumn[] {
   return columns.flatMap((column): VectorColumn[] => {
     const target = vectorTargetOfType(column.name, column.type);
     if (target === null) return [];
@@ -145,7 +145,7 @@ function commentTemplate(
  * output fields are the scalar and dynamic fields, never a vector nor a struct array field, which may hold an
  * embedding list. Request $meta explicitly so dynamic keys are included when outputFields is present.
  */
-export function milvusSelectQuery(path: readonly string[], columns: readonly ColumnSchema[]): string {
+export function milvusSelectQuery(path: readonly string[], columns: readonly DialectRequestColumn[]): string {
   const vectors = vectorColumns(columns);
   if (vectors.length === 0) {
     return `# Collection ${path[path.length - 1]} has no vector field, so there is nothing to search: this reads its entities.\n${milvusTableQuery(path)}`;
