@@ -22,6 +22,7 @@ import { requestReaderCorpus } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
 import { readWeaviateAgentRequest } from "../../src/language";
+import { readWeaviateAgentStatement } from "../../src/metadata-request";
 import { refusedRouteSentence, WEAVIATE_CONSOLE, WEAVIATE_ROUTES } from "../../src/routes";
 import admission from "../fixtures/legacy-admission.json" with { type: "json" };
 import legacy from "../fixtures/legacy-language.json" with { type: "json" };
@@ -90,6 +91,87 @@ const REFUSED_CLASSES: readonly string[] = [
 const EXAMPLE =
   'POST /v1/search/Article/bm25 {"query": "vector search", "where": {"path": ["category"], "operator": "Equal", "valueText": "alpha"}, "limit": 5, "returnMetadata": ["score"]}';
 
+const ID = "00000000-0000-4000-8000-000000000001";
+/** A where filter nesting `levels` levels of Not around one condition. */
+const nested = (levels: number): string => {
+  let filter = '{"operator": "Equal", "path": ["body"], "valueText": "x"}';
+  for (let level = 1; level < levels; level += 1) filter = `{"operator": "Not", "operands": [${filter}]}`;
+  return filter;
+};
+
+/**
+ * One request for each code the reader answers, in the order of the declared refusals: the grammar's rules, phase 0's
+ * rules, then agent mode's two. A request past the form's bound or blank never reaches the reader through Studio, but
+ * the reader still answers its rule, so the grammar's bounds and blank text are declared too. `Qx7` marks a part of
+ * a request a sentence could quote.
+ */
+const RULE_EXAMPLES: readonly (readonly [string, string])[] = [
+  ["empty", ""],
+  ["too-large", `GET /v1/meta ${"x".repeat(1_048_577)}`],
+  ["too-deep", `POST /v1/aggregate/Note {"tenant": ${"[".repeat(40)}${"]".repeat(40)}}`],
+  ["too-many-nodes", `POST /v1/aggregate/Note {"tenant": [${Array.from({ length: 4_100 }, () => "{}").join(", ")}]}`],
+  ["too-many-numbers", `POST /v1/aggregate/Note {"tenant": [${Array.from({ length: 262_145 }, () => "0").join(",")}]}`],
+  ["too-many-scalars", `POST /v1/aggregate/Note {"tenant": [${Array.from({ length: 32_769 }, () => '""').join(",")}]}`],
+  ["no-request", "// Qx7"],
+  ["second-request", "GET /v1/meta\nGET /v1/schema"],
+  ["comment-position", "GET /v1/meta\n# Qx7"],
+  ["unknown-method", "DELETE /v1/schema/Note"],
+  ["unknown-route", "GET /v1/batch"],
+  ["absolute-url", "GET http://127.0.0.1:8080/v1/meta"],
+  ["header-line", "GET /v1/meta\nAccept: text/plain"],
+  ["fragment", "GET /v1/meta#Qx7"],
+  ["query-key", "GET /v1/schema/Note?Qx7=1"],
+  ["query-value", "GET /v1/nodes?output=Qx7"],
+  ["path-template", "GET /v1/schema/{collection}"],
+  ["path-param", "GET /v1/schema/"],
+  ["body-not-allowed", "GET /v1/meta {}"],
+  ["body-required", "POST /v1/search/Note/bm25"],
+  ["malformed-json", 'POST /v1/aggregate/Note {"tenant": }'],
+  ["unterminated-string", 'POST /v1/aggregate/Note {"tenant": "Qx7'],
+  ["ellipsis", 'POST /v1/aggregate/Note {"tenant": ...}'],
+  ["trailing-comma", 'POST /v1/aggregate/Note {"tenant": "Qx7",}'],
+  ["duplicate-key", 'POST /v1/aggregate/Note {"tenant": "a", "tenant": "b"}'],
+  ["prototype-key", 'POST /v1/aggregate/Note {"__proto__": 1}'],
+  ["refused-key", 'POST /v1/aggregate/Note {"over": 1}'],
+  ["unknown-key", 'POST /v1/aggregate/Note {"Qx7": 1}'],
+  ["missing-key", "POST /v1/search/Note/bm25 {}"],
+  ["value-type", 'POST /v1/aggregate/Note {"tenant": 1}'],
+  ["integer", 'POST /v1/search/Note/bm25 {"query": "x", "limit": 0}'],
+  ["word", 'POST /v1/aggregate/Note {"returnMetrics": ["Qx7"]}'],
+  ["collection-name", "GET /v1/schema/Qx7-x"],
+  ["tenant-name", 'POST /v1/aggregate/Note {"tenant": "Qx7 x"}'],
+  ["property-name", 'POST /v1/aggregate/Note {"groupBy": "9Qx7"}'],
+  ["object-id", "GET /v1/objects/Note/Qx7"],
+  ["property-list", 'POST /v1/search/Note/bm25 {"query": "x", "returnProperties": []}'],
+  ["filter-depth", `POST /v1/aggregate/Note {"where": ${nested(9)}}`],
+  [
+    "filter-size",
+    `POST /v1/aggregate/Note {"where": {"operator": "ContainsAny", "path": ["tags"], "valueTextArray": [${Array.from({ length: 10_001 }, () => '"a"').join(",")}]}}`,
+  ],
+  ["filter-logical", 'POST /v1/aggregate/Note {"where": {"operator": "And", "operands": []}}'],
+  ["filter-condition", 'POST /v1/aggregate/Note {"where": {"operator": "Equal", "path": [], "valueText": "Qx7"}}'],
+  [
+    "geo-range",
+    `POST /v1/aggregate/Note {"where": {"operator": "WithinGeoRange", "path": ["place"], "valueGeoRange": {"geoCoordinates": {"latitude": 91, "longitude": 0}, "distance": {"max": 1}}}}`,
+  ],
+  ["row-bound", 'POST /v1/search/Note/bm25 {"query": "x", "limit": 1000, "offset": 1}'],
+  ["empty-query", 'POST /v1/search/Note/bm25 {"query": " "}'],
+  ["hybrid-alpha", 'POST /v1/search/Note/hybrid {"query": "x", "alpha": 0.5}'],
+  ["vector-name", 'POST /v1/search/Note/near-vector {"vector": [0.1], "targetVector": "9Qx7"}'],
+  ["certainty", 'POST /v1/search/Note/near-vector {"vector": [0.1], "certainty": 2}'],
+  ["query-vector", 'POST /v1/search/Note/near-vector {"vector": [[0.1]]}'],
+  ["aggregate-limit", 'POST /v1/aggregate/Note {"limit": 2}'],
+  ["objects-class", "GET /v1/objects"],
+  ["objects-paging", `GET /v1/objects?class=Note&after=${ID}&offset=1`],
+  ["metadata-only", "GET /v1/objects?class=Note"],
+  ["aggregate-shape", 'POST /v1/aggregate/Note {"groupBy": "body"}'],
+];
+
+/** The codes of the grammar's and phase 0's rules, each of which the legacy admission answered as `request`. */
+const RULE_CODES: ReadonlySet<string> = new Set(
+  RULE_EXAMPLES.map(([code]) => code).filter((code) => code !== "metadata-only" && code !== "aggregate-shape"),
+);
+
 describe("the confirmation gate's reading", () => {
   test("the gate reads the console's route classes: every route is a read, so no class asks", () => {
     // Under the console-route reader Studio reads the class of the one route a statement matches, with the console's
@@ -123,13 +205,15 @@ describe("the request form and its reader", () => {
   });
 
   test("the admission is the provider's reader, plus a length the agent's contract names", () => {
-    // Every request is admitted or refused as the legacy admission did, by the legacy code.
+    // Every request is admitted or refused as the legacy admission did, by the legacy code, except that a request the
+    // legacy admission refused as `request`, a grammar or phase 0 rule, is refused by the code of that rule.
     expect(createHash("sha256").update(JSON.stringify(corpus)).digest("hex")).toBe(admission.corpusSha256);
     expect(admission.verdicts).toHaveLength(corpus.length);
+    const legacyCode = (code: string): string => (RULE_CODES.has(code) ? "request" : code);
     const differing = corpus.flatMap((request, index) => {
       const verdict = admission.verdicts[index] as readonly unknown[];
       const reading = admit(request);
-      const same = reading.admitted ? verdict[0] === 1 : verdict[0] === 0 && verdict[1] === reading.refusal;
+      const same = reading.admitted ? verdict[0] === 1 : verdict[0] === 0 && verdict[1] === legacyCode(reading.refusal);
       return same ? [] : [{ request, legacy: verdict, reading }];
     });
     expect(differing).toEqual([]);
@@ -172,40 +256,68 @@ describe("the request form and its reader", () => {
   test("every code the reader answers is declared, and every declared code is one it answers", () => {
     const declared = form.readerRefusals.answered.map((refusal) => refusal.code);
     const answered = new Set<string>();
-    for (const request of corpus) {
-      if (admitDeclaredRequest(form, request) !== null) continue;
+    // The corpus through the form's steps, then each rule's request straight to the reader, past the form's bound
+    // and blank included.
+    const read = [
+      ...corpus.filter((request) => admitDeclaredRequest(form, request) === null),
+      ...RULE_EXAMPLES.map(([, request]) => request),
+    ];
+    for (const request of read) {
       const reading = readWeaviateAgentRequest(request);
       if (!reading.admitted) answered.add(reading.refusal);
     }
     expect([...answered].sort()).toEqual([...declared].sort());
-    expect(declared.sort()).toEqual(["aggregate-shape", "metadata-only", "request"]);
+    expect(declared).toEqual(RULE_EXAMPLES.map(([code]) => code));
+  });
+
+  test("each rule the reader reads by answers its own code, and the record keeps the rule's own sentence", () => {
+    for (const [code, request] of RULE_EXAMPLES) {
+      expect([code, readWeaviateAgentRequest(request)]).toEqual([code, { admitted: false, refusal: code }]);
+      // Through Studio's admission: a request the form admits reaches the reader and answers the same code.
+      if (request.length <= form.maxCharacters && request.trim() !== "") {
+        expect([code, admit(request)]).toEqual([code, { admitted: false, refusal: code }]);
+      }
+      // The record reads the same request with the same reader and refuses it with the rule's own sentence, which
+      // names the part of the request it refuses.
+      const reading = readWeaviateAgentStatement(request);
+      expect(reading.ok).toBe(false);
+      if (!reading.ok) expect(reading.code).toBe(code as never);
+    }
+    expect(readWeaviateAgentStatement('POST /v1/aggregate/Note {"Qx7": 1}')).toMatchObject({
+      message:
+        'The body takes no key "Qx7": Weaviate reads where, tenant, groupBy, limit, returnMetrics there and nothing else.',
+    });
   });
 
   test("a declared sentence quotes no part of the request and ends as the legacy refusals of agent mode did", () => {
     const reads = legacy.reads;
-    const [request, metadataOnly, aggregateShape] = ["request", "metadata-only", "aggregate-shape"].map(
-      (code) => form.readerRefusals.answered.find((refusal) => refusal.code === code)?.sentence ?? "",
-    );
+    const sentence = (code: string): string =>
+      form.readerRefusals.answered.find((refusal) => refusal.code === code)?.sentence ?? "";
     // The legacy metadata-only sentence opened with the request's method and route template; the declared one opens
     // with the request, and keeps every other word.
-    expect(metadataOnly).toBe(
+    expect(sentence("metadata-only")).toBe(
       `The request answers stored objects, their properties or their vectors, which agent mode does not read. ${reads} Nothing was sent.`,
     );
     // The legacy aggregate sentence named the key it refused; the declared one names every other key.
-    expect(aggregateShape).toBe(
+    expect(sentence("aggregate-shape")).toBe(
       'An agent\'s aggregate counts a whole collection or tenant, so it takes "tenant" and "returnMetrics" only; any other key counts by stored values. Nothing was sent.',
     );
-    // The legacy request refusal was the console's own sentence for the rule; the declared one says which rules
-    // refuse and what agent mode reads.
-    expect(request).toEndWith(` ${reads} Nothing was sent.`);
+    // A rule's sentence is the rule, then what agent mode reads.
+    expect(sentence("hybrid-alpha")).toBe(
+      `alpha must be 0 in this console: any other value makes Weaviate embed the query text with the collection's vectorizer, which sends it to a model provider. Write "alpha": 0 for a keyword-only hybrid search. ${reads} Nothing was sent.`,
+    );
+    for (const code of RULE_CODES) expect([code, sentence(code)]).toEqual([code, expect.stringMatching(/\S/)]);
+    for (const code of RULE_CODES) expect(sentence(code)).toEndWith(` ${reads} Nothing was sent.`);
     // The failed refusal's code is its own: the SDK refuses a failed code an answered refusal repeats.
     expect(form.readerRefusals.failed).toEqual({
       code: "unreadable",
       sentence: `The request could not be read. ${reads} Nothing was sent.`,
     });
+    // No sentence carries a name, a key or a value of the requests that are refused by its code.
     for (const refusal of form.readerRefusals.answered) {
-      expect(refusal.sentence).not.toContain("Note");
-      expect(refusal.sentence).not.toContain("groupBy");
+      for (const part of ["Note", "Qx7", '"tenant" is given', "1001", "10001", "0.5"]) {
+        expect([refusal.code, refusal.sentence.includes(part)]).toEqual([refusal.code, false]);
+      }
     }
   });
 });

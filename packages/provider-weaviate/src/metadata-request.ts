@@ -19,11 +19,21 @@
  * the server proves before every agent request (the provider's `metadata-read.ts`); this is what lets the model read
  * why it was refused, before anything is sent.
  */
-import { RequestRefusal } from "@libredb/provider-sdk/console";
+import { ConsoleRefusal, type ConsoleRefusalCode } from "@libredb/provider-sdk/console";
 import type { WeaviateConsoleOp } from "./ops";
-import { parseWeaviateRequest, type WeaviatePlan, weaviatePhase0 } from "./request";
+import {
+  parseWeaviateRequest,
+  type WeaviatePhase0Rule,
+  type WeaviatePlan,
+  WeaviateRuleRefusal,
+  weaviatePhase0,
+} from "./request";
 
-export type WeaviateAgentRefusalCode = "request" | "metadata-only" | "aggregate-shape";
+/**
+ * The code a refused agent request is answered by: the rule it broke, the grammar's (`ConsoleRefusalCode`) or phase
+ * 0's (`WeaviatePhase0Rule`), or one of agent mode's two.
+ */
+export type WeaviateAgentRefusalCode = ConsoleRefusalCode | WeaviatePhase0Rule | "metadata-only" | "aggregate-shape";
 
 export type WeaviateAgentReading =
   | { readonly ok: true; readonly plan: WeaviatePlan }
@@ -59,14 +69,20 @@ export const WEAVIATE_AGENT_SENTENCES = {
     `An agent's aggregate counts a whole collection or tenant, so it takes "tenant" and "returnMetrics" only; "${key}" counts by stored values. Nothing was sent.`,
 } as const;
 
-/** One agent request read: the console's own reading, then the agent's rules. Never sends anything. */
+/**
+ * One agent request read: the console's own reading, then the agent's rules. Never sends anything. A refusal answers
+ * the code of the rule it broke and that rule's own sentence, which may name the part of the request it refuses: the
+ * record raises the sentence, while Studio's admission answers the code with the sentence the manifest declares for it.
+ */
 export function readWeaviateAgentStatement(text: string): WeaviateAgentReading {
   let plan: WeaviatePlan;
   try {
     plan = weaviatePhase0(parseWeaviateRequest(text));
   } catch (error) {
-    if (!(error instanceof RequestRefusal)) throw error;
-    return { ok: false, code: "request", message: error.message };
+    // A refusal that names no rule, or any other throw, is a defect of the package, never a verdict.
+    if (error instanceof ConsoleRefusal) return { ok: false, code: error.reason, message: error.message };
+    if (error instanceof WeaviateRuleRefusal) return { ok: false, code: error.rule, message: error.message };
+    throw error;
   }
   const route = plan.route;
   if (!WEAVIATE_AGENT_OPS.has(route.op)) {

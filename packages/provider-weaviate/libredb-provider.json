@@ -174,8 +174,208 @@
               },
               "answered": [
                 {
-                  "code": "request",
-                  "sentence": "The request is refused by the console's own rules, which refuse every write, every route the console does not run and every key, name or body it does not read. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                  "code": "empty",
+                  "sentence": "The console text is empty: write a request line, a method and a route, and its JSON body. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "too-large",
+                  "sentence": "The text is above the console's bound of 1048576 bytes. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "too-deep",
+                  "sentence": "The body nests objects and arrays deeper than the console's bound of 32. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "too-many-nodes",
+                  "sentence": "The body holds more than 4096 objects, arrays and values, the console's bound. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "too-many-numbers",
+                  "sentence": "The body holds more than 262144 numbers in its lists of numbers, the console's bound. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "too-many-scalars",
+                  "sentence": "The body holds more than 32768 strings in its lists of strings, the console's bound. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "no-request",
+                  "sentence": "The text holds only comments: write a request line after them. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "second-request",
+                  "sentence": "The text holds a second request line: run one request at a time. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "comment-position",
+                  "sentence": "A # comment is accepted only before the request line. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "unknown-method",
+                  "sentence": "The request names a method this console does not send: it sends GET and POST only, so every write and change is refused. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "unknown-route",
+                  "sentence": "The request names a route this console does not run: it runs Weaviate's read requests only, and refuses every write, batch, backup, user and role route, GraphQL written by hand and every search that sends text or media to a model provider. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "absolute-url",
+                  "sentence": "A request names a route only, never a scheme or a host: the connection supplies both. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "header-line",
+                  "sentence": "A header line is not accepted: the connection supplies every header. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "fragment",
+                  "sentence": "A route takes no # fragment. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "query-key",
+                  "sentence": "The query string holds a key its route does not take, an empty key or a key given twice. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "query-value",
+                  "sentence": "The query string gives a key a value it does not take. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "path-template",
+                  "sentence": "The route holds a brace-enclosed segment: replace it with its value. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "path-param",
+                  "sentence": "A path parameter is empty, not valid percent-encoding, or not a value its route takes. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "body-not-allowed",
+                  "sentence": "The route takes no body. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "body-required",
+                  "sentence": "The route needs a JSON body. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "malformed-json",
+                  "sentence": "The body is not JSON. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "unterminated-string",
+                  "sentence": "A string is not closed before the end of its line. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "ellipsis",
+                  "sentence": "Replace ... with the values it stands for: the console runs the text as written. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "trailing-comma",
+                  "sentence": "Remove the comma before the closing bracket: JSON allows no trailing comma. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "duplicate-key",
+                  "sentence": "A key is given twice in one object. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "prototype-key",
+                  "sentence": "The key __proto__ is not accepted. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "refused-key",
+                  "sentence": "The body holds a key this console refuses: generative search and reranking send the results to a model provider, and grouped search, aggregate over a search and returning cross-references are outside this console. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "unknown-key",
+                  "sentence": "The body holds a key Weaviate does not read at that place: each object of a request takes the keys its schema declares and nothing else. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "missing-key",
+                  "sentence": "An object of the body leaves out a key it requires. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "value-type",
+                  "sentence": "A value of the request is not of the type its key takes. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "integer",
+                  "sentence": "A value of the request is not an integer written as one, within the bounds its key takes. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "word",
+                  "sentence": "A value of the request is not one of the words its key takes. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "collection-name",
+                  "sentence": "A collection or alias name starts with a letter and holds only letters, digits and _, at most 255 characters. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "tenant-name",
+                  "sentence": "A tenant name holds only letters, digits, - and _, 1 to 64 characters. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "property-name",
+                  "sentence": "A property name starts with a letter or _ and holds only letters, digits and _. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "object-id",
+                  "sentence": "An object id is a UUID: Weaviate's object ids are UUIDs. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "property-list",
+                  "sentence": "A property list holds 1 to 256 properties, each named once. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "filter-depth",
+                  "sentence": "A where filter nests filters at most 8 levels deep. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "filter-size",
+                  "sentence": "A where filter holds at most 256 conditions in at most 65536 bytes, and a value list at most 10000 entries. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "filter-logical",
+                  "sentence": "And and Or take one or more operands and Not exactly one, never a path or a value. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "filter-condition",
+                  "sentence": "A filter operator other than And, Or and Not takes a path of property or class names and exactly one value key, never operands: WithinGeoRange with valueGeoRange alone, and IsNull with valueBoolean. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "geo-range",
+                  "sentence": "A geo range takes a latitude from -90 to 90, a longitude from -180 to 180 and a distance that is not negative. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "row-bound",
+                  "sentence": "A request asks for at most 1000 rows: its limit plus its offset. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "empty-query",
+                  "sentence": "A keyword search needs words: its query is empty. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "hybrid-alpha",
+                  "sentence": "alpha must be 0 in this console: any other value makes Weaviate embed the query text with the collection's vectorizer, which sends it to a model provider. Write \"alpha\": 0 for a keyword-only hybrid search. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "vector-name",
+                  "sentence": "targetVector takes a Weaviate vector name, which starts with a letter or _ and holds only letters, digits and _. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "certainty",
+                  "sentence": "A search takes distance or certainty, not both, and certainty takes a number from 0 to 1. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "query-vector",
+                  "sentence": "vector takes one dense vector: a list of 1 to 65536 numbers. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "aggregate-limit",
+                  "sentence": "limit bounds the groups of a groupBy; an aggregate without groupBy has one row. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "objects-class",
+                  "sentence": "GET /v1/objects needs ?class=<collection>: without it Weaviate answers no objects. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
+                },
+                {
+                  "code": "objects-paging",
+                  "sentence": "after pages by id, so it takes neither offset nor sort, and order needs sort. Agent mode on Weaviate reads metadata only: GET /v1/meta, /v1/schema, /v1/schema/{collection}, its shards, tenants and one tenant, /v1/aliases and one alias, /v1/nodes and /v1/nodes/{collection}, and POST /v1/aggregate/{collection} for a count. Nothing was sent."
                 },
                 {
                   "code": "metadata-only",
@@ -1098,7 +1298,7 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "ef96e92e1b6087f95d5547c3624e68f33342d2deceebb3825a277f41b5aa4c1a",
+          "languageSha256": "e2ca14f982613014d599e49259f6fbbb8e25e05c2501cc5f5d0ca5510fadc752",
           "connectionFieldClasses": []
         },
         "reasons": {

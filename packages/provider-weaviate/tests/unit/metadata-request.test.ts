@@ -107,33 +107,38 @@ describe("refused before anything is sent", () => {
     );
   });
 
-  const console: readonly [string, string][] = [
-    ["POST /v1/graphql {}", "a GraphQL request"],
-    ['POST /v1/search/Note/near-text {"query": ["x"]}', "a search that sends its text or media to a model provider"],
-    ['POST /v1/search/Note/hybrid {"query": "x", "alpha": 0.5}', "alpha must be 0"],
-    ['POST /v1/search/Note/bm25 {"query": "x", "singlePrompt": "say"}', "singlePrompt"],
-    ["POST /v1/objects {}", "an object write"],
-    ["DELETE /v1/schema/Note", "a schema, tenant, index or alias change"],
-    ["GET /v1/users/own-info", "a user, role or permission route"],
-    ["GET /v1/backups/filesystem", "a backup route"],
-    ["GET /v1/replication/replicate", "a replication route"],
-    ["GET /v1/.well-known/ready", "a health or readiness route"],
-    ['POST /v1/aggregate/Note {"over": 1}', "over"],
-    ['POST /v1/aggregate/Note {"unknown": 1}', "unknown"],
-    ["GET /v1/meta\nGET /v1/schema", ""],
+  // Each is refused by the code of the rule it breaks, the grammar's own or phase 0's, with the rule's own sentence.
+  const console: readonly [string, string, string][] = [
+    ["POST /v1/graphql {}", "a GraphQL request", "unknown-route"],
+    [
+      'POST /v1/search/Note/near-text {"query": ["x"]}',
+      "a search that sends its text or media to a model provider",
+      "unknown-route",
+    ],
+    ['POST /v1/search/Note/hybrid {"query": "x", "alpha": 0.5}', "alpha must be 0", "hybrid-alpha"],
+    ['POST /v1/search/Note/bm25 {"query": "x", "singlePrompt": "say"}', "singlePrompt", "refused-key"],
+    ["POST /v1/objects {}", "an object write", "unknown-route"],
+    ["DELETE /v1/schema/Note", "a schema, tenant, index or alias change", "unknown-method"],
+    ["GET /v1/users/own-info", "a user, role or permission route", "unknown-route"],
+    ["GET /v1/backups/filesystem", "a backup route", "unknown-route"],
+    ["GET /v1/replication/replicate", "a replication route", "unknown-route"],
+    ["GET /v1/.well-known/ready", "a health or readiness route", "unknown-route"],
+    ['POST /v1/aggregate/Note {"over": 1}', "over", "refused-key"],
+    ['POST /v1/aggregate/Note {"unknown": 1}', "unknown", "unknown-key"],
+    ["GET /v1/meta\nGET /v1/schema", "", "second-request"],
   ];
-  for (const [text, words] of console) {
+  for (const [text, words, code] of console) {
     test(`the console's own reading refuses ${JSON.stringify(text.split("\n")[0])}`, () => {
       const reading = readWeaviateAgentStatement(text);
       expect(reading.ok).toBe(false);
       if (reading.ok) return;
-      expect(reading.code).toBe("request");
+      expect(reading.code).toBe(code as never);
       expect(reading.message).toContain(words);
     });
   }
 
   test("a text past the console's byte bound is refused by the console's own reading", () => {
     const reading = readWeaviateAgentStatement(`GET /v1/meta ${"x".repeat(1_048_577)}`);
-    expect(reading.ok).toBe(false);
+    expect(reading).toMatchObject({ ok: false, code: "too-large" });
   });
 });
