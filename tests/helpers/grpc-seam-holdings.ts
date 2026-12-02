@@ -6,13 +6,16 @@
  * it skips through `heldByAnotherGuard`. Every other gRPC seam guard reads its own row's `held` from here, so the files one guard
  * holds and the files the etcd guard skips are the same list by construction. A new gRPC provider adds its row here
  * and edits no other provider's guard.
+ *
+ * The transport row holds the transport's code, packages/provider-sdk/src/grpc/ (the SDK's gRPC entry), its binding
+ * for the legacy gRPC engines, src/lib/db/grpc/, and the tests and helpers of both.
  */
 
 /** One gRPC seam guard's share of the repository. */
 export interface GrpcSeamHolding {
   /** Files this row's own guard holds, which tests/unit/db/etcd/seam-guard.test.ts skips; empty for etcd, whose guard is the repository-wide default. */
   readonly held: readonly RegExp[];
-  /** The source files of this row that import src/lib/db/grpc/, held exactly by tests/unit/db/grpc/seam-guard.test.ts (G5). */
+  /** The source files of this row that import the binding src/lib/db/grpc/, held exactly by tests/unit/db/grpc/seam-guard.test.ts (G5). */
   readonly transportImporters: readonly string[];
   /** The provider directory the "no third copy" TLS check reads (G10); absent for the transport row. */
   readonly providerDirectory?: string;
@@ -20,7 +23,13 @@ export interface GrpcSeamHolding {
 
 export const GRPC_SEAM_HOLDINGS: Readonly<Record<string, GrpcSeamHolding>> = {
   transport: {
-    held: [/^src\/lib\/db\/grpc\//, /^tests\/unit\/db\/grpc\//, /^tests\/helpers\/grpc-/],
+    held: [
+      /^packages\/provider-sdk\/src\/grpc\//,
+      /^packages\/provider-sdk\/tests\/grpc\//,
+      /^src\/lib\/db\/grpc\//,
+      /^tests\/unit\/db\/grpc\//,
+      /^tests\/helpers\/grpc-/,
+    ],
     transportImporters: [],
   },
   etcd: {

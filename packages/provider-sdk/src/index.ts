@@ -12,6 +12,9 @@
  * `ValueTag` reaches this entry through the manifest and the values entries, as the one binding the manifest types
  * declare.
  * Studio's core imports a subpath, never this entry, since this entry also carries the manifest validator.
+ * Two subpaths are not carried here: `@libredb/provider-sdk/testing`, the test transport, and
+ * `@libredb/provider-sdk/grpc`, the gRPC channel, which loads grpc-js, an optional peer dependency, so a package that
+ * imports this entry needs no gRPC driver installed.
  */
 export * from "./calls";
 export * from "./errors";
