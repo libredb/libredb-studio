@@ -50,7 +50,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   oxia: Object.freeze(["host", "port", "password", "database", "dataServers", "allowInsecureAuth"] as const),
   postgres: Object.freeze(["host", "port", "user", "password", "database"] as const),
   prometheus: Object.freeze(["host", "port", "user", "password"] as const),
-  rabbitmq: Object.freeze(["host", "port", "user", "password", "amqpPort", "apiPath", "allowInsecureAuth"] as const),
   redis: Object.freeze(["host", "port", "user", "password", "database"] as const),
   s3: Object.freeze(["host", "port", "user", "password", "database", "region", "allowInsecureAuth"] as const),
   snmp: Object.freeze(["host", "port", "password", "allowInsecureAuth"] as const),
@@ -111,21 +110,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   oxia: Object.freeze([] as const),
   postgres: Object.freeze([] as const),
   prometheus: Object.freeze([] as const),
-  rabbitmq: Object.freeze([
-    Object.freeze({
-      name: "amqpPort",
-      class: "identity",
-      cacheKey: false,
-      resolvable: true,
-      fingerprint: true,
-      agentIdentity: true,
-      dialog: Object.freeze({
-        control: Object.freeze({ kind: "text", typing: "unchecked", monospace: true, numeric: true }),
-        save: "typed",
-        icon: "server",
-      }),
-    }),
-  ] as const),
   redis: Object.freeze([] as const),
   s3: Object.freeze([] as const),
   snmp: Object.freeze([] as const),
@@ -187,7 +171,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   oxia: null,
   postgres: null,
   prometheus: null,
-  rabbitmq: null,
   redis: null,
   s3: null,
   snmp: null,
@@ -230,14 +213,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   oxia: Object.freeze({ user: "Oxia has no user name: clear User. A bearer token goes under Token." }),
   postgres: Object.freeze({}),
   prometheus: Object.freeze({}),
-  rabbitmq: Object.freeze({
-    database:
-      "RabbitMQ connections take no Database: Studio discovers the virtual hosts from the management API. Clear the field; nothing was sent.",
-    namespaces:
-      "RabbitMQ connections take no Namespaces: Studio discovers the virtual hosts from the management API. Clear the field; nothing was sent.",
-    tlsServerName:
-      "RabbitMQ connections take no TLS server name: the certificate is always checked against Host. Clear the field; nothing was sent.",
-  }),
   redis: Object.freeze({}),
   s3: Object.freeze({}),
   snmp: Object.freeze({}),
@@ -280,15 +255,6 @@ export const BUNDLED_CREDENTIAL_WARNINGS = Object.freeze({
       access: Object.freeze([] as const),
       message:
         "This token declares no expiry, so it stays valid until the identity provider's signing key changes, and Oxia has no authorization, so it reads and writes every namespace. Prefer a token with an expiry.",
-    }),
-  ] as const),
-  rabbitmq: Object.freeze([
-    Object.freeze({
-      kind: "pair",
-      user: "guest",
-      password: "guest",
-      message:
-        "guest/guest is RabbitMQ's default administrator, which the official Docker image accepts from any host; create a user for Studio (studio-reader) instead.",
     }),
   ] as const),
   s3: Object.freeze([

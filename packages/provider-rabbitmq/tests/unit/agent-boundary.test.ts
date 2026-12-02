@@ -1,7 +1,7 @@
 /**
- * The agent read's boundary test, from the captures of tests/fixtures/<version>/agent-boundary/ (each recorded by the
- * run.sh beside Studio's copy of the capture, under tests/fixtures/rabbitmq, against a fresh digest-pinned broker, as a user tagged management with no configure and no
- * write permission and a read pattern of every name).
+ * The agent read's boundary test, from the captures of tests/fixtures/<version>/agent-boundary/ (each recorded by
+ * Studio's legacy writer on the broker the run.sh beside it starts, a fresh digest-pinned broker, as a user tagged
+ * management with no configure and no write permission and a read pattern of every name; tests/fixtures/README.md).
  *
  * The positive control: each take and purge the agent's closed table never sends, sent raw by that user past every
  * Studio check, removes messages, so a read permission is no boundary. The boundary: the provider's agent read leaves

@@ -13,7 +13,6 @@ import { NETCONFRPC_SERVER_PACK } from "@/lib/agent/languages/netconfrpc/server"
 import { OPCUAREAD_SERVER_PACK } from "@/lib/agent/languages/opcuaread/server";
 import { OXIACLI_SERVER_PACK } from "@/lib/agent/languages/oxiacli/server";
 import { PROMQL_SERVER_PACK } from "@/lib/agent/languages/promql/server";
-import { RABBITREAD_SERVER_PACK } from "@/lib/agent/languages/rabbitread/server";
 import { REDISCLI_SERVER_PACK } from "@/lib/agent/languages/rediscli/server";
 import { S3API_SERVER_PACK } from "@/lib/agent/languages/s3api/server";
 import { SNMPGET_SERVER_PACK } from "@/lib/agent/languages/snmpget/server";
@@ -31,7 +30,6 @@ export const LEGACY_LANGUAGE_SERVER_PACKS = Object.freeze({
   opcuaread: OPCUAREAD_SERVER_PACK,
   oxiacli: OXIACLI_SERVER_PACK,
   promql: PROMQL_SERVER_PACK,
-  rabbitread: RABBITREAD_SERVER_PACK,
   rediscli: REDISCLI_SERVER_PACK,
   s3api: S3API_SERVER_PACK,
   snmpget: SNMPGET_SERVER_PACK,

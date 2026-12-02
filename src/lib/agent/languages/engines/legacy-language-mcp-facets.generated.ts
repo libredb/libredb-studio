@@ -8,7 +8,6 @@ import { KUBECTL_MCP_FACET } from "@/lib/agent/languages/kubectl/mcp";
 import { LIBREDBKV_MCP_FACET } from "@/lib/agent/languages/libredbkv/mcp";
 import { MONGO_MCP_FACET } from "@/lib/agent/languages/mongo/mcp";
 import { OPCUAREAD_MCP_FACET } from "@/lib/agent/languages/opcuaread/mcp";
-import { RABBITREAD_MCP_FACET } from "@/lib/agent/languages/rabbitread/mcp";
 import { REDISCLI_MCP_FACET } from "@/lib/agent/languages/rediscli/mcp";
 import { S3API_MCP_FACET } from "@/lib/agent/languages/s3api/mcp";
 import { SNMPGET_MCP_FACET } from "@/lib/agent/languages/snmpget/mcp";
@@ -26,7 +25,6 @@ export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
   opcuaread: OPCUAREAD_MCP_FACET,
   oxiacli: null,
   promql: null,
-  rabbitread: RABBITREAD_MCP_FACET,
   rediscli: REDISCLI_MCP_FACET,
   s3api: S3API_MCP_FACET,
   snmpget: SNMPGET_MCP_FACET,

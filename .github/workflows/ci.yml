@@ -354,7 +354,7 @@ jobs:
           IMAGE_NODE: ${{ steps.image-node.outputs.version }}
         run: |
           test "$(node --version)" = "v$IMAGE_NODE"
-          NODE_TRANSPORT_NODES="$(command -v node)" bun tests/run-tests.ts tests/unit/db/http/node-transport-runtimes.test.ts packages/provider-sdk/tests/net/request-runtimes.test.ts tests/unit/db/s3/client-wire.test.ts tests/unit/db/rabbitmq/dial-runtimes.test.ts packages/provider-mqtt/tests/unit/dial-runtimes.test.ts tests/unit/db/snowflake/key-runtimes.test.ts tests/integration/db/redis-driver.test.ts tests/unit/lib/shutdown-drain-runtimes.test.ts tests/unit/lib/provider-host/node-builtins-runtimes.test.ts tests/unit/scripts/providers-lock.test.ts
+          NODE_TRANSPORT_NODES="$(command -v node)" bun tests/run-tests.ts tests/unit/db/http/node-transport-runtimes.test.ts packages/provider-sdk/tests/net/request-runtimes.test.ts tests/unit/db/s3/client-wire.test.ts packages/provider-rabbitmq/tests/unit/dial-runtimes.test.ts packages/provider-mqtt/tests/unit/dial-runtimes.test.ts tests/unit/db/snowflake/key-runtimes.test.ts tests/integration/db/redis-driver.test.ts tests/unit/lib/shutdown-drain-runtimes.test.ts tests/unit/lib/provider-host/node-builtins-runtimes.test.ts tests/unit/scripts/providers-lock.test.ts
 
       - name: Upload coverage artifact
         # always(): keep the lcov available for debugging when coverage:check
@@ -694,24 +694,33 @@ jobs:
           USER_EMAIL: user@libredb.org
           USER_PASSWORD: test-user
 
-      # The RabbitMQ provider's read-only check (#1656): every provider surface against a fresh 4.3.6 broker, the
+      # The RabbitMQ provider's read-only check (#1656): RabbitMQ is served from its provider package, so the check
+      # drives a Studio server over HTTP against a fresh 4.3.6 broker, importing nothing of Studio
+      # (packages/provider-rabbitmq/tests/live/rabbitmq-live.ts): every editor surface over Studio's routes, the
       # broker's own take counters compared before and after, and one control take that must move them. It runs after
       # the functional smoke on purpose: the steps run in order with no `if:`, so a red oracle cannot hide the
-      # PostgreSQL result. The broker serves this run alone, so the broker-wide counters are compared too. The image
-      # reference is database-compose.yml's `rabbitmq` service's, and tests/unit/db/rabbitmq/live-environment.test.ts
-      # holds the two equal. The passwords are made for this run and never leave it. The wait asks the management API
-      # before it runs the CLI: the image's HOME is /var/lib/rabbitmq, so a `docker exec` CLI that ran before the
-      # server would write the Erlang cookie there as root, and the server, running as rabbitmq, could not read it.
+      # PostgreSQL result, and the server starts from the build that step left in .next. The broker serves this run
+      # alone, so the broker-wide counters are compared too. The image reference is the package manifest's tested 4.3.6
+      # image, and the live check holds the digest exported here equal to it. The passwords are made for this run and
+      # never leave it. The wait asks the management API before it runs the CLI: the image's HOME is
+      # /var/lib/rabbitmq, so a `docker exec` CLI that ran before the server would write the Erlang cookie there as
+      # root, and the server, running as rabbitmq, could not read it.
       - name: RabbitMQ read-only check
         run: |
+          if [ ! -f .next/BUILD_ID ]; then
+            echo "NOT MEASURED: .next/BUILD_ID is missing, so the functional smoke step left no Studio build to serve the package."
+            exit 1
+          fi
+          fixture="$PWD/packages/provider-rabbitmq/tests/fixtures/docker"
           image="rabbitmq:4.3.6-management@sha256:8dd6e3570ddaa2ef82a6c3a8950e79c1f73893adfbdddbc374fc1f1ac8a0f5dd"
           export RABBITMQ_LIVE_DIGEST="${image#*@}"
           export RABBITMQ_LIVE_ADMIN_PASSWORD="$(openssl rand -hex 16)"
           export RABBITMQ_LIVE_FIXTURE_PASSWORD="$(openssl rand -hex 16)"
-          trap 'docker rm -f libredb-ci-rabbitmq > /dev/null' EXIT
-          docker run -d --name libredb-ci-rabbitmq --ulimit nofile=65536:65536 \
+          server=""
+          trap '[ -z "$server" ] || kill "$server" 2> /dev/null; docker rm -f libredb-ci-rabbitmq > /dev/null' EXIT
+          docker run -d --name libredb-ci-rabbitmq --memory 1g --ulimit nofile=65536:65536 \
             -e RABBITMQ_DEFAULT_USER=libredb-admin -e RABBITMQ_DEFAULT_PASS="$RABBITMQ_LIVE_ADMIN_PASSWORD" \
-            -v "$PWD/docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro" \
+            -v "$fixture/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro" \
             -p 127.0.0.1:5672:5672 -p 127.0.0.1:15672:15672 -p 127.0.0.1:15692:15692 "$image"
           ready=""
           end=$((SECONDS + 60))
@@ -728,8 +737,39 @@ jobs:
             docker logs --tail 50 libredb-ci-rabbitmq
             exit 1
           fi
-          bun tests/live/rabbitmq-seed.ts
-          bun tests/live/rabbitmq-read-only.ts --dedicated
+          bun packages/provider-rabbitmq/tests/live/rabbitmq-seed.ts
+
+          # The server's credentials are made for this run and never leave it.
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export ADMIN_EMAIL=admin@libredb.org
+          admin_secret="$(openssl rand -hex 16)"
+          export ADMIN_PASSWORD="$admin_secret"
+          export USER_EMAIL=user@libredb.org
+          export USER_PASSWORD="$(openssl rand -hex 16)"
+          PORT=3031 node scripts/next-with-seed-assets.mjs start > "$RUNNER_TEMP/rabbitmq-studio.log" 2>&1 &
+          server=$!
+          up=""
+          end=$((SECONDS + 120))
+          while [ "$SECONDS" -lt "$end" ]; do
+            if curl -fsS -o /dev/null http://127.0.0.1:3031/api/health; then
+              up=yes
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$up" ]; then
+            echo "NOT MEASURED: Studio did not answer /api/health on 127.0.0.1:3031 within 120 s, so the live check never ran."
+            tail -n 50 "$RUNNER_TEMP/rabbitmq-studio.log"
+            exit 1
+          fi
+
+          # --strict, because a run that is not --dedicated would leave the broker-wide counters unmeasured and the
+          # step green; in CI an item that cannot run is a failure.
+          LIBREDB_LIVE_BASE_URL=http://127.0.0.1:3031 \
+          LIBREDB_LIVE_ADMIN_EMAIL="$ADMIN_EMAIL" \
+          LIBREDB_LIVE_ADMIN_PASSWORD="$admin_secret" \
+          LIBREDB_LIVE_BLOCKS_PRIVATE_HOSTS=false \
+            bun packages/provider-rabbitmq/tests/live/rabbitmq-live.ts --dedicated --strict
 
       - name: MongoDB agent read-only live check
         # The agent's MongoDB read-only profile against real servers, through the production factory (#1614): the

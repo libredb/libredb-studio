@@ -75,15 +75,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     historyMask: null,
     generators: null,
   }),
-  rabbitmq: Object.freeze({
-    tabType: "rabbitmq",
-    offersColumnProfiling: false,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
-    offersSqlExport: false,
-    historyMask: null,
-    generators: null,
-  }),
   redis: Object.freeze({
     tabType: "redis",
     offersColumnProfiling: false,
@@ -126,7 +117,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   opcua: Object.freeze({ monacoId: "json" }),
   oxia: Object.freeze({ monacoId: "oxia" }),
   promql: Object.freeze({ monacoId: "promql" }),
-  rabbitmq: Object.freeze({ monacoId: "json" }),
   redis: Object.freeze({ monacoId: "redis" }),
   s3: Object.freeze({ monacoId: "s3" }),
   snmp: Object.freeze({ monacoId: "json" }),

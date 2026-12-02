@@ -66,7 +66,7 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data", () => {
+  test("the grants equal the legacy register row, and the reasons but the statementRead doc path, but the digest of the package's own language data", () => {
     const stated = engine?.grants;
     if (stated === undefined || engine?.statementLanguageData == null)
       throw new Error("The manifest states no grants or no language data.");
@@ -78,10 +78,15 @@ describe("the manifest", () => {
       .digest("hex");
     expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
-    // The reasons keep the legacy paths until the switch rewrites them with the package's doc; the digest's own reason
-    // names what its review covered.
+    // The reasons are the legacy row's but one: statementRead names the package's doc in place of the legacy one. The
+    // digest's own reason names what its review covered.
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons);
+    expect(reasons).toEqual({
+      ...legacyRow.reasons,
+      statementRead:
+        "Opened on its own: run_rabbitmq_read runs under the boundary agent mode uses, the provider's structural closed table (a read client that encodes no take, publish, purge or declare, the stream-only type check before any frame and the `x-stream-offset` 406 backstop), answered metadata only, each message's offset and body size; message values stay withheld (packages/provider-rabbitmq/docs/rabbitmq.md, \"Agent mode and MCP\"; backlog B108).",
+    });
+    expect(reasons.statementRead).not.toBe(legacyRow.reasons.statementRead);
     expect(reviewed).toStartWith("RabbitMQ: the request form's rules");
     expect(reviewed).toContain("the provider's structural closed table");
     expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);

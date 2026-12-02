@@ -212,3 +212,24 @@ test("milvus lives in the package layout with its language as data", () => {
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "milvusrpc"))).toBe(false);
 });
+
+test("rabbitmq lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-rabbitmq", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["rabbitmq", "rabbitread"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("rabbitmq");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["rabbitmq"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "rabbitmq")).toMatchObject({
+    type: "rabbitmq",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "rabbitread"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "rabbitread"))).toBe(false);
+});

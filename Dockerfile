@@ -29,6 +29,7 @@ COPY packages/provider-modbus/package.json ./packages/provider-modbus/
 COPY packages/provider-mqtt/package.json ./packages/provider-mqtt/
 COPY packages/provider-mtconnect/package.json ./packages/provider-mtconnect/
 COPY packages/provider-qdrant/package.json ./packages/provider-qdrant/
+COPY packages/provider-rabbitmq/package.json ./packages/provider-rabbitmq/
 COPY packages/provider-sparkplug/package.json ./packages/provider-sparkplug/
 COPY packages/provider-sqlite/package.json ./packages/provider-sqlite/
 COPY packages/provider-weaviate/package.json ./packages/provider-weaviate/

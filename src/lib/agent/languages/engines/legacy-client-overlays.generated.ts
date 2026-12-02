@@ -87,7 +87,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
     }),
   }),
   prometheus: Object.freeze({ family: "promql", overlay: Object.freeze({}) }),
-  rabbitmq: Object.freeze({ family: "rabbitread", overlay: Object.freeze({}) }),
   redis: Object.freeze({ family: "rediscli", overlay: Object.freeze({}) }),
   s3: Object.freeze({ family: "s3api", overlay: Object.freeze({}) }),
   snmp: Object.freeze({ family: "snmpget", overlay: Object.freeze({}) }),

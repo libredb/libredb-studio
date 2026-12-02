@@ -10,7 +10,10 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:rabbitmq": "bun tests/live/rabbitmq-live.ts",
+    "live:mcp-read": "bun tests/live/rabbitmq-mcp-read.ts",
+    "seed": "bun tests/live/rabbitmq-seed.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

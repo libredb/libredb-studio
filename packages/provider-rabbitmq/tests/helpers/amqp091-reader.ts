@@ -1,6 +1,7 @@
 /**
  * A big-endian reader over one AMQP 0-9-1 frame payload, for the tests that read a captured close: the one part of
- * Studio's test AMQP client (tests/helpers/rabbitmq-test-amqp091.ts) the package's suites use, copied.
+ * the test AMQP client (tests/helpers/rabbitmq-test-amqp091.ts, which the seed publishes with) the package's suites
+ * use, copied when that client was still Studio's.
  */
 
 /** A big-endian reader over one frame payload. */

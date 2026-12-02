@@ -329,15 +329,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "A metric is written by scrapes and recording rules, not declared with columns, so there is no column definition to change.",
     ] as const),
   }),
-  rabbitmq: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- RabbitMQ: Cannot generate table DDL. A stream holds messages, not rows with declared columns, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A stream holds messages, not rows with declared columns, so there is no column definition to change.",
-    ] as const),
-  }),
   redis: Object.freeze({
     tableDdl: "refused",
     refusal: "-- Redis: Cannot generate table DDL. Keys are not tables and have no column definitions to change.",

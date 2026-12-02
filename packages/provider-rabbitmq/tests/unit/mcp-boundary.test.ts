@@ -1,8 +1,8 @@
 /**
  * MCP's `run_rabbitmq_read` boundary test, the package's half, from the capture of tests/fixtures/4.3.6/mcp-boundary/
- * (recorded by the run.sh beside Studio's copy of the capture, under tests/fixtures/rabbitmq, against a fresh
- * digest-pinned broker, each call made through the tool's own handler with the
- * factory's agent read-only acquisition, the way the MCP route makes it).
+ * (recorded by Studio's legacy writer on the fresh digest-pinned broker the run.sh beside it starts, each call made
+ * through the tool's own handler with the factory's agent read-only acquisition, the way the MCP route made it;
+ * tests/fixtures/README.md).
  *
  * The positive control: the administrator's raw no-ack `basic.get`, which the closed table never sends, removes a
  * message. The boundary: with the admission removed, the provider's own reader refuses every request the admission

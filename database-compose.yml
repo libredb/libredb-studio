@@ -1314,17 +1314,19 @@ services:
     memswap_limit: 1G
 
   # ---------------------------------------------------------------------------------------
-  # RabbitMQ (issue #1656). One 4.3.6 node is the default fixture, seeded by a one-shot that
-  # runs tests/live/rabbitmq-seed.ts. Three more sit behind profiles: `rabbitmq-42`, a 4.2.9
-  # node, the permanent home of the broker's 541 conversion close; `rabbitmq-cluster`, three
-  # 4.3.6 nodes, for the stream read with no running replica; and `rabbitmq-tls`, a node whose
-  # AMQP and management listeners take TLS from certificates generated at start. The image
-  # reference below is the one the CI step runs; tests/unit/db/rabbitmq/live-environment.test.ts
-  # holds every rule of this block. docker/rabbitmq/README.md lists the files.
+  # RabbitMQ (issue #1656), served from packages/provider-rabbitmq. One 4.3.6 node is the
+  # default fixture, seeded by a one-shot that runs the package's tests/live/rabbitmq-seed.ts.
+  # Three more sit behind profiles: `rabbitmq-42`, a 4.2.9 node, the permanent home of the
+  # broker's 541 conversion close; `rabbitmq-cluster`, three 4.3.6 nodes, for the stream read
+  # with no running replica; and `rabbitmq-tls`, a node whose AMQP and management listeners take
+  # TLS from certificates generated at start. The image references below are the ones the
+  # package's manifest names as tested and its live check holds; the CI step runs the 4.3.6 one.
+  # packages/provider-rabbitmq/tests/fixtures/docker/README.md lists the files.
   # ---------------------------------------------------------------------------------------
   rabbitmq:
     # Pinned by digest: the expected outcomes of the live check and the captures under
-    # tests/fixtures/rabbitmq are keyed by this digest, never by a version the broker reports.
+    # packages/provider-rabbitmq/tests/fixtures are keyed by this digest, never by a version
+    # the broker reports.
     image: &rabbitmq-436 rabbitmq:4.3.6-management@sha256:8dd6e3570ddaa2ef82a6c3a8950e79c1f73893adfbdddbc374fc1f1ac8a0f5dd
     container_name: libredb-rabbitmq
     hostname: libredb-rabbitmq
@@ -1332,7 +1334,7 @@ services:
     environment: &rabbitmq-admin
       # The fixture's administrator; the seed creates the four Studio users. No password is
       # written here: both come from the shell, with no default, and
-      #   eval "$(bun tests/live/rabbitmq-seed.ts --env)"
+      #   eval "$(bun packages/provider-rabbitmq/tests/live/rabbitmq-seed.ts --env)"
       # exports the ones the seed builds. RabbitMQ would take an empty one as unset and fall back
       # to its default password, so each broker's entrypoint refuses to start without one.
       RABBITMQ_DEFAULT_USER: libredb-admin
@@ -1340,11 +1342,11 @@ services:
     entrypoint: &rabbitmq-entry
       - /bin/sh
       - -c
-      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, see docker/rabbitmq/README.md" >&2; exit 1; }; exec docker-entrypoint.sh rabbitmq-server
+      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, see packages/provider-rabbitmq/tests/fixtures/docker/README.md" >&2; exit 1; }; exec docker-entrypoint.sh rabbitmq-server
     volumes:
       # The image enables rabbitmq_management and rabbitmq_prometheus only; the Test Connection
       # queue check needs rabbitmq_stream_management, so the plugin list is mounted.
-      - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./packages/provider-rabbitmq/tests/fixtures/docker/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     ports:
       # Loopback only. 15692 is the Prometheus endpoint the read-only check's oracle scrapes.
       - "127.0.0.1:5672:5672"
@@ -1372,7 +1374,7 @@ services:
     memswap_limit: 1G
 
   rabbitmq-init:
-    # One-shot seed on the repository's own Bun, with the repository mounted read-only. The seed
+    # One-shot seed on the repository's own Bun, with the package's tests mounted read-only. The seed
     # talks to the broker over the network only, and refuses a broker that is already seeded:
     # a stream publish appends, so removing the two containers resets the fixture.
     image: &rabbitmq-seed oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d
@@ -1381,7 +1383,7 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
-    volumes: &rabbitmq-seed-mounts ["./tests:/repo/tests:ro", "./tsconfig.json:/repo/tsconfig.json:ro"]
+    volumes: &rabbitmq-seed-mounts ["./packages/provider-rabbitmq/tests:/repo/tests:ro"]
     working_dir: /repo
     environment:
       RABBITMQ_LIVE_HOST: rabbitmq
@@ -1409,7 +1411,7 @@ services:
     environment: *rabbitmq-admin
     entrypoint: *rabbitmq-entry
     volumes:
-      - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./packages/provider-rabbitmq/tests/fixtures/docker/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     ports:
       - "127.0.0.1:5682:5672"
       - "127.0.0.1:15682:15672"
@@ -1459,10 +1461,10 @@ services:
     entrypoint: &rabbitmq-cluster-entry
       - /bin/sh
       - -c
-      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, see docker/rabbitmq/README.md" >&2; exit 1; }; printf '%s' "$$RABBITMQ_FIXTURE_COOKIE" > /var/lib/rabbitmq/.erlang.cookie && chown rabbitmq:rabbitmq /var/lib/rabbitmq/.erlang.cookie && chmod 400 /var/lib/rabbitmq/.erlang.cookie && exec docker-entrypoint.sh rabbitmq-server
+      - test -n "$$RABBITMQ_DEFAULT_PASS" || { echo "RABBITMQ_LIVE_ADMIN_PASSWORD is not set, see packages/provider-rabbitmq/tests/fixtures/docker/README.md" >&2; exit 1; }; printf '%s' "$$RABBITMQ_FIXTURE_COOKIE" > /var/lib/rabbitmq/.erlang.cookie && chown rabbitmq:rabbitmq /var/lib/rabbitmq/.erlang.cookie && chmod 400 /var/lib/rabbitmq/.erlang.cookie && exec docker-entrypoint.sh rabbitmq-server
     volumes: &rabbitmq-cluster-mounts
-      - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
-      - ./docker/rabbitmq/cluster.conf:/etc/rabbitmq/conf.d/20-cluster.conf:ro
+      - ./packages/provider-rabbitmq/tests/fixtures/docker/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./packages/provider-rabbitmq/tests/fixtures/docker/cluster.conf:/etc/rabbitmq/conf.d/20-cluster.conf:ro
     ports:
       - "127.0.0.1:5695:5672"
       - "127.0.0.1:15695:15672"
@@ -1517,7 +1519,7 @@ services:
     container_name: libredb-rabbitmq-tls-certs
     profiles: ["rabbitmq-tls"]
     restart: "no"
-    volumes: ["./docker/rabbitmq:/rabbitmq:ro", "rabbitmq-tls-certs:/certs"]
+    volumes: ["./packages/provider-rabbitmq/tests/fixtures/docker:/rabbitmq:ro", "rabbitmq-tls-certs:/certs"]
     entrypoint: ["sh", "/rabbitmq/certs.sh", "/certs"]
     deploy: *rabbitmq-seed-limits
     memswap_limit: 512M
@@ -1532,8 +1534,8 @@ services:
     environment: *rabbitmq-admin
     entrypoint: *rabbitmq-entry
     volumes:
-      - ./docker/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
-      - ./docker/rabbitmq/tls.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
+      - ./packages/provider-rabbitmq/tests/fixtures/docker/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./packages/provider-rabbitmq/tests/fixtures/docker/tls.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
       - rabbitmq-tls-certs:/etc/rabbitmq/certs:ro
     ports:
       - "127.0.0.1:5671:5671"
