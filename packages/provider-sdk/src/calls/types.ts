@@ -456,11 +456,21 @@ export interface Warning {
   readonly severity?: string;
 }
 
-/** A column that holds vectors: their kind, element type, dimension and, for a sparse column, its cell encoding. */
+/**
+ * A column that holds vectors: their kind, element type, dimension and, for a sparse column, its cell encoding. The
+ * host reads it as a closed record (`checkExecuteAnswer`) and refuses an answer whose shape is outside these types or
+ * breaks the pairing `sparseEncoding` states, and the results grid draws a cell as a vector only under its column's
+ * shape.
+ */
 export interface VectorColumnShape {
   readonly kind: "dense" | "sparse" | "multi";
   readonly dtype: "float32" | "float64" | "float16" | "bfloat16" | "int8" | "uint8" | "binary";
+  /**
+   * Elements per vector, bits for a binary vector, and the size of one row for a multivector; null for a sparse
+   * column and where the engine declares no dimension. A count otherwise: a non-negative safe integer.
+   */
   readonly dimension: number | null;
+  /** How a sparse cell is encoded: set on every sparse column and on no other. */
   readonly sparseEncoding?: "index-map" | "indices-values";
 }
 

@@ -3,11 +3,11 @@
  * monitoring call, a health call and a maintenance call answered (docs/providers/CONTRACT.md, clauses C-48, C-62, C-112
  * and C-115).
  *
- * The host passes an execute answer's result list, its first result's columns and row count, its execution time and
- * its warnings on to the caller, so it reads each of them once, here, before it pumps a row: a member that is missing
- * where the SDK requires it, behind an accessor, or not of the SDK's type there is refused by name as
- * `execute-answer-unreadable`, never read as any value. The answer's other members are not read here: the pump reads
- * the first result's rows, a statement sent inside a transaction has its session state read by
+ * The host passes an execute answer's result list, its first result's columns with each column's vector shape, its row
+ * count, its execution time and its warnings on to the caller, so it reads each of them once, here, before it pumps a
+ * row: a member that is missing where the SDK requires it, behind an accessor, or not of the SDK's type there is
+ * refused by name as `execute-answer-unreadable`, never read as any value. The answer's other members are not read
+ * here: the pump reads the first result's rows, a statement sent inside a transaction has its session state read by
  * `checkTransactionStatement`, and every other result is closed unread.
  *
  * The host passes a tree answer on to the caller whole, by reference, so `checkTreeAnswer` reads all of it once, here,
@@ -110,6 +110,7 @@ import type {
   TreeListAnswer,
   TreeAnswerOf,
   TreeRequest,
+  VectorColumnShape,
 } from "./types";
 
 /**
@@ -323,8 +324,9 @@ const warningForm: Form = guarded((warning, pointer, out) => {
 /**
  * The first result's columns, a list that can key a row (`listForm`, bounded by `ANSWER_LIST_MAX.columns`): a column
  * that is no object, or whose name is missing, an accessor, not text or empty, refused at the name's pointer, and a
- * name an earlier column of the result already has, refused at the later column's name. A fresh form for each answer,
- * since it holds the names it has read.
+ * name an earlier column of the result already has, refused at the later column's name. A column whose name is read
+ * then has its vector shape read: an accessor refused at its pointer, and an own data value other than `undefined`
+ * read as `vectorShapeForm`. A fresh form for each answer, since it holds the names it has read.
  */
 function columnListForm(): Form {
   const seen = new Set<string>();
@@ -337,6 +339,11 @@ function columnListForm(): Form {
       return;
     }
     seen.add(name.value);
+    const vectorAt = pointerTo(pointer, "vector");
+    const vector = readAt(value, "vector", vectorAt, out);
+    if (vector === undefined || vector.kind === "absent") return;
+    if (vector.kind === "accessor") refuse(out, vectorAt);
+    else if (vector.value !== undefined) vectorShapeForm(vector.value, vectorAt, out);
   };
   return listForm(column, ANSWER_LIST_MAX.columns, false);
 }
@@ -516,6 +523,56 @@ function closedForm(members: Members, absentKeys: readonly string[]): Form {
 function recordForm<T>(shape: AnswerShape<T>): Form {
   return closedForm(shape, []);
 }
+
+/** A column's vector kinds, element types and sparse cell encodings: the vocabularies of the SDK's `VectorColumnShape`. */
+const VECTOR_KINDS = Object.freeze<Record<VectorColumnShape["kind"], true>>({ dense: true, sparse: true, multi: true });
+const VECTOR_DTYPES = Object.freeze<Record<VectorColumnShape["dtype"], true>>({
+  float32: true,
+  float64: true,
+  float16: true,
+  bfloat16: true,
+  int8: true,
+  uint8: true,
+  binary: true,
+});
+const SPARSE_ENCODINGS = Object.freeze<Record<NonNullable<VectorColumnShape["sparseEncoding"]>, true>>({
+  "index-map": true,
+  "indices-values": true,
+});
+
+/** Null, or a count (`isCount`). */
+const nullOrCountForm: Form = (value, pointer, out) => {
+  if (value !== null && !isCount(value)) refuse(out, pointer);
+};
+
+/**
+ * A column's vector shape, the SDK's `VectorColumnShape` closed (`recordForm`): its kind, element type and sparse
+ * encoding each one of its vocabulary's words, and its dimension null or a count. A shape whose record is read with no
+ * refusal is then held to its pairing: a sparse column states its encoding, refused at `sparseEncoding` where it does
+ * not, and a dense or multi column states none, refused there where it does. Each member is read once, so the pairing
+ * reads the values the record's forms read.
+ */
+const vectorShapeForm: Form = guarded((value, pointer, out) => {
+  let kind: unknown;
+  let sparseEncoding: unknown;
+  const before = out.list.length;
+  const kindForm = wordForm(VECTOR_KINDS);
+  const encodingForm = wordForm(SPARSE_ENCODINGS);
+  recordForm<VectorColumnShape>({
+    kind: required((read, at, into) => {
+      kind = read;
+      kindForm(read, at, into);
+    }),
+    dtype: required(wordForm(VECTOR_DTYPES)),
+    dimension: required(nullOrCountForm),
+    sparseEncoding: optional((read, at, into) => {
+      sparseEncoding = read;
+      encodingForm(read, at, into);
+    }),
+  })(value, pointer, out);
+  if (out.list.length !== before) return;
+  if ((kind === "sparse") !== (sparseEncoding !== undefined)) refuse(out, pointerTo(pointer, "sparseEncoding"));
+});
 
 /**
  * A record of one of the closed forms of a union's arms, chosen by the first of `arms` whose key the record has as its
