@@ -410,8 +410,14 @@ describe("served client catalog", () => {
       { field: "ungrantedNote", class: "secret" },
       { field: "tenantPhrase", class: "secret" },
     ]);
+    // RabbitMQ's AMQP port and Modbus's register map, granted by their register rows; no other bundled engine declares
+    // a field.
+    const bundled: Record<string, readonly { field: string; class: string }[]> = {
+      modbus: [{ field: "registerMap", class: "public" }],
+      rabbitmq: [{ field: "amqpPort", class: "identity" }],
+    };
     for (const engine of read.engines.filter(({ id }) => id !== "acmecatfields")) {
-      expect([engine.id, engine.grants.connectionFieldClasses]).toEqual([engine.id, []]);
+      expect<unknown>([engine.id, engine.grants.connectionFieldClasses]).toEqual([engine.id, bundled[engine.id] ?? []]);
     }
   });
 

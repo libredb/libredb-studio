@@ -7,7 +7,11 @@
  */
 import { describe, expect, it } from "bun:test";
 import { filterByRoles } from "@/lib/seed/connection-filter";
-import { type SeedConnection, SeedConnectionSchema } from "@/lib/seed/types";
+import { type SeedConnection, SeedConfigSchema } from "@/lib/seed/types";
+
+/** The register map a parsed or listed connection holds, a field Modbus declares for itself and no core type names. */
+const mapOf = (connection: object | undefined): unknown =>
+  (connection as Readonly<Record<string, unknown>> | undefined)?.registerMap;
 
 const baseConn: SeedConnection = {
   id: "test",
@@ -27,32 +31,27 @@ describe("SeedConnectionSchema: the Modbus register map", () => {
   });
 
   it("carries registerMap through validation", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "plc",
-      name: "PLC",
-      type: "modbus",
-      host: "plc.ornek.net",
-      port: 502,
-      roles: ["*"],
-      registerMap: map,
+    const result = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [
+        { id: "plc", name: "PLC", type: "modbus", host: "plc.ornek.net", port: 502, roles: ["*"], registerMap: map },
+      ],
     });
 
     expect(result.success).toBe(true);
-    expect(result.data?.registerMap).toBe(map);
+    expect(mapOf(result.data?.connections[0])).toBe(map);
   });
 
   it("refuses registerMap on another engine, where no provider reads it", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "pg",
-      name: "Postgres",
-      type: "postgres",
-      host: "db.ornek.net",
-      roles: ["*"],
-      registerMap: map,
+    const result = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [
+        { id: "pg", name: "Postgres", type: "postgres", host: "db.ornek.net", roles: ["*"], registerMap: map },
+      ],
     });
 
     expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["registerMap"]);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.registerMap"]);
   });
 });
 
@@ -62,10 +61,13 @@ describe("filterByRoles: engine-specific fields", () => {
     const map = JSON.stringify({
       points: [{ name: "tank_level", unit: 1, table: "holding", address: 0, type: "uint16" }],
     });
-    const [managed] = filterByRoles([{ ...baseConn, type: "modbus", port: 502, registerMap: map }], ["user"]);
+    const [managed] = filterByRoles(
+      [{ ...baseConn, type: "modbus", port: 502, registerMap: map } as SeedConnection],
+      ["user"],
+    );
     const [none] = filterByRoles([{ ...baseConn, type: "modbus", port: 502 }], ["user"]);
 
-    expect(managed.registerMap).toBe(map);
-    expect(none.registerMap).toBeUndefined();
+    expect(mapOf(managed)).toBe(map);
+    expect(mapOf(none)).toBeUndefined();
   });
 });

@@ -694,7 +694,7 @@ function renderedRecord(
 export function renderConnectionTables(tables: ConnectionTables): string {
   return [
     ...HEADER,
-    'import type { CredentialWarning, EngineDeclaration, FieldName } from "@libredb/provider-sdk/manifest";',
+    'import type { CredentialWarning, DialogFieldName, EngineDeclaration } from "@libredb/provider-sdk/manifest";',
     'import type { RefusedFieldRow, SeedOnlyFields } from "@/lib/db/connection-fields";',
     'import type { BundledEngineId } from "./catalog.generated";',
     "",
@@ -706,7 +706,7 @@ export function renderConnectionTables(tables: ConnectionTables): string {
       "Each engine's connection fields, `connection.fields`, read by `CONNECTION_FIELDS` (CONTRACT.md, M-71).",
       "export const BUNDLED_CONNECTION_FIELDS =",
       tables.fields,
-      " satisfies Readonly<Record<BundledEngineId, readonly FieldName[]>>",
+      " satisfies Readonly<Record<BundledEngineId, readonly DialogFieldName[]>>",
     ),
     "",
     ...renderedRecord(

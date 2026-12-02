@@ -136,6 +136,21 @@ describe("the MCP opt-in", () => {
 });
 
 describe("filterByRoles: engine-specific fields", () => {
+  it("a seed of another engine that writes an AMQP port is listed without it", () => {
+    // RabbitMQ declares the AMQP port for itself: a seed of its engine keeps it, a seed of another engine does not,
+    // since no provider of that engine reads it.
+    const [broker, other] = filterByRoles(
+      [
+        { ...baseConn, id: "broker", type: "rabbitmq", port: 15672, amqpPort: "5672" } as SeedConnection,
+        { ...baseConn, id: "other", amqpPort: "5672" } as SeedConnection,
+      ],
+      ["user"],
+    );
+
+    expect((broker as unknown as Record<string, unknown>).amqpPort).toBe("5672");
+    expect(Object.hasOwn(other, "amqpPort")).toBe(false);
+  });
+
   it("carries a Cassandra connection's data centre through to the managed connection", () => {
     // The one field `cassandra-driver` refuses to start without. Dropped here, a
     // seeded ring would be a connection the product lists and cannot open - which is

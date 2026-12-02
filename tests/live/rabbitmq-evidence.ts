@@ -30,6 +30,7 @@
  * step ends; the seeded vhosts `/` and `billing` are only read. Throwaway containers bind loopback ports only.
  */
 import { execFileSync } from "node:child_process";
+import type { RabbitMQConnection } from "@/lib/db/providers/stream/rabbitmq/connection-options";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -76,7 +77,7 @@ const IMAGES: Readonly<Record<string, string>> = { "4.3.6": RABBITMQ_FIXTURE_IMA
 function connectionTo(
   base: RabbitMQLiveTarget,
   user: string,
-  overrides: Partial<DatabaseConnection> = {},
+  overrides: Partial<RabbitMQConnection> = {},
 ): DatabaseConnection {
   return rabbitmqConnection({
     host: base.host,

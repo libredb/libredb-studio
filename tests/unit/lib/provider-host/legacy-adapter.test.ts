@@ -135,10 +135,21 @@ const GRANT_TABLES: Readonly<Record<keyof EngineRecord["grants"], Readonly<Recor
   serverLevelAtCatalogChoice: SERVER_LEVEL_AT_CATALOG_CHOICE,
   sshTunnel: legacyRegisterTable("sshTunnel"),
   agentCredential: legacyAgentCredentialTable(),
-  // No legacy engine declares a connection field of its own, so none is granted a class.
-  connectionFieldClasses: Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id) => [id, []])) as Readonly<
-    Record<DatabaseType, unknown>
-  >,
+  // Each field a legacy engine declares for itself, granted the class it asks for where its row lists that class, and
+  // secret otherwise.
+  connectionFieldClasses: Object.fromEntries(
+    SHIPPED_DATABASE_TYPES.map((id) => {
+      const row = legacyRegisterTable("connectionFieldClasses")[id] as readonly { field: string; class: string }[];
+      return [
+        id,
+        BUNDLED_DECLARED_FIELDS[id].map(({ name, class: asked }) => ({
+          field: name,
+          class:
+            asked === "secret" || row.some((entry) => entry.field === name && entry.class === asked) ? asked : "secret",
+        })),
+      ];
+    }),
+  ) as Readonly<Record<DatabaseType, unknown>>,
   // A legacy engine's request equals its row, so the language and the readings granted are the row's.
   statementLanguage: legacyRegisterTable("statementLanguage"),
   agentReadings: legacyRegisterTable("agentReadings"),
@@ -222,13 +233,15 @@ describe("the legacy adapter's records", () => {
         readsTrustMaterial: tables.readsTrustMaterial[id],
         connectionStringAccepted: tables.connectionStringAccepted[id],
         dialogOffersUri: tables.dialogOffersUri[id],
-        cacheKeyFields: [],
-        fingerprintFields: [],
-        agentIdentityFields: [],
-        resolvableFields: [],
+        ...composeDeclaredFieldRoles(tables.declaredFields[id], grants.legacyEngineGrants(id).connectionFieldClasses),
       } as never);
 
-      const packaged = packageFieldRules(id, form, tables.fields[id] as readonly FieldName[], []);
+      const packaged = packageFieldRules(
+        id,
+        form,
+        tables.fields[id] as readonly FieldName[],
+        grants.legacyEngineGrants(id).connectionFieldClasses,
+      );
       const ruled = packaged.connectionFields;
       expect(engine.fieldRules.connectionFields.filter((field) => ruled.includes(field))).toEqual([...ruled]);
       expect(Object.keys(engine.fieldRules.fieldRules ?? {})).toEqual(Object.keys(packaged.fieldRules ?? {}));

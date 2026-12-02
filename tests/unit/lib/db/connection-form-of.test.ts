@@ -74,7 +74,14 @@ describe("connectionFormOf", () => {
     for (const engine of engines) {
       const bundled = typeIdRow(CONNECTION_FORM, engine.id);
       const served = connectionFormOf(engine);
-      expect({ id: engine.id, form: dataOf(served) }).toEqual({ id: engine.id, form: dataOf(bundled) });
+      // The static entry holds no descriptor and no class of a field the engine declares for itself, since it reaches
+      // the browser with no grant; the served form carries both (the case below).
+      const servedData = Object.fromEntries(
+        Object.entries(dataOf(served) as Record<string, unknown>).filter(
+          ([key]) => key !== "declaredFields" && key !== "fieldClasses",
+        ),
+      );
+      expect<unknown>({ id: engine.id, form: servedData }).toEqual({ id: engine.id, form: dataOf(bundled) });
       expect({ id: engine.id, functions: functionsOf(served) }).toEqual({
         id: engine.id,
         functions: functionsOf(bundled),
@@ -264,15 +271,24 @@ describe("a field an engine declares for itself", () => {
     });
   });
 
-  test("no shipped engine's composed form declares a field", () => {
+  test("a shipped engine's composed form declares exactly the fields its declaration declares, each at its granted class", () => {
+    const own: Record<string, { readonly classes: Record<string, string>; readonly controls: Record<string, string> }> =
+      {
+        modbus: { classes: { registerMap: "public" }, controls: { registerMap: "textarea" } },
+        rabbitmq: { classes: { amqpPort: "identity" }, controls: { amqpPort: "text" } },
+      };
     for (const engine of bundledClientCatalog().engines) {
       const form = connectionFormOf(engine);
-      expect([engine.id, form.declaredFields, form.fieldClasses]).toEqual([engine.id, undefined, undefined]);
-      expect([engine.id, engine.client.connection.declaredFields, engine.grants.connectionFieldClasses]).toEqual([
-        engine.id,
-        [],
-        [],
-      ]);
+      const expected = own[engine.id];
+      if (expected === undefined) {
+        expect([engine.id, form.declaredFields, form.fieldClasses]).toEqual([engine.id, undefined, undefined]);
+        continue;
+      }
+      expect<unknown>([engine.id, form.fieldClasses]).toEqual([engine.id, expected.classes]);
+      const controls = Object.fromEntries(
+        Object.entries(form.declaredFields ?? {}).map(([name, descriptor]) => [name, descriptor.control.kind]),
+      );
+      expect<unknown>([engine.id, controls]).toEqual([engine.id, expected.controls]);
     }
   });
 });

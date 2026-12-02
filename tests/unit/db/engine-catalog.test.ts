@@ -517,6 +517,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         connection: {
           ...postgres.connection,
           fields: d.connection.fields,
+          declaredFields: d.connection.declaredFields,
           seedOnly: d.connection.seedOnly,
           refused: d.connection.refused,
           connectionString: {

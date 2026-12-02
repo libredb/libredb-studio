@@ -336,7 +336,6 @@ const CONNECTION_CENSUS = {
   clientCertificatePath: connectionField(),
   clientPrivateKeyPath: connectionField(),
   location: connectionField(),
-  amqpPort: connectionField(),
   authMethod: connectionField(),
   privateKey: connectionField(),
   privateKeyPassphrase: connectionField(),
@@ -364,7 +363,6 @@ const CONNECTION_CENSUS = {
   agentReadRoots: connectionField(),
   apiKeyId: connectionField(),
   apiKeySecret: connectionField(),
-  registerMap: connectionField(),
 } as const satisfies ConnectionCensus;
 
 /** The marks core sets on the connection a provider is built from, beside its fields: its symbol keys. */

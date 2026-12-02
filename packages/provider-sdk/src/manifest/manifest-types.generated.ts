@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "ce41e6ddfe56cd2d5c301dcb42ab71a33608a4bf0cffccb0bcc28db16a51b6f1";
+export const MANIFEST_SCHEMA_SHA256 = "79c0b5800289670735af1fbecf7832f3a32a74e39cb4bec56be6c0cd85a68c9d";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -638,10 +638,8 @@ export type FieldName =
   | "location"
   | "region"
   | "namespaces"
-  | "amqpPort"
   | "apiPath"
   | "tlsServerName"
-  | "registerMap"
   | "securityMode"
   | "serverCertificateThumbprint"
   | "schema"
@@ -756,7 +754,6 @@ export type IdentityFieldName =
   | "hostKeyFingerprint"
   | "database"
   | "dataServers"
-  | "amqpPort"
   | "apiPath"
   | "tlsServerName"
   | "securityMode"
@@ -775,7 +772,6 @@ export type PublicFieldName =
   | "location"
   | "region"
   | "namespaces"
-  | "registerMap"
   | "schema"
   | "role"
   | "localDataCenter"

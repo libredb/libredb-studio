@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { providerConnection } from "@/lib/db/provider-connection";
@@ -515,11 +515,8 @@ describe("a legacy provider framing its own config", () => {
     // nor imports a module that does, so the route's digest and the provider's never differ by a declared field.
     for (const [id, engine] of LEGACY_ENGINES) {
       if (engine.connection.fingerprintFields.length === 0) continue;
-      const code = join(
-        import.meta.dir,
-        "../../../..",
-        providerTriad(join(import.meta.dir, "../../../.."), id as DatabaseType).code,
-      );
+      const root = join(import.meta.dir, "../../../..");
+      const code = resolve(root, providerTriad(root, id as DatabaseType).code);
       const files = statSync(code).isDirectory() ? sourceFiles(code).map((file) => join(code, file)) : [code];
       for (const file of files) {
         const text = readFileSync(file, "utf8");

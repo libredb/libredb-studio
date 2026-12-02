@@ -44,7 +44,6 @@ export const FIELD_PROMPTS: Readonly<Record<ConnectionField, { readonly label: s
     apiPath: { label: "API path", input: "text" },
     namespaces: { label: "Namespaces", input: "text" },
     tlsServerName: { label: "TLS server name", input: "text" },
-    amqpPort: { label: "AMQP port", input: "text" },
     authMethod: { label: "Sign-in method", input: "text" },
     // A multi-line box in the web dialog.
     privateKey: { label: "Private key", input: "none" },
@@ -52,8 +51,6 @@ export const FIELD_PROMPTS: Readonly<Record<ConnectionField, { readonly label: s
     role: { label: "Role", input: "text" },
     securityMode: { label: "Security mode", input: "text" },
     serverCertificateThumbprint: { label: "Server certificate thumbprint", input: "text" },
-    // A multi-line box in the web dialog.
-    registerMap: { label: "Register map", input: "none" },
     hostKeyFingerprint: { label: "Host key fingerprint", input: "text" },
   });
 

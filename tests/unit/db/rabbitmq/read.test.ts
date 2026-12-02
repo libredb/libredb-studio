@@ -7,6 +7,7 @@
  * the fake AMQP peer on 127.0.0.1.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import type { RabbitMQConnection } from "@/lib/db/providers/stream/rabbitmq/connection-options";
 import { createDatabaseProvider } from "@/lib/db";
 import { QueryCancelledError, QueryError, TimeoutError } from "@/lib/db/errors";
 import { type AmqpDial, type AmqpSocket, DialAborted, dialAmqp } from "@/lib/db/providers/stream/rabbitmq/amqp/dial";
@@ -115,7 +116,7 @@ afterEach(() => {
   for (const lifetime of opened.splice(0)) lifetime.abort(cancelledError(PROVIDER_CLOSED));
 });
 
-function harness(overrides: Partial<ReadDependencies> = {}, connection: Partial<DatabaseConnection> = {}): Harness {
+function harness(overrides: Partial<ReadDependencies> = {}, connection: Partial<RabbitMQConnection> = {}): Harness {
   const stub = createManagementStub();
   stub.answer(typeCheckKey("/", "orders"), { status: 200, body: STREAM_ANSWER });
   const clock = deadlines();

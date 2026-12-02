@@ -427,7 +427,12 @@ describe("which database a connection would be read from", () => {
     // And the map DEFINES the names rather than filtering them, which is why Kubernetes' namespace
     // list is `cosmetic` and this is not: `volts` is one address under one document and another
     // under the next, so the two are not two views of one answer.
-    const same = connectionResolutionKey({ ...base, type: "modbus" }, []);
+    // Modbus declares the map for itself, so the key reads it among the engine's declared names, as the browser
+    // passes them from the engine's catalog entry.
+    const declared = ["registerMap"];
+    const modbus = (registerMap?: string) =>
+      ({ ...base, type: "modbus", ...(registerMap === undefined ? {} : { registerMap }) }) as DatabaseConnection;
+    const same = connectionResolutionKey(modbus(), declared);
     const one = JSON.stringify([{ name: "volts", unitId: 1, table: "holding_register", address: 100, type: "uint16" }]);
     // The same NAME over a different address is what the key has to separate, so the two documents
     // are made the SAME LENGTH and the test MEASURES that rather than claiming it: any byte of
@@ -440,10 +445,8 @@ describe("which database a connection would be read from", () => {
     ]);
     expect(Buffer.byteLength(other, "utf8")).toBe(Buffer.byteLength(one, "utf8"));
 
-    expect(connectionResolutionKey({ ...base, type: "modbus", registerMap: one }, [])).not.toBe(same);
-    expect(connectionResolutionKey({ ...base, type: "modbus", registerMap: other }, [])).not.toBe(
-      connectionResolutionKey({ ...base, type: "modbus", registerMap: one }, []),
-    );
+    expect(connectionResolutionKey(modbus(one), declared)).not.toBe(same);
+    expect(connectionResolutionKey(modbus(other), declared)).not.toBe(connectionResolutionKey(modbus(one), declared));
   });
 
   test("a container present on one side only is a difference, and so is a field inside it", () => {
@@ -530,8 +533,11 @@ describe("a field an engine declares for itself decides where a connection reach
 
   test("every shipped engine's connection keeps its resolution key", () => {
     const bundled = bundledClientCatalog();
+    // RabbitMQ and Modbus declare a field of their own, which their key reads as a fourth group; every other shipped
+    // engine declares none.
+    const ownFields: Record<string, readonly string[]> = { modbus: ["registerMap"], rabbitmq: ["amqpPort"] };
     for (const engine of bundled.engines) {
-      expect([engine.id, declaredFieldNames(bundled, engine.id)]).toEqual([engine.id, []]);
+      expect([engine.id, declaredFieldNames(bundled, engine.id)]).toEqual([engine.id, ownFields[engine.id] ?? []]);
     }
     // With no declared field the key is core's three groups, as it was before any engine could declare one.
     const postgres = { ...declaring, type: "postgres", database: "sales" } as DatabaseConnection;

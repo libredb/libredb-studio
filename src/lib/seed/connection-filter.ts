@@ -224,9 +224,6 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     apiPath: conn.apiPath,
     namespaces: conn.namespaces,
     tlsServerName: conn.tlsServerName,
-    // The AMQP port, copied for the reason skipObjectScan is: dropped here, a seeded port would never reach the
-    // connection the file declared it for.
-    amqpPort: conn.amqpPort,
     // OPC UA's mode and certificate pin (#1677), copied for the reason skipObjectScan is, and
     // this is the pair where dropping them is worst: the seeded connection would still open, to
     // the right address, and it would trust whatever certificate the server presented. A
@@ -236,9 +233,6 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     // NETCONF's host key pin, copied for the reason skipObjectScan is: dropped here, the provider would refuse the
     // seeded connection for an empty pin, so neither the editor nor a run could open it.
     hostKeyFingerprint: conn.hostKeyFingerprint,
-    // Modbus's register map, copied for the reason skipObjectScan is: dropped here, a seeded connection would have no
-    // map, so the console and agent mode would refuse every named-point read for a map the file did carry.
-    registerMap: conn.registerMap,
     // And the three with no dialog box, copied for the same reason: dropped here, a deployment
     // that mounted a client certificate would dial with a freshly generated one instead, which
     // a server holding a trust list refuses with BadSecurityChecksFailed.

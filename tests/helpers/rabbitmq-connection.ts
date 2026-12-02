@@ -2,12 +2,12 @@
  * A RabbitMQ connection for unit tests: loopback management port 15672, AMQP port 5672, SSL off, the recommended
  * user. The password is built at run time from parts, so no credential literal sits in the repository.
  */
-import type { DatabaseConnection } from "@/lib/types";
+import type { RabbitMQConnection } from "@/lib/db/providers/stream/rabbitmq/connection-options";
 
 /** The test password, never written as one literal. */
 export const RABBITMQ_TEST_PASSWORD = ["reader", "pass", "word"].join("-");
 
-export function rabbitmqConnection(overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
+export function rabbitmqConnection(overrides: Partial<RabbitMQConnection> = {}): RabbitMQConnection {
   return {
     id: "rabbitmq-test",
     name: "rabbitmq-test",

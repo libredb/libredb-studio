@@ -65,7 +65,7 @@ import {
 } from "./agent-metadata-read";
 import { readRabbitMQAgentStatement } from "./agent-statement";
 import { type AmqpDial, dialAmqp } from "./amqp/dial";
-import { type RabbitMQEndpoints, readConnectionOptions } from "./connection-options";
+import { type RabbitMQConnection, type RabbitMQEndpoints, readConnectionOptions } from "./connection-options";
 import {
   AMQP_PORT_EMPTY_CAUTION,
   cancelledError,
@@ -349,7 +349,7 @@ export class RabbitMQProvider extends BaseDatabaseProvider {
    * as its one caution. Synchronous, and empty for every other record.
    */
   public connectWarnings(): QueryWarning[] {
-    const amqpPort: unknown = this.config.amqpPort;
+    const amqpPort: unknown = (this.config as RabbitMQConnection).amqpPort;
     return amqpPort === undefined || amqpPort === null || amqpPort === "" ? [{ message: AMQP_PORT_EMPTY_CAUTION }] : [];
   }
 

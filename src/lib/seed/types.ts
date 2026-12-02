@@ -480,9 +480,6 @@ export const SeedConnectionSchema = z
     apiPath: z.string().optional(),
     namespaces: z.string().optional(),
     tlsServerName: z.string().optional(),
-    // An AMQP 0-9-1 port, digits as a string; read by no engine yet. Declared for the reason skipObjectScan is: zod
-    // strips an undeclared key silently. A string, not a number, as the connection field is; resolvable as `host` is.
-    amqpPort: z.string().optional(),
     /*
      * OPC UA only (#1677): the security mode the connection asks the server for, and the SHA-256
      * thumbprint the server's certificate must present.
@@ -508,13 +505,6 @@ export const SeedConnectionSchema = z
      * publishes its host key, so it is a literal and never resolved from a reference.
      */
     hostKeyFingerprint: z.string().optional(),
-    /**
-     * Modbus only: the register map, the JSON document the provider parses, saved byte for byte. Declared for the
-     * reason skipObjectScan is: zod strips an undeclared key in silence, and a seeded connection without its map has
-     * no named point to read. Not a secret: Modbus TCP defines no authentication, so it is a literal and never
-     * resolved from a reference.
-     */
-    registerMap: z.string().optional(),
     // The agent credential: the principal the agent execution profiles and MCP sign in as, the engine's own user field
     // (a database role, an etcd user, an S3 access key ID), and that principal's secret, or on a secret-only engine the
     // whole credential (a bearer token, a service-account key JSON). Declared for the reason skipObjectScan is: zod

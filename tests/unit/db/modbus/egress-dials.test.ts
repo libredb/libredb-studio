@@ -189,7 +189,7 @@ describe("a socket-dial provider dials by the egress decision it was built with 
 /** The agent read-only profile, under which a handle answers `queryReadOnly`. */
 const AGENT = { readOnly: true, sendsStatements: true } as const;
 
-function modbusConfig(host: string, port: number): DatabaseConnection {
+function modbusConfig(host: string, port: number): DatabaseConnection & { readonly registerMap: string } {
   const registerMap = JSON.stringify([
     { name: "volts", unitId: 1, table: "holding_register", address: 0, type: "uint16" },
   ]);

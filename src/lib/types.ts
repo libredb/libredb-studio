@@ -194,8 +194,8 @@ export type DatabaseType =
   | "firestore"
   // RabbitMQ (#1656), one broker read only: virtual hosts, streams, queues and exchanges from the management HTTP API,
   // and a bounded, non-destructive read of a stream's messages over AMQP 0-9-1. Never takes a message from a queue and
-  // never writes to the broker. The connection's Port is the management port, `amqpPort` the AMQP port of stream reads
-  // (empty means browse only), and `apiPath` the management API's path prefix.
+  // never writes to the broker. The connection's Port is the management port, the AMQP port of stream reads a field its
+  // declaration declares for itself (empty means browse only), and `apiPath` the management API's path prefix.
   | "rabbitmq"
   // OPC UA (#1677). A plant's address space, read only, over `opc.tcp` by `node-opcua-client`
   // (`src/lib/db/providers/industrial/opcua/`), the first member of the `industrial/` family. One connection is
@@ -640,8 +640,6 @@ export interface DatabaseConnection {
    * dataset's location, else the one most datasets share. Absent and empty are one value. Read by no other engine.
    */
   location?: string;
-  /** RabbitMQ only: the AMQP 0-9-1 port of stream reads; empty means browse only. Read by no other engine. */
-  amqpPort?: string;
   /**
    * Snowflake only: how the connection signs in, `keypair` (a key-pair JWT signed with `privateKey`) or `pat` (a
    * programmatic access token in `password`). Absent reads as `keypair`. Read by no other engine, and not the SSH
@@ -739,37 +737,6 @@ export interface DatabaseConnection {
    */
   apiKeyId?: string;
   apiKeySecret?: string;
-  /**
-   * Modbus only: the register map, as the JSON document the provider parses. A point names a unit,
-   * a table, a zero-based PDU address, a type and the orders a value wider than one register needs.
-   *
-   * WHY IT IS A FIELD. Modbus has no discovery: the protocol offers no request that lists what a
-   * device holds, so the map is the only thing that can name a point, and the user is who writes
-   * it. `keyof DatabaseConnection` is the write list of what a user may fill in, send and have
-   * stored (see `WithTunnelFarEnd`, which is deliberately NOT a field because nobody fills it in),
-   * and a document the user writes belongs on it. The length is no argument against that: BigQuery
-   * carries a whole key file's JSON in `password`.
-   *
-   * WHY NOT `password`. It is not a secret. `password` is classified `secret` in
-   * `secret-fields.ts`, which would mask the map in the dialog and store it as a credential,
-   * and a reader cannot correct a document they cannot see.
-   *
-   * WHY `resolution` IN `CONNECTION_RELEVANCE`, and it is NOT the summary criterion there. That
-   * record's docblock asks which database a connection reaches and as whom, and this field answers
-   * neither: the same device answers, and Modbus TCP authenticates nobody. The reason is what READS
-   * the key. `use-provider-metadata` makes `connectionResolutionKey` part of its `readKey`,
-   * `use-connection-pulse` keys the pulse on it and `SchemaDiff` keys its snapshot on it, so a map
-   * that changed while the key did not would leave the PREVIOUS map's points drawn on screen.
-   *
-   * And the map DEFINES the names rather than filtering them, which is why Kubernetes' namespace
-   * list is `cosmetic` and this is not: that list narrows names the cluster itself defines, while
-   * `volts` is unit 1, holding register 100 under one document and can be unit 3, coil 5 under the
-   * next. Two such maps are not two views of one answer.
-   *
-   * Bounded by `MAX_REGISTER_MAP_BYTES` at the parser rather than here, so a seed file and a
-   * dialog answer the same way. Read by no other engine.
-   */
-  registerMap?: string;
 }
 
 export interface ForeignKeySchema {

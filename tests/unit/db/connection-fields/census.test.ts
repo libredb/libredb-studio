@@ -7,7 +7,7 @@
  * tests/security/provider-declared-fields.test.ts and the seed tests under tests/unit/seed/.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import ts from "typescript";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
@@ -131,6 +131,49 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
         expect({ type, shared: fields.filter((field) => row.fields.includes(field)) }).toEqual({ type, shared: [] });
       }
     }
+  });
+
+  test("no engine-only field name is in core's closed vocabulary", () => {
+    // Each engine that takes a name of the dialog's vocabulary: its row of the dialog's table, or its bundled package's
+    // manifest. A name one engine alone takes is engine knowledge in core; it leaves with its engine, as an engine's own
+    // declared field. The list only shrinks.
+    const takers = new Map<string, string[]>();
+    const take = (id: string, fields: readonly string[]) => {
+      for (const field of fields) takers.set(field, [...(takers.get(field) ?? []), id]);
+    };
+    for (const [id, fields] of Object.entries(CONNECTION_FIELDS)) take(id, fields);
+    const packages = join(ROOT, "packages");
+    for (const directory of readdirSync(packages).filter((name) => name.startsWith("provider-"))) {
+      const manifest = join(packages, directory, "libredb-provider.json");
+      if (!existsSync(manifest)) continue;
+      const { engines } = JSON.parse(readFileSync(manifest, "utf8")) as {
+        engines: { id: string; connection: { fields: string[] } }[];
+      };
+      for (const engine of engines) take(engine.id, engine.connection.fields);
+    }
+    const single = Object.fromEntries(
+      Object.keys(CONNECTION_FIELD_DESCRIPTORS)
+        .filter((name) => takers.get(name)?.length === 1)
+        .map((name) => [name, takers.get(name)?.[0]]),
+    );
+    expect(single).toEqual({
+      authMethod: "snowflake",
+      role: "snowflake",
+      hostKeyFingerprint: "netconf",
+      dataServers: "oxia",
+      location: "bigquery",
+      region: "s3",
+      namespaces: "kubernetes",
+      tlsServerName: "kubernetes",
+      securityMode: "opcua",
+      serverCertificateThumbprint: "opcua",
+      authSource: "mongodb",
+      apiKeyId: "elasticsearch",
+      apiKeySecret: "elasticsearch",
+      localDataCenter: "cassandra",
+      serviceName: "oracle",
+      instanceName: "mssql",
+    });
   });
 
   test("both records are frozen", () => {

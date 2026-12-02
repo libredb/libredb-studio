@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONNECTION_FIELDS, type ConnectionField } from "@/lib/db/connection-fields";
 import { CONNECTION_FIELDS as SECRET_CLASS } from "@/lib/storage/secret-fields";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { engineForm } from "../../../src/backend/engine-catalog";
 import {
@@ -35,10 +37,17 @@ const core = (name: ConnectionField): EngineField => ({
 const ROOT = join(__dirname, "..", "..", "..", "..");
 
 describe("FIELD_PROMPTS", () => {
-  it("has a prompt for every field any engine declares", () => {
+  it("has a prompt for every field any engine declares, but each an engine declares for itself, which its form asks", () => {
     for (const [type, fields] of Object.entries(CONNECTION_FIELDS)) {
-      for (const field of fields) assert.ok(Object.hasOwn(FIELD_PROMPTS, field), `${type} declares ${field}`);
+      const own = new Set(BUNDLED_DECLARED_FIELDS[type as BundledEngineId].map(({ name }) => name));
+      for (const field of fields) {
+        assert.equal(Object.hasOwn(FIELD_PROMPTS, field), !own.has(field), `${type} declares ${field}`);
+      }
     }
+    // RabbitMQ's AMQP port and Modbus's register map among the fields an engine declares for itself, no prompt of the
+    // extension's own.
+    assert.equal(Object.hasOwn(FIELD_PROMPTS, "amqpPort"), false);
+    assert.equal(Object.hasOwn(FIELD_PROMPTS, "registerMap"), false);
   });
 
   it("gives each field the extension's word for it", () => {
@@ -64,14 +73,12 @@ describe("FIELD_PROMPTS", () => {
       apiPath: "API path",
       namespaces: "Namespaces",
       tlsServerName: "TLS server name",
-      amqpPort: "AMQP port",
       authMethod: "Sign-in method",
       privateKey: "Private key",
       privateKeyPassphrase: "Private key passphrase",
       role: "Role",
       securityMode: "Security mode",
       serverCertificateThumbprint: "Server certificate thumbprint",
-      registerMap: "Register map",
       hostKeyFingerprint: "Host key fingerprint",
     });
   });
@@ -86,7 +93,6 @@ describe("FIELD_PROMPTS", () => {
         ["connectionString", "none"],
         ["allowInsecureAuth", "none"],
         ["privateKey", "none"],
-        ["registerMap", "none"],
       ],
     );
   });
@@ -111,7 +117,7 @@ describe("isMaskedField", () => {
       "privateKeyPassphrase",
     ];
     for (const field of masked) assert.equal(isMaskedField(core(field)), true, field);
-    for (const field of ["host", "user", "authSource", "registerMap"] as const) {
+    for (const field of ["host", "user", "authSource", "namespaces"] as const) {
       assert.equal(isMaskedField(core(field)), false, field);
     }
   });

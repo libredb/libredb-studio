@@ -695,6 +695,12 @@ export const PATH_EXCEPTIONS: readonly PathException[] = [
 /** The reviewed claims that a single-consumer contract member gains its second consumer with a legacy engine's move. */
 export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
   {
+    member: "engines[].connection.declaredFields[].dialog.control|text",
+    engines: ["netconf", "opcua"],
+    reason:
+      "each engine's dialog draws a text box of a field core's vocabulary names for it alone, which its declaration declares for itself when it moves: NETCONF's hostKeyFingerprint and OPC UA's securityMode and serverCertificateThumbprint in CONNECTION_FIELD_DESCRIPTORS",
+  },
+  {
     member: "engines[].objects.keyScan",
     engines: ["etcd", "firestore", "netconf", "opcua", "oxia", "redis", "s3"],
     reason:

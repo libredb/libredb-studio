@@ -1086,10 +1086,8 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
               connection.sshTunnel.port,
               connection.sshTunnel.username,
             ],
-        // An AMQP port names the listener a read reaches, which can be another server; over-keying is the safe direction.
-        // Appended only when set and tagged, so every connection without it keeps the identity it had.
-        ...(connection.amqpPort ? [`amqpPort=${connection.amqpPort}`] : []),
-        // Each field the engine declares for the agent identity, only when set and tagged, in the place above.
+        // Each field the engine declares for the agent identity, only when set and tagged, in the place core framed
+        // RabbitMQ's AMQP port in before RabbitMQ declared it, so an identity a run stored keeps its bytes.
         ...declaredFields.flatMap((field) => (record[field] ? [`${field}=${record[field]}`] : [])),
         // Snowflake's role and sign-in method, tagged and only when set, so no connection that has neither moves: a
         // role sees another catalog, and a method signs in as another principal. Its key and passphrase are excluded

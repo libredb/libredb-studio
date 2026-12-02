@@ -10,10 +10,10 @@
  * The records cover every engine a declaration or a bundled manifest of the base names, each holding every field it
  * takes (the three single-engine fields among them), an editable seed copy with the managed payload's roles and MCP flag
  * and both containers, Kafka records with each mechanism and with none, an editable copy of a Kafka seed, a record of
- * another engine holding a SASL mechanism, a record of a type naming no engine, and two records whose answer is expected
- * to change: a stray text key outside DatabaseConnection on a served engine, which is now secret, and the record of
- * another engine holding a SASL mechanism, which Kafka now declares for itself, so it is a stray text key of that
- * record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
+ * another engine holding a SASL mechanism, a record of a type naming no engine, and four records whose answer is
+ * expected to change: a stray text key outside DatabaseConnection on a served engine, which is now secret, and the
+ * records of another engine holding a SASL mechanism, an AMQP port or a register map, which Kafka, RabbitMQ and Modbus
+ * now declare for themselves, so each is a stray text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
  * only Kafka classifies the field, and opens as on the base once it is. Each record is read
  * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
  * rows. For each Kafka, RabbitMQ and Modbus record the capture also kept the base's server fingerprint, agent identity
@@ -85,6 +85,12 @@ const STRAY_ID = "stray";
 
 /** The second record whose answer the corpus expects to change: another engine's record holding a SASL mechanism. */
 const MECHANISM_ID = "postgres-mechanism";
+
+/** The third: another engine's record holding an AMQP port, which RabbitMQ now declares for itself. */
+const AMQP_PORT_ID = "postgres-amqp";
+
+/** The fourth: another engine's record holding a register map, which Modbus now declares for itself. */
+const REGISTER_MAP_ID = "postgres-map";
 
 const sha256Tagged = (text: string) => `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 const sha256Url = (text: string) => createHash("sha256").update(text, "utf8").digest("base64url");
@@ -193,7 +199,8 @@ describe("the stored-record corpus of the base", () => {
     (_state, install, unserved) => {
       install();
       const records = CORPUS.records.filter(
-        (record) => ![STRAY_ID, MECHANISM_ID, ...unserved].includes(record.stored.id as string),
+        (record) =>
+          ![STRAY_ID, MECHANISM_ID, AMQP_PORT_ID, REGISTER_MAP_ID, ...unserved].includes(record.stored.id as string),
       );
       expect(records.length).toBeGreaterThan(40);
       for (const record of records) {
@@ -283,6 +290,45 @@ describe("the stored-record corpus of the base", () => {
       expect(answer.openedSecrets).toEqual({});
       expect(Object.hasOwn(answer.readable, "password")).toBe(false);
       expect(Object.hasOwn(answer.readable, "saslMechanism")).toBe(false);
+      forgetServerCatalog();
+    }
+  });
+
+  test("a record of another engine that holds an AMQP port no longer opens its sealed values, the third answer the corpus expects to change", () => {
+    const record = corpusRecord(AMQP_PORT_ID);
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      const answer = readBack(record);
+      // The port is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
+      // digest every sealed value was bound to moves and the password no longer opens.
+      expect(answer.digest).not.toBe(record.digest);
+      expect(JSON.parse(answer.identity)).toEqual(
+        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "amqpPort")),
+      );
+      expect(answer.omitted).toEqual([
+        { id: AMQP_PORT_ID, path: "password", reason: "unopenable" },
+        { id: AMQP_PORT_ID, path: "amqpPort", reason: "retired" },
+      ]);
+      expect(answer.openedSecrets).toEqual({});
+      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+      expect(Object.hasOwn(answer.readable, "amqpPort")).toBe(false);
+      forgetServerCatalog();
+    }
+  });
+
+  test("a record of another engine that holds a register map has it omitted, the fourth answer the corpus expects to change", () => {
+    const record = corpusRecord(REGISTER_MAP_ID);
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      const answer = readBack(record);
+      // The map was readable and never an identity field: the digest is the base's and the password opens, and the map,
+      // a stray text key now, unsealed beside a sealed value, is omitted as mixed.
+      expect([answer.identity, answer.digest]).toEqual([record.identity, record.digest]);
+      expect(answer.omitted).toEqual([{ id: REGISTER_MAP_ID, path: "registerMap", reason: "mixed" }]);
+      expect(answer.openedSecrets).toEqual(record.plaintextSha256);
+      expect(Object.hasOwn(answer.readable, "registerMap")).toBe(false);
       forgetServerCatalog();
     }
   });

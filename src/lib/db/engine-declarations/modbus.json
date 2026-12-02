@@ -8,7 +8,24 @@
       "port",
       "registerMap"
     ],
-    "declaredFields": [],
+    "declaredFields": [
+      {
+        "name": "registerMap",
+        "class": "public",
+        "cacheKey": false,
+        "resolvable": false,
+        "fingerprint": false,
+        "agentIdentity": false,
+        "dialog": {
+          "control": {
+            "kind": "textarea",
+            "rows": 6
+          },
+          "save": "nonEmpty",
+          "icon": "database"
+        }
+      }
+    ],
     "defaults": {
       "port": 502
     },

@@ -24,9 +24,6 @@ const RESOLVABLE_FIELDS = [
   // beside its host, so a seeded `${RANCHER_CLUSTER_PATH}` is resolved rather than sent as a literal path.
   "apiPath",
   "tlsServerName",
-  // An AMQP port: part of the address a deployment keeps beside its host, so a seeded `${AMQP_PORT}` is resolved
-  // rather than sent as a literal port.
-  "amqpPort",
   // Snowflake's sign-in method, PEM key, passphrase and role. The key and its passphrase are the credential a
   // deployment keeps in a Secret, and a multi-line PEM passes through unchanged, as the TLS material below does; the
   // method and the role sit beside them in the same environment.
@@ -93,7 +90,6 @@ interface VaultResolvableConnection {
   region?: string;
   apiPath?: string;
   tlsServerName?: string;
-  amqpPort?: string;
   authMethod?: string;
   privateKey?: string;
   privateKeyPassphrase?: string;

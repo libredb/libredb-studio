@@ -168,7 +168,6 @@ describe("the classification is exhaustive by construction", () => {
         "namespaces",
         "tlsServerName",
         // An AMQP port: an address, as port is, so `identity`: readable, and bound into the record's sealed values.
-        "amqpPort",
         // Snowflake's sign-in method and role: which credential is sent and what the statements may do, so `public`.
         // The PEM key and its passphrase are the credential and are classified as secrets.
         "authMethod",
@@ -190,7 +189,6 @@ describe("the classification is exhaustive by construction", () => {
         // Modbus's register map: addresses on a device the user wrote down. Modbus TCP defines no
         // authentication at all, so there is nothing here to leak, and masking a document would
         // stop the person who wrote it from fixing it.
-        "registerMap",
       ].sort(),
     );
   });
@@ -223,7 +221,7 @@ describe("the classification is exhaustive by construction", () => {
     );
   });
 
-  test("exactly the twenty-nine identity fields are classified identity", () => {
+  test("exactly the twenty-eight identity fields are classified identity", () => {
     // The identity set is part of the stored envelope format: moving an existing field into or out of it changes the
     // digest every sealed value of a record carrying that field was bound to, and those values then read as
     // undecryptable. A change to this list is a new envelope version with its own re-seal (docs/STORAGE.md).
@@ -251,7 +249,6 @@ describe("the classification is exhaustive by construction", () => {
         "dataServers",
         "apiPath",
         "tlsServerName",
-        "amqpPort",
         "securityMode",
         "securityPolicyUri",
         "serverCertificateThumbprint",
@@ -270,7 +267,7 @@ describe("the classification is exhaustive by construction", () => {
         "sshTunnel.hostKeyFingerprint",
       ].sort(),
     );
-    expect(identity).toHaveLength(29);
+    expect(identity).toHaveLength(28);
   });
 
   test("a certificate is not a secret and stays readable for diagnosis", () => {
@@ -654,7 +651,7 @@ describe("the binding", () => {
       }
     }
 
-    expect(Object.keys(outcomes)).toHaveLength(29);
+    expect(Object.keys(outcomes)).toHaveLength(28);
     expect(Object.values(outcomes).every((count) => count === SECRET_PATHS.length)).toBe(true);
   });
 
@@ -972,6 +969,17 @@ describe("declared connection fields", () => {
     expect(bindingAad(connectionBinding(OWNER, shipped, storedFieldClasses("postgres")).field("password"))).toEqual(
       bindingAad(connectionBinding(OWNER, shipped, null).field("password")),
     );
+    // A legacy engine's declared field reads its class from its declaration under its register row's grant: RabbitMQ's
+    // AMQP port identity, bound into every sealed value, and Modbus's register map public, readable and unbound.
+    expect([storedFieldClasses("rabbitmq"), storedFieldClasses("modbus")]).toEqual([
+      [{ field: "amqpPort", class: "identity" }],
+      [{ field: "registerMap", class: "public" }],
+    ]);
+    const broker = { ...shipped, type: "rabbitmq", amqpPort: "5672" } as unknown as DatabaseConnection;
+    expect(identityFields(broker, storedFieldClasses("rabbitmq")).amqpPort).toBe("5672");
+    const plant = { ...shipped, type: "modbus", registerMap: "holding:0" } as unknown as DatabaseConnection;
+    expect(Object.hasOwn(identityFields(plant, storedFieldClasses("modbus")), "registerMap")).toBe(false);
+    expect(Object.hasOwn(secretFieldValues(plant, storedFieldClasses("modbus")), "registerMap")).toBe(false);
     // An unsealed stray text value beside a value sealed as v2 was put there outside Studio: omitted as mixed.
     const strayBeside = { ...asStored(sealed as DatabaseConnection), strayText: randomUUID() };
     expect(decryptConnections(OWNER, [strayBeside], STATE, storedFieldClasses).omitted).toEqual([

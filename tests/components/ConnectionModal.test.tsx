@@ -187,7 +187,6 @@ function getDefaultForm() {
     setTlsServerName: mockSetTlsServerName,
     region: "",
     setRegion: mockSetRegion,
-    amqpPort: "",
     setAmqpPort: mockSetAmqpPort,
     authMethod: "keypair",
     setAuthMethod: mockSetAuthMethod,
@@ -329,6 +328,8 @@ import { bundledClientCatalog } from "../helpers/engine-catalog";
 // The account module is pure and not mocked: the Snowflake entry's derived-host hint is the real one.
 import { snowflakeHostHint } from "@/lib/db/providers/sql/snowflake/account-host";
 import { CONNECTION_FIELD_DESCRIPTORS, CONNECTION_FIELDS } from "@/lib/db/connection-fields";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../helpers/legacy-register";
 
@@ -476,6 +477,21 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
   prometheus: {
     fieldLabels: { user: "User", password: "Password or token" },
     fieldHints: { password: "Leave User empty to send this as a bearer token." },
+  },
+  // Modbus's register map is a field it declares for itself, granted public.
+  modbus: {
+    declaredFields: {
+      registerMap: {
+        slot: "body",
+        save: "nonEmpty",
+        label: "Register map",
+        placeholder: "",
+        icon: "database",
+        control: { kind: "textarea", rows: 6 },
+      },
+    },
+    fieldClasses: { registerMap: "public" },
+    fieldLabels: { registerMap: "Register map" },
   },
   // Kafka's mechanism is a field it declares for itself, granted identity.
   kafka: {
@@ -643,8 +659,20 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "Optional: the name the API server's certificate is checked against, when it differs from Host (kubeconfig tls-server-name).",
     },
   },
-  // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one.
+  // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one. The AMQP port is a field
+  // RabbitMQ declares for itself, granted identity.
   rabbitmq: {
+    declaredFields: {
+      amqpPort: {
+        slot: "body",
+        save: "typed",
+        label: "AMQP port",
+        placeholder: "",
+        icon: "server",
+        control: { kind: "text", typing: "unchecked", monospace: true, numeric: true },
+      },
+    },
+    fieldClasses: { amqpPort: "identity" },
     fieldLabels: {
       host: "Host",
       port: "Management port",
@@ -1976,7 +2004,18 @@ describe("ConnectionModal", () => {
      * rows, projected from each engine's declaration, are the authority, and the first case below
      * holds the derivation to a count and to the names it must contain.
      */
-    const EVERY_FIELD: readonly string[] = [...new Set(Object.values(CONNECTION_FIELDS).flat())];
+    /** Every field of the real table, an engine's own declared fields among them, each a box a render may draw. */
+    const EVERY_ENGINE_FIELD: readonly string[] = [...new Set(Object.values(CONNECTION_FIELDS).flat())];
+    // Each engine's fields but the ones it declares for itself, which its declared descriptor draws (held by the
+    // golden forms and tests/components/ConnectionModal-declared-fields.test.tsx).
+    const EVERY_FIELD: readonly string[] = [
+      ...new Set(
+        Object.entries(CONNECTION_FIELDS).flatMap(([id, fields]) => {
+          const declared = new Set(BUNDLED_DECLARED_FIELDS[id as BundledEngineId].map(({ name }) => name));
+          return fields.filter((field) => !declared.has(field));
+        }),
+      ),
+    ];
 
     test("the derivation found the real table, so every case below walks a full list", () => {
       // If the table the list is read from went short or empty, every case that walks it would
@@ -2018,7 +2057,7 @@ describe("ConnectionModal", () => {
     /** Each connection-field label a render draws, keyed by the input it names (`htmlFor`). */
     const fieldLabelsOf = (container: HTMLElement): Record<string, string> => {
       const labels: Record<string, string> = {};
-      for (const field of EVERY_FIELD) {
+      for (const field of EVERY_ENGINE_FIELD) {
         const label = container.querySelector(`label[for="${field}"]`);
         if (label !== null) labels[field] = label.textContent ?? "";
       }
@@ -2028,7 +2067,7 @@ describe("ConnectionModal", () => {
     /** Each declared field hint a render draws, keyed by its field. */
     const fieldHintsOf = (container: HTMLElement): Record<string, string> => {
       const hints: Record<string, string> = {};
-      for (const field of EVERY_FIELD) {
+      for (const field of EVERY_ENGINE_FIELD) {
         const hint = container.querySelector(`[data-testid="${field}-hint"]`);
         if (hint !== null) hints[field] = hint.textContent ?? "";
       }
@@ -2514,7 +2553,7 @@ describe("ConnectionModal: RabbitMQ's AMQP port and Path prefix", () => {
   });
 
   test("draws the AMQP port box for rabbitmq only: labelled, hinted, numeric, with the browse-only placeholder", () => {
-    mockFormOverrides = { type: "rabbitmq", amqpPort: "5672" };
+    mockFormOverrides = { type: "rabbitmq", declaredValues: { amqpPort: "5672" } };
     const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
     const box = container.querySelector("#amqpPort") as HTMLInputElement;
     expect(box.value).toBe("5672");

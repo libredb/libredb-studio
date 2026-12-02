@@ -52,8 +52,13 @@ describe("storedFieldClasses", () => {
     expect(storedFieldClasses("acmenothing")).toBeNull();
     expect(storedFieldClasses(7)).toBeNull();
     expect(storedFieldClasses(undefined)).toBeNull();
-    // Every shipped engine declares no field of its own, so each answers none.
+    // A shipped engine answers the classes its register row grants the fields its declaration declares for itself:
+    // RabbitMQ's AMQP port and Modbus's register map, and none for every other.
+    const declaring: Record<string, readonly { field: string; class: string }[]> = {
+      modbus: [{ field: "registerMap", class: "public" }],
+      rabbitmq: [{ field: "amqpPort", class: "identity" }],
+    };
     for (const type of SHIPPED_DATABASE_TYPES)
-      expect({ type, classes: storedFieldClasses(type) }).toEqual({ type, classes: [] });
+      expect<unknown>({ type, classes: storedFieldClasses(type) }).toEqual({ type, classes: declaring[type] ?? [] });
   });
 });
