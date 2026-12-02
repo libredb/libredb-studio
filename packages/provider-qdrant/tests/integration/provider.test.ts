@@ -11,7 +11,7 @@
  * no wait is on a timer: a held answer settles on a promise the test or the request's own signal settles.
  */
 import { describe, expect, test } from "bun:test";
-import type { ProviderImpl } from "@libredb/provider-sdk/calls";
+import { CallRefusalError, type ProviderImpl } from "@libredb/provider-sdk/calls";
 import type { QdrantAnswer, QdrantRequest, QdrantRouteTemplates } from "../../src/client";
 import { QDRANT_DEFAULT_PORT } from "../../src/connection-options";
 import { AuthenticationError, ConnectionError, DatabaseConfigError, QueryCancelledError } from "../../src/errors";
@@ -298,18 +298,27 @@ describe("the surfaces compose and never reshape", () => {
     expect(clients.maxInFlight()).toBeLessThanOrEqual(4);
   });
 
-  test("an unoffered panel is refused through the error edge", async () => {
-    // Studio's host refuses a panel the manifest does not offer before the record is called, so the implementation
-    // is called directly, as a caller that skipped that check would.
+  test("an unoffered panel is refused as the SDK's serve refuses it", async () => {
+    // Studio's host and the SDK's serve refuse a panel the manifest does not offer before the record is called, so the
+    // implementation is called directly, as a caller that skipped that check would, and answers the very refusal serve
+    // answers for the same request: no provider error kind, the call refusal of the panel rule.
+    const request = { panel: "slowQueries", limit: 10 } as const;
     const clients = fakeClients();
     const impl = qdrantProviderImpl({ createTransport: clients.factory, now: CLOCK.now });
     const opened = await impl.open(openContext());
     clients.calls.length = 0;
-    const error = await rejection(
-      impl.monitoring?.panel?.(opened.handle, { panel: "slowQueries", limit: 10 }, callContext()),
-    );
-    expect(refusalOf(error)).toEqual({ kind: "database", message: "The Qdrant package offers no slowQueries panel." });
+    const error = await rejection(impl.monitoring?.panel?.(opened.handle, request, callContext()));
+    expect(error).toBeInstanceOf(CallRefusalError);
+    expect(refusalOf(error).kind).toBeUndefined();
     expectCalls(clients, []);
+
+    const record = served(qdrantProviderImpl({ createTransport: fakeClients().factory, now: CLOCK.now }));
+    const session = await record.open(openContext());
+    const refused = await rejection(record.monitoring?.panel?.(session.handle, request, callContext()));
+    expect(refused).toBeInstanceOf(CallRefusalError);
+    expect((error as CallRefusalError).refusals).toEqual((refused as CallRefusalError).refusals);
+    expect((error as CallRefusalError).refusals).toEqual([{ rule: "request-panel-not-offered", pointer: "/panel" }]);
+    expect((error as CallRefusalError).message).toBe((refused as CallRefusalError).message);
   });
 });
 

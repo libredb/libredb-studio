@@ -46,7 +46,7 @@ import type {
   TreeAnswer,
   TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import { rowsSource } from "@libredb/provider-sdk/calls";
+import { CallRefusalError, rowsSource } from "@libredb/provider-sdk/calls";
 import type {
   QdrantAnswer,
   QdrantClient,
@@ -61,7 +61,6 @@ import { buildQdrantConnectionOptions, QDRANT_MAX_IN_FLIGHT, type QdrantConnecti
 import { answerFailure, expectOk, type QdrantErrorContext, toProviderError } from "./error-table";
 import {
   ExecutionProfileError,
-  QdrantFailure,
   QueryCancelledError,
   RefusedBeforeSendError,
   TimeBudgetRefusal,
@@ -536,9 +535,10 @@ async function panel(
     case "indexes":
       return { indexes: await surfaceCall(built, session, ctx, readQdrantIndexStats) };
     default:
-      // The host sends only a panel the manifest offers, so another one is a defect of the caller, raised through the
-      // record's edge as every other failure is.
-      throw toThrown(new QdrantFailure(`The Qdrant package offers no ${request.panel} panel.`, "database"));
+      // Studio's host and the SDK's serve send only a panel the manifest offers (`checkMonitoringPanelRequest`), so
+      // another one is a caller that skipped that check. It is refused as they refuse it, with the SDK's call refusal of
+      // the panel rule, so the package and the SDK answer one request one way; it is no provider error kind.
+      throw new CallRefusalError([{ rule: "request-panel-not-offered", pointer: "/panel" }]);
   }
 }
 
