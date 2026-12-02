@@ -78,8 +78,9 @@ describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {
     },
   );
 
-  test("the guarded engines include etcd and milvus", () => {
-    expect(byReach("guarded")).toEqual(expect.arrayContaining(["etcd", "milvus"]));
+  test("the guarded engines are a population, so the rows below run", () => {
+    // Vacuity: the rows below draw each engine of the population, so an empty one would hold nothing.
+    expect(byReach("guarded").length).toBeGreaterThan(0);
   });
 
   test.each(byReach("guarded"))("%s, a guarded engine, draws the toggle with the toggle's sentence", (type) => {

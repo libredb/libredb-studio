@@ -73,4 +73,18 @@ export const census = {
   seedOnlyRefusals: null,
   fieldRuleBaseOverrides: null,
   groundingWalkScope: null,
+  /**
+   * Load and Release per collection (vector-family spec 5.8), each with a preview, Release behind the typed collection
+   * name, and the engine user named in the audit rows.
+   */
+  maintenanceExtension: {
+    entityOperations: [
+      { type: "load", label: "Load" },
+      { type: "release", label: "Release" },
+    ],
+    previews: 2,
+    typedTargets: 1,
+    previewMaintenance: "function",
+    engineUser: "function",
+  },
 } satisfies EngineCensus;

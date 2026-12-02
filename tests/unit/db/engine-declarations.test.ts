@@ -208,6 +208,7 @@ import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { readCensusCapabilities } from "../../helpers/census-capabilities";
 import { censusConnection } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
+import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 import { SPAN_STATEMENTS } from "./sql-grammar/fixtures";
 import {
   DECLARED_SLOTS,
@@ -323,12 +324,16 @@ const PLANTED_CONSENT_DEADLINE = {
 
 /**
  * The authored members of the SDK's minimal manifest's engine planted under `PLANTED`, stating that it opens a local
- * file and the consent deadline `PLANTED_CONSENT_DEADLINE`.
+ * file and the consent deadline `PLANTED_CONSENT_DEADLINE`, and the editor language `language` where one is given.
  */
-function plantedAuthored(): AuthoredMembers {
+function plantedAuthored(language?: BundledDeclaration["editor"]["language"]): AuthoredMembers {
   const declaration = admittedManifest(PLANTED, (engine) => {
     engine.connection = { ...engine.connection, opensLocalFile: true };
-    engine.editor = { ...engine.editor, consentDeadline: structuredClone(PLANTED_CONSENT_DEADLINE) };
+    engine.editor = {
+      ...engine.editor,
+      consentDeadline: structuredClone(PLANTED_CONSENT_DEADLINE),
+      ...(language === undefined ? {} : { language: structuredClone(language) }),
+    };
   }).engines[0] as BundledDeclaration;
   return authoredMembersOf(declaration, `${PLANTED}.json`);
 }
@@ -1281,12 +1286,13 @@ describe("the committed declarations", () => {
     expect(authored("postgres").editor.fenceAliases).toEqual(["postgresql", "pgsql", "psql", "plpgsql"]);
     expect(authored("kubernetes").editor.dialect).toEqual(declared("kubernetes").editor.dialect);
     expect(authored("kubernetes").editor.dialect?.historyMask?.credentialFlags).toContain("--token");
-    expect(authored("milvus").editor.language).toEqual({
-      queryLanguage: "json",
-      monacoId: "milvus",
+    const consoleLanguage = {
+      queryLanguage: "json" as const,
+      monacoId: `${PLANTED}console`,
       accent: "border-hue-teal/40",
       console: true,
-    });
+    };
+    expect(plantedAuthored(consoleLanguage).editor.language).toEqual(consoleLanguage);
   });
 
   test("a declaration's authored members are its committed file's, and every other member is the tables'", () => {
@@ -2284,12 +2290,40 @@ describe("the census", () => {
         ),
       ),
     ).toEqual([]);
-    // Vacuity: some engine declares a typed card, a typed target, a preview, its kinds and a spec placed nowhere.
+    // Vacuity: some engine declares a typed card, its kinds and a spec placed nowhere. A typed target and a preview are
+    // held on a planted provider's specs in the next title.
     expect(stated((spec) => spec.confirmation === "typed" && spec.title !== null).length).toBeGreaterThan(0);
-    expect(stated((spec) => spec.confirmation === "typed-target").length).toBeGreaterThan(0);
-    expect(stated((spec) => spec.preview).length).toBeGreaterThan(0);
     expect(stated((spec) => spec.kinds !== null).length).toBeGreaterThan(0);
     expect(stated((spec) => !spec.perEntity && !spec.global).length).toBeGreaterThan(0);
+  });
+
+  test("a planted provider's typed-target and preview specs are written as its declared maintenance specs", () => {
+    const capabilities: ProviderCapabilities = { ...CAPABILITIES.postgres, ...SYNTHETIC_ENTITY_CAPABILITIES };
+    const specs = declaredMaintenanceSpecs(PLANTED, capabilities);
+
+    expect(specs.map((spec) => spec.operation)).toEqual([...SYNTHETIC_ENTITY_CAPABILITIES.maintenanceOperations]);
+    expect(specs.find((spec) => spec.operation === "disarm")).toEqual({
+      operation: "disarm",
+      label: "Release Object",
+      perEntity: true,
+      global: false,
+      title: null,
+      description: null,
+      confirmation: "typed-target",
+      preview: false,
+      kinds: null,
+    });
+    expect(specs.find((spec) => spec.operation === "compact")).toEqual({
+      operation: "compact",
+      label: "Load Object",
+      perEntity: true,
+      global: false,
+      title: null,
+      description: null,
+      confirmation: "typed-target",
+      preview: true,
+      kinds: null,
+    });
   });
 
   test("the declaration generator writes the authored facets back unchanged and reads no ENGINE_FACETS row or provider spec", () => {

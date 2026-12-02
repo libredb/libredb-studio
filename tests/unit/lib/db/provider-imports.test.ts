@@ -126,16 +126,16 @@ describe("scan", () => {
       "src/lib/api/parent.ts": `import "../db/providers/sql/postgres";`,
       "vscode-extension/src/host.ts": `import "${POSTGRES_SPECIFIER}";`,
       "bin/cli.js": `require("../src/lib/db/providers/sql/postgres");`,
-      "src/lib/index-import.ts": `import "@/lib/db/providers/vector/milvus";`,
+      "src/lib/index-import.ts": `import "@/lib/db/providers/vector/acmevec";`,
       "src/lib/js-import.ts": `import "${POSTGRES_SPECIFIER}.js";`,
       [POSTGRES]: "export class PostgresProvider {}",
-      "src/lib/db/providers/vector/milvus/index.ts": "export class MilvusProvider {}",
+      "src/lib/db/providers/vector/acmevec/index.ts": "export class AcmevecProvider {}",
     });
     expect(inwardImports(tree.files, tree.listed)).toEqual([
       { file: "bin/cli.js", module: "sql/postgres.ts" },
       { file: "src/lib/api/parent.ts", module: "sql/postgres.ts" },
       { file: "src/lib/db/relative.ts", module: "sql/postgres.ts" },
-      { file: "src/lib/index-import.ts", module: "vector/milvus/index.ts" },
+      { file: "src/lib/index-import.ts", module: "vector/acmevec/index.ts" },
       { file: "src/lib/js-import.ts", module: "sql/postgres.ts" },
       { file: "vscode-extension/src/host.ts", module: "sql/postgres.ts" },
     ]);
@@ -285,13 +285,13 @@ describe("allowlist", () => {
     const found: InwardImport[] = [{ file: "src/lib/a.ts", module: "sql/postgres.ts" }];
     const allowlist: AllowlistEntry[] = [
       { file: "src/lib/a.ts", modules: ["sql/mysql.ts", "sql/postgres.ts"] },
-      { file: "src/lib/b.ts", modules: ["vector/milvus/index.ts"] },
+      { file: "src/lib/b.ts", modules: ["vector/acmevec/index.ts"] },
     ];
     expect(compareToAllowlist(found, allowlist)).toEqual({
       added: [],
       stale: [
         { file: "src/lib/a.ts", module: "sql/mysql.ts" },
-        { file: "src/lib/b.ts", module: "vector/milvus/index.ts" },
+        { file: "src/lib/b.ts", module: "vector/acmevec/index.ts" },
       ],
     });
   });
@@ -444,7 +444,7 @@ describe("the decision record", () => {
   test("a planted inward table fails on a missing row, an extra row, a wrong count and an unknown remover", () => {
     const allowlist: AllowlistEntry[] = [
       { file: "src/lib/a.ts", modules: ["sql/mysql.ts", "sql/postgres.ts"] },
-      { file: "src/lib/b.ts", modules: ["vector/milvus/index.ts"] },
+      { file: "src/lib/b.ts", modules: ["vector/acmevec/index.ts"] },
     ];
     const rows = [
       ["src/lib/a.ts", "3 sql rows", "PR 8 sql, PR 9", "the SQL family"],
@@ -461,12 +461,12 @@ describe("the decision record", () => {
         [
           [
             "src/lib/b.ts",
-            "1 milvus reader",
+            "1 acmevec reader",
             `PR 8b, PR 10c, PR 12, ${SHIPPED_DATABASE_TYPES[0]} native PR, PR 11 agent`,
             "core",
           ],
         ],
-        [{ file: "src/lib/b.ts", modules: ["vector/milvus/index.ts"] }],
+        [{ file: "src/lib/b.ts", modules: ["vector/acmevec/index.ts"] }],
       ),
     ).toEqual([]);
     expect(inwardRecordFindings([["src/lib/b.ts", "1 x", "cobol native PR", ""]], allowlist.slice(1))).toEqual([

@@ -569,9 +569,9 @@ describe("buildResultExport — a binary value in a statement", () => {
     // No statement is ever built for these to read: MongoDB, Redis and the embedded store
     // declare `queryLanguage: "json"` and Prometheus declares `"promql"` (#1085), so the
     // export can claim only the portable form, as `values.ts` does for their literals. Neo4j writes
-    // Cypher, which has no INSERT and no byte literal, so the same holds for it, for Milvus, whose
-    // console requests are JSON, for InfluxQL, which has no INSERT and no byte literal either, and for Oxia, which
-    // has no statement language for a value, and for S3, whose console words name buckets and keys and never a value.
+    // Cypher, which has no INSERT and no byte literal, so the same holds for it, for InfluxQL, which has no INSERT and no
+    // byte literal either, for Oxia, which has no statement language for a value, and for S3, whose console words name
+    // buckets and keys and never a value.
     for (const dialect of [
       "mongodb",
       "redis",
@@ -579,7 +579,6 @@ describe("buildResultExport — a binary value in a statement", () => {
       "prometheus",
       "etcd",
       "neo4j",
-      "milvus",
       "influxdb",
       "oxia",
       "s3",
@@ -1019,12 +1018,12 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
     expect(ddl({ c: "year" }, undefined)).toContain('"c" BIGINT');
   });
 
-  // The fourteen dialects no row could be measured for: Druid takes no INSERT without the
+  // The thirteen dialects no row could be measured for: Druid takes no INSERT without the
   // MSQ extension, the two search endpoints and Couchbase parse no CREATE TABLE (a SQL++ collection
   // takes no columns), InfluxDB 3 parses SQL but its 3.12 planner refuses DDL and DML, and MongoDB, Redis,
   // etcd and the embedded store declare `queryLanguage: "json"`, `prometheus` declares `"promql"`,
-  // `neo4j` declares `"cypher"`, `influxdb` declares `"influxql"`, and `milvus` and `oxia` each
-  // declare `"json"` with a dialect of their own, so no SQL statement is ever built for those nine to read.
+  // `neo4j` declares `"cypher"`, `influxdb` declares `"influxql"`, and `oxia` declares `"json"` with a dialect of
+  // its own, so no SQL statement is ever built for those eight to read.
   // A file for one of those is a file meant to run somewhere else, so it gets the same
   // portable spelling as no dialect at all rather than a guessed row.
   test("writes portable standard SQL for the dialects that parse no CREATE TABLE", () => {
@@ -1041,7 +1040,6 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
       "prometheus",
       "etcd",
       "neo4j",
-      "milvus",
       "influxdb",
       "influxdb3",
       "oxia",
