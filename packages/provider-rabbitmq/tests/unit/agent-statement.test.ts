@@ -68,14 +68,37 @@ describe("a request outside the read request's shape", () => {
   ])("%s is refused with the parser's sentence and the agent's read", (text, start) => {
     const reading = reads(text);
     if (reading.ok) throw new Error("expected a refusal");
-    expect(reading.code).toBe("request");
+    expect(reading.rule).not.toBe("empty");
     expect(reading.message).toStartWith(start);
     expect(reading.message).toContain(AGENT_READ_START);
     expect(reading.message).toEndWith("Nothing was sent.");
   });
 
   test.each(["", "  \n\t"])("an empty request %j is refused with the agent's own sentence", (text) => {
-    expect(reads(text)).toEqual({ ok: false, code: "request", message: RABBITMQ_AGENT_SENTENCES.empty });
+    expect(reads(text)).toEqual({ ok: false, rule: "empty", message: RABBITMQ_AGENT_SENTENCES.empty });
+  });
+
+  test("each refusal names the rule it broke", () => {
+    const rules = [
+      ["basic.get orders", "not-an-object"],
+      ['{"vhost": "/", "stream": "orders", "vhost": "billing"}', "repeated-key"],
+      ['{"vhost": "/", "stream": "orders", "ack": true}', "unknown-key"],
+      ['{"vhost": "/", "stream": "."}', "names"],
+      ['{"vhost": "/", "stream": "orders", "from": "everything"}', "from"],
+      ['{"vhost": "/", "stream": "orders", "from": {"offset": -1}}', "offset-not-whole"],
+      ['{"vhost": "/", "stream": "orders", "from": {"offset": "9223372036854775808"}}', "offset-too-large"],
+      ['{"vhost": "/", "stream": "orders", "from": {"timestamp": "2026-09-23T03:00:00"}}', "timestamp-form"],
+      ['{"vhost": "/", "stream": "orders", "from": {"timestamp": "2026-02-30T00:00:00Z"}}', "timestamp-day"],
+      ['{"vhost": "/", "stream": "orders", "from": {"timestamp": "1969-12-31T23:59:59Z"}}', "timestamp-before-epoch"],
+      ['{"vhost": "/", "stream": "orders", "limit": 0}', "limit"],
+      [" ", "empty"],
+    ] as const;
+    expect(
+      rules.map(([text]) => {
+        const reading = reads(text);
+        return reading.ok ? "admitted" : reading.rule;
+      }),
+    ).toEqual(rules.map(([, rule]) => rule));
   });
 
   test("the agent's read names what is withheld and offers no filter", () => {

@@ -100,6 +100,39 @@ export class QueryError extends RabbitMQError {
   }
 }
 
+/**
+ * The rule of the read request a parser refusal names (`request.ts`): the request is no JSON object, writes a key twice
+ * or a key it does not read, names no readable virtual host or stream, writes a start of none of its forms, an offset
+ * that is no whole number or past the signed 64-bit range, a timestamp of no ISO-8601 form, a day its month does not
+ * have or an instant before 1970, or a limit outside its range.
+ */
+export type ReadRequestRule =
+  | "not-an-object"
+  | "repeated-key"
+  | "unknown-key"
+  | "names"
+  | "from"
+  | "offset-not-whole"
+  | "offset-too-large"
+  | "timestamp-form"
+  | "timestamp-day"
+  | "timestamp-before-epoch"
+  | "limit";
+
+/**
+ * A read request the parser refuses, before any request or socket: a `query` refusal like any other, carrying the rule
+ * it broke, which the agent's reader answers as its refusal code.
+ */
+export class ReadRequestRefusal extends QueryError {
+  constructor(
+    message: string,
+    readonly rule: ReadRequestRule,
+  ) {
+    super(message);
+    this.name = "ReadRequestRefusal";
+  }
+}
+
 /** A step that ran out of time: `timeout`, with the bound it ran out of where one is named. */
 export class TimeoutError extends RabbitMQError {
   constructor(
@@ -205,6 +238,10 @@ export function authenticationError(sentence: string): AuthenticationError {
 
 export function queryError(sentence: string): QueryError {
   return own(new QueryError(sentence));
+}
+
+export function readRequestRefusal(sentence: string, rule: ReadRequestRule): ReadRequestRefusal {
+  return own(new ReadRequestRefusal(sentence, rule));
 }
 
 export function timeoutError(sentence: string, timeoutMs?: number): TimeoutError {

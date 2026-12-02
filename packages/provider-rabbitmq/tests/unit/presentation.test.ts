@@ -22,13 +22,40 @@ const LEGACY_ICON = {
 
 describe("the presentation", () => {
   test("the manifest's presentation equals the legacy labels, icon and colour, less the written-in text the language data states", () => {
-    const [engine] = manifestJson.engines as { id: string; presentation?: unknown }[];
+    const [engine] = manifestJson.engines as {
+      id: string;
+      presentation?: unknown;
+      statementLanguageData: { agent: { text: { writtenIn: string } } };
+    }[];
     expect(engine?.id).toBe("rabbitmq");
-    // `statementLanguage` is plan mode's "written in" text, which the engine's statement language data states once the
-    // package's reader is data; it is no presentation label.
+    // `statementLanguage` is plan mode's "written in" text, which the engine's statement language data states; it is
+    // no presentation label.
     const { statementLanguage, ...labels } = legacyCapabilities.labels;
-    expect(typeof statementLanguage).toBe("string");
+    expect(engine?.statementLanguageData.agent.text.writtenIn).toBe(statementLanguage);
     // The legacy row's class, `text-hue-lime-alt`, less its `text-` prefix.
     expect(engine?.presentation).toEqual({ labels, icon: LEGACY_ICON, color: "hue-lime-alt" });
+  });
+});
+
+describe("RABBITMQ_LABELS", () => {
+  const labels = (manifestJson.engines[0] as { presentation: { labels: Record<string, string> } }).presentation.labels;
+
+  test("names a stream and a message, and reads 'Read Last Chunk' on a click", () => {
+    expect(labels).toMatchObject({
+      entityName: "Stream",
+      entityNamePlural: "Streams",
+      rowName: "Message",
+      rowNamePlural: "Messages",
+      selectAction: "Read Last Chunk",
+      generateAction: "Generate Read Request",
+      searchPlaceholder: "Search streams, queues and exchanges...",
+    });
+    // No sentence for an empty Queries or Sessions panel: neither is offered, so nothing would draw one.
+    expect(labels.slowQueriesEmptyState).toBeUndefined();
+    expect(labels.sessionsEmptyState).toBeUndefined();
+  });
+
+  test("never says RMQ", () => {
+    expect(JSON.stringify(labels)).not.toContain("RMQ");
   });
 });

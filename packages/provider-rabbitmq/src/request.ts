@@ -7,7 +7,8 @@
  * A key this parser does not know is refused by name, because ignoring it would run another read than the one written,
  * and so is a key written twice in one object, which JSON.parse would otherwise settle by keeping the last.
  *
- * Pure: no I/O, and the sentences come from errors.ts.
+ * Pure: no I/O, and the sentences come from errors.ts. Each refusal is a `ReadRequestRefusal` naming the rule it broke,
+ * in the order the checks run: the JSON object, a repeated key, an unknown key, `vhost` then `stream`, `from`, `limit`.
  */
 import type { StreamOffset } from "./amqp/codec";
 import {
@@ -16,8 +17,9 @@ import {
   NAMES_REQUIRED,
   OFFSET_NOT_WHOLE,
   OFFSET_TOO_LARGE,
-  queryError,
+  type ReadRequestRule,
   REQUEST_NOT_OBJECT,
+  readRequestRefusal,
   repeatedRequestKey,
   TIMESTAMP_BEFORE_EPOCH,
   TIMESTAMP_DAY,
@@ -47,8 +49,8 @@ const MAX_OFFSET = (BigInt(1) << BigInt(63)) - BigInt(1);
 const UTF8 = new TextEncoder();
 
 // A function declaration, not an arrow const: TypeScript ends control flow at a call only when the type is explicit.
-function refuse(sentence: string): never {
-  throw queryError(sentence);
+function refuse(rule: ReadRequestRule, sentence: string): never {
+  throw readRequestRefusal(sentence, rule);
 }
 
 export function parseReadRequest(text: string): ReadRequest {
@@ -57,14 +59,15 @@ export function parseReadRequest(text: string): ReadRequest {
     parsed = JSON.parse(text);
   } catch {
     // The parser's own message is not repeated: under Node it quotes the start of the text.
-    refuse(REQUEST_NOT_OBJECT);
+    refuse("not-an-object", REQUEST_NOT_OBJECT);
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) refuse(REQUEST_NOT_OBJECT);
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+    refuse("not-an-object", REQUEST_NOT_OBJECT);
   const repeated = repeatedKey(text);
-  if (repeated !== undefined) refuse(repeatedRequestKey(repeated));
+  if (repeated !== undefined) refuse("repeated-key", repeatedRequestKey(repeated));
   const request = parsed as Record<string, unknown>;
   for (const key of Object.keys(request)) {
-    if (!KEYS.has(key)) refuse(unknownRequestKey(key));
+    if (!KEYS.has(key)) refuse("unknown-key", unknownRequestKey(key));
   }
   const vhost = readName(request.vhost);
   const stream = readName(request.stream);
@@ -72,7 +75,7 @@ export function parseReadRequest(text: string): ReadRequest {
   // `=== undefined`, not `??`: a `"limit": null` is a wrong type to refuse, not a default to supply.
   const limit = request.limit === undefined ? RABBITMQ_READ_DEFAULT_ROWS : request.limit;
   if (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > RABBITMQ_READ_MAX_ROWS) {
-    refuse(LIMIT_RANGE);
+    refuse("limit", LIMIT_RANGE);
   }
   return { vhost, stream, from, startText, limit: limit as number };
 }
@@ -111,10 +114,11 @@ function repeatedKey(text: string): string | undefined {
  * UTF-8 form: encoding it would name another stream, so it is refused here, before any I/O.
  */
 function readName(value: unknown): string {
-  if (typeof value !== "string" || value === "." || value === ".." || value.includes("\u0000")) refuse(NAMES_REQUIRED);
-  if (!value.isWellFormed()) refuse(NAMES_REQUIRED);
+  if (typeof value !== "string" || value === "." || value === ".." || value.includes("\u0000"))
+    refuse("names", NAMES_REQUIRED);
+  if (!value.isWellFormed()) refuse("names", NAMES_REQUIRED);
   const bytes = UTF8.encode(value).length;
-  if (bytes < 1 || bytes > RABBITMQ_NAME_MAX_BYTES) refuse(NAMES_REQUIRED);
+  if (bytes < 1 || bytes > RABBITMQ_NAME_MAX_BYTES) refuse("names", NAMES_REQUIRED);
   return value;
 }
 
@@ -133,7 +137,7 @@ function readStart(value: unknown): { from: StreamOffset; startText: string } {
       return { from: { kind: "age", value: field }, startText: `{"age": "${field}"}` };
     }
   }
-  return refuse(FROM_FORMS);
+  return refuse("from", FROM_FORMS);
 }
 
 function keyword(value: "first" | "last" | "next"): { from: StreamOffset; startText: string } {
@@ -143,15 +147,15 @@ function keyword(value: "first" | "last" | "next"): { from: StreamOffset; startT
 /** A JSON number up to 2^53 - 1, or a digit string up to 2^63 - 1, which a JSON number cannot carry exactly. */
 function readOffset(value: unknown): bigint {
   if (typeof value === "number") {
-    if (!Number.isSafeInteger(value) || value < 0) refuse(OFFSET_NOT_WHOLE);
+    if (!Number.isSafeInteger(value) || value < 0) refuse("offset-not-whole", OFFSET_NOT_WHOLE);
     return BigInt(value);
   }
   if (typeof value === "string" && DIGITS.test(value)) {
     const offset = BigInt(value);
-    if (offset > MAX_OFFSET) refuse(OFFSET_TOO_LARGE);
+    if (offset > MAX_OFFSET) refuse("offset-too-large", OFFSET_TOO_LARGE);
     return offset;
   }
-  return refuse(OFFSET_NOT_WHOLE);
+  return refuse("offset-not-whole", OFFSET_NOT_WHOLE);
 }
 
 /**
@@ -160,13 +164,13 @@ function readOffset(value: unknown): bigint {
  */
 function readTimestamp(value: unknown): { from: StreamOffset; startText: string } {
   const match = typeof value === "string" ? ISO_INSTANT.exec(value) : null;
-  if (match === null) refuse(TIMESTAMP_FORM);
+  if (match === null) refuse("timestamp-form", TIMESTAMP_FORM);
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
   // Date.parse rolls a day the month does not have into the next month under Bun and Node alike.
-  if (month >= 1 && month <= 12 && (day < 1 || day > daysInMonth(year, month))) refuse(TIMESTAMP_DAY);
+  if (month >= 1 && month <= 12 && (day < 1 || day > daysInMonth(year, month))) refuse("timestamp-day", TIMESTAMP_DAY);
   const ms = Date.parse(value as string);
-  if (Number.isNaN(ms)) refuse(TIMESTAMP_FORM);
-  if (ms < 0) refuse(TIMESTAMP_BEFORE_EPOCH);
+  if (Number.isNaN(ms)) refuse("timestamp-form", TIMESTAMP_FORM);
+  if (ms < 0) refuse("timestamp-before-epoch", TIMESTAMP_BEFORE_EPOCH);
   const seconds = BigInt(Math.floor(ms / 1000));
   const iso = new Date(Number(seconds) * 1000).toISOString();
   return { from: { kind: "timestamp", seconds }, startText: `{"timestamp": "${iso}"}` };

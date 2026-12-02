@@ -13,6 +13,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { notAStream } from "../../src/errors";
+import { declaredAdmission } from "../helpers/declared-admission";
 
 type Counts = Readonly<Record<string, number>>;
 
@@ -111,6 +112,17 @@ describe.each(VERSIONS)("RabbitMQ %s", (version, digest) => {
       expect(read.countsAfter).toEqual(read.countsBefore);
       const text = JSON.stringify(read.answer);
       for (const marker of Object.values(capture.markers)) expect(text).not.toContain(marker);
+    }
+  });
+
+  test("every captured request is admitted or refused by the form and the reader as the capture's admission did", () => {
+    // Every captured agent read passed Studio's legacy admission and reached the provider, so the declared form and
+    // the package's reader admit each one.
+    for (const read of [...capture.agent, ...capture.backstop]) {
+      expect({ statement: read.statement, admitted: declaredAdmission(read.statement).admitted }).toEqual({
+        statement: read.statement,
+        admitted: true,
+      });
     }
   });
 

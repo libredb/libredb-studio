@@ -21,6 +21,7 @@ import { posix } from "node:path";
 import { RABBITMQ_AGENT_STOP_SENTENCES, rabbitmqAgentUnreadable } from "../../src/agent-metadata-read";
 import { readRabbitMQAgentStatement } from "../../src/agent-statement";
 import { notAStream } from "../../src/errors";
+import { DECLARED_UNKNOWN_KEY, declaredAdmission } from "../helpers/declared-admission";
 
 type Counts = Readonly<Record<string, number>>;
 
@@ -124,6 +125,19 @@ describe("the boundary", () => {
       expect(unfenced.text).toBe(`The statement was refused before it reached the database: ${reading.message}`);
     },
   );
+
+  test("every captured request is admitted or refused by the form and the reader as the capture's admission did", () => {
+    // The capture's admission was Studio's legacy one; the declared form and the package's reader refuse each request
+    // in its words, but a key the request does not take, whose legacy sentence quoted the key (answer change A1).
+    const prefix = "The read request was refused before it reached the broker (request). ";
+    for (const { statement, fenced } of Object.values(capture.admission)) {
+      const answer = declaredAdmission(statement);
+      if (answer.admitted) throw new Error(`the declared admission admits ${statement}`);
+      const legacy = fenced.text.slice(prefix.length);
+      expect(fenced.text).toStartWith(prefix);
+      expect(answer.sentence).toBe(legacy.startsWith("Unknown key ") ? DECLARED_UNKNOWN_KEY : legacy);
+    }
+  });
 
   test("with the admission removed, a classic queue is refused at the type check", () => {
     expect(refusalOf(capture.boundary.classic)).toBe(`${ENGINE_REFUSAL}${notAStream("q-classic", "classic").message}`);

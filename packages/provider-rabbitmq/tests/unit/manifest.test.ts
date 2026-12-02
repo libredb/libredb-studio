@@ -11,9 +11,13 @@
  * the move's every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -48,22 +52,67 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the empty AMQP
     // port's `connectWarnings`), its grants, its object model and its presentation, and the editor write path's proof,
-    // which names the package's own encoder table. The AMQP port is the declaration's own declared field, byte equal.
-    // The language data and the click requests stay as the legacy declaration has them until the items that make each
-    // data merge.
+    // which names the package's own encoder table, and rabbitread as data, which the legacy language leg stated in
+    // code. The AMQP port is the declaration's own declared field, byte equal. The click requests stay as the legacy
+    // declaration has them until the item that makes them data merges.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/statementLanguageData",
     ]);
   });
 
-  test("the grants equal the legacy register row, reasons and all", () => {
-    // The reasons keep the legacy paths until the switch rewrites them with the package's doc.
-    expect(engine?.grants).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
-    expect(engine?.grants?.grants.languageSha256).toBeNull();
+  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data", () => {
+    const stated = engine?.grants;
+    if (stated === undefined || engine?.statementLanguageData == null)
+      throw new Error("The manifest states no grants or no language data.");
+    // RabbitMQ states no console as data, so its digest is the SHA-256 of the language data's canonical text alone,
+    // as Studio's register census and its providers:key command hash it.
+    expect(engine.editor.language.consoleData).toBeUndefined();
+    const digest = createHash("sha256")
+      .update(canonicalJsonText(engine.statementLanguageData, "statement language"))
+      .digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    // The reasons keep the legacy paths until the switch rewrites them with the package's doc; the digest's own reason
+    // names what its review covered.
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons);
+    expect(reviewed).toStartWith("RabbitMQ: the request form's rules");
+    expect(reviewed).toContain("the provider's structural closed table");
+    expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
+  });
+
+  test("rabbitread names rabbitmq, the agent's name for the only read request language RabbitMQ runs", () => {
+    // The fence alias Studio reads an agent's or a chat's fenced request by, the language's name and the grant agree.
+    expect(engine?.editor.fenceAliases).toEqual(["rabbitread"]);
+    expect(engine?.statementLanguageData?.name).toBe("rabbitread");
+    expect(engine?.agent.statementLanguage).toBe("rabbitread");
+    expect(engine?.grants?.grants.statementLanguage).toBe("rabbitread");
+  });
+
+  test("the safety dialog reads no destructive verb and posts nothing for an AI analysis", () => {
+    // A read request reads a stream's messages and nothing else (#1656), as the legacy confirmation vocabulary said.
+    expect(engine?.statementLanguageData?.confirmation).toEqual({
+      operations: [],
+      reader: "names-no-operation",
+      decidesAlone: true,
+      safetyAnalysis: false,
+      maxTextBytes: null,
+    });
+    expect(engine?.grants?.grants.decidesAlone).toBe(true);
+  });
+
+  test("the entry's record carries the function table its manifest names", () => {
+    expect(checkProviderModule(record)).toEqual([]);
+    if (engine === undefined) throw new Error("The manifest states no engine.");
+    const { names, unread } = readFunctionSlots(engine);
+    expect(unread).toEqual([]);
+    expect(names).toEqual([{ slot: "/statementLanguageData/agent/request/reader", name: "rabbitmqAgentRequest" }]);
+    expect(Object.keys(record.functions?.rabbitmq ?? {})).toEqual(["rabbitmqAgentRequest"]);
   });
 
   test("the object model states one virtual host level, the three kinds and no foreign keys, as the legacy capabilities did", () => {
