@@ -637,7 +637,7 @@ docker compose -f database-compose.yml --profile druid down -v
 | **Neo4j** | localhost | 7687 | neo4j | password123 | `neo4j` (the default database); load `docker/neo4j/seed.cypher` as `docker/neo4j/README.md` says |
 | **Milvus** | localhost | 19530 | root | the documented default, see `docs/providers/milvus.md` | `default` |
 | **Qdrant** | localhost | 6333 | none | none, or the read-only key from `docker/qdrant/README.md` for `qdrant-auth` on 6343 | none (one connection is one server) |
-| **Weaviate** | localhost | 18280 | none | none, or the `viewer` key from `docker/weaviate/README.md` for `weaviate-auth` on 18283 | none (one connection is one server) |
+| **Weaviate** | localhost | 18280 | none | none, or the `viewer` key from `packages/provider-weaviate/tests/fixtures/docker/README.md` for `weaviate-auth` on 18283 | none (one connection is one server) |
 | **InfluxDB (InfluxQL)**, 1.13.1 | localhost | 8087 | reader (READ on `home`), or admin | readonly123, or password123 for admin | `home` |
 | **InfluxDB (InfluxQL)**, 2.9.1 | localhost | 8086 | none | the read-only token for bucket `home` (`docker/influxdb/README.md` says how to read it), or the all-access token `libredb-influxdb2-operator-token` | `home` (org `libredb`) |
 | **InfluxDB 3 (SQL)**, 3.12.0 Core | localhost | 8181 | none | the admin token `apiv3_libredb-influxdb3-admin-token` | `home`; the same server answers an InfluxDB (InfluxQL) connection, and the file-limit fixture `influxdb3-filelimit` (profile `influxdb-filelimit`) listens on 8182 |
