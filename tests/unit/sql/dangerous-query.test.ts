@@ -20,7 +20,7 @@ import { PLANTED_GATE_IDS, plantedGateCatalog, SQL_REVIEWED_EXEMPT_FORM } from "
  * The statements the browser's reading of an engine's entry is compared on with the reading of its record: a read,
  * each kind of write, a write after a comment and in a later statement, an unclosed literal, a lone carriage return in
  * a line comment, an empty text, commands and documents of the engines whose text is not SQL, a key spelled like SQL, a
- * text the etcd row asks a typed confirmation of, and a text past every console bound a row states.
+ * text a row asks a typed confirmation of, and a text past every console bound a row states.
  */
 const GATE_CORPUS: readonly string[] = [
   "SELECT 1",

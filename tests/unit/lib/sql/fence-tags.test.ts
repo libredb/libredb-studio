@@ -26,7 +26,9 @@ describe("fenceTagEngine", () => {
   test("the shell tags name no engine: `sql` and an untagged fence get the same answer (#1089)", () => {
     // `null` is fenceTagEngine's "names no engine", the answer an untagged fence and `sql` get.
     for (const tag of ["sh", "bash", "shell"]) expect(fenceTagEngine(tag, BUNDLED_FENCE_TAGS)).toBeNull();
-    expect(fenceTagEngine("etcd", BUNDLED_FENCE_TAGS)).toBe("etcd");
+    // The control: a canonical type-id, the first legacy engine's, does name its engine.
+    const [engine] = legacyEngineIds();
+    expect(fenceTagEngine(engine, BUNDLED_FENCE_TAGS)).toBe(engine);
   });
 
   test("s3api names s3, the agent's name for the only metadata read command language S3 runs", () => {
@@ -45,12 +47,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("promql", BUNDLED_FENCE_TAGS)).toBe("prometheus");
     expect(isQueryFenceTag("promql", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("prometheus", BUNDLED_FENCE_TAGS)).toBe("prometheus");
-  });
-
-  test("etcdctl names etcd, the agent's name for the only command language etcd runs", () => {
-    expect(fenceTagEngine("etcdctl", BUNDLED_FENCE_TAGS)).toBe("etcd");
-    expect(isQueryFenceTag("etcdctl", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("etcd", BUNDLED_FENCE_TAGS)).toBe("etcd");
   });
 
   test("db2 has no alias: `sqlpl` and `ibmdb2` name no engine (#786)", () => {

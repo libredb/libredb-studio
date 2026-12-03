@@ -25,7 +25,7 @@ import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseType } from "@/lib/types";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 import { installStandInRecord } from "../../helpers/stand-in-record";
-import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
+import { STAND_IN_TYPE, type StandInFields } from "../../helpers/stand-in-vocabulary";
 
 // The real functions, kept before their modules are replaced, so a wrapper never calls itself.
 const realReadProviderDeclarations = actualFactory.readProviderDeclarations;
@@ -74,7 +74,7 @@ const ALICE: auth.UserPayload = {
 };
 
 /**
- * A governed connection named after its id, so the etcd one is the `orders-etcd` of case C9. It is a development
+ * A governed connection named after its id, so the stand-in one is the `orders-stand-in` of case C9. It is a development
  * connection: the cases of #2204 predate the production escalation, which describe("the connection's environment")
  * tests on its own.
  */
@@ -83,11 +83,10 @@ const governed = (id: string, type: DatabaseType) =>
 const ORDERS_PG = governed("orders-pg", "postgres");
 const ORDERS_ORACLE = governed("orders-oracle", "oracle");
 const ORDERS_STAND_IN = governed("orders-stand-in", STAND_IN_TYPE);
-const ORDERS_ETCD = governed("orders-etcd", "etcd");
 /** Admitted, and granted to nobody. */
 const BILLING_PG = governed("billing-pg", "postgres");
 
-const SNAPSHOT_GRANTS = [ORDERS_PG, ORDERS_ORACLE, ORDERS_STAND_IN, ORDERS_ETCD].map((connection) => ({
+const SNAPSHOT_GRANTS = [ORDERS_PG, ORDERS_ORACLE, ORDERS_STAND_IN].map((connection) => ({
   subject: ALICE.idpSubject as string,
   connection,
   level: "read" as const,
@@ -121,6 +120,16 @@ function refuseSecondLine(text: string): string | undefined {
   if (second === undefined) return undefined;
   return `Line 2 holds a second command, which begins with "${second.split(" ")[0]}"`;
 }
+/**
+ * The stand-in record's typed ask: its row asks about one operation, `wipe`, and asks for the connection's name before
+ * `wipe-all`, a delete of every key (case C9), and nothing else. Trino's grammar reads `wipe-all` as no write.
+ */
+const WIPE_ALL = "wipe-all";
+const WIPE_ALL_ASK: StandInFields = {
+  operations: new Set(["wipe"]),
+  read: (text) => (text.startsWith("wipe") ? ["wipe"] : []),
+  typedConfirmation: (text) => (text === WIPE_ALL ? { type: "connection-name", targets: ["every key"] } : undefined),
+};
 const TYPED_NAME_MISSING =
   "This statement is confirmed by typing the connection's name, and this connection has no name, so it cannot run.";
 
@@ -199,15 +208,15 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
   let forgetStandIn: () => void = () => undefined;
   beforeEach(() => {
     process.env.GOVERNANCE_SOURCE = "postgres";
-    recordGovernanceSnapshot(
-      grantedSnapshot([ORDERS_PG, ORDERS_ORACLE, ORDERS_STAND_IN, ORDERS_ETCD, BILLING_PG], SNAPSHOT_GRANTS),
-    );
-    // The stand-in's record carries a confirmation reader that refuses, so a refusal is read off an engine's record.
-    forgetStandIn = installStandInRecord({ refuse: refuseSecondLine });
+    recordGovernanceSnapshot(grantedSnapshot([ORDERS_PG, ORDERS_ORACLE, ORDERS_STAND_IN, BILLING_PG], SNAPSHOT_GRANTS));
+    // The stand-in's record carries a confirmation reader that refuses, so a refusal is read off an engine's record,
+    // and a typed ask, so a typed confirmation is too.
+    forgetStandIn = installStandInRecord({ ...WIPE_ALL_ASK, refuse: refuseSecondLine });
   });
   afterEach(() => forgetStandIn());
 
-  // H9: RT1, RT17, W1, C3, C9 and N1, each with the exact body section 5 states for it.
+  // H9: RT1, RT17, W1, C3, C9 and N1, each with the exact body section 5 states for it, C9's on the stand-in row's own
+  // text and connection name.
   test.each([
     ["RT1, the caret in the second statement", { connectionId: "seed:orders-pg", text: TWO, ...at(19) }, RT1_ANSWER],
     [
@@ -238,15 +247,15 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       },
     ],
     [
-      "C9, an etcd delete of every key, confirmed by typing the connection's name",
-      { connectionId: "seed:orders-etcd", text: "del '' --prefix", ...at(15) },
+      "C9, a delete of every key the engine's row asks to confirm by typing the connection's name",
+      { connectionId: "seed:orders-stand-in", text: WIPE_ALL, ...at(8) },
       {
         decision: "confirm",
-        statement: "del '' --prefix",
-        range: { start: 0, end: 15 },
+        statement: WIPE_ALL,
+        range: { start: 0, end: 8 },
         route: "query",
         unreadable: false,
-        typedConfirmation: { type: "connection-name", expected: "orders-etcd", targets: ["every key"] },
+        typedConfirmation: { type: "connection-name", expected: "orders-stand-in", targets: ["every key"] },
       },
     ],
     [
@@ -582,9 +591,9 @@ describe("POST /api/db/statement/analyze without governance", () => {
     ["a number", 5],
     ["an object", { first: "orders" }],
   ])("an inline connection whose name is %s answers 400 CONFIG_ERROR, and builds nothing", async (_label, name) => {
-    const connection = { id: "inline-etcd", name, type: "etcd", host: "127.0.0.1", port: 1 };
+    const connection = { id: "inline-stand-in", name, type: STAND_IN_TYPE, host: "127.0.0.1", port: 1 };
 
-    expect(await analyze({ connection, text: "del '' --prefix", ...at(15) })).toEqual({
+    expect(await analyze({ connection, text: WIPE_ALL, ...at(8) })).toEqual({
       status: 400,
       body: { error: "Valid connection configuration is required", code: "CONFIG_ERROR", statusCode: 400 },
       retryAfter: null,
@@ -656,38 +665,23 @@ describe("POST /api/db/statement/analyze without governance", () => {
 
   // C14: the analysis reads the name of the connection the route resolved, here the caller's own inline record.
   test("an inline connection with no name refuses a statement confirmed by typing that name", async () => {
-    const connection = { id: "inline-etcd", name: "", type: "etcd", host: "127.0.0.1", port: 1 };
-
-    expect(await analyze({ connection, text: "del '' --prefix", ...at(15) })).toEqual({
-      status: 200,
-      body: {
-        decision: "refuse",
-        statement: "del '' --prefix",
-        range: { start: 0, end: 15 },
-        refusal: TYPED_NAME_MISSING,
-      },
-      retryAfter: null,
-    });
+    const connection = { id: "inline-stand-in", name: "", type: STAND_IN_TYPE, host: "127.0.0.1", port: 1 };
+    const forgetStandIn = installStandInRecord(WIPE_ALL_ASK);
+    try {
+      expect(await analyze({ connection, text: WIPE_ALL, ...at(8) })).toEqual({
+        status: 200,
+        body: {
+          decision: "refuse",
+          statement: WIPE_ALL,
+          range: { start: 0, end: 8 },
+          refusal: TYPED_NAME_MISSING,
+        },
+        retryAfter: null,
+      });
+    } finally {
+      forgetStandIn();
+    }
     expect(built.map(({ args }) => args.slice(1))).toEqual([[{ allowExternalFileAccess: false }]]);
-  });
-
-  // The etcd lexer places one refusal per character of a line of ; or (, and once took them as the arguments of one
-  // call, so this route answered such a line 500 with the runtime's stack overflow: measured on 2026-11-04 at 650,000
-  // characters here under Bun 1.4.4 (600,000 answered 200) and at 130,000 on the production server under Node 24.22.1
-  // (120,000 answered 200). The parser refuses the text, so the gate asks nothing, and the provider refuses it before
-  // any request.
-  test.each([";", "("])("an etcd line of 1,000,000 %s answers its run decision, not 500", async (char) => {
-    const connection = { id: "inline-etcd", name: "Inline", type: "etcd", host: "127.0.0.1", port: 1 };
-    const text = char.repeat(1_000_000);
-
-    const answer = await analyze({ connection, text, ...at(0) });
-    expect(answer.status).toBe(200);
-    expect(answer.body).toEqual({
-      decision: "run",
-      statement: text,
-      range: { start: 0, end: 1_000_000 },
-      route: "query",
-    });
   });
 });
 

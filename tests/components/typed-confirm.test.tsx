@@ -37,7 +37,7 @@ describe("typedValueMatches", () => {
     expect(typedValueMatches("", EMAIL, "case-insensitive")).toBe(false);
   });
 
-  // An etcd key is bytes, so `/app/` and `/App/` are two prefixes and ` a` is not `a` (#1089, section 5.5).
+  // A typed value is compared as bytes, so `/app/` and `/App/` are two values and ` a` is not `a` (#1089, section 5.5).
   test("exact compares every character: case, a leading space and an empty field all fail", () => {
     expect(typedValueMatches("/App/", "/App/", "exact")).toBe(true);
     expect(typedValueMatches(" a", " a", "exact")).toBe(true);

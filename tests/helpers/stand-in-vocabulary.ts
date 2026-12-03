@@ -13,9 +13,7 @@ import type { DatabaseType } from "@/lib/types";
  * which reads the engine's record and never this table, hands the same row on a record instead
  * (`tests/helpers/stand-in-record.ts`); the texts it is handed are read under Trino's grammar, as
  * `SHIPS_A_STAND_IN_ROW` says. Every test file runs in a bun process of its own, so no other file ever reads the table
- * while the row is in it. etcd's row, the one shipped row that declares both of the first two fields, is pinned with
- * its own commands in describe("the etcd row") of `tests/unit/db/destructive-commands.test.ts` and
- * describe("etcd's row") of `tests/components/QuerySafetyDialog.test.tsx`; another engine's, in its own unit tests.
+ * while the row is in it. A shipped row is pinned with its own commands in its engine's own unit tests.
  *
  * The row declares `decidesAlone: true`, and Trino's register row does not grant that claim (`decidesAlone` of
  * `legacyEngineGrants` in src/lib/db/claim-grants.ts, which its catalog entry's grants carry), so the gate reads the
@@ -37,6 +35,11 @@ const SHIPS_A_STAND_IN_ROW = Object.hasOwn(NON_SQL_DESTRUCTIVE_VOCABULARY, STAND
 
 /** The fields a stand-in row declares; the rest of the row asks about nothing and decides alone. */
 export interface StandInFields {
+  /**
+   * The operations the row asks about: a text whose reading names one of them reaches the row's typed ask and the
+   * gate's question. The stand-in asks about none (the empty set) unless a test passes them.
+   */
+  readonly operations?: ReadonlySet<string>;
   /**
    * The row's reader: the operations the text names, or undefined where it cannot read them, which the gate asks
    * about. The stand-in reads nothing (`[]`) unless a test passes one, such as a reader that throws.

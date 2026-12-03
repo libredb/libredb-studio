@@ -46,7 +46,6 @@ pinMcpTestEnvironment();
 const RUN_KUBECTL_READ_ARM = mcpStatementArm("run_kubectl_read");
 const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
-const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
 
 afterEach(async () => {
   await resetMcpTestState();
@@ -200,12 +199,6 @@ describe("the tool descriptions", () => {
     expect(RUN_LIBREDB_READ_ARM.description).toContain("Runs on LibreDB; other engines refuse it.");
     expect(RUN_LIBREDB_READ_ARM.description).toContain("The file's own internal catalog keys are never answered.");
     expect(RUN_LIBREDB_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_etcd_read names etcd, the one engine its handler gates on, and says its answers are metadata only", () => {
-    expect(RUN_ETCD_READ_ARM.description).toContain("Runs on etcd; other engines refuse it.");
-    expect(RUN_ETCD_READ_ARM.description).toContain("names, counts and sizes only");
-    expect(RUN_ETCD_READ_ARM.description).toContain("this tool takes no offset");
   });
 
   test("inspect_schema says an engine with no tables refuses it, and where to read it instead", () => {

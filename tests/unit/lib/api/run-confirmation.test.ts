@@ -505,10 +505,15 @@ describe("the production escalation and the typed check (6c)", () => {
   });
 
   test("a row's own typed ask is checked too, on any environment", async () => {
-    const lease = "694d77aa9e38260f";
-    const etcd = { ...postgres, type: "etcd" as const, environment: "development" as const };
-    const sql = `lease revoke ${lease}`;
-    const asked = await gateRun(request({ connection: etcd, sql, confirmation: "ask" }), clock);
+    const lease = crypto.randomUUID();
+    const sql = `wipe-lease ${lease}`;
+    const engine = standInRecord({
+      operations: new Set(["wipe"]),
+      read: (text) => (text.startsWith("wipe") ? ["wipe"] : []),
+      typedConfirmation: (text) => (text === sql ? { type: "text", text: lease } : undefined),
+    });
+    const connection = { ...postgres, type: STAND_IN_TYPE, environment: "development" as const };
+    const asked = await gateRun(request({ engine, connection, sql, confirmation: "ask" }), clock);
     expect(asked).toMatchObject({
       status: 428,
       body: {
@@ -517,10 +522,10 @@ describe("the production escalation and the typed check (6c)", () => {
       },
     });
     const token = tokenOf(asked);
-    expect(await gateRun(request({ connection: etcd, sql, confirmation: { token } }), clock)).toMatchObject({
+    expect(await gateRun(request({ engine, connection, sql, confirmation: { token } }), clock)).toMatchObject({
       status: 428,
     });
-    expect(await gateRun(request({ connection: etcd, sql, confirmation: { token, typed: lease } }), clock)).toEqual(
+    expect(await gateRun(request({ engine, connection, sql, confirmation: { token, typed: lease } }), clock)).toEqual(
       RUNS,
     );
   });

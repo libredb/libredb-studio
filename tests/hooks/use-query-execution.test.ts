@@ -1748,10 +1748,11 @@ describe("useQueryExecution", () => {
     expect(JSON.parse(singleCall![1]!.body as string).sql).toBe(buffer);
   });
 
-  test("executeQuery keeps an etcd buffer on /api/db/query whole, semicolons and all (#1089)", async () => {
-    // An etcd tab's whole buffer is ONE command, which the provider's own parser reads (#1089 5.1.2): a
+  test("executeQuery keeps a json buffer of one command on /api/db/query whole, semicolons and all (#1089)", async () => {
+    // A json tab's whole buffer is ONE command, which its provider's own parser reads (#1089 5.1.2): a
     // leading comment line is skipped and a `;` inside it is text. Under the connection's SQL grammar
-    // the `;` below separates two statements. `runsAsScript` keeps the splitter off.
+    // the `;` below separates two statements. `runsAsScript` keeps the splitter off: the declared
+    // language is JSON, with no dialect a generator reads.
     const fetchMock = mockGlobalFetch({
       "/api/db/multi-query": { ok: true, json: mockQueryResult },
       "/api/db/query": { ok: true, json: mockQueryResult },
@@ -1765,7 +1766,7 @@ describe("useQueryExecution", () => {
         capabilities: {
           ...mockMetadata.capabilities,
           queryLanguage: "json",
-          queryDialect: "etcd",
+          queryDialect: undefined,
           supportsExplain: false,
           explainFormat: undefined,
         },

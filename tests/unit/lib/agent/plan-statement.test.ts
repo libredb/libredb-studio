@@ -11,24 +11,6 @@ import type { AgentInventory } from "@/lib/agent/types";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
 import { BUNDLED_FENCE_TAGS, bundledDraftConnection } from "../../../helpers/bundled-fence-tags";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { codeStatementLanguageRow } from "@/lib/db/destructive-commands";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import type { DatabaseType } from "@/lib/types";
-
-/**
- * An engine other than etcd whose statements are a code language of Studio's and whose record holds a statement
- * grammar, read at run time so the etcd fence case is held by whichever such engine ships, throwing when none is left.
- */
-function otherCodeEngine(): DatabaseType {
-  const found = SHIPPED_DATABASE_TYPES.find(
-    (type) =>
-      type !== "etcd" && codeStatementLanguageRow(type) !== null && servedEngineRecord(type).statementGrammar !== null,
-  );
-  if (found === undefined)
-    throw new Error("no shipped engine but etcd speaks a code language under a statement grammar");
-  return found;
-}
 
 /**
  * The statement a plan run drafted, made a fact rather than a parse (the plan-mode
@@ -388,24 +370,6 @@ describe("the drafted statement is read out of the closing prose", () => {
       tag: "influxdb",
     });
     expect(readPlanStatement(influxdb, BUNDLED_FENCE_TAGS, bundledDraftConnection("influxdb3"))).toEqual({
-      kind: "absent",
-    });
-  });
-
-  /*
-    #1089. An etcd run fences its command as ```etcd, the connection's type-id, and that block is its
-    deliverable; the shell tags a model might write instead name no engine (fence-tags.ts).
-  */
-  test("a command fenced as etcd is the deliverable of an etcd run, and of no other engine's", () => {
-    const command = "get /app/config/ --prefix --limit=50";
-    const etcd = ["```etcd", command, "```"].join("\n");
-
-    expect(readPlanStatement(etcd, BUNDLED_FENCE_TAGS, bundledDraftConnection("etcd"))).toEqual({
-      kind: "statement",
-      sql: command,
-      tag: "etcd",
-    });
-    expect(readPlanStatement(etcd, BUNDLED_FENCE_TAGS, bundledDraftConnection(otherCodeEngine()))).toEqual({
       kind: "absent",
     });
   });
@@ -809,9 +773,9 @@ describe("an engine whose statements are not SQL is not judged by a SQL reader (
     });
   });
 
-  test("an etcd command is declined the same way: it is no SQL, and the reader speaks SQL (#1089)", () => {
-    // etcd declares `queryLanguage: "json"`, so the language alone answers not-applicable, whatever the
-    // command's words: a key named like a SQL verb is read by nothing here.
+  test("a command in a language that is no SQL is declined the same way: the reader speaks SQL", () => {
+    // A json engine's command: the language alone answers not-applicable, whatever the command's words, so a
+    // key named like a SQL verb is read by nothing here (#1089).
     const COMMAND = "get /delete/from/users --prefix --limit=50";
 
     expect(validatePlanStatement(COMMAND, INVENTORY, "json")).toEqual({

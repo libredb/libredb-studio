@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { confirmationReadByServer } from "@/lib/db/destructive-commands";
@@ -52,6 +52,7 @@ import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 import { confirmationCatalog, DROP_CONFIRMATION, namingDrop } from "../../helpers/planted-confirmation-readers";
 import { answering } from "../../helpers/planted-redaction-readers";
 import { counting } from "../../helpers/planted-request-readers";
+import { installStandInVocabulary, STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 
 /**
  * One row per acceptance case of #2204, section 5 (the HTTP rows aside), with its expected answer as the issue states
@@ -102,8 +103,17 @@ const refuse = (statement: string, start: number, end: number, refusal: string):
 const TWO = "SELECT 1;\nDELETE FROM t;";
 const NESTED = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
 const NOTE = "SELECT 1;\n-- note";
-const ETCD_EVERY_KEY = "del '' --prefix";
-const ORDERS_ETCD = "orders-etcd";
+/**
+ * The texts of the stand-in vocabulary row (tests/helpers/stand-in-vocabulary.ts), installed for the whole file so
+ * every `readingOfType(STAND_IN_TYPE)` below reads it: the row asks about one operation, `wipe`, a text ask of `/App/`
+ * before `WIPE_PREFIX`, a text ask of `/a` before `WIPE_TWO`, and the connection's name before `WIPE_ALL`, a delete of
+ * every key. Trino's grammar reads each of them as no write, so the row's asks are the whole answer.
+ */
+const WIPE_PREFIX = "wipe-prefix /App/";
+const WIPE_TWO = "wipe-two /a/ /b/";
+const WIPE_ALL = "wipe-all";
+/** A connection name; the typed asks below expect it as it is written. */
+const ORDERS = "orders";
 const KUBECTL_DELETE =
   "kubectl delete is refused: it is not read-only, and this console only reads the cluster. Nothing was sent.";
 
@@ -351,58 +361,6 @@ const CASES: readonly Case[] = [
     expected: run('{"collection":"users","operation":"find","filter":{}}', 0, 53),
   },
   {
-    id: "C8",
-    type: "etcd",
-    text: "del /App/ --prefix",
-    ...at(18),
-    name: ORDERS_ETCD,
-    expected: confirm("del /App/ --prefix", 0, 18, { typedConfirmation: { type: "text", expected: "/App/" } }),
-  },
-  {
-    id: "C9",
-    type: "etcd",
-    text: ETCD_EVERY_KEY,
-    ...at(15),
-    name: ORDERS_ETCD,
-    expected: confirm(ETCD_EVERY_KEY, 0, 15, {
-      typedConfirmation: { type: "connection-name", expected: ORDERS_ETCD, targets: ["every key"] },
-    }),
-  },
-  {
-    id: "C10",
-    type: "etcd",
-    text: "lease revoke 694d8147df1dc4c8",
-    ...at(29),
-    name: ORDERS_ETCD,
-    expected: confirm("lease revoke 694d8147df1dc4c8", 0, 29, {
-      typedConfirmation: { type: "text", expected: "694d8147df1dc4c8" },
-    }),
-  },
-  {
-    id: "C11",
-    type: "etcd",
-    text: "txn\n\ndel /app/ --prefix\ndel /cfg/ --prefix\n\n",
-    ...at(44),
-    name: ORDERS_ETCD,
-    expected: confirm("txn\n\ndel /app/ --prefix\ndel /cfg/ --prefix\n\n", 0, 44, {
-      typedConfirmation: {
-        type: "connection-name",
-        expected: ORDERS_ETCD,
-        targets: ["/app/ (prefix)", "/cfg/ (prefix)"],
-      },
-    }),
-  },
-  { id: "C12", type: "etcd", text: "del /app/a", ...at(10), name: ORDERS_ETCD, expected: confirm("del /app/a", 0, 10) },
-  { id: "C13", type: "etcd", text: "get /app/a", ...at(10), name: ORDERS_ETCD, expected: run("get /app/a", 0, 10) },
-  {
-    id: "C14",
-    type: "etcd",
-    text: ETCD_EVERY_KEY,
-    ...at(15),
-    name: "",
-    expected: refuse(ETCD_EVERY_KEY, 0, 15, TYPED_NAME_MISSING_REFUSAL),
-  },
-  {
     id: "C15",
     type: "libredb",
     text: "SELECT 1; DELETE FROM t",
@@ -428,7 +386,40 @@ const MORE_CASES: readonly Case[] = [
   { id: "M3", type: "postgres", text: "SELECT 1;\n/* a /* b */ DELETE FROM t", ...at(36), expected: NOTHING },
 ];
 
-const ALL_CASES: readonly Case[] = [...CASES, ...MORE_CASES];
+/**
+ * Cases on the stand-in row, pinned beside section 5: a text ask, a name ask, and the name ask on a connection whose name
+ * is empty, each the rule section 5's typed-confirmation cases state, on a row of this file's own.
+ */
+const STAND_IN_CASES: readonly Case[] = [
+  {
+    id: "S1",
+    type: STAND_IN_TYPE,
+    text: WIPE_PREFIX,
+    ...at(17),
+    name: ORDERS,
+    expected: confirm(WIPE_PREFIX, 0, 17, { typedConfirmation: { type: "text", expected: "/App/" } }),
+  },
+  {
+    id: "S2",
+    type: STAND_IN_TYPE,
+    text: WIPE_ALL,
+    ...at(8),
+    name: ORDERS,
+    expected: confirm(WIPE_ALL, 0, 8, {
+      typedConfirmation: { type: "connection-name", expected: ORDERS, targets: ["every key"] },
+    }),
+  },
+  {
+    id: "S3",
+    type: STAND_IN_TYPE,
+    text: WIPE_ALL,
+    ...at(8),
+    name: "",
+    expected: refuse(WIPE_ALL, 0, 8, TYPED_NAME_MISSING_REFUSAL),
+  },
+];
+
+const ALL_CASES: readonly Case[] = [...CASES, ...MORE_CASES, ...STAND_IN_CASES];
 
 /**
  * The cases whose target holds no code: the web editor sends it, where `analyzeStatement` answers nothing to run, the
@@ -442,13 +433,27 @@ const NO_CODE_TARGETS: readonly string[] = ["RT23", "N1", "N2", "N3", "N4", "N5"
  * `analyzeStatement` refuses it; the web's safety dialog opens with its own sentence in place of the typed field and
  * keeps Proceed disabled (`tests/components/QuerySafetyDialog.test.tsx` pins that sentence). Neither sends it.
  */
-const NAME_MISSING: readonly string[] = ["C14"];
+const NAME_MISSING: readonly string[] = ["S3"];
 
 /**
  * Each engine's capabilities from its real provider, built without connecting as `POST /api/db/provider-meta` builds
  * it, so no fixture here can drift from a shipped declaration.
  */
 const capabilitiesOf = new Map<DatabaseType, ProviderCapabilities>();
+let removeStandIn: () => void = () => {};
+beforeAll(() => {
+  removeStandIn = installStandInVocabulary({
+    operations: new Set(["wipe"]),
+    read: (text) => (text.startsWith("wipe") ? ["wipe"] : []),
+    typedConfirmation: (text) => {
+      if (text === WIPE_PREFIX) return { type: "text", text: "/App/" };
+      if (text === WIPE_TWO) return { type: "text", text: "/a" };
+      if (text === WIPE_ALL) return { type: "connection-name", targets: ["every key"] };
+      return undefined;
+    },
+  });
+});
+afterAll(() => removeStandIn());
 beforeAll(async () => {
   const types = [...new Set(ALL_CASES.map((c) => c.type))];
   const providers = await Promise.all(types.map((type) => createDatabaseProvider(censusConnection(type))));
@@ -470,13 +475,14 @@ function inputOf(c: Case): StatementAnalysisInput {
 }
 
 describe("analyzeStatement", () => {
-  test("the table holds the 57 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
+  test("the table holds the 50 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
     // W15, a trigger body, runs on a package engine whose grammar reads one (the describe "analyzeStatement of a
-    // package engine's reading"). The five cases that are one engine's own (N7, C1, C2, C3, C4) run in that engine's
-    // own statement-analysis test under tests/unit/db/, which its switch removes with it.
+    // package engine's reading"). The twelve cases that are one engine's own (N7, C1 to C4, and C8 to C14) run in that
+    // engine's own statement-analysis test under tests/unit/db/, which its switch removes with it; the rules C8 to C14
+    // stated are held here on the stand-in row (S1 to S3).
     const ids = [...CASES.map((c) => c.id), "W15"];
-    expect(ids.length).toBe(57);
-    expect(new Set(ids).size).toBe(57);
+    expect(ids.length).toBe(50);
+    expect(new Set(ids).size).toBe(50);
   });
 
   test.each(ALL_CASES.map((c) => [c.id, c] as const))("%s", (_id, c) => {
@@ -487,9 +493,9 @@ describe("analyzeStatement", () => {
     expect(TYPED_NAME_MISSING_REFUSAL).toBe(
       "This statement is confirmed by typing the connection's name, and this connection has no name, so it cannot run.",
     );
-    const c9 = CASES.find((c) => c.id === "C9") as Case;
-    expect(analyzeStatement({ ...inputOf(c9), connectionName: undefined })).toStrictEqual(
-      refuse(ETCD_EVERY_KEY, 0, 15, TYPED_NAME_MISSING_REFUSAL),
+    const s2 = ALL_CASES.find((c) => c.id === "S2") as Case;
+    expect(analyzeStatement({ ...inputOf(s2), connectionName: undefined })).toStrictEqual(
+      refuse(WIPE_ALL, 0, 8, TYPED_NAME_MISSING_REFUSAL),
     );
   });
 
@@ -662,12 +668,12 @@ describe("typedConfirmationExpected", () => {
   const NAME_ASK: TypedConfirmationAsk = { type: "connection-name", targets: ["every key"] };
 
   test("a text ask expects its own text, whatever the connection is called", () => {
-    expect(typedConfirmationExpected({ type: "text", text: "/App/" }, "orders-etcd")).toBe("/App/");
+    expect(typedConfirmationExpected({ type: "text", text: "/App/" }, ORDERS)).toBe("/App/");
     expect(typedConfirmationExpected({ type: "text", text: "/App/" }, undefined)).toBe("/App/");
   });
 
   test("a name ask expects the connection's name, exactly as it is written", () => {
-    expect(typedConfirmationExpected(NAME_ASK, "orders-etcd")).toBe("orders-etcd");
+    expect(typedConfirmationExpected(NAME_ASK, ORDERS)).toBe(ORDERS);
     expect(typedConfirmationExpected(NAME_ASK, " Orders ")).toBe(" Orders ");
   });
 
@@ -700,24 +706,24 @@ describe("confirmationVerdict", () => {
   });
 
   test("carries the row's typed confirmation", () => {
-    expect(confirmationVerdict("del /App/ --prefix", readingOfType("etcd"), ORDERS_ETCD)).toStrictEqual({
+    expect(confirmationVerdict(WIPE_PREFIX, readingOfType(STAND_IN_TYPE), ORDERS)).toStrictEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: { type: "text", expected: "/App/" },
     });
-    expect(confirmationVerdict(ETCD_EVERY_KEY, readingOfType("etcd"), ORDERS_ETCD)).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), ORDERS)).toStrictEqual({
       decision: "confirm",
       unreadable: false,
-      typedConfirmation: { type: "connection-name", expected: ORDERS_ETCD, targets: ["every key"] },
+      typedConfirmation: { type: "connection-name", expected: ORDERS, targets: ["every key"] },
     });
   });
 
   test("refuses a connection-name ask on a nameless connection", () => {
-    expect(confirmationVerdict(ETCD_EVERY_KEY, readingOfType("etcd"), "")).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), "")).toStrictEqual({
       decision: "refuse",
       refusal: TYPED_NAME_MISSING_REFUSAL,
     });
-    expect(confirmationVerdict(ETCD_EVERY_KEY, readingOfType("etcd"), undefined)).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), undefined)).toStrictEqual({
       decision: "refuse",
       refusal: TYPED_NAME_MISSING_REFUSAL,
     });
@@ -820,7 +826,7 @@ describe("the connection's environment", () => {
 
   test("a row's text ask becomes the name on production, its text the one target", () => {
     const name = crypto.randomUUID();
-    expect(confirmationVerdict("del /a /b", readingOfType("etcd"), name, "production")).toStrictEqual({
+    expect(confirmationVerdict(WIPE_TWO, readingOfType(STAND_IN_TYPE), name, "production")).toStrictEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: { type: "connection-name", expected: name, targets: ["/a"] },
@@ -829,7 +835,7 @@ describe("the connection's environment", () => {
 
   test("a row's name ask keeps its targets on production", () => {
     const name = crypto.randomUUID();
-    expect(confirmationVerdict(ETCD_EVERY_KEY, readingOfType("etcd"), name, "production")).toStrictEqual({
+    expect(confirmationVerdict(WIPE_ALL, readingOfType(STAND_IN_TYPE), name, "production")).toStrictEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: { type: "connection-name", expected: name, targets: ["every key"] },
@@ -850,13 +856,13 @@ describe("the connection's environment", () => {
       ["SELECT 1", "postgres"],
       ["DELETE FROM t", "postgres"],
       ["SELECT E'\\'; DELETE FROM t", "postgres"],
-      ["del /a /b", "etcd"],
-      ["del /App/ --prefix", "etcd"],
-      [ETCD_EVERY_KEY, "etcd"],
+      [WIPE_TWO, STAND_IN_TYPE],
+      [WIPE_PREFIX, STAND_IN_TYPE],
+      [WIPE_ALL, STAND_IN_TYPE],
     ];
     for (const environment of OTHER_ENVIRONMENTS) {
       for (const [statement, type] of statements) {
-        for (const name of [ORDERS_ETCD, "", undefined]) {
+        for (const name of [ORDERS, "", undefined]) {
           expect(confirmationVerdict(statement, readingOfType(type), name, environment)).toStrictEqual(
             confirmationVerdict(statement, readingOfType(type), name),
           );
@@ -909,9 +915,12 @@ describe("the connection's environment", () => {
       targets: [],
     });
     expect(typedConfirmationFor("DELETE FROM t", "postgres", name, "development")).toBeNull();
-    expect(typedConfirmationFor("del /a /b", "etcd", name, undefined)).toStrictEqual({ type: "text", expected: "/a" });
+    expect(typedConfirmationFor(WIPE_TWO, STAND_IN_TYPE, name, undefined)).toStrictEqual({
+      type: "text",
+      expected: "/a",
+    });
     expect(typedConfirmationFor("DELETE FROM t", "postgres", "", "production")).toBeUndefined();
-    expect(typedConfirmationFor(ETCD_EVERY_KEY, "etcd", undefined, "development")).toBeUndefined();
+    expect(typedConfirmationFor(WIPE_ALL, STAND_IN_TYPE, undefined, "development")).toBeUndefined();
   });
 });
 
@@ -1259,7 +1268,7 @@ describe("the browser's reading of an engine whose confirmation reader is its pa
     const planted = plantedGateCatalog();
     // Every bundled engine and every planted engine stating another reader, or no language at all.
     expect(planted.client.engines.map((engine) => engine.id)).toEqual(
-      expect.arrayContaining([...Object.values(PLANTED_GATE_IDS), "postgres", "redis", "etcd"]),
+      expect.arrayContaining([...Object.values(PLANTED_GATE_IDS), "postgres", "redis"]),
     );
     for (const engine of planted.client.engines)
       expect([engine.id, confirmationReadByServer(engine)]).toEqual([engine.id, false]);
