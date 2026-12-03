@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "ea684e26ddd725fc951f274db60ccab91e9a6a1502aded13f4391246391d0598";
+export const MANIFEST_SCHEMA_SHA256 = "f8a0951dad1ae78fac4114d167a6ab9ace6941cc0a22c9a7021df66241383abe";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -359,6 +359,7 @@ export interface Connection {
   readonly dialog: ConnectionDialog;
   /** The URI schemes the dialog's Host box accepts a pasted address in, in the order its refusal names them; empty where it accepts none. */
   readonly hostUriSchemes: readonly HostUriScheme[];
+  readonly hostEndpoint?: HostEndpointForm;
   /** The credentials the engine warns about, read by the connection dialog and at seed load, in the order they are read. */
   readonly credentialWarnings: readonly CredentialWarning[];
   /** The checks the connection dialog runs on a field before Test Connection and Save send anything, at most one rule per field the engine takes; the dialog checks the fields in the order of fields, so the order of this list carries no meaning. */
@@ -578,6 +579,17 @@ export interface ConnectionStringUrlForm {
   readonly user: boolean;
   readonly database: boolean;
   readonly queryParameter: string | null;
+}
+
+/** Where present, the engine's host holds one endpoint URL, scheme://host[:port][/path], of a listed scheme, rather than a bare host name; absent where the host is a bare host name. Studio reads it with readHostEndpoint of the SDK's net module and refuses anything else before the open: the URL's host and port are held to the host and port rules every other engine's host and port are held to, the path is kept as written, and userinfo, a query and a fragment are refused. Through an SSH tunnel the forward goes to the URL's host and port, and the package is handed in host the same URL at the tunnel's local end, and in tunnelFarEnd the URL's host (an IPv6 literal without brackets) and port. It is stated only by an engine that takes a host field and no port field and states neither hostUriSchemes nor a URL form, and it lists no scheme twice and none whose URL reader rewrites hosts (http, https, ws, wss, ftp, file). */
+export interface HostEndpointForm {
+  readonly schemes: readonly HostEndpointScheme[];
+}
+
+/** One scheme an endpoint URL host is written in. scheme: lower-case, as the reader compares a written scheme in lower case. defaultPort: the port where the URL names none; null where a URL must name its port. */
+export interface HostEndpointScheme {
+  readonly scheme: string;
+  readonly defaultPort: number | null;
 }
 
 /** One scheme a URL form reads. scheme: lower-case, as the parser reads a pasted scheme. defaultPort: the port where the URL states none, or states the default port of a special scheme such as https or wss, which the URL parser drops, so https://h:443 answers this port. tls: the TLS mode a paste of the scheme sets, one the engine lists; null where the paste leaves the form's mode as it is. */

@@ -317,11 +317,15 @@ export interface OpenContext extends CallContext {
   /** The id of the operator seed the connection came from, where it came from one. */
   readonly seedId?: string;
   /**
-   * The connection's fields as the host rewrote them: a tunnel's local endpoint replaces `host` and `port`, and an
-   * agent credential replaces `user` and `password`.
+   * The connection's fields as the host rewrote them: a tunnel's local endpoint replaces `host` and `port` (for an
+   * engine whose manifest states `connection.hostEndpoint`, `host` becomes the same endpoint URL at the tunnel's local
+   * end, its scheme and path kept), and an agent credential replaces `user` and `password`.
    */
   readonly connection: ConnectionFieldValues;
-  /** Where the tunnel core opened forwards to; present only when the session runs through one. */
+  /**
+   * Where the tunnel core opened forwards to; present only when the session runs through one. For an engine whose host
+   * is an endpoint URL, the URL's host (an IPv6 literal without brackets) and port.
+   */
   readonly tunnelFarEnd?: TunnelFarEnd;
   /**
    * The route of the connection's SSH tunnel, its switch, bastion and user length-framed; present only where a host
