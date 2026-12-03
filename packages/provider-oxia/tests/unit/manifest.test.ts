@@ -3,11 +3,12 @@
  * record serves, read as the SDK's validator reads it and held to the legacy declaration, register row and capabilities
  * it was composed from.
  *
- * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (806261bb6), as
- * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/oxia.json, `legacy-register-row.json`
- * is Oxia's row of packages/grant-register/src/register.json, and `legacy-capabilities.json` is what the legacy
- * `OxiaProvider` answered from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's core, so
- * the move's every difference is stated here against those copies.
+ * The three legacy texts are copied under tests/fixtures from Studio's tree, as Studio held them:
+ * `legacy-declaration.json` is src/lib/db/engine-declarations/oxia.json and `legacy-register-row.json` is Oxia's row of
+ * packages/grant-register/src/register.json, both at 2465067d3 (after Oxia declared its Data servers field), and
+ * `legacy-capabilities.json` is what the legacy `OxiaProvider` answered from `getCapabilities()` and `getLabels()` at
+ * 806261bb6 (declaring the field changed none of it). The package imports nothing of Studio's core, so the move's
+ * every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
