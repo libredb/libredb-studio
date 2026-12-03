@@ -1,12 +1,12 @@
 /**
  * What a tree click and Generate Command write for an Oxia object (SB2-4.5).
  *
- * Pure. No shipped click reaches these in v1 (SB2-12 D2): a key row of the Keys panel
- * opens the key's Source tab, a folder row only opens and closes, and a shard row opens its Source tab. They exist
- * because `DIALECT_GENERATORS` is a `Record` over every dialect, and they write the forms a later relation kind or
- * folder action reads unchanged: the click `get <key>`, and Generate Command that get with the `list --prefix` and
- * `range-scan --prefix` forms as comments below it. Every text they write is a command the parser accepts, or a
- * comment.
+ * Pure. They are the dialect's request functions the manifest names (`editor.dialect.requestFunctions`), which Studio
+ * calls on its server with the object's path and its columns; they read the path alone. No shipped click reaches them
+ * in v1 (SB2-12 D2): a key row of the Keys panel opens the key's Source tab, a folder row only opens and closes, and a
+ * shard row opens its Source tab. They write the forms a later relation kind or folder action reads unchanged: the
+ * click `get <key>`, and Generate Command that get with the `list --prefix` and `range-scan --prefix` forms as comments
+ * below it. Every text they write is a command the parser accepts, or a comment.
  */
 import { quoteShellWord } from "@libredb/provider-sdk/console";
 

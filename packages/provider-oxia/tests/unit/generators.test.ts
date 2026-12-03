@@ -1,11 +1,14 @@
 /**
  * What a tree click and Generate Command write for an Oxia object (SB2-4.5): each form, `--` before a key that
- * begins with -, the notes for a key no command line spells, and every output a command the parser accepts or a
- * comment.
+ * begins with -, the notes for a key no command line spells, every output a command the parser accepts or a
+ * comment, and the two as the dialect's request functions the manifest names.
  */
 import { describe, expect, test } from "bun:test";
+import { type DialectRequestFunction, dialectRequestArguments } from "@libredb/provider-sdk/calls";
+import manifest from "../../libredb-provider.json" with { type: "json" };
 import { parseOxiaCommand } from "../../src/cli/commands";
 import { oxiaSelectQuery, oxiaTableQuery } from "../../src/generators";
+import record from "../../src/index";
 
 const CR_NOTE = "# This key holds a carriage return, which a command line cannot spell: open it from the Keys panel.";
 const NUL_NOTE = "# This key holds a NUL character, which a command line cannot pass: open it from the Keys panel.";
@@ -79,5 +82,26 @@ describe("oxiaSelectQuery: Generate Command", () => {
   test("a key that holds a CR or a NUL gets the click's note", () => {
     expect(oxiaSelectQuery(["a\rb"])).toBe(CR_NOTE);
     expect(oxiaSelectQuery(["a\u0000b"])).toBe(NUL_NOTE);
+  });
+});
+
+describe("the dialect's request functions", () => {
+  test("the manifest names the tree click's and Generate Command's functions, and the function table holds generators.ts's", () => {
+    expect(manifest.engines[0]?.editor.dialect?.requestFunctions).toEqual({
+      table: "oxiaTableQuery",
+      select: "oxiaSelectQuery",
+    });
+    expect(record.functions?.oxia?.oxiaTableQuery).toBe(oxiaTableQuery);
+    expect(record.functions?.oxia?.oxiaSelectQuery).toBe(oxiaSelectQuery);
+  });
+
+  test("Studio hands the path and the columns, and each function writes from the path alone", () => {
+    const table = record.functions?.oxia?.oxiaTableQuery as DialectRequestFunction;
+    const select = record.functions?.oxia?.oxiaSelectQuery as DialectRequestFunction;
+    const path = ["/admin/policies/public"];
+    for (const columns of [[], [{ name: "value", type: "bytes" }]]) {
+      expect(table(...dialectRequestArguments(path, columns))).toBe("get /admin/policies/public");
+      expect(select(...dialectRequestArguments(path, columns))).toBe(oxiaSelectQuery(path));
+    }
   });
 });

@@ -54,8 +54,10 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its editor tokenizer, its grants,
     // its object model and its presentation, the editor write path's proof, which names the package's own gRPC client,
-    // and oxiacli as data, which Studio's agent leg and the confirmation gate's vocabulary row stated in code.
+    // oxiacli as data, which Studio's agent leg and the confirmation gate's vocabulary row stated in code, and the
+    // dialect's request functions, which Studio's generator table named.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/dialect/requestFunctions (added)",
       "/editor/language/tokenizerData (added)",
       "/grants (added)",
       "/objects (added)",
@@ -94,14 +96,21 @@ describe("the manifest", () => {
     expect(stated.grants.writeReach).toBe("none");
   });
 
-  test("the function table holds the confirmation reader and the request reader the language data names, and nothing else", () => {
+  test("the function table holds the confirmation reader and the request reader the language data names and the dialect's two request functions, and nothing else", () => {
     const { names, unread } = readFunctionSlots(engine as NonNullable<typeof engine>);
     expect(unread).toEqual([]);
     expect(names).toEqual([
       { slot: "/statementLanguageData/agent/request/reader", name: "oxiaAgentRequest" },
+      { slot: "/editor/dialect/requestFunctions/table", name: "oxiaTableQuery" },
+      { slot: "/editor/dialect/requestFunctions/select", name: "oxiaSelectQuery" },
       { slot: "/statementLanguageData/confirmation/function", name: "oxiaConfirmation" },
     ]);
-    expect(Object.keys(record.functions?.oxia ?? {}).sort()).toEqual(["oxiaAgentRequest", "oxiaConfirmation"]);
+    expect(Object.keys(record.functions?.oxia ?? {}).sort()).toEqual([
+      "oxiaAgentRequest",
+      "oxiaConfirmation",
+      "oxiaSelectQuery",
+      "oxiaTableQuery",
+    ]);
     expect(record.functions?.oxia?.oxiaAgentRequest).toBe(readOxiaAgentRequest);
     expect(record.functions?.oxia?.oxiaConfirmation).toBe(oxiaConfirmation);
     expect(checkProviderModule(record)).toEqual([]);
