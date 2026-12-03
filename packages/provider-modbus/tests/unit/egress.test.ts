@@ -22,6 +22,7 @@ import { dialModbus } from "../../src/client";
 import { parseRegisterMap } from "../../src/register-map";
 import { callContext, opened, query, refusalOf, rejection } from "../helpers/served";
 import { fakeModbusDevice } from "../helpers/fake-device";
+import { acceptCount } from "../helpers/accepts";
 import { ModbusDevicePacer } from "../../src/agent-pacing";
 import { ModbusConfigError } from "../../src/errors";
 
@@ -30,17 +31,25 @@ afterAll(() => {
   for (const server of servers) server.close();
 });
 
-/** A loopback listener that closes every connection it accepts, counting them. */
-async function listener(): Promise<{ readonly port: number; readonly accepted: () => number }> {
-  let accepted = 0;
+/**
+ * A loopback listener that closes every connection it accepts, counting them. A dial settles when the client's socket
+ * connects, before the listener's connection callback has run on some platforms, so a case that says a dial reached it
+ * waits on `reached(n)`; a case that says none did reads `accepted()` as it stands.
+ */
+async function listener(): Promise<{
+  readonly port: number;
+  readonly accepted: () => number;
+  readonly reached: (n: number) => Promise<void>;
+}> {
+  const accepts = acceptCount();
   const server = createServer((socket: Socket) => {
-    accepted += 1;
+    accepts.accept();
     socket.on("error", () => {});
     socket.destroy();
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { port: (server.address() as { port: number }).port, accepted: () => accepted };
+  return { port: (server.address() as { port: number }).port, accepted: accepts.count, reached: accepts.reached };
 }
 
 /** A stand-in egress service: it records each host it is asked for and answers `answer(host)`. */
@@ -93,10 +102,11 @@ describe("the dial's egress service", () => {
 
   test("every dial uses the lookup the service answered for its host", async () => {
     for (const tls of [undefined, TLS]) {
-      const { port, accepted } = await listener();
+      const { port, accepted, reached } = await listener();
       const called: string[] = [];
       const egress = service(() => loopbackLookup(called));
       await settled(dialModbus({ host: "pinned.test", port, lookup: egress.lookup, ...(tls ? { tls } : {}) }));
+      await reached(1);
       // `pinned.test` is a name no resolver knows, so reaching the listener by it proves the socket dialled the
       // address the service's lookup answered.
       expect({ tls: tls !== undefined, asked: egress.asked, called, accepted: accepted() }).toEqual({
@@ -237,6 +247,7 @@ describe("the record's egress", () => {
       ).catch((error: unknown) => error);
       expect(agent).toBe(atAgent);
       // Only the open let through reached the device.
+      await device.accepted(1);
       expect(device.connections).toHaveLength(1);
       expect(await query(provider, handle, '{"read":["volts"]}')).toMatchObject({ rows: [{ value: 230 }] });
     } finally {
