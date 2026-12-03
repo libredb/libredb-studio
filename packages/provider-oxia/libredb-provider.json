@@ -1,0 +1,668 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "readOnly"
+        ]
+      },
+      "cancel": "offered",
+      "endScope": "not-offered",
+      "transaction": "not-offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "offered",
+      "keyScan": "not-offered"
+    },
+    "maintenance": {
+      "run": "not-offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "not-offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "oxia",
+      "displayName": "Oxia",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "password",
+          "database",
+          "dataServers",
+          "allowInsecureAuth"
+        ],
+        "declaredFields": [],
+        "defaults": {
+          "port": 6648
+        },
+        "seedOnly": null,
+        "refused": [
+          {
+            "field": "user",
+            "refusal": "Oxia has no user name: clear User. A bearer token goes under Token."
+          }
+        ],
+        "connectionString": {
+          "accepted": false,
+          "dialogOffersUri": false,
+          "scheme": null,
+          "urlTls": null,
+          "paste": null,
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": [
+            "disable",
+            "require",
+            "verify-system",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": true
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": null,
+        "dialog": {
+          "order": null,
+          "labels": [
+            {
+              "field": "password",
+              "text": "Token"
+            },
+            {
+              "field": "database",
+              "text": "Namespace"
+            },
+            {
+              "field": "dataServers",
+              "text": "Data servers"
+            }
+          ],
+          "hints": [
+            {
+              "field": "host",
+              "text": "A name or address only. For Pulsar's oxia://host:6648/ns, type host here, 6648 in Port and ns in Namespace. If Studio runs in a container, localhost is that container: use host.docker.internal."
+            },
+            {
+              "field": "password",
+              "text": "An OIDC token, sent as a bearer token on every call; empty for a server without authentication. A token grants read and write on every namespace: Oxia has no authorization. A token needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection."
+            },
+            {
+              "field": "database",
+              "text": "Empty means default, the only namespace of oxia standalone. Names are case sensitive, and a cluster's namespaces are in its coordinator configuration."
+            },
+            {
+              "field": "dataServers",
+              "text": "Only for a cluster that advertises other addresses: every data server's public address (servers[].public in the coordinator configuration) as host:port, separated by commas or spaces, at most 64. List every server, not only today's leaders. Patterns are not accepted, because the token would follow any address a pattern matches. Leave empty for oxia standalone."
+            },
+            {
+              "field": "allowInsecureAuth",
+              "text": "Oxia receives the token on every call, so with no SSL mode it crosses the network in cleartext, to the host and to every data server. A token sent without TLS to a host that is not this machine is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one."
+            }
+          ],
+          "placeholders": [
+            {
+              "field": "database",
+              "text": "default"
+            }
+          ],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [],
+        "credentialWarnings": [
+          {
+            "kind": "jwt",
+            "noExp": true,
+            "access": [],
+            "message": "This token declares no expiry, so it stays valid until the identity provider's signing key changes, and Oxia has no authorization, so it reads and writes every namespace. Prefer a token with an expiry."
+          }
+        ],
+        "fieldRules": [],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "not-offered",
+          "performance": "not-offered",
+          "slowQueries": "not-offered",
+          "activeSessions": "not-offered",
+          "tables": "not-offered",
+          "indexes": "not-offered",
+          "storage": "not-offered"
+        },
+        "maintenance": [],
+        "maintenanceSpecs": [],
+        "agentReadings": [
+          "health"
+        ]
+      },
+      "agent": {
+        "statementLanguage": "oxiacli",
+        "overlay": {
+          "dialect": null,
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [
+          "oxiacli"
+        ],
+        "explainFormat": null,
+        "dialect": {
+          "name": "oxia",
+          "offersColumnProfiling": false,
+          "offersCodeGeneration": false,
+          "offersCountQuery": false,
+          "offersSqlExport": false,
+          "historyMask": null,
+          "generators": null
+        },
+        "language": {
+          "queryLanguage": "json",
+          "monacoId": "oxia",
+          "accent": "border-hue-purple-alt/40",
+          "console": false
+        }
+      },
+      "sqlText": {
+        "readsSqlText": false,
+        "grammar": {
+          "hash": "comment-unless-operator",
+          "bracket": "quoted-identifier",
+          "blockComment": "flat",
+          "alternateQuoting": false,
+          "doubleSlashComment": false,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "none"
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalStandard",
+        "unescapeLiteral": "unquoteStandard",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "TEXT",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "BLOB"
+          },
+          "standsAlone": [],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryStandardHex",
+          "nonFinite": {
+            "NaN": "NULL",
+            "Infinity": "NULL",
+            "-Infinity": "NULL"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null
+      },
+      "migrationDdl": {
+        "tableDdl": "refused",
+        "refusal": "-- Oxia: Cannot generate table DDL. Oxia stores opaque values under string keys and has no schema, so there is no column definition to change.",
+        "transactionWrapper": null,
+        "reasons": [
+          "Oxia stores opaque values under string keys and has no schema, so there is no column definition to change."
+        ]
+      },
+      "sqlGenerators": null,
+      "policy": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "pair",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": false,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "absent",
+            "proof": {
+              "module": "src/grpc-client.ts",
+              "symbol": "allowlistedServices"
+            }
+          },
+          "objectEdit": {
+            "reach": "absent",
+            "proof": null
+          },
+          "maintenance": {
+            "reach": "absent",
+            "proof": null
+          },
+          "transaction": {
+            "reach": "absent",
+            "proof": null
+          }
+        },
+        "metadataOnly": [
+          {
+            "operation": "shards",
+            "columns": [
+              {
+                "column": "namespace",
+                "kind": "name"
+              },
+              {
+                "column": "shards",
+                "kind": "count"
+              },
+              {
+                "column": "leaders",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "key metadata",
+            "columns": [
+              {
+                "column": "exists",
+                "kind": "flag"
+              },
+              {
+                "column": "version_id",
+                "kind": "count"
+              },
+              {
+                "column": "modifications",
+                "kind": "count"
+              },
+              {
+                "column": "created",
+                "kind": "name"
+              },
+              {
+                "column": "modified",
+                "kind": "name"
+              },
+              {
+                "column": "value_bytes",
+                "kind": "count"
+              },
+              {
+                "column": "ephemeral",
+                "kind": "flag"
+              }
+            ]
+          },
+          {
+            "operation": "key count",
+            "columns": [
+              {
+                "column": "keys",
+                "kind": "count"
+              }
+            ]
+          }
+        ],
+        "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "shard",
+            "role": "config",
+            "label": "Shard",
+            "labelPlural": "Shards",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "key",
+            "role": "config",
+            "label": "Key",
+            "labelPlural": "Keys",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": "key-browser",
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": false,
+        "agentWalkScope": null,
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "keyScan": null,
+        "declaresForeignKeys": false
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "none",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": null,
+          "maskingExemptColumns": null,
+          "exposable": false,
+          "statementRead": false,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": null,
+          "agentCredential": null,
+          "statementLanguage": "oxiacli",
+          "agentReadings": [
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "none"
+          },
+          "readsSqlText": false,
+          "confirmExemptForms": [],
+          "decidesAlone": true,
+          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "languageSha256": null,
+          "connectionFieldClasses": []
+        },
+        "reasons": {
+          "writeReach": "Read-only whatever the flag says: the adapter's stub holds only `GetShardAssignments`, `Read`, `List`, `RangeScan` and `Health/Check` (O8), and the parser refuses every write verb by name, naming the read-only mode while it holds (O1).",
+          "exposable": "Closed: the 0.18.0 server authorizes nothing, so a token reads, writes and deletes every key of every namespace and the provider's closed table would be the only layer between an MCP client and the cluster; Oxia key paths name Pulsar tenants, namespaces and topics, and no MCP surface that lists no key name is designed (backlog B100).",
+          "statementRead": "Agent mode executes metadata-only reads on Oxia, and MCP read stays closed on it: the server authorizes nothing, so the closed table would be the only layer between an MCP client and every key (backlog B100).",
+          "agentCredential": "Null although the granted agent credential form is the pair: this engine signs in with a secret and no user, so a user and a password cannot open it.",
+          "readsSqlText": "An oxia client read command is split by POSIX shell rules, so a SQL span reader would misread its quoting (O10).",
+          "decidesAlone": "The provider's guard.ts reads an oxia client command with the parser the provider runs, and v1 only reads (O10, C17)."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Shard",
+          "entityNamePlural": "Shards",
+          "rowName": "Key",
+          "rowNamePlural": "Keys",
+          "selectAction": "List Keys",
+          "generateAction": "Generate Command",
+          "analyzeAction": "Shard Statistics",
+          "vacuumAction": "Compact",
+          "searchPlaceholder": "Search shards...",
+          "analyzeGlobalLabel": "Statistics",
+          "analyzeGlobalTitle": "Not available",
+          "analyzeGlobalDesc": "Oxia keeps no statistics to update.",
+          "vacuumGlobalLabel": "Compact",
+          "vacuumGlobalTitle": "Not available",
+          "vacuumGlobalDesc": "Oxia compacts its own storage, and Studio sends it no maintenance."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "path": {
+                "d": "M13.22 5.11 A7 7 0 0 1 18.58 14.39 L21.4 15.42"
+              }
+            },
+            {
+              "path": {
+                "d": "M20.22 14.99 L20.7 12.91"
+              }
+            },
+            {
+              "path": {
+                "d": "M17.36 16.5 A7 7 0 0 1 6.64 16.5 L4.34 18.43"
+              }
+            },
+            {
+              "path": {
+                "d": "M5.3 17.62 L6.86 19.08"
+              }
+            },
+            {
+              "path": {
+                "d": "M5.42 14.39 A7 7 0 0 1 10.78 5.11 L10.26 2.15"
+              }
+            },
+            {
+              "path": {
+                "d": "M10.48 3.38 L8.44 4.01"
+              }
+            },
+            {
+              "circle": {
+                "cx": 12,
+                "cy": 12,
+                "r": 1.25
+              }
+            }
+          ]
+        },
+        "color": "hue-orange-alt"
+      }
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "oxia",
+      "product": "Oxia",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "0.16.10",
+          "0.17.1"
+        ]
+      },
+      "tested": [
+        {
+          "version": "0.16.10",
+          "image": {
+            "repository": "oxia/oxia",
+            "digest": "sha256:da5133e862715b2ea03aada42593d0cb16b7b079bbba2035f82b870a3ccfb322"
+          }
+        },
+        {
+          "version": "0.17.1",
+          "image": {
+            "repository": "oxia/oxia",
+            "digest": "sha256:165bf4f3803153f23be3ba699f6430ab1463cdeaa46e341ff32c3eaed0d1b7d6"
+          }
+        }
+      ]
+    }
+  ]
+}

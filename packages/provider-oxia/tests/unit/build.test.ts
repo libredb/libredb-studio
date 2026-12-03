@@ -1,0 +1,205 @@
+/**
+ * The package's build, `node build.mjs`: an entry that holds the record, the manifest and the function table and loads
+ * no driver, and one chunk the session's open imports that holds grpc-js 1.14.7 exactly, proto-loader, protobufjs, the
+ * gRPC client, the connection reader and the generated descriptor, with the notices of every bundled package and of
+ * the vendored Oxia client API and gRPC health service.
+ *
+ * Each of the build's four metafile checks is held here on planted metafiles, shaped as esbuild's split build writes
+ * them (an entry output, a shared chunk it imports, and a chunk it imports dynamically), so a check that stops refusing
+ * what it refuses fails a test. The CLI's argument refusals run `node build.mjs` itself in a child, since they end its
+ * process. The real build's titles wait for src/index.ts, the record's entry.
+ */
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  DRIVER_PACKAGES,
+  GRPC_JS_VERSION,
+  refuseDependencies,
+  refuseEntryClosure,
+  requireDriverChunk,
+  requireReadOnlyModules,
+  USAGE,
+} from "../../build-steps.mjs";
+
+const PACKAGE = path.resolve(import.meta.dir, "../..");
+
+/** One input of a bundled package, as the metafile names it from the package's directory. */
+function packageInput(name: string, file = "index.js"): string {
+  return `../../node_modules/${name}/${file}`;
+}
+
+type Edge = { path: string; kind: "import-statement" | "dynamic-import"; external?: boolean };
+type Planted = {
+  inputs: Record<string, object>;
+  outputs: Record<string, { imports: Edge[]; inputs: Record<string, object>; entryPoint?: string }>;
+};
+
+const ENTRY = "dist/index.mjs";
+const SHARED = "dist/chunks/chunk-SHARED.mjs";
+const WIRE = "dist/chunks/wire-WIRE.mjs";
+
+/**
+ * A metafile with the build's shape: the entry holds the record's modules and imports the shared chunk statically and
+ * the wire chunk dynamically; the wire chunk holds the gRPC client, the connection reader, the descriptor and every
+ * driver package. `entryInputs`, `wireInputs` and `wirePackages` change one side.
+ */
+function planted(
+  options: {
+    entryInputs?: string[];
+    wireInputs?: string[];
+    wirePackages?: readonly string[];
+    grpcJsManifest?: boolean;
+  } = {},
+): Planted {
+  const entryInputs = options.entryInputs ?? ["src/index.ts", "src/provider.ts", "src/cli/commands.ts"];
+  const wireInputs = options.wireInputs ?? [
+    "src/wire.ts",
+    "src/grpc-client.ts",
+    "src/connection-options.ts",
+    "src/proto/descriptor.ts",
+    "../provider-sdk/src/grpc/channel.ts",
+  ];
+  const packages = (options.wirePackages ?? DRIVER_PACKAGES).map((name) => packageInput(name));
+  const manifest = options.grpcJsManifest === false ? [] : [packageInput("@grpc/grpc-js", "package.json")];
+  const all = [...entryInputs, ...wireInputs, ...packages, ...manifest];
+  const record = (list: string[]) => Object.fromEntries(list.map((input) => [input, {}]));
+  return {
+    inputs: record(all),
+    outputs: {
+      [ENTRY]: {
+        entryPoint: "src/index.ts",
+        imports: [
+          { path: SHARED, kind: "import-statement" },
+          { path: WIRE, kind: "dynamic-import" },
+          { path: "node:fs", kind: "import-statement", external: true },
+        ],
+        inputs: record(entryInputs),
+      },
+      [SHARED]: { imports: [], inputs: {} },
+      [WIRE]: {
+        entryPoint: "src/wire.ts",
+        imports: [{ path: SHARED, kind: "import-statement" }],
+        inputs: record([...wireInputs, ...packages, ...manifest]),
+      },
+    },
+  };
+}
+
+const scratch: string[] = [];
+afterAll(() => {
+  for (const directory of scratch) rmSync(directory, { recursive: true, force: true });
+});
+
+describe("the build's checks", () => {
+  test("a gRPC module in the entry's static closure fails the build, naming it", () => {
+    expect(() => refuseEntryClosure(planted(), ENTRY)).not.toThrow();
+    const grpcJs = packageInput("@grpc/grpc-js", "build/src/index.js");
+    expect(() => refuseEntryClosure(planted({ entryInputs: ["src/index.ts", grpcJs] }), ENTRY)).toThrow(
+      `The entry's static closure would load a gRPC module or a package on import: ${grpcJs} (in ${ENTRY}).`,
+    );
+    // The SDK's gRPC entry imports grpc-js, so an input of it in the entry's closure is refused by its own path.
+    const sdkGrpc = "../provider-sdk/src/grpc/tls.ts";
+    expect(() => refuseEntryClosure(planted({ entryInputs: ["src/index.ts", sdkGrpc] }), ENTRY)).toThrow(sdkGrpc);
+    // A shared chunk the entry imports statically is part of its closure.
+    const shared = planted();
+    shared.outputs[SHARED] = { imports: [], inputs: { [packageInput("long")]: {} } };
+    expect(() => refuseEntryClosure(shared, ENTRY)).toThrow(`${packageInput("long")} (in ${SHARED})`);
+  });
+
+  test("a driver chunk holding another grpc-js version fails the build, naming the version", () => {
+    // The real grpc-js package.json, read from the repository's node_modules beside the package.
+    expect(GRPC_JS_VERSION).toBe("1.14.7");
+    expect(() => requireDriverChunk(planted(), ENTRY)).not.toThrow();
+    const working = mkdtempSync(path.join(tmpdir(), "oxia-build-"));
+    scratch.push(working);
+    const packageDirectory = path.join(working, "pkg");
+    const grpcJs = path.join(working, "node_modules", "@grpc", "grpc-js");
+    mkdirSync(packageDirectory, { recursive: true });
+    mkdirSync(grpcJs, { recursive: true });
+    writeFileSync(path.join(grpcJs, "package.json"), JSON.stringify({ name: "@grpc/grpc-js", version: "1.14.6" }));
+    // The metafile's paths are read relative to the working directory, here `pkg`, as the build reads them from the package.
+    const relocated = planted();
+    const manifest = packageInput("@grpc/grpc-js", "package.json").replace("../../", "../");
+    relocated.outputs[WIRE].inputs = { ...relocated.outputs[WIRE].inputs, [manifest]: {} };
+    delete relocated.outputs[WIRE].inputs[packageInput("@grpc/grpc-js", "package.json")];
+    expect(() => requireDriverChunk(relocated, ENTRY, packageDirectory)).toThrow(
+      `The driver chunk ${WIRE} holds @grpc/grpc-js 1.14.6, where the package is measured against 1.14.7 exactly.`,
+    );
+    expect(() => requireDriverChunk(planted({ grpcJsManifest: false }), ENTRY)).toThrow(
+      `The driver chunk ${WIRE} holds no @grpc/grpc-js package.json, so its version cannot be read.`,
+    );
+  });
+
+  test("a driver chunk without the descriptor or the connection reader fails the build, naming the module", () => {
+    expect(() =>
+      requireDriverChunk(
+        planted({ wireInputs: ["src/wire.ts", "src/grpc-client.ts", "src/connection-options.ts"] }),
+        ENTRY,
+      ),
+    ).toThrow(
+      `The driver chunk ${WIRE} would not hold src/proto/descriptor.ts: the gRPC client, the connection reader and the descriptor load only with the driver.`,
+    );
+    expect(() => requireDriverChunk(planted({ wireInputs: ["src/wire.ts", "src/grpc-client.ts"] }), ENTRY)).toThrow(
+      `The driver chunk ${WIRE} would not hold src/connection-options.ts and src/proto/descriptor.ts:`,
+    );
+    // grpc-js reached by the entry's static closure is no driver chunk at all.
+    const eager = planted();
+    eager.outputs[ENTRY].imports = [{ path: WIRE, kind: "import-statement" }];
+    expect(() => requireDriverChunk(eager, ENTRY)).toThrow(
+      `Exactly one chunk the entry reaches only through a dynamic import must hold @grpc/grpc-js; it is held by ${WIRE}.`,
+    );
+    expect(() => requireDriverChunk(planted({ wirePackages: [], grpcJsManifest: false }), ENTRY)).toThrow(
+      "it is held by no output.",
+    );
+  });
+
+  test("a package outside the driver's set, or one of it missing, fails the build, naming it", () => {
+    expect(() => refuseDependencies(planted())).not.toThrow();
+    // The SDK's inputs are the package's own vendor's, whichever path they come by.
+    expect(() =>
+      refuseDependencies({
+        inputs: { ...planted().inputs, [packageInput("@libredb/provider-sdk", "src/index.ts")]: {} },
+      }),
+    ).not.toThrow();
+    expect(() => refuseDependencies({ inputs: { ...planted().inputs, [packageInput("yargs")]: {} } })).toThrow(
+      "The bundle would carry yargs, outside the driver's reviewed set. A change of the bundled packages is a reviewed change to build-steps.mjs and notices.mjs.",
+    );
+    expect(() =>
+      refuseDependencies(planted({ wirePackages: DRIVER_PACKAGES.filter((name) => name !== "long") })),
+    ).toThrow("The bundle would no longer carry long.");
+  });
+
+  test("a bundle without the RPC allowlist or the command parser fails the build, naming the module", () => {
+    expect(() => requireReadOnlyModules(planted())).not.toThrow();
+    // The wire chunk holds src/grpc-client.ts in the planted build, so an entry without the parser misses only it.
+    expect(() => requireReadOnlyModules(planted({ entryInputs: ["src/index.ts"] }))).toThrow(
+      "The bundle would not carry src/cli/commands.ts: the gRPC client's RPC allowlist and the command parser keep every command a read, so the entry must reach both.",
+    );
+    expect(() => requireReadOnlyModules({ inputs: { "src/index.ts": {} } })).toThrow(
+      "The bundle would not carry src/grpc-client.ts and src/cli/commands.ts:",
+    );
+  });
+});
+
+describe("the build's command line", () => {
+  test.each([
+    ["no argument", []],
+    ["a relative --outdir", ["--outdir", "out"]],
+    ["a relative --metafile", ["--outdir", path.join(tmpdir(), "oxia-build-unused"), "--metafile", "meta.json"]],
+    ["an argument outside --outdir and --metafile", ["--outdir", path.join(tmpdir(), "oxia-build-unused"), "--minify"]],
+  ])(
+    "a relative output directory prints the usage and exits 2: %s",
+    (_label, args) => {
+      const node = Bun.which("node");
+      if (node === null) throw new Error("node is not on PATH: the package's build runs under Node.js");
+      const run = Bun.spawnSync([node, "build.mjs", ...args], { cwd: PACKAGE, stdout: "pipe", stderr: "pipe" });
+      expect(run.exitCode).toBe(2);
+      // The usage line, read CRLF-tolerant: on Windows a child's stderr ends its lines with CRLF.
+      expect(run.stderr.toString().trim()).toBe(USAGE);
+      expect(run.stdout.toString()).toBe("");
+    },
+    30_000,
+  );
+});
