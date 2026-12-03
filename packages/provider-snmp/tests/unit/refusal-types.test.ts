@@ -32,10 +32,10 @@ describe("every refusal class is a QueryError, so its sentence is shown", () => 
     ["ValveRefusal", new ValveRefusal("x")],
     ["IndexDecodeError", new IndexDecodeError("x")],
     ["EgressRefusal", new EgressRefusal("x")],
-    ["StatementError", new StatementError("x")],
+    ["StatementError", new StatementError("unknown-command", "x")],
     ["ConnectionRefused", new ConnectionRefused("x")],
     ["WalkNotForward", new WalkNotForward("x")],
-    ["UnresolvedName", new UnresolvedName("x")],
+    ["UnresolvedName", new UnresolvedName("unknown-name", "x")],
   ] as const;
 
   for (const [name, instance] of classes) {

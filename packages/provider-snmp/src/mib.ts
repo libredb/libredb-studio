@@ -98,6 +98,11 @@ export function allNotices(): readonly string[] {
   return BUNDLED.map(noticeFor);
 }
 
+/** The withheld module a name this build cannot resolve is written in, or undefined for a name of no known module. */
+export function withheldModuleOf(name: string): WithheldModule | undefined {
+  return WITHHELD.find((entry) => name.startsWith(entry.name) || name.includes(`${entry.name}::`));
+}
+
 /**
  * Why a name this build cannot resolve is not resolved, said in the user's terms.
  *
@@ -106,7 +111,7 @@ export function allNotices(): readonly string[] {
  * not to carry.
  */
 export function explainUnknown(name: string): string {
-  const withheld = WITHHELD.find((entry) => name.startsWith(entry.name) || name.includes(`${entry.name}::`));
+  const withheld = withheldModuleOf(name);
   if (withheld !== undefined) {
     return `\`${name}\` is defined in ${withheld.name}, which this build does not carry. ${withheld.reason}`;
   }

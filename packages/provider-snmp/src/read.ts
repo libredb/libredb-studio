@@ -17,16 +17,25 @@
  * So completion is something this module asserts only in case 1, and the other two are named.
  */
 import { QueryError } from "./kinds";
-import { explainUnknown } from "./mib";
+import { explainUnknown, withheldModuleOf } from "./mib";
 import { MIB_NAMES } from "./mib-names";
 import { assertMovesForward, isWithinSubtree } from "./objects";
 import { checkBulkRequest, MAX_REPETITIONS_CAP, type Statement, type WalkBudget } from "./statement";
 
+/**
+ * Why a name did not resolve, the code the agent's reader answers it by: a name in a module this build withholds, or a
+ * name of no module it carries.
+ */
+export type UnresolvedRule = "module-not-carried" | "unknown-name";
+
 /** A name that reached the read path without being resolved against the MIB first. */
 export class UnresolvedName extends QueryError {
-  constructor(message: string) {
+  readonly rule: UnresolvedRule;
+
+  constructor(rule: UnresolvedRule, message: string) {
     super(message);
     this.name = "UnresolvedName";
+    this.rule = rule;
     Object.setPrototypeOf(this, UnresolvedName.prototype);
   }
 }
@@ -113,7 +122,8 @@ export function resolveName(name: { form: string } & Record<string, unknown>): r
     // The unknown name gets the house sentence, which already separates "no such name" from "a
     // name in a module this build chose not to carry".
     const written = typeof name.module === "string" ? `${name.module}::${descriptor}` : descriptor;
-    throw new UnresolvedName(explainUnknown(written));
+    const rule = withheldModuleOf(written) === undefined ? "unknown-name" : "module-not-carried";
+    throw new UnresolvedName(rule, explainUnknown(written));
   }
   const instance = Array.isArray(name.instance) ? (name.instance as readonly number[]) : [];
   return [...base, ...instance];

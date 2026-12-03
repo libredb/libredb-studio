@@ -46,10 +46,41 @@ export const MEASURED_VARBINDS_CARRIED = 500;
 /** Measured against the fixture agent: this many raised EMSGSIZE before anything was sent. */
 export const MEASURED_VARBINDS_REFUSED = 600;
 
+/**
+ * The rule a statement broke, one code per refusal the parser and the bulk check answer: the agent's reader answers a
+ * refused statement by it (`agent-statement.ts`), so each rule has its own declared refusal, and the console shows the
+ * error's sentence.
+ */
+export type StatementRule =
+  | "empty"
+  | "name-empty"
+  | "oid-empty"
+  | "oid-too-long"
+  | "not-a-sub-identifier"
+  | "sub-identifier-too-large"
+  | "not-a-descriptor"
+  | "descriptor-too-long"
+  | "no-object"
+  | "too-many-objects"
+  | "no-subtree"
+  | "walk-arguments"
+  | "bad-limit"
+  | "limit-over-budget"
+  | "table-arguments"
+  | "write-command"
+  | "bulkwalk"
+  | "unknown-command"
+  | "max-repetitions-over-cap"
+  | "max-repetitions-under-one"
+  | "bulk-too-large";
+
 export class StatementError extends QueryError {
-  constructor(message: string) {
+  readonly rule: StatementRule;
+
+  constructor(rule: StatementRule, message: string) {
     super(message);
     this.name = "StatementError";
+    this.rule = rule;
   }
 }
 
@@ -94,18 +125,20 @@ export type Statement =
 /** Checks one dotted OID against the SMI's bounds and returns its sub-identifiers. */
 export function parseNumericOid(text: string): readonly number[] {
   const body = text.startsWith(".") ? text.slice(1) : text;
-  if (body === "") throw new StatementError("an object identifier needs at least one sub-identifier");
+  if (body === "") throw new StatementError("oid-empty", "an object identifier needs at least one sub-identifier");
   const parts = body.split(".");
   if (parts.length > MAX_SUB_IDENTIFIERS) {
     throw new StatementError(
+      "oid-too-long",
       `an object identifier holds at most ${MAX_SUB_IDENTIFIERS} sub-identifiers (RFC 2578 section 3.5), this one holds ${parts.length}`,
     );
   }
   return parts.map((part) => {
-    if (!/^\d+$/.test(part)) throw new StatementError(`\`${part}\` is not a sub-identifier`);
+    if (!/^\d+$/.test(part)) throw new StatementError("not-a-sub-identifier", `\`${part}\` is not a sub-identifier`);
     const value = Number(part);
     if (value > MAX_SUB_IDENTIFIER) {
       throw new StatementError(
+        "sub-identifier-too-large",
         `a sub-identifier is at most ${MAX_SUB_IDENTIFIER} (RFC 2578 section 3.5), this one is ${part}`,
       );
     }
@@ -116,11 +149,13 @@ export function parseNumericOid(text: string): readonly number[] {
 function checkDescriptor(descriptor: string): string {
   if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(descriptor)) {
     throw new StatementError(
+      "not-a-descriptor",
       `\`${descriptor}\` is not a descriptor: a descriptor starts with a letter and holds letters, digits and hyphens`,
     );
   }
   if (descriptor.length > MAX_DESCRIPTOR) {
     throw new StatementError(
+      "descriptor-too-long",
       `a descriptor is at most ${MAX_DESCRIPTOR} characters (RFC 2578 section 3.1), this one is ${descriptor.length}`,
     );
   }
@@ -129,7 +164,7 @@ function checkDescriptor(descriptor: string): string {
 
 /** Reads one object name in any of the three forms. */
 export function parseObjectName(text: string): ObjectName {
-  if (text === "") throw new StatementError("an object name cannot be empty");
+  if (text === "") throw new StatementError("name-empty", "an object name cannot be empty");
   if (/^\.?\d/.test(text)) return { form: "numeric", oid: parseNumericOid(text) };
 
   const [qualifier, rest] = text.includes("::") ? text.split("::", 2) : [undefined, text];
@@ -147,13 +182,14 @@ export function parseObjectName(text: string): ObjectName {
  * settled before this module sees anything and there is no second set of quoting rules here.
  */
 export function parseStatement(words: readonly string[], budget: WalkBudget = DEFAULT_WALK_BUDGET): Statement {
-  if (words.length === 0) throw new StatementError("an empty statement reads nothing");
+  if (words.length === 0) throw new StatementError("empty", "an empty statement reads nothing");
   const [command, ...rest] = words;
 
   if (command === "get" || command === "next") {
-    if (rest.length === 0) throw new StatementError(`\`${command}\` needs at least one object`);
+    if (rest.length === 0) throw new StatementError("no-object", `\`${command}\` needs at least one object`);
     if (rest.length > MAX_VARBINDS_PER_REQUEST) {
       throw new StatementError(
+        "too-many-objects",
         `\`${command}\` carries at most ${MAX_VARBINDS_PER_REQUEST} objects in one request: beyond that the request does not fit a datagram and is never sent, which is not an answer from the agent`,
       );
     }
@@ -161,31 +197,38 @@ export function parseStatement(words: readonly string[], budget: WalkBudget = DE
   }
 
   if (command === "walk") {
-    if (rest.length === 0) throw new StatementError("`walk` needs a subtree");
+    if (rest.length === 0) throw new StatementError("no-subtree", "`walk` needs a subtree");
     const subtree = parseObjectName(rest[0]);
     if (rest.length === 1) return { command: "walk", subtree, budget };
     if (rest.length !== 3 || rest[1] !== "limit") {
-      throw new StatementError("`walk` takes one subtree and an optional `limit <n>`");
+      throw new StatementError("walk-arguments", "`walk` takes one subtree and an optional `limit <n>`");
     }
     const limit = Number(rest[2]);
     if (!Number.isInteger(limit) || limit < 1)
-      throw new StatementError("`limit` takes a whole number of rows, one or more");
-    if (limit > budget.rows) throw new StatementError(`\`limit\` is above this walk's row budget of ${budget.rows}`);
+      throw new StatementError("bad-limit", "`limit` takes a whole number of rows, one or more");
+    if (limit > budget.rows)
+      throw new StatementError("limit-over-budget", `\`limit\` is above this walk's row budget of ${budget.rows}`);
     return { command: "walk", subtree, limit, budget };
   }
 
   if (command === "table") {
-    if (rest.length !== 1) throw new StatementError("`table` takes one table");
+    if (rest.length !== 1) throw new StatementError("table-arguments", "`table` takes one table");
     return { command: "table", table: parseObjectName(rest[0]) };
   }
 
   if (command === "set" || command === "trap" || command === "inform") {
-    throw new StatementError(`\`${command}\` is not a command this provider has: it reads and never writes`);
+    throw new StatementError(
+      "write-command",
+      `\`${command}\` is not a command this provider has: it reads and never writes`,
+    );
   }
   if (command === "bulkwalk") {
-    throw new StatementError("`bulkwalk` is not a separate command here: `walk` uses GetBulk already");
+    throw new StatementError("bulkwalk", "`bulkwalk` is not a separate command here: `walk` uses GetBulk already");
   }
-  throw new StatementError(`\`${command}\` is not a command: this provider reads with get, next, walk and table`);
+  throw new StatementError(
+    "unknown-command",
+    `\`${command}\` is not a command: this provider reads with get, next, walk and table`,
+  );
 }
 
 /**
@@ -202,13 +245,15 @@ export function bulkVarbindCount(nonRepeaters: number, maxRepetitions: number, r
 export function checkBulkRequest(nonRepeaters: number, maxRepetitions: number, repeaters: number): void {
   if (maxRepetitions > MAX_REPETITIONS_CAP) {
     throw new StatementError(
+      "max-repetitions-over-cap",
       `max-repetitions is capped at ${MAX_REPETITIONS_CAP} here, because an agent's own limit is not visible from this side`,
     );
   }
-  if (maxRepetitions < 1) throw new StatementError("max-repetitions is one or more");
+  if (maxRepetitions < 1) throw new StatementError("max-repetitions-under-one", "max-repetitions is one or more");
   const total = bulkVarbindCount(nonRepeaters, maxRepetitions, repeaters);
   if (total > MAX_VARBINDS_PER_REQUEST) {
     throw new StatementError(
+      "bulk-too-large",
       `this GetBulk would draw ${total} varbinds, above the ${MAX_VARBINDS_PER_REQUEST} one answer carries here`,
     );
   }

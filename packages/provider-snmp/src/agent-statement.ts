@@ -41,12 +41,16 @@
  * through `SnmpAgentClient` (`agent-client.ts`), which holds Get, GetNext and GetBulk alone, behind the valve that
  * refuses any other PDU. This is what lets the model read why it was refused, before anything is sent.
  */
-import { QueryError } from "./kinds";
 import { isWithinSubtree } from "./objects";
-import { firstRequest, resolveName } from "./read";
-import { DEFAULT_WALK_BUDGET, parseStatement, type Statement } from "./statement";
+import { firstRequest, resolveName, UnresolvedName, type UnresolvedRule } from "./read";
+import { DEFAULT_WALK_BUDGET, parseStatement, type Statement, StatementError, type StatementRule } from "./statement";
 
-export type SnmpAgentRefusalCode = "request" | "withheld";
+/**
+ * The rule an agent statement broke, the code its refusal is answered by: the parser's and the resolver's own rules,
+ * then agent mode's two, an identifier too short to encode and a walk or table inside a withheld subtree. An empty
+ * statement is the parser's `empty`. The language data declares one refusal for each code the reader answers.
+ */
+export type SnmpAgentRule = StatementRule | UnresolvedRule | "short-identifier" | "walk-withheld";
 
 /** One subtree agent mode never reads, the module that defines it, and what it holds. */
 export interface SnmpWithheldSubtree {
@@ -187,7 +191,7 @@ export type SnmpAgentPlan =
 
 export type SnmpAgentReading =
   | { readonly ok: true; readonly plan: SnmpAgentPlan }
-  | { readonly ok: false; readonly code: SnmpAgentRefusalCode; readonly message: string };
+  | { readonly ok: false; readonly rule: SnmpAgentRule; readonly message: string };
 
 const NOTHING_SENT = "Nothing was sent.";
 
@@ -212,8 +216,8 @@ export const SNMP_AGENT_SENTENCES = {
     `A ${command} of ${written.join(".")} would read inside ${entry.module} (${entry.root.join(".")}), which holds ${entry.holds} and is withheld from agent mode, so the ${command} is refused rather than read; walk a subtree outside it, such as mib-2 (1.3.6.1.2.1) or one of its groups. ${AGENT_READS} ${NOTHING_SENT}`,
 } as const;
 
-function refuse(code: SnmpAgentRefusalCode, message: string): SnmpAgentReading {
-  return { ok: false, code, message };
+function refuse(rule: SnmpAgentRule, message: string): SnmpAgentReading {
+  return { ok: false, rule, message };
 }
 
 /** The sentence of a refusal without a trailing full stop, so the agent's list follows it as one sentence. */
@@ -230,14 +234,15 @@ function planOf(statement: Statement): SnmpAgentReading {
       : statement.command === "table"
         ? [resolveName(statement.table)]
         : statement.names.map(resolveName);
-  if (resolved.some((oid) => oid.length < 2)) return refuse("request", SNMP_AGENT_SENTENCES.request(SHORT_IDENTIFIER));
+  if (resolved.some((oid) => oid.length < 2))
+    return refuse("short-identifier", SNMP_AGENT_SENTENCES.request(SHORT_IDENTIFIER));
   if (statement.command === "get" || statement.command === "next") {
     return { ok: true, plan: { command: statement.command, oids: resolved } };
   }
   const [subtree] = resolved;
   const inside = withheldSubtreeOf(subtree);
   if (inside !== undefined) {
-    return refuse("withheld", SNMP_AGENT_SENTENCES.walkWithheld(statement.command, subtree, inside));
+    return refuse("walk-withheld", SNMP_AGENT_SENTENCES.walkWithheld(statement.command, subtree, inside));
   }
   const maxRepetitions = firstRequest(statement).maxRepetitions as number;
   return statement.command === "walk"
@@ -248,6 +253,10 @@ function planOf(statement: Statement): SnmpAgentReading {
 /**
  * One agent statement read to the request the provider sends, or to why it sends nothing. Never sends anything.
  *
+ * A refusal names the rule the statement broke and carries the console's sentence for it, followed by agent mode's
+ * list of commands: the record answers that sentence, and the agent's admission answers the rule's declared refusal,
+ * whose sentence quotes no part of the statement (the language data's `readerRefusals`).
+ *
  * Read under the console's own walk budget whatever the run's row budget is, so the admission, which has no run, and
  * the provider read every statement alike. A walk's `limit N` is the console's: it sets the first GetBulk's
  * max-repetitions alone and caps no rows, so the row budget is the read's (`agent-read.ts`), not the statement's.
@@ -257,12 +266,13 @@ export function readSnmpAgentStatement(text: string): SnmpAgentReading {
     .trim()
     .split(/\s+/)
     .filter((word) => word !== "");
-  if (words.length === 0) return refuse("request", SNMP_AGENT_SENTENCES.empty);
+  if (words.length === 0) return refuse("empty", SNMP_AGENT_SENTENCES.empty);
   try {
     return planOf(parseStatement(words, DEFAULT_WALK_BUDGET));
   } catch (error) {
-    // The parser and the resolver refuse with a QueryError only; anything else is a defect and passes as it is.
-    if (!(error instanceof QueryError)) throw error;
-    return refuse("request", SNMP_AGENT_SENTENCES.request(bare(error.message)));
+    // The parser and the resolver refuse with their own errors, each naming its rule; anything else is a defect and
+    // passes as it is.
+    if (!(error instanceof StatementError || error instanceof UnresolvedName)) throw error;
+    return refuse(error.rule, SNMP_AGENT_SENTENCES.request(bare(error.message)));
   }
 }

@@ -219,7 +219,7 @@ describe("what is admitted", () => {
 
 describe("what is refused before anything is sent", () => {
   test("an empty request names the commands", () => {
-    expect(refusedWith("   ")).toEqual({ ok: false, code: "request", message: SNMP_AGENT_SENTENCES.empty });
+    expect(refusedWith("   ")).toEqual({ ok: false, rule: "empty", message: SNMP_AGENT_SENTENCES.empty });
   });
 
   test("a set, a trap, an unknown command and bulkwalk carry the parser's sentence and the agent's commands", () => {
@@ -228,7 +228,7 @@ describe("what is refused before anything is sent", () => {
     );
     for (const text of ["trap 1", "inform 1", "bulkwalk 1.3.6.1.2.1", "delete 1", "getbulk 1"]) {
       const reading = refusedWith(text);
-      expect(reading.code).toBe("request");
+      expect(["write-command", "bulkwalk", "unknown-command"]).toContain(reading.rule);
       expect(reading.message.endsWith(`${SNMP_AGENT_SENTENCES.reads} Nothing was sent.`)).toBe(true);
     }
   });
@@ -240,13 +240,42 @@ describe("what is refused before anything is sent", () => {
       "an object identifier holds at most 128",
     );
     expect(refusedWith("get snmpCommunityName.1").message).toContain("snmpCommunityName");
-    expect(refusedWith("walk 1.3 limit 0").code).toBe("request");
+    expect(refusedWith("walk 1.3 limit 0").rule).toBe("bad-limit");
     for (const text of ["walk 1", "table .1", "get 1", "next 1.3 2"]) {
       expect(refusedWith(text).message).toBe(
         `an object identifier is sent with at least two sub-identifiers, such as 1.3. ${SNMP_AGENT_SENTENCES.reads} Nothing was sent.`,
       );
     }
-    expect(refusedWith("walk 1.3.6.1.2.1 extra").code).toBe("request");
+    expect(refusedWith("walk 1.3.6.1.2.1 extra").rule).toBe("walk-arguments");
+  });
+
+  test("each rule of the parser, the resolver and agent mode answers its own refusal code", () => {
+    const cases: Array<[string, string]> = [
+      ["   ", "empty"],
+      ["get sysDescr.", "oid-empty"],
+      [`get ${Array.from({ length: 129 }, () => "1").join(".")}`, "oid-too-long"],
+      ["get 1.3.6.1.x", "not-a-sub-identifier"],
+      ["get 1.3.6.1.4294967296", "sub-identifier-too-large"],
+      ["get has_underscore", "not-a-descriptor"],
+      [`get a${"b".repeat(64)}`, "descriptor-too-long"],
+      ["get", "no-object"],
+      [`next ${Array.from({ length: 401 }, () => "1.3").join(" ")}`, "too-many-objects"],
+      ["walk", "no-subtree"],
+      ["walk 1.3.6.1.2.1 extra", "walk-arguments"],
+      ["walk 1.3 limit 0", "bad-limit"],
+      ["walk 1.3.6.1.2.1 limit 5001", "limit-over-budget"],
+      ["table ifTable ifXTable", "table-arguments"],
+      ["set 1.3.6.1.2.1.1.5.0 s x", "write-command"],
+      ["bulkwalk 1.3.6.1.2.1", "bulkwalk"],
+      ["delete 1", "unknown-command"],
+      ["get noSuchObjectName.0", "unknown-name"],
+      ["get ENTITY-MIB::entPhysicalDescr.1", "module-not-carried"],
+      ["walk 1", "short-identifier"],
+      ["walk 1.3.6.1.6.3.18", "walk-withheld"],
+    ];
+    expect(cases.map(([text]) => [text.slice(0, 40), refusedWith(text).rule])).toEqual(
+      cases.map(([text, rule]) => [text.slice(0, 40), rule]),
+    );
   });
 
   test("a walk limit is read under the console's walk budget whatever the run's row budget, so admission and provider agree", () => {
@@ -276,7 +305,7 @@ describe("what is refused before anything is sent", () => {
     ];
     for (const [text, module] of cases) {
       const reading = refusedWith(text);
-      expect(reading.code).toBe("withheld");
+      expect(reading.rule).toBe("walk-withheld");
       expect(reading.message).toContain(`inside ${module}`);
       expect(reading.message.endsWith(`${SNMP_AGENT_SENTENCES.reads} Nothing was sent.`)).toBe(true);
     }
