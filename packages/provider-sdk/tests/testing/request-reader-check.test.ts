@@ -2,11 +2,13 @@
  * The author-time check of a request reader (`@libredb/provider-sdk/testing`): `requestReaderCorpus` builds one corpus
  * from one set of options, and `checkRequestReader`, run by `runRequestReaderCheck` in a bounded Node child, fails a
  * reader that throws, one that answers outside its form or by an undeclared code, one that answers one request two ways
- * and one over the budget, while a reader that never returns or allocates without bound ends by the child's limits.
+ * and one over a budget linear in the text, while a reader that never returns or allocates without bound ends by the
+ * child's limits.
  *
- * No case reader runs in the test process: each child module is bundled from a temporary entry with
- * Bun.build({ target: "node" }), as tests/helpers/node-child.ts does, importing the check by the SDK's source path and
- * the case's reader from a temporary module, and runs under Node with a 256 MiB heap and a timeout of at most 20 s.
+ * Every case reader that reads a request runs in a child: each child module is bundled from a temporary entry with
+ * Bun.build({ target: "node" }), as tests/helpers/node-child.ts does, importing the check by the SDK's source path, with
+ * the case's reader and options written into it, and runs under Node with a 256 MiB heap and a timeout of at most 20 s.
+ * Only the refusal of a bad rate runs in the test process, with a reader that throws if it is ever called.
  * Paths are joined by `path.join` and the last line of the child's output is read with a trailing carriage return
  * removed, so the cases reach the same step on Linux, macOS and Windows; no file mode, link or other line ending is
  * read.
@@ -16,7 +18,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  REQUEST_READER_BUDGET_MS,
+  checkRequestReader,
+  REQUEST_READER_BUDGET_FLOOR_MS,
+  REQUEST_READER_BUDGET_MS_PER_KIB,
+  type RequestReaderCheckOptions,
   type RequestReaderRun,
   requestReaderCorpus,
   runRequestReaderCheck,
@@ -24,8 +29,13 @@ import {
 
 const CHECK_SOURCE = path.join(import.meta.dir, "..", "..", "src", "testing", "request-reader-check.ts");
 
+/** The UTF-8 length of `text`, as the check's budget counts it. */
+function bytesOf(text: string): number {
+  return Buffer.byteLength(text, "utf8");
+}
+
 /** The corpus the cases read: a get-shaped language of 64 code units, small so a slow reader ends in seconds. */
-const OPTIONS = {
+const OPTIONS: RequestReaderCheckOptions = {
   seeds: ["get sysName", "get ifInOctets.1", "walk system"],
   tokens: ["get", "walk", " ", "sysName", ".", "1"],
   maxCharacters: 64,
@@ -38,7 +48,7 @@ const OPTIONS = {
  * Each case's reader, as source text: the planted get reader, total and pure, and a reader for each way a reader
  * fails. Each is a function of the request text alone, as Studio calls it.
  */
-const READERS: Readonly<Record<string, string>> = {
+const READERS = {
   passing: `(text) => /^get [A-Za-z0-9.]+$/.test(text)
     ? { admitted: true, identity: "get:" + text.slice(4) }
     : { admitted: false, refusal: "not-a-get" }`,
@@ -68,6 +78,66 @@ const READERS: Readonly<Record<string, string>> = {
     if (text.length === 64) for (;;) held.push(new Array(1024).fill(text));
     return { admitted: false, refusal: "not-a-get" };
   }`,
+} as const;
+
+/** A reader that spins for `ms` milliseconds before it refuses, as source text. */
+function spinning(ms: string): string {
+  return `(text) => {
+    const until = performance.now() + (${ms});
+    while (performance.now() < until) {}
+    return { admitted: false, refusal: "not-a-get" };
+  }`;
+}
+
+/** The small corpus the budget cases read: each spinning reader settles every request six times in a second or two. */
+const BUDGET_OPTIONS: RequestReaderCheckOptions = {
+  seeds: ["get sysName"],
+  tokens: ["get", "walk", " "],
+  maxCharacters: 4096,
+  randomTexts: 8,
+  mutatedSeeds: 8,
+  refusalCodes: ["not-a-get"],
+  budgetMsPerKiB: 4,
+};
+
+/**
+ * Requests of a three-byte character: 4,096 code units of `€` are 12 KiB of UTF-8, so a rate of 4 allows 48 ms where a
+ * count by code units would allow 16.
+ */
+const WIDE_OPTIONS: RequestReaderCheckOptions = {
+  seeds: ["\u20ac\u20ac"],
+  tokens: ["\u20ac"],
+  maxCharacters: 4096,
+  randomTexts: 8,
+  mutatedSeeds: 8,
+  refusalCodes: ["not-a-get"],
+  budgetMsPerKiB: 4,
+};
+
+/** Each child case: its reader as source text and the options its check reads. */
+const CHILDREN: Readonly<Record<string, { readonly reader: string; readonly options: RequestReaderCheckOptions }>> = {
+  ...Object.fromEntries(Object.entries(READERS).map(([name, reader]) => [name, { reader, options: OPTIONS }])),
+  linearWithin: { reader: spinning("2 * text.length / 1024"), options: BUDGET_OPTIONS },
+  linearOver: { reader: spinning("8 * text.length / 1024"), options: BUDGET_OPTIONS },
+  floorWithin: { reader: spinning("3"), options: BUDGET_OPTIONS },
+  floorOver: { reader: spinning("8"), options: BUDGET_OPTIONS },
+  wideCharacters: { reader: spinning("7 * text.length / 1024"), options: WIDE_OPTIONS },
+  quadratic: {
+    reader: `(text) => {
+        let pairs = 0;
+        for (let i = 0; i < text.length; i += 1)
+          for (let j = 0; j < text.length; j += 1) if (text.charCodeAt(i) === text.charCodeAt(j)) pairs += 1;
+        return pairs < 0 ? { admitted: true, identity: "never" } : { admitted: false, refusal: "not-a-get" };
+      }`,
+    options: {
+      seeds: ["get sysName"],
+      tokens: ["get"],
+      maxCharacters: 8192,
+      randomTexts: 4,
+      mutatedSeeds: 4,
+      refusalCodes: ["not-a-get"],
+    },
+  },
 };
 
 const dir = mkdtempSync(path.join(tmpdir(), "provider-sdk-request-reader-"));
@@ -80,21 +150,22 @@ function nodeBinary(): string {
 }
 
 beforeAll(async () => {
-  const entries = Object.entries(READERS).map(([name, source]) => {
+  const entries = Object.entries(CHILDREN).map(([name, { reader, options }]) => {
     const entry = path.join(dir, `${name}.ts`);
     writeFileSync(
       entry,
       [
         `import { checkRequestReader } from ${JSON.stringify(CHECK_SOURCE)};`,
-        `const reader = ${source};`,
-        `const report = checkRequestReader(reader, ${JSON.stringify(OPTIONS)});`,
+        `const reader = ${reader};`,
+        `const report = checkRequestReader(reader, ${JSON.stringify(options)});`,
         'process.stdout.write(JSON.stringify(report) + "\\n");',
         "",
       ].join("\n"),
     );
     return entry;
   });
-  const build = await Bun.build({ entrypoints: entries, target: "node", format: "esm", outdir: dir });
+  // The root is stated, so each child lands at `<dir>/<name>.js` whatever common directory Bun would compute.
+  const build = await Bun.build({ entrypoints: entries, target: "node", format: "esm", outdir: dir, root: dir });
   if (!build.success) throw new Error(`Bun.build could not bundle the children: ${build.logs.join("\n")}`);
 });
 
@@ -112,6 +183,13 @@ function run(name: string, timeoutMs = 20_000): RequestReaderRun {
   });
 }
 
+/** The report of the case `name`, which its child must answer. */
+function checked(name: string, timeoutMs?: number) {
+  const ran = run(name, timeoutMs);
+  if (ran.kind !== "checked") throw new Error(`the ${name} child ended: ${JSON.stringify(ran)}`);
+  return ran.report;
+}
+
 describe("the request reader check", () => {
   // Six children run one after another, which takes a slow runner longer than bun's default 5 s.
   test("the check fails a reader that throws, one that changes its answer and one over the budget, in a bounded child", () => {
@@ -119,7 +197,8 @@ describe("the request reader check", () => {
     if (passing.kind !== "checked") throw new Error(`the passing child ended: ${JSON.stringify(passing)}`);
     expect(passing.report.findings).toEqual([]);
     expect(passing.report.inputs).toBe(requestReaderCorpus(OPTIONS).length);
-    expect(passing.report.worstSettledMs).toBeLessThan(REQUEST_READER_BUDGET_MS);
+    expect(passing.report.worstBudgetShare).toBeGreaterThan(0);
+    expect(passing.report.worstBudgetShare).toBeLessThan(1);
 
     for (const [name, kind, text] of [
       ["throwing", "threw", "walk system"],
@@ -135,6 +214,47 @@ describe("the request reader check", () => {
       if (text !== undefined) expect(found?.text).toBe(text);
       if (kind === "over-budget") expect((found?.text.length ?? 0) > 32).toBe(true);
     }
+  }, 60_000);
+
+  test("the budget grows with the text over a floor, counted in UTF-8 bytes", () => {
+    expect(REQUEST_READER_BUDGET_FLOOR_MS).toBe(5);
+    expect(REQUEST_READER_BUDGET_MS_PER_KIB).toBe(4);
+    // The linear budget passes the floor at 5 / 4 KiB of text, 1,280 bytes.
+    const linearFrom = (REQUEST_READER_BUDGET_FLOOR_MS / 4) * 1024;
+
+    expect(checked("linearWithin").findings).toEqual([]);
+    const linearOver = checked("linearOver").findings;
+    expect(linearOver.map((finding) => finding.kind)).toEqual(["over-budget"]);
+    expect(bytesOf(linearOver[0]?.text ?? "")).toBeGreaterThan(linearFrom);
+
+    expect(checked("floorWithin").findings).toEqual([]);
+    const floorOver = checked("floorOver").findings;
+    expect(floorOver.map((finding) => finding.kind)).toEqual(["over-budget"]);
+    expect(floorOver[0]?.text).toBe("get sysName");
+
+    // 7 ms for each KiB of code units is within 4 ms for each KiB of three-byte characters, and over it by code units.
+    expect(checked("wideCharacters").findings).toEqual([]);
+  }, 60_000);
+
+  test("a rate that is not a finite positive number is refused before any request is read", () => {
+    const never = (): unknown => {
+      throw new Error("the reader was called");
+    };
+    for (const budgetMsPerKiB of [Number.NaN, 0, -1, Number.POSITIVE_INFINITY]) {
+      expect(() => checkRequestReader(never, { ...OPTIONS, budgetMsPerKiB })).toThrow(
+        new RangeError("The check's budgetMsPerKiB is not a finite positive number"),
+      );
+    }
+  });
+
+  test("a quadratic reader fails the budget within seconds, in the bounded child", () => {
+    // A nested scan of 8,192 code units takes several times the 16 ms its rate allows, the more so on a slower runner.
+    const start = performance.now();
+    const report = checked("quadratic");
+    expect(performance.now() - start).toBeLessThan(20_000);
+    const over = report.findings.find((finding) => finding.kind === "over-budget");
+    expect(over).toBeDefined();
+    expect(bytesOf(over?.text ?? "")).toBeGreaterThan(1024);
   }, 60_000);
 
   // The spinning child's 3 s limit and the allocating child's run together pass bun's default 5 s on a slow runner.

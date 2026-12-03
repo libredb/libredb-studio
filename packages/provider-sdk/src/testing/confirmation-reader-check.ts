@@ -47,13 +47,14 @@ import {
   type RequestReaderCorpusOptions,
   type RequestReaderRunOptions,
   readerCorpusEntries,
+  readingBudget,
   runReaderCheckChild,
 } from "./request-reader-check";
 
 /** The milliseconds one reading may take for each KiB of its text's UTF-8 bytes, settled over five more calls. */
 export const CONFIRMATION_READER_BUDGET_MS_PER_KIB = 2;
 
-/** The fewest milliseconds a reading may take whatever its length: the request reader's budget. */
+/** The fewest milliseconds a reading may take whatever its length, as the request reader check's floor. */
 export const CONFIRMATION_READER_BUDGET_FLOOR_MS = 5;
 
 /** The slot of a confirmation reader in the function table. */
@@ -208,10 +209,10 @@ export function checkConfirmationReader(
   options: ConfirmationReaderCheckOptions,
 ): ConfirmationReaderReport {
   const entries = entriesOf(options);
-  const rate = options.budgetMsPerKiB ?? CONFIRMATION_READER_BUDGET_MS_PER_KIB;
-  if (!Number.isFinite(rate) || rate <= 0) {
-    throw new RangeError("The check's budgetMsPerKiB is not a finite positive number");
-  }
+  const budgetOf = readingBudget(
+    options.budgetMsPerKiB ?? CONFIRMATION_READER_BUDGET_MS_PER_KIB,
+    CONFIRMATION_READER_BUDGET_FLOOR_MS,
+  );
   const findings = new Map<ConfirmationReaderFindingKind, string>();
   const find = (kind: ConfirmationReaderFindingKind, text: string): void => {
     if (!findings.has(kind)) findings.set(kind, text);
@@ -219,7 +220,7 @@ export function checkConfirmationReader(
   let worstSettledMs = 0;
   let worstBudgetShare = 0;
   const settled = (text: string): Verdict => {
-    const budget = Math.max(CONFIRMATION_READER_BUDGET_FLOOR_MS, (rate * utf8Length(text)) / 1024);
+    const budget = budgetOf(text);
     const first = read(reader, text);
     let least = first.ms;
     for (let retime = 0; least > budget && retime < RETIMES; retime += 1)

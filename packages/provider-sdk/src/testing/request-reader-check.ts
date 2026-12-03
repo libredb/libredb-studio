@@ -9,8 +9,15 @@
  * generator written here, so one set of options builds one corpus on every platform. `checkRequestReader` reads each
  * request twice, forward and then in reverse order, and reports a finding where the reader throws, answers outside the
  * slot's form (`checkFunctionAnswer`), refuses by a code its language does not declare, answers one request two ways,
- * or stays over the budget, `REQUEST_READER_BUDGET_MS`, on each of five more calls. The check is a corpus, not a proof:
- * a request outside it can still take longer.
+ * or stays over its budget on each of five more calls. The check is a corpus, not a proof: a request outside it can
+ * still take longer.
+ *
+ * The budget is linear in the request, as the confirmation reader check's is: `REQUEST_READER_BUDGET_MS_PER_KIB`
+ * milliseconds for each KiB of its UTF-8 bytes, and never less than `REQUEST_READER_BUDGET_FLOOR_MS`. A fixed budget
+ * failed a reader that is linear in its request on a loaded runner: the slowest package reader measured on 2026-12-03
+ * under Node 24 reads its worst request of 4,096 code units in about 1.3 ms, settled (about 0.29 ms per KiB at every
+ * length), which the rate's 8 ms holds with a margin of about six for slower runners, while a reader that is quadratic
+ * in its request fails it by far.
  *
  * A reader that never returns makes `checkRequestReader` never return, and one that allocates without bound makes it
  * grow without bound, so the check is run in a bounded child: `runRequestReaderCheck` spawns Node under a heap limit and
@@ -24,14 +31,22 @@
  */
 import { spawnSync } from "node:child_process";
 import { checkFunctionAnswer, type RequestReading } from "../calls/functions";
+import { utf8Length } from "../calls/results";
 
-/** The most milliseconds one reading may take, settled over five more calls: the owner's budget for a reader. */
-export const REQUEST_READER_BUDGET_MS = 5;
+/**
+ * The milliseconds one reading may take for each KiB of its request's UTF-8 bytes, settled over five more calls. Twice
+ * the confirmation reader check's rate: a request reader runs on a loaded CI runner at three or more times its local
+ * cost, and a reader that loops or is quadratic still fails this rate by orders of magnitude.
+ */
+export const REQUEST_READER_BUDGET_MS_PER_KIB = 4;
+
+/** The fewest milliseconds a reading may take whatever its length. */
+export const REQUEST_READER_BUDGET_FLOOR_MS = 5;
 
 /** The slot of a request reader in the function table. */
 const READER_SLOT = "/statementLanguageData/agent/request/reader";
 
-/** How many more times a call over the budget is timed before the least of those times is read as its own. */
+/** How many more times a call over its budget is timed before the least of those times is read as its own. */
 const RETIMES = 5;
 
 /** What the corpus is built from. */
@@ -54,13 +69,16 @@ export interface RequestReaderCorpusOptions {
 export interface RequestReaderCheckOptions extends RequestReaderCorpusOptions {
   /** The codes of the refusals the language declares its reader answers, `readerRefusals.answered`. */
   readonly refusalCodes: readonly string[];
-  /** The most milliseconds one reading may take; `REQUEST_READER_BUDGET_MS` where absent. */
-  readonly budgetMs?: number;
+  /**
+   * The milliseconds a reading may take for each KiB of its request's UTF-8 bytes, a finite positive number;
+   * `REQUEST_READER_BUDGET_MS_PER_KIB` where absent.
+   */
+  readonly budgetMsPerKiB?: number;
 }
 
 /**
  * Why a reader fails the check: it threw; it answered outside the slot's form; it refused by a code its language does
- * not declare; it answered one request two ways; or a call stayed over the budget on each of five more calls.
+ * not declare; it answered one request two ways; or a call stayed over its budget on each of five more calls.
  */
 export type RequestReaderFindingKind = "threw" | "wrong-form" | "undeclared-refusal" | "changed" | "over-budget";
 
@@ -77,6 +95,20 @@ export interface RequestReaderReport {
   readonly inputs: number;
   /** The longest settled time of any reading, in milliseconds. */
   readonly worstSettledMs: number;
+  /** The largest share of its own budget any reading's settled time took: under 1 where every reading is in budget. */
+  readonly worstBudgetShare: number;
+}
+
+/**
+ * A reader check's budget for one text: `rate` milliseconds for each KiB of its UTF-8 bytes, and never less than
+ * `floor`. A rate that is not a finite positive number, which would turn the budget off, is refused by a `RangeError`
+ * here, before any text is read. The request and the confirmation reader checks both read their budgets through it.
+ */
+export function readingBudget(rate: number, floor: number): (text: string) => number {
+  if (!Number.isFinite(rate) || rate <= 0) {
+    throw new RangeError("The check's budgetMsPerKiB is not a finite positive number");
+  }
+  return (text) => Math.max(floor, (rate * utf8Length(text)) / 1024);
 }
 
 /** A generator of numbers in [0, 1) from one 32-bit seed (mulberry32), the same sequence on every platform. */
@@ -222,28 +254,37 @@ function sameVerdict(a: Verdict, b: Verdict): boolean {
 
 /**
  * `reader` checked over the corpus `options` builds: each request read forward and then in reverse order, a finding for
- * each kind on the first request that shows it, and the longest settled time. A call over the budget is timed five more
- * times and the least of the six times is its settled time, so one pause of the runtime is not a finding. Synchronous,
- * and it never returns where the reader never does: run it in a bounded child (`runRequestReaderCheck`).
+ * each kind on the first request that shows it, the longest settled time and the largest share of its budget any
+ * reading took. A reading's budget is `budgetMsPerKiB` for each KiB of its request's UTF-8 bytes, and never less than
+ * `REQUEST_READER_BUDGET_FLOOR_MS`. A call over its budget is timed five more times and the least of the six times is
+ * its settled time, so one pause of the runtime is not a finding. A `budgetMsPerKiB` that is not a finite positive
+ * number is refused by a `RangeError` before the corpus is built or any request read. Synchronous, and it never returns
+ * where the reader never does: run it in a bounded child (`runRequestReaderCheck`).
  */
 export function checkRequestReader(
   reader: (text: string) => unknown,
   options: RequestReaderCheckOptions,
 ): RequestReaderReport {
+  const budgetOf = readingBudget(
+    options.budgetMsPerKiB ?? REQUEST_READER_BUDGET_MS_PER_KIB,
+    REQUEST_READER_BUDGET_FLOOR_MS,
+  );
   const corpus = requestReaderCorpus(options);
-  const budget = options.budgetMs ?? REQUEST_READER_BUDGET_MS;
   const findings = new Map<RequestReaderFindingKind, string>();
   const find = (kind: RequestReaderFindingKind, text: string): void => {
     if (!findings.has(kind)) findings.set(kind, text);
   };
   let worstSettledMs = 0;
+  let worstBudgetShare = 0;
   const settled = (text: string): Verdict => {
+    const budget = budgetOf(text);
     const first = read(reader, text);
     let least = first.ms;
     for (let retime = 0; least > budget && retime < RETIMES; retime += 1)
       least = Math.min(least, read(reader, text).ms);
     if (least > budget) find("over-budget", text);
     worstSettledMs = Math.max(worstSettledMs, least);
+    worstBudgetShare = Math.max(worstBudgetShare, least / budget);
     return first.verdict;
   };
   const forward = corpus.map(settled);
@@ -261,6 +302,7 @@ export function checkRequestReader(
     findings: [...findings].map(([kind, text]) => ({ kind, text })),
     inputs: corpus.length,
     worstSettledMs,
+    worstBudgetShare,
   };
 }
 
