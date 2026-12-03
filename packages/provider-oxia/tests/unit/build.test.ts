@@ -22,6 +22,7 @@ import {
   requireReadOnlyModules,
   USAGE,
 } from "../../build-steps.mjs";
+import { renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 
@@ -180,6 +181,45 @@ describe("the build's checks", () => {
     expect(() => requireReadOnlyModules({ inputs: { "src/index.ts": {} } })).toThrow(
       "The bundle would not carry src/grpc-client.ts and src/cli/commands.ts:",
     );
+  });
+});
+
+describe("the notices", () => {
+  test("the notices name each bundled package, Oxia's licence and notice and grpc-proto's licence", () => {
+    // The driver chunk's inputs as the build reads them, one per bundled package plus the descriptor; each package's
+    // licence and version are read from the install beside the package.
+    const metafile = planted();
+    const text = renderNotices(metafile, PACKAGE, { name: "@libredb/provider-oxia", license: "MIT" });
+    expect(text).toStartWith("Third-party notices for @libredb/provider-oxia\n");
+    const titles = text
+      .split(`\n${"-".repeat(80)}\n`)
+      .slice(1)
+      .map((entry) => entry.split("\n")[0]);
+    const installed = (name: string) =>
+      JSON.parse(readFileSync(path.join(PACKAGE, "../../node_modules", name, "package.json"), "utf8")) as {
+        version: string;
+        license: string;
+      };
+    expect(titles).toEqual([
+      ...DRIVER_PACKAGES.map((name) => `${name}@${installed(name).version} (${installed(name).license})`),
+      "oxia-db/oxia v0.16.10 (Apache-2.0)",
+      "grpc/grpc-proto 2eb777aba6593c31e21f7f69a163486bdc793501 (Apache-2.0)",
+    ]);
+    expect(titles[0]).toBe("@grpc/grpc-js@1.14.7 (Apache-2.0)");
+    // Oxia's entry carries the LICENSE and the NOTICE vendored beside the protos (Apache-2.0 section 4(d) asks a
+    // redistribution to carry the NOTICE), and grpc-proto's entry its LICENSE.
+    const vendored = (file: string) => readFileSync(path.join(PACKAGE, "src/proto", file), "utf8").trimEnd();
+    expect(text).toContain(
+      `oxia-db/oxia v0.16.10 (Apache-2.0)\n\nLICENSE:\n\n${vendored("LICENSE")}\n\nNOTICE:\n\n${vendored("NOTICE")}\n`,
+    );
+    expect(text).toEndWith(
+      `grpc/grpc-proto 2eb777aba6593c31e21f7f69a163486bdc793501 (Apache-2.0)\n\nLICENSE:\n\n${vendored("grpc/LICENSE")}\n`,
+    );
+    // A bundle without the descriptor carries none of the vendored protos, so its notices name neither.
+    delete metafile.inputs["src/proto/descriptor.ts"];
+    const without = renderNotices(metafile, PACKAGE, { name: "@libredb/provider-oxia", license: "MIT" });
+    expect(without).not.toContain("oxia-db/oxia");
+    expect(without).not.toContain("grpc-proto");
   });
 });
 
