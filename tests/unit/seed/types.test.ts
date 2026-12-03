@@ -1665,32 +1665,6 @@ describe("SeedConfigSchema: an etcd seed opted into MCP", () => {
   });
 });
 
-describe("SeedConnectionSchema: an oxia seed (SB2-10, SB3-5.6)", () => {
-  const oxia = { id: "metadata", name: "Metadata", type: "oxia", host: "oxia.internal", port: 6648, roles: ["*"] };
-
-  it("accepts the oxia type", () => {
-    expect(SeedConnectionSchema.safeParse(oxia).success).toBe(true);
-  });
-
-  it("refuses an oxia seed with mcp: true, with the issue at mcp naming oxia", () => {
-    const result = SeedConfigSchema.safeParse({ version: "1", connections: [{ ...oxia, mcp: true }] });
-    expect(result.success).toBe(false);
-    const issues = result.error?.issues ?? [];
-    expect(issues.map((issue) => issue.path)).toEqual([["connections", 0, "mcp"]]);
-    expect(issues[0]?.message).toBe(
-      "mcp is not offered for oxia: the product does not expose this engine to MCP clients. Remove mcp from this connection.",
-    );
-  });
-
-  it("accepts readOnly: true on an oxia seed, with no token", () => {
-    const result = SeedConfigSchema.safeParse({
-      version: "1",
-      connections: [{ ...oxia, readOnly: true, managed: true }],
-    });
-    expect(result.success).toBe(true);
-  });
-});
-
 // The same five cases for each InfluxDB type: the type loads, a managed read-only seed with a secret reference
 // loads, a read-only seed with no secret is refused with the type's no-secret sentence, and mcp and
 // allowInsecureAuth both load.
@@ -1996,7 +1970,7 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(result.data?.agentPassword).toBeUndefined();
   });
 
-  it.each(["oxia", "firestore", "snowflake", "spark", "libredb"])(
+  it.each(["firestore", "snowflake", "spark", "libredb"])(
     "refuses either field on a %s seed, which takes no agent credential",
     (type) => {
       expect(issues(type, { agentUser: "agent", agentPassword: "${AGENT_SECRET}" })).toEqual(

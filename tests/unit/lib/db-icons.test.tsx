@@ -20,7 +20,6 @@ import {
   Db2Icon,
   Neo4jIcon,
   InfluxDBIcon,
-  OxiaIcon,
   DatabendIcon,
   S3Icon,
   FirestoreIcon,
@@ -48,7 +47,6 @@ describe("db-icons", () => {
     { name: "Db2Icon", Component: Db2Icon },
     { name: "Neo4jIcon", Component: Neo4jIcon },
     { name: "InfluxDBIcon", Component: InfluxDBIcon },
-    { name: "OxiaIcon", Component: OxiaIcon },
     // Databend's published icon rather than a drawn mark: fixed fills, no stroke (see its own test below).
     { name: "DatabendIcon", Component: DatabendIcon, brandAsset: true },
     { name: "S3Icon", Component: S3Icon },

@@ -656,39 +656,6 @@ describe("declared connection-field copy (#1085)", () => {
     expect(connectionFieldHint(empty, "password")).toBeUndefined();
   });
 
-  test("oxia declares its label, port, fields, labels, the five hints and the read-only hint (SB3-1.5)", () => {
-    const oxia = getDBConfig("oxia");
-    expect(oxia.label).toBe("Oxia");
-    expect(oxia.color).toBe("text-hue-orange-alt");
-    expect(oxia.defaultPort).toBe("6648");
-    expect(oxia.showConnectionStringToggle).toBe(false);
-    expect(oxia.connectionFields).toEqual(["host", "port", "password", "database", "dataServers", "allowInsecureAuth"]);
-    expect(oxia.fieldLabels).toEqual({ password: "Token", database: "Namespace", dataServers: "Data servers" });
-    expect(oxia.fieldHints).toEqual({
-      host: "A name or address only. For Pulsar's oxia://host:6648/ns, type host here, 6648 in Port and ns in Namespace. If Studio runs in a container, localhost is that container: use host.docker.internal.",
-      password:
-        "An OIDC token, sent as a bearer token on every call; empty for a server without authentication. A token grants read and write on every namespace: Oxia has no authorization. A token needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection.",
-      database:
-        "Empty means default, the only namespace of oxia standalone. Names are case sensitive, and a cluster's namespaces are in its coordinator configuration.",
-      dataServers:
-        "Only for a cluster that advertises other addresses: every data server's public address (servers[].public in the coordinator configuration) as host:port, separated by commas or spaces, at most 64. List every server, not only today's leaders. Patterns are not accepted, because the token would follow any address a pattern matches. Leave empty for oxia standalone.",
-      allowInsecureAuth:
-        "Oxia receives the token on every call, so with no SSL mode it crosses the network in cleartext, to the host and to every data server. A token sent without TLS to a host that is not this machine is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one.",
-    });
-    // The Namespace box shows the namespace an empty one means, not the dialog's "db" (ruling R34).
-    expect(oxia.fieldPlaceholders).toEqual({ database: "default" });
-    expect(connectionFieldPlaceholder(oxia, "database", "db")).toBe("default");
-    expect(connectionFieldPlaceholder(oxia, "host", "localhost")).toBe("localhost");
-    expect(connectionFieldPlaceholder(getDBConfig("postgres"), "database", "db")).toBe("db");
-    // No User box, no Host address, no option list and the default SSH tunnel (SB3-1.5).
-    expect(takesConnectionField("oxia", "user")).toBe(false);
-    expect(oxia.hostAcceptsUri).toBeUndefined();
-    expect(oxia.fieldOptions).toBeUndefined();
-    expect(offersSshTunnel(CATALOG, "oxia")).toBe(true);
-    expect(hostUriSchemes(getDBConfig("oxia"))).toEqual([]);
-    expect(oxia.credentialWarnings).toBe(CREDENTIAL_WARNINGS.oxia);
-  });
-
   test("databend declares its label, port, fields, Warehouse, the placeholders, the exported hints and the Host box addresses (design 6.1)", () => {
     const databend = getDBConfig("databend");
     expect(databend).toMatchObject({

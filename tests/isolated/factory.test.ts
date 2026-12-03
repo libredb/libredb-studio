@@ -1209,27 +1209,6 @@ describe("createDatabaseProvider", () => {
     expect(provider.type).toBe("neo4j");
   });
 
-  test('creates provider for type "oxia"', async () => {
-    // No user and no namespace: Oxia has no user name, and an empty namespace means default. The constructor
-    // validates nothing and opens nothing, so the provider is built, and declares its language, its dialect and
-    // its read-only enforcement, with no Oxia running (SB3-1.2).
-    const conn = makeConnection("oxia", { port: 6648, user: undefined, database: undefined });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider.type).toBe("oxia");
-    expect(provider.getCapabilities().queryLanguage).toBe("json");
-    expect(provider.getCapabilities().queryDialect).toBe("oxia");
-    expect(summarizeWriteReach(provider.getCapabilities().writeReach)).toBe("none");
-    expect(provider.isConnected()).toBe(false);
-  });
-
-  test("an oxia connection with readOnly: true is built, since its provider keeps the mode (DECISIONS O1)", async () => {
-    const conn = { ...makeConnection("oxia", { port: 6648, user: undefined, database: undefined }), readOnly: true };
-    expect(() => assertReadOnlyHonoured(conn)).not.toThrow();
-    const provider = await createDatabaseProvider(conn);
-    expect(provider.type).toBe("oxia");
-    expect(summarizeWriteReach(provider.getCapabilities().writeReach)).toBe("none");
-  });
-
   test("a kubernetes connection is built unconnected, with the kubectl dialect, and keeps readOnly", async () => {
     const conn = {
       ...makeConnection("kubernetes", { port: 6443, database: undefined, user: undefined }),
@@ -4499,7 +4478,7 @@ describe("acquireExecutionProfileProvider", () => {
       }
     });
 
-    test.each(["spark", "oxia"])(
+    test.each(["spark"])(
       "%s, which takes no user name, refuses an agent user by name rather than drop it, and connects nothing",
       async (type) => {
         const base = makeConnection(type, { id: `${type}-agent-pair`, user: undefined, database: undefined });

@@ -29,12 +29,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("etcd", BUNDLED_FENCE_TAGS)).toBe("etcd");
   });
 
-  test("oxiacli names oxia, the agent's name for the only command language Oxia runs", () => {
-    expect(fenceTagEngine("oxiacli", BUNDLED_FENCE_TAGS)).toBe("oxia");
-    expect(isQueryFenceTag("oxiacli", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("oxia", BUNDLED_FENCE_TAGS)).toBe("oxia");
-  });
-
   test("s3api names s3, the agent's name for the only metadata read command language S3 runs", () => {
     expect(fenceTagEngine("s3api", BUNDLED_FENCE_TAGS)).toBe("s3");
     expect(isQueryFenceTag("s3api", BUNDLED_FENCE_TAGS)).toBe(true);
@@ -170,13 +164,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("libredbkv", BUNDLED_FENCE_TAGS)).toBe("libredb");
     expect(isQueryFenceTag("libredbkv", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("libredb", BUNDLED_FENCE_TAGS)).toBe("libredb");
-  });
-
-  test("oxia has no alias: `oxia` already names the engine and its CLI, and the shell tags name no engine (O14)", () => {
-    for (const tag of ["sh", "bash", "shell", "oxia-client"])
-      expect(fenceTagEngine(tag, BUNDLED_FENCE_TAGS)).toBeNull();
-    expect(fenceTagEngine("oxia", BUNDLED_FENCE_TAGS)).toBe("oxia");
-    expect(isQueryFenceTag("oxia", BUNDLED_FENCE_TAGS)).toBe(true);
   });
 
   test("databend has no alias: a Databend block is Databend's SQL, and `sql` names no engine", () => {
