@@ -4,20 +4,78 @@
  * admission take with no exception to the rule that an artifact reads no file at run time and loads nothing it does
  * not hold.
  *
- * The checks the build runs over esbuild's metafile are called here on planted metafiles; the CLI's argument refusals
- * run `node build.mjs` itself in a child, since they end its process.
+ * The bundle is built once, into a temporary directory, by the same function the CLI runs; the checks the build runs
+ * over esbuild's metafile are also called on planted metafiles, and the CLI's argument refusals run `node build.mjs`
+ * itself in a child, since they end its process. The real build takes a second or two, so each test that waits on it
+ * carries an explicit bound.
  */
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { refuseDependencies, requireReadOnlyModules, USAGE } from "../../build-steps.mjs";
+import { buildPackage, refuseDependencies, requireReadOnlyModules, USAGE } from "../../build-steps.mjs";
 import { renderNotices } from "../../notices.mjs";
 import { allNotices } from "../../src/mib";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
+const BUILTINS = new Set(builtinModules);
+const BUILD_BOUND_MS = 120_000;
+
+let scratch = "";
+let bundle = "";
+let inputs: string[] = [];
+let builtNotices = "";
+
+beforeAll(async () => {
+  scratch = mkdtempSync(path.join(tmpdir(), "snmp-build-"));
+  const metafile = path.join(scratch, "meta.json");
+  await buildPackage({ outdir: path.join(scratch, "out"), metafile });
+  bundle = readFileSync(path.join(scratch, "out", "dist", "index.mjs"), "utf8");
+  inputs = Object.keys((JSON.parse(readFileSync(metafile, "utf8")) as { inputs: Record<string, unknown> }).inputs);
+  builtNotices = readFileSync(path.join(scratch, "out", "THIRD_PARTY_NOTICES.txt"), "utf8");
+}, BUILD_BOUND_MS);
+
+afterAll(() => {
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+/** Every file under `directory`, as POSIX paths relative to it. */
+function filesUnder(directory: string): string[] {
+  return readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+    .sort();
+}
 
 describe("the build", () => {
+  test(
+    "the build writes the entry and the notices and nothing else",
+    () => {
+      expect(filesUnder(path.join(scratch, "out"))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
+      expect(bundle).not.toContain("createRequire");
+      expect(bundle).not.toContain("import.meta.url");
+      expect(bundle).not.toContain("typeof require");
+      // No module name computed at run time: every require() and import() the bundle calls names a string.
+      expect(bundle.match(/\brequire\(\s*[^"'`\s)]/g)).toBeNull();
+      expect(bundle.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
+      // Every import is one of Node's built-ins: the package sends datagrams through node:dgram and computes USM with
+      // node:crypto, and resolves no name of its own (no node:dns).
+      const imported = [...bundle.matchAll(/^import\s[^;]*?from\s*"([^"]+)";?$/gm)].map((match) => match[1] as string);
+      expect(imported.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([]);
+      expect(imported).toContain("node:dgram");
+      expect(imported).toContain("node:crypto");
+      expect(imported).not.toContain("node:dns");
+      // The real bundle carries the valve and the guarded socket, which is what the build checked before it wrote.
+      expect(inputs).toContain("src/valve.ts");
+      expect(inputs).toContain("src/transport.ts");
+      // And the built notices name the bundled MIB modules, since the bundle carries their catalog.
+      expect(inputs).toContain("src/mib-objects.ts");
+      for (const line of allNotices()) expect(builtNotices).toContain(`\n${line}\n`);
+    },
+    BUILD_BOUND_MS,
+  );
+
   test("a dependency in the metafile fails the build, naming it", () => {
     expect(() =>
       refuseDependencies({

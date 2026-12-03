@@ -19,6 +19,8 @@ export interface FakeAgentRequest {
   readonly second: number;
   /** The PDU's third integer: error-index on a Get and a GetNext, max-repetitions on a GetBulk. */
   readonly third: number;
+  /** The port the request came from, which names the socket that sent it. */
+  readonly fromPort: number;
 }
 
 export interface FakeValue {
@@ -106,6 +108,7 @@ export async function startFakeAgent(
       oids: asked.map((oid) => oid.join(".")),
       second: integerOf(bytes.slice(pdu[1].start, pdu[1].end)),
       third: integerOf(bytes.slice(pdu[2].start, pdu[2].end)),
+      fromPort: from.port,
     };
     requests.push(request);
     const number = requests.length;

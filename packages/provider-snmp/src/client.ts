@@ -19,7 +19,7 @@
  * is the only thing that ends a request that will never be answered.
  */
 import { createSocket, type Socket } from "node:dgram";
-import { QueryError } from "./kinds";
+import { QueryError, RefusedBeforeSendError } from "./kinds";
 import { randomBytes } from "node:crypto";
 import { isResolverError, type LookupSource, serviceAddress } from "./egress";
 import { decodeResponse, encodePdu, encodeRequest, type Response, SnmpAnswerTooLargeError } from "./message";
@@ -53,6 +53,17 @@ export class SnmpTransportError extends QueryError {
   }
 }
 
+/**
+ * A name no resolver answered, in this module's words. Nothing was sent, which Studio's host marks on the resolver's
+ * own failure too, so it leaves as a refusal before anything was sent rather than as a failed read.
+ */
+export class SnmpUnresolvedError extends RefusedBeforeSendError {
+  constructor(message: string) {
+    super(message);
+    this.name = "SnmpUnresolvedError";
+  }
+}
+
 export interface ResolvedTarget extends GuardedTarget {
   /** The name the user typed, kept so a message can name what they asked for. */
   readonly asked: string;
@@ -75,7 +86,7 @@ export interface ResolvedTarget extends GuardedTarget {
  *
  * `lookupOf` is the call's `ctx.socketEgress.lookup`. A refusal of the service reaches the caller
  * as the very object it raised; a name the resolver cannot answer is reported in this module's
- * words, naming the host the user asked for.
+ * words, naming the host the user asked for, as a refusal before anything was sent.
  */
 export async function resolveTarget(
   host: string,
@@ -87,7 +98,7 @@ export async function resolveTarget(
     return { address, port, asked: host, family };
   } catch (error) {
     if (isResolverError(error)) {
-      throw new SnmpTransportError(`\`${host}\` did not resolve: ${error.code ?? error.message}`);
+      throw new SnmpUnresolvedError(`\`${host}\` did not resolve: ${error.code ?? error.message}`);
     }
     throw error;
   }
@@ -115,6 +126,7 @@ export interface V3Credentials {
 export interface ExchangeOptions {
   readonly target: ResolvedTarget;
   readonly community: string;
+  /** How long a request waits for its answer when it is sent with no deadline of its own; discovery's wait too. */
   readonly deadlineMs: number;
   /** Present for v3. The community is then unused and no v2c datagram is ever built. */
   readonly v3?: V3Credentials;
@@ -129,11 +141,16 @@ export interface ExchangeOptions {
 }
 
 export interface Exchange {
+  /**
+   * Sends one request and answers what came back, or the failure. `deadlineMs` is how long this request waits for its
+   * answer, the exchange's own `deadlineMs` where it names none: the record hands each request the time its call has.
+   */
   readonly send: (
     pduTag: number,
     requestId: number,
     oids: readonly (readonly number[])[],
     bulk?: { nonRepeaters: number; maxRepetitions: number },
+    deadlineMs?: number,
   ) => Promise<Response | SnmpFailure>;
   readonly close: () => void;
 }
@@ -296,7 +313,7 @@ export async function openExchange(options: ExchangeOptions): Promise<Exchange> 
   }
 
   return {
-    send: (pduTag, requestId, oids, bulk) =>
+    send: (pduTag, requestId, oids, bulk, requestDeadlineMs = deadlineMs) =>
       new Promise<Response | SnmpFailure>((resolve) => {
         let settled = false;
         const finish = (value: Response | SnmpFailure) => {
@@ -328,7 +345,7 @@ export async function openExchange(options: ExchangeOptions): Promise<Exchange> 
                       contextNameSet: (v3?.contextName ?? "") !== "",
                     }),
             ),
-          deadlineMs,
+          requestDeadlineMs,
         );
         const build = () =>
           v3 === undefined || keys === undefined || engine === undefined

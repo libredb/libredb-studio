@@ -9,7 +9,8 @@
  * answer is a `QueryError` (kind `query`), a connection that cannot be used as configured is a `DatabaseConfigError`
  * (kind `config`), a refusal Studio makes before anything is sent is a `RefusedBeforeSendError`
  * (`refused-before-send`, outcome not-sent), and an agent read refused past one of its budgets is the budget's own
- * refusal kind. A subclass keeps its own name and its own `instanceof`, so a caller can still tell a statement's
+ * refusal kind, and a call that reached its deadline or that its caller stopped between two requests is the `timeout`
+ * or the `cancelled` kind. A subclass keeps its own name and its own `instanceof`, so a caller can still tell a statement's
  * refusal from the valve's.
  *
  * WHY IT IS SELECTIVE. Anything that is not one of these classes is not the package's declared refusal: a `TypeError`
@@ -23,7 +24,14 @@ import { type ProviderErrorKind, providerError } from "@libredb/provider-sdk/err
 /** The contract kinds the package raises. */
 export type SnmpErrorKind = Extract<
   ProviderErrorKind,
-  "config" | "query" | "refused-before-send" | "row-budget-refusal" | "byte-budget-refusal" | "time-budget-refusal"
+  | "config"
+  | "query"
+  | "refused-before-send"
+  | "row-budget-refusal"
+  | "byte-budget-refusal"
+  | "time-budget-refusal"
+  | "timeout"
+  | "cancelled"
 >;
 
 /** A failure of this package, carrying the contract kind Studio answers it as. */
@@ -82,6 +90,22 @@ export class TimeBudgetRefusal extends SnmpError {
   constructor(message: string) {
     super(message, "time-budget-refusal");
     this.name = "TimeBudgetRefusal";
+  }
+}
+
+/** A call that reached its deadline before the read was done: the `timeout` kind. */
+export class TimeoutError extends SnmpError {
+  constructor(message: string) {
+    super(message, "timeout");
+    this.name = "TimeoutError";
+  }
+}
+
+/** A call its caller stopped before the read was done: the `cancelled` kind. */
+export class CancelledError extends SnmpError {
+  constructor(message: string) {
+    super(message, "cancelled");
+    this.name = "CancelledError";
   }
 }
 

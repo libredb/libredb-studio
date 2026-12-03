@@ -8,11 +8,13 @@ import { describe, expect, test } from "bun:test";
 import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import {
   ByteBudgetRefusal,
+  CancelledError,
   DatabaseConfigError,
   QueryError,
   RefusedBeforeSendError,
   RowBudgetRefusal,
   TimeBudgetRefusal,
+  TimeoutError,
   toThrown,
 } from "../../src/kinds";
 
@@ -25,6 +27,8 @@ describe("the package's failures", () => {
       [new RowBudgetRefusal("w"), "row-budget-refusal", "RowBudgetRefusal"],
       [new ByteBudgetRefusal("b"), "byte-budget-refusal", "ByteBudgetRefusal"],
       [new TimeBudgetRefusal("t"), "time-budget-refusal", "TimeBudgetRefusal"],
+      [new TimeoutError("o"), "timeout", "TimeoutError"],
+      [new CancelledError("x"), "cancelled", "CancelledError"],
     ] as const;
     for (const [error, kind, name] of cases) {
       expect(error.kind).toBe(kind);

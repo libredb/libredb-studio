@@ -14,6 +14,7 @@
  */
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { Socket, SocketType } from "node:dgram";
+import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import { answering, handingBack, standInService } from "../helpers/egress";
 
 const realDgram = { ...(await import("node:dgram")) };
@@ -39,7 +40,8 @@ mock.module("node:dgram", () => ({
   },
 }));
 
-const { openExchange, resolveTarget, SnmpTransportError } = await import("../../src/client");
+const { openExchange, resolveTarget, SnmpTransportError, SnmpUnresolvedError } = await import("../../src/client");
+const { toThrown } = await import("../../src/kinds");
 const { SNMP_NO_EGRESS_SERVICE } = await import("../../src/egress");
 const { DatabaseConfigError } = await import("../../src/kinds");
 const { startFakeAgent, text } = await import("../helpers/fake-agent");
@@ -176,16 +178,21 @@ describe("the agent's address comes from the call's egress service", () => {
     expect(created.length).toBe(before);
   });
 
-  test("a name the resolver cannot answer is the legacy sentence, naming the host asked", async () => {
+  test("a name the resolver cannot answer is the legacy sentence, naming the host asked, and nothing was sent", async () => {
     const resolverError = Object.assign(new Error("getaddrinfo ENOTFOUND agent.invalid"), {
       code: "ENOTFOUND",
       syscall: "getaddrinfo",
     });
     const service = standInService(() => handingBack(resolverError));
     const failure = await settled(resolveTarget("[agent.invalid]", 161, service.lookup));
-    expect(failure).toBeInstanceOf(SnmpTransportError);
+    // The host's service marks the resolver's failure not-sent, and the record keeps that: no datagram left.
+    expect(failure).toBeInstanceOf(SnmpUnresolvedError);
     expect((failure as Error).message).toBe("`[agent.invalid]` did not resolve: ENOTFOUND");
-    expect((failure as InstanceType<typeof SnmpTransportError>).kind).toBe("query");
+    expect((failure as InstanceType<typeof SnmpUnresolvedError>).kind).toBe("refused-before-send");
+    expect((toThrown(failure) as Record<symbol, unknown>)[PROVIDER_ERROR_KEY]).toEqual({
+      kind: "refused-before-send",
+      outcome: "not-sent",
+    });
   });
 
   test("an answer that is not an address literal is refused as the service's defect", async () => {

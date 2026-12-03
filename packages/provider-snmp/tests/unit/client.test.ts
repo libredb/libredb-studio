@@ -15,7 +15,7 @@ import { createSocket, type Socket } from "node:dgram";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { QueryError } from "../../src/kinds";
-import { openExchange, resolveTarget, SnmpTransportError } from "../../src/client";
+import { openExchange, resolveTarget, SnmpTransportError, SnmpUnresolvedError } from "../../src/client";
 import { writeInteger, writeOctetString, writeOid, writeSequence } from "../../src/ber";
 import { localizedKey } from "../../src/usm";
 import {
@@ -81,7 +81,7 @@ describe("a target is resolved and checked before a socket exists", () => {
     expect((await resolveTarget("[::1]", 161, SERVICE)).address).toBe("::1");
   });
   test("a name that does not resolve is refused with its reason, not a hang", async () => {
-    await expect(resolveTarget("no-such-host.invalid", 161, SERVICE)).rejects.toThrow(SnmpTransportError);
+    await expect(resolveTarget("no-such-host.invalid", 161, SERVICE)).rejects.toThrow(SnmpUnresolvedError);
   });
   test("and the same name passes while the flag is off, which is the default", async () => {
     expect((await resolveTarget("localhost", 161, SERVICE)).address).toMatch(/^(127\.|::1)/);
@@ -264,6 +264,25 @@ describe("a request goes out and its answer comes back", () => {
     if (!("kind" in answer) || answer.kind !== "silence")
       throw new Error(`expected silence, got ${JSON.stringify(answer)}`);
     expect(answer.causes.length).toBeGreaterThan(1);
+    silent.close();
+  });
+
+  test("a request sent with a deadline of its own ends at that one rather than at the exchange's", async () => {
+    const silent = createSocket("udp4");
+    await new Promise<void>((resolve) => silent.bind(0, "127.0.0.1", () => resolve()));
+    const port = (silent.address() as { port: number }).port;
+    // The exchange's own deadline is long enough that a request ending well inside it ended at its own.
+    const exchange = await openExchange({
+      target: await resolveTarget("127.0.0.1", port, SERVICE),
+      community: "public",
+      deadlineMs: 4_000,
+    });
+    opened = exchange;
+    const started = performance.now();
+    const own = await exchange.send(PDU_GET, 42, [SYS_DESCR], undefined, 100);
+    const spent = performance.now() - started;
+    if (!("kind" in own) || own.kind !== "silence") throw new Error(`expected silence, got ${JSON.stringify(own)}`);
+    expect(spent).toBeLessThan(2_000);
     silent.close();
   });
 });

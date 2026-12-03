@@ -10,8 +10,9 @@
  *
  * Its own file, because `node:dgram` is replaced for the whole process here (`mock.module`), and the runner gives each
  * file a process of its own. The dgram stub hands out real sockets and records each one, its type and whether it was
- * closed; a case that needs a socket to fail sets `fault`. The record's own probe at its open, and the refusal of a
- * statement on a connection whose open failed, are the record's titles.
+ * closed; a case that needs a socket to fail sets `fault`. The record's own probe at its open is read through the
+ * served record (`snmpSession`), which reaches the same replaced `node:dgram`; a session exists only after its open
+ * answered, so an open that fails leaves nothing a statement could be sent on.
  */
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { Socket, SocketType } from "node:dgram";
@@ -48,6 +49,7 @@ mock.module("node:dgram", () => ({
 const { openExchange, resolveTarget, SnmpTransportError } = await import("../../src/client");
 const { PDU_GET } = await import("../../src/valve");
 const { startFakeAgent, text } = await import("../helpers/fake-agent");
+const { snmpSession } = await import("../helpers/served");
 type FakeAgent = Awaited<ReturnType<typeof startFakeAgent>>;
 
 const TREE = new Map([
@@ -152,5 +154,32 @@ describe("a connect that fails closes the socket it opened", () => {
     expect(error).toBeInstanceOf(SnmpTransportError);
     expect((error as Error).message).toBe("could not connect a udp6 socket to ::1 port 161: EAFNOSUPPORT");
     expect(since(from)).toEqual([{ type: "udp6", closed: true }]);
+  });
+});
+
+describe("the record's probe at its open", () => {
+  test("a probe the socket fails to send fails the connect and closes the socket", async () => {
+    agent = await startFakeAgent(TREE);
+    fault = (type) => {
+      const socket = realDgram.createSocket(type);
+      socket.send = (() => {
+        throw Object.assign(new Error("the socket refused the send"), { code: "EFAKE" });
+      }) as Socket["send"];
+      return socket;
+    };
+    const from = opened.length;
+    const error = await failureOf(snmpSession({ port: agent.port, community: "public", deadlineMs: 2000 }));
+    expect(String((error as Error).message)).toContain("the socket refused the send");
+    expect(agent.requests).toHaveLength(0);
+    expect(since(from)).toEqual([{ type: "udp4", closed: true }]);
+  });
+
+  test("a probe nobody answers fails the connect and closes the socket", async () => {
+    agent = await startFakeAgent(TREE, { silentOn: () => true });
+    const from = opened.length;
+    // The open's own short deadline bounds the probe's wait, the shorter of five seconds and what the open has left.
+    const error = await failureOf(snmpSession({ port: agent.port, community: "public", deadlineMs: 300 }));
+    expect(String((error as Error).message)).toContain("No SNMP agent answered");
+    expect(since(from)).toEqual([{ type: "udp4", closed: true }]);
   });
 });
