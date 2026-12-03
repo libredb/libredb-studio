@@ -3151,6 +3151,141 @@
       "legacy": "The reasons of SNMP's register row (packages/grant-register/src/register.json@91593a3d5): writeReach named src/lib/db/providers/network/snmp/valve.ts, statementRead docs/providers/snmp.md section 14, readsSqlText section 1.1 and decidesAlone section 5.3 of the same doc.",
       "now": "writeReach names the package's src/valve.ts, and statementRead, readsSqlText and decidesAlone name packages/provider-snmp/docs/snmp.md, \"Agent mode and MCP\", \"Console execute\" and \"Read-only\"; the grants are unchanged: the grant register reader and the provider docs.",
       "why": "The valve and the per-engine doc moved into the package with the engine."
+    },
+    {
+      "id": "snmp/enginesCatalog",
+      "engine": "snmp",
+      "surface": "enginesCatalog",
+      "openedBy": "#2915",
+      "legacy": "SNMP's row of GET /api/engines from src/lib/db/engine-declarations/snmp.json@ce20efe98, which declares no object model, no language confirmation row, no request functions and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no requestFunctions, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model (the table and scalars kinds, no key scan), the dialect's request functions (snmpTreeRequest for the table and select forms), the language confirmation row (snmpget, names-no-operation, deciding alone), the agent rail and the presentation the package declares, and explainReading either, a package record's; its connection fields, grants and credential warnings are equal (measured on the pinned agent's run).",
+      "why": "The package states each as manifest data. Its consumers are the browser's served catalog (the tree, the tree click and Generate Request read the object model and the request functions, the agent rail and presentation the rail and the engine's labels) and the package's two live checks, whose served engine item reads the object kinds from this row and fails against the legacy row; the confirmation gate reads SNMP's requests by its statement language row, which decides alone, so the explain claim's reading reaches no SNMP request."
+    },
+    {
+      "id": "snmp/engineListOrder",
+      "engine": "snmp",
+      "surface": "engineListOrder",
+      "openedBy": "#2915",
+      "legacy": "SNMP was listed in the bundled catalog's order, 27th of 43, after S3 and before Snowflake, in GET /api/engines, from src/lib/db/engine-declarations/snmp.json@ce20efe98 among the bundled declarations.",
+      "now": "SNMP is listed among the provider package engines, 40th of 43 on this branch's base, after RabbitMQ and before Sparkplug B. MCP's tools/list is unchanged on a seed whose only MCP connection is SNMP (list_connections, inspect_schema, run_snmp_read).",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order; its consumers are the connection dialog's engine list and GET /api/engines' readers, which read the list by id. After a rebase onto a main whose other moved engines are packages too, the neighbours are those packages in their admission order."
+    },
+    {
+      "id": "snmp/providerMetaCapabilities",
+      "engine": "snmp",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2915",
+      "legacy": "SnmpProvider.getCapabilities and getLabels in src/lib/db/providers/network/snmp/index.ts@ce20efe98: supportsInlineRowEdit, supportsTestDataGeneration and supportsResultPagination false, writeReach naming parseStatement in src/lib/db/providers/network/snmp/statement.ts, statementTerminator none, containerLevels [], and getLabels' statementLanguage, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, writeReach, statementTerminator, containerLevels and the statementLanguage label left out, supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls declared; tablesAreDerivedGroupings, the object kinds and schemaRefreshPattern are equal (measured on the pinned agent's run).",
+      "why": "Every reader of the false members asks === true, so no Load More is offered on either side (row snmp/consolePageLimit); statementTerminator is read only for SQL forms and an SQL editor language (query-generators.ts terminator, run-target.ts), neither of which SNMP has, its tree click and Generate Request being its request functions; the object model, write reach and the agent's statement sentence are the record's object model, grants and statement language data, which the browser reads from GET /api/engines."
+    },
+    {
+      "id": "snmp/providerMetaDefaultPort",
+      "engine": "snmp",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2915",
+      "legacy": "SnmpProvider.getCapabilities defaultPort 161 in src/lib/db/providers/network/snmp/index.ts@ce20efe98, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), not from provider-meta, and the catalog's SNMP port is 161 on both, which e2e/snmp-provider.spec.ts reads in the dialog."
+    },
+    {
+      "id": "snmp/generateRequestRoute",
+      "engine": "snmp",
+      "surface": "generateRequestRoute",
+      "openedBy": "#2915",
+      "legacy": "POST /api/db/objects/request refused SNMP with 400 and NOT_WRITTEN_ON_SERVER_SENTENCE (src/lib/provider-host/dialect-requests.ts@ce20efe98), since its dialect row named no request functions; no Studio caller asked it, because the browser wrote the tree click's and Generate Query's text itself with SNMP_GENERATORS, walk and the path's last segment for the table and select forms (src/lib/db/providers/network/snmp/generators.ts@ce20efe98).",
+      "now": "The route answers 200 with the text the package's snmpTreeRequest writes for the table and select forms, walk and the path's last segment, byte-equal to the legacy generators for ifTable, system, hrSWRunTable and a name the catalog lacks (walk noSuchTable), with and without columns, measured on the pinned agent's run.",
+      "why": "Its one consumer is httpServerRequestWriter in src/hooks/server-request.ts, which Studio.tsx hands useTabManager as writeServerRequest, and whose fetchServerRequest (src/hooks/use-tab-manager.ts) asks it only where requestWrittenOnServer (src/lib/db/query-generators/index.ts) holds, that is where the dialect row names request functions, which SNMP's now does."
+    },
+    {
+      "id": "snmp/consolePageLimit",
+      "engine": "snmp",
+      "surface": "consolePageLimit",
+      "openedBy": "#2915",
+      "legacy": "SnmpProvider.query in src/lib/db/providers/network/snmp/index.ts@ce20efe98 answered a read whole whatever page the request named: walk 1.3.6.1.2.1.25 on the pinned agent answered its 1,290 rows with pagination limit 500, totalReturned 1290 and wasLimited false.",
+      "now": "The host pages the package's rows at 500, its page bound: the same walk answers its first 500 rows with pagination limit 500, totalReturned 500, wasLimited true and hasMore false, and no next page, since the package's console execute honours no offset; the walk's own notice still reads 1290 rows: the walk reached the end of its subtree. StatsBar (src/components/results-grid/StatsBar.tsx) shows the bound's sentence where pagination.wasLimited. Only a console read past 500 rows meets it (a walk's own budget is 5,000 rows); run_snmp_read is unchanged (max_rows at most 500, and the 1,000-row read budget refuses past it on both). Backlog PP275 brings the rows back by honouring offset.",
+      "why": "The host pages every package engine's rows (core's console run in src/lib/provider-host/core/console.ts), as milvus/consolePageLimit and rabbitmq/consolePageLimit record."
+    },
+    {
+      "id": "snmp/consoleOpenNotices",
+      "engine": "snmp",
+      "surface": "consoleOpenNotices",
+      "openedBy": "#2915",
+      "legacy": "Every console answer carried the open's notices, the SNMPv2c caution and the ten bundled modules' notice lines, ahead of its own: SnmpProvider.connect (src/lib/db/providers/network/snmp/index.ts@ce20efe98) set them and never marked the provider connected, so the provider cache (reusableEntry in src/lib/db/factory.ts@ce20efe98) opened a new provider, with its probe and its notices, for every request (measured on every POST /api/db/query of one connection).",
+      "now": "The first console answer after the package's session opens carries them, and the later answers on that session carry their own warnings alone, since Studio's host keeps the session for the connection and the package drains the notices once (pendingNotices in packages/provider-snmp/src/provider.ts); each request no longer sends the open's sysUpTime probe. Its consumers are POST /api/db/query's warnings and the results panel that shows them.",
+      "why": "The host holds a package engine's session across requests until it is closed, and the package states the open's notices once per session, as the legacy provider meant to."
+    },
+    {
+      "id": "snmp/objectSource",
+      "engine": "snmp",
+      "surface": "objectSource",
+      "openedBy": "#2915",
+      "legacy": "Source of a table or scalar group (POST /api/db/objects/source) answered 400 snmp declares no readable source for kind \"table\" with no code (src/lib/api/object-route.ts@ce20efe98, line 890).",
+      "now": "It is refused 400 FACET_NOT_OFFERED (objects.source), kind not-offered, not-sent, before the package is called.",
+      "why": "The manifest offers no objects.source. Its consumer, View Source, is offered only for a kind whose hasSource is true (TreeRow.tsx, #789), and both SNMP kinds declare false on both, so no Studio surface asks it."
+    },
+    {
+      "id": "snmp/emptyHostRefusal",
+      "engine": "snmp",
+      "surface": "emptyHostRefusal",
+      "openedBy": "#2915",
+      "legacy": "A connection whose host was the empty text was refused 400 query, not-sent, by the provider's own check: host: a connection needs an agent to address (checkConnection in src/lib/db/providers/network/snmp/connection-options.ts@ce20efe98).",
+      "now": "It is refused before the package is called, 400 CONFIG_ERROR, kind config, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address (measured on Test Connection).",
+      "why": "Core's open check holds a package record's host field, when it is set, to validateHost (assertHostAndPort in src/lib/db/open-check.ts), the same for every package engine; its consumer is the connection dialog's Test Connection, which shows the sentence, and an API caller or a hand-written seed that sends the empty text."
+    },
+    {
+      "id": "snmp/tunnelRefusalOutcome",
+      "engine": "snmp",
+      "surface": "tunnelRefusalOutcome",
+      "openedBy": "#2915",
+      "legacy": "An enabled SSH tunnel on an SNMP connection was refused before any datagram with the declaration's sentence, 400 config, outcome unknown: every legacy record offered a tunnel, so the refusal came from assertProviderTunnel (src/lib/db/tunnel-decision.ts@ce20efe98) where the factory's entry points run it ahead of the tunnel and mark nothing (src/lib/db/open-check.ts@ce20efe98).",
+      "now": "The same refusal in the same sentence, 400 config, answers outcome not-sent on Test Connection and the console, with a password or a key; a disabled tunnel naming its host and user still connects (measured on the pinned agent's run).",
+      "why": "A package's engine is offered no tunnel where its grant takes none, so the open check refuses it at its tunnel step (assertTunnelOffered in src/lib/db/open-check.ts), and every refusal assertOpenable throws is marked not-sent: nothing was opened. Its consumers are the connection dialog's error and every reader of the error record's outcome."
+    },
+    {
+      "id": "snmp/disabledTunnelFields",
+      "engine": "snmp",
+      "surface": "disabledTunnelFields",
+      "openedBy": "#2915",
+      "legacy": "A disabled SSH tunnel that named no host was refused 400 config, outcome unknown: The connection's sshTunnel.host must be text; nothing was sent. (the per-field check of src/lib/db/tunnel-decision.ts@ce20efe98).",
+      "now": "It is refused 400 config, not-sent, naming both route fields in one sentence: The connection's sshTunnel.host and sshTunnel.username must be text; nothing was sent. (measured on Test Connection).",
+      "why": "A package record's tunnel is read by core's open check at its tunnel step (src/lib/db/open-check.ts), which reads both route fields of a tunnel that is off and marks its refusals not-sent; its consumers are an API caller and a stored or seeded record whose disabled tunnel lacks a host or a user name."
+    },
+    {
+      "id": "snmp/mcpProvenance",
+      "engine": "snmp",
+      "surface": "mcpProvenance",
+      "openedBy": "#2915",
+      "legacy": "MCP's untrusted-data notice named the SNMP provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@ce20efe98 for the legacy provider.",
+      "now": "The notice names the SNMP provider, from the provider package @libredb/provider-snmp and its version, so each answer's byte_size grows by 35 bytes at 0.1.0 (run_snmp_read and inspect_schema); an answer the 32 KiB result limit cuts holds one row fewer where the longer notice tips it (179 rather than 180 rows of walk 1.3.6.1.2.1.25 at max_rows 500, on tests/fixtures/5.9.4/mcp-boundary/run.sh's agent read with its broad community), and inspect_schema's size-bounded page from offset 35 ends one entry sooner (next_offset 45 rather than 46).",
+      "why": "The answer comes from the package, and engineAuthor (src/lib/db/operations/provider-text.ts) names a package's author by its name and version. Its consumer is every MCP client, which reads on by next_offset or a narrower walk on both."
+    },
+    {
+      "id": "snmp/agentProvenance",
+      "engine": "snmp",
+      "surface": "agentProvenance",
+      "openedBy": "#2915",
+      "legacy": "Every untrusted-content header the agent's model read for SNMP (tool results, refusals the provider wrote, the context snapshot) named the SNMP provider, bundled with Studio, through providerAuthor in src/lib/db/operations/provider-text.ts@ce20efe98 and src/lib/agent/untrusted-content.ts@ce20efe98.",
+      "now": "Each names the SNMP provider, from the provider package @libredb/provider-snmp 0.1.0. With the phrase masked, the model request bodies of the measured runs (investigation on the agent, read-only and silent seeds, operations, plan) are equal but for the agent's live counters, the capture times and the refusal sentences rows snmp/agentRefusalCode records, except the plan run's schema inventory, whose character bound now lists 21 object groups where it listed 22 (ifTestTable joins the omitted count, 29 further rather than 28).",
+      "why": "The text comes from the package, and engineAuthor (src/lib/db/operations/provider-text.ts) names a package's author by its name and version; the inventory's fenced header counts toward its character bound (src/lib/agent/context-snapshot.ts). Its consumer is the agent's model input only."
+    },
+    {
+      "id": "snmp/mcpEgressRefusal",
+      "engine": "snmp",
+      "surface": "mcpEgressRefusal",
+      "openedBy": "#2915",
+      "legacy": "MCP answered a connection the egress rule refuses (DB_HTTP_BLOCK_PRIVATE_HOSTS) as the legacy provider's failure: the untrusted-data notice naming the SNMP provider, then MCP_ENGINE_ERROR_PREFIX and BLOCKED_HOST, raised by the address check of resolveTarget in src/lib/db/providers/network/snmp/client.ts@ce20efe98.",
+      "now": "Studio answers it in its own words, BLOCKED_HOST alone with no notice and no prefix (studioFailure in src/lib/mcp/output.ts), on run_snmp_read; the structured error, config, CONFIG_ERROR and not-sent, is unchanged (measured on the pinned agent's run).",
+      "why": "The refusal is core's socket egress service's (packageSocketEgress in src/lib/provider-host/open-context.ts), recorded when raised and answered from that record (recordedSocketEgressRefusal in src/lib/provider-host/socket-egress-refusals.ts, through studioFailureAnswer in src/lib/api/package-errors.ts), whose sentence is one of the three constants of EGRESS_REFUSAL_SENTENCES in src/lib/db/http/egress-policy.ts, so it carries no text of the seed, the agent or the package. Its consumer is every MCP client."
+    },
+    {
+      "id": "snmp/egressBlockedLinkLocal",
+      "engine": "snmp",
+      "surface": "egressBlockedLinkLocal",
+      "openedBy": "#2915",
+      "legacy": "With DB_HTTP_BLOCK_PRIVATE_HOSTS on, a link-local or instance metadata host (169.254.169.254) was refused 400 config, not-sent, with the always-refused sentence: Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says (the legacy address check of resolveTarget in src/lib/db/providers/network/snmp/client.ts@ce20efe98).",
+      "now": "With the block on, the same host is refused 400 config, not-sent, with the block's sentence: Invalid host: this database destination is blocked by DB_HTTP_BLOCK_PRIVATE_HOSTS, on Test Connection and the console; with the block off both sides answer the always-refused sentence for 169.254.169.254, 169.254.1.1 and fd00:ec2::254 (measured on the pinned agent's run).",
+      "why": "The package dials through the socket egress service (packageSocketEgress in src/lib/provider-host/open-context.ts), whose socketEgress (src/lib/db/http/egress-policy.ts) runs the block's guard before its link-local check, so the guard's sentence wins where both refuse. Its consumers are the connection dialog's Test Connection and the console's error."
     }
   ]
 }
