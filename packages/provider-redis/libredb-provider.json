@@ -966,7 +966,7 @@
       "notes": [
         "Probed as Garnet 2.1.5, which advertises Redis 7.4.3.",
         "Every size reads 0 B: Garnet's INFO publishes no used_memory field at all, so the database size and the memory storage panel are a derived zero rather than a measurement.",
-        "The cache hit ratio reads 100%: Garnet publishes neither keyspace_hits nor keyspace_misses, and 100 is the fallback both counters being absent produces (D14).",
+        "The cache hit ratio reads 100%: Garnet publishes neither keyspace_hits nor keyspace_misses, and 100 is the fallback both counters being absent produces.",
         "Max connections reads 0: Garnet's INFO publishes no client-limit field at all, unlike Dragonfly, which publishes one under the underscored max_clients.",
         "Connected clients reads 0 even with a client attached, because Garnet's connected_clients stays 0; the session list itself is correct and shows the connection.",
         "Key prefixes group as expected: 71 keys across user:*, session:* and queue:* were read back as three patterns."

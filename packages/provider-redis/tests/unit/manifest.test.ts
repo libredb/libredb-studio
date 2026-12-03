@@ -172,7 +172,9 @@ describe("the manifest", () => {
       tested: [{ version: "8.10.2" }],
     });
     // Each relative at the version the legacy row probed, its caveats as its notes in their order. Garnet's probed
-    // version also named the Redis version it advertises, which its first note keeps.
+    // version also named the Redis version it advertises, which its first note keeps. A legacy caveat that cited one
+    // of Studio's internal decisions by number, as "(D14)", is kept without it: the number means nothing to a reader of
+    // the package.
     expect(relatives).toHaveLength(legacyCompatibility.length);
     legacyCompatibility.forEach((row, index) => {
       expect(row.via).toBe("redis");
@@ -180,7 +182,7 @@ describe("the manifest", () => {
       const [version, ...advertised] = row.probedVersion.slice(row.name.length + 1).split(" ");
       const notes = [
         ...(advertised.length === 0 ? [] : [`Probed as ${row.name} ${version}, which advertises Redis 7.4.3.`]),
-        ...row.caveats,
+        ...row.caveats.map((caveat) => caveat.replace(/ \(D\d+\)\.$/, ".")),
       ];
       expect(relatives[index]).toEqual({
         engine: "redis",
@@ -192,5 +194,6 @@ describe("the manifest", () => {
     });
     expect(relatives.map(({ product }) => product)).toEqual(["Valkey", "DragonflyDB", "KeyDB", "Garnet"]);
     expect(legacyCompatibility[3]?.probedVersion).toBe("Garnet 2.1.5 (advertises Redis 7.4.3)");
+    expect(JSON.stringify(manifest.compatibility)).not.toMatch(/\(D\d+\)/);
   });
 });
