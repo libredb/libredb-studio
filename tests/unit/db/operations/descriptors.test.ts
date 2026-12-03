@@ -256,7 +256,6 @@ describe("the statement-read operations", () => {
       "promql.query.read",
       "rediscli.query.read",
       "s3api.query.read",
-      "snmpget.query.read",
       "sql.query.read",
     ]);
     expect(isStatementReadOperation("mongo.plan.estimate")).toBe(false);

@@ -311,18 +311,6 @@
   "selectQuery": "THROWS An S3 bucket or object path is [name], received [\"c0\",\"Order\\\"Items\"]",
   "countQuery": null
  },
- "snmp": {
-  "queryLanguage": "json",
-  "queryDialect": "snmp",
-  "tabType": "snmp",
-  "monacoLanguage": "json",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "walk Order\"Items",
-  "selectQuery": "walk Order\"Items",
-  "countQuery": null
- },
  "snowflake": {
   "queryLanguage": "sql",
   "queryDialect": null,
