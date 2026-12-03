@@ -8,9 +8,9 @@
  * the listener at all. The full handshake through the transport is the in-process server's
  * (tests/integration/opcua-server.test.ts).
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type AddressInfo, createServer, type Server, type Socket } from "node:net";
+import { type AddressInfo, createServer, type Server, Socket } from "node:net";
 import type { OpcuaConnectionOptions } from "../../src/connection-options";
 import { OPCUA_NO_EGRESS_SERVICE } from "../../src/egress";
 import { OpcuaConfigError } from "../../src/errors";
@@ -146,19 +146,26 @@ describe("the egress transport", () => {
 
   /**
    * The port the reader typed is the port dialled, 80 included: the library's own URL reader drops 80 as the `http:`
-   * default, and a transport that read the port there dialled 4840 instead. The dial meets a refused connection, whose
-   * error names the port and address it dialled (Node and Bun both set them). It relies on nothing listening on loopback
-   * port 80 on the machine that runs it, which holds on the three CI runners; a listener there fails this test by name.
+   * default, and a transport that read the port there dialled 4840 instead. The socket's own connect is recorded and
+   * answered with a failure, so the port is read from the call itself and no socket reaches the network: the error of a
+   * refused connection names the port it dialled on Linux and macOS, but not on Windows.
    */
   test("a typed port of 80 is the port the transport dials", async () => {
-    const egress = loopbackEgress();
-    const transport = new OpcuaEgressTransport(egress, new OpcuaDial());
-    const error = (await connected(transport, "opc.tcp://plc.example.invalid:80/p")) as
-      | (Error & { port?: unknown; address?: unknown })
-      | undefined;
-    expect(error).toBeInstanceOf(Error);
-    expect({ port: error?.port, address: error?.address }).toEqual({ port: 80, address: "127.0.0.1" });
-    expect(egress.asked).toEqual(["plc.example.invalid"]);
+    const transport = new OpcuaEgressTransport(loopbackEgress(), new OpcuaDial());
+    const dialled: unknown[] = [];
+    const connect = spyOn(Socket.prototype, "connect").mockImplementation(function (this: Socket, ...args: unknown[]) {
+      // createConnection hands connect its normalized arguments, [options, listener], under Node and Bun alike.
+      const [normalized] = args;
+      dialled.push(Array.isArray(normalized) ? normalized[0] : normalized);
+      queueMicrotask(() => this.destroy(new Error("not dialled in this test")));
+      return this;
+    });
+    try {
+      expect(await connected(transport, "opc.tcp://plc.example.invalid:80/p")).toBeInstanceOf(Error);
+    } finally {
+      connect.mockRestore();
+    }
+    expect(dialled).toEqual([expect.objectContaining({ host: "plc.example.invalid", port: 80 })]);
     transport.dispose();
   });
 

@@ -456,8 +456,10 @@ describe("what the library is handed", () => {
     expect(handed).toHaveLength(1);
     expect(handed[0]?.certificateFile).toBe(certificate);
     expect(handed[0]?.privateKeyFile).toBe(key);
-    // The certificate manager is rooted at the state directory, byte for byte.
-    expect((handed[0]?.clientCertificateManager as { rootDir?: string } | undefined)?.rootDir).toBe(root);
+    // The certificate manager is rooted at the state directory. The library writes the directory with forward slashes on
+    // Windows, so the two are compared as the platform's paths.
+    const rootDir = (handed[0]?.clientCertificateManager as { rootDir?: string } | undefined)?.rootDir;
+    expect(path.normalize(rootDir ?? "")).toBe(path.normalize(root));
     // And every socket of the client goes through the package's transport.
     expect(typeof (handed[0]?.transportFactory as { create?: unknown } | undefined)?.create).toBe("function");
   });
