@@ -35,7 +35,9 @@ import {
   OPCUA_HIERARCHICAL_REFERENCES,
   OPCUA_MAX_MESSAGE_BYTES,
   OPCUA_READ_ATTRIBUTES,
+  OPCUA_SECURITY_POLICIES,
   OPCUA_WALK_ATTRIBUTES,
+  type OpcuaSecurityPolicy,
 } from "./constants";
 import { isEgressRefusal, OPCUA_NO_EGRESS_SERVICE } from "./egress";
 import { errorForStatus, messageOf, OpcuaConfigError, OpcuaQueryError, OpcuaUnansweredError } from "./errors";
@@ -209,6 +211,25 @@ function dialRefusal(error: unknown, options: OpcuaSessionOptions): Error {
   return new OpcuaConfigError(`This connection could not be opened to ${options.endpointUrl}: ${message}${remedy}`);
 }
 
+/** The policy of this provider's own table that `uri` names, or undefined for a URI outside it. */
+function knownPolicy(uri: string): OpcuaSecurityPolicy | undefined {
+  return OPCUA_SECURITY_POLICIES.find((policy) => policy.uri === uri);
+}
+
+/**
+ * The policies of `uris` as a sentence names them: those this provider knows by their names, once each, and the rest
+ * counted, never quoted. A policy URI is the server's text, so nothing of it reaches a sentence but a name from the
+ * table, and the sentence's length does not grow with the server's answer. Empty where `uris` holds none.
+ */
+function policiesNamed(uris: readonly string[]): string {
+  const distinct = [...new Set(uris)];
+  const names = distinct.flatMap((uri) => knownPolicy(uri)?.name ?? []);
+  const unknown = distinct.length - names.length;
+  const counted = `${unknown} ${unknown === 1 ? "policy" : "policies"} this provider does not know`;
+  if (names.length === 0) return unknown === 0 ? "" : counted;
+  return `the policies: ${names.join(", ")}${unknown === 0 ? "" : `, and ${counted}`}`;
+}
+
 /**
  * The refusal of a connection that reaches the session with no PKI root: its open was handed no state directory, which
  * Studio's host resolves from the manifest's `runtime.stateDirectory` on every open of this package.
@@ -244,14 +265,18 @@ export async function openReadOnlySession(
   );
   if (chosen === undefined) {
     const offered = [...new Set(endpoints.map((endpoint) => endpoint.securityMode))].join(", ") || "none";
-    const policies = [...new Set(endpoints.map((endpoint) => endpoint.securityPolicyUri.split("#")[1] ?? ""))]
-      .filter((name) => name !== "")
-      .join(", ");
+    const policies = policiesNamed(endpoints.map((endpoint) => endpoint.securityPolicyUri));
+    const named = options.policyUri === undefined ? undefined : knownPolicy(options.policyUri);
+    const asked =
+      options.policyUri === undefined
+        ? ""
+        : named === undefined
+          ? " with the policy this connection names, which this provider does not know"
+          : ` with the policy ${named.name}`;
     throw new OpcuaConfigError(
-      `The server offers no ${options.mode} endpoint${
-        options.policyUri === undefined ? "" : ` with the policy ${options.policyUri}`
-      }. It offers the modes: ${offered}${policies === "" ? "" : `, with the policies: ${policies}`}. ` +
-        "This provider never falls back to a weaker mode, because a connection meant to be encrypted must not " +
+      `The server offers no ${options.mode} endpoint${asked}. It offers the modes: ${offered}${
+        policies === "" ? "" : `, with ${policies}`
+      }. This provider never falls back to a weaker mode, because a connection meant to be encrypted must not ` +
         "become an unencrypted one without the reader saying so.",
     );
   }

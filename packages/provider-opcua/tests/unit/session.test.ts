@@ -148,6 +148,57 @@ describe("the security mode is never weakened", () => {
     expect(record.opened).toBe(0);
   });
 
+  /**
+   * A policy URI is the server's text, so the refusal names a policy only through this provider's own table of OPC UA
+   * policy names, and counts the policies it does not know rather than quoting them.
+   */
+  test("an open's refusal names only policies this provider knows, and counts the rest", async () => {
+    const marker = crypto.randomUUID();
+    const record = fresh();
+    const unknown: OpcuaEndpoint = {
+      ...endpoint("Sign", PLC_THUMB),
+      securityPolicyUri: `http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256${marker}`,
+    };
+    const refused = await openReadOnlySession(
+      bridge([endpoint("None"), unknown, unknown], record),
+      options({ mode: "SignAndEncrypt" }),
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(OpcuaConfigError);
+    const message = (refused as Error).message;
+    expect(message).not.toContain(marker);
+    expect(message).toContain("It offers the modes: None, Sign, with the policies: None");
+    expect(message).toContain("and 1 policy this provider does not know");
+    expect(record.opened).toBe(0);
+  });
+
+  test("the connection's own policy is named in the refusal only when this provider knows it", async () => {
+    const marker = crypto.randomUUID();
+    const unnamed = await openReadOnlySession(
+      bridge([endpoint("SignAndEncrypt", PLC_THUMB)], fresh()),
+      options({ policyUri: `urn:${marker}` }),
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect((unnamed as Error).message).not.toContain(marker);
+    expect((unnamed as Error).message).toContain(
+      "offers no SignAndEncrypt endpoint with the policy this connection names, which this provider does not know",
+    );
+    const named = await openReadOnlySession(
+      bridge([endpoint("SignAndEncrypt", PLC_THUMB)], fresh()),
+      options({ policyUri: "http://opcfoundation.org/UA/SecurityPolicy#Aes256_Sha256_RsaPss" }),
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect((named as Error).message).toContain(
+      "offers no SignAndEncrypt endpoint with the policy Aes256_Sha256_RsaPss.",
+    );
+  });
+
   test("the matching mode opens a session", async () => {
     const record = fresh();
     await openReadOnlySession(bridge([endpoint("None"), endpoint("SignAndEncrypt", PLC_THUMB)], record), options());

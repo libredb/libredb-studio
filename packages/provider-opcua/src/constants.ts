@@ -29,6 +29,35 @@ export const OPCUA_OBJECTS_FOLDER = "i=85" as const;
  */
 export const OPCUA_POLICY_NONE = "http://opcfoundation.org/UA/SecurityPolicy#None" as const;
 
+/** One OPC UA SecureChannel security policy this provider knows: its URI, its name, and whether it is deprecated. */
+export interface OpcuaSecurityPolicy {
+  readonly uri: string;
+  readonly name: string;
+  readonly deprecated: boolean;
+}
+
+/**
+ * The six OPC UA SecureChannel security policies the client library speaks, by URI and name: the policy members of
+ * node-opcua-secure-channel's `SecurityPolicy` (its other members are not OPC UA policy names). Basic128Rsa15 and
+ * Basic256 are deprecated by the OPC Foundation (Part 7), and this provider dials one only where the connection names
+ * it.
+ *
+ * A POLICY URI IS THE SERVER'S TEXT, so a sentence names a policy only through this table, by its name, and counts the
+ * URIs it does not hold rather than quoting them.
+ */
+export const OPCUA_SECURITY_POLICIES: readonly OpcuaSecurityPolicy[] = Object.freeze(
+  [
+    { name: "None", deprecated: false },
+    { name: "Basic128Rsa15", deprecated: true },
+    { name: "Basic256", deprecated: true },
+    { name: "Basic256Sha256", deprecated: false },
+    { name: "Aes128_Sha256_RsaOaep", deprecated: false },
+    { name: "Aes256_Sha256_RsaPss", deprecated: false },
+  ].map(({ name, deprecated }) =>
+    Object.freeze({ uri: `http://opcfoundation.org/UA/SecurityPolicy#${name}`, name, deprecated }),
+  ),
+);
+
 /**
  * The OPC Foundation's namespace URI, which is namespace 0 on every server (Part 6 5.2.2.9).
  *

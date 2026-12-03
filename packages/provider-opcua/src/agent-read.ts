@@ -120,7 +120,7 @@ export const OPCUA_AGENT_FAILURE_SENTENCES = {
     `The history read was not finished, so it is refused rather than answered in part: ${why}`,
   /** The server refused a service with a status code. */
   status: (code: string): string => `${statusSentence(code)} ${NO_SERVER_TEXT}`,
-  /** The session could not be opened. */
+  /** The session could not be opened: by an agent read, or by the agent-mode open that proves the server answers. */
   session: `The read could not open its session with the server, so nothing was read. ${NO_SERVER_TEXT} The connection test in the editor names the cause.`,
   /** The connection failed during the read with no status code. */
   transport: `The connection to the server failed during the read, so it was not answered. ${NO_SERVER_TEXT}`,

@@ -1109,6 +1109,47 @@ describe("failures are worded by category, never in the server's or the library'
   });
 });
 
+/**
+ * The agent-mode open proves the server answers by opening one session, and its failure is worded as an agent read's
+ * failures are (`agentFailure`): a status code by the error table's sentence, anything else by the session sentence,
+ * never the text of the library or the server. A refusal of the egress service is Studio's own answer and passes on.
+ */
+describe("an agent-mode open that fails", () => {
+  test("an agent-mode open's failure is worded as an agent read's, with nothing of the library's or the server's text", async () => {
+    const marker = crypto.randomUUID();
+    const refusedBy = async (thrown: Error): Promise<Error> => {
+      const provider = servedProvider(opening(), {
+        openSession: async () => {
+          throw thrown;
+        },
+      });
+      return caught(provider.connect());
+    };
+    const unopened = await refusedBy(new OpcuaConfigError(`This connection could not be opened to ${marker}`));
+    expect(unopened.message).toBe(OPCUA_AGENT_FAILURE_SENTENCES.session);
+    expect(kindOf(unopened)).toBe("query");
+    const status = await refusedBy(new Error(`OpenSecureChannel answered BadSecurityChecksFailed ${marker}`));
+    expect(status.message).toBe(OPCUA_AGENT_FAILURE_SENTENCES.status("BadSecurityChecksFailed"));
+    expect(status.message).not.toContain(marker);
+    expect(kindOf(status)).toBe("query");
+  });
+
+  test("an agent-mode open whose dial the egress service refuses answers the service's own refusal", async () => {
+    const refusal = new Error(`refused by Studio's egress rule ${crypto.randomUUID()}`);
+    const provider = servedProvider(
+      { ...opening(), socketEgress: throwingEgress(refusal) },
+      {
+        openSession: async (options) => {
+          if (options.egress === undefined) throw new Error("the open carried no egress service");
+          egressLookup(options.egress, options.host, () => {});
+          throw new Error("unreachable: the service refused first");
+        },
+      },
+    );
+    expect(await caught(provider.connect())).toBe(refusal);
+  });
+});
+
 describe("the agent path reaches only the read services", () => {
   test("no Write, Call or other service of the session is reached by any read, and GetEndpoints is not", async () => {
     const { provider, record } = await agentHandle(plant(), {

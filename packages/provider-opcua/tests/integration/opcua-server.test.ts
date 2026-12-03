@@ -71,7 +71,7 @@ import {
   type RecordingEgress,
   throwingEgress,
 } from "../helpers/egress";
-import { servedProvider } from "../helpers/served";
+import { AGENT_STATEMENTS, servedProvider } from "../helpers/served";
 import { howItFailed } from "../helpers/spawn-outcome";
 
 /**
@@ -1245,5 +1245,70 @@ describe("the call's egress service", () => {
     });
     expect(built.length).toBe(2);
     for (const { client } of built) expect(client.reconnectOnFailure).toBe(false);
+  }, 60_000);
+});
+
+/**
+ * A SERVER'S OWN POLICY TEXT IS NOT QUOTED. A second in-process server, started for this block, whose secured endpoint
+ * descriptions carry policy URIs that end in a run-time marker: node-opcua-server 2.187.26 offers no option for a policy
+ * URI it does not know, so the URIs are rewritten on the description objects its `endpointDescriptions()` returns, which
+ * its GetEndpoints answers from (a fixture choice, asserted below to have taken, so a server bump fails here by name).
+ * An open that asks for a policy no endpoint offers is refused, and neither an editor's nor an agent-mode refusal holds
+ * the marker.
+ */
+describe("a server's own policy text", () => {
+  const marker = randomUUID();
+  let planted: OPCUAServer;
+  let plantedEndpoint = "";
+
+  beforeAll(async () => {
+    const root = mkdtempSync(join(tmpdir(), "opcua-planted-server-pki-"));
+    SCRATCH.push(root);
+    planted = new OPCUAServer({
+      port: 0,
+      resourcePath: PATH_SEGMENT,
+      serverCertificateManager: new OPCUACertificateManager({
+        rootFolder: root,
+        automaticallyAcceptUnknownCertificate: true,
+      }),
+    });
+    await planted.initialize();
+    await planted.start();
+    for (const endpoint of planted.endpoints) {
+      for (const description of endpoint.endpointDescriptions()) {
+        if (!description.securityPolicyUri?.endsWith("#None")) {
+          description.securityPolicyUri = `${description.securityPolicyUri}-${marker}`;
+        }
+      }
+    }
+    plantedEndpoint = `opc.tcp://127.0.0.1:${planted.endpoints[0]?.port}${PATH_SEGMENT}`;
+  }, 60_000);
+
+  afterAll(async () => {
+    await planted.shutdown(0);
+  });
+
+  test("a server's own policy text reaches neither an editor's nor an agent-mode open's refusal", async () => {
+    // The rewrite took: the server's own GetEndpoints answer carries the marker.
+    const offered = await OPCUA_LIBRARY_BRIDGE.readEndpoints(options({ endpointUrl: plantedEndpoint }));
+    expect(offered.some((endpoint) => endpoint.securityPolicyUri.endsWith(marker))).toBe(true);
+    const connection = {
+      host: plantedEndpoint,
+      securityMode: "Sign",
+      securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic128Rsa15",
+    };
+    for (const opening of [
+      { connection, stateDirectory: pkiRoot() },
+      { connection, stateDirectory: pkiRoot(), policy: AGENT_STATEMENTS, agentReadRoots: ["i=85"] },
+    ]) {
+      const refused = await servedProvider(opening)
+        .connect()
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      expect(refused).toBeInstanceOf(Error);
+      expect((refused as Error).message).not.toContain(marker);
+    }
   }, 60_000);
 });

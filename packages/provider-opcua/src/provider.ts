@@ -26,8 +26,8 @@
  * (`OpcuaSessionPool.withSession`).
  *
  * AGENT MODE. A session opened under a read-only policy holds no OPC UA session: its open proves the server answers by
- * opening one session and closing it at once, and every agent read opens its own and closes it when it ends, so
- * nothing of one read reaches the next. Such a session refuses the console, the Source document, the Keys panel,
+ * opening one session and closing it at once, a failure worded as an agent read's failures are, and every agent read
+ * opens its own and closes it when it ends, so nothing of one read reaches the next. Such a session refuses the console, the Source document, the Keys panel,
  * health and the overview with their reasons (`agent-surface.ts`). One opened to be sent statements answers the read-only execute: one
  * read of `agent-statement.ts`'s table (a value read, a history read or a one-level browse), refused before anything is
  * sent when it is not one, then run by `agent-read.ts` through a client that holds the read services only and counts
@@ -194,7 +194,9 @@ function answerOf(
 
 /**
  * The open: the read roots and the policy first, then the connection's rules, each refused before anything is dialled;
- * then one session. An editor's open holds it in the pool; an agent-mode open closes it at once.
+ * then one session. An editor's open holds it in the pool; an agent-mode open closes it at once, and its failure to open
+ * that session is worded as an agent read's (`agentFailure`), so it quotes nothing of the library's or the server's
+ * text.
  */
 async function open(built: Built, ctx: OpenContext): Promise<OpenAnswer<OpcuaSession>> {
   try {
@@ -215,7 +217,11 @@ async function open(built: Built, ctx: OpenContext): Promise<OpenAnswer<OpcuaSes
       ...(ctx.socketEgress === undefined ? {} : { socketEgress: ctx.socketEgress }),
     });
     if (ctx.policy.readOnly) {
-      const proof = await built.openSession(options);
+      // Worded as an agent read's failures are, so the open quotes nothing of the library's or the server's text; the
+      // egress service's refusal is Studio's own answer and passes on as itself.
+      const proof = await built.openSession(options).catch((error: unknown) => {
+        throw isEgressRefusal(error) ? error : agentFailure(error, false);
+      });
       // The proof is that the session opened. A close the server then refuses fails no open: the session is the
       // server's to drop, and the legacy provider's connect answered the same.
       await proof.close().catch(() => undefined);
