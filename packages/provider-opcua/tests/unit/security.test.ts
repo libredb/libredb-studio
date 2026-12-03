@@ -12,7 +12,7 @@ import { describe, expect, test } from "bun:test";
 import { OpcuaConfigError } from "../../src/errors";
 import type { OpcuaEndpoint } from "../../src/client";
 import {
-  effectiveTokenPolicy,
+  effectiveTokenPolicies,
   normaliseThumbprint,
   pinRefusal,
   plaintextIdentityRefusal,
@@ -54,19 +54,19 @@ const ASYNCUA_STOCK: OpcuaEndpoint = {
 
 describe("the effective identity-token policy (Part 4 7.41)", () => {
   test("a token's own policy is used where it has one", () => {
-    expect(effectiveTokenPolicy(PLC_NONE, "username")).toBe(B256);
+    expect(effectiveTokenPolicies(PLC_NONE, "username")).toEqual([B256]);
   });
 
   test("a null token policy means the endpoint's, which is what secured endpoints publish", () => {
-    expect(effectiveTokenPolicy(PLC_SECURED, "username")).toBe(B256);
+    expect(effectiveTokenPolicies(PLC_SECURED, "username")).toEqual([B256]);
   });
 
   test("an explicit None really is None, which stock asyncua publishes", () => {
-    expect(effectiveTokenPolicy(ASYNCUA_STOCK, "username")).toBe(NONE);
+    expect(effectiveTokenPolicies(ASYNCUA_STOCK, "username")).toEqual([NONE]);
   });
 
   test("an anonymous identity has no token policy to read", () => {
-    expect(effectiveTokenPolicy(PLC_NONE, "anonymous")).toBeNull();
+    expect(effectiveTokenPolicies(PLC_NONE, "anonymous")).toEqual([]);
   });
 });
 
@@ -79,7 +79,7 @@ describe("a credential that would cross the network unprotected (O-S3)", () => {
       tunnelled: false,
       mode: "None",
       kind: "username",
-      effectivePolicy: effectiveTokenPolicy(ASYNCUA_STOCK, "username"),
+      effectivePolicies: effectiveTokenPolicies(ASYNCUA_STOCK, "username"),
     });
     expect(refusal).toBeDefined();
     expect(refusal).toMatch(/Sign and Encrypt|SSH tunnel/);
@@ -99,7 +99,7 @@ describe("a credential that would cross the network unprotected (O-S3)", () => {
         tunnelled: false,
         mode: "None",
         kind: "username",
-        effectivePolicy: effectiveTokenPolicy(PLC_NONE, "username"),
+        effectivePolicies: effectiveTokenPolicies(PLC_NONE, "username"),
       }),
     ).toBeUndefined();
   });
@@ -111,7 +111,7 @@ describe("a credential that would cross the network unprotected (O-S3)", () => {
         tunnelled: false,
         mode: "SignAndEncrypt",
         kind: "username",
-        effectivePolicy: effectiveTokenPolicy(PLC_SECURED, "username"),
+        effectivePolicies: effectiveTokenPolicies(PLC_SECURED, "username"),
       }),
     ).toBeUndefined();
   });
@@ -125,7 +125,7 @@ describe("a credential that would cross the network unprotected (O-S3)", () => {
    *
    * Sign is a SIGNATURE AND NOT AN ENVELOPE: Part 4 6.1.2 signs the message and leaves the body in
    * the clear, so a UserName token with policy None under Sign puts the password on the wire for
-   * anyone watching. It is refused, in the same words as None.
+   * anyone watching. It is refused as None is, in a sentence that names Sign.
    */
   test("Sign is not encryption: a password under it is refused as plainly as under None", () => {
     const refusal = plaintextIdentityRefusal({
@@ -133,7 +133,7 @@ describe("a credential that would cross the network unprotected (O-S3)", () => {
       tunnelled: false,
       mode: "Sign",
       kind: "username",
-      effectivePolicy: NONE,
+      effectivePolicies: [NONE],
     });
     expect(refusal).toBeDefined();
     expect(refusal).toMatch(/Sign and Encrypt|SSH tunnel/);
@@ -145,16 +145,64 @@ describe("a credential that would cross the network unprotected (O-S3)", () => {
         tunnelled: false,
         mode: "Sign",
         kind: "username",
-        effectivePolicy: effectiveTokenPolicy(PLC_NONE, "username"),
+        effectivePolicies: effectiveTokenPolicies(PLC_NONE, "username"),
       }),
     ).toBeUndefined();
+  });
+
+  /**
+   * The library picks one UserName token of an endpoint by its own ranking, which is not the order the server lists them
+   * in, so the rule reads every UserName token and refuses where any of them leaves the password unencrypted.
+   */
+  test("every UserName token a server lists is read, not only the first", () => {
+    const BASIC256 = "http://opcfoundation.org/UA/SecurityPolicy#Basic256";
+    const signed = (policies: readonly string[]): OpcuaEndpoint => ({
+      advertisedUrl: "opc.tcp://9b9677b09793:50000/",
+      securityMode: "Sign",
+      securityPolicyUri: B256,
+      userIdentityTokens: policies.map((policy) => ({ tokenType: "UserName", securityPolicyUri: policy })),
+    });
+    const refusalFor = (endpoint: OpcuaEndpoint) =>
+      plaintextIdentityRefusal({
+        host: remote,
+        tunnelled: false,
+        mode: "Sign",
+        kind: "username",
+        effectivePolicies: effectiveTokenPolicies(endpoint, "username"),
+      });
+    expect(refusalFor(signed([BASIC256, NONE]))).toBeDefined();
+    expect(refusalFor(signed([NONE, BASIC256]))).toBeDefined();
+    expect(refusalFor(signed([B256]))).toBeUndefined();
+    expect(effectiveTokenPolicies(signed([BASIC256, NONE]), "username")).toEqual([BASIC256, NONE]);
+  });
+
+  test("the refusal names the security mode the connection uses", () => {
+    const refusalIn = (mode: "None" | "Sign") =>
+      plaintextIdentityRefusal({
+        host: remote,
+        tunnelled: false,
+        mode,
+        kind: "username",
+        effectivePolicies: [NONE],
+      }) ?? "";
+    const signed = refusalIn("Sign");
+    const unsecured = refusalIn("None");
+    expect(signed).toContain("the security mode is Sign, which signs the exchange and does not encrypt it");
+    expect(signed).not.toContain("the security mode is None");
+    expect(unsecured).toContain("the security mode is None");
+    expect(unsecured).not.toContain("the security mode is Sign");
+    for (const sentence of [signed, unsecured]) {
+      expect(sentence).toContain("a UserName token the server lists declares no policy that encrypts the password");
+      expect(sentence).toMatch(/Sign and Encrypt/);
+      expect(sentence).toMatch(/SSH tunnel/);
+    }
   });
 
   test("this machine, a tunnel, and no credential are each exempt", () => {
     const base = {
       mode: "None",
       kind: "username",
-      effectivePolicy: NONE,
+      effectivePolicies: [NONE],
     } as const;
     expect(
       plaintextIdentityRefusal({
@@ -177,7 +225,7 @@ describe("a credential that would cross the network unprotected (O-S3)", () => {
         tunnelled: false,
         mode: "None",
         kind: "anonymous",
-        effectivePolicy: null,
+        effectivePolicies: [],
       }),
     ).toBeUndefined();
   });

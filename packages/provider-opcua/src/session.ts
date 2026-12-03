@@ -43,7 +43,12 @@ import {
 } from "./constants";
 import { isEgressRefusal, OPCUA_NO_EGRESS_SERVICE } from "./egress";
 import { errorForStatus, messageOf, OpcuaConfigError, OpcuaQueryError, OpcuaUnansweredError } from "./errors";
-import { effectiveTokenPolicy, pinRefusal, plaintextIdentityRefusal } from "./security";
+import {
+  credentialMayCrossUnencrypted,
+  effectiveTokenPolicies,
+  pinRefusal,
+  plaintextIdentityRefusal,
+} from "./security";
 
 /**
  * The library surface this module uses, declared rather than imported as a type.
@@ -86,8 +91,16 @@ interface LibrarySession {
 export interface OpcuaLibraryBridge {
   /** GetEndpoints, before any session: what the server offers and the certificate it presents. */
   readEndpoints(options: OpcuaSessionOptions): Promise<readonly OpcuaEndpoint[]>;
-  /** Connect and activate a session, with the strict certificate manager and the given PKI root. */
-  openSession(options: OpcuaSessionOptions): Promise<LibrarySession>;
+  /**
+   * Connect and activate a session, with the strict certificate manager and the given PKI root. Where `admitChannel` is
+   * given, the endpoints the session's own channel answers are read after the connect and handed to it before the
+   * session is created, in this provider's shape; a throw of it hangs the dial up and rejects with it, so nothing
+   * reaches ActivateSession.
+   */
+  openSession(
+    options: OpcuaSessionOptions,
+    admitChannel?: (channel: readonly OpcuaEndpoint[]) => void,
+  ): Promise<LibrarySession>;
   /** The server's published operation limits, read once. */
   readLimits(session: LibrarySession): Promise<OpcuaServerLimits>;
   /** Shape the library's own answers into this provider's, which is where decoding lives. */
@@ -116,9 +129,13 @@ export interface OpcuaLibraryBridge {
  * `BadIdentityTokenRejected`, `BadCertificateUntrusted`, `BadSecurityChecksFailed` - could never be
  * produced by this provider at all.
  */
-async function openGuarded(bridge: OpcuaLibraryBridge, options: OpcuaSessionOptions) {
+async function openGuarded(
+  bridge: OpcuaLibraryBridge,
+  options: OpcuaSessionOptions,
+  admitChannel: ((channel: readonly OpcuaEndpoint[]) => void) | undefined,
+) {
   try {
-    return await bridge.openSession(options);
+    return await bridge.openSession(options, admitChannel);
   } catch (error) {
     throw dialRefusal(error, options);
   }
@@ -198,8 +215,9 @@ function dialRefusal(error: unknown, options: OpcuaSessionOptions): Error {
    * with nothing but whitespace. `\s+` collapses runs of spaces as well, which is what a message
    * drawn on one line wants anyway.
    */
-  // The egress service's refusal is Studio's own answer, never the server's, so it passes on as the very object.
-  if (isEgressRefusal(error)) return error;
+  // The egress service's refusal is Studio's own answer, never the server's, so it passes on as the very object, and a
+  // refusal the package made inside the dial (the session's channel check) is its own sentence already.
+  if (isEgressRefusal(error) || error instanceof OpcuaConfigError) return error;
   const message = messageOf(error).replaceAll(/\s+/g, " ").trim();
   const code = /\b(Bad[A-Za-z]+)\b/.exec(message)?.[1];
   if (code !== undefined) return errorForStatus(code, options.pkiRoot);
@@ -251,6 +269,20 @@ function policiesNamed(uris: readonly string[]): string {
  */
 export const OPCUA_PKI_ROOT_MISSING =
   "This OPC UA connection has no PKI root: Studio's host resolves the state directory where the client's key pair and trust list live and hands it to the open, and this open was handed none";
+
+/**
+ * The refusal of a session whose own channel lists no endpoint of the mode and policy this connection dialled, read
+ * before ActivateSession, so no password was sent.
+ */
+export const OPCUA_CHANNEL_ENDPOINT_MISSING =
+  "The server's answer on the session's own channel lists no endpoint of the security mode and policy this connection dialled, so no password was sent to it.";
+
+/**
+ * The refusal of a session whose own channel states UserName token policies other than the first dial's answer stated
+ * for the same endpoint, read before ActivateSession, so no password was sent.
+ */
+export const OPCUA_CHANNEL_ANSWER_DIFFERS =
+  "The server's answer on the session's own channel states other UserName token policies for the endpoint this connection dialled than its first answer did, so no password was sent to it: which policy would encrypt the password cannot be told. Choose Sign and Encrypt under security, or connect through an SSH tunnel.";
 
 export async function openReadOnlySession(
   bridge: OpcuaLibraryBridge,
@@ -327,21 +359,47 @@ export async function openReadOnlySession(
   }
 
   /**
-   * And the credential is refused HERE, where the server's own token policy is finally known (O-S3).
+   * And the credential is refused HERE, where the server's own token policies are first known (O-S3).
    *
    * The refusal cannot be made in `connection.ts`: whether a password is protected depends on the
-   * UserName token's own `securityPolicyUri`, which only GetEndpoints answers (Part 4 7.41). It is
+   * UserName tokens' own `securityPolicyUri`, which only GetEndpoints answers (Part 4 7.41). It is
    * made before `openSession`, so nothing has been sent: measured through a proxy against stock
    * asyncua, whose token declares None, the password crossed the wire in the clear without it.
    */
-  const plaintext = plaintextIdentityRefusal({
-    host: options.host,
-    tunnelled: options.tunnelled,
-    mode: options.mode,
-    kind: options.identity,
-    effectivePolicy: effectiveTokenPolicy(chosen, options.identity),
-  });
+  const credential = { host: options.host, tunnelled: options.tunnelled, mode: options.mode, kind: options.identity };
+  const firstPolicies = effectiveTokenPolicies(chosen, options.identity);
+  const plaintext = plaintextIdentityRefusal({ ...credential, effectivePolicies: firstPolicies });
   if (plaintext !== undefined) throw new OpcuaConfigError(plaintext);
+  const dialledPolicy = options.policyUri ?? chosen.securityPolicyUri;
+
+  /**
+   * AND AGAIN ON THE SESSION'S OWN CHANNEL, before ActivateSession. The library encrypts the password by the endpoints
+   * the session's own channel answers, not by this first dial's answer, and a server may answer the two differently. So
+   * where the rule can refuse (`credentialMayCrossUnencrypted`), the bridge reads the endpoints again on that channel
+   * and hands them here before any session is created: the channel must list the endpoint dialled, every UserName token
+   * of it must pass the same rule, and they must state the policies the first answer stated. A refusal here is the
+   * package's own and passes on as itself (`dialRefusal`). Nothing else is sent for an anonymous, encrypted, loopback or
+   * tunnelled session.
+   */
+  const admitChannel = credentialMayCrossUnencrypted(credential)
+    ? (channel: readonly OpcuaEndpoint[]): void => {
+        const listed = channel.filter(
+          (endpoint) => endpoint.securityMode === options.mode && endpoint.securityPolicyUri === dialledPolicy,
+        );
+        if (listed.length === 0) throw new OpcuaConfigError(OPCUA_CHANNEL_ENDPOINT_MISSING);
+        const answered = listed.map((endpoint) => effectiveTokenPolicies(endpoint, options.identity));
+        for (const policies of answered) {
+          const refused = plaintextIdentityRefusal({ ...credential, effectivePolicies: policies });
+          if (refused !== undefined) throw new OpcuaConfigError(refused);
+        }
+        const stated = new Set(firstPolicies);
+        for (const policies of answered) {
+          const now = new Set(policies);
+          if (now.size !== stated.size || [...now].some((policy) => !stated.has(policy)))
+            throw new OpcuaConfigError(OPCUA_CHANNEL_ANSWER_DIFFERS);
+        }
+      }
+    : undefined;
 
   /**
    * The session, with the chosen endpoint's policy where the reader named none.
@@ -351,12 +409,16 @@ export async function openReadOnlySession(
    * they arrived as the library's own Error - which is also the only path on which the library's
    * Error can carry the ActivateSessionRequest, and the username inside it.
    */
-  const session = await openGuarded(bridge, {
-    ...options,
-    ...(options.policyUri === undefined ? { policyUri: chosen.securityPolicyUri } : {}),
-    // The certificate the chosen endpoint presented, which a secured dial is handed (library.ts, `clientFor`).
-    ...(chosen.serverCertificate === undefined ? {} : { serverCertificate: chosen.serverCertificate }),
-  });
+  const session = await openGuarded(
+    bridge,
+    {
+      ...options,
+      policyUri: dialledPolicy,
+      // The certificate the chosen endpoint presented, which a secured dial is handed (library.ts, `clientFor`).
+      ...(chosen.serverCertificate === undefined ? {} : { serverCertificate: chosen.serverCertificate }),
+    },
+    admitChannel,
+  );
   let limits: OpcuaServerLimits | undefined;
 
   /** Every call out of here turns a library throw into our own sentence, message only (O-S8). */

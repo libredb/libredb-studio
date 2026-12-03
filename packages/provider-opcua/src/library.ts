@@ -52,6 +52,7 @@ import {
   type BrowseResult,
   type ClientSession,
   type DataValue,
+  type EndpointDescription,
   type HistoryReadResult,
   type UserIdentityInfo,
 } from "node-opcua-client";
@@ -240,6 +241,32 @@ async function requireTrusted(store: OPCUACertificateManager, certificate: Buffe
   if (!status.isGood()) throw new Error(`server Certificate verification failed with err ${status.toString()}`);
 }
 
+/**
+ * A GetEndpoints answer in this provider's shape: the GetEndpoints dial's and the session's own channel's alike, so the
+ * two are compared field for field.
+ */
+function shapedEndpoints(endpoints: readonly EndpointDescription[]): OpcuaEndpoint[] {
+  // oxlint-disable-next-line no-map-spread -- each answer is a NEW object in this provider's own shape, never a library object with fields added to it.
+  return endpoints.map((endpoint) => ({
+    // Recorded and never dialled: OPC PLC advertises its own container name here.
+    advertisedUrl: endpoint.endpointUrl ?? "",
+    securityMode: MessageSecurityMode[endpoint.securityMode] as OpcuaEndpoint["securityMode"],
+    securityPolicyUri: endpoint.securityPolicyUri ?? "",
+    ...(endpoint.serverCertificate === null || endpoint.serverCertificate === undefined
+      ? {}
+      : {
+          serverCertificate: new Uint8Array(endpoint.serverCertificate),
+          serverCertificateThumbprint: thumbprintOf(endpoint.serverCertificate),
+        }),
+    userIdentityTokens: (endpoint.userIdentityTokens ?? []).map((token) => ({
+      tokenType: UserTokenType[token.tokenType] as "Anonymous" | "UserName" | "Certificate" | "IssuedToken",
+      // Null means the channel's own policy, which is the distinction Part 4 7.41 draws and the
+      // one a plaintext refusal turns on: stock asyncua declares None here.
+      securityPolicyUri: token.securityPolicyUri ?? null,
+    })),
+  }));
+}
+
 /** One identity token for ActivateSession, from the fields the dialog filled. */
 function identityOf(options: OpcuaConnectionOptions): UserIdentityInfo {
   if (options.identity === "anonymous" || options.user === undefined) return { type: UserTokenType.Anonymous };
@@ -267,26 +294,7 @@ export const OPCUA_LIBRARY_BRIDGE: OpcuaLibraryBridge = {
     const dial = await clientFor(options, MessageSecurityMode.None, OPCUA_POLICY_NONE);
     try {
       await dial.client.connect(options.endpointUrl);
-      const endpoints = await dial.client.getEndpoints();
-      // oxlint-disable-next-line no-map-spread -- each answer is a NEW object in this provider's own shape, never a library object with fields added to it.
-      return endpoints.map((endpoint) => ({
-        // Recorded and never dialled: OPC PLC advertises its own container name here.
-        advertisedUrl: endpoint.endpointUrl ?? "",
-        securityMode: MessageSecurityMode[endpoint.securityMode] as OpcuaEndpoint["securityMode"],
-        securityPolicyUri: endpoint.securityPolicyUri ?? "",
-        ...(endpoint.serverCertificate === null || endpoint.serverCertificate === undefined
-          ? {}
-          : {
-              serverCertificate: new Uint8Array(endpoint.serverCertificate),
-              serverCertificateThumbprint: thumbprintOf(endpoint.serverCertificate),
-            }),
-        userIdentityTokens: (endpoint.userIdentityTokens ?? []).map((token) => ({
-          tokenType: UserTokenType[token.tokenType] as "Anonymous" | "UserName" | "Certificate" | "IssuedToken",
-          // Null means the channel's own policy, which is the distinction Part 4 7.41 draws and the
-          // one a plaintext refusal turns on: stock asyncua declares None here.
-          securityPolicyUri: token.securityPolicyUri ?? null,
-        })),
-      }));
+      return shapedEndpoints(await dial.client.getEndpoints());
     } catch (error) {
       // The egress service's refusal in place of the library's wrapper of it, as the very object.
       throw dial.record.outcome(error);
@@ -302,8 +310,13 @@ export const OPCUA_LIBRARY_BRIDGE: OpcuaLibraryBridge = {
    * later edit cannot reach `write`, `call` or `createSubscription2` without widening that interface
    * first. Its `close` closes the session AND disconnects the client, then releases the client's certificate
    * store: a session closed with the channel left open holds a socket the server counts.
+   *
+   * Where the session's rules hand `admitChannel` (a password that may cross a channel that does not encrypt it), the
+   * endpoints are read again on this dial's own channel, by the library's public `getEndpoints`, after the connect and
+   * before the session is created: the library replaces the endpoints it encrypts the password by with that answer. A
+   * throw of the check hangs the dial up and rejects with it, so nothing reaches ActivateSession.
    */
-  openSession: async (options) => {
+  openSession: async (options, admitChannel) => {
     // The policy of the endpoint the session chose, which `session.ts` resolved from GetEndpoints:
     // a mode without its policy matches no endpoint (see `clientFor`).
     // The dial is handed the certificate its endpoint presented, so the library fetches none through a client of its
@@ -323,6 +336,9 @@ export const OPCUA_LIBRARY_BRIDGE: OpcuaLibraryBridge = {
     // The connect inside the try as well: a dial that reached no server still holds the store built for it.
     try {
       await dial.client.connect(options.endpointUrl);
+      // The endpoints this channel answers, which the library replaces its own with and encrypts a password by, read
+      // before the session is created where the session's rules ask for them.
+      if (admitChannel !== undefined) admitChannel(shapedEndpoints(await dial.client.getEndpoints()));
       session = await dial.client.createSession(identityOf(options));
     } catch (error) {
       await hangUp(dial).catch(() => undefined);

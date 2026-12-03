@@ -119,37 +119,58 @@ export function readEndpointUrl(raw: string): {
  * own policy: captured on the wire against OPC PLC, 2,428 bytes written, the plaintext absent, the
  * token's `encryptionAlgorithm` `rsa-oaep` and the encrypted password 256 bytes. But stock asyncua
  * declares the UserName token's policy as None, and then nothing encrypts it. So the rule reads the
- * EFFECTIVE policy, which is the token's own or the endpoint's where the token's is null
- * (Part 4 7.41), and refuses only an effective None.
+ * EFFECTIVE policy of each UserName token, which is the token's own or the endpoint's where the token's is null
+ * (Part 4 7.41), and refuses where any of them is None.
+ *
+ * EVERY USERNAME TOKEN, NOT THE FIRST. An endpoint may list several UserName tokens, and the library picks the one it
+ * encrypts the password by with its own ranking, not by the order the server lists them in, so the rule cannot know
+ * which one will be used: it holds for every one.
  */
-export function effectiveTokenPolicy(endpoint: OpcuaEndpoint, kind: OpcuaIdentityKind): string | null {
-  if (kind === "anonymous") return null;
-  const token = endpoint.userIdentityTokens.find((candidate) => candidate.tokenType === "UserName");
-  if (token === undefined) return null;
-  return token.securityPolicyUri ?? endpoint.securityPolicyUri;
+export function effectiveTokenPolicies(endpoint: OpcuaEndpoint, kind: OpcuaIdentityKind): readonly string[] {
+  if (kind === "anonymous") return [];
+  return endpoint.userIdentityTokens
+    .filter((token) => token.tokenType === "UserName")
+    .map((token) => token.securityPolicyUri ?? endpoint.securityPolicyUri);
 }
 
-/**
- * The refusal for a credential that would cross the network unprotected, or undefined.
- *
- * Exempt where the credential does not leave the machine or is carried by a tunnel, the rule every
- * provider with a secret follows.
- */
-export function plaintextIdentityRefusal(options: {
+/** What the password rule reads of a connection. */
+interface CredentialChannel {
   readonly host: string;
   readonly tunnelled: boolean;
   readonly mode: OpcuaSecurityMode;
   readonly kind: OpcuaIdentityKind;
-  readonly effectivePolicy: string | null;
-}): string | undefined {
-  if (options.kind === "anonymous") return undefined;
-  if (options.tunnelled || isLoopbackHost(options.host)) return undefined;
-  const channelProtects = options.mode === "SignAndEncrypt";
-  const tokenProtects = options.effectivePolicy !== null && options.effectivePolicy !== OPCUA_POLICY_NONE;
-  if (channelProtects || tokenProtects) return undefined;
+}
+
+/**
+ * Whether the password rule can refuse this connection at all: a username whose channel does not encrypt (None or
+ * Sign), to a host that is not this machine, with no tunnel carrying it. Exempt where the credential does not leave the
+ * machine or is carried by a tunnel, the rule every provider with a secret follows.
+ */
+export function credentialMayCrossUnencrypted(channel: CredentialChannel): boolean {
+  if (channel.kind === "anonymous") return false;
+  if (channel.tunnelled || isLoopbackHost(channel.host)) return false;
+  return channel.mode !== "SignAndEncrypt";
+}
+
+/**
+ * The refusal for a credential that would cross the network unprotected, or undefined: where the rule can refuse
+ * (`credentialMayCrossUnencrypted`) and any UserName token's effective policy is None, or the endpoint lists none. The
+ * sentence names the mode in hand: Sign signs the exchange and does not encrypt it.
+ */
+export function plaintextIdentityRefusal(
+  options: CredentialChannel & { readonly effectivePolicies: readonly string[] },
+): string | undefined {
+  if (!credentialMayCrossUnencrypted(options)) return undefined;
+  const tokenProtects =
+    options.effectivePolicies.length > 0 && options.effectivePolicies.every((policy) => policy !== OPCUA_POLICY_NONE);
+  if (tokenProtects) return undefined;
+  const mode =
+    options.mode === "Sign"
+      ? "the security mode is Sign, which signs the exchange and does not encrypt it,"
+      : "the security mode is None,";
   return (
     "This connection would send its password to a host that is not this machine with nothing encrypting it: " +
-    "the security mode is None and the server's UserName token declares no policy of its own either. " +
+    `${mode} and a UserName token the server lists declares no policy that encrypts the password. ` +
     "Choose Sign and Encrypt under security, or connect through an SSH tunnel."
   );
 }

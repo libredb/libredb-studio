@@ -10,6 +10,8 @@ import type { OpcuaConnectionOptions } from "../../src/connection-options";
 import { OpcuaConfigError, OpcuaUnansweredError } from "../../src/errors";
 import { passThroughEgress } from "../helpers/egress";
 import {
+  OPCUA_CHANNEL_ANSWER_DIFFERS,
+  OPCUA_CHANNEL_ENDPOINT_MISSING,
   openReadOnlySession,
   OPCUA_PKI_ROOT_MISSING,
   OPCUA_TRANSPORT_SETTINGS,
@@ -870,6 +872,105 @@ describe("a password that would cross the network unprotected", () => {
       );
       expect(record.opened).toBe(1);
     }
+  });
+});
+
+/**
+ * THE PASSWORD RULE IS DECIDED ON THE SESSION'S OWN CHANNEL TOO. The library encrypts the password by the endpoints the
+ * session's own channel answers, not by the first dial's answer, so where the rule could refuse, the bridge reads the
+ * endpoints again on that channel and hands them to the session's check (`admitChannel`) before ActivateSession: the
+ * dialled endpoint must be listed, its UserName tokens must pass the rule, and they must state the policies the first
+ * answer stated.
+ */
+describe("the session's own channel before a password is sent", () => {
+  const POLICY = "http://opcfoundation.org/UA/SecurityPolicy#";
+
+  function signed(tokenPolicies: readonly (string | null)[], policy = "Basic256Sha256"): OpcuaEndpoint {
+    return {
+      ...endpoint("Sign", PLC_THUMB),
+      securityPolicyUri: `${POLICY}${policy}`,
+      userIdentityTokens: tokenPolicies.map((tokenPolicy) => ({
+        tokenType: "UserName",
+        securityPolicyUri: tokenPolicy,
+      })),
+    };
+  }
+
+  /** A bridge whose first answer is `first` and whose session's channel answers `channel`, recording what it was asked. */
+  function channelBridge(first: readonly OpcuaEndpoint[], channel: readonly OpcuaEndpoint[]) {
+    const seen = { admitChannelPassed: [] as boolean[], activated: 0 };
+    const library: OpcuaLibraryBridge = {
+      ...bridge(first, fresh()),
+      openSession: async (opened, admitChannel) => {
+        seen.admitChannelPassed.push(admitChannel !== undefined);
+        admitChannel?.(channel);
+        seen.activated += 1;
+        return bridge(first, fresh()).openSession(opened);
+      },
+    };
+    return { library, seen };
+  }
+
+  const remoteUser = (over: Partial<OpcuaConnectionOptions> = {}) =>
+    options({
+      mode: "Sign",
+      identity: "username",
+      user: "reader",
+      password: crypto.randomUUID(),
+      host: "plc.example.net",
+      ...over,
+    });
+
+  test("a password is sent only after the session's own channel states the identity tokens the first answer stated", async () => {
+    const first = [endpoint("None"), signed([null])];
+    const same = channelBridge(first, first);
+    await openReadOnlySession(same.library, remoteUser());
+    expect(same.seen).toEqual({ admitChannelPassed: [true], activated: 1 });
+
+    const cases: [string, readonly OpcuaEndpoint[], string][] = [
+      ["unencrypted", [endpoint("None"), signed([`${POLICY}None`])], "the security mode is Sign"],
+      ["different", [endpoint("None"), signed([`${POLICY}Aes128_Sha256_RsaOaep`])], OPCUA_CHANNEL_ANSWER_DIFFERS],
+      ["missing", [endpoint("None"), signed([null], "Aes128_Sha256_RsaOaep")], OPCUA_CHANNEL_ENDPOINT_MISSING],
+    ];
+    for (const [name, channel, sentence] of cases) {
+      const { library, seen } = channelBridge(first, channel);
+      const refused = await openReadOnlySession(library, remoteUser()).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect({ name, refused: refused instanceof OpcuaConfigError }).toEqual({ name, refused: true });
+      expect((refused as Error).message).toContain(sentence);
+      expect({ name, activated: seen.activated }).toEqual({ name, activated: 0 });
+    }
+  });
+
+  test("an anonymous or encrypted session is not asked to read its channel's endpoints", async () => {
+    const first = [endpoint("None"), signed([null]), { ...signed([null]), securityMode: "SignAndEncrypt" as const }];
+    for (const over of [
+      { identity: "anonymous" as const, user: undefined, password: undefined },
+      { mode: "SignAndEncrypt" as const },
+      { host: "127.0.0.1" },
+      { tunnelled: true },
+    ]) {
+      const { library, seen } = channelBridge(first, []);
+      await openReadOnlySession(library, remoteUser(over));
+      expect({ over, passed: seen.admitChannelPassed }).toEqual({ over, passed: [false] });
+    }
+  });
+
+  test("a refusal the package makes inside a dial passes on as itself", async () => {
+    const own = new OpcuaConfigError(`refused inside the dial ${crypto.randomUUID()}`);
+    const library: OpcuaLibraryBridge = {
+      ...bridge([endpoint("SignAndEncrypt", PLC_THUMB)], fresh()),
+      openSession: async () => {
+        throw own;
+      },
+    };
+    const refused = await openReadOnlySession(library, options()).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refused).toBe(own);
   });
 });
 
