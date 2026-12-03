@@ -21,7 +21,6 @@
  "provider opcua": "1c5c9a6314e98a48b93c0de263666503089447cfd915775c2919272aef0f6b31",
  "provider opensearch": "e432fb3a05f0165aefebfd929018345dd095944d67fd4381f91893d059ec7ad9",
  "provider oracle": "873e48735d95fcd53d99a479ed7f910e59dcfd4d71a7d1d0e8f9cf522ad1d3a1",
- "provider oxia": "b52f3840b2747d87dd82b15834599cdfa4aa43a761f6aa5914b3a259b8b78e9a",
  "provider postgres": "451fff9b3fe34eaa790b66e2ae61e97d55d293727c878ae318fece8cdb236c88",
  "provider prometheus": "a2c60e5f4420a3cfb1ed91fbdca864e06a263f625ed1f1d3efbf573f863477f6",
  "provider redis": "75f7a40b2d7092640f45e8def826cdd4759045a1c83ba2ebebc472cad526021a",

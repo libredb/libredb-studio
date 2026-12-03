@@ -98,8 +98,8 @@ describe("the agent admission's imports", () => {
     }
 
     // The control: a language's own admission reaches its language module, so the check is not vacuous.
-    expect(languageModulesReached("src/lib/db/operations/oxiacli-admission.ts", languages)).toContain(
-      "src/lib/languages/oxiacli/agent-statement.ts",
+    expect(languageModulesReached("src/lib/db/operations/influxql-admission.ts", languages)).toContain(
+      "src/lib/languages/influxql/agent-statement.ts",
     );
   });
 

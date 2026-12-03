@@ -58,7 +58,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   cypher: true,
   rediscli: true,
   etcdctl: true,
-  oxiacli: true,
   s3api: true,
   fsquery: true,
   snmpget: true,

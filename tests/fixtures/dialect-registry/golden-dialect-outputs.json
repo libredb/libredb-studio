@@ -263,18 +263,6 @@
   "selectQuery": "SELECT\n  \"id\",\n  \"name\"\nFROM \"c0\".\"Order\"\"Items\"\nWHERE 1=1\nFETCH FIRST 100 ROWS ONLY",
   "countQuery": "SELECT COUNT(*) AS row_count\nFROM \"c0\".\"Order\"\"Items\""
  },
- "oxia": {
-  "queryLanguage": "json",
-  "queryDialect": "oxia",
-  "tabType": "oxia",
-  "monacoLanguage": "oxia",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "get 'Order\"Items'",
-  "selectQuery": "get 'Order\"Items'\n# list --prefix 'Order\"Items/'\n# range-scan --prefix 'Order\"Items/' --limit 50",
-  "countQuery": null
- },
  "postgres": {
   "queryLanguage": "sql",
   "queryDialect": null,
