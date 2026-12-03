@@ -16,7 +16,6 @@ import { createNetconfAgentClient } from "../../src/agent-client";
 import { NETCONF_AGENT_FAILURE_SENTENCES } from "../../src/agent-read";
 import { NETCONF_AGENT_SENTENCES } from "../../src/agent-statement";
 import { NETCONF_AGENT_WITHHELD } from "../../src/agent-surface";
-import { NETCONF_METADATA_ONLY } from "../../src/agent-withheld";
 import { fingerprintOf } from "../../src/hostkey";
 import type { OpenCall } from "../../src/open";
 import { type DeviceReader, NETCONF_PROVIDER_SENTENCES, netconfProviderImpl } from "../../src/provider";
@@ -215,14 +214,22 @@ describe("an agent-mode session's other surfaces", () => {
     );
   });
 
-  test("the manifest's metadata-only operations are the withheld report's projection, column for column", () => {
-    const operations = manifest.engines[0]?.safeguards.metadataOnly ?? [];
-    expect(
-      Object.entries(NETCONF_METADATA_ONLY).map(([operation, columns]) => ({ operation, columns }) as unknown),
-    ).toEqual(operations.map(({ operation, columns }) => ({ operation, columns }) as unknown));
-    const columns = checkMetadataOnlyColumns(operations as never, [
-      { columns: ["path", "withheld", "nodes"].map((name) => ({ name })) },
-    ]);
-    expect(columns.kind).toBe("read");
+  test("an agent read's answer passes the host's metadata-only check, which every read-only answer of the engine is held to", async () => {
+    // Studio's host holds every read-only execute answer of an engine whose manifest states metadata-only operations to
+    // one of them, column for column (clause M-62), and withholds the whole answer otherwise. An agent read answers the
+    // device's own columns, so a stated operation would withhold every read; the manifest states none.
+    const operations = manifest.engines[0]?.safeguards.metadataOnly ?? null;
+    const { execute } = await opened(AGENT_STATEMENTS);
+    for (const statement of [READ, '{"schema": "ex-if"}']) {
+      // oxlint-disable-next-line no-await-in-loop -- one read at a time.
+      const answer = await execute({ statement, readOnly: { budget: BUDGET } });
+      const held =
+        operations === null ? "unchecked" : checkMetadataOnlyColumns(operations as never, answer.results).kind;
+      expect({ statement, admitted: held === "unchecked" || held === "read" }).toEqual({ statement, admitted: true });
+      for (const result of answer.results) {
+        // oxlint-disable-next-line no-await-in-loop -- one result at a time.
+        await result.close();
+      }
+    }
   });
 });

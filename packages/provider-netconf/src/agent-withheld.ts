@@ -34,7 +34,7 @@
  * element is withheld when the names of its own ancestors and itself end with that chain. Two nodes with one name chain
  * are both withheld whichever one carries the mark; nothing marked is ever missed for a namespace it took on use.
  */
-import { declareMetadataOnly, projectMetadata, type MetadataProjection } from "@libredb/provider-sdk/calls";
+import { projectMetadata, type MetadataProjection } from "@libredb/provider-sdk/calls";
 import type { PathNode } from "./keypath";
 import { READER_LIMITS, type XmlElement } from "./reader-port";
 import { parseYangText, type YangStatement, YangTextError } from "./yangtree";
@@ -122,15 +122,12 @@ export interface NetconfWithheldRow {
   readonly nodes: number;
 }
 
-/** What a withheld node is answered with: its path and reason, never a value (`metadataOnly`'s one operation). */
+/** What a withheld node is reported with: its path and reason, never a value. */
 const NETCONF_WITHHELD_PROJECTION: MetadataProjection<NetconfWithheldRow> = Object.freeze([
   { column: "path", kind: "name", read: (row: NetconfWithheldRow) => row.path },
   { column: "withheld", kind: "name", read: (row: NetconfWithheldRow) => row.kind },
   { column: "nodes", kind: "count", read: (row: NetconfWithheldRow) => row.nodes },
 ]);
-
-/** What `ProviderCapabilities.metadataOnly` states for NETCONF: the withheld report's columns and kinds. */
-export const NETCONF_METADATA_ONLY = declareMetadataOnly({ withheld: NETCONF_WITHHELD_PROJECTION });
 
 /** The text a withheld node's place in an answer holds: never its value. */
 export const WITHHELD_CELL = "[withheld]";

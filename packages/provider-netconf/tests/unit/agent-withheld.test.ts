@@ -6,7 +6,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   MAX_TYPE_DERIVATION,
-  NETCONF_METADATA_ONLY,
   NETCONF_SCHEMA_BUDGET,
   NETCONF_WITHHELD_MODULES,
   NETCONF_WITHHELD_REASONS,
@@ -648,13 +647,6 @@ describe("the withheld report", () => {
     );
     expect(withheldWarning(rows[1] as never)).toStartWith("keystore is withheld from agent mode (ietf-keystore):");
     expect(() => withheldRows([{ path: "x".repeat(513), kind: "crypt-hash" }])).toThrow(MetadataProjectionError);
-    expect(NETCONF_METADATA_ONLY).toEqual({
-      withheld: [
-        { column: "path", kind: "name" },
-        { column: "withheld", kind: "name" },
-        { column: "nodes", kind: "count" },
-      ],
-    });
   });
 
   test("the shared sentence names every kind by its own identifier", () => {

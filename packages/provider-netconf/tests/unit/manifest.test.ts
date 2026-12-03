@@ -54,12 +54,15 @@ describe("the manifest", () => {
     // and its presentation, the editor write path's proof, which names the package's own request builder, and its
     // statement language, which the legacy language leg stated in code, and the tree click's request, which the legacy
     // generator wrote in code. The connection, the host key pin it declares
-    // for itself and the SSH tunnel's offer included, is the declaration's own.
+    // for itself and the SSH tunnel's offer included, is the declaration's own. The metadata-only operations are not:
+    // the legacy declaration stated the withheld report's columns, which no legacy read was held to, and Studio's host
+    // holds a package's every read-only answer to them, which would withhold every agent read.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/editor/dialect/requestFunctions (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
+      "/safeguards/metadataOnly",
       "/safeguards/writePaths/editor/proof/module",
       "/statementLanguageData",
     ]);

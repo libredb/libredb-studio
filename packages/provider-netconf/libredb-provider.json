@@ -580,25 +580,7 @@
             "proof": null
           }
         },
-        "metadataOnly": [
-          {
-            "operation": "withheld",
-            "columns": [
-              {
-                "column": "path",
-                "kind": "name"
-              },
-              {
-                "column": "withheld",
-                "kind": "name"
-              },
-              {
-                "column": "nodes",
-                "kind": "count"
-              }
-            ]
-          }
-        ],
+        "metadataOnly": null,
         "inlineEditRefusedColumns": null
       },
       "objects": {
