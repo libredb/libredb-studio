@@ -5,6 +5,17 @@ import path from "path";
 import { type DatabaseConnection, LITERAL_SEED_FILE } from "@/lib/types";
 import type { ManagedConnection } from "@/lib/seed/types";
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
+import { randomUUID } from "node:crypto";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
+import {
+  admittedFor,
+  admittedManifest,
+  packageRow,
+  withCatalog,
+  withOperatorOnlyFields,
+} from "../../helpers/package-catalog";
 import {
   admittedConnection,
   grantedSnapshot,
@@ -295,9 +306,9 @@ describe("resolve-connection", () => {
     const conn = {
       id: "user-plant",
       name: "User Plant",
-      type: "opcua",
-      host: "opc.tcp://plc.ornek.net:4840/",
-      agentReadRoots: ["nsu=urn:plant;s=Line1"],
+      type: LEGACY_STAND_IN.type,
+      host: "plant.ornek.net",
+      agentReadRoots: [`root-${randomUUID()}`],
       createdAt: new Date(),
     } as DatabaseConnection;
     const refused = resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
@@ -314,8 +325,8 @@ describe("resolve-connection", () => {
     const conn = {
       id: "user-plant",
       name: "User Plant",
-      host: "opc.tcp://plc.ornek.net:4840/",
-      agentReadRoots: ["nsu=urn:plant;s=Line1"],
+      host: "plant.ornek.net",
+      agentReadRoots: [`root-${randomUUID()}`],
       createdAt: new Date(),
     } as unknown as DatabaseConnection;
     await expect(
@@ -346,47 +357,67 @@ describe("resolve-connection", () => {
   });
 
   /**
-   * OPC UA's policy URI and client certificate and private key paths are fields OPC UA declares for itself with no
-   * dialog, set only by the operator's seed file, so an inline OPC UA connection that sets one is refused by name with
-   * core's one sentence; `null` and an empty string are set too. A connection of another engine is not refused for it:
-   * no provider of that engine is handed the name.
+   * A planted package engine declares three fields for itself with no dialog, set only by the operator's seed file, so
+   * an inline connection of that engine that sets one is refused by name with core's one sentence; `null` and an empty
+   * string are set too. A connection of another engine, the stand-in's, is not refused for it: no provider of that
+   * engine is handed the name.
    */
-  for (const field of ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"] as const) {
+  const OPERATOR_ONLY_ENGINE = "acmeinlineonly";
+  const OPERATOR_ONLY_FIELDS = ["acmePolicyNote", "acmeCertificatePath", "acmeKeyPath"] as const;
+  const operatorOnlyCatalog = () => {
+    const pkg = admittedFor(
+      `${OPERATOR_ONLY_ENGINE}-pkg`,
+      admittedManifest(OPERATOR_ONLY_ENGINE, withOperatorOnlyFields(OPERATOR_ONLY_FIELDS)),
+    );
+    const granted = OPERATOR_ONLY_FIELDS.map((field) => ({ field, class: "identity" as const }));
+    return composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([
+        packageRow(pkg, OPERATOR_ONLY_ENGINE, { connectionFieldClasses: granted }),
+      ]),
+    );
+  };
+  for (const field of OPERATOR_ONLY_FIELDS) {
     const sentence = `${field} is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove ${field} from this connection.`;
-    const written =
-      field === "securityPolicyUri" ? "http://opcfoundation.org/UA/SecurityPolicy#None" : "/run/secrets/c.pem";
-    it(`refuses an inline opcua connection that sets ${field}, which only an operator's seed file sets`, async () => {
+    const written = `value-${randomUUID()}`;
+    it(`refuses an inline connection that sets ${field}, a field its engine declares that only an operator's seed file sets`, async () => {
       for (const value of [written, "", null]) {
         const conn = {
-          id: "user-opcua",
-          name: "User Plant",
-          type: "opcua",
-          host: "opc.tcp://plc.ornek.net:4840/",
+          id: "user-planted",
+          name: "User Planted",
+          type: OPERATOR_ONLY_ENGINE,
+          host: "planted.ornek.net",
           [field]: value,
           createdAt: new Date(),
         } as unknown as DatabaseConnection;
         // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next request.
-        const refused = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
-          () => null,
-          (error: unknown) => error,
+        const refused = await withCatalog(operatorOnlyCatalog(), () =>
+          resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
+            () => null,
+            (error: unknown) => error,
+          ),
         );
         expect(refused).toBeInstanceOf(SeedConnectionError);
         expect(refused).toMatchObject({ statusCode: 400, message: sentence });
       }
     });
 
-    it(`an inline connection of another engine that sets ${field}, a field OPC UA declares, is not refused for it, and its provider is handed none`, async () => {
+    it(`an inline connection of another engine that sets ${field}, a field another engine declares, is not refused for it, and its provider is handed none`, async () => {
       const conn = {
-        id: "user-postgres",
-        name: "User PG",
-        type: "postgres",
+        id: "user-stand-in",
+        name: "User Stand-in",
+        type: LEGACY_STAND_IN.type,
         host: "db.ornek.net",
         [field]: written,
         createdAt: new Date(),
       } as unknown as DatabaseConnection;
-      const { connection } = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
-      expect(connection.type).toBe("postgres");
-      expect(providerFields("postgres")).not.toContain(field);
+      const { connection, fields } = await withCatalog(operatorOnlyCatalog(), async () => {
+        const resolved = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
+        return { connection: resolved.connection, fields: providerFields(LEGACY_STAND_IN.type) };
+      });
+      expect(connection.type).toBe(LEGACY_STAND_IN.type);
+      expect(fields).not.toContain(field);
     });
   }
 
@@ -394,13 +425,19 @@ describe("resolve-connection", () => {
     const conn = {
       id: "user-plant",
       name: "User Plant",
-      host: "opc.tcp://plc.ornek.net:4840/",
-      clientPrivateKeyPath: "/run/secrets/client.key",
+      host: "plant.ornek.net",
+      acmeKeyPath: "/run/secrets/client.key",
       createdAt: new Date(),
     } as unknown as DatabaseConnection;
-    const refused = resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
-    await expect(refused).rejects.toBeInstanceOf(UnknownProviderError);
-    await expect(refused).rejects.toMatchObject({ reason: "absent", message: ABSENT_TYPE_SENTENCE });
+    // Settled by a plain await inside the catalog's lifetime, then asserted.
+    const refused = await withCatalog(operatorOnlyCatalog(), () =>
+      resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
+        () => null,
+        (error: unknown) => error,
+      ),
+    );
+    expect(refused).toBeInstanceOf(UnknownProviderError);
+    expect(refused).toMatchObject({ reason: "absent", message: ABSENT_TYPE_SENTENCE });
   });
 
   it("resolves a seed id claim from the file, discarding seed-only fields the caller's copy carries", async () => {
@@ -409,18 +446,17 @@ describe("resolve-connection", () => {
       name: "Claimed",
       type: "postgres",
       host: "db.ornek.net",
-      securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#None",
-      clientCertificatePath: "/run/secrets/client.pem",
-      clientPrivateKeyPath: "/run/secrets/client.key",
+      acmePolicyNote: `note-${randomUUID()}`,
+      acmeCertificatePath: "/run/secrets/client.pem",
+      acmeKeyPath: "/run/secrets/client.key",
       createdAt: new Date(),
     } as unknown as DatabaseConnection;
-    const { connection: resolved } = await resolveServedConnection(
-      { connection: claimed },
-      { role: "user", username: "test" },
+    const { connection: resolved } = await withCatalog(operatorOnlyCatalog(), () =>
+      resolveServedConnection({ connection: claimed }, { role: "user", username: "test" }),
     );
     const result = resolved as unknown as Readonly<Record<string, unknown>>;
     expect(result.id).toBe("seed:everyone");
-    expect([result.securityPolicyUri, result.clientCertificatePath, result.clientPrivateKeyPath]).toEqual([
+    expect([result.acmePolicyNote, result.acmeCertificatePath, result.acmeKeyPath]).toEqual([
       undefined,
       undefined,
       undefined,

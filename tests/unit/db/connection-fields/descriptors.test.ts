@@ -20,9 +20,9 @@ import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connecti
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { engineConnectionForm } from "@/lib/db-ui-config";
-import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
 import { DECLARING_ENGINE, declaredFieldsCatalog } from "../../../helpers/planted-declared-fields";
+import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
 
 /**
  * Every core field a published engine takes: the bundled declarations' and the listed provider packages' manifests',
@@ -247,8 +247,14 @@ describe("the connection form layout", () => {
       takesPort: true,
       takesInsecureAuthConsent: false,
     });
-    // OPC UA's form as the dialog composes it, with the descriptors of the fields it declares for itself.
-    expect(connectionFormLayout(engineConnectionForm(bundledClientCatalog(), "opcua"), {})).toMatchObject({
+    // A planted package engine whose form lists no port, as the dialog composes it from its catalog entry.
+    const noPort = plantedClientCatalog(["acmenoportform"], [], {
+      acmenoportform: (engine) => {
+        engine.connection.fields = (engine.connection.fields as string[]).filter((field) => field !== "port");
+        engine.connection.defaults = {};
+      },
+    }).client;
+    expect(connectionFormLayout(engineConnectionForm(noPort, "acmenoportform"), {})).toMatchObject({
       takesPort: false,
     });
     expect(connectionFormLayout(CONNECTION_FORM.db2, {})).toMatchObject({ takesInsecureAuthConsent: true });

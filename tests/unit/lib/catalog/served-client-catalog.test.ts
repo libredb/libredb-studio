@@ -57,7 +57,9 @@ import {
 } from "../../../helpers/package-catalog";
 import { agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+import { censusOf } from "../../../helpers/engine-census";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
 /** The showcase order the distribution states. */
@@ -410,22 +412,14 @@ describe("served client catalog", () => {
       { field: "ungrantedNote", class: "secret" },
       { field: "tenantPhrase", class: "secret" },
     ]);
-    // NETCONF's host key pin, OPC UA's security mode, server certificate pin, security policy URI and client
-    // certificate and private key paths, and Oxia's data servers, granted by their register rows; no other bundled
-    // engine declares a field.
-    const bundled: Record<string, readonly { field: string; class: string }[]> = {
-      netconf: [{ field: "hostKeyFingerprint", class: "identity" }],
-      opcua: [
-        { field: "securityMode", class: "identity" },
-        { field: "serverCertificateThumbprint", class: "identity" },
-        { field: "securityPolicyUri", class: "identity" },
-        { field: "clientCertificatePath", class: "identity" },
-        { field: "clientPrivateKeyPath", class: "identity" },
-      ],
-      oxia: [{ field: "dataServers", class: "identity" }],
-    };
+    // Each legacy engine's fields its declaration declares for itself, granted by its register row at the classes its
+    // census states; no other bundled engine declares a field.
+    const legacy = new Set<string>(legacyEngineIds());
     for (const engine of read.engines.filter(({ id }) => id !== "acmecatfields")) {
-      expect<unknown>([engine.id, engine.grants.connectionFieldClasses]).toEqual([engine.id, bundled[engine.id] ?? []]);
+      const bundled = legacy.has(engine.id)
+        ? censusOf(engine.id).declaredFields.map(({ field, class: fieldClass }) => ({ field, class: fieldClass }))
+        : [];
+      expect<unknown>([engine.id, engine.grants.connectionFieldClasses]).toEqual([engine.id, bundled]);
     }
   });
 

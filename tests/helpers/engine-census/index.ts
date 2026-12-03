@@ -473,6 +473,28 @@ export interface EngineCensus {
    * (tests/unit/db/compatibility.test.ts).
    */
   readonly wireCompatibleComposeServices: Readonly<Record<string, string>>;
+  /**
+   * Each field the engine's declaration declares for itself, in declaration order, with the class its register row
+   * grants it and the dialog control it is drawn with, null where the dialog draws none and only an operator's seed file
+   * sets it; empty where it declares none (tests/unit/db/grant-register-legacy-rows.test.ts,
+   * tests/unit/lib/catalog/served-client-catalog.test.ts, tests/unit/lib/db/stored-field-classes.test.ts,
+   * tests/unit/lib/db/connection-form-of.test.ts, tests/unit/agent-connection-eligibility.test.ts).
+   */
+  readonly declaredFields: readonly {
+    readonly field: string;
+    readonly class: "public" | "identity" | "secret";
+    readonly control: "select" | "text" | null;
+  }[];
+  /**
+   * Whether the engine's register row bounds agent and MCP reads by a seed's read roots (`readRootsRequired`)
+   * (tests/unit/db/compatibility.test.ts).
+   */
+  readonly readsBeneathRoots: boolean;
+  /**
+   * The connection fields the engine's register row grants as naming a file on Studio's own host that its provider
+   * reads (`hostPathFields`), empty where it grants none (tests/unit/db/compatibility.test.ts).
+   */
+  readonly hostPathFields: readonly string[];
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -542,6 +564,9 @@ const KEYS = {
   commitKeyword: true,
   grammarFunctionModule: true,
   wireCompatibleComposeServices: true,
+  declaredFields: true,
+  readsBeneathRoots: true,
+  hostPathFields: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

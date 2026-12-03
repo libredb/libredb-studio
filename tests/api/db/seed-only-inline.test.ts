@@ -16,6 +16,8 @@ import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import {
   admittedFor,
   admittedManifest,
@@ -23,6 +25,7 @@ import {
   hostPathGrants,
   PLANTED_HOST_PATH_FIELDS,
   withCatalog,
+  withEngineRecord,
   withHostPathFields,
 } from "../../helpers/package-catalog";
 
@@ -57,18 +60,30 @@ afterAll(() => {
 });
 
 describe("Test Connection refuses an inline connection that sets a seed-only field, before any provider is built", () => {
-  for (const field of ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"] as const) {
-    test(`an inline OPC UA connection carrying ${field} answers 400 with the field's sentence, and no provider is built`, async () => {
+  /**
+   * The stand-in's record, crafted to declare three fields for itself with no dialog, which only an operator's seed file
+   * sets (`connection.operatorOnlyFields`, the list the resolve reads).
+   */
+  const OPERATOR_ONLY_FIELDS = ["acmePolicyNote", "acmeCertificatePath", "acmeKeyPath"] as const;
+  const crafted = () =>
+    withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), LEGACY_STAND_IN.type, (engine) => ({
+      ...engine,
+      connection: Object.freeze({ ...engine.connection, operatorOnlyFields: Object.freeze([...OPERATOR_ONLY_FIELDS]) }),
+    }));
+
+  for (const field of OPERATOR_ONLY_FIELDS) {
+    test(`an inline connection carrying a seed-only field ${field} answers 400 with the field's sentence, and no provider is built`, async () => {
       const connection = {
-        id: "inline-plant",
-        name: "Plant",
-        type: "opcua",
-        host: "opc.tcp://127.0.0.1:1/",
-        [field]:
-          field === "securityPolicyUri" ? "http://opcfoundation.org/UA/SecurityPolicy#None" : join(workDir, "c.pem"),
+        id: "inline-planted",
+        name: "Planted",
+        type: LEGACY_STAND_IN.type,
+        host: "127.0.0.1",
+        [field]: join(workDir, "c.pem"),
       };
-      const response = await testConnectionPost(
-        createMockRequest("/api/db/test-connection", { method: "POST", body: { connection } }) as never,
+      const response = await withCatalog(crafted(), () =>
+        testConnectionPost(
+          createMockRequest("/api/db/test-connection", { method: "POST", body: { connection } }) as never,
+        ),
       );
       expect(response.status).toBe(400);
       expect(await parseResponseJSON<Record<string, unknown>>(response)).toMatchObject({
@@ -80,9 +95,11 @@ describe("Test Connection refuses an inline connection that sets a seed-only fie
   }
 
   test("the same inline connection without the seed-only fields reaches the factory", async () => {
-    const connection = { id: "inline-plant", name: "Plant", type: "opcua", host: "opc.tcp://127.0.0.1:1/" };
-    await testConnectionPost(
-      createMockRequest("/api/db/test-connection", { method: "POST", body: { connection } }) as never,
+    const connection = { id: "inline-planted", name: "Planted", type: LEGACY_STAND_IN.type, host: "127.0.0.1" };
+    await withCatalog(crafted(), () =>
+      testConnectionPost(
+        createMockRequest("/api/db/test-connection", { method: "POST", body: { connection } }) as never,
+      ),
     );
     expect(mockOpenEngineOnce).toHaveBeenCalledTimes(1);
   });

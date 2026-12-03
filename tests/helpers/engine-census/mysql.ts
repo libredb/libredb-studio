@@ -97,4 +97,7 @@ export const census = {
     OceanBase: "oceanbase",
     SingleStore: "singlestore",
   },
+  declaredFields: [],
+  readsBeneathRoots: false,
+  hostPathFields: [],
 } satisfies EngineCensus;

@@ -101,13 +101,6 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
 
   test("rows keep today's lists, in order", () => {
     expect(CONNECTION_FIELDS.postgres).toEqual(["host", "port", "user", "password", "database"]);
-    expect(CONNECTION_FIELDS.opcua).toEqual([
-      "host",
-      "user",
-      "password",
-      "securityMode",
-      "serverCertificateThumbprint",
-    ]);
     expect(CONNECTION_FIELDS.libredb).toEqual(["database"]);
   });
 
@@ -202,8 +195,15 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
     expect(seedOnlyProjectionRefusal(elasticsearch, "{type}$&", "opensearch")).toStartWith(
       'Seed connection "{type}$&" of type "opensearch" carries an Elasticsearch API key pair.',
     );
-    expect(() => seedOnlyProjectionRefusal(SEED_ONLY_FIELDS.opcua as SeedOnlyFields, "seed-one", "postgres")).toThrow(
-      "The seed-only fields securityMode, serverCertificateThumbprint, securityPolicyUri, clientCertificatePath, clientPrivateKeyPath declare no projection refusal",
+    // A row that declares no projection refusal is refused by its fields' names when one is asked of it.
+    const unprojected: SeedOnlyFields = {
+      fields: ["acmeNoteOne", "acmeNoteTwo"] as unknown as SeedOnlyFields["fields"],
+      kind: "each",
+      refusal: "{field} is planted only.",
+      projectionRefusal: null,
+    };
+    expect(() => seedOnlyProjectionRefusal(unprojected, "seed-one", "postgres")).toThrow(
+      "The seed-only fields acmeNoteOne, acmeNoteTwo declare no projection refusal",
     );
   });
 

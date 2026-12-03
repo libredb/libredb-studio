@@ -24,7 +24,9 @@ import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-for
 import { typeIdRow } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
+import { censusOf } from "../../../helpers/engine-census";
 import { withDialogFacts } from "../../../helpers/package-catalog";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import {
   DECLARED_FIELD_NAMES,
@@ -304,18 +306,20 @@ describe("a field an engine declares for itself", () => {
   });
 
   test("a shipped engine's composed form declares exactly the fields its declaration declares, each at its granted class", () => {
-    const own: Record<string, { readonly classes: Record<string, string>; readonly controls: Record<string, string> }> =
-      {
-        netconf: { classes: { hostKeyFingerprint: "identity" }, controls: { hostKeyFingerprint: "text" } },
-        opcua: {
-          classes: { securityMode: "identity", serverCertificateThumbprint: "identity" },
-          controls: { securityMode: "select", serverCertificateThumbprint: "text" },
-        },
-        oxia: { classes: { dataServers: "identity" }, controls: { dataServers: "text" } },
+    // Each legacy engine's census states the fields its declaration declares for itself; the form holds the ones the
+    // dialog draws, each with its control and its granted class.
+    const legacy = new Set<string>(legacyEngineIds());
+    const own = (id: string) => {
+      const drawn = legacy.has(id) ? censusOf(id).declaredFields.filter(({ control }) => control !== null) : [];
+      if (drawn.length === 0) return undefined;
+      return {
+        classes: Object.fromEntries(drawn.map(({ field, class: fieldClass }) => [field, fieldClass])),
+        controls: Object.fromEntries(drawn.map(({ field, control }) => [field, control])),
       };
+    };
     for (const engine of bundledClientCatalog().engines) {
       const form = connectionFormOf(engine);
-      const expected = own[engine.id];
+      const expected = own(engine.id);
       if (expected === undefined) {
         expect([engine.id, form.declaredFields, form.fieldClasses]).toEqual([engine.id, undefined, undefined]);
         continue;

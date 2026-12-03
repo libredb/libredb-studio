@@ -32,6 +32,8 @@ import {
 import { declaredFieldNames } from "@/lib/catalog/client-catalog";
 import { PLANTED_FIRST_ORDER, PLANTED_SAMPLE_PATH, plantDeclaredSample } from "../helpers/planted-declared-sample";
 import { bundledClientCatalog } from "../helpers/bundled-client-catalog";
+import { censusOf } from "../helpers/engine-census";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 import { DECLARED_FIELD_NAMES, DECLARING_ENGINE, declaredFieldsCatalog } from "../helpers/planted-declared-fields";
 
 /** A seed descriptor as `GET /api/connections/managed` serializes it. */
@@ -525,15 +527,17 @@ describe("a field an engine declares for itself decides where a connection reach
 
   test("every shipped engine's connection keeps its resolution key", () => {
     const bundled = bundledClientCatalog();
-    // NETCONF, OPC UA and Oxia declare fields of their own, which their key reads as a fourth group; every other
-    // shipped engine declares none.
-    const ownFields: Record<string, readonly string[]> = {
-      netconf: ["hostKeyFingerprint"],
-      opcua: ["securityMode", "serverCertificateThumbprint"],
-      oxia: ["dataServers"],
-    };
+    // An engine that declares fields of its own, the ones the dialog draws as each legacy engine's census states them,
+    // has its key read them as a fourth group; every other shipped engine declares none.
+    const legacy = new Set<string>(legacyEngineIds());
+    const ownFields = (id: string) =>
+      legacy.has(id)
+        ? censusOf(id)
+            .declaredFields.filter(({ control }) => control !== null)
+            .map(({ field }) => field)
+        : [];
     for (const engine of bundled.engines) {
-      expect([engine.id, declaredFieldNames(bundled, engine.id)]).toEqual([engine.id, ownFields[engine.id] ?? []]);
+      expect([engine.id, declaredFieldNames(bundled, engine.id)]).toEqual([engine.id, ownFields(engine.id)]);
     }
     // With no declared field the key is core's three groups, as it was before any engine could declare one.
     const postgres = { ...declaring, type: "postgres", database: "sales" } as DatabaseConnection;

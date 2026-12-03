@@ -8,6 +8,8 @@
 import { describe, expect, test } from "bun:test";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
+import { CONNECTION_FIELDS, SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { assertTunnelRecordIsPlainData, providerConnection, providerFields } from "@/lib/db/provider-connection";
@@ -27,6 +29,7 @@ import {
 } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
 import { withEngineRecord } from "../../../helpers/package-catalog";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const TUNNEL_MARKER_ONE = "not-a-real-tunnel-marker-7f3a";
 const TUNNEL_MARKER_TWO = "not-a-real-tunnel-marker-91c2";
@@ -331,7 +334,15 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     },
   );
   test("hands a provider only its engine's received fields and core's markers", () => {
-    for (const type of ["postgres", "opcua"] as const) {
+    // Beside PostgreSQL, which declares no field of its own, the first legacy engine whose connection fields hold one it
+    // declares for itself, read at run time by that property: the bundled tables `providerFields` reads.
+    const declaring = legacyEngineIds().find((id) =>
+      BUNDLED_DECLARED_FIELDS[id].some(({ name }) => (CONNECTION_FIELDS[id] as readonly string[]).includes(name)),
+    );
+    if (declaring === undefined) {
+      throw new Error("no legacy engine's connection fields hold a field it declares for itself");
+    }
+    for (const type of ["postgres", declaring] as const) {
       const given: Record<string | symbol, unknown> = {
         ...CENSUS_CONNECTION[type],
         agentUser: "agent_ro",
@@ -353,31 +364,19 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     }
   });
 
+  test("a provider is handed every field its engine's seed-only row names", () => {
+    // A field only the operator's seed file sets, which the engine's dialog may draw or not: read for every legacy
+    // engine from the bundled table `providerFields` reads.
+    for (const type of legacyEngineIds()) {
+      const fields: readonly string[] = providerFields(type);
+      for (const field of SEED_ONLY_FIELDS[type]?.fields ?? []) {
+        expect([type, field, fields.includes(field)]).toEqual([type, field, true]);
+      }
+    }
+  });
+
   test("a provider is handed the read roots only where its engine's grant holds agent and MCP reads to them", () => {
-    // OPC UA's grant states the claim: its list is the one the base handed, element for element, the roots in the
-    // place its seed-only row held them.
-    expect(providerFields("opcua")).toEqual([
-      "host",
-      "user",
-      "password",
-      "securityMode",
-      "serverCertificateThumbprint",
-      "securityPolicyUri",
-      "clientCertificatePath",
-      "clientPrivateKeyPath",
-      "agentReadRoots",
-      "port",
-      "id",
-      "name",
-      "type",
-      "queryTimeout",
-      "readOnly",
-      "managed",
-      "seedId",
-    ]);
-    const roots = ["nsu=urn:plant;s=Line1"];
-    const plant = { ...censusConnection("opcua"), agentReadRoots: roots };
-    expect(providerConnection(plant).agentReadRoots).toEqual(roots);
+    const roots = [`root-${crypto.randomUUID()}`];
     // PostgreSQL's grant does not: neither its list nor its connection holds the member.
     expect(providerFields("postgres")).not.toContain("agentReadRoots");
     const store = { ...censusConnection("postgres"), agentReadRoots: roots };

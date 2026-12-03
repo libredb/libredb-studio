@@ -112,4 +112,7 @@ export const census = {
   commitKeyword: "COMMIT",
   grammarFunctionModule: null,
   wireCompatibleComposeServices: {},
+  declaredFields: [],
+  readsBeneathRoots: false,
+  hostPathFields: [],
 } satisfies EngineCensus;

@@ -39,6 +39,17 @@ import { SEED_CONFIG_UNREADABLE_REASON } from "@/hooks/use-connection-payload";
 import { postgresService, writeDiscoveryExport, type DiscoveryExportFixture } from "../../helpers/discovery-fixture";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
 import { admittedConnection, grantedSnapshot, WRITE_CREDENTIAL } from "../../helpers/governance/granted-snapshot";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
+import {
+  admittedFor,
+  admittedManifest,
+  packageRow,
+  withCatalog,
+  withEngineRecord,
+  withOperatorOnlyFields,
+} from "../../helpers/package-catalog";
 
 /*
   A sample path that runs through a regular file is a path the admission cannot check on POSIX, which reports it as
@@ -87,15 +98,16 @@ describe("GET /api/connections/managed", () => {
 
   // Read roots bind what agent mode and MCP read, and a run resolves them from the file on the server, so the browser's
   // copy of a seed never holds them and a Duplicate never copies them into a connection of the user's own.
-  it("never lists an OPC UA seed's read roots, managed or unmanaged", async () => {
+  // Held on the stand-in's record, crafted so its grant reads the roots, the only engine a seed may declare them on.
+  it("never lists a seed's read roots, managed or unmanaged", async () => {
     const origPath = process.env.SEED_CONFIG_PATH;
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-seed-roots-"));
     const file = path.join(dir, "seed-connections.json");
     const plant = {
-      type: "opcua",
-      host: "opc.tcp://plc.ornek.net:4840/",
+      type: LEGACY_STAND_IN.type,
+      host: "db.ornek.net",
       roles: ["*"],
-      agentReadRoots: ["nsu=urn:plant;s=Line1", "i=2256"],
+      agentReadRoots: [`root-${randomUUID()}`, `root-${randomUUID()}`],
     };
     writeFileSync(
       file,
@@ -110,7 +122,13 @@ describe("GET /api/connections/managed", () => {
     process.env.SEED_CONFIG_PATH = file;
     resetCache();
     try {
-      const res = await GET();
+      const res = await withCatalog(
+        withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), LEGACY_STAND_IN.type, (engine) => ({
+          ...engine,
+          grants: Object.freeze({ ...engine.grants, readRootsRequired: true }),
+        })),
+        () => GET(),
+      );
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.connections.map((conn: { seedId: string }) => conn.seedId)).toEqual(["plant-a", "plant-b"]);
@@ -122,19 +140,32 @@ describe("GET /api/connections/managed", () => {
     }
   });
 
-  // The policy URI and the client certificate and key paths are seed-only fields a connection a browser supplies cannot
-  // set, so the browser's copy never holds them and a Duplicate of an unmanaged seed never carries them inline.
-  it("never lists an OPC UA seed's policy URI, certificate path or key path, managed or unmanaged", async () => {
+  // The fields an engine declares for itself with no dialog are seed-only fields a connection a browser supplies cannot
+  // set, so the browser's copy never holds them and a Duplicate of an unmanaged seed never carries them inline. Held on
+  // a planted package engine that declares three.
+  it("never lists a seed's fields its engine declares with no dialog, managed or unmanaged", async () => {
     const origPath = process.env.SEED_CONFIG_PATH;
     const dir = mkdtempSync(path.join(tmpdir(), "libredb-seed-identity-"));
     const file = path.join(dir, "seed-connections.json");
+    const engineId = "acmemanagedonly";
+    const fields = ["acmePolicyNote", "acmeCertificatePath", "acmeKeyPath"];
+    const pkg = admittedFor(`${engineId}-pkg`, admittedManifest(engineId, withOperatorOnlyFields(fields)));
+    const catalog = composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([
+        packageRow(pkg, engineId, {
+          connectionFieldClasses: fields.map((field) => ({ field, class: "identity" as const })),
+        }),
+      ]),
+    );
     const plant = {
-      type: "opcua",
-      host: "opc.tcp://plc.ornek.net:4840/",
+      type: engineId,
+      host: "planted.ornek.net",
       roles: ["*"],
-      securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
-      clientCertificatePath: path.join(dir, "client.pem"),
-      clientPrivateKeyPath: path.join(dir, "client.key"),
+      acmePolicyNote: `note-${randomUUID()}`,
+      acmeCertificatePath: path.join(dir, "client.pem"),
+      acmeKeyPath: path.join(dir, "client.key"),
     };
     writeFileSync(
       file,
@@ -149,12 +180,12 @@ describe("GET /api/connections/managed", () => {
     process.env.SEED_CONFIG_PATH = file;
     resetCache();
     try {
-      const res = await GET();
+      const res = await withCatalog(catalog, () => GET());
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.connections.map((conn: { seedId: string }) => conn.seedId)).toEqual(["plant-a", "plant-b"]);
       for (const conn of data.connections) {
-        for (const field of ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"]) {
+        for (const field of fields) {
           expect([conn.seedId, field, field in conn]).toEqual([conn.seedId, field, false]);
         }
       }

@@ -74,4 +74,7 @@ export const census = {
     leaf: "@/lib/languages/rediscli/command-text",
   },
   wireCompatibleComposeServices: { Valkey: "valkey", DragonflyDB: "dragonfly", KeyDB: "keydb", Garnet: "garnet" },
+  declaredFields: [],
+  readsBeneathRoots: false,
+  hostPathFields: [],
 } satisfies EngineCensus;

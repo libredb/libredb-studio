@@ -36,6 +36,7 @@ import {
   snowflakeHostIdentity,
 } from "@/lib/db/providers/sql/snowflake/account-host";
 import type { DatabaseType } from "@/lib/types";
+import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { fixtureEngineDeclaration } from "../../../helpers/fixture-engine-declaration";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
@@ -480,33 +481,30 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
   });
 
   test("a form entry for a field the connection dialog does not draw is refused by name when its form is composed", () => {
-    const opcua = formOf("opcua");
-    // OPC UA's own declared fields its dialog draws, which its entry's labels, hints and options name: the names the
-    // browser's record lists, so a field OPC UA declares with no dialog is none of them.
-    const declared = BUNDLED_DECLARED_FIELDS.opcua.filter(({ dialog }) => dialog !== null).map(({ name }) => name);
-    // A field set only by the operator's seed file, which the SDK's validator refuses in a dialog entry of an admitted
-    // declaration.
+    // The stand-in's entry, naming a field it does not take: a planted name, declared with no dialog by no engine the
+    // stand-in's form draws, which the SDK's validator refuses in a dialog entry of an admitted declaration.
+    const type = LEGACY_STAND_IN.type as BundledEngineId;
+    const base = formOf(type);
+    const undrawn = "acmeHostNote";
     const entries: readonly ConnectionFormEntry[] = [
-      { ...opcua, dialog: { ...opcua.dialog, hints: [{ field: "clientCertificatePath", text: "A path." }] } },
-      { ...opcua, dialog: { ...opcua.dialog, order: ["host", "clientCertificatePath"] } },
+      { ...base, dialog: { ...base.dialog, hints: [{ field: undrawn, text: "A note." }] } },
+      { ...base, dialog: { ...base.dialog, order: ["host", undrawn] } },
       {
-        ...opcua,
+        ...base,
         dialog: {
-          ...opcua.dialog,
-          shownWhen: [{ field: "host", when: { field: "clientCertificatePath", equals: "x" } }],
+          ...base.dialog,
+          shownWhen: [{ field: "host", when: { field: undrawn, equals: "x" } }],
         },
       },
       {
-        ...opcua,
-        fieldRules: [
-          { field: "clientCertificatePath", required: "Enter it.", format: null, charRange: null, check: null },
-        ],
+        ...base,
+        fieldRules: [{ field: undrawn, required: "Enter it.", format: null, charRange: null, check: null }],
       },
     ];
 
     for (const entry of entries) {
-      expect(() => composeConnectionForm("opcua", entry, CONNECTION_FORM_FUNCTIONS, declared)).toThrow(
-        "opcua declares a connection form entry for clientCertificatePath, which Studio's connection dialog does not draw.",
+      expect(() => composeConnectionForm(type, entry, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
+        `${type} declares a connection form entry for ${undrawn}, which Studio's connection dialog does not draw.`,
       );
     }
   });

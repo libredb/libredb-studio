@@ -76,6 +76,7 @@ import {
   throwing,
   writingInto,
 } from "../../helpers/planted-seed-checks";
+import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import { takeReservedScratch } from "../../helpers/reserved-file-paths";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
@@ -1019,95 +1020,6 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
 });
 
 /**
- * OPC UA's five fields (#1677), and the reason this block exists at all.
- *
- * THE PIN IS THE PROVIDER'S WHOLE SAFETY PROPERTY, AND ZOD DROPPED IT IN SILENCE. Measured before
- * the fields were declared: a seed file naming `securityMode: "SignAndEncrypt"` and a thumbprint
- * parsed, validated and reached the provider with NEITHER - an unpinned connection, dialled with
- * the library's default, which trusts a server on first sight and keeps trusting a replacement
- * certificate after the server is rebuilt. An operator who seeded a pinned plant connection was
- * handed the one thing the mode exists to prevent, and nothing anywhere said so.
- *
- * The mode and the pin are fields OPC UA declares for itself, which the core connection schema names no member for, so
- * each case parses a seed file, as the load does.
- */
-describe("SeedConfigSchema: OPC UA's mode, pin and deployment paths", () => {
-  const opcua = {
-    id: "plant",
-    name: "Plant",
-    type: "opcua",
-    host: "opc.tcp://plc.ornek.net:4840/UA/Server",
-    ssl: { mode: "disable" },
-    roles: ["*"],
-  };
-  const pin = "B9:43:2E:D1:31:E3:00:92:D2:A0:61:92:84:76:3A:40:3C:33:FC:39:29:54:67:28:86:4B:27:B4:75:C9:52:9A";
-  const fileOf = (entry: Record<string, unknown>) => SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
-  /** The member `field` of a parsed connection, read by name: the mode and the pin are no core type's members. */
-  const memberOf = (connection: object | undefined, field: string): unknown =>
-    (connection as Readonly<Record<string, unknown>> | undefined)?.[field];
-
-  it("carries the mode, the pin and the three deployment paths through validation", () => {
-    const result = fileOf({
-      ...opcua,
-      securityMode: "SignAndEncrypt",
-      serverCertificateThumbprint: pin,
-      securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
-      clientCertificatePath: "/run/secrets/opcua/client.der",
-      clientPrivateKeyPath: "/run/secrets/opcua/client.pem",
-    });
-
-    expect(result.success).toBe(true);
-    const connection = result.data?.connections[0];
-    expect(memberOf(connection, "securityMode")).toBe("SignAndEncrypt");
-    expect(memberOf(connection, "serverCertificateThumbprint")).toBe(pin);
-    expect(memberOf(connection, "securityPolicyUri")).toBe("http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256");
-    expect(memberOf(connection, "clientCertificatePath")).toBe("/run/secrets/opcua/client.der");
-    expect(memberOf(connection, "clientPrivateKeyPath")).toBe("/run/secrets/opcua/client.pem");
-  });
-
-  it.each(["None", "Sign", "SignAndEncrypt"])("accepts the mode %s, which is the server's own word", (mode) => {
-    const result = fileOf({ ...opcua, securityMode: mode });
-
-    expect(result.success).toBe(true);
-    expect(memberOf(result.data?.connections[0], "securityMode")).toBe(mode);
-  });
-
-  it.each([
-    ["a mode this engine does not have", "verify-full"],
-    ["a mode spelled in the wrong case", "signandencrypt"],
-    ["an empty mode", ""],
-    ["an environment reference, which is resolved for no such field", "${OPCUA_MODE}"],
-    ["a mode that is not text", 3],
-  ])("rejects %s, naming the field", (_label, mode) => {
-    const result = fileOf({ ...opcua, securityMode: mode });
-
-    expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.securityMode"]);
-  });
-
-  it.each([
-    "securityMode",
-    "serverCertificateThumbprint",
-    "securityPolicyUri",
-    "clientCertificatePath",
-    "clientPrivateKeyPath",
-  ])("refuses %s on another engine, where no provider reads it", (field) => {
-    const result = fileOf({
-      id: "pg",
-      name: "Postgres",
-      type: "postgres",
-      host: "db.ornek.net",
-      ssl: { mode: "verify-full" },
-      roles: ["*"],
-      [field]: field === "securityMode" ? "SignAndEncrypt" : "value",
-    });
-
-    expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toContain(`connections.0.${field}`);
-  });
-});
-
-/**
  * A select of a bundled engine's core field is not checked against its choices at load: only a field an engine declares
  * for itself is (`refuseUndeclaredChoices`). Snowflake's sign-in method is any text in a seed file, judged by
  * Snowflake's own static checks, so the load's choice check reaching a core select would change its answer.
@@ -1136,97 +1048,21 @@ describe("SeedConfigSchema: a bundled engine's core select", () => {
 });
 
 /**
- * OPC UA's read roots: the node ids an operator declares beneath which agent mode and MCP read. Every refusal of the
- * grammar names the element by its index inside the sentence, at the field's path, never the rest of the file.
+ * Read roots on a seed, as core frames them for every engine: a seed of an engine whose grant reads none is refused,
+ * the same entry loads where the installed record states the grant, mcp: true is refused without roots where the grant
+ * reads them, and defaults never carry them. Each case is held on PostgreSQL's row and a crafted grant of it, with a
+ * root generated at run time, so no engine's root grammar is implied.
  */
-describe("SeedConnectionSchema: OPC UA's read roots", () => {
-  const opcua = {
-    id: "plant",
-    name: "Plant",
-    type: "opcua",
-    host: "opc.tcp://plc.ornek.net:4840/UA/Server",
-    roles: ["*"],
-  };
-  const refusal = (agentReadRoots: unknown) => {
-    const result = SeedConnectionSchema.safeParse({ ...opcua, agentReadRoots });
-    expect(result.success).toBe(false);
-    return result.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }));
-  };
-  const framed = (sentence: string) => ({
-    path: "agentReadRoots",
-    message: `Seed connection "plant": agentReadRoots is refused: ${sentence}`,
-  });
-
-  it("carries a valid list through validation, on a managed and an unmanaged seed", () => {
-    const roots = ["nsu=http://microsoft.com/Opc/OpcPlc/;s=Telemetry", "i=2256"];
-    for (const managed of [true, false]) {
-      const result = SeedConfigSchema.safeParse({
-        version: "1",
-        connections: [{ ...opcua, managed, agentReadRoots: roots }],
-      });
-      expect(result.success).toBe(true);
-      expect(result.data?.connections[0]?.agentReadRoots).toEqual(roots);
-    }
-  });
-
-  it("refuses anything but a list of strings in the table's words, not zod's", () => {
-    for (const value of ["i=2256", 3, [3]])
-      expect(refusal(value)).toEqual([
-        framed('agentReadRoots is a list of node ids, such as ["nsu=urn:plant;s=Line1"].'),
-      ]);
-  });
-
-  it.each([
-    [
-      [],
-      "agentReadRoots is empty: list at least one node id agent mode and MCP may read beneath, or remove agentReadRoots.",
-    ],
-    [
-      Array.from({ length: 33 }, (_, i) => `nsu=urn:plant;i=${i}`),
-      "agentReadRoots holds 33 roots, and a connection takes at most 32: declare the folders that hold the process data rather than each node.",
-    ],
-    [["i=2256", `nsu=urn:plant;s=${"x".repeat(512)}`], "agentReadRoots[1] is longer than 512 characters."],
-    [
-      ["${PLANT_ROOT}"],
-      "agentReadRoots[0] is a reference: read roots are written in the seed file as they are, since they are neither a credential nor an address.",
-    ],
-    [
-      ["Telemetry"],
-      "agentReadRoots[0] is not a node id: write nsu=<namespace URI>;s=<name>, or i=, g= or b= for the identifier.",
-    ],
-    [
-      ["nsu=urn:plant;b=A"],
-      "agentReadRoots[0] has an identifier that does not decode, so Studio cannot tell which node it names.",
-    ],
-    [
-      ["ns=3;s=Telemetry"],
-      "agentReadRoots[0] names its namespace by index, which a server restart can move to another namespace: write it with the namespace URI, nsu=<uri>;..., as the server's NamespaceArray lists it.",
-    ],
-    [
-      ["nsu=http://opcfoundation.org/UA/Diagnostics;i=1"],
-      "agentReadRoots[0] is in the OPC Foundation diagnostics namespace, which servers built on the OPC Foundation .NET stack use for their session and subscription diagnostics, and is never a read root.",
-    ],
-    [["i=2256", "ns=0;i=2256"], "agentReadRoots[1] names the same node as agentReadRoots[0]."],
-  ])("refuses %j with its framed sentence at the field's path", (roots, sentence) => {
-    expect(refusal(roots)).toEqual([framed(sentence)]);
-  });
-
-  it("refuses a namespace-0 node outside the fixed table", () => {
-    const [issue] = refusal(["i=85"]) ?? [];
-    expect(issue?.path).toBe("agentReadRoots");
-    expect(issue?.message).toStartWith(
-      'Seed connection "plant": agentReadRoots is refused: agentReadRoots[0] names a namespace-0 node that is not offered as a read root',
-    );
-  });
-
+describe("SeedConnectionSchema and SeedDefaultsSchema: read roots", () => {
   it("refuses read roots on a seed of an engine whose grant reads none, in Studio's sentence, and takes them where a crafted row states the grant", () => {
+    const root = `root-${randomUUID()}`;
     const postgres = {
       id: "pg",
       name: "Postgres",
       type: "postgres",
       host: "db.ornek.net",
       roles: ["*"],
-      agentReadRoots: ["nsu=urn:plant;s=A"],
+      agentReadRoots: [root],
     };
     // Vacuity: PostgreSQL's row states that agent mode and MCP read it beneath no roots.
     expect(readRootsRequired.postgres).toBe(false);
@@ -1238,7 +1074,7 @@ describe("SeedConnectionSchema: OPC UA's read roots", () => {
       ],
     ]);
     // The sentence names the connection and the engine, never the roots.
-    expect(JSON.stringify(result.error?.issues)).not.toContain("nsu=urn:plant;s=A");
+    expect(JSON.stringify(result.error?.issues)).not.toContain(root);
 
     // Where the engine's grant states the claim, the same entry loads with its roots.
     installServerCatalog(
@@ -1251,32 +1087,52 @@ describe("SeedConnectionSchema: OPC UA's read roots", () => {
       expect(servedEngineRecord("postgres").grants.readRootsRequired).toBe(true);
       const taken = SeedConnectionSchema.safeParse(postgres);
       expect(taken.error?.issues).toBeUndefined();
-      expect(taken.data?.agentReadRoots).toEqual(["nsu=urn:plant;s=A"]);
+      expect(taken.data?.agentReadRoots).toEqual([root]);
     } finally {
       forgetServerCatalog();
     }
   });
 
-  it("refuses mcp: true without read roots, at the mcp field, and loads it with them", () => {
-    const refused = SeedConnectionSchema.safeParse({ ...opcua, mcp: true });
-    expect(refused.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
-      [
-        "mcp",
-        'Seed connection "plant" sets mcp: true on opcua without agentReadRoots: MCP reads this engine only beneath read roots its seed declares. Add agentReadRoots, or remove mcp from this connection.',
-      ],
-    ]);
-    const loaded = SeedConnectionSchema.safeParse({ ...opcua, mcp: true, agentReadRoots: ["i=2256"] });
-    expect(loaded.data?.mcp).toBe(true);
-    const offered = refuseMcpWithoutReadRoots((engine) => ({
-      readRootsRequired: engine === "opcua" ? false : readRootsRequired[engine],
-    }));
-    const issues: unknown[] = [];
-    offered({ id: "plant", type: "opcua", mcp: true }, { addIssue: (issue: unknown) => issues.push(issue) } as never);
-    expect(issues).toEqual([]);
+  it("refuses mcp: true without read roots where the engine's grant reads them, at the mcp field, and loads it with them", () => {
+    const type = LEGACY_STAND_IN.type;
+    const entry = { id: "pg", name: "Postgres", type, host: "db.ornek.net", roles: ["*"], mcp: true };
+    // Vacuity: the stand-in's own row reads no roots, so the entry loads before its grant is crafted.
+    expect(readRootsRequired[type]).toBe(false);
+    expect(SeedConnectionSchema.safeParse(entry).data?.mcp).toBe(true);
+    installServerCatalog(
+      withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), type, (engine) => ({
+        ...engine,
+        grants: Object.freeze({ ...engine.grants, readRootsRequired: true }),
+      })),
+    );
+    try {
+      const refused = SeedConnectionSchema.safeParse(entry);
+      expect(refused.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
+        [
+          "mcp",
+          `Seed connection "pg" sets mcp: true on ${type} without agentReadRoots: MCP reads this engine only beneath read roots its seed declares. Add agentReadRoots, or remove mcp from this connection.`,
+        ],
+      ]);
+      const loaded = SeedConnectionSchema.safeParse({ ...entry, agentReadRoots: [`root-${randomUUID()}`] });
+      expect(loaded.data?.mcp).toBe(true);
+    } finally {
+      forgetServerCatalog();
+    }
+    // The refusal reads the grant it is handed, not the served record's: handed none, it adds no issue, and handed the
+    // claim, it adds one.
+    const issuesUnder = (required: boolean): unknown[] => {
+      const issues: unknown[] = [];
+      refuseMcpWithoutReadRoots(() => ({ readRootsRequired: required }))({ id: "pg", type, mcp: true }, {
+        addIssue: (issue: unknown) => issues.push(issue),
+      } as never);
+      return issues;
+    };
+    expect(issuesUnder(false)).toEqual([]);
+    expect(issuesUnder(true)).toHaveLength(1);
   });
 
   it("refuses the field in defaults", () => {
-    const result = SeedDefaultsSchema.safeParse({ agentReadRoots: ["i=2256"] });
+    const result = SeedDefaultsSchema.safeParse({ agentReadRoots: [`root-${randomUUID()}`] });
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.message).toBe(
       "agentReadRoots is set per connection and never in defaults: add the read roots to each seed connection whose agent and MCP reads they bound.",

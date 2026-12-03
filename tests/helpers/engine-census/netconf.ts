@@ -92,4 +92,7 @@ export const census = {
   commitKeyword: "COMMIT",
   grammarFunctionModule: null,
   wireCompatibleComposeServices: {},
+  declaredFields: [{ field: "hostKeyFingerprint", class: "identity", control: "text" }],
+  readsBeneathRoots: false,
+  hostPathFields: [],
 } satisfies EngineCensus;

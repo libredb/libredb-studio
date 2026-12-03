@@ -20,6 +20,7 @@ import type { EngineField } from "../../../src/protocol";
 import {
   DECLARED_FIELD_GRANTS,
   declaresFields,
+  type Editable,
   PACKAGE_ENGINE,
   plantedPackageCatalog,
 } from "../../fakes/package-catalog";
@@ -45,17 +46,9 @@ describe("FIELD_PROMPTS", () => {
         assert.equal(Object.hasOwn(FIELD_PROMPTS, field), !own.has(field), `${type} declares ${field}`);
       }
     }
-    // RabbitMQ's AMQP port, Modbus's register map, NETCONF's host key pin, OPC UA's security mode and server
-    // certificate pin and Oxia's data servers among the fields an engine declares for itself, no prompt of the
-    // extension's own.
-    for (const field of [
-      "amqpPort",
-      "registerMap",
-      "hostKeyFingerprint",
-      "securityMode",
-      "serverCertificateThumbprint",
-      "dataServers",
-    ])
+    // RabbitMQ's AMQP port, Modbus's register map, NETCONF's host key pin and Oxia's data servers among the fields an
+    // engine declares for itself, no prompt of the extension's own.
+    for (const field of ["amqpPort", "registerMap", "hostKeyFingerprint", "dataServers"])
       assert.equal(Object.hasOwn(FIELD_PROMPTS, field), false, field);
   });
 
@@ -158,21 +151,41 @@ describe("isMaskedField", () => {
     assert.deepEqual(pin.declared, { class: "identity", input: "text" });
   });
 
-  it("asks OPC UA's security mode as a pick of its three choices, strongest first, and its server certificate pin as text under its declared label, unmasked", () => {
-    const form = engineForm(LEGACY_ENGINES.get("opcua") as EngineRecord);
-    const mode = form.fields.find((field) => field.name === "securityMode");
-    const pin = form.fields.find((field) => field.name === "serverCertificateThumbprint");
-    assert.ok(mode !== undefined && pin !== undefined, "OPC UA's form asks no security mode or no pin");
-    // No None item: the first item, the one a bare Enter takes, is the mode the provider reads an absent one as.
-    assert.deepEqual(mode.declared, {
+  it("asks a declared select as a pick of its choices in its declared order, and a declared text field as text under its declared label, unmasked", () => {
+    // The planted engine's select offers three choices in an order that is not their values' order, and no None.
+    const threeChoices = (engine: Editable): void => {
+      declaresFields(engine);
+      engine.connection.dialog.options = [
+        {
+          field: "tenantRegion",
+          choices: [
+            { value: "us", label: "United States" },
+            { value: "eu", label: "Europe" },
+            { value: "ap", label: "Asia Pacific" },
+          ],
+        },
+      ];
+    };
+    const form = engineForm(
+      plantedPackageCatalog(threeChoices, DECLARED_FIELD_GRANTS).engines.get(PACKAGE_ENGINE) as EngineRecord,
+    );
+    const region = form.fields.find((field) => field.name === "tenantRegion");
+    const note = form.fields.find((field) => field.name === "viewNote");
+    assert.ok(region !== undefined && note !== undefined, "the planted form asks no region or no view note");
+    // No None item: the first item, the one a bare Enter takes, is the first choice the engine declares.
+    assert.deepEqual(region.declared, {
       class: "identity",
       input: "select",
-      choices: ["SignAndEncrypt", "Sign", "None"].map((value) => ({ value, label: value })),
+      choices: [
+        { value: "us", label: "United States" },
+        { value: "eu", label: "Europe" },
+        { value: "ap", label: "Asia Pacific" },
+      ],
       offerNone: false,
     });
-    assert.deepEqual([fieldLabel(mode), fieldInput(mode), isMaskedField(mode)], ["Security mode", "select", false]);
-    assert.deepEqual(pin.declared, { class: "identity", input: "text" });
-    assert.deepEqual([fieldLabel(pin), fieldInput(pin), isMaskedField(pin)], ["Server certificate", "text", false]);
+    assert.deepEqual([fieldLabel(region), fieldInput(region), isMaskedField(region)], ["Region", "select", false]);
+    assert.deepEqual(note.declared, { class: "public", input: "text" });
+    assert.deepEqual([fieldLabel(note), fieldInput(note), isMaskedField(note)], ["View note", "text", false]);
   });
 
   it("refuses a field that is neither one of Studio's own nor declared, naming it", () => {

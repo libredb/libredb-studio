@@ -10,7 +10,9 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
+import { censusOf } from "../../../helpers/engine-census";
 import { admittedFor, admittedManifest, packageRow, withDeclaredFields } from "../../../helpers/package-catalog";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const ENGINE = "acmeclasses";
 
@@ -52,21 +54,14 @@ describe("storedFieldClasses", () => {
     expect(storedFieldClasses("acmenothing")).toBeNull();
     expect(storedFieldClasses(7)).toBeNull();
     expect(storedFieldClasses(undefined)).toBeNull();
-    // A shipped engine answers the classes its register row grants the fields its declaration declares for itself:
-    // NETCONF's host key pin, OPC UA's security mode, server certificate pin, security policy URI and client
-    // certificate and private key paths, and Oxia's data servers, and none for every other.
-    const declaring: Record<string, readonly { field: string; class: string }[]> = {
-      netconf: [{ field: "hostKeyFingerprint", class: "identity" }],
-      opcua: [
-        { field: "securityMode", class: "identity" },
-        { field: "serverCertificateThumbprint", class: "identity" },
-        { field: "securityPolicyUri", class: "identity" },
-        { field: "clientCertificatePath", class: "identity" },
-        { field: "clientPrivateKeyPath", class: "identity" },
-      ],
-      oxia: [{ field: "dataServers", class: "identity" }],
-    };
-    for (const type of SHIPPED_DATABASE_TYPES)
-      expect<unknown>({ type, classes: storedFieldClasses(type) }).toEqual({ type, classes: declaring[type] ?? [] });
+    // A shipped engine answers the classes its register row grants the fields its declaration declares for itself, as
+    // each legacy engine's census states them, and none for every other.
+    const legacy = new Set<string>(legacyEngineIds());
+    for (const type of SHIPPED_DATABASE_TYPES) {
+      const declaring = legacy.has(type)
+        ? censusOf(type).declaredFields.map(({ field, class: fieldClass }) => ({ field, class: fieldClass }))
+        : [];
+      expect<unknown>({ type, classes: storedFieldClasses(type) }).toEqual({ type, classes: declaring });
+    }
   });
 });
