@@ -49,6 +49,13 @@
  * creation time, or the issues the base refused the file with. The refusals of an OPC UA mode outside the three, or not
  * text, and of a PostgreSQL seed's mode outside the three keep the base's path, each in today's sentence; a PostgreSQL
  * seed carrying data servers has them stripped, as text or as a number.
+ *
+ * Read roots: an OPC UA record holding roots alone, whose frames the capture also kept under each of seven root lists
+ * (`frames.byRoots`: none, the empty list, either root alone, both in each order, and one root whose text joins both by a
+ * comma), and a PostgreSQL record holding roots, which stay a public member of every record; and OPC UA seeds with two
+ * roots, with roots and `mcp`, with `mcp` and no roots, and with the empty list, PostgreSQL seeds carrying roots alone
+ * and beside an Elasticsearch API key id, a Kafka seed carrying roots, and an OPC UA seed whose file sets roots in its
+ * `defaults`, which the capture kept beside the entry.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
@@ -85,13 +92,26 @@ interface CorpusRecord {
    * The base's frames of a Kafka, RabbitMQ, Modbus, NETCONF, OPC UA or Oxia record's plaintext, Kafka's bundled package
    * admitted.
    */
-  readonly frames?: { readonly fingerprint: string; readonly agentIdentity: string; readonly providerKey: string };
+  readonly frames?: {
+    readonly fingerprint: string;
+    readonly agentIdentity: string;
+    readonly providerKey: string;
+    /** The same three with the record's read roots replaced by each root list, `roots` absent where none was set. */
+    readonly byRoots?: readonly {
+      readonly roots?: readonly string[];
+      readonly fingerprint: string;
+      readonly agentIdentity: string;
+      readonly providerKey: string;
+    }[];
+  };
 }
 
 /** A seed entry and what the base answered for it: its listed connection without `createdAt`, or its issues. */
 interface SeedCopy {
   readonly about: string;
   readonly entry: Record<string, unknown>;
+  /** The `defaults` of the file the entry was read in, where that file set any. */
+  readonly defaults?: Record<string, unknown>;
   readonly listed?: Record<string, unknown>;
   readonly issues?: readonly { readonly path: string; readonly message: string }[];
 }
@@ -338,7 +358,7 @@ function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
   try {
     const copies = CORPUS.seedCopies.filter(({ entry }) => ids.includes(entry.id as string));
     expect(copies.map(({ entry }) => entry.id)).toEqual([...ids]);
-    for (const { entry: base, listed: baseListed, issues } of copies) {
+    for (const { entry: base, defaults, listed: baseListed, issues } of copies) {
       const id = base.id;
       // RabbitMQ's manifest requires a password, which the base's RabbitMQ seeds left out (the parity ledger's
       // rabbitmq/requiredCredentialsDialog answer change): the base entry is now refused by that rule alone, and the
@@ -353,7 +373,11 @@ function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
       }
       const entry = password === undefined ? base : { ...base, password };
       const listed = password === undefined ? baseListed : { ...baseListed, password };
-      const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
+      const parsed = SeedConfigSchema.safeParse({
+        version: "1",
+        ...(defaults === undefined ? {} : { defaults }),
+        connections: [entry],
+      });
       if (issues !== undefined) {
         expect<unknown>({
           id,
@@ -376,6 +400,26 @@ function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
     delete process.env[SERVERS_VARIABLE];
   }
 }
+
+/** The corpus's seed entries that carry read roots, set them in `defaults`, or set `mcp` on OPC UA without them. */
+const READ_ROOTS_SEED_IDS = [
+  "plant-roots",
+  "plant-roots-mcp",
+  "plant-mcp-no-roots",
+  "plant-roots-empty",
+  "pg-roots",
+  "pg-roots-and-api-key",
+  "kafka-roots",
+  "defaults-roots",
+] as const;
+
+/**
+ * The read roots seed entries whose refusal keeps the base's paths in today's issues, each listed in today's order with
+ * its sentence.
+ */
+const READ_ROOTS_RESENTENCED_SEEDS: Readonly<
+  Record<string, (id: string) => readonly { readonly path: string; readonly message: string }[]>
+> = {};
 
 /** The corpus record `id`. */
 function corpusRecord(id: string): CorpusRecord {
@@ -801,6 +845,7 @@ describe("the stored-record corpus of the base", () => {
       "opcua-three-empty",
       "opcua-certificate-alone",
       "seed:plant-identity",
+      "opcua-roots",
     ]);
     for (const install of [() => undefined, installBundledPackages]) {
       install();
@@ -892,6 +937,73 @@ describe("the stored-record corpus of the base", () => {
       const base = listed ?? { ...text?.listed, id: `seed:${id}`, seedId: id };
       const expected = Object.fromEntries(Object.entries(base).filter(([key]) => key !== "dataServers"));
       expect({ id, copy }).toEqual({ id, copy: expected });
+    }
+  });
+
+  test("an OPC UA record's provider cache key under each root list is the base's, and no two root lists share one", async () => {
+    const record = corpusRecord("opcua-roots");
+    const variants = record.frames?.byRoots ?? [];
+    const [a, b] = ["nsu=urn:corpus:plant;s=LineA", "nsu=urn:corpus:plant;s=LineB"];
+    expect(variants.map((variant) => variant.roots)).toEqual([undefined, [], [a], [b], [a, b], [b, a], [`${a},${b}`]]);
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      const { opened } = readBack(record);
+      const keys: string[] = [];
+      for (const { roots, ...base } of variants) {
+        const { agentReadRoots: _roots, ...without } = opened;
+        const variant: DatabaseConnection = roots === undefined ? without : { ...without, agentReadRoots: roots };
+        const providerKey = await providerCacheKey(variant);
+        keys.push(providerKey);
+        // The roots change neither the server nor the agent principal, and frame the provider's key in their own place.
+        expect({ roots, ...(await frameRolesOf(variant)), providerKey }).toEqual({ roots, ...base });
+        expect({ roots, ...(await frameRolesOf(variant)) }).toEqual({
+          roots,
+          ...framesOf(record, "fingerprint", "agentIdentity"),
+        });
+      }
+      expect(new Set(keys).size).toBe(variants.length);
+      forgetServerCatalog();
+    }
+  });
+
+  test("a record of another engine that holds read roots opens its sealed values as on the base", () => {
+    const record = corpusRecord("postgres-roots");
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      const answer = readBack(record);
+      // The roots are a public member of every record, out of the identity projection: the digest is the base's, the
+      // password opens, and the roots read as stored.
+      expect([answer.identity, answer.digest]).toEqual([record.identity, record.digest]);
+      expect(answer.omitted).toEqual([]);
+      expect(answer.openedSecrets).toEqual(record.plaintextSha256);
+      expect(answer.readable.agentReadRoots).toEqual(record.stored.agentReadRoots as string[]);
+      forgetServerCatalog();
+    }
+  });
+
+  test("each seed copy of a seed that carries read roots is the base's, and each refusal keeps its path", () => {
+    // A seed file is read once boot admission has installed the catalog, so Kafka's package is served here.
+    installBundledPackages();
+    expectSeedCopiesOfTheBase(READ_ROOTS_SEED_IDS.filter((id) => !Object.hasOwn(READ_ROOTS_RESENTENCED_SEEDS, id)));
+    const changed = CORPUS.seedCopies.filter(({ entry }) =>
+      Object.hasOwn(READ_ROOTS_RESENTENCED_SEEDS, entry.id as string),
+    );
+    expect(changed.map(({ entry }) => entry.id)).toEqual(Object.keys(READ_ROOTS_RESENTENCED_SEEDS));
+    for (const { entry, defaults, issues } of changed) {
+      const id = entry.id as string;
+      const parsed = SeedConfigSchema.safeParse({
+        version: "1",
+        ...(defaults === undefined ? {} : { defaults }),
+        connections: [entry],
+      });
+      const today = parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }));
+      // The base refused each at the same paths, and today's load does, in the sentence of the rule that refuses it.
+      expect({ id, paths: today?.map(({ path }) => path).sort() }).toEqual({
+        id,
+        paths: issues?.map(({ path }) => path).sort(),
+      });
+      expect<unknown>({ id, issues: today }).toEqual({ id, issues: READ_ROOTS_RESENTENCED_SEEDS[id]?.(id) });
     }
   });
 

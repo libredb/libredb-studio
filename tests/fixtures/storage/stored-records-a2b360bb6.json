@@ -1,5 +1,5 @@
 {
-  "about": "Connection records sealed by encryptConnections on a2b360bb6, the base of the declared connection fields change, for owner corpus-owner: each record's stored form, the canonical JSON of its identity projection, that projection's digest as the envelope binding states it, and the SHA-256 of each sealed value's plaintext, and for each Kafka, RabbitMQ, Modbus, NETCONF, OPC UA and Oxia record the base's server fingerprint, agent identity and provider cache key of its plaintext record, Kafka's bundled package admitted. seedCopies holds, for each seed entry, the base's listed connection as JSON without createdAt (its references resolved, CORPUS_AMQP_LISTENER set to 5672, CORPUS_HOST_KEY_PIN to SHA256:corpus-host-key-pin, CORPUS_SERVER_CERTIFICATE_PIN to 634eb186ec2366f4063b4c4f224174b66d6fa7c6f25495398d46d21437bb5b71, CORPUS_SECURITY_MODE to Sign, CORPUS_SECURITY_POLICY to http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256, CORPUS_CLIENT_CERTIFICATE_PATH to /run/secrets/opcua/client.der, CORPUS_CLIENT_KEY_PATH to /run/secrets/opcua/client.pem and CORPUS_DATA_SERVERS to oxia-0.internal:6648,oxia-1.internal:6648), or the issues it was refused with. Every plaintext was a generated UUID and is not kept. The STORAGE_ENCRYPTION_KEY the values were sealed under is the base64url SHA-256 of sealingSeed, a word that is not a secret, derived by the corpus test the same way.",
+  "about": "Connection records sealed by encryptConnections on a2b360bb6, the base of the declared connection fields change, for owner corpus-owner: each record's stored form, the canonical JSON of its identity projection, that projection's digest as the envelope binding states it, and the SHA-256 of each sealed value's plaintext, and for each Kafka, RabbitMQ, Modbus, NETCONF, OPC UA and Oxia record the base's server fingerprint, agent identity and provider cache key of its plaintext record, Kafka's bundled package admitted, and for the record opcua-roots the same three under each root list its read roots were replaced by (byRoots, roots absent where the list was). seedCopies holds, for each seed entry and the defaults its file set where it set any, the base's listed connection as JSON without createdAt (its references resolved, CORPUS_AMQP_LISTENER set to 5672, CORPUS_HOST_KEY_PIN to SHA256:corpus-host-key-pin, CORPUS_SERVER_CERTIFICATE_PIN to 634eb186ec2366f4063b4c4f224174b66d6fa7c6f25495398d46d21437bb5b71, CORPUS_SECURITY_MODE to Sign, CORPUS_SECURITY_POLICY to http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256, CORPUS_CLIENT_CERTIFICATE_PATH to /run/secrets/opcua/client.der, CORPUS_CLIENT_KEY_PATH to /run/secrets/opcua/client.pem and CORPUS_DATA_SERVERS to oxia-0.internal:6648,oxia-1.internal:6648), or the issues it was refused with. Every plaintext was a generated UUID and is not kept. The STORAGE_ENCRYPTION_KEY the values were sealed under is the base64url SHA-256 of sealingSeed, a word that is not a secret, derived by the corpus test the same way.",
   "base": "a2b360bb6",
   "owner": "corpus-owner",
   "sealingSeed": "corpus",
@@ -2251,6 +2251,109 @@
       "keysOutsideTheRecordType": []
     },
     {
+      "about": "an OPC UA connection with a password and read roots alone, with the base's frames under each root list",
+      "stored": {
+        "id": "opcua-roots",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "password": "v2:fEIKO_UBUHbA0gil:03SEqscoD5LgTnoqVQpEt00mpGN8DjX6OnDmV6PjwGZt9w-fDdWGQAJa6X0GsvFq6ewwdA",
+        "agentReadRoots": [
+          "nsu=urn:corpus:plant;s=LineA"
+        ],
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"type\":\"opcua\",\"user\":\"operator\"}",
+      "digest": "H0eFGzMxM3u1bKTTe43rjvLp2k0kivd3cZkNDPQsxkA",
+      "plaintextSha256": {
+        "password": "sha256:ff72c2387b967f32ae8bb3eefc2b6be9f0cd1141bfa7a0caaf93e17fe54fc8b1"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+        "agentIdentity": "5b6f85b9d6bff5137de7431d20359906c49400541edb816409aa7a8cb226c8da",
+        "providerKey": "11:opcua-roots64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:50ef82d71d2e258d132a95c5ff378963eb041bf5c89dbb8ccdd3e12e7a2aa23910:read-write",
+        "byRoots": [
+          {
+            "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+            "agentIdentity": "5b6f85b9d6bff5137de7431d20359906c49400541edb816409aa7a8cb226c8da",
+            "providerKey": "11:opcua-roots64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:6381a273576a1a62d4de51052f8d5d7064bfd0dca00c254e23a10405febe650310:read-write"
+          },
+          {
+            "roots": [],
+            "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+            "agentIdentity": "5b6f85b9d6bff5137de7431d20359906c49400541edb816409aa7a8cb226c8da",
+            "providerKey": "11:opcua-roots64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:76b6fb3c8e7d68d8f4465652519517feb5499f0550ff1036d73f1c1ac3db672610:read-write"
+          },
+          {
+            "roots": [
+              "nsu=urn:corpus:plant;s=LineA"
+            ],
+            "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+            "agentIdentity": "5b6f85b9d6bff5137de7431d20359906c49400541edb816409aa7a8cb226c8da",
+            "providerKey": "11:opcua-roots64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:50ef82d71d2e258d132a95c5ff378963eb041bf5c89dbb8ccdd3e12e7a2aa23910:read-write"
+          },
+          {
+            "roots": [
+              "nsu=urn:corpus:plant;s=LineB"
+            ],
+            "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+            "agentIdentity": "5b6f85b9d6bff5137de7431d20359906c49400541edb816409aa7a8cb226c8da",
+            "providerKey": "11:opcua-roots64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:9ddaaaa5d783e2b89c7be642eb0430e73340804b33bd11ea2bbcce44e3c8c6a310:read-write"
+          },
+          {
+            "roots": [
+              "nsu=urn:corpus:plant;s=LineA",
+              "nsu=urn:corpus:plant;s=LineB"
+            ],
+            "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+            "agentIdentity": "5b6f85b9d6bff5137de7431d20359906c49400541edb816409aa7a8cb226c8da",
+            "providerKey": "11:opcua-roots64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:fbe709c9e29b4d67b7d3a5999aff1096d2ac57ced70cce3ba3c87f6f24af485410:read-write"
+          },
+          {
+            "roots": [
+              "nsu=urn:corpus:plant;s=LineB",
+              "nsu=urn:corpus:plant;s=LineA"
+            ],
+            "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+            "agentIdentity": "5b6f85b9d6bff5137de7431d20359906c49400541edb816409aa7a8cb226c8da",
+            "providerKey": "11:opcua-roots64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:ab83f607304020caa842d94be83705be762882726a34dc5ad140daa1d7ef686610:read-write"
+          },
+          {
+            "roots": [
+              "nsu=urn:corpus:plant;s=LineA,nsu=urn:corpus:plant;s=LineB"
+            ],
+            "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+            "agentIdentity": "5b6f85b9d6bff5137de7431d20359906c49400541edb816409aa7a8cb226c8da",
+            "providerKey": "11:opcua-roots64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:01b7b93bcb218c4be3b8d3c8cf555c6efe6697886a4eef008effb656e4c0704b10:read-write"
+          }
+        ]
+      }
+    },
+    {
+      "about": "a record of another engine that holds read roots, which stay a public member of every record",
+      "stored": {
+        "id": "postgres-roots",
+        "name": "Roots",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:gNHShhy-4W2Wbiy6:u1VAwKDKpFVOC16B4Qr99Xj341wKnncjYAM0fwFi967yzhD5qWRGAnjOeKVo1k-Pmzww3A",
+        "agentReadRoots": [
+          "nsu=urn:corpus:plant;s=LineA"
+        ],
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "Gf6ubYARU6xPuUc5hKHobET_T2FWkmDTCHa7zmRg4HM",
+      "plaintextSha256": {
+        "password": "sha256:ba1e82a0c424fadb275b97b5e867ec8fcf424907a0563cef5efc67120ff1ba9c"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
       "about": "a connection whose type names no engine",
       "stored": {
         "id": "nothing",
@@ -3174,6 +3277,211 @@
         {
           "path": "connections.0.dataServers",
           "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "an OPC UA seed with two read roots and nothing else of OPC UA's",
+      "entry": {
+        "id": "plant-roots",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "agentReadRoots": [
+          "nsu=urn:corpus:plant;s=LineA",
+          "nsu=urn:corpus:plant;s=LineB"
+        ],
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:plant-roots",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "agentReadRoots": [
+          "nsu=urn:corpus:plant;s=LineA",
+          "nsu=urn:corpus:plant;s=LineB"
+        ],
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "plant-roots"
+      }
+    },
+    {
+      "about": "an OPC UA seed with two read roots and mcp: true",
+      "entry": {
+        "id": "plant-roots-mcp",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "agentReadRoots": [
+          "nsu=urn:corpus:plant;s=LineA",
+          "nsu=urn:corpus:plant;s=LineB"
+        ],
+        "mcp": true,
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:plant-roots-mcp",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "agentReadRoots": [
+          "nsu=urn:corpus:plant;s=LineA",
+          "nsu=urn:corpus:plant;s=LineB"
+        ],
+        "mcp": true,
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "plant-roots-mcp"
+      }
+    },
+    {
+      "about": "an OPC UA seed with mcp: true and no read roots",
+      "entry": {
+        "id": "plant-mcp-no-roots",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "mcp": true,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.mcp",
+          "message": "Seed connection \"plant-mcp-no-roots\" sets mcp: true on opcua without agentReadRoots: MCP reads this engine only beneath read roots its seed declares. Add agentReadRoots, or remove mcp from this connection."
+        }
+      ]
+    },
+    {
+      "about": "an OPC UA seed whose read roots are the empty list",
+      "entry": {
+        "id": "plant-roots-empty",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "agentReadRoots": [],
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.agentReadRoots",
+          "message": "Seed connection \"plant-roots-empty\": agentReadRoots is refused: agentReadRoots is empty: list at least one node id agent mode and MCP may read beneath, or remove agentReadRoots."
+        }
+      ]
+    },
+    {
+      "about": "a PostgreSQL seed carrying read roots",
+      "entry": {
+        "id": "pg-roots",
+        "name": "PG",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "agentReadRoots": [
+          "nsu=urn:corpus:plant;s=LineA"
+        ],
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.agentReadRoots",
+          "message": "agentReadRoots is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove agentReadRoots from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a PostgreSQL seed carrying read roots and an Elasticsearch API key id",
+      "entry": {
+        "id": "pg-roots-and-api-key",
+        "name": "PG",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "agentReadRoots": [
+          "nsu=urn:corpus:plant;s=LineA"
+        ],
+        "apiKeyId": "apiKeyId-5fc9bab1-4164-458a-9796-aa4126daa859",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.agentReadRoots",
+          "message": "agentReadRoots is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove agentReadRoots from this connection."
+        },
+        {
+          "path": "connections.0.apiKeyId",
+          "message": "apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password."
+        }
+      ]
+    },
+    {
+      "about": "a Kafka seed carrying read roots, Kafka's bundled package admitted",
+      "entry": {
+        "id": "kafka-roots",
+        "name": "Events",
+        "type": "kafka",
+        "host": "broker.internal",
+        "port": 9092,
+        "agentReadRoots": [
+          "nsu=urn:corpus:plant;s=LineA"
+        ],
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.agentReadRoots",
+          "message": "Seed connection \"kafka-roots\": agentReadRoots is refused: the kafka engine's provider package declares no such connection field, so its provider would never read it. Remove agentReadRoots from this connection."
+        }
+      ]
+    },
+    {
+      "about": "an OPC UA seed with no read roots in a file whose defaults set read roots",
+      "entry": {
+        "id": "defaults-roots",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "roles": [
+          "*"
+        ]
+      },
+      "defaults": {
+        "agentReadRoots": [
+          "nsu=urn:corpus:plant;s=LineA"
+        ]
+      },
+      "issues": [
+        {
+          "path": "defaults.agentReadRoots",
+          "message": "agentReadRoots is set per connection and never in defaults: add the read roots to each OPC UA seed connection whose agent and MCP reads they bound."
         }
       ]
     }
