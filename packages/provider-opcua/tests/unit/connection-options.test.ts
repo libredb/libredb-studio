@@ -217,6 +217,35 @@ describe("the PKI root and the client's own identity", () => {
   });
 
   /**
+   * Studio's host hands a package no host path field in `ctx.connection`: it keeps them out of the declared values and
+   * hands each set one in `ctx.admittedHostPaths` alone (`declaredValues` and `packageHostPaths` in Studio's
+   * src/lib/provider-host/open-context.ts). So the identity is the admitted pair, read without the connection naming it.
+   */
+  test("the admitted pair is carried through when the connection holds no host path field, as the host hands it", () => {
+    const options = readConnection(
+      connection({
+        admittedHostPaths: {
+          clientCertificatePath: "/run/secrets/c.pem",
+          clientPrivateKeyPath: "/run/secrets/k.pem",
+        },
+      }),
+      PKI_ROOT,
+    );
+    expect([options.clientCertificatePath, options.clientPrivateKeyPath]).toEqual([
+      "/run/secrets/c.pem",
+      "/run/secrets/k.pem",
+    ]);
+  });
+
+  test("an admitted certificate without an admitted key is refused, as the host hands them", () => {
+    for (const admitted of [{ clientCertificatePath: "/c.pem" }, { clientPrivateKeyPath: "/k.pem" }]) {
+      expect(() => readConnection(connection({ admittedHostPaths: admitted }), PKI_ROOT)).toThrow(
+        /together or not at all/,
+      );
+    }
+  });
+
+  /**
    * The certificate and key are files on Studio's own host, so Studio's host admits them before the open and hands
    * them as `ctx.admittedHostPaths`; the reader hands the library the paths the host admitted, and refuses by name a
    * connection that names one the host never admitted.

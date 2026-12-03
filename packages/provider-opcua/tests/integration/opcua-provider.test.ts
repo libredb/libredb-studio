@@ -410,6 +410,23 @@ describe("the connection's refusals happen before a socket exists", () => {
     expect(seen).toEqual([admitted]);
   });
 
+  test("an open reads the admitted pair when the connection holds no host path field, as the host hands it", async () => {
+    const seen: { clientCertificatePath?: string; clientPrivateKeyPath?: string }[] = [];
+    const admitted = { clientCertificatePath: "/srv/c.pem", clientPrivateKeyPath: "/srv/k.pem" };
+    const provider = servedProvider(opening({}, { admittedHostPaths: admitted }), {
+      openSession: async (options) => {
+        seen.push({
+          clientCertificatePath: options.clientCertificatePath,
+          clientPrivateKeyPath: options.clientPrivateKeyPath,
+        });
+        return recordedClient(fresh());
+      },
+    });
+    await provider.connect();
+    await provider.disconnect();
+    expect(seen).toEqual([admitted]);
+  });
+
   test("an open refuses a certificate and key the host never admitted, before a socket exists", async () => {
     const seen: unknown[] = [];
     const provider = servedProvider(

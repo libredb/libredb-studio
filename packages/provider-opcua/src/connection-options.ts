@@ -143,16 +143,18 @@ export const OPCUA_HOST_PATH_NOT_ADMITTED =
   "this connection names a file Studio's host did not admit, so the OPC UA provider reads none: the host admits the files a connection's host path fields name before the open";
 
 /**
- * The path the host admitted for `field`, where the connection sets it, refused by name where the host admitted none.
- * An absent field, or one of white space alone, sets no path and needs no admission, the rule the pair check
- * (`clientIdentitySource`) reads a path by.
+ * The path the host admitted for `field`, read from `ctx.admittedHostPaths` alone: Studio's host keeps a host path
+ * field out of `ctx.connection` and hands each set one only as the path it admitted (`declaredValues` and
+ * `packageHostPaths` in Studio's src/lib/provider-host/open-context.ts). A connection that names the field itself, as an
+ * embedder's open context may, is refused by name where the host admitted none; an absent field, or one of white space
+ * alone, sets no path and needs no admission, the rule the pair check (`clientIdentitySource`) reads a path by.
  */
 function admittedPath(input: OpcuaConnectionInput, field: string): string | undefined {
+  const admitted = input.admittedHostPaths?.[field];
+  if (admitted !== undefined) return admitted;
   const named = input.connection[field];
   if (named === undefined || named === null || (typeof named === "string" && named.trim() === "")) return undefined;
-  const admitted = input.admittedHostPaths?.[field];
-  if (admitted === undefined) throw new OpcuaConfigError(`${field}: ${OPCUA_HOST_PATH_NOT_ADMITTED}`);
-  return admitted;
+  throw new OpcuaConfigError(`${field}: ${OPCUA_HOST_PATH_NOT_ADMITTED}`);
 }
 
 /**
@@ -229,18 +231,16 @@ export function readConnection(input: OpcuaConnectionInput): OpcuaConnectionOpti
     );
   }
 
-  const certificatePath = typeof config.clientCertificatePath === "string" ? config.clientCertificatePath : undefined;
-  const privateKeyPath = typeof config.clientPrivateKeyPath === "string" ? config.clientPrivateKeyPath : undefined;
-  // Refuses one without the other, which cannot open a secured channel.
-  clientIdentitySource({
-    ...(certificatePath === undefined ? {} : { certificatePath }),
-    ...(privateKeyPath === undefined ? {} : { privateKeyPath }),
-  });
   // The files the library reads are the ones Studio's host admitted (`ctx.admittedHostPaths`): absolute, and never one
-  // of Studio's own storage files. A path the host did not admit is refused by name, so an open without the host's
-  // admission reads none.
+  // of Studio's own storage files. A path the connection names that the host did not admit is refused by name, so an
+  // open without the host's admission reads none.
   const admittedCertificate = admittedPath(input, "clientCertificatePath");
   const admittedKey = admittedPath(input, "clientPrivateKeyPath");
+  // Refuses one without the other, which cannot open a secured channel.
+  clientIdentitySource({
+    ...(admittedCertificate === undefined ? {} : { certificatePath: admittedCertificate }),
+    ...(admittedKey === undefined ? {} : { privateKeyPath: admittedKey }),
+  });
 
   return {
     // A text: the reader refused anything else.
