@@ -13,6 +13,8 @@ import {
   freezeContext,
   freezeData,
   type OpenContext,
+  READ_ROOT_MAX_CHARACTERS,
+  READ_ROOTS_MAX,
   type ReadAllowance,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
@@ -41,6 +43,7 @@ function openContext(): { ctx: OpenContext; controller: AbortController } {
     connection: { host: "db.example", port: 7000, user: "reader", database: "main", dataServers: ["a", "b"] },
     tunnelFarEnd: { host: "inner.example", port: 7001 },
     admittedHostPaths: { acmeCertificatePath: "/etc/example/client.pem" },
+    agentReadRoots: ["ns=1;s=Plant", "ns=1;s=Line"],
     tls: { mode: "verify-full", rejectUnauthorized: true },
     egress: { blocksPrivateHosts: true, source: "default" },
     trust: { certificates: ["-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----"] },
@@ -69,6 +72,7 @@ describe("freezeContext", () => {
       "/connection/dataServers",
       "/tunnelFarEnd",
       "/admittedHostPaths",
+      "/agentReadRoots",
       "/tls",
       "/egress",
       "/trust",
@@ -84,6 +88,7 @@ describe("freezeContext", () => {
       () => loose.connection.dataServers.push("c"),
       () => (loose.tunnelFarEnd.port = 1),
       () => (loose.admittedHostPaths.acmeKeyPath = "/tmp/key"),
+      () => loose.agentReadRoots.push("ns=1;s=Elsewhere"),
       () => (loose.tls.mode = "disable"),
       () => (loose.egress.blocksPrivateHosts = false),
       () => loose.trust.certificates.push("more"),
@@ -91,6 +96,10 @@ describe("freezeContext", () => {
       () => delete loose.pool.max,
     ];
     for (const write of writes) expect(write).toThrow(TypeError);
+  });
+
+  test("the read roots a context carries are bounded by the SDK's numbers, the ones core holds the list to", () => {
+    expect([READ_ROOTS_MAX, READ_ROOT_MAX_CHARACTERS]).toEqual([64, 1_024]);
   });
 
   test("the signal and the environment reader are left as the host passed them, and the signal still aborts", () => {
