@@ -170,8 +170,9 @@ export interface ConnectionFormSpec {
    * The dialog draws the select where the engine takes the field, the same condition
    * `buildConnection` writes it on, so an entry that declares options names the field in
    * `connectionFields` too. Each list is the engine's declared `connection.dialog.options`, and a
-   * provider package engine's seed entry is refused a value outside it (`refuseUndeclaredChoices`
-   * in src/lib/seed/types.ts).
+   * seed entry is refused a value outside it, for every select of a provider package's engine and
+   * each select a bundled engine declares for itself (`refuseUndeclaredChoices` in
+   * src/lib/seed/types.ts).
    */
   fieldOptions?: Partial<Record<DialogField, readonly { readonly value: string; readonly label: string }[]>>;
   /**

@@ -20,6 +20,7 @@ import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connecti
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { engineConnectionForm } from "@/lib/db-ui-config";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
 import { DECLARING_ENGINE, declaredFieldsCatalog } from "../../../helpers/planted-declared-fields";
 
@@ -150,7 +151,7 @@ describe("what a field's descriptor says about its value", () => {
 
   test("saves a trimmed field trimmed, and nothing for a box of spaces", () => {
     expect(savedFieldValue("location", " EU ")).toBe("EU");
-    expect(savedFieldValue("securityMode", "  ")).toBeUndefined();
+    expect(savedFieldValue("location", "  ")).toBeUndefined();
   });
 });
 
@@ -246,7 +247,10 @@ describe("the connection form layout", () => {
       takesPort: true,
       takesInsecureAuthConsent: false,
     });
-    expect(connectionFormLayout(CONNECTION_FORM.opcua, {})).toMatchObject({ takesPort: false });
+    // OPC UA's form as the dialog composes it, with the descriptors of the fields it declares for itself.
+    expect(connectionFormLayout(engineConnectionForm(bundledClientCatalog(), "opcua"), {})).toMatchObject({
+      takesPort: false,
+    });
     expect(connectionFormLayout(CONNECTION_FORM.db2, {})).toMatchObject({ takesInsecureAuthConsent: true });
   });
 

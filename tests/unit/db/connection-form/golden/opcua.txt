@@ -27,9 +27,7 @@ label[for=password] "Password"
 input#password type="password" placeholder="***" describedby="password-hint"
 p#password-hint "The password for that username. On a server whose UserName token declares its own policy the password is encrypted even in None mode; where it declares none, a password to a host that is not this machine is refused unless an SSH tunnel carries it."
 label[for=securityMode] "Security mode"
-button "None"
-button "Sign"
-button "SignAndEncrypt"
+select#securityMode placeholder=none describedby="securityMode-hint"
 p#securityMode-hint "None, Sign or SignAndEncrypt. None encrypts nothing and authenticates nobody, so a certificate cannot be pinned there and this connection refuses the pair rather than checking a thumbprint it read over a channel nobody authenticated. There is no fallback: a mode the server does not offer is refused rather than quietly weakened. A secured mode also needs TRUST both ways on the first connect: the server's certificate has to be moved into trusted/certs under the PKI directory, and the server has to accept this client's - until then a secured connect is refused, and the refusal names the directory."
 label[for=serverCertificateThumbprint] "Server certificate"
 input#serverCertificateThumbprint type=none placeholder="" describedby="serverCertificateThumbprint-hint"
@@ -39,7 +37,7 @@ button "Cancel"
 button "Test Connection"
 button "Establish Connection"
 == build
-{"color":"#6b7280","environment":"other","host":"localhost","name":"opcua-connection","password":"","type":"opcua","user":""}
+{"color":"#6b7280","environment":"other","host":"localhost","name":"opcua-connection","password":"","securityMode":"SignAndEncrypt","type":"opcua","user":""}
 == seed foreign fields
 [{"path":["apiKeyId"],"message":"apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password."}]
 [{"path":["apiKeySecret"],"message":"apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password."}]

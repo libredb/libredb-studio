@@ -27,6 +27,7 @@ import { OPCUA_AGENT_FAILURE_SENTENCES } from "@/lib/db/providers/industrial/opc
 import { outwardNote } from "@/lib/db/providers/industrial/opcua/agent-roots";
 import { OPCUA_UNITS_OUTSIDE } from "@/lib/db/providers/industrial/opcua/agent-units";
 import type { OpcuaReadOnlyClient } from "@/lib/db/providers/industrial/opcua/client";
+import type { OpcuaConnection } from "@/lib/db/providers/industrial/opcua/connection";
 import { OpcuaProvider } from "@/lib/db/providers/industrial/opcua/index";
 import { openLibrarySession } from "@/lib/db/providers/industrial/opcua/library";
 import type { ProviderExecutionContext, ReadOnlyStatementBudget } from "@/lib/db/types";
@@ -455,7 +456,7 @@ describe("beneath a root the server lists a few references at a time", () => {
 
   test("the editor's Keys panel follows the same continuation points, through the same session", async () => {
     const editor = new OpcuaProvider(
-      { id: "editor", name: "editor", type: "opcua", host: endpointOf(), securityMode: "None" } as DatabaseConnection,
+      { id: "editor", name: "editor", type: "opcua", host: endpointOf(), securityMode: "None" } as OpcuaConnection,
       {},
       undefined,
       openLibrarySession,

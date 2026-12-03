@@ -307,6 +307,10 @@ describe("a field an engine declares for itself", () => {
     const own: Record<string, { readonly classes: Record<string, string>; readonly controls: Record<string, string> }> =
       {
         netconf: { classes: { hostKeyFingerprint: "identity" }, controls: { hostKeyFingerprint: "text" } },
+        opcua: {
+          classes: { securityMode: "identity", serverCertificateThumbprint: "identity" },
+          controls: { securityMode: "select", serverCertificateThumbprint: "text" },
+        },
       };
     for (const engine of bundledClientCatalog().engines) {
       const form = connectionFormOf(engine);

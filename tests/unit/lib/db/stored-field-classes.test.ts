@@ -53,9 +53,13 @@ describe("storedFieldClasses", () => {
     expect(storedFieldClasses(7)).toBeNull();
     expect(storedFieldClasses(undefined)).toBeNull();
     // A shipped engine answers the classes its register row grants the fields its declaration declares for itself:
-    // NETCONF's host key pin, and none for every other.
+    // NETCONF's host key pin and OPC UA's security mode and server certificate pin, and none for every other.
     const declaring: Record<string, readonly { field: string; class: string }[]> = {
       netconf: [{ field: "hostKeyFingerprint", class: "identity" }],
+      opcua: [
+        { field: "securityMode", class: "identity" },
+        { field: "serverCertificateThumbprint", class: "identity" },
+      ],
     };
     for (const type of SHIPPED_DATABASE_TYPES)
       expect<unknown>({ type, classes: storedFieldClasses(type) }).toEqual({ type, classes: declaring[type] ?? [] });

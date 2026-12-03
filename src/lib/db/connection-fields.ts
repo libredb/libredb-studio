@@ -78,12 +78,7 @@ export type ConnectionField =
   | "authMethod"
   | "privateKey"
   | "privateKeyPassphrase"
-  | "role"
-  // OPC UA only: the security mode the server is asked for, and the server certificate pinned per
-  // connection, two text boxes. The mode is OPC UA's own name rather than a translation of
-  // Studio's SSL modes, which have no meaning to a server offering None, Sign and SignAndEncrypt.
-  | "securityMode"
-  | "serverCertificateThumbprint";
+  | "role";
 /**
  * The fields a seed file may carry that no connection dialog draws: a deployment fact, named by a file path or a URI,
  * or an OPC UA seed's read roots. Only the operator's seed file or an embedder's own code sets one:
@@ -141,8 +136,6 @@ export type ConnectionFieldInput =
     }
   /** A select of the engine's declared `fieldOptions`, after a None choice that stores nothing where `offerNone`. */
   | { readonly kind: "select"; readonly offerNone: boolean }
-  /** A row of buttons, one per choice; an empty value presses `unset`, the choice the provider makes for it. */
-  | { readonly kind: "toggle"; readonly choices: readonly string[]; readonly unset: string }
   /** A verbatim multi-line box, for a document. */
   | { readonly kind: "textarea"; readonly rows: number }
   /** A pasted private key, drawn as text only while it is being typed or after Show key. */
@@ -298,22 +291,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
   namespaces: { slot: "body", save: "typed", label: "Namespaces", icon: "database", control: UNCHECKED_MONO },
   apiPath: { slot: "body", save: "typed", label: "API path", icon: "server", control: UNCHECKED_MONO },
   tlsServerName: { slot: "body", save: "typed", label: "TLS server name", icon: "server", control: UNCHECKED_MONO },
-  // An empty mode is not saved, so the provider's own default, SignAndEncrypt, applies.
-  securityMode: {
-    slot: "body",
-    save: "trimmed",
-    label: "Security mode",
-    icon: "shield",
-    control: { kind: "toggle", choices: ["None", "Sign", "SignAndEncrypt"], unset: "SignAndEncrypt" },
-  },
-  serverCertificateThumbprint: {
-    slot: "body",
-    save: "trimmed",
-    label: "Server certificate",
-    placeholder: "",
-    icon: "shield",
-    control: UNCHECKED_MONO,
-  },
   schema: {
     slot: "body",
     save: "nonEmpty",

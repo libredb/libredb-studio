@@ -920,7 +920,7 @@ describe("SeedConfigSchema: the SASL mechanism field of an engine that declares 
 
 /** The load's refusal of a select field's value its engine does not declare among the field's choices. */
 const undeclaredChoiceSentence = (id: string, field: string, engine: string): string =>
-  `Seed connection "${id}": ${field} is refused: it is not one of the choices the ${engine} engine's provider package declares for this field. Write one of the choices its connection dialog offers, or remove ${field} from this connection.`;
+  `Seed connection "${id}": ${field} is refused: it is not one of the choices the ${engine} engine declares for this field. Write one of the choices its connection dialog offers, or remove ${field} from this connection.`;
 
 /**
  * A select field's seed value and the choices its engine declares (`connection.dialog.options`): a planted package
@@ -1022,8 +1022,11 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
  * the library's default, which trusts a server on first sight and keeps trusting a replacement
  * certificate after the server is rebuilt. An operator who seeded a pinned plant connection was
  * handed the one thing the mode exists to prevent, and nothing anywhere said so.
+ *
+ * The mode and the pin are fields OPC UA declares for itself, which the core connection schema names no member for, so
+ * each case parses a seed file, as the load does.
  */
-describe("SeedConnectionSchema: OPC UA's mode, pin and deployment paths", () => {
+describe("SeedConfigSchema: OPC UA's mode, pin and deployment paths", () => {
   const opcua = {
     id: "plant",
     name: "Plant",
@@ -1032,33 +1035,36 @@ describe("SeedConnectionSchema: OPC UA's mode, pin and deployment paths", () => 
     ssl: { mode: "disable" },
     roles: ["*"],
   };
+  const pin = "B9:43:2E:D1:31:E3:00:92:D2:A0:61:92:84:76:3A:40:3C:33:FC:39:29:54:67:28:86:4B:27:B4:75:C9:52:9A";
+  const fileOf = (entry: Record<string, unknown>) => SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
+  /** The member `field` of a parsed connection, read by name: the mode and the pin are no core type's members. */
+  const memberOf = (connection: object | undefined, field: string): unknown =>
+    (connection as Readonly<Record<string, unknown>> | undefined)?.[field];
 
   it("carries the mode, the pin and the three deployment paths through validation", () => {
-    const result = SeedConnectionSchema.safeParse({
+    const result = fileOf({
       ...opcua,
       securityMode: "SignAndEncrypt",
-      serverCertificateThumbprint:
-        "B9:43:2E:D1:31:E3:00:92:D2:A0:61:92:84:76:3A:40:3C:33:FC:39:29:54:67:28:86:4B:27:B4:75:C9:52:9A",
+      serverCertificateThumbprint: pin,
       securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
       clientCertificatePath: "/run/secrets/opcua/client.der",
       clientPrivateKeyPath: "/run/secrets/opcua/client.pem",
     });
 
     expect(result.success).toBe(true);
-    expect(result.data?.securityMode).toBe("SignAndEncrypt");
-    expect(result.data?.serverCertificateThumbprint).toBe(
-      "B9:43:2E:D1:31:E3:00:92:D2:A0:61:92:84:76:3A:40:3C:33:FC:39:29:54:67:28:86:4B:27:B4:75:C9:52:9A",
-    );
-    expect(result.data?.securityPolicyUri).toBe("http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256");
-    expect(result.data?.clientCertificatePath).toBe("/run/secrets/opcua/client.der");
-    expect(result.data?.clientPrivateKeyPath).toBe("/run/secrets/opcua/client.pem");
+    const connection = result.data?.connections[0];
+    expect(memberOf(connection, "securityMode")).toBe("SignAndEncrypt");
+    expect(memberOf(connection, "serverCertificateThumbprint")).toBe(pin);
+    expect(memberOf(connection, "securityPolicyUri")).toBe("http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256");
+    expect(memberOf(connection, "clientCertificatePath")).toBe("/run/secrets/opcua/client.der");
+    expect(memberOf(connection, "clientPrivateKeyPath")).toBe("/run/secrets/opcua/client.pem");
   });
 
   it.each(["None", "Sign", "SignAndEncrypt"])("accepts the mode %s, which is the server's own word", (mode) => {
-    const result = SeedConnectionSchema.safeParse({ ...opcua, securityMode: mode });
+    const result = fileOf({ ...opcua, securityMode: mode });
 
     expect(result.success).toBe(true);
-    expect(result.data?.securityMode).toBe(mode);
+    expect(memberOf(result.data?.connections[0], "securityMode")).toBe(mode);
   });
 
   it.each([
@@ -1066,11 +1072,12 @@ describe("SeedConnectionSchema: OPC UA's mode, pin and deployment paths", () => 
     ["a mode spelled in the wrong case", "signandencrypt"],
     ["an empty mode", ""],
     ["an environment reference, which is resolved for no such field", "${OPCUA_MODE}"],
+    ["a mode that is not text", 3],
   ])("rejects %s, naming the field", (_label, mode) => {
-    const result = SeedConnectionSchema.safeParse({ ...opcua, securityMode: mode });
+    const result = fileOf({ ...opcua, securityMode: mode });
 
     expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["securityMode"]);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.securityMode"]);
   });
 
   it.each([
@@ -1080,7 +1087,7 @@ describe("SeedConnectionSchema: OPC UA's mode, pin and deployment paths", () => 
     "clientCertificatePath",
     "clientPrivateKeyPath",
   ])("refuses %s on another engine, where no provider reads it", (field) => {
-    const result = SeedConnectionSchema.safeParse({
+    const result = fileOf({
       id: "pg",
       name: "Postgres",
       type: "postgres",
@@ -1091,7 +1098,35 @@ describe("SeedConnectionSchema: OPC UA's mode, pin and deployment paths", () => 
     });
 
     expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toContain(field);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toContain(`connections.0.${field}`);
+  });
+});
+
+/**
+ * A select of a bundled engine's core field is not checked against its choices at load: only a field an engine declares
+ * for itself is (`refuseUndeclaredChoices`). Snowflake's sign-in method is any text in a seed file, judged by
+ * Snowflake's own static checks, so the load's choice check reaching a core select would change its answer.
+ */
+describe("SeedConfigSchema: a bundled engine's core select", () => {
+  it("a bundled engine's core select is not checked against its choices at load", () => {
+    const method = `method-${randomUUID()}`;
+    const result = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [
+        {
+          id: "sf",
+          name: "Snowflake",
+          type: "snowflake",
+          host: "myorg-myaccount",
+          user: "STUDIO_SVC",
+          authMethod: method,
+          password: "${SNOWFLAKE_PAT}",
+          roles: ["admin"],
+        },
+      ],
+    });
+    const messages = (result.error?.issues ?? []).map((issue) => issue.message);
+    expect(messages.filter((message) => message.includes("is not one of the choices"))).toEqual([]);
   });
 });
 

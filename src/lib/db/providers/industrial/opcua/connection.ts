@@ -75,15 +75,23 @@ function readMode(raw: unknown): OpcuaSecurityMode {
 }
 
 /**
+ * An OPC UA connection as the provider reads it: core's members, the two fields OPC UA's declaration declares for itself,
+ * which no core type names (`securityMode` and `serverCertificateThumbprint`, each checked by `readConnection` whatever
+ * it holds), and every other member by name.
+ */
+export type OpcuaConnection = DatabaseConnection & {
+  readonly securityMode?: unknown;
+  readonly serverCertificateThumbprint?: unknown;
+  readonly [key: string]: unknown;
+};
+
+/**
  * A connection, or the refusal.
  *
  * `pkiRoot` is the root the provider was built with, which Studio's provider factory decided; it is carried into the
  * options as it is, so nothing here reads the process's environment or resolves a path.
  */
-export function readConnection(
-  config: DatabaseConnection & { readonly [key: string]: unknown },
-  pkiRoot: string | undefined,
-): OpcuaConnectionOptions {
+export function readConnection(config: OpcuaConnection, pkiRoot: string | undefined): OpcuaConnectionOptions {
   // The endpoint is the whole address: host and port are read FROM it rather than beside it, so
   // there is one place a reader can be wrong and one place to correct.
   const typed = typeof config.host === "string" && config.host.trim() !== "" ? config.host.trim() : "";

@@ -45,11 +45,16 @@ describe("FIELD_PROMPTS", () => {
         assert.equal(Object.hasOwn(FIELD_PROMPTS, field), !own.has(field), `${type} declares ${field}`);
       }
     }
-    // RabbitMQ's AMQP port, Modbus's register map and NETCONF's host key pin among the fields an engine declares for
-    // itself, no prompt of the extension's own.
-    assert.equal(Object.hasOwn(FIELD_PROMPTS, "amqpPort"), false);
-    assert.equal(Object.hasOwn(FIELD_PROMPTS, "registerMap"), false);
-    assert.equal(Object.hasOwn(FIELD_PROMPTS, "hostKeyFingerprint"), false);
+    // RabbitMQ's AMQP port, Modbus's register map, NETCONF's host key pin and OPC UA's security mode and server
+    // certificate pin among the fields an engine declares for itself, no prompt of the extension's own.
+    for (const field of [
+      "amqpPort",
+      "registerMap",
+      "hostKeyFingerprint",
+      "securityMode",
+      "serverCertificateThumbprint",
+    ])
+      assert.equal(Object.hasOwn(FIELD_PROMPTS, field), false, field);
   });
 
   it("gives each field the extension's word for it", () => {
@@ -79,8 +84,6 @@ describe("FIELD_PROMPTS", () => {
       privateKey: "Private key",
       privateKeyPassphrase: "Private key passphrase",
       role: "Role",
-      securityMode: "Security mode",
-      serverCertificateThumbprint: "Server certificate thumbprint",
     });
   });
 
@@ -152,6 +155,23 @@ describe("isMaskedField", () => {
     assert.ok(pin !== undefined, "NETCONF's form asks no host key pin");
     assert.deepEqual([fieldLabel(pin), fieldInput(pin), isMaskedField(pin)], ["Host key fingerprint", "text", false]);
     assert.deepEqual(pin.declared, { class: "identity", input: "text" });
+  });
+
+  it("asks OPC UA's security mode as a pick of its three choices, strongest first, and its server certificate pin as text under its declared label, unmasked", () => {
+    const form = engineForm(LEGACY_ENGINES.get("opcua") as EngineRecord);
+    const mode = form.fields.find((field) => field.name === "securityMode");
+    const pin = form.fields.find((field) => field.name === "serverCertificateThumbprint");
+    assert.ok(mode !== undefined && pin !== undefined, "OPC UA's form asks no security mode or no pin");
+    // No None item: the first item, the one a bare Enter takes, is the mode the provider reads an absent one as.
+    assert.deepEqual(mode.declared, {
+      class: "identity",
+      input: "select",
+      choices: ["SignAndEncrypt", "Sign", "None"].map((value) => ({ value, label: value })),
+      offerNone: false,
+    });
+    assert.deepEqual([fieldLabel(mode), fieldInput(mode), isMaskedField(mode)], ["Security mode", "select", false]);
+    assert.deepEqual(pin.declared, { class: "identity", input: "text" });
+    assert.deepEqual([fieldLabel(pin), fieldInput(pin), isMaskedField(pin)], ["Server certificate", "text", false]);
   });
 
   it("refuses a field that is neither one of Studio's own nor declared, naming it", () => {

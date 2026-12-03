@@ -257,13 +257,21 @@ describe("the legacy rows' agent overlay claim", () => {
 });
 
 describe("the legacy rows' connection field classes", () => {
-  test("the row of the one engine that declares a field grants it its class", () => {
+  test("the rows of the two engines that declare a field grant their declared fields their class", () => {
     const rows = legacyRows();
     const granting = rows.filter((row) => row.grants.connectionFieldClasses.length > 0);
-    // The class it grants is the one the base stored the field at, so every stored record keeps its envelope digest:
-    // NETCONF's host key pin identity. RabbitMQ's AMQP port is its package's grant now.
+    // The class each grants is the one the base stored the field at, so every stored record keeps its envelope digest:
+    // NETCONF's host key pin identity, OPC UA's security mode and server certificate pin identity. RabbitMQ's AMQP port
+    // is its package's grant now.
     expect(granting.map((row) => [row.engine, row.grants.connectionFieldClasses])).toEqual([
       ["netconf", [{ field: "hostKeyFingerprint", class: "identity" }]],
+      [
+        "opcua",
+        [
+          { field: "securityMode", class: "identity" },
+          { field: "serverCertificateThumbprint", class: "identity" },
+        ],
+      ],
     ]);
     // Each with a one-sentence review note, and each field one its engine's declaration declares for itself at that
     // class, which the record then grants.

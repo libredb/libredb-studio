@@ -259,41 +259,6 @@ export function ConnectionFieldControl<Field extends DrawnField>({
         ))}
       </select>
     );
-  } else if (control.kind === "toggle") {
-    /*
-     * A FIELDSET, AND IT POINTS AT ITS OWN HINT. The buttons are one choice, so the container is the element that
-     * groups them - `fieldset` rather than a `div` with `role="group"`, which is the same semantics and what the a11y
-     * rule asks for - and because a button group has no `aria-describedby` to inherit, the hint is wired here the way
-     * every input in the dialog wires its own.
-     */
-    box = (
-      <fieldset
-        id={field}
-        aria-label={label}
-        aria-describedby={describedByHint(config, field)}
-        className="flex flex-wrap gap-1.5 border-0 p-0 m-0"
-      >
-        {control.choices.map((choice) => {
-          const pressed = value === choice || (value === "" && choice === control.unset);
-          return (
-            <button
-              key={choice}
-              type="button"
-              onClick={() => change(choice)}
-              aria-pressed={pressed}
-              className={cn(
-                "px-2.5 py-1.5 rounded-md text-xs font-medium transition-all border",
-                pressed
-                  ? "border-hue-emerald-tint/30 bg-hue-emerald-tint/10 text-hue-emerald"
-                  : "border-transparent text-fg-muted hover:text-fg-secondary hover:bg-fill",
-              )}
-            >
-              {choice}
-            </button>
-          );
-        })}
-      </fieldset>
-    );
   } else if (control.kind === "textarea") {
     box = (
       <textarea

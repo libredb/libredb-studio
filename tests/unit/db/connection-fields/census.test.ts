@@ -164,8 +164,6 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
       region: "s3",
       namespaces: "kubernetes",
       tlsServerName: "kubernetes",
-      securityMode: "opcua",
-      serverCertificateThumbprint: "opcua",
       authSource: "mongodb",
       apiKeyId: "elasticsearch",
       apiKeySecret: "elasticsearch",

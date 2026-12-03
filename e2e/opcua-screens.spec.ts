@@ -76,7 +76,7 @@ test.describe("OPC UA, end to end, with pictures", () => {
     await dialog.locator("#name").fill("Plant");
     await dialog.locator("#host").fill(ENDPOINT);
     // None, because the fixture's certificate is not in this run's trust list.
-    await dialog.getByRole("button", { name: "None", exact: true }).click();
+    await dialog.locator("select#securityMode").selectOption("None");
     await page.screenshot({ path: `${SHOTS}/02-dialog-filled.png` });
 
     /*

@@ -9,7 +9,7 @@ import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catal
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { type SeedConnection, SeedConfigSchema } from "@/lib/seed/types";
-import { seedBase, seedIssues } from "../db/connection-string/fixtures";
+import { seedBase, seedFileIssues, seedIssues } from "../db/connection-string/fixtures";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import {
   admittedFor,
@@ -39,7 +39,8 @@ describe("seed-only fields at load", () => {
   });
 
   test("opcua carries all five of its fields with no seed-only issue", () => {
-    const issues = seedIssues({
+    // Parsed as a seed file's entry: OPC UA declares its mode and pin for itself, so only its file schema reads them.
+    const issues = seedFileIssues({
       ...seedBase("opcua"),
       securityMode: "SignAndEncrypt",
       serverCertificateThumbprint: "a".repeat(64),
@@ -58,7 +59,8 @@ describe("seed-only fields at load", () => {
   });
 
   test("on mysql the OPC UA issue comes before the API key issue", () => {
-    const issues = seedIssues({ ...seedBase("mysql"), securityMode: "None", apiKeyId: "k" });
+    // Parsed as a seed file's entry: OPC UA declares its mode for itself, so the core connection schema names it nowhere.
+    const issues = seedFileIssues({ ...seedBase("mysql"), securityMode: "None", apiKeyId: "k" });
     expect(issues.map((i) => i.path)).toEqual([["securityMode"], ["apiKeyId"]]);
     expect(issues[0].message).toBe(OPCUA_SENTENCE("securityMode"));
     expect(issues[1].message.startsWith(API_KEY_PREFIX)).toBe(true);

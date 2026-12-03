@@ -481,6 +481,8 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
 
   test("a form entry for a field the connection dialog does not draw is refused by name when its form is composed", () => {
     const opcua = formOf("opcua");
+    // OPC UA's own declared fields, which its entry's labels, hints and options name.
+    const declared = BUNDLED_DECLARED_FIELDS.opcua.map(({ name }) => name);
     // A seed-only field, which the SDK's validator refuses in a dialog entry of an admitted declaration.
     const entries: readonly ConnectionFormEntry[] = [
       { ...opcua, dialog: { ...opcua.dialog, hints: [{ field: "clientCertificatePath", text: "A path." }] } },
@@ -501,7 +503,7 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     ];
 
     for (const entry of entries) {
-      expect(() => composeConnectionForm("opcua", entry, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
+      expect(() => composeConnectionForm("opcua", entry, CONNECTION_FORM_FUNCTIONS, declared)).toThrow(
         "opcua declares a connection form entry for clientCertificatePath, which Studio's connection dialog does not draw.",
       );
     }

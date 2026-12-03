@@ -672,7 +672,16 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
         Object.freeze({ field: "securityMode", text: "SignAndEncrypt" }),
       ] as const),
       placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
+      options: Object.freeze([
+        Object.freeze({
+          field: "securityMode",
+          choices: Object.freeze([
+            Object.freeze({ value: "SignAndEncrypt", label: "SignAndEncrypt" }),
+            Object.freeze({ value: "Sign", label: "Sign" }),
+            Object.freeze({ value: "None", label: "None" }),
+          ] as const),
+        }),
+      ] as const),
       shownWhen: Object.freeze([] as const),
       absentValues: Object.freeze([] as const),
     }),

@@ -635,8 +635,6 @@ const FIELD_CHECKLIST: Record<ConnectionField, true> = {
   privateKey: true,
   privateKeyPassphrase: true,
   role: true,
-  securityMode: true,
-  serverCertificateThumbprint: true,
 };
 const EVERY_FIELD = Object.keys(FIELD_CHECKLIST) as ConnectionField[];
 

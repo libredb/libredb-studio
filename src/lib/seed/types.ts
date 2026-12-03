@@ -499,25 +499,6 @@ export const SeedConnectionSchema = z
     apiPath: z.string().optional(),
     namespaces: z.string().optional(),
     tlsServerName: z.string().optional(),
-    /*
-     * OPC UA only (#1677): the security mode the connection asks the server for, and the SHA-256
-     * thumbprint the server's certificate must present.
-     *
-     * DECLARED BECAUSE THE PIN IS THE PROVIDER'S WHOLE SAFETY PROPERTY AND ZOD WOULD HAVE DROPPED
-     * IT IN SILENCE, the way it would drop `skipObjectScan`. Measured before this was declared: a
-     * seed file naming `securityMode: SignAndEncrypt` and a thumbprint parsed, validated, and
-     * reached the provider with neither field - an UNPINNED connection, dialled with the library's
-     * default, which trusts a server on first sight. An operator who seeded a pinned plant
-     * connection would have been given the one thing the mode exists to prevent, with no warning.
-     *
-     * The mode is an enum rather than a string: it names no credential and no address, so it is
-     * not resolved from `${ENV}` or `${vault:...}`
-     * (RESOLVABLE_FIELDS), and this enum refuses a reference here at load, naming the field. The
-     * thumbprint is a literal 64 hexadecimal characters, case-insensitive and separators removed by
-     * the provider, and it is not a secret: it is published by the server it names.
-     */
-    securityMode: z.enum(["None", "Sign", "SignAndEncrypt"]).optional(),
-    serverCertificateThumbprint: z.string().optional(),
     // The agent credential: the principal the agent execution profiles and MCP sign in as, the engine's own user field
     // (a database role, an etcd user, an S3 access key ID), and that principal's secret, or on a secret-only engine the
     // whole credential (a bearer token, a service-account key JSON). Declared for the reason skipObjectScan is: zod
@@ -903,23 +884,26 @@ function refuseByFieldRules(engine: EngineRecord, literalValues: boolean) {
 }
 
 /**
- * The load's refusal of each select field whose value is not one of the choices the engine declares for it
- * (`connection.dialog.options`), as the dialog offers only those choices. A value not judged whole (`judgedWhole`) is
- * not checked, since the file does not hold the value the package receives. Names the connection, the field and the
- * engine, and neither the value written nor the declared choices: a choice is package text with no character pattern,
- * and this sentence reaches the server log and the admin seed report.
+ * The load's refusal of each select field of `checked` whose value is not one of the choices the engine declares for it
+ * (`connection.dialog.options`), as the dialog offers only those choices: every select field of a provider package's
+ * engine, and each select field a bundled engine declares for itself (`legacySeedSchema`), so a core select such as
+ * Snowflake's sign-in method keeps the checks of its own. A value not judged whole (`judgedWhole`) is not checked, since
+ * the file does not hold the value the provider receives. Names the connection, the field and the engine, and neither
+ * the value written nor the declared choices: a choice is package text with no character pattern, and this sentence
+ * reaches the server log and the admin seed report.
  */
-function refuseUndeclaredChoices(engine: EngineRecord, literalValues: boolean) {
-  return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
+function refuseUndeclaredChoices(engine: EngineRecord, literalValues: boolean, checked: readonly string[]) {
+  return (conn: PackageSeedConnection | SeedConnection, ctx: z.RefinementCtx): void => {
     const values: Readonly<Record<string, unknown>> = conn;
     const whole = judgedWhole(engine, values, literalValues);
     for (const { field, choices } of engine.client.connection.form.dialog.options) {
+      if (!checked.includes(field)) continue;
       const value = values[field];
       if (value === undefined || !whole(field)) continue;
       if (choices.some((choice) => choice.value === value)) continue;
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `Seed connection "${conn.id}": ${field} is refused: it is not one of the choices the ${engine.id} engine's provider package declares for this field. Write one of the choices its connection dialog offers, or remove ${field} from this connection.`,
+        message: `Seed connection "${conn.id}": ${field} is refused: it is not one of the choices the ${engine.id} engine declares for this field. Write one of the choices its connection dialog offers, or remove ${field} from this connection.`,
         path: [field],
       });
     }
@@ -977,7 +961,13 @@ function packageSeedSchema(engine: EngineRecord, literalValues: boolean): Packag
   );
   const entry = fields
     .superRefine(refuseByFieldRules(engine, literalValues))
-    .superRefine(refuseUndeclaredChoices(engine, literalValues))
+    .superRefine(
+      refuseUndeclaredChoices(
+        engine,
+        literalValues,
+        engine.client.connection.form.dialog.options.map(({ field }) => field),
+      ),
+    )
     .superRefine(refuseBySeedCheck(engine, literalValues))
     .superRefine(refuseInvalidAgentCredential(servedGrants))
     .superRefine(refuseReadOnlyWhereOpen(servedGrants))
@@ -1060,37 +1050,48 @@ const CORE_SEED_SCHEMA: LegacySeedSchema = Object.freeze({
 /**
  * Each bundled engine record's seed schema, composed once per record under each set of served engines
  * (`servedEngines`, one Map per installed catalog and one while none is installed), since the seed-only names it takes
- * are the served engines' (`declaredSeedOnlyNames`).
+ * are the served engines', and once for a file whose references are resolved and once for a file read in literal mode,
+ * since its declared choice check reads the mode (`refuseUndeclaredChoices`).
  */
-const LEGACY_SEED_SCHEMAS = new WeakMap<ReadonlyMap<string, EngineRecord>, WeakMap<EngineRecord, LegacySeedSchema>>();
+const LEGACY_SEED_SCHEMAS = new WeakMap<
+  ReadonlyMap<string, EngineRecord>,
+  Readonly<Record<"resolved" | "literal", WeakMap<EngineRecord, LegacySeedSchema>>>
+>();
 
 /**
- * The seed schema of `engine`, a bundled engine's record: `SeedConnectionSchema`, its refinements kept and in their
- * order, extended by each field the engine declares for itself (`client.connection.declaredFields`) and each name of
- * `declaredSeedOnlyNames`, each optional text, so a seed keeps its engine's own field and another engine's
- * seed-only field is refused by name; every other key is stripped as `SeedConnectionSchema` strips it. A declared field
- * is never a number, since its control is a text box, a text area or a select, so a value of another type is refused
- * at the field. `fields` is the same shape without the object-level refinements: what a refused entry still parses to.
+ * The seed schema of `engine`, a bundled engine's record, for a file read in literal mode or not (`literalValues`):
+ * `SeedConnectionSchema`, its refinements kept and in their order, extended by each field the engine declares for
+ * itself (`client.connection.declaredFields`) and each name of `declaredSeedOnlyNames`, each optional text, so a seed
+ * keeps its engine's own field and another engine's seed-only field is refused by name; every other key is stripped as
+ * `SeedConnectionSchema` strips it. A declared field is never a number, since its control is a text box, a text area or
+ * a select, so a value of another type is refused at the field. After `SeedConnectionSchema`'s own refinements, a
+ * declared select's value outside the choices the engine declares for it is refused (`refuseUndeclaredChoices`, over
+ * the declared fields alone). `fields` is the same shape without the object-level refinements: what a refused entry
+ * still parses to.
  */
-function legacySeedSchema(engine: EngineRecord): LegacySeedSchema {
+function legacySeedSchema(engine: EngineRecord, literalValues: boolean): LegacySeedSchema {
   const served = servedEngines();
-  let schemas = LEGACY_SEED_SCHEMAS.get(served);
-  if (schemas === undefined) {
-    schemas = new WeakMap();
-    LEGACY_SEED_SCHEMAS.set(served, schemas);
+  let modes = LEGACY_SEED_SCHEMAS.get(served);
+  if (modes === undefined) {
+    modes = Object.freeze({
+      resolved: new WeakMap<EngineRecord, LegacySeedSchema>(),
+      literal: new WeakMap<EngineRecord, LegacySeedSchema>(),
+    });
+    LEGACY_SEED_SCHEMAS.set(served, modes);
   }
+  const schemas = modes[literalValues ? "literal" : "resolved"];
   const known = schemas.get(engine);
   if (known !== undefined) return known;
-  const names = [
-    ...new Set([...engine.client.connection.declaredFields.map(({ name }) => name), ...declaredSeedOnlyNames()]),
-  ];
+  const declared = engine.client.connection.declaredFields.map(({ name }) => name);
+  const names = [...new Set([...declared, ...declaredSeedOnlyNames()])];
   const extra = Object.fromEntries(names.map((name) => [name, z.string().optional()]));
   const extended = SeedConnectionSchema.safeExtend(extra);
   // Typed as the core entry it extends: a name computed at run time widens the inferred shape to an index signature of
   // text, which no reader of a parsed entry reads; a declared value is read by its name (`projectSeedConnection` in
   // ./connection-filter.ts).
+  const entry = extended as unknown as z.ZodType<SeedConnection>;
   const schema: LegacySeedSchema = Object.freeze({
-    entry: extended as unknown as z.ZodType<SeedConnection>,
+    entry: entry.superRefine(refuseUndeclaredChoices(engine, literalValues, declared)),
     fields: z.object(extended.shape) as unknown as z.ZodType<SeedConnection>,
   });
   schemas.set(engine, schema);
@@ -1143,7 +1144,7 @@ const seedEntrySchema = (literalValues: boolean) =>
       return z.NEVER;
     }
     // A bundled engine's entry by its own seed schema, any other type by `SeedConnectionSchema`, whose type refuses it.
-    const schema = isDatabaseType(type) ? legacySeedSchema(servedEngineRecord(type)) : CORE_SEED_SCHEMA;
+    const schema = isDatabaseType(type) ? legacySeedSchema(servedEngineRecord(type), literalValues) : CORE_SEED_SCHEMA;
     const connection = schema.entry.safeParse(value);
     if (connection.success) return connection.data;
     const fields = schema.fields.safeParse(value);
@@ -1153,7 +1154,8 @@ const seedEntrySchema = (literalValues: boolean) =>
 
 /**
  * A seed file, its entries parsed by `seedEntrySchema` for a file read in literal mode or not (`literalValues`): the
- * mode decides only which values a package engine's field rules judge whole (`refuseByFieldRules`).
+ * mode decides only which values the load's checks judge whole (`judgedWhole`): a package engine's field rules, seed
+ * check and declared choices, and the choices of a select a bundled engine declares for itself.
  */
 const seedConfigSchema = (literalValues: boolean) =>
   z

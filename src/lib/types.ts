@@ -199,9 +199,8 @@ export type DatabaseType =
   | "rabbitmq"
   // OPC UA (#1677). A plant's address space, read only, over `opc.tcp` by `node-opcua-client`
   // (`src/lib/db/providers/industrial/opcua/`), the first member of the `industrial/` family. One connection is
-  // one endpoint URL, which carries its own host and port; `securityMode` and `serverCertificateThumbprint`
-  // below are its own fields. Read-only is structural rather than a mode: the client seam names eight read
-  // services and none of them writes, so there is no Write, Call or HistoryUpdate to send.
+  // one endpoint URL, which carries its own host and port. Read-only is structural rather than a mode: the client seam
+  // names eight read services and none of them writes, so there is no Write, Call or HistoryUpdate to send.
   | "opcua"
   // Apache Spark (#1736): Spark SQL over Spark Connect (gRPC with Arrow results) for self-hosted Spark 4.1 and later
   // (`src/lib/db/providers/sql/spark/`). One Spark session per request, released at its end, plus a provider-owned
@@ -597,26 +596,6 @@ export interface DatabaseConnection {
    * no other engine.
    */
   tlsServerName?: string;
-  /**
-   * OPC UA only: the security mode the connection asks the server for, None, Sign or SignAndEncrypt.
-   *
-   * Studio's own `SSLMode` does not map onto these. `require` and `verify-full` have no meaning to a
-   * server that offers three modes with a policy each, so the field is OPC UA's own name rather than
-   * a translation, and a mode the server does not offer is refused rather than quietly weakened.
-   * Read by no other engine.
-   */
-  securityMode?: string;
-  /**
-   * OPC UA only: the SHA-256 thumbprint the server's certificate must present, 64 hexadecimal
-   * characters.
-   *
-   * Pinned per connection because the library's default trusts a server on first sight: measured, a
-   * SignAndEncrypt connect to an unknown server succeeded and wrote its certificate into the trust
-   * store, and after the server was recreated with a new certificate the next connect trusted that
-   * one too. Part 4 6.1.3 says the opposite: "Applications shall never communicate with another
-   * application that they do not trust." Read by no other engine.
-   */
-  serverCertificateThumbprint?: string;
   /**
    * OPC UA only, and a SEED FILE'S field rather than a dialog's: the security policy to insist on,
    * and the client certificate and private key to present.
