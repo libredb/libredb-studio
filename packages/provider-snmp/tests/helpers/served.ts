@@ -92,7 +92,7 @@ export function openContext(opening: Opening): OpenContext {
 }
 
 /** The served record over `impl`, the package's own implementation unless a test hands one. */
-export function served(impl: ProviderImpl<unknown> = snmpProviderImpl() as ProviderImpl<unknown>) {
+function served(impl: ProviderImpl<unknown> = snmpProviderImpl() as ProviderImpl<unknown>) {
   return serve(defineProvider(manifest, impl));
 }
 
@@ -114,7 +114,7 @@ export async function answered(answer: ExecuteAnswer) {
 }
 
 /** An agent read of `statement` on a read-only statement session, under `budget`, within `ctx`. */
-export function readOnly(
+function readOnly(
   provider: ProviderImpl<ServedHandle>,
   handle: ServedHandle,
   statement: string,

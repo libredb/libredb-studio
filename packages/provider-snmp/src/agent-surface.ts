@@ -16,6 +16,6 @@ const AGENT_READS =
 
 /** Each reading an agent-mode session does not take, with its reason. No sentence names a value the agent holds. */
 export const SNMP_AGENT_WITHHELD = {
-  query: `${AGENT_READS} The console reads any subtree, the withheld security modules included, so it is refused on an agent-mode handle; agent reads go through queryReadOnly.`,
+  query: `${AGENT_READS} The console reads any subtree, the withheld security modules included, so it is refused on an agent-mode session; agent mode reads through Studio's read-only execute.`,
   overview: `${AGENT_READS} The overview's connection and size figures are not figures an SNMP agent reports, so no overview is taken.`,
 } as const;

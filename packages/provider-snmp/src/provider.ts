@@ -16,6 +16,13 @@
  * handshake, so the open is only done once the agent has answered one Get of `sysUpTime.0`. The catalog surfaces send
  * nothing: they answer from the bundled MIB modules, so they cost the agent no request.
  *
+ * AGENT MODE. A session opened under a read-only policy is an agent-mode session: its console is refused before
+ * anything is sent, its overview answers its reason (`agent-surface.ts`), and its tree leaves out every object inside
+ * a subtree the agent's reader withholds. One opened to be sent statements under it answers the read-only execute: one
+ * command of the console's four, read by `agent-statement.ts` and refused before anything is sent when it is not one of
+ * them or would walk inside a withheld subtree, then sent over an exchange opened for that read alone, through the
+ * agent's client (`agent-client.ts`), and answered by `agent-read.ts` within the row, byte and time budgets.
+ *
  * TIME IS THE CALL'S (`time.ts`): each request waits the shorter of five seconds and what its call has left, the open's
  * wait for the egress service's answer ends with the open's signal, a walk ends between two requests when its call's
  * signal aborts, and a call with no time left sends nothing. The record reads the call's time on the clock it is built
@@ -35,24 +42,31 @@ import type {
   OpenAnswer,
   OpenContext,
   ProviderImpl,
+  ReadOnlyExecute,
   TreeAnswer,
   TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import { rowsSource } from "@libredb/provider-sdk/calls";
 import manifest from "../libredb-provider.json" with { type: "json" };
+import { createSnmpAgentClient } from "./agent-client";
+import { runSnmpAgentReadWithin, snmpAgentResult } from "./agent-read";
+import { readSnmpAgentStatement, withheldReason, withheldSubtreeOf } from "./agent-statement";
+import { SNMP_AGENT_WITHHELD } from "./agent-surface";
 import { type Exchange, openExchange, type ResolvedTarget, resolveTarget } from "./client";
 import { checkConnection, snmpConnectionInput } from "./connection-options";
 import { failureFromStatus } from "./errors";
-import { DatabaseConfigError, QueryError, toThrown } from "./kinds";
+import { DatabaseConfigError, QueryError, RefusedBeforeSendError, toThrown } from "./kinds";
 import { SNMP_NO_COUNT } from "./labels";
 import type { ResponseVarbind } from "./message";
 import { allNotices } from "./mib";
+import { MIB_NAMES } from "./mib-names";
 import { catalogObjects, describeCatalogObject } from "./mib-tree";
 import { isWithinSubtree, SNMP_KINDS, type SnmpKind } from "./objects";
 import { describeEnd, firstRequest, resolveName, startWalk, stepWalk, type WalkState } from "./read";
+import type { SnmpAgentBudget } from "./read-only-budget";
 import { EXCEPTION_TAGS, syntaxFromTag, tableRows, toWalkVarbind } from "./rows";
 import { DEFAULT_WALK_BUDGET, parseStatement, type Statement } from "./statement";
-import { type Clock, requestDeadlineMs, untilStopped } from "./time";
+import { type Clock, requestDeadlineMs, stoppedError, timeLeftMs, untilStopped } from "./time";
 import { PDU_GET, PDU_GET_BULK, PDU_GET_NEXT } from "./valve";
 import { renderValue } from "./values";
 
@@ -61,6 +75,8 @@ export interface SnmpSession {
   readonly target: ResolvedTarget;
   readonly community: string;
   readonly exchange: Exchange;
+  /** Opened under a read-only policy: the console is refused, the overview withheld, the tree's withheld objects left out. */
+  readonly agentMode: boolean;
   /**
    * What the connection check warned about without refusing, plus the notices the bundled MIB modules carry. Shown
    * ONCE, on the first console result, and cleared: a notice repeated on every read is a notice an operator stops
@@ -68,6 +84,11 @@ export interface SnmpSession {
    */
   pendingNotices: readonly string[];
 }
+
+/** Studio's own refusal on the agent's statement path, made before anything is sent. */
+export const SNMP_PROVIDER_SENTENCES = Object.freeze({
+  noEstimate: "SNMP composes no estimating plan for the agent",
+});
 
 /** What the implementation is built over: the clock it reads every call's time on. */
 export interface SnmpSeams {
@@ -183,6 +204,7 @@ async function open(seams: SnmpSeams, ctx: OpenContext): Promise<OpenAnswer<Snmp
         target,
         community,
         exchange,
+        agentMode: ctx.policy.readOnly,
         pendingNotices: [...checked.cautions.map((caution) => caution.text), ...allNotices()],
       },
     };
@@ -283,6 +305,9 @@ async function editorRead(
       .split(/\s+/)
       .filter((word) => word !== ""),
   );
+  // On an agent-mode session the agent reads through the read-only execute; the console, which reads any subtree, is
+  // refused before anything is sent.
+  if (session.agentMode) throw new RefusedBeforeSendError(SNMP_AGENT_WITHHELD.query);
   const started = now();
   const { rows, note } = await run(session, parsed, ctx, now);
   const fields = rows.length === 0 ? ["object", "value", "type"] : Object.keys(rows[0] as Record<string, string>);
@@ -306,9 +331,53 @@ async function execute(
   ctx: CallContext,
 ): Promise<ExecuteAnswer> {
   try {
+    if (request.readOnly !== undefined)
+      return await agentRead(seams.now, session, request.statement, request.readOnly, ctx);
     return await editorRead(session, request, ctx, seams.now);
   } catch (error) {
     throw toThrown(error);
+  }
+}
+
+/**
+ * One agent read, in the legacy provider's order: an estimating plan and a statement the reader refuses are refused
+ * before anything is sent, and a call with no time left sends nothing; then the read runs over an exchange opened for
+ * it alone and closed when it ends, so nothing of one read reaches the next, with what the call has left as every
+ * request's wait and as the read's own time budget. The console's pending notices are not touched. Its answer is
+ * refused past the row, byte or time budget rather than cut, and a failure is worded by its category.
+ */
+async function agentRead(
+  now: Clock,
+  session: SnmpSession,
+  statement: string,
+  readOnly: ReadOnlyExecute,
+  ctx: CallContext,
+): Promise<ExecuteAnswer> {
+  if (readOnly.mode !== undefined && readOnly.mode !== "execute") {
+    throw new RefusedBeforeSendError(SNMP_PROVIDER_SENTENCES.noEstimate);
+  }
+  const reading = readSnmpAgentStatement(statement);
+  if (!reading.ok) throw new RefusedBeforeSendError(reading.message);
+  const ms = timeLeftMs(ctx, now);
+  if (ms <= 0) throw stoppedError(ctx, now);
+  const budget: SnmpAgentBudget = {
+    statementTimeoutMs: ms,
+    maxResultRows: readOnly.budget.maxRows,
+    maxResultBytes: readOnly.budget.maxBytes,
+  };
+  const exchange = await openExchange({ target: session.target, community: session.community, deadlineMs: ms, now });
+  const started = now();
+  try {
+    const answer = await runSnmpAgentReadWithin(createSnmpAgentClient(exchange), reading.plan, budget, now);
+    const result = snmpAgentResult(answer, budget, now() - started);
+    return {
+      results: [resultOf(result.fields, result.rows)],
+      warnings: result.warnings ?? [],
+      executionTimeMs: result.executionTime,
+      pageApplied: false,
+    };
+  } finally {
+    exchange.close();
   }
 }
 
@@ -388,15 +457,30 @@ async function panel(
   // The host sends only a panel the manifest offers, so another one is a defect of the caller.
   if (request.panel !== "overview") throw new Error(`The SNMP package offers no ${request.panel} panel.`);
   try {
+    // On an agent-mode session the zeros of the overview would read as the agent's own figures; the reason is answered.
+    if (session.agentMode) throw new QueryError(SNMP_AGENT_WITHHELD.overview);
     return { overview: await overview(seams, session, ctx) };
   } catch (error) {
     throw toThrown(error);
   }
 }
 
-/** The bundled tree's objects of one kind, in agent order, with no request sent. */
-function catalog(kind: SnmpKind): ReturnType<typeof catalogObjects> {
-  return catalogObjects(kind);
+/**
+ * The bundled tree's objects of one kind, in agent order, with no request sent. On an agent-mode session an object
+ * inside a withheld subtree is left out, so the grounding walk and MCP's inspect_schema never offer a read the agent's
+ * reader withholds; the editor's sessions list every object the modules define.
+ */
+function catalog(session: SnmpSession, kind: SnmpKind): ReturnType<typeof catalogObjects> {
+  const objects = catalogObjects(kind);
+  return session.agentMode ? objects.filter((object) => withheldSubtreeOf(object.oid) === undefined) : objects;
+}
+
+/** One object's detail, refused with its reason on an agent-mode session when the object lies in a withheld subtree. */
+function describeObject(session: SnmpSession, name: string, kind: SnmpKind) {
+  const oid = MIB_NAMES.get(name);
+  const withheld = session.agentMode && oid !== undefined ? withheldSubtreeOf(oid) : undefined;
+  if (withheld !== undefined) throw new QueryError(withheldReason(withheld));
+  return describeCatalogObject(name, kind);
 }
 
 /**
@@ -404,19 +488,19 @@ function catalog(kind: SnmpKind): ReturnType<typeof catalogObjects> {
  * has no level above its objects, so a path is the descriptor alone and there is no container. A kind's count is the
  * number of objects its folder lists, never a number of instances on the agent.
  */
-function treeAnswer(request: TreeRequest): TreeAnswer {
+function treeAnswer(session: SnmpSession, request: TreeRequest): TreeAnswer {
   switch (request.action) {
     case "containers":
       return { containers: [] };
     case "count":
       return {
         counts: Object.fromEntries(
-          SNMP_KINDS.map((kind): [string, KindCount] => [kind, { count: catalog(kind).length }]),
+          SNMP_KINDS.map((kind): [string, KindCount] => [kind, { count: catalog(session, kind).length }]),
         ),
       };
     case "list":
       return {
-        objects: catalog(requireKind(request.kind)).map((object) => ({
+        objects: catalog(session, requireKind(request.kind)).map((object) => ({
           path: [object.name],
           name: object.name,
           kind: object.kind,
@@ -424,9 +508,9 @@ function treeAnswer(request: TreeRequest): TreeAnswer {
         })),
       };
     case "describe":
-      return { detail: describeCatalogObject(request.path.at(-1) ?? "", requireKind(request.kind)) };
+      return { detail: describeObject(session, request.path.at(-1) ?? "", requireKind(request.kind)) };
     case "describeMany": {
-      const objects = catalog(requireKind(request.kind));
+      const objects = catalog(session, requireKind(request.kind));
       const taken = request.limit === undefined ? objects : objects.slice(0, request.limit);
       const details = taken.map((object) => describeCatalogObject(object.name, object.kind));
       const batch: ObjectDetailBatch =
@@ -452,9 +536,9 @@ export function snmpProviderImpl(seams: Partial<SnmpSeams> = {}): ProviderImpl<S
     health: (session, ctx) => health(built, session, ctx),
     console: { execute: (session, request, ctx) => execute(built, session, request, ctx) },
     objects: {
-      tree: async (_session, request) => {
+      tree: async (session, request) => {
         try {
-          return treeAnswer(request);
+          return treeAnswer(session, request);
         } catch (error) {
           throw toThrown(error);
         }

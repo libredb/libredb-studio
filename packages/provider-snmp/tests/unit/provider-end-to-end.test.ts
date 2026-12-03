@@ -4,7 +4,9 @@ import { createSocket, type Socket } from "node:dgram";
 import { readChildren, readField, writeInteger, writeOctetString, writeOid, writeSequence } from "../../src/ber";
 import { SNMP_NO_COUNT } from "../../src/labels";
 import { MIB_TABLES } from "../../src/mib-objects";
-import { refusalOf, rejection, snmpSession } from "../helpers/served";
+import { MAX_VARBINDS_PER_REQUEST } from "../../src/statement";
+import { startFakeAgent, text } from "../helpers/fake-agent";
+import { AGENT_STATEMENTS, answered, refusalOf, rejection, snmpSession } from "../helpers/served";
 
 /**
  * The provider against an agent, both ends asserted.
@@ -599,4 +601,26 @@ describe("health is read from the agent, and claims nothing the agent did not sa
     // A platform that answers a closed UDP port with no refusal ends the read at the request's five seconds.
     expect(refusalOf(await rejection(opened.health())).message).toMatch(/did not answer the health read/);
   }, 15_000);
+});
+
+describe("a get naming more objects than 256 is answered whole, on the console and on an agent read", () => {
+  // The reader used to hold 256 varbinds while a request carries up to MAX_VARBINDS_PER_REQUEST, so the agent's
+  // answer to a get naming 257 to 400 objects was dropped as unreadable and the read ended as silence.
+  for (const count of [257, MAX_VARBINDS_PER_REQUEST]) {
+    test(`${count} objects`, async () => {
+      const fake = await startFakeAgent(new Map([["1.3.6.1.2.1.1.5.0", text("box")]]));
+      const editor = await snmpSession({ port: fake.port, community: "c" }, 2_000);
+      const reader = await snmpSession({ port: fake.port, community: "c", policy: AGENT_STATEMENTS }, 2_000);
+      try {
+        const statement = `get${" sysName.0".repeat(count)}`;
+        expect((await editor.query(statement)).rows).toHaveLength(count);
+        const read = await answered(await reader.readOnly(statement, { maxRows: 1_000, maxBytes: 10_000_000 }));
+        expect(read.rows).toHaveLength(count);
+      } finally {
+        await editor.close();
+        await reader.close();
+        fake.close();
+      }
+    });
+  }
 });

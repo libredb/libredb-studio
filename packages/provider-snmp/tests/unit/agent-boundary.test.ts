@@ -79,6 +79,15 @@ describe("the agent's modules hold the Read Class alone", () => {
       "PDU_GET_BULK",
     ]);
   });
+
+  test("the provider opens the agent's exchange only to hand it to the agent's client", () => {
+    const record = read("src/provider.ts");
+    const start = record.indexOf("async function agentRead(");
+    expect(start).toBeGreaterThan(-1);
+    const agentPath = record.slice(start, record.indexOf("\n}\n", start));
+    expect(agentPath).toContain("createSnmpAgentClient(exchange)");
+    expect(agentPath).not.toContain("exchange.send");
+  });
 });
 
 describe("the capture", () => {

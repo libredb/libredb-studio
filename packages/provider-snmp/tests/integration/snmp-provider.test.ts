@@ -40,12 +40,12 @@ import { createSocket, type Socket } from "node:dgram";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { snmpProviderImpl } from "../../src/provider";
-import { keyOf, readRequest, withRequestId } from "../helpers/capture";
+import { type CapturedExchange, keyOf, readRequest, withRequestId } from "../helpers/capture";
 import { callContext, openContext, snmpSession } from "../helpers/served";
 
 const CAPTURES = JSON.parse(
   readFileSync(join(import.meta.dirname, "..", "fixtures", "captures", "agent.json"), "utf8"),
-) as { exchanges: { key: string; answer: string }[]; agent: string; regenerate: string };
+) as { exchanges: CapturedExchange[]; agent: string; regenerate: string };
 
 const BOOK = new Map(CAPTURES.exchanges.map((entry) => [entry.key, Buffer.from(entry.answer, "base64")]));
 
