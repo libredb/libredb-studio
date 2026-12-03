@@ -29,12 +29,14 @@ import {
   type ProviderImpl,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
 import type { ObjectModel, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import {
   clearProviderCache,
   createDatabaseProvider,
   getOrCreateProvider,
   getProviderCacheStats,
+  isProviderPackageOpenFailure,
   removeProvider,
   withOneShotTunnel,
 } from "@/exports/providers";
@@ -799,6 +801,153 @@ describe("the published library's session-backed provider", () => {
       }
     } finally {
       reserved.restore();
+    }
+  });
+
+  test("a connect the package's own open refuses, with its own configuration error, its own connection error or an error of no kind, is recorded as the package's own failure, its credential withheld too, and the value it threw is not", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      for (const engine of [FULL, WORDS]) {
+        const connection = connectionOf(engine);
+        const password = connection.password as string;
+        const cases: [string, Error, new (...args: never[]) => Error][] = [
+          [
+            "its own configuration error",
+            providerError("config", { message: "no account and no pin" }),
+            DatabaseConfigError,
+          ],
+          ["its own connection error", providerError("connection", { message: "no route" }), ConnectionError],
+          ["an error of no kind", new Error("no route"), ConnectionError],
+          ["an error holding the credential", new Error(`no route to ${password}`), ConnectionError],
+        ];
+        for (const [shape, thrown, answered] of cases) {
+          const seen = hooksFor(engine, { open: () => Promise.reject(thrown) });
+          const provider = await createDatabaseProvider(connection);
+          const refused = await rejection(() => provider.connect());
+          expect({ engine, shape, refused }).toEqual({ engine, shape, refused: expect.any(answered) });
+          expect({ engine, shape, notSent: notSent(refused) }).toEqual({ engine, shape, notSent: true });
+          expect(textsOf(refused)).not.toContain(password);
+          expect({ engine, shape, recorded: isProviderPackageOpenFailure(refused) }).toEqual({
+            engine,
+            shape,
+            recorded: true,
+          });
+          expect(isProviderPackageOpenFailure(thrown)).toBe(false);
+          expect(names(seen)).toEqual(["open"]);
+          expect(provider.isConnected()).toBe(false);
+        }
+      }
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  test("a connect Studio refuses is not recorded as the package's: core's refusal of a reserved path before the package's open, the connect budget's end, an overtaken open and a caller's own wait; and a lookalike of a recorded answer is not recorded", async () => {
+    // The package's module has loaded and its calls ran: a connect it answers, then core's refusal of a reserved path.
+    const reserved = takeReservedScratch("libredb-session-backed-unrecorded-", providers);
+    try {
+      const opened = hooksFor(BARE);
+      const served = await createDatabaseProvider(connectionOf(BARE));
+      await served.connect();
+      await served.disconnect();
+      expect(names(opened)).toEqual(["open", "close"]);
+      const seen = hooksFor(BARE);
+      const provider = await createDatabaseProvider(connectionOf(BARE, { database: reserved.storageFile }));
+      const refused = await rejection(() => provider.connect());
+      expect(refused).toBeInstanceOf(DatabaseConfigError);
+      expect(notSent(refused)).toBe(true);
+      expect(isProviderPackageOpenFailure(refused)).toBe(false);
+      expect(names(seen)).toEqual([]);
+    } finally {
+      reserved.restore();
+    }
+
+    // The connect budget ends an open that never answers.
+    jest.useFakeTimers();
+    try {
+      const opening = signal();
+      hooksFor(FULL, {
+        open: () => {
+          opening.called();
+          return new Promise(() => undefined);
+        },
+      });
+      const provider = await createDatabaseProvider(connectionOf(FULL));
+      const connecting = rejection(() => provider.connect());
+      await opening.reached;
+      jest.advanceTimersByTime(packageConnectBudget(servedEngineRecord(FULL)));
+      const expired = await connecting;
+      expect(expired).toBeInstanceOf(StudioTimeoutRefusal);
+      expect(isProviderPackageOpenFailure(expired)).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+
+    // A disconnect overtakes an open in flight.
+    const overtaking = signal();
+    const answered = held();
+    hooksFor(FULL, {
+      open: () => {
+        overtaking.called();
+        return answered.answer;
+      },
+    });
+    const overtakenProvider = await createDatabaseProvider(connectionOf(FULL));
+    const connecting = rejection(() => overtakenProvider.connect());
+    await overtaking.reached;
+    await overtakenProvider.disconnect();
+    const overtaken = await connecting;
+    expect(overtaken).toBeInstanceOf(ConnectionError);
+    expect(isProviderPackageOpenFailure(overtaken)).toBe(false);
+    answered.release({ handle: { session: randomUUID() } });
+
+    // A caller's own wait ends its call with its reason, by reference.
+    const waiting = signal();
+    const waitedAnswer = held();
+    hooksFor(FULL, {
+      open: () => {
+        waiting.called();
+        return waitedAnswer.answer;
+      },
+    });
+    const connection = connectionOf(FULL);
+    const stop = new AbortController();
+    const reason = new Error("the host stopped waiting");
+    const stopped = rejection(() => getOrCreateProvider(connection, {}, {}, { signal: stop.signal }));
+    await waiting.reached;
+    stop.abort(reason);
+    expect(await stopped).toBe(reason);
+    expect(isProviderPackageOpenFailure(reason)).toBe(false);
+    waitedAnswer.release({ handle: { session: randomUUID() } });
+    await getOrCreateProvider(connection);
+    await removeProvider(connection.id);
+
+    // Identity, not shape: an object of the same prototype and every own property of a recorded answer is not one.
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooksFor(FULL, { open: () => Promise.reject(providerError("config", { message: "no account and no pin" })) });
+      const recorded = await rejection(async () => (await createDatabaseProvider(connectionOf(FULL))).connect());
+      expect(isProviderPackageOpenFailure(recorded)).toBe(true);
+      const lookalike = Object.create(
+        Object.getPrototypeOf(recorded),
+        Object.getOwnPropertyDescriptors(recorded),
+      ) as Error;
+      expect(lookalike).toBeInstanceOf(DatabaseConfigError);
+      const { name, message, code, outcome } = recorded as DatabaseConfigError;
+      expect({ name, message, code, outcome }).toEqual({
+        name: lookalike.name,
+        message: lookalike.message,
+        code: (lookalike as DatabaseConfigError).code,
+        outcome: (lookalike as DatabaseConfigError).outcome,
+      });
+      expect(isProviderPackageOpenFailure(lookalike)).toBe(false);
+    } finally {
+      error.mockRestore();
+    }
+    for (const value of [undefined, "a refused open", { name: "DatabaseConfigError", outcome: "not-sent" }]) {
+      expect({ value, recorded: isProviderPackageOpenFailure(value) }).toEqual({ value, recorded: false });
     }
   });
 
@@ -1849,6 +1998,47 @@ describe("the published library's cached session-backed provider", () => {
     expect(notSent(refused)).toBe(true);
     expect(names(seen)).toEqual([]);
     expect(getProviderCacheStats().size).toBe(0);
+  });
+
+  test("a cached provider's acquisition the package's own open refuses is recorded as the package's own failure, at getOrCreateProvider and at connect", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      for (const engine of [FULL, WORDS]) {
+        const connection = connectionOf(engine);
+        for (const [thrown, answered] of [
+          [providerError("config", { message: "no account and no pin" }), DatabaseConfigError],
+          [new Error(`no route to ${connection.password}`), ConnectionError],
+        ] as const) {
+          const failing = { open: () => Promise.reject(thrown) };
+          hooksFor(engine, failing);
+          const atBuild = await rejection(() => getOrCreateProvider(connection));
+          hooksFor(engine);
+          const provider = await getOrCreateProvider(connection);
+          await provider.disconnect();
+          hooksFor(engine, failing);
+          const atConnect = await rejection(() => provider.connect());
+          for (const [member, failed] of [
+            ["getOrCreateProvider", atBuild],
+            ["connect", atConnect],
+          ] as const) {
+            expect({ engine, member, failed }).toEqual({ engine, member, failed: expect.any(answered) });
+            expect({ engine, member, notSent: notSent(failed) }).toEqual({ engine, member, notSent: true });
+            expect({ engine, member, recorded: isProviderPackageOpenFailure(failed) }).toEqual({
+              engine,
+              member,
+              recorded: true,
+            });
+          }
+          expect(isProviderPackageOpenFailure(thrown)).toBe(false);
+          expect(provider.isConnected()).toBe(false);
+          expect(getProviderCacheStats().connections).not.toContain(connection.id);
+        }
+      }
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   test("a refused list of cautions the open answered is logged once per cached session, whichever provider of it is asked and however often", async () => {
