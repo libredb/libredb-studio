@@ -292,10 +292,8 @@ describe("buildQueryEvent", () => {
   });
 
   test("statement_type is OTHER for an engine whose statements are not SQL, and for a unit without text", () => {
-    const redis = { ...ORDERS, id: "seed:cache", engine: "redis" } as const;
     const mongodb = { ...ORDERS, id: "seed:catalog", engine: "mongodb" } as const;
 
-    expect(build(input({ connection: redis, statement: "SELECT 1" })).statement_type).toBe("OTHER");
     expect(
       build(input({ connection: mongodb, statement: '{"collection":"items","operation":"find"}' })).statement_type,
     ).toBe("OTHER");
@@ -347,7 +345,7 @@ describe("buildQueryEvent", () => {
     const kv = { ...ORDERS, id: "seed:kv", engine: "acmeevents" } as const;
     const event = {
       connection: kv,
-      statement: `DELETE FROM orders WHERE note = 'redis://bob:${password}@cache'`,
+      statement: `DELETE FROM orders WHERE note = 'acme://bob:${password}@cache'`,
       status: "error",
       errorCode: "INTERNAL_ERROR",
       errorMessage: "the package's own words",
@@ -441,7 +439,7 @@ describe("buildQueryEvent", () => {
 
   test("a package engine whose row reviews its grammar and grants none keeps ? when redacted and the masked text in full, as a legacy none engine does", () => {
     const password = randomUUID();
-    const statement = `GET orders WHERE note = 'redis://bob:${password}@cache'`;
+    const statement = `GET orders WHERE note = 'acme://bob:${password}@cache'`;
     const errorMessage = `connection to postgres://alice:${password}@db/orders failed`;
     const event = { statement, status: "error", errorCode: "42501", errorMessage } as const;
     const couchbase = { ...ORDERS, id: "seed:docs", engine: "couchbase" } as const;

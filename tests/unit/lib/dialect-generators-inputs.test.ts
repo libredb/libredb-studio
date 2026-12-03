@@ -32,7 +32,7 @@ describe("an address with no segments", () => {
     // The bundled dialects, and the planted editor engine's own dialect, whose row writes through request templates.
     const planted = plantedEditorEngine();
     const engines = [
-      ...(["libredb", "redis", "etcd"] as const).map(
+      ...(["libredb", "etcd"] as const).map(
         (dialect) => [generatorEngine(dialect), makeCaps({ queryDialect: dialect })] as const,
       ),
       [planted.engine, planted.capabilities] as const,
@@ -71,8 +71,8 @@ describe("a host declaring a dialect this release has no record for", () => {
 
 describe("a host declaring a dialect that is not a string", () => {
   test("gets the statement its language gives and never throws, as before the registry", () => {
-    // An own-key lookup would read `["redis"]` as `redis` and write `TYPE orders` where MongoDB's document stood.
-    for (const dialect of [{ toString: 0 }, ["redis"], ["etcd"], 42, true]) {
+    // An own-key lookup would read `["etcd"]` as `etcd` and write etcd's read where MongoDB's document stood.
+    for (const dialect of [{ toString: 0 }, ["etcd"], 42, true]) {
       const caps = makeCaps({ queryDialect: dialect as unknown as ProviderCapabilities["queryDialect"] });
       expect(JSON.parse(generateTableQuery(["orders"], generatorEngine("mongodb"), caps, COLUMNS))).toEqual({
         collection: "orders",

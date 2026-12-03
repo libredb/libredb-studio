@@ -222,7 +222,6 @@ describe("rowActions on an object row", () => {
     expect(idsFor(folderRow("table"), postgres, handlers)).not.toContain("generate-count");
     for (const capabilities of [
       { ...postgres, tablesAreDerivedGroupings: true },
-      { ...postgres, queryDialect: "redis" as const },
       { ...postgres, queryDialect: "libredb" as const },
       { ...postgres, queryLanguage: "promql" as const },
       { ...postgres, queryLanguage: "influxql" as const },
@@ -623,14 +622,14 @@ describe("running an action", () => {
 /**
  * The one gate here that is engine-wide rather than per kind (#789 Task 20).
  *
- * A Redis `keyspace` row is a prefix grouping this server derived from a bounded SCAN, so
- * it is a relation - `SCAN 0 MATCH user:* COUNT 50` addresses exactly the keys it
+ * A `keyspace` row of an engine whose relation rows are key-space prefixes is a prefix grouping
+ * this server derived from a bounded SCAN, so it is a relation - `SCAN 0 MATCH user:* COUNT 50` addresses exactly the keys it
  * summarises - while having no object a profiler could compute statistics over. The flat
  * menu withheld Profile on that flag and nothing carried it into the object model.
  */
 describe("a kind whose rows are derived groupings", () => {
   const keyspace = { id: "keyspace", role: "relation", label: "Key Pattern", labelPlural: "Key Patterns" } as const;
-  const redis = capabilitiesOf({ objectKinds: [keyspace], tablesAreDerivedGroupings: true });
+  const groupings = capabilitiesOf({ objectKinds: [keyspace], tablesAreDerivedGroupings: true });
   /** The same declaration WITHOUT the flag: the control that makes the assertion non-vacuous. */
   const ordinary = capabilitiesOf({ objectKinds: [keyspace] });
   const grouping: DatabaseObject = { path: ["0", "user:*"], name: "user:*", kind: "keyspace" };
@@ -645,11 +644,11 @@ describe("a kind whose rows are derived groupings", () => {
     }).map((action) => action.id);
 
   test("is not offered Profile, because the row names no object to profile", () => {
-    expect(idsFor(redis)).not.toContain("profile");
+    expect(idsFor(groupings)).not.toContain("profile");
   });
 
   test("keeps Generate Query, which the flat menu also kept: a pattern IS scannable", () => {
-    expect(idsFor(redis)).toEqual(["generate-select", "generate-code"]);
+    expect(idsFor(groupings)).toEqual(["generate-select", "generate-code"]);
   });
 
   test("the same kind without the flag IS offered Profile", () => {
@@ -684,8 +683,8 @@ describe("an SQL engine declaring supportsColumnProfiling false", () => {
 describe("Browse Keys is gated on the walk and on the rows being key patterns", () => {
   const keyspace = { id: "keyspace", role: "relation", label: "Key Pattern", labelPlural: "Key Patterns" } as const;
   const walk = { defaultCount: 500, maxCount: 1000 } as const;
-  /** Redis: it walks a key space, and its relation rows ARE the prefixes of one. */
-  const redis = capabilitiesOf({ objectKinds: [keyspace], tablesAreDerivedGroupings: true, keyScan: walk });
+  /** An engine whose relation rows are key-space prefixes: it walks a key space, and its rows ARE its prefixes. */
+  const walking = capabilitiesOf({ objectKinds: [keyspace], tablesAreDerivedGroupings: true, keyScan: walk });
   const grouping: DatabaseObject = { path: ["0", "user:*"], name: "user:*", kind: "keyspace" };
   const groupingRow: TreeRowModel = { ...objectRow("keyspace"), path: ["0", "user:*"] };
 
@@ -698,7 +697,7 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
     rowActions({ row, object, capabilities, dialect: rowOf(capabilities), handlers }).map((action) => action.id);
 
   test("is offered on a key pattern of an engine that declares the walk", () => {
-    expect(idsFor(redis)).toEqual(["generate-select", "generate-code", "browse-keys"]);
+    expect(idsFor(walking)).toEqual(["generate-select", "generate-code", "browse-keys"]);
   });
 
   test("is withheld from the same rows when the engine declares no key-space walk", () => {
@@ -738,7 +737,7 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
   });
 
   test("is withheld when the shell passes no handler, which is how a shell says it cannot", () => {
-    expect(idsFor(redis, grouping, {})).toEqual([]);
+    expect(idsFor(walking, grouping, {})).toEqual([]);
   });
 
   test("hands the handler the object the row was built from, so the pattern is the row's own name", () => {
@@ -746,8 +745,8 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
     const actions = rowActions({
       row: groupingRow,
       object: grouping,
-      capabilities: redis,
-      dialect: rowOf(redis),
+      capabilities: walking,
+      dialect: rowOf(walking),
       handlers: { onBrowseKeys: (target) => seen.push(target) },
     });
 
@@ -791,8 +790,8 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
     expect(idsFor(store, sales, {}, objectRow("bucket"))).toEqual([]);
   });
 
-  test("is offered once on a Redis grouping row, as today", () => {
-    expect(idsFor(redis).filter((id) => id === "browse-keys")).toHaveLength(1);
+  test("is offered once on a key pattern grouping row, as today", () => {
+    expect(idsFor(walking).filter((id) => id === "browse-keys")).toHaveLength(1);
   });
 
   test("is offered once when a relation kind of a grouping engine is also named as the root kind", () => {
@@ -950,10 +949,10 @@ describe("the actions whose destination speaks only some query languages", () =>
   });
 
   test("JSON in a dialect of its own is not profiled, and still generates code", () => {
-    // Redis-shaped WITHOUT `tablesAreDerivedGroupings`, so the language gate is the only one
+    // A JSON dialect of its own WITHOUT `tablesAreDerivedGroupings`, so the language gate is the only one
     // here that can withhold Profile.
-    const redisDialect = capabilitiesOf({ queryLanguage: "json", queryDialect: "redis", objectKinds: [table] });
-    expect(idsFor(objectRow("table"), redisDialect)).toEqual(["generate-select", "generate-code"]);
+    const ownDialect = capabilitiesOf({ queryLanguage: "json", queryDialect: "libredb", objectKinds: [table] });
+    expect(idsFor(objectRow("table"), ownDialect)).toEqual(["generate-select", "generate-code"]);
   });
 
   test("the control: MongoDB's JSON, with no dialect, is profiled and generates code", () => {

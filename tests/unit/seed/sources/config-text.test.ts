@@ -93,7 +93,7 @@ describe("parseSeedConfigText", () => {
       "test-postgres",
       "test-mysql",
       "test-mongo",
-      "test-redis",
+      "test-replica",
     ]);
   });
 

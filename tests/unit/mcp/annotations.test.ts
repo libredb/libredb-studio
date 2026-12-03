@@ -32,7 +32,12 @@ describe("metadataReadAnnotations", () => {
 
   test("answers the read-only hints for an empty reach and for a reach of engines whose rows are false", () => {
     expect(metadataReadAnnotations(new Set())).toBe(MCP_READ_ONLY_ANNOTATIONS);
-    expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres", "redis"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
+    // A reach of two: postgres and the first other shipped type whose row is false, read at run time.
+    const other = SHIPPED_DATABASE_TYPES.find(
+      (type) => type !== "postgres" && metadataReadChangesState[type] === false,
+    );
+    if (other === undefined) throw new Error("no shipped type but postgres holds a false metadataReadChangesState row");
+    expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres", other]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
   });
 
   test("answers not read-only and not destructive, closed-world, for a reach holding an engine whose row is true", () => {

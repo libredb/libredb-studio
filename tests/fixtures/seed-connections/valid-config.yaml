@@ -40,12 +40,12 @@ connections:
     roles: ["admin"]
     managed: true
 
-  - id: "test-redis"
-    name: "Test Redis"
-    type: redis
-    host: redis.internal
-    port: 6379
+  - id: "test-replica"
+    name: "Test Replica"
+    type: postgres
+    host: replica.internal
+    port: 5432
     database: "0"
-    password: "${TEST_REDIS_PASSWORD}"
+    password: "${TEST_REPLICA_PASSWORD}"
     roles: ["*"]
     managed: true

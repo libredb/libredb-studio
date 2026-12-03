@@ -68,7 +68,7 @@ describe("resolveSqlGrammar", () => {
   // dialect's rule from a neighbouring one is exactly what this milestone forbids.
   // They keep today's reading, which costs them nothing they had.
 
-  test.each<DatabaseType>(["libredb", "mongodb", "redis"])("%s is left at the compatibility default", (type) => {
+  test.each<DatabaseType>(["libredb", "mongodb"])("%s is left at the compatibility default", (type) => {
     expect(resolveSqlGrammar(type)).toEqual(DEFAULT_SQL_GRAMMAR);
   });
 
@@ -323,10 +323,10 @@ describe("hashRunIsAmbiguous", () => {
  * grammar to read it under.
  *
  * `resolveSqlGrammar` answers the second question and has an answer for every
- * type id, so a MongoDB document or a Redis command gets the compatibility grammar
+ * type id, so a MongoDB document or a command language's statement gets the compatibility grammar
  * and is then read as SQL. That is what the readers under `src/lib/sql/` do to
  * text no dialect here describes, and for the confirmation gate it produced a
- * prompt on ordinary reads: the escaped quote in a Mongo filter or a Redis value
+ * prompt on ordinary reads: the escaped quote in a Mongo filter or a command's value
  * is an unresolvable literal to a SQL span reader and a perfectly closed one in
  * the grammar the text is actually written in.
  *
@@ -658,7 +658,7 @@ describe("readsSqlText", () => {
   test.each<[string, unknown]>([
     ["a String object", new String("mongodb")],
     ["an array", ["mongodb"]],
-    ["an object with toString", { toString: () => "redis" }],
+    ["an object with toString", { toString: () => "mongodb" }],
   ])("%s naming a non-SQL type is refused as not text", (_label, value) => {
     const refusal = refusalThrownBy(() => readsSqlText(value as DatabaseType));
     expect(refusal).toEqual(refusalOf(value));

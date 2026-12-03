@@ -102,12 +102,11 @@ describe("quoteLiteral", () => {
   });
 
   test("gives the standard form to an engine that has no SQL of its own", () => {
-    // MongoDB, Redis and the embedded engine all declare `queryLanguage: "json"`,
+    // MongoDB and the embedded engine both declare `queryLanguage: "json"`,
     // so no statement is ever built for them to read. What a generator emits for
     // such a connection is portable SQL meant to run elsewhere, and the standard
     // form is the only thing it can claim.
     expect(quoteLiteral("a\\b", "mongodb")).toBe("'a\\b'");
-    expect(quoteLiteral("a\\b", "redis")).toBe("'a\\b'");
     expect(quoteLiteral("a\\b", "libredb")).toBe("'a\\b'");
     expect(quoteLiteral("O'Brien", "mongodb")).toBe("'O''Brien'");
     // Prometheus writes PromQL, and no SQL statement is ever built for it either, so the same
@@ -194,11 +193,10 @@ describe("positionalPlaceholder", () => {
   });
 
   test("returns null where this repo knows there is no positional bind form", () => {
-    // These three declare `queryLanguage: "json"`, so no SQL statement binds anything
+    // These two declare `queryLanguage: "json"`, so no SQL statement binds anything
     // for them. Null is the signal to quote the value instead, never to emit an
     // unbound placeholder.
     expect(positionalPlaceholder("mongodb", 1)).toBeNull();
-    expect(positionalPlaceholder("redis", 1)).toBeNull();
     expect(positionalPlaceholder("libredb", 1)).toBeNull();
     // PromQL binds nothing at all (#1085 5.1), so there is no placeholder to emit.
     expect(positionalPlaceholder("prometheus", 1)).toBeNull();

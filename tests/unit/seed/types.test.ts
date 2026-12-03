@@ -26,6 +26,7 @@ import { logger } from "@/lib/logger";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { filterByRoles, withoutListedSecrets } from "@/lib/seed/connection-filter";
 import type { ManagedConnection } from "@/lib/seed/types";
+import type { DatabaseType } from "@/lib/types";
 import {
   refuseInvalidAgentCredential,
   refuseMcpWhereNotOffered,
@@ -229,7 +230,6 @@ describe("SeedConnectionSchema", () => {
       "postgres",
       "mysql",
       "mongodb",
-      "redis",
       "oracle",
       "db2",
       "mssql",
@@ -509,10 +509,18 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
   const connection = { id: "cluster", name: "Cluster", host: "cluster.internal", roles: ["*"] };
   const notOffered = (type: string) =>
     `mcp is not offered for ${type}: the product does not expose this engine to MCP clients. Remove mcp from this connection.`;
-  const refusingOnly = (type: "redis") =>
+  const refusingOnly = (type: DatabaseType) =>
     SeedConnectionSchema.superRefine(
       refuseMcpWhereNotOffered((engine) => ({ exposable: engine === type ? false : exposable[engine] })),
     );
+  /**
+   * The type the reader refuses: the first shipped type other than postgres that MCP is offered for and whose plain
+   * connection loads, read at run time, throwing when none is left.
+   */
+  const withheld = SHIPPED_DATABASE_TYPES.find(
+    (type) => type !== "postgres" && exposable[type] && SeedConnectionSchema.safeParse({ ...connection, type }).success,
+  );
+  if (withheld === undefined) throw new Error("no shipped type but postgres is offered to MCP with a plain connection");
 
   it("accepts mcp: true on every shipped engine the record offers MCP for", () => {
     const offered = SHIPPED_DATABASE_TYPES.filter((type) => exposable[type]);
@@ -538,7 +546,7 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
     expect(refused).toEqual([]);
   });
 
-  it.each(["redis"] as const)(
+  it.each([withheld])(
     "refuses mcp: true on %s where the record answers false, naming the type and the field",
     (type) => {
       const result = refusingOnly(type).safeParse({ ...connection, type, mcp: true });
@@ -549,12 +557,12 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
   );
 
   it("accepts mcp: false, and no mcp at all, on an engine the record answers false for", () => {
-    expect(refusingOnly("redis").safeParse({ ...connection, type: "redis", mcp: false }).success).toBe(true);
-    expect(refusingOnly("redis").safeParse({ ...connection, type: "redis" }).success).toBe(true);
+    expect(refusingOnly(withheld).safeParse({ ...connection, type: withheld, mcp: false }).success).toBe(true);
+    expect(refusingOnly(withheld).safeParse({ ...connection, type: withheld }).success).toBe(true);
   });
 
   it("refuses only the engine the record answers false for", () => {
-    expect(refusingOnly("redis").safeParse({ ...connection, type: "postgres", mcp: true }).success).toBe(true);
+    expect(refusingOnly(withheld).safeParse({ ...connection, type: "postgres", mcp: true }).success).toBe(true);
   });
 });
 
@@ -1719,11 +1727,22 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
 
   const accepting = SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_STRING_ACCEPTED[type]);
   const refusing = SHIPPED_DATABASE_TYPES.filter((type) => !CONNECTION_STRING_ACCEPTED[type]);
+  /**
+   * The refusing type the cases below read: the first one other than mssql whose seed without a connection string
+   * loads, read at run time, throwing when none is left.
+   */
+  const ignoring = refusing.find((type) => {
+    if (type === "mssql") return false;
+    const withoutString: Record<string, unknown> = seed(type);
+    delete withoutString.connectionString;
+    return SeedConnectionSchema.safeParse(withoutString).success;
+  });
+  if (ignoring === undefined) throw new Error("no type but mssql refuses a connectionString and loads without one");
 
   it("covers both populations, so neither loop below can pass empty", () => {
     expect(accepting).toContain("postgres");
     expect(accepting).toContain("mongodb");
-    expect(refusing).toContain("redis");
+    expect(refusing.length).toBeGreaterThan(0);
     expect(refusing).toContain("mssql");
     expect(accepting.length + refusing.length).toBe(SHIPPED_DATABASE_TYPES.length);
   });
@@ -1761,28 +1780,29 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
   });
 
   it("never quotes the connection string in the refusal", () => {
-    const result = SeedConnectionSchema.safeParse(seed("redis", "redis://:SEED-TYPES-CANARY-91c2@cache.internal:6379"));
+    const canary = `SEED-TYPES-CANARY-${randomUUID()}`;
+    const result = SeedConnectionSchema.safeParse(seed(ignoring, `scheme://:${canary}@db.internal:1`));
     expect(result.success).toBe(false);
-    expect(JSON.stringify(result.error?.issues)).not.toContain("SEED-TYPES-CANARY-91c2");
+    expect(JSON.stringify(result.error?.issues)).not.toContain(canary);
   });
 
   it("refuses an empty string and an unresolved reference the same way, because a set field is a set field", () => {
-    for (const value of ["", "${REDIS_URL}"]) {
-      const result = SeedConnectionSchema.safeParse(seed("redis", value));
-      expect(result.error?.issues.map((issue) => issue.message)).toEqual([refusal("redis")]);
+    for (const value of ["", "${CONNECTION_URL}"]) {
+      const result = SeedConnectionSchema.safeParse(seed(ignoring, value));
+      expect(result.error?.issues.map((issue) => issue.message)).toEqual([refusal(ignoring)]);
     }
   });
 
   it("leaves a connection without connectionString alone on a type that refuses one", () => {
-    const withoutString: Record<string, unknown> = seed("redis");
+    const withoutString: Record<string, unknown> = seed(ignoring);
     delete withoutString.connectionString;
     expect(SeedConnectionSchema.safeParse(withoutString).success).toBe(true);
   });
 
   it("fails the whole file, naming the connection's index and field", () => {
-    const result = SeedConfigSchema.safeParse({ version: "1", connections: [seed("postgres"), seed("redis")] });
+    const result = SeedConfigSchema.safeParse({ version: "1", connections: [seed("postgres"), seed(ignoring)] });
     expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
-      ["connections.1.connectionString", refusal("redis")],
+      ["connections.1.connectionString", refusal(ignoring)],
     ]);
   });
 

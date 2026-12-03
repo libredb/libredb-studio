@@ -497,13 +497,21 @@ describe("a legacy provider framing its own config", () => {
   );
 
   test("a legacy provider that frames its own config belongs to an engine that declares no fingerprint field", () => {
-    expect(callers.sort()).toEqual([
-      "keyvalue/etcd/index.ts",
-      "keyvalue/redis.ts",
-      "sql/postgres.ts",
-      "sql/trino/index.ts",
-    ]);
+    // Non-vacuous: some legacy provider frames its own config.
+    expect(callers.length).toBeGreaterThan(0);
+    const root = join(import.meta.dir, "../../../..");
     for (const file of callers) {
+      // The legacy engines whose provider code holds the caller: at least one, and none declares a fingerprint field.
+      const owners = [...LEGACY_ENGINES].filter(([id]) => {
+        const code = resolve(root, providerTriad(root, id as DatabaseType).code);
+        const path = join(PROVIDERS, file);
+        return path === code || path.startsWith(`${code}${sep}`);
+      });
+      if (owners.length === 0) {
+        throw new Error(`${file} calls connectionFingerprint, but no legacy engine's provider code holds it`);
+      }
+      for (const [id, engine] of owners)
+        expect([file, id, engine.connection.fingerprintFields]).toEqual([file, id, []]);
       const text = readFileSync(join(PROVIDERS, file), "utf8");
       expect([file, text.match(/connectionFingerprint\(this\.config(?:, NO_DECLARED_FIELDS)?\)/g)?.length]).toEqual([
         file,
@@ -515,7 +523,6 @@ describe("a legacy provider framing its own config", () => {
     // nor imports a module that does, so the route's digest and the provider's never differ by a declared field.
     for (const [id, engine] of LEGACY_ENGINES) {
       if (engine.connection.fingerprintFields.length === 0) continue;
-      const root = join(import.meta.dir, "../../../..");
       const code = resolve(root, providerTriad(root, id as DatabaseType).code);
       const files = statSync(code).isDirectory() ? sourceFiles(code).map((file) => join(code, file)) : [code];
       for (const file of files) {

@@ -36,7 +36,7 @@ describe("seed pipeline integration", () => {
     delete process.env.TEST_PG_PASSWORD;
     delete process.env.TEST_MYSQL_PASSWORD;
     delete process.env.TEST_MONGO_URI;
-    delete process.env.TEST_REDIS_PASSWORD;
+    delete process.env.TEST_REPLICA_PASSWORD;
     delete process.env.SEED_CACHE_TTL_MS;
     delete process.env.GOOD_PASSWORD;
     delete process.env.TEST_READ_ONLY;
@@ -47,7 +47,7 @@ describe("seed pipeline integration", () => {
     process.env.TEST_PG_PASSWORD = "pg-secret";
     process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
     process.env.TEST_MONGO_URI = "mongodb://host/db";
-    process.env.TEST_REDIS_PASSWORD = "redis-secret";
+    process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns = await getManagedConnections(["admin"]);
     expect(conns).toHaveLength(4);
@@ -61,11 +61,11 @@ describe("seed pipeline integration", () => {
     process.env.TEST_PG_PASSWORD = "pg-secret";
     process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
     process.env.TEST_MONGO_URI = "mongodb://host/db";
-    process.env.TEST_REDIS_PASSWORD = "redis-secret";
+    process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns = await getManagedConnections(["user"]);
     expect(conns).toHaveLength(2);
-    expect(conns.map((c) => c.seedId)).toEqual(["test-mysql", "test-redis"]);
+    expect(conns.map((c) => c.seedId)).toEqual(["test-mysql", "test-replica"]);
   });
 
   it("partial failure: one connection skipped, others work", async () => {
@@ -90,7 +90,7 @@ describe("seed pipeline integration", () => {
     process.env.TEST_PG_PASSWORD = "pg-secret";
     process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
     process.env.TEST_MONGO_URI = "mongodb://host/db";
-    process.env.TEST_REDIS_PASSWORD = "redis-secret";
+    process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns1 = await getManagedConnections(["admin"]);
     expect(conns1).toHaveLength(4);
@@ -110,15 +110,15 @@ describe("seed pipeline integration", () => {
     process.env.TEST_PG_PASSWORD = "pg-secret";
     process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
     process.env.TEST_MONGO_URI = "mongodb://host/db";
-    process.env.TEST_REDIS_PASSWORD = "redis-secret";
+    process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns = await getManagedConnections(["admin"]);
     const mysql = conns.find((c) => c.seedId === "test-mysql");
     expect(mysql?.managed).toBe(false);
 
-    const redis = conns.find((c) => c.seedId === "test-redis");
-    expect(redis?.managed).toBe(true);
-    expect(redis?.environment).toBe("production");
+    const replica = conns.find((c) => c.seedId === "test-replica");
+    expect(replica?.managed).toBe(true);
+    expect(replica?.environment).toBe("production");
   });
 
   it("a seeded read-only mode written as an environment reference refuses the file, naming the file and the field", async () => {

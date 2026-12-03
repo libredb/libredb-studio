@@ -41,7 +41,7 @@ import {
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
 import { standInRecord } from "../../../helpers/stand-in-record";
-import { STAND_IN_TYPE } from "../../../helpers/stand-in-vocabulary";
+import { installStandInVocabulary, STAND_IN_TYPE } from "../../../helpers/stand-in-vocabulary";
 
 const NOW = Date.UTC(2026, 10, 22, 12, 0, 0);
 const clock = () => NOW;
@@ -871,8 +871,11 @@ describe("one gate for every engine, reading the record's confirmation reader", 
     const run = (engine: EngineRecord, sql: string) =>
       gateRun(request({ connection: connectionOf(engine.id), engine, sql, confirmation: "ask" }), clock).then(outcome);
 
-    // A legacy engine's record holds Studio's code row of its id, which reads its statements.
-    expect(await run(servedEngineRecord("redis"), "FLUSHALL")).toBe("428");
+    // A record's statement language row reads its statements: the stand-in's record, handed a row that cannot read
+    // FLUSHALL, asks about it, and the same record with no row runs it.
+    const unread = standInRecord({ read: (text) => (text.trim().toUpperCase() === "FLUSHALL" ? undefined : []) });
+    expect(await run(unread, "FLUSHALL")).toBe("428");
+    expect(await run(Object.freeze({ ...unread, statementLanguageRow: null }), "FLUSHALL")).toBe("run");
     expect(await run(servedEngineRecord("snowflake"), "ALTER SESSION SET QUERY_TAG = 'x'")).toBe("run");
     // A package's engine is read under the grammar its declaration states, and neither ungranted claim is counted.
     expect(await run(loose, "ALTER SESSION SET QUERY_TAG = 'x'")).toBe("428");
@@ -888,7 +891,13 @@ describe("one gate for every engine, reading the record's confirmation reader", 
       "FLUSHALL",
       "ALTER SESSION SET QUERY_TAG = 'x'",
     ];
-    const legacy = ["postgres", "redis", "snowflake"].map((type) => servedEngineRecord(type));
+    // A legacy record holding Studio's code row that does not decide alone, read at run time, throwing when none is left.
+    const codeRowed = [...LEGACY_ENGINE_IDS].find(
+      (id) => servedEngineRecord(id).statementLanguageRow?.decidesAlone === false,
+    );
+    if (codeRowed === undefined)
+      throw new Error("no legacy record holds a statement language row that does not decide alone");
+    const legacy = ["postgres", codeRowed, "snowflake"].map((type) => servedEngineRecord(type));
     for (const engine of [...legacy, loose, packageEngine("acmeplain")]) {
       for (const sql of statements) {
         const { name, environment } = connectionOf(engine.id);
@@ -938,24 +947,35 @@ describe("one gate for every engine, reading the record's confirmation reader", 
     expect(reads("postgres", "SELECT 1")).toBe("run");
     expect(await run(naming, "postgres", "SELECT 1")).toBe("428");
 
-    // Redis's record with no row runs FLUSHALL, which the reading of the type redis asks about.
-    const rowless: EngineRecord = Object.freeze({ ...servedEngineRecord("redis"), statementLanguageRow: null });
-    expect(reads("redis", "FLUSHALL")).toBe("428");
-    expect(await run(rowless, "redis", "FLUSHALL")).toBe("run");
+    // The stand-in vocabulary row installed under STAND_IN_TYPE cannot read any text, so the reading of that type
+    // (`readingOfType`, which reads the table under the entry's id on each call) asks about every text; removed in
+    // `finally`.
+    const remove = installStandInVocabulary({ read: () => undefined });
+    try {
+      // The stand-in's record with no row runs FLUSHALL, which the reading of its type asks about.
+      const rowless: EngineRecord = Object.freeze({ ...servedEngineRecord(STAND_IN_TYPE), statementLanguageRow: null });
+      expect(reads(STAND_IN_TYPE, "FLUSHALL")).toBe("428");
+      expect(await run(rowless, STAND_IN_TYPE, "FLUSHALL")).toBe("run");
 
-    // A package's record whose register row reviewed its grammar runs FLUSHALL with no row, and asks about it handed
-    // Redis's code row, which the type of its connection never names.
-    const reviewed = packageEngine("acmegate", undefined, {});
-    expect(await run(reviewed, "acmegate", "FLUSHALL")).toBe("run");
-    const redisRow = servedEngineRecord("redis").statementLanguageRow;
-    expect(redisRow).not.toBeNull();
-    const handed: EngineRecord = Object.freeze({ ...reviewed, statementLanguageRow: redisRow });
-    expect(await run(handed, "acmegate", "FLUSHALL")).toBe("428");
-    expect(await run(handed, "acmegate", "GET k")).toBe("run");
+      // A package's record whose register row reviewed its grammar runs FLUSHALL with no row, and asks about it handed
+      // a planted code row that does not decide alone, which the type of its connection never names.
+      const reviewed = packageEngine("acmegate", undefined, {});
+      expect(await run(reviewed, "acmegate", "FLUSHALL")).toBe("run");
+      const planted = Object.freeze({
+        operations: Object.freeze(new Set(["flushall"])),
+        read: (text: string) => [text.trim().split(/\s+/)[0].toLowerCase()],
+        decidesAlone: false,
+      });
+      const handed: EngineRecord = Object.freeze({ ...reviewed, statementLanguageRow: planted });
+      expect(await run(handed, "acmegate", "FLUSHALL")).toBe("428");
+      expect(await run(handed, "acmegate", "GET k")).toBe("run");
 
-    // A connection of type redis read with postgres's record answers postgres's record's verdict.
-    expect(await run(servedEngineRecord("postgres"), "redis", "FLUSHALL")).toBe(reads("postgres", "FLUSHALL"));
-    expect(await run(servedEngineRecord("postgres"), "redis", "FLUSHALL")).toBe("run");
+      // A connection of the stand-in's type read with postgres's record answers postgres's record's verdict.
+      expect(await run(servedEngineRecord("postgres"), STAND_IN_TYPE, "FLUSHALL")).toBe(reads("postgres", "FLUSHALL"));
+      expect(await run(servedEngineRecord("postgres"), STAND_IN_TYPE, "FLUSHALL")).toBe("run");
+    } finally {
+      remove();
+    }
     expect(error).not.toHaveBeenCalled();
   });
 });

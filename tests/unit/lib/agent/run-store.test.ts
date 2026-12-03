@@ -752,10 +752,16 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
 
   test("refuses an agent-mode header whose workflow has no variant on its language, naming both", async () => {
     const { store } = storeAt();
+    // Read at run time: a bundled statement language whose pack offers no data-analysis workflow.
+    const found = Object.entries(AGENT_WORKFLOW_VARIANTS).find(
+      ([, variants]) => !Object.hasOwn(variants, "data-analysis"),
+    );
+    if (found === undefined) throw new Error("every bundled statement language offers the data-analysis workflow");
+    const language = found[0] as AgentStatementLanguageId;
     const { runId } = await store.openRun({
       ...OPEN_INPUT,
       workflowType: "data-analysis",
-      statementLanguage: "rediscli",
+      statementLanguage: language,
     });
 
     const error = await captureStoreError(() => store.read(runId));
@@ -767,7 +773,7 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
       id: "data-analysis",
     });
     expect(error.message).toBe(
-      `agent run "${runId}" names the workflow "data-analysis" in the statement language "rediscli", which this LibreDB Studio does not have`,
+      `agent run "${runId}" names the workflow "data-analysis" in the statement language "${language}", which this LibreDB Studio does not have`,
     );
   });
 
