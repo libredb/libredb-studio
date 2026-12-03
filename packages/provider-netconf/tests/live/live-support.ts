@@ -100,6 +100,30 @@ export class Outcomes {
   }
 }
 
+/**
+ * Runs `run`, then `close` whatever `run` did. A close that fails after a run that failed is reported beside the run's
+ * own failure, in one error naming both, never in its place: a `finally` that throws would hide the first failure,
+ * which is the one that says what went wrong. A run that failed alone keeps its own failure, and a close that fails
+ * after a run that passed is the failure.
+ */
+export async function closeAfter(run: () => Promise<void>, close: () => Promise<void>): Promise<void> {
+  let failed: { readonly error: unknown } | undefined;
+  try {
+    await run();
+  } catch (error) {
+    failed = { error };
+  }
+  try {
+    await close();
+  } catch (closeError) {
+    if (failed === undefined) throw closeError;
+    throw new Error(`${describeError(failed.error)}; and the close after it failed too: ${describeError(closeError)}`, {
+      cause: closeError,
+    });
+  }
+  if (failed !== undefined) throw failed.error;
+}
+
 // ============================================================================
 // Studio over HTTP
 // ============================================================================

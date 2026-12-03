@@ -5,7 +5,7 @@
  * check, so these rules, which decide whether a run starts, what it prints and what it compares, are held here.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { Outcomes, requireEnvironment, samePanels } from "../live/live-support";
+import { closeAfter, Outcomes, requireEnvironment, samePanels } from "../live/live-support";
 
 describe("the live checks' environment", () => {
   test("a live check refuses to start without each environment variable it needs, naming every missing one, before any request", () => {
@@ -81,5 +81,71 @@ describe("the served panels", () => {
     expect(samePanels({ overview: "offered", storage: "not-offered", tables: "not-offered" }, manifest)).toBe(false);
     expect(samePanels({ overview: "offered", storage: "offered" }, manifest)).toBe(false);
     expect(samePanels({ ...manifest, indexes: "not-offered" }, manifest)).toBe(false);
+  });
+});
+
+describe("the close at the end of a run", () => {
+  const failureOf = async (run: Promise<void>): Promise<Error | undefined> => {
+    try {
+      await run;
+      return undefined;
+    } catch (error) {
+      return error as Error;
+    }
+  };
+
+  test("a close that fails after a failing run is reported beside the run's own failure, not in its place", async () => {
+    const failure = await failureOf(
+      closeAfter(
+        async () => {
+          throw new Error("the first read answered 500");
+        },
+        async () => {
+          throw new Error("POST /api/db/disconnect answered 502");
+        },
+      ),
+    );
+    expect(failure?.message).toBe(
+      "Error: the first read answered 500; and the close after it failed too: Error: POST /api/db/disconnect answered 502",
+    );
+  });
+
+  test("the close runs after the run whatever the run did, and a run that failed alone keeps its own failure", async () => {
+    const order: string[] = [];
+    const runFailure = new Error("the first read answered 500");
+    const failure = await failureOf(
+      closeAfter(
+        async () => {
+          order.push("run");
+          throw runFailure;
+        },
+        async () => {
+          order.push("close");
+        },
+      ),
+    );
+    expect(failure).toBe(runFailure);
+    expect(order).toEqual(["run", "close"]);
+  });
+
+  test("a close that fails after a run that passed is the run's failure", async () => {
+    const closeFailure = new Error("POST /api/db/disconnect answered 502");
+    const failure = await failureOf(
+      closeAfter(
+        async () => {},
+        async () => {
+          throw closeFailure;
+        },
+      ),
+    );
+    expect(failure).toBe(closeFailure);
+    expect(
+      await failureOf(
+        closeAfter(
+          async () => {},
+          async () => {},
+        ),
+      ),
+    ).toBeUndefined();
   });
 });
