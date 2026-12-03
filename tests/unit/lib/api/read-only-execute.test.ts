@@ -409,10 +409,53 @@ describe("runReadOnlyExecute", () => {
     );
 
     expect(records).toHaveLength(1);
+    // The deadline's refusal comes first; on a loaded machine the deadline signal's timer may also have fired by the
+    // time the call starts, which adds the signal's refusal after it (the case below holds that order).
+    expect(records[0]).toMatchObject({ kind: "refused", called: false });
+    expect((records[0] as { refusals: readonly unknown[] }).refusals[0]).toEqual({
+      rule: "call-deadline-passed",
+      pointer: "/deadline",
+    });
+    expect(refused).toBeInstanceOf(StudioTimeBudgetRefusal);
+    expect((refused as Error).message).toBe(timeSentence(1));
+    expect((refused as QueryError).provider).toBe("mysql");
+    expect((refused as QueryError).query).toBe(call.statement);
+    expect(errorKind(refused)).toBe("studio-time-budget-refusal");
+    expect(errorOutcome(refused)).toBe("not-sent");
+    expect(queryReadOnly).not.toHaveBeenCalled();
+    expect(call.held).toEqual([]);
+  });
+
+  test("a statement whose deadline passed and whose deadline signal also fired before its call starts, as on a loaded machine, is refused the same way", async () => {
+    const { provider, queryReadOnly } = providerOf(async () => resultOf([]));
+    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: "mysql" });
+    const records: Awaited<ReturnType<HostCore["executeCall"]>>[] = [];
+
+    const refused = await withCore(
+      (real) => ({
+        ...real,
+        executeCall: async (session, request, ctx, limits, ports) => {
+          // Yields until the deadline signal's timer has fired, as a loaded machine reaches the call late.
+          await new Promise<void>((resolve) => setTimeout(resolve, 5));
+          while (Date.now() < ctx.deadline) {
+            // Waits out the one millisecond.
+          }
+          const record = await real.executeCall(session, request, ctx, limits, ports);
+          records.push(record);
+          return record;
+        },
+      }),
+      () => failure(() => runReadOnlyExecute(providerReadOnlyTarget(provider), call)),
+    );
+
+    expect(records).toHaveLength(1);
     expect(records[0]).toMatchObject({
       kind: "refused",
       called: false,
-      refusals: [{ rule: "call-deadline-passed", pointer: "/deadline" }],
+      refusals: [
+        { rule: "call-deadline-passed", pointer: "/deadline" },
+        { rule: "call-signal-aborted", pointer: "/signal" },
+      ],
     });
     expect(refused).toBeInstanceOf(StudioTimeBudgetRefusal);
     expect((refused as Error).message).toBe(timeSentence(1));
