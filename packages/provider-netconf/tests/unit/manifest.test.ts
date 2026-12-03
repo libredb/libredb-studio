@@ -10,9 +10,14 @@
  * every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { readNetconfAgentRequest } from "../../src/language";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -46,25 +51,37 @@ describe("the manifest", () => {
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
-    // and its presentation, and the editor write path's proof, which names the package's own request builder. The
-    // connection, the host key pin it declares for itself and the SSH tunnel's offer included, is the declaration's own.
+    // and its presentation, the editor write path's proof, which names the package's own request builder, and its
+    // statement language, which the legacy language leg stated in code. The connection, the host key pin it declares
+    // for itself and the SSH tunnel's offer included, is the declaration's own.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/statementLanguageData",
     ]);
+    expect(legacyDeclaration.statementLanguageData).toBeNull();
   });
 
-  test("the grants equal the legacy register row, reasons and all", () => {
+  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data and its reason", () => {
     const stated = engine?.grants;
-    if (stated === undefined) throw new Error("The manifest states no grants.");
-    expect(stated.grants).toEqual(legacyRow.grants as never);
-    expect(stated.reasons).toEqual(legacyRow.reasons as never);
-    // The statement language is stated in code until the package states it as data, so the language digest is the
-    // legacy row's null and the agent names the language the grant names.
-    expect(stated.grants.languageSha256).toBeNull();
-    expect(engine?.statementLanguageData ?? null).toBeNull();
+    const data = engine?.statementLanguageData;
+    if (stated === undefined || data == null) throw new Error("The manifest states no grants or no language data.");
+    // NETCONF states no console data, so the digest is the SHA-256 of the language data's canonical text alone, as
+    // Studio's register census and its providers:key command hash an engine without a console.
+    expect(engine?.editor.language.consoleData).toBeUndefined();
+    const digest = createHash("sha256").update(canonicalJsonText(data, "statement language")).digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    // The reasons are the legacy row's, kept until the switch rewords the two that name Studio's files; the digest's own
+    // reason names what its review covered.
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons as never);
+    expect(reviewed).toContain("src/requests.ts");
+    expect(reviewed).toContain("src/agent-client.ts");
+    // The agent names the language the grant names and the data states.
+    expect(data.name).toBe("netconfrpc");
     expect(stated.grants.statementLanguage).toBe("netconfrpc");
     expect(engine?.agent.statementLanguage).toBe("netconfrpc");
     // The host key pin is identity, as the legacy row classed it.
@@ -132,6 +149,14 @@ describe("the manifest", () => {
     expect(proof).toEqual({ module: "src/requests.ts", symbol: legacyProof.symbol });
     const requests = (await import("../../src/requests")) as Record<string, unknown>;
     expect(typeof requests[legacyProof.symbol]).toBe("function");
+  });
+
+  test("the entry's record carries the function table its manifest names", () => {
+    const { names, unread } = readFunctionSlots(engine);
+    expect(unread).toEqual([]);
+    expect(names).toEqual([{ slot: "/statementLanguageData/agent/request/reader", name: "netconfAgentRequest" }]);
+    expect(Object.keys(record.functions?.netconf ?? {}).sort()).toEqual(["netconfAgentRequest"]);
+    expect(record.functions?.netconf?.netconfAgentRequest).toBe(readNetconfAgentRequest);
   });
 
   test("the SSH tunnel is offered and granted", () => {
