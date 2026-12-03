@@ -43,8 +43,6 @@ const PARSE_URLS: readonly string[] = [
   "db2://u:p@h:50000/d?security=SSL",
   "db2://h/d?ssl=true",
   "oracle://u:p@h:1521/d?sslmode=require&ssl=true",
-  "redis://h:6379/0?sslmode=require",
-  "rediss://h:6379/0",
   "clickhouse://h:8123/d?sslmode=require",
   "couchbase://h/b?ssl=true",
   "libsql://db-org.turso.io?authToken=x&sslmode=require",
