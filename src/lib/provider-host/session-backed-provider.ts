@@ -63,8 +63,11 @@
  * then refuses, while `getCapabilities` answers `supportsQueryCancel` false), `queryReadOnly` where the record offers `readOnlyStatements`, and `testConnectionWarnings`
  * where it offers `testCautions`. A required member whose call the session does not offer is refused before the
  * package is called, `FacetNotOfferedError` naming the call, not-sent. No member backed by no contract call is present
- * (`connectWarnings`, `hasRunsInFlight`, the agent's readings, `endOpenQueryTransaction`, `inventoryNeedsConfiguration`,
- * the object edits and `forCatalog`).
+ * (`connectWarnings`, `hasRunsInFlight`, the agent's readings, `endOpenQueryTransaction`, `inventoryNeedsConfiguration`
+ * and `forCatalog`). The object edits (`buildObjectEdit`, `applyObjectEdit`) are not present either, even where the
+ * session offers `objects.edit`: the plan's seal and the Studio session it names, read-only mode and the compare of
+ * the part's current text before an apply are decisions of the edit routes (`POST /api/db/objects/edit-plan` and
+ * `/edit-apply`), which a host with no Studio session and no sealing key cannot make.
  *
  * Named refusals: a member that reads the session before `connect()` answers the base provider's
  * `DatabaseConfigError` "Provider is not connected. Call connect() first.", not-sent; `queryReadOnly` on a provider
