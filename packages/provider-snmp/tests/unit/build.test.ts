@@ -8,10 +8,12 @@
  * run `node build.mjs` itself in a child, since they end its process.
  */
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { refuseDependencies, requireReadOnlyModules, USAGE } from "../../build-steps.mjs";
 import { renderNotices } from "../../notices.mjs";
+import { allNotices } from "../../src/mib";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 
@@ -47,17 +49,43 @@ describe("the build", () => {
     );
   });
 
-  test("the notices name no third-party package", () => {
+  test("the notices name the bundled MIB modules as the provider states them", () => {
     // The workspace's SDK is read from its own directory, outside any `node_modules`, as a real build's metafile
     // names it.
-    const notices = renderNotices(
-      { inputs: { "src/index.ts": {}, "src/valve.ts": {}, "../provider-sdk/src/calls/index.ts": {} } },
-      PACKAGE,
-      { name: "@libredb/provider-snmp", license: "MIT" },
-    );
+    const inputs = { "src/index.ts": {}, "src/valve.ts": {}, "../provider-sdk/src/calls/index.ts": {} };
+    const owner = { name: "@libredb/provider-snmp", license: "MIT" };
+    const notices = renderNotices({ inputs: { ...inputs, "src/mib-objects.ts": {} } }, PACKAGE, owner);
     expect(notices).toStartWith("Third-party notices for @libredb/provider-snmp\n");
     expect(notices).toContain("@libredb/provider-sdk");
+    // No third-party package: no entry is drawn.
     expect(notices).not.toContain("-".repeat(80));
+    // The catalog is derived from the bundled modules, so each module's line is the one the provider shows.
+    expect(allNotices().length).toBe(10);
+    for (const line of allNotices()) expect(notices).toContain(`\n${line}\n`);
+    // A bundle that carries no catalog names no module.
+    const without = renderNotices({ inputs }, PACKAGE, owner);
+    for (const line of allNotices()) expect(without).not.toContain(line);
+  });
+
+  test("the notices read each module's line from the module list, and write no line of their own", () => {
+    // A planted package directory whose module list states a line no template would write: the notices carry it.
+    const planted = mkdtempSync(path.join(tmpdir(), "snmp-notices-"));
+    try {
+      mkdirSync(path.join(planted, "src"));
+      const line = `SNMPv2-MIB: a line the module list states, ${crypto.randomUUID()}.`;
+      writeFileSync(
+        path.join(planted, "src", "mib-modules.json"),
+        JSON.stringify([
+          { name: "SNMPv2-MIB", rfc: 3418, terms: "IETF Trust", describes: "the system group", notice: line },
+        ]),
+      );
+      const owner = { name: "@libredb/provider-snmp", license: "MIT" };
+      const notices = renderNotices({ inputs: { "src/index.ts": {}, "src/mib-objects.ts": {} } }, planted, owner);
+      expect(notices).toContain(`\n${line}\n`);
+      expect(notices).not.toContain("published in RFC 3418");
+    } finally {
+      rmSync(planted, { recursive: true, force: true });
+    }
   });
 
   test.each([

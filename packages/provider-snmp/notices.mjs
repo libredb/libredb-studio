@@ -7,6 +7,10 @@
  * (licence)`, followed by the text of each of its files named LICENSE, LICENCE, NOTICE or COPYING, in any case and with
  * any extension. A licence outside `LICENSE_ALLOWLIST`, or a package with no such file, fails the build, naming it.
  * The package's own code and the bundled `@libredb/provider-sdk` are LibreDB's, which the header says.
+ *
+ * Where the bundle carries the MIB catalog (src/mib-objects.ts, generated from the bundled MIB modules), the text also
+ * names each bundled module by the `notice` line src/mib-modules.json states for it, the list src/mib.ts reads: the
+ * line the provider shows on a connection's first result, written once, in the list.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -60,6 +64,18 @@ function entryOf(directory) {
   return { name: manifest.name, title: `${id} (${manifest.license})`, texts: texts.join("") };
 }
 
+/** The catalog's input, and the module list its notice lines are read from, relative to the package. */
+const MIB_CATALOG = "src/mib-objects.ts";
+const MIB_MODULES = "src/mib-modules.json";
+
+/** The bundled MIB modules' notice lines, as the module list states them, when `metafile` carries the catalog. */
+function mibNotices(metafile, workingDir) {
+  if (!Object.hasOwn(metafile.inputs, MIB_CATALOG)) return "";
+  const modules = JSON.parse(readFileSync(path.join(workingDir, MIB_MODULES), "utf8"));
+  const lines = modules.map((entry) => `${entry.notice}\n`);
+  return `\nThe bundle carries an object catalog derived from these MIB modules, each under the terms of the RFC that publishes it:\n\n${lines.join("")}`;
+}
+
 /**
  * The notices text for every package that contributed an input to `metafile`, its input paths relative to
  * `workingDir`, under a header naming `owner`, the package's own name and licence from its package.json.
@@ -76,5 +92,5 @@ export function renderNotices(metafile, workingDir, owner) {
     if (directory !== undefined) directories.add(directory);
   }
   const entries = [...directories].map(entryOf).sort((a, b) => compare(a.name, b.name) || compare(a.title, b.title));
-  return `${header}${entries.map((entry) => `\n${"-".repeat(80)}\n${entry.title}\n${entry.texts}`).join("")}`;
+  return `${header}${mibNotices(metafile, workingDir)}${entries.map((entry) => `\n${"-".repeat(80)}\n${entry.title}\n${entry.texts}`).join("")}`;
 }

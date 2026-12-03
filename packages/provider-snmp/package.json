@@ -10,7 +10,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "mib-objects": "bun scripts/generate-snmp-mib-objects.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
