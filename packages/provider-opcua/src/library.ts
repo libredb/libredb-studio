@@ -225,7 +225,9 @@ async function clientFor(
  * through the service, so the session's dial is handed it and fetches nothing. A None dial is handed it too where the
  * endpoint presented one: the library fetches for None as well when its environment forces endpoint discovery
  * (`NODEOPCUA_CLIENT_FORCE_ENDPOINT_DISCOVERY`, read once when the library loads), and a client that holds the
- * certificate fetches nothing whatever that variable says.
+ * certificate fetches nothing whatever that variable says. The GetEndpoints dial itself cannot be handed one, since it
+ * is the dial that reads it, so an open is refused by name while that variable is set, before any client is built
+ * (connection-options.ts, `OPCUA_FORCED_ENDPOINT_DISCOVERY`).
  *
  * AND THE CHECK THE FETCH MADE IS MADE HERE, for a secured mode, the same one: the library's fetch verifies the certificate it fetched with
  * the certificate manager's public `checkCertificate` and refuses anything but Good with

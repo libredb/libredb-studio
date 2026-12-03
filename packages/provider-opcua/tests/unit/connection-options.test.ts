@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ConnectionFieldValues } from "@libredb/provider-sdk/calls";
 import {
+  OPCUA_FORCED_ENDPOINT_DISCOVERY,
   OPCUA_HOST_PATH_NOT_ADMITTED,
   type OpcuaConnectionInput,
   type OpcuaConnectionOptions,
@@ -12,6 +13,7 @@ import {
 import { OpcuaConfigError } from "../../src/errors";
 import { OPCUA_PKI_ROOT_MISSING, type OpcuaLibraryBridge, openReadOnlySession } from "../../src/session";
 import { passThroughEgress } from "../helpers/egress";
+import { declaredEnvironment } from "../helpers/environment";
 
 /** The PKI root Studio's host resolves from the manifest's state directory and hands the open (`ctx.stateDirectory`). */
 const PKI_ROOT = "/app/data/opcua-pki";
@@ -25,12 +27,14 @@ function connection(over: Record<string, unknown>): TestRecord {
 
 /**
  * The reader over the open context a record describes: its fields as `ctx.connection`, its `admittedHostPaths` and
- * `tunnelFarEnd` as the context's members of those names, and `pkiRoot` as `ctx.stateDirectory` where one is given.
+ * `tunnelFarEnd` as the context's members of those names, and `pkiRoot` as `ctx.stateDirectory` where one is given,
+ * in an environment that sets none of the variables the manifest declares.
  */
 function readConnection(record: TestRecord, pkiRoot: string | undefined): OpcuaConnectionOptions {
   const { admittedHostPaths, tunnelFarEnd, ...fields } = record;
   return readInput({
     connection: fields as ConnectionFieldValues,
+    env: declaredEnvironment(),
     ...(admittedHostPaths === undefined ? {} : { admittedHostPaths }),
     ...(tunnelFarEnd === undefined ? {} : { tunnelFarEnd }),
     ...(pkiRoot === undefined ? {} : { stateDirectory: pkiRoot }),
@@ -151,9 +155,13 @@ describe("the PKI root and the client's own identity", () => {
     // Whatever absolute root the host resolved, the POSIX default under the data directory, a root with spaces, or a
     // Windows drive path, is the options' root byte for byte: the reader joins, normalises and resolves nothing.
     for (const root of ["/app/data/opcua-pki", "/srv/a b/opcua-pki", "C:\\ProgramData\\LibreDB\\opcua-pki"]) {
-      expect(readInput({ connection: connection({}) as ConnectionFieldValues, stateDirectory: root }).pkiRoot).toBe(
-        root,
-      );
+      expect(
+        readInput({
+          connection: connection({}) as ConnectionFieldValues,
+          env: declaredEnvironment(),
+          stateDirectory: root,
+        }).pkiRoot,
+      ).toBe(root);
     }
   });
 
@@ -167,7 +175,11 @@ describe("the PKI root and the client's own identity", () => {
         throw new Error("the bridge was asked for something");
       },
     });
-    const read = readInput({ connection: connection({}) as ConnectionFieldValues, socketEgress: passThroughEgress() });
+    const read = readInput({
+      connection: connection({}) as ConnectionFieldValues,
+      env: declaredEnvironment(),
+      socketEgress: passThroughEgress(),
+    });
     const refused = await openReadOnlySession(bridge, read).then(
       () => undefined,
       (error: unknown) => error,
@@ -419,4 +431,49 @@ describe("the endpoint URL through a tunnel", () => {
     expect(read.endpointUrl).toBe("opc.tcp://plc.example.net:4840/milo");
     expect(read.host).toBe("plc.example.net");
   });
+});
+
+/*
+ * THE LIBRARY'S OWN ENVIRONMENT CAN SEND A SOCKET AROUND THE EGRESS SERVICE. With
+ * `NODEOPCUA_CLIENT_FORCE_ENDPOINT_DISCOVERY` set, node-opcua-client fetches the server's certificate before every
+ * connect of a client that holds none, the package's GetEndpoints dial included, through a temporary client of its own
+ * that takes no transport factory (`fetchServerCertificate`). The package cannot hand that dial a certificate, since it
+ * is the dial that reads one, so the open is refused by name, before anything is dialled. The variable is read through
+ * the call's declared environment, with the library's own rule: a number other than zero at the start of the value.
+ */
+describe("the library's environment", () => {
+  const VARIABLE = "NODEOPCUA_CLIENT_FORCE_ENDPOINT_DISCOVERY";
+
+  function readIn(values: Record<string, string | undefined>): OpcuaConnectionOptions {
+    return readInput({
+      connection: connection({}) as ConnectionFieldValues,
+      env: declaredEnvironment(values),
+      stateDirectory: PKI_ROOT,
+      socketEgress: passThroughEgress(),
+    });
+  }
+
+  test.each(["1", "2", " 1", "1 yes", "-1"])(
+    "an environment that forces the library to discover endpoints is refused by name before any dial: %p",
+    (value) => {
+      const refused = (() => {
+        try {
+          readIn({ [VARIABLE]: value });
+          return undefined;
+        } catch (error) {
+          return error;
+        }
+      })();
+      expect(refused).toBeInstanceOf(OpcuaConfigError);
+      expect((refused as Error).message).toBe(OPCUA_FORCED_ENDPOINT_DISCOVERY);
+      expect((refused as Error).message).toContain(VARIABLE);
+    },
+  );
+
+  test.each([undefined, "", "0", "no", "yes"])(
+    "a value the library reads as no number or zero forces nothing, so the connection is read: %p",
+    (value) => {
+      expect(readIn({ [VARIABLE]: value }).endpointUrl).toBe("opc.tcp://plc.ornek.net:4840/");
+    },
+  );
 });

@@ -47,7 +47,7 @@ import { OPCUACertificateManager } from "node-opcua-certificate-manager";
 import { ClientSecureChannelLayer, DataType, type EndpointDescription, OPCUAClient, Variant } from "node-opcua-client";
 import { OPCUAServer } from "node-opcua-server";
 import type { OpcuaNodeId, OpcuaReadOnlyClient, OpcuaReference } from "../../src/client";
-import type { OpcuaSessionOptions } from "../../src/connection-options";
+import { OPCUA_FORCED_ENDPOINT_DISCOVERY, type OpcuaSessionOptions } from "../../src/connection-options";
 import { OPCUA_OBJECTS_FOLDER } from "../../src/constants";
 import { OPCUA_NO_EGRESS_SERVICE } from "../../src/egress";
 import { OpcuaConfigError, OpcuaUnansweredError, statusSentence } from "../../src/errors";
@@ -64,6 +64,7 @@ import {
   type RecordingEgress,
   throwingEgress,
 } from "../helpers/egress";
+import { howItFailed } from "../helpers/spawn-outcome";
 
 /**
  * THE PORT IS THE SERVER'S OWN CHOICE, READ BACK AFTER IT STARTS, not a number written here. A
@@ -909,6 +910,73 @@ describe("the call's egress service", () => {
     expect(existsSync(root)).toBe(false);
     expect(relay.accepted() - before).toBe(0);
   });
+
+  /*
+   * THE LIBRARY'S ENVIRONMENT CAN FORCE ENDPOINT DISCOVERY on every connect, None included: node-opcua-client reads
+   * NODEOPCUA_CLIENT_FORCE_ENDPOINT_DISCOVERY once, when it is loaded, and a client that holds no server certificate then
+   * fetches one through a temporary client of its own, which takes no transport factory, before it dials. The package's
+   * GetEndpoints dial holds none, since it is the dial that reads one, so the open is refused by name before any client
+   * is built. The open is made in a child process started with the variable set, so the library loads with it, against
+   * this file's server through the counting relay: the server accepts no socket at all.
+   */
+  test("a dial the library's environment forces to discover endpoints opens no socket outside the call's egress service", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "opcua-forced-discovery-"));
+    SCRATCH.push(directory);
+    const script = join(directory, "child.ts");
+    const source = (path: string): string => JSON.stringify(join(import.meta.dir, path));
+    writeFileSync(
+      script,
+      [
+        `import ${source("../../src/hostname-guard.ts")};`,
+        `import { readConnection } from ${source("../../src/connection-options.ts")};`,
+        `import { openLibrarySession } from ${source("../../src/library.ts")};`,
+        `import { loopbackEgress } from ${source("../helpers/egress.ts")};`,
+        `import { declaredEnvironment } from ${source("../helpers/environment.ts")};`,
+        "const egress = loopbackEgress();",
+        "let refused;",
+        "try {",
+        "  const options = readConnection({",
+        '    connection: { host: process.env.OPCUA_CHILD_ENDPOINT, securityMode: "None" },',
+        "    env: declaredEnvironment(process.env),",
+        "    stateDirectory: process.env.OPCUA_CHILD_PKI,",
+        "    socketEgress: egress,",
+        "  });",
+        "  const client = await openLibrarySession(options);",
+        "  await client.close();",
+        "} catch (error) {",
+        "  refused = { name: error?.name, message: error?.message };",
+        "}",
+        "console.log(JSON.stringify({ refused, asked: egress.asked }));",
+        "process.exit(0);",
+        "",
+      ].join("\n"),
+    );
+    const before = relay.accepted();
+    // Spawned without blocking: the server the child dials runs in this process.
+    const child = Bun.spawn([process.execPath, script], {
+      env: {
+        ...process.env,
+        NODEOPCUA_CLIENT_FORCE_ENDPOINT_DISCOVERY: "1",
+        OPCUA_CHILD_ENDPOINT: `opc.tcp://localhost:${relay.port}${PATH_SEGMENT}`,
+        OPCUA_CHILD_PKI: pkiRoot(),
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 60_000,
+    });
+    const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    const exitCode = await child.exited;
+    if (exitCode !== 0) throw new Error(`the child ${howItFailed(child)}: ${stderr}`);
+    // The child prints its answer on its last line; a Windows child ends it with CRLF, which trim drops.
+    const answer = JSON.parse(stdout.trim().split("\n").at(-1) ?? "{}") as {
+      refused?: { name?: string; message?: string };
+      asked?: string[];
+    };
+    expect(answer.refused).toEqual({ name: "OpcuaConfigError", message: OPCUA_FORCED_ENDPOINT_DISCOVERY });
+    expect(answer.asked).toEqual([]);
+    // The library's own fetch would be a socket the service was never asked about.
+    expect(relay.accepted() - before).toBe(0);
+  }, 90_000);
 
   test.each(["Sign", "SignAndEncrypt"] as const)(
     "Sign and SignAndEncrypt dial both their channels through the service: %s",

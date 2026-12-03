@@ -114,7 +114,10 @@ describe("the manifest", () => {
     // The host resolves the root from the same variable and name the legacy facets row declared, so a deployment's
     // existing directory is the package's: nothing migrates.
     expect(manifest.runtime.stateDirectory).toEqual({ name: "opcua-pki", environment: "LIBREDB_OPCUA_PKI_ROOT" });
-    expect(manifest.runtime.env?.map((declared) => declared.name)).toEqual(["LIBREDB_OPCUA_PKI_ROOT"]);
+    expect(manifest.runtime.env?.map((declared) => declared.name)).toEqual([
+      "LIBREDB_OPCUA_PKI_ROOT",
+      "NODEOPCUA_CLIENT_FORCE_ENDPOINT_DISCOVERY",
+    ]);
     expect(engine?.connection.hostPathFields).toEqual(["clientCertificatePath", "clientPrivateKeyPath"]);
   });
 

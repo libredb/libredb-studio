@@ -33,7 +33,9 @@
  *
  * The library reads a few environment variables of its own when it is evaluated or dials (its debug switches, such as
  * `NODEOPCUADEBUG`, and `GLOBAL_MUTEX_PROVIDER` of the certificate manager's lock): they are the operator's
- * environment, read by the library as it reads them outside Studio, and the package declares none of them.
+ * environment, read by the library as it reads them outside Studio, and the package declares none of them but one,
+ * `NODEOPCUA_CLIENT_FORCE_ENDPOINT_DISCOVERY`, which it reads only to refuse every open while it is set
+ * (src/connection-options.ts, `OPCUA_FORCED_ENDPOINT_DISCOVERY`).
  *
  * `proper-lockfile`: the certificate manager's lock (`@ster5/global-mutex`) imports it in a try and takes its native
  * lock when the import fails, which is what Studio's own install has always done, since proper-lockfile is not

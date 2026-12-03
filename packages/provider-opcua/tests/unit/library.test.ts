@@ -36,6 +36,7 @@ import {
 import { readConnection } from "../../src/connection-options";
 import { OPCUA_LIBRARY_BRIDGE } from "../../src/library";
 import { passThroughEgress } from "../helpers/egress";
+import { declaredEnvironment } from "../helpers/environment";
 import { OPCUA_READ_ATTRIBUTES, OPCUA_WALK_ATTRIBUTES } from "../../src/constants";
 
 const SOURCE = new Date("2026-10-12T06:00:00.000Z");
@@ -413,6 +414,7 @@ describe("what the library is handed", () => {
     const root = mkdtempSync(path.join(tmpdir(), "opcua-library-pki-"));
     scratch.push(root);
     const read = readConnection({
+      env: declaredEnvironment(),
       connection: {
         host: "opc.tcp://127.0.0.1:4840/",
         securityMode: "SignAndEncrypt",

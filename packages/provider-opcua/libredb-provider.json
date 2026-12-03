@@ -6,6 +6,10 @@
       {
         "name": "LIBREDB_OPCUA_PKI_ROOT",
         "purpose": "The state directory's root: an absolute directory where the client's own key pair and trust list live; unset, the host takes opcua-pki under Studio's data directory, and a relative value is refused."
+      },
+      {
+        "name": "NODEOPCUA_CLIENT_FORCE_ENDPOINT_DISCOVERY",
+        "purpose": "The OPC UA library's own setting, read only to refuse every open while it forces endpoint discovery: the library then fetches each server's certificate through a connection of its own that bypasses the call's socket egress service."
       }
     ],
     "stateDirectory": {

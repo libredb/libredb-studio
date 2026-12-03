@@ -9,9 +9,16 @@
  * (`ctx.connection`), the tunnel's far end where the host opened one (`ctx.tunnelFarEnd`), the files the connection's
  * host path fields name as the host admitted them (`ctx.admittedHostPaths`), the PKI root the host resolved from the
  * manifest's state directory (`ctx.stateDirectory`) and the call's socket egress service (`ctx.socketEgress`), each
- * carried as it is: nothing here reads the process's environment or resolves a path.
+ * carried as it is, and the one variable of the library's environment the open refuses, read through the call's
+ * declared environment (`ctx.env`): nothing here reads the process's environment itself or resolves a path.
  */
-import type { AdmittedHostPaths, ConnectionFieldValues, SocketEgress, TunnelFarEnd } from "@libredb/provider-sdk/calls";
+import type {
+  AdmittedHostPaths,
+  ConnectionFieldValues,
+  EnvReader,
+  SocketEgress,
+  TunnelFarEnd,
+} from "@libredb/provider-sdk/calls";
 import { OPCUA_SCHEME } from "./constants";
 import { OpcuaConfigError } from "./errors";
 import { clientIdentitySource } from "./pki";
@@ -20,6 +27,8 @@ import { normaliseThumbprint, type OpcuaIdentityKind, type OpcuaSecurityMode, re
 /** What the connection is read from: the members of the open context this module reads. */
 export interface OpcuaConnectionInput {
   readonly connection: ConnectionFieldValues;
+  /** The call's declared environment, where the library's forced endpoint discovery is read. */
+  readonly env: EnvReader;
   readonly tunnelFarEnd?: TunnelFarEnd;
   readonly admittedHostPaths?: AdmittedHostPaths;
   readonly stateDirectory?: string;
@@ -65,6 +74,32 @@ export interface OpcuaConnectionOptions {
    * open whose context carries none, whose session is refused by name before any client is built.
    */
   readonly egress?: SocketEgress;
+}
+
+/**
+ * The OPC UA library's own variable that makes every connect discover endpoints first, which the open refuses.
+ *
+ * node-opcua-client 2.187.26 reads it once, when it is loaded (`forceEndpointDiscoveryOnConnect` in its client base),
+ * and while it is set every client that holds no server certificate fetches one before it dials, through a temporary
+ * client of its own (`fetchServerCertificate`) that is built without the `transportFactory` its parent was given: that
+ * socket resolves its host through the system's resolver and never through the call's egress service. The package's
+ * GetEndpoints dial is such a client on every open, since it is the dial that reads the server's certificate, so no
+ * open can keep its sockets inside the service while the variable is set.
+ */
+const LIBRARY_FORCED_DISCOVERY_VARIABLE = "NODEOPCUA_CLIENT_FORCE_ENDPOINT_DISCOVERY";
+
+/** The refusal of an open while the library's environment forces endpoint discovery. */
+export const OPCUA_FORCED_ENDPOINT_DISCOVERY =
+  `${LIBRARY_FORCED_DISCOVERY_VARIABLE} is set in Studio's environment, which makes the OPC UA library fetch each server's certificate through a connection of its own that bypasses Studio's egress rules, so this provider opens no OPC UA connection while it is set. ` +
+  "Unset it, or set it to 0, and restart Studio: the library reads it once, when it is loaded.";
+
+/**
+ * Whether the declared environment sets the library's forced endpoint discovery, by the library's own rule: the value
+ * read as a decimal integer from its start, and anything but zero or no number at all forces it.
+ */
+function forcesEndpointDiscovery(env: EnvReader): boolean {
+  const parsed = Number.parseInt(env.get(LIBRARY_FORCED_DISCOVERY_VARIABLE) ?? "0", 10);
+  return !Number.isNaN(parsed) && parsed !== 0;
 }
 
 /** The options a session is opened with: a connection's, with the PKI root and the egress service it needs. */
@@ -128,6 +163,8 @@ function admittedPath(input: OpcuaConnectionInput, field: string): string | unde
  * are carried into the options as the context holds them.
  */
 export function readConnection(input: OpcuaConnectionInput): OpcuaConnectionOptions {
+  // First, before anything else is read: while it holds, no open keeps its sockets inside the call's egress service.
+  if (forcesEndpointDiscovery(input.env)) throw new OpcuaConfigError(OPCUA_FORCED_ENDPOINT_DISCOVERY);
   const config = input.connection;
   const pkiRoot = input.stateDirectory;
   // The endpoint is the whole address: host and port are read FROM it rather than beside it, so
