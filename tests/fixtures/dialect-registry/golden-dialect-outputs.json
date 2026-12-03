@@ -215,18 +215,6 @@
   "selectQuery": "",
   "countQuery": null
  },
- "netconf": {
-  "queryLanguage": "json",
-  "queryDialect": "netconf",
-  "tabType": "netconf",
-  "monacoLanguage": "json",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "{\n  \"datastore\": \"c0\",\n  \"path\": \"\",\n  \"limit\": 1000\n}",
-  "selectQuery": "{\n  \"datastore\": \"c0\",\n  \"path\": \"\",\n  \"limit\": 1000\n}",
-  "countQuery": null
- },
  "opcua": {
   "queryLanguage": "json",
   "queryDialect": "opcua",

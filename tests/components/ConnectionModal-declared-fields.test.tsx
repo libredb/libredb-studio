@@ -116,34 +116,3 @@ describe("ConnectionModal: a field an engine declares for itself", () => {
     ]).toEqual(["eu", phrase, "a -> b", "a view", false]);
   });
 });
-
-describe("ConnectionModal: NETCONF's host key pin, a field its declaration declares for itself", () => {
-  test("the pin is drawn as a verbatim monospace box, and Save writes it trimmed", async () => {
-    const saved: DatabaseConnection[] = [];
-    render(
-      <ConnectionModal
-        isOpen
-        onClose={() => {}}
-        onConnect={(connection) => {
-          saved.push(connection);
-        }}
-        onTestConnection={async () => ({ success: true })}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "NETCONF" }));
-    const pin = element<HTMLInputElement>("hostKeyFingerprint");
-    expect([
-      pin.type,
-      pin.placeholder,
-      pin.getAttribute("spellcheck"),
-      pin.getAttribute("autocomplete"),
-      pin.className.includes("font-mono"),
-    ]).toEqual(["text", "SHA256:...", "false", "off", true]);
-    expect(screen.getByText("Host key fingerprint", { selector: "label" })).toBeDefined();
-    const written = `SHA256:${randomUUID()}`;
-    fireEvent.change(pin, { target: { value: `  ${written}  ` } });
-    fireEvent.click(screen.getByRole("button", { name: /Establish Connection/ }));
-    await waitFor(() => expect(saved).toHaveLength(1));
-    expect((saved[0] as unknown as Record<string, unknown>).hostKeyFingerprint).toBe(written);
-  });
-});

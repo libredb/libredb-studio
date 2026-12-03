@@ -6,7 +6,6 @@ import { CONNECTION_FIELDS as SECRET_CLASS } from "@/lib/storage/secret-fields";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { engineForm } from "../../../src/backend/engine-catalog";
 import {
   FIELD_PROMPTS,
@@ -141,14 +140,6 @@ describe("isMaskedField", () => {
       viewNote: ["View note", "text", false],
       planNote: ["Plan note", "text", true],
     });
-  });
-
-  it("asks NETCONF's host key pin, a field its declaration declares for itself, as text under its declared label, unmasked", () => {
-    const form = engineForm(LEGACY_ENGINES.get("netconf") as EngineRecord);
-    const pin = form.fields.find((field) => field.name === "hostKeyFingerprint");
-    assert.ok(pin !== undefined, "NETCONF's form asks no host key pin");
-    assert.deepEqual([fieldLabel(pin), fieldInput(pin), isMaskedField(pin)], ["Host key fingerprint", "text", false]);
-    assert.deepEqual(pin.declared, { class: "identity", input: "text" });
   });
 
   it("asks a declared select as a pick of its choices in its declared order, and a declared text field as text under its declared label, unmasked", () => {
