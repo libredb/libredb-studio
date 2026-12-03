@@ -22,7 +22,7 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { requestReaderCorpus } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
-import { NETCONF_AGENT_SENTENCES } from "../../src/agent-statement";
+import { NETCONF_AGENT_SENTENCES, readNetconfAgentStatement } from "../../src/agent-statement";
 import { NETCONF_WITHHELD_TEXT } from "../../src/agent-withheld";
 import record from "../../src/index";
 import { readNetconfAgentRequest } from "../../src/language";
@@ -201,6 +201,39 @@ describe("the request form and its reader", () => {
     }
     expect([...answered].sort()).toEqual([...declared].sort());
     expect(declared).not.toContain(readerRefusals.failed.code);
+    expect(declared).toHaveLength(15);
+  });
+
+  test("the reader's repeated-key refusal is the form's: one code and one sentence", () => {
+    // A10: the record reads a request with the same reader before it sends anything, so it refuses on its own a key
+    // written twice, which the form's own step refuses on the tool path.
+    const declared = readerRefusals.answered.find((refusal) => refusal.code === "repeated-key");
+    expect(declared).toEqual(form.refusals.repeatedKey);
+    expect(readNetconfAgentRequest('{"schema": "a", "schema": "b"}')).toEqual({
+      admitted: false,
+      refusal: "repeated-key",
+    });
+  });
+
+  test("every refusal the reader answers starts with a capital, declared or the record's own", () => {
+    // A sentence that opens with a module's name keeps the name's own spelling, as YANG writes it.
+    const startsWell = (sentence: string) =>
+      /^[A-Z]/.test(sentence) || ["ietf-keystore ", "ietf-netconf-acm "].some((name) => sentence.startsWith(name));
+    const declaredSentences = [
+      ...Object.values(form.refusals).map((refusal) => refusal.sentence),
+      readerRefusals.failed.sentence,
+      ...readerRefusals.answered.map((refusal) => refusal.sentence),
+    ];
+    for (const sentence of declaredSentences)
+      expect({ sentence, starts: startsWell(sentence) }).toEqual({ sentence, starts: true });
+    let refused = 0;
+    for (const request of corpus) {
+      const reading = readNetconfAgentStatement(request);
+      if (reading.ok) continue;
+      refused += 1;
+      expect({ request, starts: startsWell(reading.message) }).toEqual({ request, starts: true });
+    }
+    expect(refused).toBeGreaterThan(1000);
   });
 
   test("a declared sentence quotes no part of the request", () => {
@@ -219,7 +252,7 @@ describe("the request form and its reader", () => {
         expect({ request, quotes: sentence.includes(written) }).toEqual({ request, quotes: false });
     }
     const sentence = (code: string) => readerRefusals.answered.find((refusal) => refusal.code === code)?.sentence;
-    expect(sentence("malformed-escape")).toBe(`a key path segment holds a percent escape that is not valid.${ENDING}`);
+    expect(sentence("malformed-escape")).toBe(`A key path segment holds a percent escape that is not valid.${ENDING}`);
     expect(sentence("unknown-datastore")).toBe(`NETCONF has no datastore by that name.${ENDING}`);
     expect(sentence("withheld-module")).toStartWith(
       "ietf-keystore and ietf-netconf-acm are withheld from agent mode whole",

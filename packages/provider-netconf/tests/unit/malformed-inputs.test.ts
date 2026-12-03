@@ -34,7 +34,7 @@ test("a percent escape that is not valid in the console's read request is the sa
   for (const key of ["%", "%2", "%ZZ", "%E0%A4%A", "%C0", "%FF"]) {
     const read = () => parseReadRequest(JSON.stringify({ datastore: "running", path: `m:a/l=${key}` }));
     expectThrows(read, QueryError);
-    expectThrows(read, { message: "a key path segment holds a percent escape that is not valid" });
+    expectThrows(read, { message: "A key path segment holds a percent escape that is not valid" });
   }
   expectEqual(parseReadRequest('{"datastore":"running","path":"m:a/l=ge-0%2F0%2F1"}').path[1]?.keys, ["ge-0/0/1"]);
 });

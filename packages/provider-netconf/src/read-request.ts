@@ -31,7 +31,8 @@ export interface ReadRequest {
  * told which. `limit` is the only field with a default, and only when it is ABSENT: present and
  * not a positive integer it is refused like the other two, `null` included, because `null` is
  * not `undefined`. A field this shape does not name is neither refused nor defaulted, it is
- * ignored.
+ * ignored. A key written twice is read as `JSON.parse` reads it, by its last value, where the
+ * agent's reader (`agent-statement.ts`) refuses it.
  */
 export function parseReadRequest(statement: string): ReadRequest {
   let parsed: unknown;

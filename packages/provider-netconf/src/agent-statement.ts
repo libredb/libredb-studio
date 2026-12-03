@@ -10,7 +10,7 @@
  *   {"schema": M}                             one module's YANG text, `<get-schema>`, as the Source tab reads it
  *
  * A field either shape does not name is refused, where the console ignores it, so a model is never answered a read it
- * believes it narrowed. A path must name its module on its first node, as the console's reader needs. A path into, or a
+ * believes it narrowed. A key written twice is refused too, where the console reads its last value. A path must name its module on its first node, as the console's reader needs. A path into, or a
  * schema of, ietf-keystore or ietf-netconf-acm is refused here by name; every other withheld node is decided after the
  * device's own modules are read (`agent-withheld.ts`), still before the read is sent.
  *
@@ -24,6 +24,7 @@
  * element text, which holds four reads and a close and no write. This is what lets the model read why it was refused,
  * before anything is sent.
  */
+import { repeatsAKey } from "@libredb/provider-sdk/values";
 import { NETCONF_WITHHELD_TEXT } from "./agent-withheld";
 import { assertYangIdentifier, type PathNode } from "./keypath";
 import { parseReadRequest } from "./read-request";
@@ -138,6 +139,14 @@ export function readNetconfAgentStatement(text: string): NetconfAgentReading {
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     return refuse("not-an-object", NETCONF_AGENT_SENTENCES.request(SHAPE));
+  }
+  // JSON.parse keeps the last of two equal keys, so the request is refused before any key is read, as the form's own
+  // step refuses it on the tool path, in the form's own sentence.
+  if (repeatsAKey(text)) {
+    return refuse(
+      "repeated-key",
+      NETCONF_AGENT_SENTENCES.request("The request names a key more than once; write each key once"),
+    );
   }
   const body = parsed as Record<string, unknown>;
   try {

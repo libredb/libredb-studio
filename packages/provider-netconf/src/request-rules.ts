@@ -20,6 +20,8 @@ export type NetconfRequestRule =
   | "schema-shape"
   /** A read request holding a field neither shape names. */
   | "unknown-field"
+  /** A key written twice in one object of the request, by any spelling JSON reads as the same key. */
+  | "repeated-key"
   | "no-datastore"
   | "no-path"
   | "bad-limit"

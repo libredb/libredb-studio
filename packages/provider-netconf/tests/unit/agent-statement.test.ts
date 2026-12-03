@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { NETCONF_AGENT_SENTENCES, readNetconfAgentStatement } from "../../src/agent-statement";
 import { NETCONF_WITHHELD_TEXT } from "../../src/agent-withheld";
+import { parseReadRequest } from "../../src/read-request";
 
 const refusal = (text: string) => {
   const reading = readNetconfAgentStatement(text);
@@ -159,8 +160,35 @@ describe("each rule answers its own refusal code", () => {
       const text = JSON.stringify({ datastore: "running", path: `m:a/l=${key}` });
       const reading = refusal(text);
       expect({ key, rule: reading.rule }).toEqual({ key, rule: "malformed-escape" });
-      expect(reading.message).toStartWith("a key path segment holds a percent escape that is not valid. ");
+      expect(reading.message).toStartWith("A key path segment holds a percent escape that is not valid. ");
       expect(reading.message).toEndWith(`${NETCONF_AGENT_SENTENCES.reads} Nothing was sent.`);
     }
+  });
+
+  test("a request that writes a key twice is refused by its own code, as the tool path's form refuses it", () => {
+    // JSON.parse keeps the last of two equal keys, so a reader of the parsed value would read a request the model may
+    // not have meant; the form's own step refuses it on the tool path, and the record's reader refuses it the same way.
+    const repeated = NETCONF_AGENT_SENTENCES.request("The request names a key more than once; write each key once");
+    for (const text of [
+      '{"datastore": "running", "path": "m:n", "datastore": "candidate"}',
+      '{"schema": "a", "schema": "b"}',
+      // The second key is "path" spelled with a JSON escape of its "a", which JSON reads as the same key.
+      '{"datastore": "running", "path": "m:a", "p\\u0061th": "m:b"}',
+      // Before the shape: the form refuses a key written twice before it reads any key's meaning.
+      '{"a": 1, "a": 2}',
+    ]) {
+      const reading = refusal(text);
+      expect({ text, rule: reading.rule, message: reading.message }).toEqual({
+        text,
+        rule: "repeated-key",
+        message: repeated,
+      });
+    }
+    // A request with no key written twice reads as before.
+    expect(readNetconfAgentStatement('{"schema": "a"}')).toEqual({ ok: true, plan: { kind: "schema", module: "a" } });
+    // The console keeps its reading of a key written twice: its last value.
+    expect(parseReadRequest('{"datastore": "running", "path": "m:n", "datastore": "candidate"}').datastore).toBe(
+      "candidate",
+    );
   });
 });

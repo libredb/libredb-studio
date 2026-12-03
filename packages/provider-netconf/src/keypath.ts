@@ -51,7 +51,7 @@ export function decodeSegment(text: string): string {
   try {
     return decodeURIComponent(text);
   } catch {
-    throw new RequestRuleError("malformed-escape", "a key path segment holds a percent escape that is not valid");
+    throw new RequestRuleError("malformed-escape", "A key path segment holds a percent escape that is not valid");
   }
 }
 
@@ -67,7 +67,7 @@ export function assertYangIdentifier(name: string, segment: string = name): stri
   if (YANG_IDENTIFIER.test(name)) return name;
   throw new RequestRuleError(
     "not-an-identifier",
-    `the path segment ${JSON.stringify(segment)} is not a YANG identifier: a node or module name starts with a letter or an underscore and holds only letters, digits, underscores, hyphens and dots, and "/" separates segments`,
+    `The path segment ${JSON.stringify(segment)} is not a YANG identifier: a node or module name starts with a letter or an underscore and holds only letters, digits, underscores, hyphens and dots, and "/" separates segments`,
   );
 }
 
