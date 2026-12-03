@@ -47,7 +47,7 @@ export interface EnvelopeBinding {
 
 /**
  * The deepest a connection's id, or its identity fields, may nest. A real connection nests two levels (`ssl.caCert`,
- * an address in `dataServers`); a far deeper value is no connection, so it is refused by name instead of bound.
+ * `sshTunnel.host`); a far deeper value is no connection, so it is refused by name instead of bound.
  */
 export const MAX_BINDING_DEPTH = 32;
 

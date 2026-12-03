@@ -45,14 +45,16 @@ describe("FIELD_PROMPTS", () => {
         assert.equal(Object.hasOwn(FIELD_PROMPTS, field), !own.has(field), `${type} declares ${field}`);
       }
     }
-    // RabbitMQ's AMQP port, Modbus's register map, NETCONF's host key pin and OPC UA's security mode and server
-    // certificate pin among the fields an engine declares for itself, no prompt of the extension's own.
+    // RabbitMQ's AMQP port, Modbus's register map, NETCONF's host key pin, OPC UA's security mode and server
+    // certificate pin and Oxia's data servers among the fields an engine declares for itself, no prompt of the
+    // extension's own.
     for (const field of [
       "amqpPort",
       "registerMap",
       "hostKeyFingerprint",
       "securityMode",
       "serverCertificateThumbprint",
+      "dataServers",
     ])
       assert.equal(Object.hasOwn(FIELD_PROMPTS, field), false, field);
   });
@@ -73,7 +75,6 @@ describe("FIELD_PROMPTS", () => {
       apiKeyId: "API key ID",
       apiKeySecret: "API key secret",
       allowInsecureAuth: "Allow credentials without TLS",
-      dataServers: "Data servers",
       warehouse: "Warehouse",
       location: "Location",
       region: "Region",
@@ -155,6 +156,17 @@ describe("isMaskedField", () => {
     assert.ok(pin !== undefined, "NETCONF's form asks no host key pin");
     assert.deepEqual([fieldLabel(pin), fieldInput(pin), isMaskedField(pin)], ["Host key fingerprint", "text", false]);
     assert.deepEqual(pin.declared, { class: "identity", input: "text" });
+  });
+
+  it("asks Oxia's data servers, a field its declaration declares for itself, as text under its declared label, unmasked", () => {
+    const form = engineForm(LEGACY_ENGINES.get("oxia") as EngineRecord);
+    const servers = form.fields.find((field) => field.name === "dataServers");
+    assert.ok(servers !== undefined, "Oxia's form asks no data servers");
+    assert.deepEqual(
+      [fieldLabel(servers), fieldInput(servers), isMaskedField(servers)],
+      ["Data servers", "text", false],
+    );
+    assert.deepEqual(servers.declared, { class: "identity", input: "text" });
   });
 
   it("asks OPC UA's security mode as a pick of its three choices, strongest first, and its server certificate pin as text under its declared label, unmasked", () => {

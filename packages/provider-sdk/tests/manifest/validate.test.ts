@@ -5162,6 +5162,27 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(pinning)).toEqual([]);
   });
 
+  test("an engine may declare dataServers for itself, a name core's connection field vocabulary no longer holds", () => {
+    const listing = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.fields.push("dataServers");
+      connection.declaredFields = [
+        {
+          name: "dataServers",
+          class: "identity",
+          cacheKey: true,
+          resolvable: true,
+          fingerprint: false,
+          agentIdentity: true,
+          dialog: TEXT_DIALOG,
+        },
+      ];
+      connection.dialog.labels = [{ field: "dataServers", text: "Data servers" }];
+    });
+
+    expect(refusalsFor(listing)).toEqual([]);
+  });
+
   test("an engine may declare securityMode and serverCertificateThumbprint for itself, names core's connection field vocabulary no longer holds", () => {
     const declaring = manifest((m) => {
       const connection = connectionOf(m);

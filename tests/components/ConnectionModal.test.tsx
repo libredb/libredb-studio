@@ -140,7 +140,6 @@ const mockSetApiKeySecret = mock(() => {});
 const mockSetSkipObjectScan = mock(() => {});
 const mockSetReadOnly = mock(() => {});
 const mockSetAllowInsecureAuth = mock(() => {});
-const mockSetDataServers = mock(() => {});
 const mockSetWarehouse = mock(() => {});
 const mockSetApiPath = mock(() => {});
 const mockSetNamespaces = mock(() => {});
@@ -175,8 +174,6 @@ function getDefaultForm() {
     setReadOnly: mockSetReadOnly,
     allowInsecureAuth: false,
     setAllowInsecureAuth: mockSetAllowInsecureAuth,
-    dataServers: "",
-    setDataServers: mockSetDataServers,
     warehouse: "",
     setWarehouse: mockSetWarehouse,
     apiPath: "",
@@ -357,7 +354,6 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   qdrant: ["host", "port", "password"],
   influxdb: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
   influxdb3: ["host", "port", "password", "database", "allowInsecureAuth"],
-  oxia: ["host", "port", "password", "database", "dataServers", "allowInsecureAuth"],
   databend: ["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"],
   s3: ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
   kubernetes: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
@@ -384,10 +380,7 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   cassandra: ["host", "port", "user", "password", "database", "localDataCenter"],
   mongodb: ["host", "port", "user", "password", "database", "connectionString", "authSource"],
 };
-/**
- * A field list one test declares on top of the mirrored table, reset before every test. The dataServers cases
- * use it to draw the field under a declared label and hint that no shipped entry carries.
- */
+/** A field list one test declares on top of the mirrored table, reset before every test. */
 let mockDeclaredFields: Record<string, string[]> = {};
 const mockFields = (type: string): string[] =>
   mockDeclaredFields[type] ?? MOCK_CONNECTION_FIELDS[type] ?? ["host", "port", "user", "password", "database"];
@@ -577,22 +570,6 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "The one InfluxDB 3 database this connection reads. Empty: the only database the token can list; with more than one, set it here.",
       allowInsecureAuth:
         "Ticked, the password or token crosses the network in cleartext to this host. On InfluxDB 3 Core every token is an admin token that reaches server-side code. Prefer TLS or an SSH tunnel; SSL mode require sends the token to a server whose certificate is not checked.",
-    },
-  },
-  // Mirrored from the real entry (SB3-1.5); tests/unit/lib/db-ui-config.test.ts pins the real one.
-  oxia: {
-    fieldLabels: { password: "Token", database: "Namespace", dataServers: "Data servers" },
-    fieldPlaceholders: { database: "default" },
-    fieldHints: {
-      host: "A name or address only. For Pulsar's oxia://host:6648/ns, type host here, 6648 in Port and ns in Namespace. If Studio runs in a container, localhost is that container: use host.docker.internal.",
-      password:
-        "An OIDC token, sent as a bearer token on every call; empty for a server without authentication. A token grants read and write on every namespace: Oxia has no authorization. A token needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection.",
-      database:
-        "Empty means default, the only namespace of oxia standalone. Names are case sensitive, and a cluster's namespaces are in its coordinator configuration.",
-      dataServers:
-        "Only for a cluster that advertises other addresses: every data server's public address (servers[].public in the coordinator configuration) as host:port, separated by commas or spaces, at most 64. List every server, not only today's leaders. Patterns are not accepted, because the token would follow any address a pattern matches. Leave empty for oxia standalone.",
-      allowInsecureAuth:
-        "Oxia receives the token on every call, so with no SSL mode it crosses the network in cleartext, to the host and to every data server. A token sent without TLS to a host that is not this machine is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one.",
     },
   },
   // Mirrored from the real entry (Databend design 6.1); tests/unit/lib/db-ui-config.test.ts pins the real one.
@@ -862,7 +839,6 @@ describe("ConnectionModal", () => {
     mockSetShowSSL.mockClear();
     mockSetSaslMechanism.mockClear();
     mockSetReadOnly.mockClear();
-    mockSetDataServers.mockClear();
     mockHandleTestConnection.mockClear();
     mockHandleConnect.mockClear();
   });
@@ -1090,27 +1066,6 @@ describe("ConnectionModal", () => {
     mockFormOverrides = { type: "s3", sslMode: "verify-full" };
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(queryByLabelText("Connect without TLS")).toBeNull();
-  });
-
-  test("oxia draws Host, Port, Token, Namespace and Data servers, and no User box", () => {
-    mockFormOverrides = { type: "oxia", sslMode: "disable" };
-    const { container, getByLabelText } = render(React.createElement(ConnectionModal, createDefaultProps()));
-    for (const field of ["host", "port", "password", "database", "dataServers"]) {
-      expect(container.querySelector(`#${field}`)).not.toBeNull();
-    }
-    expect(container.querySelector("#user")).toBeNull();
-    expect(container.querySelector('label[for="password"]')?.textContent).toBe("Token");
-    expect(container.querySelector('label[for="database"]')?.textContent).toBe("Namespace");
-    expect(container.querySelector('label[for="dataServers"]')?.textContent).toBe("Data servers");
-    // The Namespace box shows what an empty one means, not the dialog's "db" (ruling R34).
-    expect((container.querySelector("#database") as HTMLInputElement | null)?.placeholder).toBe("default");
-    // The consent box under SSL Mode disable, with Oxia's own sentence under it.
-    expect(getByLabelText("Send the password without TLS").getAttribute("aria-describedby")).toBe(
-      "allowInsecureAuth-hint",
-    );
-    expect(container.querySelector("#allowInsecureAuth-hint")?.textContent).toBe(
-      MOCK_FIELD_COPY.oxia.fieldHints?.allowInsecureAuth,
-    );
   });
 
   test("shows the saved query timeout when editing", () => {
@@ -2020,13 +1975,13 @@ describe("ConnectionModal", () => {
     test("the derivation found the real table, so every case below walks a full list", () => {
       // If the table the list is read from went short or empty, every case that walks it would
       // certify nothing. So the derivation is held to a count and to
-      // three names it must contain, and the whole table to the fields this derivation exists for, which NETCONF and
-      // OPC UA now declare for themselves, so their declared descriptors draw them.
-      expect(EVERY_FIELD.length).toBeGreaterThanOrEqual(25);
+      // three names it must contain, and the whole table to the fields this derivation exists for, which NETCONF,
+      // OPC UA and Oxia now declare for themselves, so their declared descriptors draw them.
+      expect(EVERY_FIELD.length).toBeGreaterThanOrEqual(24);
       expect(EVERY_FIELD).toContain("host");
       expect(EVERY_FIELD).toContain("connectionString");
       expect(EVERY_FIELD).toContain("tlsServerName");
-      for (const own of ["hostKeyFingerprint", "securityMode", "serverCertificateThumbprint"]) {
+      for (const own of ["hostKeyFingerprint", "securityMode", "serverCertificateThumbprint", "dataServers"]) {
         expect(EVERY_FIELD).not.toContain(own);
         expect(EVERY_ENGINE_FIELD).toContain(own);
       }
@@ -2193,15 +2148,6 @@ describe("ConnectionModal", () => {
         {},
         { host: "Host & Instance", password: "Token", database: "Database Name" },
         MOCK_FIELD_COPY.influxdb3.fieldHints ?? {},
-      ],
-      // No User box: Oxia has no user name (SB3-1.5). The default form's SSL Mode is disable, so the consent box and
-      // its hint are drawn too.
-      [
-        "oxia",
-        "oxia",
-        {},
-        { host: "Host & Instance", password: "Token", database: "Namespace", dataServers: "Data servers" },
-        MOCK_FIELD_COPY.oxia.fieldHints ?? {},
       ],
       // The Warehouse box under its declared label; every declared hint, the consent box's among them, because the
       // default form's SSL Mode is disable (Databend design 6.1).
@@ -2396,39 +2342,6 @@ describe("ConnectionModal", () => {
       expect(queryByText("Auth Token")).not.toBeNull();
     });
 
-    test("draws the Data servers box only for a type that takes the field, labelled and hinted from its declaration", () => {
-      mockFormOverrides = { type: "etcd", dataServers: "a.internal:6648" };
-      mockDeclaredFields = { etcd: ["host", "port", "user", "password", "dataServers"] };
-      mockDeclaredCopy = {
-        fieldLabels: { dataServers: "Declared label for dataServers" },
-        fieldHints: { dataServers: "Declared hint for dataServers." },
-      };
-      const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
-      const box = container.querySelector("#dataServers") as HTMLInputElement;
-      expect(box.value).toBe("a.internal:6648");
-      expect(box.getAttribute("autocomplete")).toBe("off");
-      expect(box.getAttribute("spellcheck")).toBe("false");
-      expect(box.getAttribute("aria-describedby")).toBe("dataServers-hint");
-      expect(container.querySelector('label[for="dataServers"]')?.textContent).toBe("Declared label for dataServers");
-      expect(container.querySelector('[data-testid="dataServers-hint"]')?.textContent).toBe(
-        "Declared hint for dataServers.",
-      );
-      fireEvent.change(box, { target: { value: "b.internal:6648" } });
-      expect(mockSetDataServers).toHaveBeenCalledWith("b.internal:6648");
-
-      // With no declared copy the dialog's own word labels it and no hint is drawn.
-      mockDeclaredCopy = {};
-      rerender(React.createElement(ConnectionModal, createDefaultProps()));
-      expect(container.querySelector('label[for="dataServers"]')?.textContent).toBe("Data servers");
-      expect(container.querySelector("#dataServers")?.getAttribute("aria-describedby")).toBeNull();
-
-      // Another engine draws no such box.
-      mockFormOverrides = { type: "postgres" };
-      mockDeclaredFields = {};
-      rerender(React.createElement(ConnectionModal, createDefaultProps()));
-      expect(container.querySelector("#dataServers")).toBeNull();
-    });
-
     test("draws the Warehouse box for databend and snowflake, from its field list, labelled and hinted from its declaration", () => {
       mockFormOverrides = { type: "databend", warehouse: "small-xy2t" };
       const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
@@ -2460,7 +2373,7 @@ describe("ConnectionModal", () => {
         "Leave empty to use the user's default warehouse. Queries need one; browsing does not.",
       );
 
-      // Every other engine, the one with data servers included, draws no such box.
+      // Every other engine draws no such box.
       for (const type of Object.keys(MOCK_CONNECTION_FIELDS)
         .filter((t) => t !== "databend" && t !== "snowflake")
         .concat("postgres")) {

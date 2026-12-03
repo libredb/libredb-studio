@@ -143,11 +143,8 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // Whether a Db2 connection may connect with no TLS at all (#786): like every transport field
   // below, it decides whether, and how, the connection connects.
   allowInsecureAuth: "resolution",
-  // Which addresses a read may reach and the token may be sent to: two copies differing only here reach different
-  // servers, so they do not resolve to the same connection.
-  dataServers: "resolution",
   // The warehouse a statement runs on (X21): two copies differing only here reach different compute, so a copy
-  // naming another warehouse does not resolve to the seed's connection, the dataServers reasoning.
+  // naming another warehouse does not resolve to the seed's connection.
   warehouse: "resolution",
   location: "resolution",
   // Snowflake: the sign-in method, the key and its passphrase decide as whom the connection signs in, as user and

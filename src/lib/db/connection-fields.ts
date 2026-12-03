@@ -58,8 +58,6 @@ export type ConnectionField =
   // to connect without TLS, drawn as a checkbox while SSL Mode is disable, under the sentence the type declares in
   // `fieldHints`. The provider refuses a connection with no TLS unless it is set.
   | "allowInsecureAuth"
-  // Oxia only (O6): a cluster's data-server addresses, one text box.
-  | "dataServers"
   // Databend and Snowflake: the warehouse statements run on, one text box. Databend sends it as the
   // X-DATABEND-WAREHOUSE header, which Databend Cloud requires; Snowflake as the warehouse field of every request
   // body, optional, the user's default warehouse when empty.
@@ -264,7 +262,6 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     icon: "database",
     control: VERBATIM_MONO,
   },
-  dataServers: { slot: "body", save: "typed", label: "Data servers", icon: "server", control: UNCHECKED_MONO },
   warehouse: { slot: "body", save: "typed", label: "Warehouse", icon: "server", control: VERBATIM_MONO },
   location: {
     slot: "body",

@@ -208,14 +208,6 @@ describe("connectionFingerprint", () => {
     expect(await connectionFingerprint(vary({ password: "rotated" }), [])).toBe(base);
   });
 
-  test("dataServers is NOT in it: the list gates the cluster's own leaders and names no other server", async () => {
-    // Changing the list alone admits or refuses a leader the cluster at host and port advertises; it
-    // never sends a plan to another server, so by the docblock's criterion it is not a server field.
-    // The provider cache key carries it instead, since a cached provider holds the policy it built.
-    const listed = vary({ dataServers: "oxia-1.example:6648,oxia-2.example:6648" });
-    expect(await connectionFingerprint(listed, [])).toBe(await connectionFingerprint(BASE, []));
-  });
-
   test("region is NOT in it: it changes how a request is signed, never which server receives it", async () => {
     // An S3 region names a signing scope. Changing it alone can make the server refuse a request, never send a plan to
     // another server, so by the docblock's criterion it is not a server field; the provider cache key frames it.

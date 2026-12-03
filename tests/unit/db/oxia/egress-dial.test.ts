@@ -19,7 +19,6 @@ import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import { allowlistedServices } from "@/lib/db/providers/keyvalue/oxia/grpc-client";
-import type { DatabaseConnection } from "@/lib/db/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 import { oxiaConnection } from "../../../helpers/oxia-connection";
 
@@ -65,9 +64,7 @@ describe("a legacy gRPC engine dials under the egress rule", () => {
     );
     try {
       // The namespace "default", the one the planted shard map names, and the leader listed under Data servers.
-      const provider = await createDatabaseProvider(
-        oxiaConnection({ host: "127.0.0.1", port, dataServers: leader } as Partial<DatabaseConnection>),
-      );
+      const provider = await createDatabaseProvider(oxiaConnection({ host: "127.0.0.1", port, dataServers: leader }));
       let failure: unknown;
       try {
         await provider.connect();

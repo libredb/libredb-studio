@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "fcf67bba0dbc935bce7ca31693a540f3a721bedd7d0c270ac3eecaf46de2ba9d";
+export const MANIFEST_SCHEMA_SHA256 = "27093ee729f76c01feb5c93b1e707732d82d20f58d85515e7c54d12781eedd63";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -632,7 +632,6 @@ export type FieldName =
   | "privateKey"
   | "privateKeyPassphrase"
   | "database"
-  | "dataServers"
   | "warehouse"
   | "location"
   | "region"
@@ -742,7 +741,6 @@ export type IdentityFieldName =
   | "allowInsecureAuth"
   | "user"
   | "database"
-  | "dataServers"
   | "apiPath"
   | "tlsServerName"
   | "authSource"

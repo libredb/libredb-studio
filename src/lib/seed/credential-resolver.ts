@@ -12,8 +12,6 @@ const RESOLVABLE_FIELDS = [
   "user",
   "host",
   "database",
-  // Oxia's data servers (O6): addresses a deployment keeps out of the seed file, as `host` is.
-  "dataServers",
   // The warehouse (I16): the compute a Databend Cloud DSN or a Snowflake account names, which a deployment keeps
   // beside its host, so a seeded `${DATABEND_WAREHOUSE}` is resolved rather than sent as a literal warehouse name.
   "warehouse",
@@ -85,7 +83,6 @@ interface VaultResolvableConnection {
   user?: string;
   host?: string;
   database?: string;
-  dataServers?: string;
   warehouse?: string;
   region?: string;
   apiPath?: string;

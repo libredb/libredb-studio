@@ -48,6 +48,21 @@ import { hasLoneSurrogate } from "./order";
 
 export type OxiaReadOnlySource = "connection" | "seed" | "execution-profile";
 
+/**
+ * An Oxia connection: Studio's connection and the cluster's data servers, a field Oxia's declaration declares for itself
+ * (`connection.declaredFields`), which reaches the provider by name. The list holds the public addresses of a cluster's
+ * data servers, as `host:port` entries separated by commas or whitespace, at most 64. A shard leader the server
+ * advertises is dialled only when it equals the address the connection's own bootstrap call was sent to, or one of these
+ * entries; every listed leader gets the connection's TLS mode, CA and client pair and its own host as TLS identity, and
+ * the bearer token with them. Exact entries only, never a pattern: a pattern would send the token to any address it
+ * matches. Absent and empty are one value. Refused together with an SSH tunnel, because the leaders would bypass the
+ * tunnel. The declaration frames the list in the provider cache key, since a cached provider holds the dial policy the
+ * list built, and in the agent identity, since which servers answer is part of which catalog this is; not in the server
+ * fingerprint, since the list admits or refuses the leaders the cluster at host and port advertises and never sends a
+ * plan to another server.
+ */
+export type OxiaConnection = DatabaseConnection & { readonly dataServers?: string };
+
 export interface OxiaConnectionOptions {
   /** `dns:<host>:<port>` from validated parts: the local forward under a tunnel (C1). */
   readonly target: string;
@@ -116,7 +131,7 @@ const UNPARSED_LEADER = "an address that is not host:port";
 
 /** Throws DatabaseConfigError for every refusal of SB1-4.2, in its order; never echoes a value. */
 export function buildOxiaConnectionOptions(
-  config: DatabaseConnection & WithTunnelFarEnd,
+  config: OxiaConnection & WithTunnelFarEnd,
   context: { readonly executionReadOnly: boolean; readonly queryTimeout: number },
 ): OxiaConnectionOptions {
   const farEnd = config[TUNNEL_FAR_END];

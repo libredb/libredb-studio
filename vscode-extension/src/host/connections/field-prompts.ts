@@ -37,7 +37,6 @@ export const FIELD_PROMPTS: Readonly<Record<ConnectionField, { readonly label: s
     apiKeySecret: { label: "API key secret", input: "text" },
     // A checkbox in the web dialog.
     allowInsecureAuth: { label: "Allow credentials without TLS", input: "none" },
-    dataServers: { label: "Data servers", input: "text" },
     warehouse: { label: "Warehouse", input: "text" },
     location: { label: "Location", input: "text" },
     region: { label: "Region", input: "text" },

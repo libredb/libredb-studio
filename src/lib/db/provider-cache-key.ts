@@ -198,7 +198,7 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  * or the fingerprint, and `tests/unit/lib/db/provider-cache-key.test.ts` walks those maps to hold it,
  * because this list is hand-kept and the API key pair was once missing from it. The public fields
  * below (the agent user, what TLS presents and trusts, the auth database, the consent,
- * the data servers, the warehouse, the region, the sign-in method, the role, the tunnel's auth method
+ * the warehouse, the region, the sign-in method, the role, the tunnel's auth method
  * and host key, the operator's grant) are outside that walk, so the same file holds them in a table of
  * their own, one row per field.
  *
@@ -222,8 +222,6 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *   InfluxDB spec I7), whether an Oxia provider sends its token without TLS, and whether an S3 provider connects over
  *   plain HTTP at all (and whether a RabbitMQ provider sends its password without TLS on both endpoints), so a
  *   connection whose consent was taken back must not be handed a provider opened under it.
- * - `dataServers` decides which hosts receive the token (O6), so a connection whose list changed must
- *   not be handed a provider whose policy admitted other hosts.
  * - `warehouse` decides which Databend compute every statement runs on (`X-DATABEND-WAREHOUSE`), and so which
  *   servers receive the password and which warehouse Cloud resumes and bills, so a connection naming another
  *   warehouse must not be handed a provider whose requests name this one. The fingerprint does not frame it, and
@@ -288,7 +286,9 @@ async function credentialDigest(
     declaredKeyPart(connection, declaredKeyFields),
     connection.authSource ?? "",
     connection.allowInsecureAuth === true ? "insecure-auth" : "",
-    connection.dataServers ?? "",
+    // A place a core field once held, kept as the empty text so every connection keeps the key it had; an engine that
+    // frames a field of its own does so in the eleventh part.
+    "",
     connection.warehouse ?? "",
     connection.location ?? "",
     connection.region ?? "",

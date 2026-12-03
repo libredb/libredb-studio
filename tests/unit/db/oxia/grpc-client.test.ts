@@ -39,6 +39,7 @@ import {
 import {
   admitLeaders,
   buildOxiaConnectionOptions,
+  type OxiaConnection,
   type OxiaConnectionOptions,
   oxiaErrorConnection,
 } from "@/lib/db/providers/keyvalue/oxia/connection-options";
@@ -66,7 +67,6 @@ import {
   type OxiaWireTransport,
   oxiaDefinition,
 } from "@/lib/db/providers/keyvalue/oxia/grpc-client";
-import type { DatabaseConnection } from "@/lib/types";
 import { oxiaConnection } from "../../../helpers/oxia-connection";
 import { loadTlsFixtures } from "../../../helpers/tls-fixtures";
 
@@ -257,7 +257,7 @@ function assignmentsMessage(
   };
 }
 
-function optionsFor(port: number, overrides: Partial<DatabaseConnection> = {}): OxiaConnectionOptions {
+function optionsFor(port: number, overrides: Partial<OxiaConnection> = {}): OxiaConnectionOptions {
   return buildOxiaConnectionOptions(oxiaConnection({ host: "127.0.0.1", port, ...overrides }), {
     executionReadOnly: false,
     queryTimeout: 5_000,
