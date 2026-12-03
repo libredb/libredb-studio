@@ -752,12 +752,13 @@ export function requireSourceKind<K extends ObjectKindView>(
  *
  * THE ENGINE IS ONE ARGUMENT rather than two adjacent strings, for `requireSourceKind`'s measured
  * reason: both are strings, a positional pair of them can be swapped silently, and an object at
- * the call site names each one.
+ * the call site names each one. `engine.type` is the bundled type the refusal names its provider by, and undefined for
+ * a provider package's engine, which the edit routes ask of the opened session's model.
  */
 export function requireEditableKind<K extends ObjectKindView>(
   model: ObjectModelView<K>,
   kind: string,
-  engine: { readonly displayName: string; readonly type: DatabaseType },
+  engine: { readonly displayName: string; readonly type: DatabaseType | undefined },
 ): K & { readonly sourceLanguage: string } {
   const spec = findKind(model, kind);
   if (spec === undefined) {

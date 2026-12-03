@@ -1067,14 +1067,17 @@ export function offeredSourceEdits(
  * `requireEditableKind(provider.getCapabilities(), kind, ...)` before it reaches the builder, on the
  * CONNECTED provider and never on the client's copy of the declaration, and its comment there cites
  * this docblock by name as the reason. `POST` in `src/app/api/db/objects/edit-apply/route.ts` asks the same
- * question of the plan's kind, so neither half of the write path takes a caller's word for it.
+ * question of the plan's kind, so neither half of the write path takes a caller's word for it. For a provider
+ * package's engine both routes ask it of the opened session's object model, and the host core's edit call refuses a
+ * kind that takes no edit before the package is called (`checkEditRequest`).
  *
  * THE BOUND, on both sides of the same constant. `POST` in `edit-plan/route.ts` refuses a SUBMITTED text
  * longer than `EDIT_CHARACTER_LIMIT`, and every builder that produces `edit` refuses a READ definition
  * longer than it inside `buildObjectEdit`, as `PostgresProvider.buildObjectEdit` in `providers/sql/postgres.ts` and
  * `TrinoProvider.buildObjectEdit` in `providers/sql/trino/index.ts` do. The second is what closes the class rather
  * than narrowing it: a plan is minted only from the build's own read, so a definition the pane could only have shown
- * truncated never reaches a plan at all, whatever the client POSTs.
+ * truncated never reaches a plan at all, whatever the client POSTs. A provider package's plan is held to the same
+ * bound by the host core's answer check (`checkEditAnswer`), which refuses a preimage past it or cut.
  *
  * EVERY SITE ABOVE IS NAMED, NOT NUMBERED, AND PINNED BY A TEST, because "measured at this commit" is a
  * claim that expires at the next one and nothing in CI reads a code comment. A hand-copied line number

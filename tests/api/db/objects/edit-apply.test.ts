@@ -22,6 +22,7 @@ import {
   mintValidPlanContaining,
   mockGetOrCreateProvider,
   mockGetSession,
+  postingSession,
   mockResolveConnection,
   provider,
   request,
@@ -123,7 +124,7 @@ describe("POST /api/db/objects/edit-apply", () => {
     const theirs = { ...CONNECTION, connectionString: "postgres://libredb@evil.example:5432/appdb" };
     const { plan } = await mintValidPlan();
     const sealed = { ...plan, connectionFingerprint: await connectionFingerprint(ours, []) };
-    const planToken = await mintPlanToken(sealed);
+    const planToken = await mintPlanToken(sealed, { session: await postingSession() });
 
     mockResolveConnection.mockResolvedValueOnce(theirs);
     const response = await POST(request({ plan: sealed, planToken }));
