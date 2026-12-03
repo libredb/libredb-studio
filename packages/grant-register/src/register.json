@@ -1010,11 +1010,13 @@
       "connectionFieldClasses": [
         { "field": "securityMode", "class": "identity" },
         { "field": "serverCertificateThumbprint", "class": "identity" },
-        { "field": "securityPolicyUri", "class": "identity" }
+        { "field": "securityPolicyUri", "class": "identity" },
+        { "field": "clientCertificatePath", "class": "identity" },
+        { "field": "clientPrivateKeyPath", "class": "identity" }
       ]
     },
     "reasons": {
-      "connectionFieldClasses": "The security mode names the channel protection the credential travels under, the thumbprint is the public fingerprint of the server's certificate and the policy URI, published by the server, names the channel's cryptography: none is a credential, and each was stored identity before OPC UA declared it for itself, so every stored record keeps the digest its sealed values were bound to.",
+      "connectionFieldClasses": "The security mode names the channel protection the credential travels under, the thumbprint is the public fingerprint of the server's certificate, the policy URI, published by the server, names the channel's cryptography, and the two paths name files on Studio's host and hold no key material: none is a credential, and each was stored identity before OPC UA declared it for itself, so every stored record keeps the digest its sealed values were bound to.",
       "writeReach": "Structural rather than a mode: the client seam names eight read services and none of them writes, so there is no write to enforce against (`src/lib/db/providers/industrial/opcua/client.ts`).",
       "exposable": "Offered only beneath the read roots its seed declares, which its `policy.readRootsRequired` grant holds MCP to: an OPC UA server declares no relation kind, so `inspect_schema` refuses an OPC UA connection by name, and `run_opcua_read` answers every node outside the roots exactly as a missing one.",
       "statementRead": "Opened on its own: run_opcua_read runs under the boundary agent mode uses, the provider's read-only client over a session opened per read, reading only beneath the seed's read roots, proved by a walk down from them on that session, with every other node id answered as a missing one and nothing sent for it (docs/providers/opcua.md section 15).",

@@ -53,6 +53,24 @@
         "fingerprint": false,
         "agentIdentity": false,
         "dialog": null
+      },
+      {
+        "name": "clientCertificatePath",
+        "class": "identity",
+        "cacheKey": true,
+        "resolvable": false,
+        "fingerprint": false,
+        "agentIdentity": false,
+        "dialog": null
+      },
+      {
+        "name": "clientPrivateKeyPath",
+        "class": "identity",
+        "cacheKey": true,
+        "resolvable": false,
+        "fingerprint": false,
+        "agentIdentity": false,
+        "dialog": null
       }
     ],
     "defaults": {

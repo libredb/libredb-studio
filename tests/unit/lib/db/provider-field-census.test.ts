@@ -575,11 +575,10 @@ describe("a provider module reads only the connection fields its engine declares
         expect(readsOf('export const a = config["database"];')).toEqual(["database"]);
         expect(readsOf("export const { user, password: secret } = config;")).toEqual(["user", "password"]);
         expect(readsOf('export const a = "schema" in config;')).toEqual(["schema"]);
-        expect(
-          readsOf(
-            'declare const key: "clientCertificatePath" | "clientPrivateKeyPath";\nexport const a = config[key];',
-          ),
-        ).toEqual(["clientCertificatePath", "clientPrivateKeyPath"]);
+        expect(readsOf('declare const key: "tlsServerName" | "apiPath";\nexport const a = config[key];')).toEqual([
+          "tlsServerName",
+          "apiPath",
+        ]);
         expect(
           readsOf(
             'export const pick = (c: Pick<DatabaseConnection, "region">) => c.region;\nexport const a = pick(config);',

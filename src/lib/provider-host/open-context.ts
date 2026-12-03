@@ -102,7 +102,6 @@ import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/d
 import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
 import {
-  type HostPathField,
   LITERAL_SEED_FILE,
   TUNNEL_FAR_END,
   type TunnelFarEnd,
@@ -309,10 +308,7 @@ function packageFile(connection: EngineConnection, engine: EngineRecord): string
  *
  * @throws {DatabaseConfigError} Not-sent, for a file the admission refuses.
  */
-function packageHostPaths(
-  connection: EngineConnection,
-  engine: EngineRecord,
-): Readonly<Partial<Record<HostPathField, string>>> | null {
+function packageHostPaths(connection: EngineConnection, engine: EngineRecord): Readonly<Record<string, string>> | null {
   if (!engine.offers.hostFiles) return null;
   try {
     return admittedHostPaths(engine, connection, PACKAGE_FILE_FORM);

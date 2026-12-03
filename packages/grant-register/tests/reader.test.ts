@@ -338,7 +338,7 @@ describe("answers", () => {
     const value = [
       legacyRow(ENGINE_A, {
         grants: grants({
-          hostPathFields: ["clientCertificatePath"],
+          hostPathFields: ["acmeCertificatePath"],
           agentCredential: { form: "pair", supersededBy: ["apiKeyId"] },
           maskingExemptColumns: { column: "^a$", reason: "A planted reason." },
         }),

@@ -1305,6 +1305,8 @@ describe("useConnectionForm", () => {
       host: "opc.tcp://plc.ornek.net:4840/",
       securityMode: "Sign",
       securityPolicyUri: policy,
+      clientCertificatePath: "/run/secrets/client.pem",
+      clientPrivateKeyPath: "/run/secrets/client.key",
       createdAt: new Date(0),
     } as unknown as DatabaseConnection;
     const savedBy = async (edit: (form: { setName(name: string): void; setType(type: string): void }) => void) => {
@@ -1317,13 +1319,19 @@ describe("useConnectionForm", () => {
       return (onConnect.mock.calls as unknown[][])[0]?.[0] as Readonly<Record<string, unknown>>;
     };
 
-    // No box draws it, so an edit of the connection saves it as it was.
+    // No box draws them, so an edit of the connection saves them as they were.
     const renamed = await savedBy((form) => form.setName("Line 1"));
-    expect(renamed.securityPolicyUri).toBe(policy);
-    // It is the chosen engine's: a connection switched to another engine does not carry it.
+    expect([renamed.securityPolicyUri, renamed.clientCertificatePath, renamed.clientPrivateKeyPath]).toEqual([
+      policy,
+      "/run/secrets/client.pem",
+      "/run/secrets/client.key",
+    ]);
+    // They are the chosen engine's: a connection switched to another engine does not carry them.
     const switched = await savedBy((form) => form.setType("postgres"));
     expect(switched.type).toBe("postgres");
-    expect(Object.hasOwn(switched, "securityPolicyUri")).toBe(false);
+    for (const field of ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"]) {
+      expect([field, Object.hasOwn(switched, field)]).toEqual([field, false]);
+    }
   });
 
   /*

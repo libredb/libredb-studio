@@ -52,7 +52,7 @@ const GRANT_SHAPES = {
   metadataReadChangesState: { type: "boolean" },
   agentCredentialRequired: { type: "boolean" },
   opensLocalFile: { type: "boolean" },
-  hostPathFields: { type: "array", items: { enum: ["clientCertificatePath", "clientPrivateKeyPath"] } },
+  hostPathFields: { type: "array", items: TEXT },
   serverLevelWithoutDatabase: { type: "boolean" },
   sshTunnel: { type: ["string", "null"] },
   agentCredential: {

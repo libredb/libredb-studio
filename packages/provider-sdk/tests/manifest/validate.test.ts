@@ -3791,12 +3791,25 @@ describe("schema refusals", () => {
       serverLevelWithoutDatabase: true,
       sshTunnel: { offered: false, refusal: "Kafka does not run through an SSH tunnel. Turn the tunnel off." },
       seedOnly: {
-        fields: ["clientCertificatePath"],
+        fields: ["acmeCertificatePath"],
         scope: "each",
         refusal: "{field} is Kafka only.",
         projectionRefusal: null,
       },
-      hostPathFields: ["clientCertificatePath"],
+      // Kafka's own declared fields, and one more it declares with no dialog: its host path field.
+      declaredFields: [
+        ...connectionOf(restrictive).declaredFields,
+        {
+          name: "acmeCertificatePath",
+          class: "identity",
+          cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: null,
+        },
+      ],
+      hostPathFields: ["acmeCertificatePath"],
       agentCredential: null,
     });
     restrictive.engines[0].agent.statementLanguage = null;
@@ -5171,21 +5184,21 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(declaring)).toEqual([]);
   });
 
-  test("an engine may declare securityPolicyUri for itself, a name core's field vocabularies no longer hold", () => {
+  test("an engine may declare securityPolicyUri, clientCertificatePath and clientPrivateKeyPath for itself, names core's field vocabularies no longer hold", () => {
+    const names = ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"];
     const declaring = manifest((m) => {
       const connection = connectionOf(m);
-      connection.declaredFields = [
-        {
-          name: "securityPolicyUri",
-          class: "identity",
-          cacheKey: true,
-          resolvable: false,
-          fingerprint: false,
-          agentIdentity: false,
-          dialog: null,
-        },
-      ];
-      connection.seedOnly = { ...SEED_ONLY, fields: ["securityPolicyUri"] };
+      connection.declaredFields = names.map((name) => ({
+        name,
+        class: "identity",
+        cacheKey: true,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: null,
+      }));
+      connection.seedOnly = { ...SEED_ONLY, fields: names };
+      connection.hostPathFields = ["clientCertificatePath", "clientPrivateKeyPath"];
     });
 
     expect(refusalsFor(declaring)).toEqual([]);
@@ -5370,19 +5383,57 @@ describe("rules the schema cannot state", () => {
     ]);
   });
 
-  test("a host path field that is not a seed-only field of its engine is refused as host-path-field-undeclared", () => {
-    const changed = manifest((m) => {
-      m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["clientCertificatePath"] };
-      m.engines[0].connection.hostPathFields = ["clientCertificatePath", "clientPrivateKeyPath"];
+  test("a host path field is a field the engine declares with no dialog and a class other than secret", () => {
+    const HOST_PATHS = "/engines/0/connection/hostPathFields";
+    const field = (name: string, overrides: Json = {}) => ({
+      name,
+      class: "identity",
+      cacheKey: true,
+      resolvable: false,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: null,
+      ...overrides,
     });
-    const withoutSeedOnly = manifest((m) => (m.engines[0].connection.hostPathFields = ["clientPrivateKeyPath"]));
+    /** The fixture declaring `declared`, its operator-only ones as seed-only fields, naming `hostPaths`. */
+    const claiming = (declared: Json[], hostPaths: string[]) =>
+      manifest((m) => {
+        const connection = connectionOf(m);
+        const drawn = declared.filter((entry) => entry.dialog !== null);
+        connection.fields.push(...drawn.map((entry) => entry.name));
+        connection.dialog.labels = drawn.map((entry) => ({ field: entry.name, text: `The ${entry.name}` }));
+        connection.declaredFields = declared;
+        const operatorOnly = declared.filter((entry) => entry.dialog === null).map((entry) => entry.name);
+        connection.seedOnly = operatorOnly.length === 0 ? null : { ...SEED_ONLY, fields: operatorOnly };
+        connection.hostPathFields = hostPaths;
+      });
 
-    expect(refusalsFor(changed)).toEqual([
-      refusal("host-path-field-undeclared", "/engines/0/connection/hostPathFields/1"),
+    // Admitted: two operator-only fields of the engine's own names, identity and public.
+    expect(
+      refusalsFor(
+        claiming(
+          [field("acmeCertificatePath"), field("acmeKeyPath", { class: "public" })],
+          ["acmeCertificatePath", "acmeKeyPath"],
+        ),
+      ),
+    ).toEqual([]);
+    // A name the engine does not declare, and a field the dialog draws, which a browser could set.
+    expect(refusalsFor(claiming([field("acmeCertificatePath")], ["acmeCertificatePath", "acmeKeyPath"]))).toEqual([
+      refusal("host-path-field-undeclared", `${HOST_PATHS}/1`),
     ]);
-    expect(refusalsFor(withoutSeedOnly)).toEqual([
-      refusal("host-path-field-undeclared", "/engines/0/connection/hostPathFields/0"),
+    expect(refusalsFor(claiming([field("acmeKeyPath", { dialog: TEXT_DIALOG })], ["acmeKeyPath"]))).toEqual([
+      refusal("host-path-field-undeclared", `${HOST_PATHS}/0`),
     ]);
+    expect(refusalSentence(refusal("host-path-field-undeclared", `${HOST_PATHS}/0`))).toBe(
+      `The host path field at ${HOST_PATHS}/0 is not a field the engine declares with no dialog, which only the operator's seed file sets.`,
+    );
+    // A field declared secret: its path would be sealed at rest and quoted by no refusal.
+    expect(refusalsFor(claiming([field("acmeKeyPath", { class: "secret" })], ["acmeKeyPath"]))).toEqual([
+      refusal("host-path-field-secret", `${HOST_PATHS}/0`),
+    ]);
+    expect(refusalSentence(refusal("host-path-field-secret", `${HOST_PATHS}/0`))).toBe(
+      `The host path field at ${HOST_PATHS}/0 is declared secret, but a host path is stored readable: the file it names holds the secret, never the path.`,
+    );
   });
 
   test.each([

@@ -102,6 +102,7 @@ import { sealVersionOne } from "../helpers/storage-envelope-v1";
 import { legacyAgentCredentialTable } from "../helpers/legacy-register";
 import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import type { OpcuaConnection } from "@/lib/db/providers/industrial/opcua/connection";
 
 const agentCredential = legacyAgentCredentialTable();
 
@@ -7624,7 +7625,11 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       says: "Paste the private key for key-pair sign-in.",
     },
     "an OPC UA host path holding a NUL byte": {
-      connection: () => makeConnection("opcua", { port: 4840, clientCertificatePath: "s6c\u0000.pem" }),
+      connection: () => {
+        // A field OPC UA declares for itself, which no core type names: typed through its provider's own connection type.
+        const opcua: Partial<OpcuaConnection> = { port: 4840, clientCertificatePath: "s6c\u0000.pem" };
+        return makeConnection("opcua", opcua);
+      },
       declarations: true,
       says: "Invalid clientCertificatePath: NUL bytes",
     },

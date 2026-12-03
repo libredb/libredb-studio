@@ -22,7 +22,7 @@ import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import manifestSchema from "@libredb/provider-sdk/manifest.schema.json";
 import {
   AGENT_READING_NAMES,
-  HOST_PATH_FIELD_NAMES,
+  HOST_PATH_FIELD_NAME_FORM,
   SQL_NAME_QUOTES,
   STATEMENT_LANGUAGE_NAME_FORM,
 } from "@/lib/db/claim-grants";
@@ -261,9 +261,8 @@ describe("the legacy rows' connection field classes", () => {
     const rows = legacyRows();
     const granting = rows.filter((row) => row.grants.connectionFieldClasses.length > 0);
     // The class each grants is the one the base stored the field at, so every stored record keeps its envelope digest:
-    // NETCONF's host key pin identity, OPC UA's security mode, server certificate pin and security policy URI identity.
-    // RabbitMQ's AMQP port
-    // is its package's grant now.
+    // NETCONF's host key pin identity, OPC UA's security mode, server certificate pin, security policy URI and client
+    // certificate and private key paths identity. RabbitMQ's AMQP port is its package's grant now.
     expect(granting.map((row) => [row.engine, row.grants.connectionFieldClasses])).toEqual([
       ["netconf", [{ field: "hostKeyFingerprint", class: "identity" }]],
       [
@@ -272,6 +271,8 @@ describe("the legacy rows' connection field classes", () => {
           { field: "securityMode", class: "identity" },
           { field: "serverCertificateThumbprint", class: "identity" },
           { field: "securityPolicyUri", class: "identity" },
+          { field: "clientCertificatePath", class: "identity" },
+          { field: "clientPrivateKeyPath", class: "identity" },
         ],
       ],
     ]);
@@ -314,7 +315,9 @@ describe("the register's forms", () => {
     expect(language.type).toEqual(["string", "null"]);
     expect(language.pattern).toBe(STATEMENT_LANGUAGE_NAME_FORM.source);
     expect(language.pattern).toBe(manifestSchema.$defs.statementLanguage.pattern);
-    expect(defs.grants.properties.hostPathFields.items.enum).toEqual([...HOST_PATH_FIELD_NAMES]);
+    // A host path field is a name of the form the SDK declares a field in: the field the engine declares for itself.
+    expect(defs.grants.properties.hostPathFields.items.pattern).toBe(HOST_PATH_FIELD_NAME_FORM.source);
+    expect(defs.grants.properties.hostPathFields.items.pattern).toBe(manifestSchema.$defs.declaredFieldName.pattern);
     expect(defs.grants.properties.agentReadings.items.enum).toEqual([...AGENT_READING_NAMES]);
     const redactions = defs.grants.properties.redaction.enum;
     expect(redactions.flatMap((redaction) => (redaction.kind === "sql" ? [redaction.nameQuote] : []))).toEqual([

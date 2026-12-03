@@ -251,12 +251,12 @@ export interface TunnelFarEnd {
 }
 
 /**
- * The files on the host the connection's host path fields name, as core admitted them: an absolute path per field the
- * connection sets.
+ * The files on the host the connection's host path fields name, as core admitted them, keyed by field name: an absolute
+ * path per host path field the connection sets, each a field the engine declares for itself with no dialog and names in
+ * its manifest's `connection.hostPathFields`. A field the connection leaves unset has no entry.
  */
 export interface AdmittedHostPaths {
-  readonly clientCertificatePath?: string;
-  readonly clientPrivateKeyPath?: string;
+  readonly [field: string]: string | undefined;
 }
 
 /** One value of a connection field, as the connection holds it. */

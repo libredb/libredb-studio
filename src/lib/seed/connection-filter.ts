@@ -226,11 +226,6 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     apiPath: conn.apiPath,
     namespaces: conn.namespaces,
     tlsServerName: conn.tlsServerName,
-    // OPC UA's client identity paths, which have no dialog box, copied for the reason skipObjectScan is: dropped here,
-    // a deployment that mounted a client certificate would dial with a freshly generated one instead, which a server
-    // holding a trust list refuses with BadSecurityChecksFailed.
-    clientCertificatePath: conn.clientCertificatePath,
-    clientPrivateKeyPath: conn.clientPrivateKeyPath,
     createdAt: new Date(),
     managed: conn.managed ?? true,
     // Send only the roles the caller holds (plus wildcard), so browser never sees other teams' roles

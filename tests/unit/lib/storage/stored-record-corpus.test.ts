@@ -143,10 +143,20 @@ const OPCUA_FIELD_RECORDS = [
  * The eighth to tenth: another engine's records holding a security policy URI, a client certificate path or a client
  * private key path, which OPC UA now declares for itself, each with the field it holds.
  */
-const OPCUA_OPERATOR_ONLY_RECORDS = [["postgres-policy", "securityPolicyUri"]] as const;
+const OPCUA_OPERATOR_ONLY_RECORDS = [
+  ["postgres-policy", "securityPolicyUri"],
+  ["postgres-certificate", "clientCertificatePath"],
+  ["postgres-key", "clientPrivateKeyPath"],
+] as const;
 
 /** The fields OPC UA declares for itself, in its declaration's order: a record holding one frames it in the key. */
-const OPCUA_DECLARED_FIELDS = ["securityMode", "serverCertificateThumbprint", "securityPolicyUri"] as const;
+const OPCUA_DECLARED_FIELDS = [
+  "securityMode",
+  "serverCertificateThumbprint",
+  "securityPolicyUri",
+  "clientCertificatePath",
+  "clientPrivateKeyPath",
+] as const;
 
 const sha256Tagged = (text: string) => `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 const sha256Url = (text: string) => createHash("sha256").update(text, "utf8").digest("base64url");
@@ -594,7 +604,7 @@ describe("the stored-record corpus of the base", () => {
     }
   });
 
-  test("a record of another engine that holds a policy URI no longer opens its sealed values, the eighth answer the corpus expects to change", () => {
+  test("a record of another engine that holds a policy URI or a client identity path no longer opens its sealed values, the eighth to tenth answers the corpus expects to change", () => {
     for (const [id, field] of OPCUA_OPERATOR_ONLY_RECORDS) {
       const record = corpusRecord(id);
       expect({ id, outside: record.keysOutsideTheRecordType }).toEqual({ id, outside: [] });

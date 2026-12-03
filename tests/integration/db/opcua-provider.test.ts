@@ -30,6 +30,7 @@ import type {
   OpcuaReadOnlyClient,
   OpcuaServerLimits,
 } from "@/lib/db/providers/industrial/opcua/client";
+import type { OpcuaConnection } from "@/lib/db/providers/industrial/opcua/connection";
 import { OpcuaUnansweredError } from "@/lib/db/providers/industrial/opcua/errors";
 import { OpcuaProvider } from "@/lib/db/providers/industrial/opcua/index";
 import { ADMITTED_HOST_PATH_MISSING } from "@/lib/db/utils/admitted-file";
@@ -127,7 +128,8 @@ function recordedClient(calls: Calls): OpcuaReadOnlyClient {
 
 const fresh = (): Calls => ({ browse: [], read: [], history: [], continued: [], released: 0, closed: 0 });
 
-function connection(over: Partial<DatabaseConnection> = {}): DatabaseConnection {
+/** An OPC UA connection over the recording holding `over`, the fields OPC UA declares for itself among them. */
+function connection(over: Partial<OpcuaConnection> = {}): OpcuaConnection {
   return {
     id: "opcua-replay",
     name: "OPC PLC",
@@ -136,7 +138,7 @@ function connection(over: Partial<DatabaseConnection> = {}): DatabaseConnection 
     sslMode: "None",
     createdAt: new Date("2026-10-12T00:00:00.000Z"),
     ...over,
-  } as DatabaseConnection;
+  } as OpcuaConnection;
 }
 
 /** A provider over the recording, with the PKI root the connection reader requires. */
@@ -492,7 +494,7 @@ describe("the connection's refusals happen before a socket exists", () => {
     await provider.connect();
     await provider.disconnect();
     expect(seen[0]).toEqual({ clientCertificatePath: join(dir, "c.pem"), clientPrivateKeyPath: join(dir, "k.pem") });
-    expect(built.config.clientCertificatePath).toBe(spelled.clientCertificatePath);
+    expect((built.config as OpcuaConnection).clientCertificatePath).toBe(spelled.clientCertificatePath);
   });
 
   test("a provider built without the factory refuses a certificate and key core never admitted, before a socket exists", async () => {

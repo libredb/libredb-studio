@@ -33,6 +33,7 @@ import {
 } from "@/lib/db/server-catalog";
 import {
   STUDIO_GRANT_REGISTER,
+  UNGRANTED_HOST_PATH_SENTENCE,
   UNGRANTED_SSH_TUNNEL_SENTENCE,
   UNGRANTED_STATE_DIRECTORY_SENTENCE,
 } from "@/lib/db/claim-grants";
@@ -47,6 +48,7 @@ import {
   admittedManifest,
   type EditableEngine,
   packageRow,
+  hostPathGrants,
   PLANTED_HOST_PATH_FIELDS,
   withHostPathFields,
   withStateDirectory,
@@ -263,12 +265,13 @@ describe("the one ordered open check", () => {
       ).not.toThrow();
 
       // 9. A host path field the grants name, set, is refused only for a record that offers no host file.
-      const hostFiles = granted(engine, { hostPathFields: Object.freeze(["clientCertificatePath"]) });
-      const withPath = connectionOf(engine, { clientCertificatePath: "/etc/client.pem" });
+      const [hostPath] = PLANTED_HOST_PATH_FIELDS;
+      const hostFiles = granted(engine, { hostPathFields: Object.freeze([hostPath]) });
+      const withPath = connectionOf(engine, { [hostPath]: "/etc/client.pem" });
       if (source === "legacy") {
         expect(() => assertOpenable(hostFiles, withPath, {}, "connect")).not.toThrow();
       } else {
-        expect(openRefusal(hostFiles, withPath)).toEqual(refusal(engine, ungrantedHostFile("clientCertificatePath")));
+        expect(openRefusal(hostFiles, withPath)).toEqual(refusal(engine, ungrantedHostFile(hostPath)));
       }
 
       // 10. The process's egress decision: an invalid setting is refused, as the decision refuses it.
@@ -506,11 +509,12 @@ describe("the one ordered open check", () => {
       );
     }
     // A host path field, then a refused field, for a record that offers no host file.
-    const both = crafted(granted(PACKAGE, { hostPathFields: Object.freeze(["clientCertificatePath"]) }), {
+    const [hostPath] = PLANTED_HOST_PATH_FIELDS;
+    const both = crafted(granted(PACKAGE, { hostPathFields: Object.freeze([hostPath]) }), {
       connection: Object.freeze({ ...PACKAGE.connection, refused: Object.freeze({ database: "No database." }) }),
     });
-    expect(openRefusal(both, connectionOf(PACKAGE, { clientCertificatePath: "/etc/c.pem", database: "d" }))).toEqual(
-      refusal(PACKAGE, ungrantedHostFile("clientCertificatePath")),
+    expect(openRefusal(both, connectionOf(PACKAGE, { [hostPath]: "/etc/c.pem", database: "d" }))).toEqual(
+      refusal(PACKAGE, ungrantedHostFile(hostPath)),
     );
     // A refused field, then a required secret.
     const refusedAndSecret = crafted(LEGACY, {
@@ -645,13 +649,20 @@ describe("a package engine's host path fields", () => {
   const granted = admittedFor("acme-hostfiles", admittedManifest("acmehostgranted", withHostPathFields()));
   const noRow = admittedFor("acme-hostfiles-norow", admittedManifest("acmehostnorow", withHostPathFields()));
   const partial = admittedFor("acme-hostfiles-partial", admittedManifest("acmehostpartial", withHostPathFields()));
+  const sealed = admittedFor("acme-hostfiles-sealed", admittedManifest("acmehostsealed", withHostPathFields()));
   const catalog = composeServerCatalog(
-    [granted, noRow, partial],
+    [granted, noRow, partial, sealed],
     [],
     parseGrantRegister(
       [
-        packageRow(granted, "acmehostgranted", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] }),
-        packageRow(partial, "acmehostpartial", { hostPathFields: ["clientCertificatePath"] }),
+        packageRow(granted, "acmehostgranted", hostPathGrants()),
+        // A row that grants both fields their class and names one of the two as a host path field.
+        packageRow(partial, "acmehostpartial", {
+          ...hostPathGrants(),
+          hostPathFields: [PLANTED_HOST_PATH_FIELDS[0]],
+        }),
+        // A row that names both, granting each no class other than secret: the path would be stored sealed.
+        packageRow(sealed, "acmehostsealed", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] }),
       ],
       LEGACY_ENGINE_IDS,
     ),
@@ -688,8 +699,25 @@ describe("a package engine's host path fields", () => {
         refused: Object.freeze({ database: "No database." }),
       }),
     });
-    expect(
-      openRefusal(ungranted, connectionOf(ungranted, { clientPrivateKeyPath: "/etc/acme/k.pem", database: "d" })),
-    ).toEqual(refusal(ungranted, ungrantedHostFile("clientPrivateKeyPath")));
+    const [, keyPath] = PLANTED_HOST_PATH_FIELDS;
+    expect(openRefusal(ungranted, connectionOf(ungranted, { [keyPath]: "/etc/acme/k.pem", database: "d" }))).toEqual(
+      refusal(ungranted, ungrantedHostFile(keyPath)),
+    );
+  });
+
+  test("a host path grant on a field its record does not store readable refuses every open at the claims step, before any file is read", () => {
+    const engine = record("acmehostsealed");
+    // A connection that sets no path is refused too, so no connection of the engine opens.
+    expect(openRefusal(engine, connectionOf(engine))).toEqual(refusal(engine, UNGRANTED_HOST_PATH_SENTENCE));
+    for (const field of PLANTED_HOST_PATH_FIELDS) {
+      expect(openRefusal(engine, connectionOf(engine, { [field]: "/etc/acme/client.pem" }))).toEqual(
+        refusal(engine, UNGRANTED_HOST_PATH_SENTENCE),
+      );
+    }
+    // Step 3 answers before step 4, so a connection that is not plain data is refused with the claim's sentence.
+    expect(openRefusal(engine, new NotPlain() as unknown as EngineConnection)).toEqual(
+      refusal(engine, UNGRANTED_HOST_PATH_SENTENCE),
+    );
+    expect(engine.offers.hostFiles).toBe(true);
   });
 });

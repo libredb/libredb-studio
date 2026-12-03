@@ -272,8 +272,8 @@ describe("filterByRoles: engine-specific fields", () => {
       "b9432ed131e30092d2a0619284763a403c33fc3929546728864b27b475c9529a",
     );
     expect(memberOf(managed, "securityPolicyUri")).toBe("http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256");
-    expect(managed.clientCertificatePath).toBe("/run/secrets/opcua/client.der");
-    expect(managed.clientPrivateKeyPath).toBe("/run/secrets/opcua/client.pem");
+    expect(memberOf(managed, "clientCertificatePath")).toBe("/run/secrets/opcua/client.der");
+    expect(memberOf(managed, "clientPrivateKeyPath")).toBe("/run/secrets/opcua/client.pem");
     // And absent stays absent, so the copy is of what the file said rather than of a default.
     expect(memberOf(none, "securityMode")).toBeUndefined();
     expect(memberOf(none, "serverCertificateThumbprint")).toBeUndefined();
@@ -296,10 +296,16 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(Object.hasOwn(other, "serverCertificateThumbprint")).toBe(false);
   });
 
-  it("carries an OPC UA seed's policy through to the server's copy, and a seed of another engine carries none", () => {
-    // OPC UA declares the policy for itself with no dialog: the server's copy of its seed keeps it, and the managed list
-    // withholds it from the browser (src/app/api/connections/managed/route.ts); no provider of another engine reads it.
-    const fields = { securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256" };
+  it("carries an OPC UA seed's policy and client identity paths through to the server's copy, and a seed of another engine carries none", () => {
+    // OPC UA declares the three for itself with no dialog: the server's copy of its seed keeps them, and the managed
+    // list withholds them from the browser (src/app/api/connections/managed/route.ts); no provider of another engine
+    // reads them. Dropped here, a deployment that mounted a client certificate would dial with a freshly generated one
+    // instead, which a server holding a trust list refuses.
+    const fields = {
+      securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+      clientCertificatePath: "/run/secrets/opcua/client.der",
+      clientPrivateKeyPath: "/run/secrets/opcua/client.pem",
+    };
     const [managed, other] = filterByRoles(
       [
         { ...baseConn, id: "plant", type: "opcua", host: "opc.tcp://plc:4840", ...fields } as SeedConnection,

@@ -41,7 +41,7 @@ function openContext(change: (draft: Json) => void = () => {}): Json {
     tunnelFarEnd: { host: marker(), port: 22 },
     tunnelRoute: marker(),
     admittedFile: ":memory:",
-    admittedHostPaths: { clientCertificatePath: `/${marker()}`, clientPrivateKeyPath: `/${marker()}` },
+    admittedHostPaths: { acmeCertificatePath: `/${marker()}`, acmeKeyPath: `/${marker()}` },
     stateDirectory: `/${marker()}`,
     tls: { mode: "verify-full", caCert: marker(), clientCert: marker(), clientKey: marker(), rejectUnauthorized: true },
     egress: { blocksPrivateHosts: true, source: "default" },
@@ -1384,7 +1384,7 @@ describe("readFrame", () => {
       );
     const unreadable = (pointer: string) => refusal("frame-value-unreadable", "open", "context", pointer);
 
-    expect(fieldNames).toHaveLength(28);
+    expect(fieldNames).toHaveLength(26);
     expect(connection(Object.fromEntries(fieldNames.map((name) => [name, marker()])))).toEqual([]);
     expect(connection({ host: marker(), port: 1, allowInsecureAuth: true, namespaces: [marker(), marker()] })).toEqual(
       [],

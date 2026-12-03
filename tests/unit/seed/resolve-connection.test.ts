@@ -346,14 +346,17 @@ describe("resolve-connection", () => {
   });
 
   /**
-   * OPC UA's policy URI is a field OPC UA declares for itself with no dialog, set only by the operator's seed file, so
-   * an inline OPC UA connection that sets it is refused by name with core's one sentence; `null` and an empty string
-   * are set too. A connection of another engine is not refused for it: no provider of that engine is handed the name.
+   * OPC UA's policy URI and client certificate and private key paths are fields OPC UA declares for itself with no
+   * dialog, set only by the operator's seed file, so an inline OPC UA connection that sets one is refused by name with
+   * core's one sentence; `null` and an empty string are set too. A connection of another engine is not refused for it:
+   * no provider of that engine is handed the name.
    */
-  for (const field of ["securityPolicyUri"] as const) {
+  for (const field of ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"] as const) {
     const sentence = `${field} is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove ${field} from this connection.`;
+    const written =
+      field === "securityPolicyUri" ? "http://opcfoundation.org/UA/SecurityPolicy#None" : "/run/secrets/c.pem";
     it(`refuses an inline opcua connection that sets ${field}, which only an operator's seed file sets`, async () => {
-      for (const value of ["http://opcfoundation.org/UA/SecurityPolicy#None", "", null]) {
+      for (const value of [written, "", null]) {
         const conn = {
           id: "user-opcua",
           name: "User Plant",
@@ -378,7 +381,7 @@ describe("resolve-connection", () => {
         name: "User PG",
         type: "postgres",
         host: "db.ornek.net",
-        [field]: "http://opcfoundation.org/UA/SecurityPolicy#None",
+        [field]: written,
         createdAt: new Date(),
       } as unknown as DatabaseConnection;
       const { connection } = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
@@ -387,37 +390,7 @@ describe("resolve-connection", () => {
     });
   }
 
-  /**
-   * OPC UA's client certificate and private key paths are deployment facts only the operator's seed file names
-   * (`SEED_ONLY_FIELD_NAMES` in src/lib/db/connection-fields.ts), so an inline connection that sets one is refused by
-   * name, whatever its engine, with its own sentence; `null` and an empty string are set too.
-   */
-  for (const field of ["clientCertificatePath", "clientPrivateKeyPath"] as const) {
-    const sentence = `${field} is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove ${field} from this connection.`;
-    for (const type of ["opcua", "postgres"] as const) {
-      it(`refuses an inline ${type} connection that sets ${field}, which only an operator's seed file sets`, async () => {
-        for (const value of ["/run/secrets/client.pem", "", null]) {
-          const conn = {
-            id: `user-${type}`,
-            name: "User Plant",
-            type,
-            host: "opc.tcp://plc.ornek.net:4840/",
-            [field]: value,
-            createdAt: new Date(),
-          } as unknown as DatabaseConnection;
-          // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next request.
-          const refused = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
-            () => null,
-            (error: unknown) => error,
-          );
-          expect(refused).toBeInstanceOf(SeedConnectionError);
-          expect(refused).toMatchObject({ statusCode: 400, message: sentence });
-        }
-      });
-    }
-  }
-
-  it("refuses a seed-only field before a missing type, in its own sentence", async () => {
+  it("a connection with no type is refused for its type, also when it sets a field some engine declares with no dialog", async () => {
     const conn = {
       id: "user-plant",
       name: "User Plant",
@@ -425,14 +398,9 @@ describe("resolve-connection", () => {
       clientPrivateKeyPath: "/run/secrets/client.key",
       createdAt: new Date(),
     } as unknown as DatabaseConnection;
-    await expect(
-      resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }),
-    ).rejects.toMatchObject({
-      name: "SeedConnectionError",
-      statusCode: 400,
-      message:
-        "clientPrivateKeyPath is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove clientPrivateKeyPath from this connection.",
-    });
+    const refused = resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
+    await expect(refused).rejects.toBeInstanceOf(UnknownProviderError);
+    await expect(refused).rejects.toMatchObject({ reason: "absent", message: ABSENT_TYPE_SENTENCE });
   });
 
   it("resolves a seed id claim from the file, discarding seed-only fields the caller's copy carries", async () => {

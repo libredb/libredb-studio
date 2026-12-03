@@ -330,8 +330,6 @@ const CONNECTION_CENSUS = {
   apiPath: connectionField(),
   namespaces: connectionField(),
   tlsServerName: connectionField(),
-  clientCertificatePath: connectionField(),
-  clientPrivateKeyPath: connectionField(),
   location: connectionField(),
   authMethod: connectionField(),
   privateKey: connectionField(),

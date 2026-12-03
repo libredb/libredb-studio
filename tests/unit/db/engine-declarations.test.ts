@@ -39,7 +39,6 @@ import {
   type FormatterLanguage,
   type GrammarFacts,
   type HashRule,
-  type HostPathField as ManifestHostPathField,
   type HostUriScheme as ManifestHostUriScheme,
   type InsertForm,
   type JwtAccessClaim,
@@ -204,7 +203,7 @@ import { readOperativeKeyword } from "@/lib/sql/operative-keyword";
 import { hasUnterminatedSpan, readSqlSpan } from "@/lib/sql/spans";
 import { splitExecutionUnits } from "@/lib/sql/statement-splitter";
 import { CONNECTION_FIELDS as FIELD_CLASSES } from "@/lib/storage/secret-fields";
-import type { DatabaseConnection, DatabaseType, HostPathField, QueryTab } from "@/lib/types";
+import type { DatabaseConnection, DatabaseType, QueryTab } from "@/lib/types";
 import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { readCensusCapabilities } from "../../helpers/census-capabilities";
 import { censusConnection } from "../../helpers/census-connection";
@@ -4654,7 +4653,6 @@ describe("the vocabularies", () => {
       Equal<ManifestMaintenanceOperation, MaintenanceOperation>,
       Equal<FieldName, ConnectionField | SeedOnlyField>,
       Equal<AgentCredentialForm, SeedAgentCredential["form"]>,
-      Equal<ManifestHostPathField, HostPathField>,
       Equal<ManifestFieldPlacement, FieldPlacement>,
       Equal<ManifestHostUriScheme, HostUriScheme>,
       Equal<ManifestCredentialWarning["kind"], CredentialWarning["kind"]>,
@@ -4721,10 +4719,9 @@ describe("the vocabularies", () => {
       true,
       true,
       true,
-      true,
     ];
 
-    expect<readonly boolean[]>(parity).toEqual(Array.from({ length: 35 }, () => true));
+    expect<readonly boolean[]>(parity).toEqual(Array.from({ length: 34 }, () => true));
     // The SDK names a statement language by its form, not Studio's list: every language of Studio's agent is a name
     // of that form, so a declaration may request each.
     const form = new RegExp(SCHEMA.$defs.statementLanguage?.pattern ?? "^$");

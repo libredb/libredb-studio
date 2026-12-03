@@ -701,12 +701,10 @@ describe("each projection of the admitted declarations, built with and without a
 
   test("the grants built with the fixture engine read each of its claims at the restrictive value, and with it removed are exactly a fresh build from the remaining set", () => {
     // Each engine is granted against its legacy row of the grant register, or none for the fixture, with the SQL text
-    // and language data requests its declaration states, as the server catalog's composer makes a package's, and each
-    // set's grant reads the seed-only fields its own declarations project, as a loader's would.
+    // and language data requests its declaration states, as the server catalog's composer makes a package's.
     const legacyRows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), SHIPPED_DATABASE_TYPES);
     const grantsOf = (set: readonly BundledDeclaration[]) => {
       const requests = projectClaimRequests(set);
-      const seedOnly = projectConnectionTables(set).seedOnly;
       const declared = new Map(set.map((declaration) => [declaration.id, declaration]));
       return Object.fromEntries(
         Object.entries(requests).map(([id, requested]) => [
@@ -718,7 +716,6 @@ describe("each projection of the admitted declarations, built with and without a
             declaredLanguageDataRequest(declared.get(id) as BundledDeclaration),
             { declaredFields: [] },
             Object.hasOwn(legacyRows, id) ? legacyRows[id] : null,
-            seedOnly,
             { stated: false, shipped: true },
           ),
         ]),

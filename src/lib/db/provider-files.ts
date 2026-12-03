@@ -18,8 +18,9 @@
  * legacy adapter's entry: the provider opens the absolute path it is handed under `ADMITTED_FILE` (`@/lib/types`),
  * through `requireAdmittedFile` in `./utils/admitted-file`. A package's `open` is handed it as `admittedFile`.
  *
- * `admittedHostPaths`: the files on Studio's host the fields its engine record's `hostPathFields` grant names (OPC UA's
- * client certificate and private key), admitted the same way, read from the record alone, whichever source serves the
+ * `admittedHostPaths`: the files on Studio's host the fields its engine record's `hostPathFields` grant names (fields
+ * the engine declares for itself with no dialog, such as OPC UA's client certificate and private key paths), admitted
+ * the same way, read from the record alone, whichever source serves the
  * engine. `admittedHostPathConnection` is the legacy adapter's entry: the provider is handed them under
  * `ADMITTED_HOST_PATHS`, which it reads through `requireAdmittedHostPath` in `./utils/admitted-file`. A package's `open`
  * is handed them as `admittedHostPaths` where its record offers host files (`EngineOffers.hostFiles`).
@@ -43,13 +44,7 @@
 import * as path from "path";
 import { canonicalPath, directoryTreeCheck, reservedStorageCheck, storageLocation } from "@/lib/data-dir";
 import { providersDirectoryCheck } from "@/lib/provider-host/providers-dir";
-import {
-  ADMITTED_FILE,
-  ADMITTED_HOST_PATHS,
-  type DatabaseConnection,
-  type DatabaseType,
-  type HostPathField,
-} from "@/lib/types";
+import { ADMITTED_FILE, ADMITTED_HOST_PATHS, type DatabaseConnection, type DatabaseType } from "@/lib/types";
 import { DatabaseConfigError } from "./errors";
 import type { StateDirectoryDeclaration } from "./types";
 import { type EngineConnection, type EngineRecord, servedEngineRecord, servedEngines } from "./server-catalog";
@@ -282,12 +277,13 @@ export function admittedHostPaths(
   engine: EngineRecord,
   connection: EngineConnection,
   form: FileRefusalForm,
-): Readonly<Partial<Record<HostPathField, string>>> | null {
+): Readonly<Record<string, string>> | null {
   const fields = engine.grants.hostPathFields;
   if (fields.length === 0) return null;
-  const admitted: Partial<Record<HostPathField, string>> = {};
+  const admitted: Record<string, string> = {};
+  const record = connection as unknown as Readonly<Record<string, unknown>>;
   for (const field of fields) {
-    const named: unknown = connection[field];
+    const named: unknown = Object.hasOwn(record, field) ? record[field] : undefined;
     if (named === undefined || named === null || named === "") continue;
     if (typeof named !== "string") {
       throw new DatabaseConfigError(`Invalid ${field}: the file it names must be text`, form.provider);

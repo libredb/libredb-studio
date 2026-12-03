@@ -36,9 +36,14 @@ const API_KEY_PREFIX = "apiKeyId and apiKeySecret are Elasticsearch-only.";
 
 describe("seed-only fields at load", () => {
   test("an OPC UA field on postgres is refused at its path", () => {
-    expect(seedIssues({ ...seedBase("postgres"), clientCertificatePath: "/c" })).toEqual([
-      { path: ["clientCertificatePath"], message: OPCUA_SENTENCE("clientCertificatePath") },
-    ]);
+    // Parsed as a seed file's entry: OPC UA declares its client identity paths for itself, so the core connection schema
+    // names them nowhere, and the file's schema of every bundled engine takes them to refuse them with OPC UA's sentence.
+    for (const field of ["clientCertificatePath", "clientPrivateKeyPath"]) {
+      const issues = seedFileIssues({ ...seedBase("postgres"), [field]: "/c" });
+      expect(issues.map(({ path, message }) => ({ path, message }))).toEqual([
+        { path: [field], message: OPCUA_SENTENCE(field) },
+      ]);
+    }
   });
 
   test("opcua carries all five of its fields with no seed-only issue", () => {

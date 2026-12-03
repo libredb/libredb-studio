@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "d96508bc9ca2d88039d0b83dae73d156df0af992e7e88ded39c1b8a1b9fe42fc";
+export const MANIFEST_SCHEMA_SHA256 = "fcf67bba0dbc935bce7ca31693a540f3a721bedd7d0c270ac3eecaf46de2ba9d";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -226,8 +226,8 @@ export interface GrantClaims {
   readonly agentCredentialRequired: boolean;
   /** Whether a connection of the engine opens a file on Studio's own host rather than reach a server. */
   readonly opensLocalFile: boolean;
-  /** The connection fields that name a file on Studio's own host which the provider reads. */
-  readonly hostPathFields: readonly ("clientCertificatePath" | "clientPrivateKeyPath")[];
+  /** The connection fields that name a file on Studio's own host which the provider reads, each by the name the engine declares it under for itself with no dialog, which connectionFieldClasses grants a class other than secret. */
+  readonly hostPathFields: readonly string[];
   /** Whether a connection that names no database reaches the whole server. */
   readonly serverLevelWithoutDatabase: boolean;
   /** The sentence a connection with an SSH tunnel is refused with, or null where the engine takes one. */
@@ -349,8 +349,8 @@ export interface Connection {
   /** Whether the engine's provider is handed the CA certificates of the file NODE_EXTRA_CA_CERTS names, as data: true where its TLS library does not read Node.js's trust store, so the variable never reaches it on its own. Not a claim: no gate reads it, the certificates are the operator's public ones, and a provider that needs them and does not ask fails to verify, never verifies less. */
   readonly readsTrustMaterial: boolean;
   readonly sshTunnel: SshTunnelOffered | SshTunnelRefused;
-  /** The seed-only fields that name a file on Studio's own host the provider reads. */
-  readonly hostPathFields: readonly HostPathField[];
+  /** The fields that name a file on Studio's own host the provider reads, which core admits through its reserved-path refusal before the provider reads it: each a field the engine declares for itself with no dialog, so only the operator's seed file sets it, and of a class other than secret, since the path is stored readable and the file it names holds the secret. The provider receives the admitted paths, never the field's own value. */
+  readonly hostPathFields: readonly DeclaredFieldName[];
   /** Whether the engine opens a file on Studio's own host as its database. */
   readonly opensLocalFile: boolean;
   /** Whether a connection that names no database reaches every database of the server. */
@@ -647,8 +647,6 @@ export type FieldName =
   | "localDataCenter"
   | "serviceName"
   | "instanceName"
-  | "clientCertificatePath"
-  | "clientPrivateKeyPath"
   | "agentReadRoots";
 
 /** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is none of fieldName, seedOnlyFieldName and connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
@@ -726,7 +724,7 @@ export type ConnectionRecordMember =
   | "secretFields";
 
 /** The field names only a seed file or an embedder's own code sets, which no connection dialog draws. */
-export type SeedOnlyFieldName = "clientCertificatePath" | "clientPrivateKeyPath" | "agentReadRoots";
+export type SeedOnlyFieldName = "agentReadRoots";
 
 /** The secret class: a stored value is encrypted, never sent to a browser, and moves the provider cache key. */
 export type SecretFieldName =
@@ -749,9 +747,7 @@ export type IdentityFieldName =
   | "tlsServerName"
   | "authSource"
   | "serviceName"
-  | "instanceName"
-  | "clientCertificatePath"
-  | "clientPrivateKeyPath";
+  | "instanceName";
 
 /** The public class: a value that grants nothing. */
 export type PublicFieldName =
@@ -764,9 +760,6 @@ export type PublicFieldName =
   | "role"
   | "localDataCenter"
   | "agentReadRoots";
-
-/** A field that names a file on Studio's own host, which core admits through its reserved-path refusal before the provider reads it. */
-export type HostPathField = "clientCertificatePath" | "clientPrivateKeyPath";
 
 /** What the engine offers beyond its queries. */
 export interface Facets {

@@ -1,7 +1,8 @@
 /**
  * OPC UA's own declared facts: the security mode and the server certificate pin, two fields its declaration declares for
- * itself and its dialog draws, and the security policy URI, a field it declares with no dialog, set only by the
- * operator's seed file; its register row grants each the identity class core stored it at. Each case reads OPC UA's
+ * itself and its dialog draws, and the security policy URI and the client certificate and private key paths, three
+ * fields it declares with no dialog, set only by the operator's seed file, the two paths its host path fields; its
+ * register row grants each the identity class core stored it at. Each case reads OPC UA's
  * legacy record with nothing installed. OPC UA's switch ports or removes tests/unit/db/opcua/ whole and names each title here in its case
  * table.
  */
@@ -23,7 +24,10 @@ import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 const DECLARED = ["securityMode", "serverCertificateThumbprint"] as const;
 
 /** The fields OPC UA declares for itself with no dialog, in its declaration's order: set only by the operator's seed. */
-const OPERATOR_ONLY = ["securityPolicyUri"] as const;
+const OPERATOR_ONLY = ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"] as const;
+
+/** The two of `OPERATOR_ONLY` that name files on Studio's host, in its order: OPC UA's host path fields. */
+const HOST_PATHS = ["clientCertificatePath", "clientPrivateKeyPath"] as const;
 
 /** A security policy URI of the OPC Foundation's published set: public, not a secret. */
 const POLICY = "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256";
@@ -127,8 +131,8 @@ describe("OPC UA's security mode and server certificate pin, fields its declarat
   });
 });
 
-describe("OPC UA's security policy URI, a field its declaration declares for itself with no dialog", () => {
-  test("the policy is framed in the provider cache key alone, so an edited policy opens a new provider, and the fingerprint and the agent identity stay the base's", async () => {
+describe("OPC UA's security policy URI and client identity paths, fields its declaration declares for itself with no dialog", () => {
+  test("the policy and the client identity paths are framed in the provider cache key alone, so an edited policy or path opens a new provider, and the fingerprint and the agent identity stay the base's", async () => {
     forgetServerCatalog();
     const { cacheKeyFields, fingerprintFields, agentIdentityFields, resolvableFields } =
       servedEngineRecord("opcua").connection;
@@ -142,9 +146,13 @@ describe("OPC UA's security policy URI, a field its declaration declares for its
         { securityPolicyUri: POLICY },
         { securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Aes256_Sha256_RsaPss" },
       ],
+      // A path is framed as written; the file it names is never read.
+      [{ clientCertificatePath: "/run/secrets/client.pem" }, { clientCertificatePath: "/run/secrets/other.pem" }],
+      [{ clientPrivateKeyPath: "/run/secrets/client.key" }, { clientPrivateKeyPath: "/run/secrets/other.key" }],
     ];
     for (const [first, edited] of edits) {
-      // The factory caches a provider under this key: a connection whose policy was edited is handed a new provider.
+      // The factory caches a provider under this key: a connection whose policy or path was edited is handed a new
+      // provider.
       expect(await providerCacheKey(plant(first))).not.toBe(await providerCacheKey(plant(edited)));
       // Neither the fingerprint nor the agent identity reads it.
       expect(await connectionFingerprint(plant(first), fingerprintFields)).toBe(
@@ -154,33 +162,46 @@ describe("OPC UA's security policy URI, a field its declaration declares for its
         connectionIdentity(plant(edited), agentIdentityFields),
       );
     }
-    // Absent and empty frame nothing, so a connection without it keeps the key it had.
-    expect(await providerCacheKey(plant({ securityPolicyUri: "" }))).toBe(await providerCacheKey(plant()));
+    // Absent and empty frame nothing, so a connection without them keeps the key it had.
+    expect(
+      await providerCacheKey(plant({ securityPolicyUri: "", clientCertificatePath: "", clientPrivateKeyPath: "" })),
+    ).toBe(await providerCacheKey(plant()));
   });
 
-  test("an OPC UA record's policy is bound into its digest by its engine's grant, and by nothing of core's", () => {
+  test("an OPC UA record's policy and paths are bound into its digest by its engine's grant, and by nothing of core's", () => {
     const granted = storedFieldClasses("opcua");
     for (const field of OPERATOR_ONLY) {
       expect([field, Object.hasOwn(CONNECTION_FIELDS, field)]).toEqual([field, false]);
       expect([field, granted?.find((entry) => entry.field === field)?.class]).toEqual([field, "identity"]);
     }
-    const record = plant({ securityPolicyUri: POLICY });
-    // Under the grant it is readable and bound into every sealed value, as on the base.
-    expect(identityFields(record, granted)).toMatchObject({ securityPolicyUri: POLICY });
-    expect(Object.hasOwn(secretFieldValues(record, granted), "securityPolicyUri")).toBe(false);
-    // Under no grant it is a stray text key, read as secret: out of the identity projection, so the digest moves.
-    expect(Object.hasOwn(identityFields(record, null), "securityPolicyUri")).toBe(false);
-    expect(bindingAad(connectionBinding("alice", record, granted).field("password"))).not.toEqual(
-      bindingAad(connectionBinding("alice", record, null).field("password")),
-    );
+    const values = {
+      securityPolicyUri: POLICY,
+      clientCertificatePath: "/run/secrets/client.pem",
+      clientPrivateKeyPath: "/run/secrets/client.key",
+    };
+    for (const field of OPERATOR_ONLY) {
+      const record = plant({ [field]: values[field] });
+      // Under the grant it is readable and bound into every sealed value, as on the base.
+      expect(identityFields(record, granted)).toMatchObject({ [field]: values[field] });
+      expect([field, Object.hasOwn(secretFieldValues(record, granted), field)]).toEqual([field, false]);
+      // Under no grant it is a stray text key, read as secret: out of the identity projection, so the digest moves.
+      expect([field, Object.hasOwn(identityFields(record, null), field)]).toEqual([field, false]);
+      expect(bindingAad(connectionBinding("alice", record, granted).field("password"))).not.toEqual(
+        bindingAad(connectionBinding("alice", record, null).field("password")),
+      );
+    }
   });
 
-  test("the policy is set only by the operator's seed file: OPC UA's record lists it as operator-only, and its form draws none", () => {
+  test("the three are set only by the operator's seed file: OPC UA's record lists them as operator-only, its form draws none, and both paths are its host path fields", () => {
     forgetServerCatalog();
-    expect(servedEngineRecord("opcua").connection.operatorOnlyFields).toEqual([...OPERATOR_ONLY]);
+    const record = servedEngineRecord("opcua");
+    expect(record.connection.operatorOnlyFields).toEqual([...OPERATOR_ONLY]);
+    // Studio admits a file only for a host path field no browser or client can set, so the grant leaves every open.
+    expect(record.grants.hostPathFields).toEqual([...HOST_PATHS]);
+    expect(record.grants.ungrantedRefusals).toBeNull();
     const engine = bundledClientCatalog().engines.find(({ id }) => id === "opcua");
     if (engine === undefined) throw new Error("the bundled catalog serves no opcua");
-    // The browser's record names it as operator-only, and draws only the two fields of its dialog.
+    // The browser's record names them as operator-only, and draws only the two fields of its dialog.
     expect(engine.client.connection.operatorOnlyFields).toEqual([...OPERATOR_ONLY]);
     expect(engine.client.connection.declaredFields.map(({ name }) => name)).toEqual([...DECLARED]);
     const form = connectionFormOf(engine);
@@ -193,7 +214,7 @@ describe("OPC UA's security policy URI, a field its declaration declares for its
     }
   });
 
-  test("a policy that is not text is refused at its field when the seed loads", () => {
+  test("a path or a policy that is not text is refused at its field when the seed loads", () => {
     for (const field of OPERATOR_ONLY) {
       for (const value of [7, true, ["a"]]) {
         const result = SeedConfigSchema.safeParse({

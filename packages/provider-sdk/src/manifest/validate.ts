@@ -76,6 +76,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "seed-only-field-undeclared",
   "field-seed-only",
   "host-path-field-undeclared",
+  "host-path-field-secret",
   "field-undeclared",
   "field-not-declared",
   "declared-field-reserved",
@@ -2014,7 +2015,6 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   connection.fields.forEach((field, index) => {
     if (seedOnlyNames.has(field)) refusals.push(schemaRefusal("field-seed-only", `${at}/connection/fields/${index}`));
   });
-  const seedOnly = new Set<string>(connection.seedOnly?.fields ?? []);
   const operatorOnly = new Set<string>(
     connection.declaredFields.filter(({ dialog }) => dialog === null).map(({ name }) => name),
   );
@@ -2024,9 +2024,11 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
     }
   });
   connection.hostPathFields.forEach((field, index) => {
-    if (!seedOnly.has(field)) {
-      refusals.push(schemaRefusal("host-path-field-undeclared", `${at}/connection/hostPathFields/${index}`));
-    }
+    const declared = connection.declaredFields.find(({ name }) => name === field);
+    const pointer = `${at}/connection/hostPathFields/${index}`;
+    if (declared === undefined || declared.dialog !== null) {
+      refusals.push(schemaRefusal("host-path-field-undeclared", pointer));
+    } else if (declared.class === "secret") refusals.push(schemaRefusal("host-path-field-secret", pointer));
   });
   refusals.push(...declaredFieldRefusals(connection, at, vocabularies));
   refusals.push(...dialogRuleRefusals(connection, at, vocabularies));
@@ -2367,7 +2369,9 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "field-seed-only":
       return `The connection field at ${at} is a seed-only field name, which no connection dialog draws.`;
     case "host-path-field-undeclared":
-      return `The host path field at ${at} is not one of the engine's seed-only fields.`;
+      return `The host path field at ${at} is not a field the engine declares with no dialog, which only the operator's seed file sets.`;
+    case "host-path-field-secret":
+      return `The host path field at ${at} is declared secret, but a host path is stored readable: the file it names holds the secret, never the path.`;
     case "field-undeclared":
       return `The field named at ${at} is not one of the engine's connection fields.`;
     case "field-not-declared":

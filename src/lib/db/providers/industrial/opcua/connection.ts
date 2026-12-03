@@ -77,12 +77,15 @@ function readMode(raw: unknown): OpcuaSecurityMode {
 /**
  * An OPC UA connection as the provider reads it: core's members, the fields OPC UA's declaration declares for itself,
  * which no core type names (`securityMode` and `serverCertificateThumbprint`, each checked by `readConnection` whatever
- * it holds, and `securityPolicyUri`, read where it is text), and every other member by name.
+ * it holds, `securityPolicyUri`, read where it is text, and the client certificate and private key paths, read through
+ * the files Studio's factory admitted for them), and every other member by name.
  */
 export type OpcuaConnection = DatabaseConnection & {
   readonly securityMode?: unknown;
   readonly serverCertificateThumbprint?: unknown;
   readonly securityPolicyUri?: unknown;
+  readonly clientCertificatePath?: unknown;
+  readonly clientPrivateKeyPath?: unknown;
   readonly [key: string]: unknown;
 };
 
@@ -175,8 +178,13 @@ export function readConnection(config: OpcuaConnection, pkiRoot: string | undefi
   // The files the library reads are the ones Studio's provider factory admitted (`admittedHostPathConnection` in
   // `src/lib/db/provider-files.ts`): absolute, and never one of Studio's own storage files. A path the factory did not
   // admit is refused by name, so a provider built without the factory reads none.
-  const admittedCertificate = requireAdmittedHostPath(config, "clientCertificatePath", OPCUA_TYPE);
-  const admittedKey = requireAdmittedHostPath(config, "clientPrivateKeyPath", OPCUA_TYPE);
+  const admittedCertificate = requireAdmittedHostPath(
+    config,
+    "clientCertificatePath",
+    config.clientCertificatePath,
+    OPCUA_TYPE,
+  );
+  const admittedKey = requireAdmittedHostPath(config, "clientPrivateKeyPath", config.clientPrivateKeyPath, OPCUA_TYPE);
 
   return {
     endpointUrl,
