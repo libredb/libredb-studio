@@ -115,6 +115,15 @@ describe("the manifest", () => {
     expect(engine?.editor.schemaRefresh).toBeUndefined();
   });
 
+  test("the editor write path's proof names an export of the package's own module", async () => {
+    const legacyProof = legacyCapabilities.capabilities.writeReach.editor.proof;
+    expect(legacyProof.module).toBe("src/lib/db/providers/network/snmp/statement.ts");
+    const proof = (engine?.safeguards.writePaths.editor as { proof?: unknown } | undefined)?.proof;
+    expect(proof).toEqual({ module: "src/statement.ts", symbol: legacyProof.symbol });
+    const statement = (await import("../../src/statement")) as Record<string, unknown>;
+    expect(typeof statement[legacyProof.symbol]).toBe("function");
+  });
+
   test("the SSH tunnel is refused with the legacy sentence, since SNMP travels as UDP", () => {
     const sentence =
       "SNMP does not run through an SSH tunnel: the tunnel forwards TCP, and SNMP reads travel as UDP datagrams. Turn the tunnel off.";
