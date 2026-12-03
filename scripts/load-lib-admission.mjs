@@ -7,9 +7,11 @@
  * --host-endpoint <engine>:<scheme>]...`.
  * An `.mjs` entry file is imported, the way an `import` host
  * loads the providers entry; a `.js` or `.cjs` one is required, the way a `require` host does. The entry file is the
- * packed `dist/providers.mjs` or `dist/providers.js`, or the one file a bundling host made of either. It awaits the
- * entry's `admitBundledProviders()` (src/lib/provider-host/library-admission.ts), then, for each engine of each
- * package admitted, one at a time:
+ * packed `dist/providers.mjs` or `dist/providers.js`, or the one file a bundling host made of either. It refuses an
+ * entry that exports no `isProviderPackageOpenFailure` function, the reader of the library's record of the failed opens
+ * it answers as a provider package's own (src/lib/provider-host/package-open-failures.ts), by throwing an error naming
+ * it before any admission or open. It awaits the entry's `admitBundledProviders()`
+ * (src/lib/provider-host/library-admission.ts), then, for each engine of each package admitted, one at a time:
  * 1. binds a server to a port the system chooses on 127.0.0.1 and closes it, so nothing listens there;
  * 2. builds the engine's provider with the entry's `createDatabaseProvider({ id, name, type, host: "127.0.0.1", port,
  *    createdAt })`, recording a rejection as the open's answer at `build`; an engine named by `--local-file`, one whose
@@ -22,8 +24,9 @@
  *    takes no port field, so its connection names as its `host` the endpoint URL `<scheme>://127.0.0.1:<port>/` of the
  *    scheme named, and no `port`; a field the child sets itself (`host`, `port`, and a local-file engine's `database`)
  *    keeps the child's value;
- * 3. awaits its `connect()`, recording a rejection's name, code and outcome at `connect`, or that it resolved, and
- *    then disconnects it.
+ * 3. awaits its `connect()`, recording a rejection's name, code and outcome at `connect`, and as `packageOwn` whether
+ *    the entry's `isProviderPackageOpenFailure` answers it the package's own, or that it resolved, and then disconnects
+ *    it.
  * It takes no host, port or path from its environment or its command line. It prints
  * `admission: {"summary": <summary>, "opens": [...]}` as its last line on stdout, after any line the admission and
  * the opens log, then exits 0; an admission that throws prints the error and exits 1.
@@ -89,6 +92,11 @@ const { localFile, requiredFields, hostEndpoints } = parsed;
 
 const file = path.resolve(fileArgument);
 const entry = file.endsWith(".mjs") ? await import(pathToFileURL(file).href) : createRequire(file)(file);
+if (typeof entry.isProviderPackageOpenFailure !== "function") {
+  throw new Error(
+    `The providers entry ${file} exports no isProviderPackageOpenFailure function, so no open's answer can be told the package's own.`,
+  );
+}
 const summary = await entry.admitBundledProviders();
 
 /** A port on 127.0.0.1 that a server held and released, so a connect to it is refused. */
@@ -147,7 +155,7 @@ async function open(engine) {
     try {
       await provider.connect();
     } catch (error) {
-      return rejected(engine, "connect", error);
+      return { ...rejected(engine, "connect", error), packageOwn: entry.isProviderPackageOpenFailure(error) };
     }
     await provider.disconnect?.();
     return { engine, step: "connect", settled: "resolved" };

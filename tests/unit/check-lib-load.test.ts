@@ -520,25 +520,57 @@ describe("the packed library's admission and opens", () => {
   };
   const LISTED_ENTRY = "./providers/@acme/provider-listed/1.0.0/dist/index.mjs";
 
-  /** The planted open's answer: a connect that rejects not-sent with a name no refusal of the library has. */
-  const REFUSED_CONNECT =
+  /** A planted connection error, not-sent, as the library answers a package's own failed open. */
+  const CONNECTION_ERROR =
     'Object.assign(new Error("planted refused connect"), { name: "ConnectionError", code: "CONNECTION_ERROR", outcome: "not-sent" })';
+
+  /** A planted configuration error, not-sent, as the library answers the open check's refusal or a package's own. */
+  const CONFIG_ERROR =
+    'Object.assign(new Error("planted"), { name: "DatabaseConfigError", code: "CONFIG_ERROR", outcome: "not-sent" })';
+
+  /** The planted open's answer: a connect rejecting not-sent with an error the planted library records as its own. */
+  const REFUSED_CONNECT = `recorded(${CONNECTION_ERROR})`;
 
   /**
    * The text of a planted providers entry in `format`: `admitBundledProviders` imports the bundled entry by its literal
-   * path and answers `summary`, and `createDatabaseProvider` answers a provider whose `connect` runs `connect`.
+   * path and answers `summary`, `createDatabaseProvider` answers a provider whose `connect` runs `connect`, and, unless
+   * `reader` is false, `isProviderPackageOpenFailure` answers whether an error is one `connect` passed through the
+   * planted `recorded`, the stand-in of the library's record of a package's own failed open.
    */
-  function providersEntry(format: "esm" | "cjs", summary: string, connect: string, extra = ""): string {
+  function providersEntry(
+    format: "esm" | "cjs",
+    summary: string,
+    connect: string,
+    extra = "",
+    { reader = true }: { reader?: boolean } = {},
+  ): string {
     const body = [
       `const load = () => import(${JSON.stringify(LISTED_ENTRY)});`,
+      "const packageOpenFailures = new WeakSet();",
+      "const recorded = (error) => { packageOpenFailures.add(error); return error; };",
+      "const isProviderPackageOpenFailure = (error) => packageOpenFailures.has(error);",
       `const admitBundledProviders = async () => { await load(); return ${summary}; };`,
       `const createDatabaseProvider = async (connection) => ({ type: connection.type, connect: async () => { ${connect} } });`,
       extra,
     ].join("\n");
+    const names = [
+      "admitBundledProviders",
+      "createDatabaseProvider",
+      ...(reader ? ["isProviderPackageOpenFailure"] : []),
+    ];
     return format === "esm"
-      ? `${body}\nexport { admitBundledProviders, createDatabaseProvider };\n`
-      : `${body}\nexports.admitBundledProviders = admitBundledProviders;\nexports.createDatabaseProvider = createDatabaseProvider;\n`;
+      ? `${body}\nexport { ${names.join(", ")} };\n`
+      : `${body}\n${names.map((name) => `exports.${name} = ${name};`).join("\n")}\n`;
   }
+
+  /** The failure sentence of an open the library answered as Studio's, by the step that ran it. */
+  function answeredAsStudios(label: string, name: string, code: string): string {
+    return `${label} opened the engine acmelisted, and its open answered ${name} (${code}, not-sent) at connect, which the library answered as Studio's, not the package's own not-sent refusal of a refused connect.`;
+  }
+
+  /** The label of the admission of the planted library's `format`. */
+  const admissionLabel = (format: string) =>
+    `the ${format} admission of the packed library (dist/providers.${format === "esm" ? "mjs" : "js"})`;
 
   /**
    * A consumer-shaped install of a planted library whose lock names `entries` and whose providers entries are `files`;
@@ -638,7 +670,11 @@ describe("the packed library's admission and opens", () => {
       packages: 0,
       failures: [
         "the esm bundled host of the packed library (bundled-host/esm/host.mjs) opened the engine acmelisted, and its connect() resolved on a refused port.",
-        "the cjs bundled host of the packed library (bundled-host/cjs/host.cjs) opened the engine acmelisted, and its open answered ProviderUnavailableError (PROVIDER_UNAVAILABLE, not-sent) at connect, not the package's own not-sent refusal of a refused connect.",
+        answeredAsStudios(
+          "the cjs bundled host of the packed library (bundled-host/cjs/host.cjs)",
+          "ProviderUnavailableError",
+          "PROVIDER_UNAVAILABLE",
+        ),
       ],
     });
 
@@ -665,7 +701,7 @@ describe("the packed library's admission and opens", () => {
       'if (typeof database === "string" && fs.statSync(database, { throwIfNoEntry: false })?.isDirectory()) {',
       `  throw ${REFUSED_CONNECT};`,
       "}",
-      'throw Object.assign(new Error("planted"), { name: "DatabaseConfigError", code: "CONFIG_ERROR", outcome: "not-sent" });',
+      `throw ${CONFIG_ERROR};`,
     ].join("\n");
     const files = {
       esm: providersEntry("esm", MATCHING, onADirectory),
@@ -686,9 +722,8 @@ describe("the packed library's admission and opens", () => {
     const ungranted = plantedLibrary([LISTED], files);
     expect(admissionFailures(ungranted.packageDir, { env: ungranted.env, timeoutMs: 60_000 })).toEqual({
       packages: 0,
-      failures: ["esm", "cjs"].map(
-        (format) =>
-          `the ${format} admission of the packed library (dist/providers.${format === "esm" ? "mjs" : "js"}) opened the engine acmelisted, and its open answered DatabaseConfigError (CONFIG_ERROR, not-sent) at connect, not the package's own not-sent refusal of a refused connect.`,
+      failures: ["esm", "cjs"].map((format) =>
+        answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
       ),
     });
   });
@@ -701,7 +736,7 @@ describe("the packed library's admission and opens", () => {
       'if (typeof user === "string" && user.trim() !== "" && !("password" in connection)) {',
       `  throw ${REFUSED_CONNECT};`,
       "}",
-      'throw Object.assign(new Error("planted"), { name: "DatabaseConfigError", code: "CONFIG_ERROR", outcome: "not-sent" });',
+      `throw ${CONFIG_ERROR};`,
     ].join("\n");
     const files = {
       esm: providersEntry("esm", MATCHING, withAUser),
@@ -725,9 +760,8 @@ describe("the packed library's admission and opens", () => {
     const unrequired = plantedLibrary([LISTED], files, false, [{ field: "user", required: null }]);
     expect(admissionFailures(unrequired.packageDir, { env: unrequired.env, timeoutMs: 60_000 })).toEqual({
       packages: 0,
-      failures: ["esm", "cjs"].map(
-        (format) =>
-          `the ${format} admission of the packed library (dist/providers.${format === "esm" ? "mjs" : "js"}) opened the engine acmelisted, and its open answered DatabaseConfigError (CONFIG_ERROR, not-sent) at connect, not the package's own not-sent refusal of a refused connect.`,
+      failures: ["esm", "cjs"].map((format) =>
+        answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
       ),
     });
   });
@@ -765,9 +799,8 @@ describe("the packed library's admission and opens", () => {
     const bare = plantedLibrary([LISTED], files);
     expect(admissionFailures(bare.packageDir, { env: bare.env, timeoutMs: 60_000 })).toEqual({
       packages: 0,
-      failures: ["esm", "cjs"].map(
-        (format) =>
-          `the ${format} admission of the packed library (dist/providers.${format === "esm" ? "mjs" : "js"}) opened the engine acmelisted, and its open answered DatabaseConfigError (CONFIG_ERROR, not-sent) at connect, not the package's own not-sent refusal of a refused connect.`,
+      failures: ["esm", "cjs"].map((format) =>
+        answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
       ),
     });
 
@@ -783,6 +816,70 @@ describe("the packed library's admission and opens", () => {
         stderr: true,
       });
     }
+  });
+
+  test("an engine whose open the library records as its package's own refusal of its configuration before any dial passes the open step, unbundled and by a bundled host", () => {
+    // A package that refuses a connection with no account and no pin before it dials: the library answers its
+    // configuration error in the open check's class, and records it as the package's own.
+    const files = {
+      esm: providersEntry("esm", MATCHING, `throw recorded(${CONFIG_ERROR});`),
+      cjs: providersEntry("cjs", MATCHING, `throw recorded(${CONFIG_ERROR});`),
+    };
+    const own = plantedLibrary([LISTED], files);
+    expect(admissionFailures(own.packageDir, { env: own.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(bundledHostFailures(own.packageDir, own.root, { env: own.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+  });
+
+  test("an open the library answers as Studio's fails the open step naming the engine, whatever its class: an unrecorded configuration error and an unrecorded connection error", () => {
+    const { packageDir, root, env } = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, `throw ${CONFIG_ERROR};`),
+      cjs: providersEntry("cjs", MATCHING, `throw ${CONNECTION_ERROR};`),
+    });
+    expect(admissionFailures(packageDir, { env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: [
+        answeredAsStudios(admissionLabel("esm"), "DatabaseConfigError", "CONFIG_ERROR"),
+        answeredAsStudios(admissionLabel("cjs"), "ConnectionError", "CONNECTION_ERROR"),
+      ],
+    });
+    expect(bundledHostFailures(packageDir, root, { env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: [
+        answeredAsStudios(
+          "the esm bundled host of the packed library (bundled-host/esm/host.mjs)",
+          "DatabaseConfigError",
+          "CONFIG_ERROR",
+        ),
+        answeredAsStudios(
+          "the cjs bundled host of the packed library (bundled-host/cjs/host.cjs)",
+          "ConnectionError",
+          "CONNECTION_ERROR",
+        ),
+      ],
+    });
+  });
+
+  test("an entry that exports no reader of the package's own open failures fails the open step by name", () => {
+    const { packageDir, env } = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, `throw ${REFUSED_CONNECT};`, "", { reader: false }),
+      cjs: providersEntry("cjs", MATCHING, `throw ${REFUSED_CONNECT};`, "", { reader: false }),
+    });
+    const { failures } = admissionFailures(packageDir, { env, timeoutMs: 60_000 });
+    expect(failures).toEqual(
+      ["esm", "cjs"].map((format) =>
+        expect.stringMatching(
+          new RegExp(
+            `^${admissionLabel(format).replace(/[().]/g, "\\$&")} exited 1: [\\s\\S]*exports no isProviderPackageOpenFailure function`,
+          ),
+        ),
+      ),
+    );
   });
 
   test("a composed providers specifier that names no lock entry's entry file, or a lock entry no specifier names, fails by name", () => {
