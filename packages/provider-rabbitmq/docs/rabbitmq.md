@@ -30,7 +30,7 @@ The connection's fields are the manifest's `connection.fields` and its own decla
 The labels, hints and rules the dialog draws are the manifest's `connection.dialog` and `connection.fieldRules`.
 
 - Username and Password are required: their field rules state the sentence a blank one is refused with, so the dialog and a seed file's load refuse it before anything is sent, Studio refuses a blank password before the provider is built, and the provider refuses either at connect as the last guard.
-- A connection that sets the agent credential pair needs its own Username and Password too, though agent mode and MCP read as the agent: the dialog refuses to save it without them, and a seed entry without them fails the whole seed file at load.
+- A seed entry that sets the agent credential pair loads without its own Username and Password, and agent mode and MCP read it as the agent; the dialog still asks for both, since Save and Test Connection test the connection's own login.
 - Host takes a host name or a pasted `https://` management address; a path goes in Path prefix, and an `amqp://` URL is not taken.
 - AMQP port takes 1 to 65535, or nothing: a connection with no AMQP port browses only, and its open answers the manifest's one caution, `amqp-port-empty`.
 - Path prefix is the path the management API is served under, for `management.path_prefix` or a reverse proxy location.

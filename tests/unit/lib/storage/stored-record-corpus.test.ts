@@ -590,4 +590,29 @@ describe("the stored-record corpus of the base", () => {
   test("each seed copy of a NETCONF seed is the base's", () => {
     expectSeedCopiesOfTheBase(["router-literal", "router-reference", "router-none", "pg-pin", "mysql-pin-mode-key"]);
   });
+
+  test("a RabbitMQ seed that names no user and no password loads beside a set agent credential pair, and is refused without one", () => {
+    // RabbitMQ's real manifest requires Username and Password and grants the agent credential pair, so its seed load
+    // meets each required field with the pair (the parity ledger's rabbitmq/requiredCredentialsDialog row).
+    installBundledPackages();
+    const broker = { name: "Broker", type: "rabbitmq", host: "mq.internal", port: 15672, roles: ["*"] };
+    const agentPair = { agentUser: "studio-reader", agentPassword: randomUUID() };
+    const ordinary = { ...broker, id: "broker-own", user: "studio-wide-read", password: randomUUID() };
+    const pathsOf = (connections: readonly unknown[]) =>
+      SeedConfigSchema.safeParse({ version: "1", connections }).error?.issues.map((issue) => issue.path.join("."));
+
+    // A blank owner pair beside a complete agent pair loads, and the ordinary entry beside it loads too.
+    const loaded = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [{ ...broker, id: "broker-agent", ...agentPair }, ordinary],
+    });
+    expect(loaded.error?.issues).toBeUndefined();
+    expect(loaded.data?.connections.map((connection) => connection.id)).toEqual(["broker-agent", "broker-own"]);
+    // Without the pair the blank owner pair is refused, at the first required field it leaves blank.
+    expect(pathsOf([{ ...broker, id: "broker-blank" }, ordinary])).toEqual(["connections.0.user"]);
+    // A set password and no user, with no agent pair, is refused at the user as before.
+    expect(pathsOf([ordinary, { ...broker, id: "broker-no-user", password: randomUUID() }])).toEqual([
+      "connections.1.user",
+    ]);
+  });
 });
