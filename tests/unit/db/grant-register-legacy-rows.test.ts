@@ -37,6 +37,7 @@ import {
 import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME } from "@/lib/provider-host/legacy-adapter/identity";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { namingPattern } from "../../../scripts/isolation-ratchet";
+import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -257,26 +258,20 @@ describe("the legacy rows' agent overlay claim", () => {
 });
 
 describe("the legacy rows' connection field classes", () => {
-  test("the rows of the two engines that declare a field grant their declared fields their class", () => {
+  test("the rows of the engines that declare a field grant their declared fields their class", () => {
     const rows = legacyRows();
     const granting = rows.filter((row) => row.grants.connectionFieldClasses.length > 0);
-    // The class each grants is the one the base stored the field at, so every stored record keeps its envelope digest:
-    // NETCONF's host key pin identity, OPC UA's security mode, server certificate pin, security policy URI and client
-    // certificate and private key paths identity. RabbitMQ's AMQP port and Oxia's data servers are their packages'
-    // grants now.
-    expect(granting.map((row) => [row.engine, row.grants.connectionFieldClasses])).toEqual([
-      ["netconf", [{ field: "hostKeyFingerprint", class: "identity" }]],
-      [
-        "opcua",
-        [
-          { field: "securityMode", class: "identity" },
-          { field: "serverCertificateThumbprint", class: "identity" },
-          { field: "securityPolicyUri", class: "identity" },
-          { field: "clientCertificatePath", class: "identity" },
-          { field: "clientPrivateKeyPath", class: "identity" },
-        ],
-      ],
-    ]);
+    // The class each grants is the one the base stored the field at, so every stored record keeps its envelope digest;
+    // each engine's census states the fields its declaration declares for itself and their classes, in declaration
+    // order. RabbitMQ's AMQP port and Oxia's data servers are their packages' grants now.
+    const stated = rows
+      .map((row) => row.engine)
+      .filter((engine) => censusOf(engine).declaredFields.length > 0)
+      .map((engine) => [
+        engine,
+        censusOf(engine).declaredFields.map(({ field, class: fieldClass }) => ({ field, class: fieldClass })),
+      ]);
+    expect<unknown>(granting.map((row) => [row.engine, row.grants.connectionFieldClasses])).toEqual(stated);
     // Each with a one-sentence review note, and each field one its engine's declaration declares for itself at that
     // class, which the record then grants.
     for (const row of granting) {

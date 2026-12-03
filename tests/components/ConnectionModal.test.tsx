@@ -1964,13 +1964,26 @@ describe("ConnectionModal", () => {
     test("the derivation found the real table, so every case below walks a full list", () => {
       // If the table the list is read from went short or empty, every case that walks it would
       // certify nothing. So the derivation is held to a count and to
-      // three names it must contain, and the whole table to the fields this derivation exists for, which NETCONF and
-      // OPC UA now declare for themselves, so their declared descriptors draw them.
+      // three names it must contain, and the whole table to the fields this derivation exists for, the ones a bundled
+      // engine declares for itself with a dialog, so its declared descriptor draws them; read from the declarations,
+      // and refused by name when none is left, since the loop below would then certify nothing.
       expect(EVERY_FIELD.length).toBeGreaterThanOrEqual(24);
       expect(EVERY_FIELD).toContain("host");
       expect(EVERY_FIELD).toContain("connectionString");
       expect(EVERY_FIELD).toContain("tlsServerName");
-      for (const own of ["hostKeyFingerprint", "securityMode", "serverCertificateThumbprint"]) {
+      const owned = [
+        ...new Set(
+          Object.values(BUNDLED_DECLARED_FIELDS).flatMap((fields) =>
+            fields.filter(({ dialog }) => dialog !== null).map(({ name }) => name),
+          ),
+        ),
+      ];
+      if (owned.length === 0) {
+        throw new Error(
+          "no bundled engine declares a field of its own with a dialog: BUNDLED_DECLARED_FIELDS is empty",
+        );
+      }
+      for (const own of owned) {
         expect(EVERY_FIELD).not.toContain(own);
         expect(EVERY_ENGINE_FIELD).toContain(own);
       }

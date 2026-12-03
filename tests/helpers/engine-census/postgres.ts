@@ -104,4 +104,7 @@ export const census = {
     ParadeDB: "paradedb",
     OrioleDB: "orioledb",
   },
+  declaredFields: [],
+  readsBeneathRoots: false,
+  hostPathFields: [],
 } satisfies EngineCensus;

@@ -107,4 +107,17 @@ export const census = {
   commitKeyword: "COMMIT",
   grammarFunctionModule: null,
   wireCompatibleComposeServices: {},
+  // OPC UA's security mode and server certificate pin are drawn by the dialog; its security policy URI and client
+  // certificate and private key paths are declared with no dialog, set only by the operator's seed file.
+  declaredFields: [
+    { field: "securityMode", class: "identity", control: "select" },
+    { field: "serverCertificateThumbprint", class: "identity", control: "text" },
+    { field: "securityPolicyUri", class: "identity", control: null },
+    { field: "clientCertificatePath", class: "identity", control: null },
+    { field: "clientPrivateKeyPath", class: "identity", control: null },
+  ],
+  // Agent and MCP reads are bounded by the seed's read roots.
+  readsBeneathRoots: true,
+  // The client certificate and private key name files on Studio's own host, which the provider reads.
+  hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"],
 } satisfies EngineCensus;

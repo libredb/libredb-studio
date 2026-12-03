@@ -102,4 +102,7 @@ export const census = {
   commitKeyword: "COMMIT",
   grammarFunctionModule: null,
   wireCompatibleComposeServices: { ScyllaDB: "scylla" },
+  declaredFields: [],
+  readsBeneathRoots: false,
+  hostPathFields: [],
 } satisfies EngineCensus;

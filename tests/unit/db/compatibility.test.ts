@@ -567,10 +567,12 @@ describe("the legacy rows' MCP agent credential requirement", () => {
 });
 
 describe("the legacy rows' read roots requirement", () => {
-  test("is true for OPC UA alone, the one legacy engine whose provider bounds agent and MCP reads by the roots", () => {
+  test("is true exactly for the legacy engines whose census says agent and MCP read them beneath read roots", () => {
     // The roots are a member of every seed's connection record, taken on a seed only where this grant states it, so
-    // the grant alone decides which engines read beneath them.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => readRootsRequired[type])).toEqual(["opcua"]);
+    // the grant alone decides which engines read beneath them. The list may be empty: no engine reading beneath roots
+    // is a true statement, and the census states each engine's answer.
+    const stated = legacyEngineIds().filter((id) => censusOf(id).readsBeneathRoots);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => readRootsRequired[type])).toEqual([...stated]);
   });
 });
 
@@ -606,9 +608,10 @@ describe("the legacy rows' local-file engines", () => {
  * `tests/unit/lib/db/provider-files.test.ts`).
  */
 describe("the legacy rows' host path fields", () => {
-  test("OPC UA names its client certificate and private key, and no other engine names a field", () => {
-    expect(hostPathFields.opcua).toEqual(["clientCertificatePath", "clientPrivateKeyPath"]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => hostPathFields[type].length > 0)).toEqual(["opcua"]);
+  test("each legacy row names exactly the host path fields its engine's census states", () => {
+    for (const type of legacyEngineIds()) {
+      expect([type, hostPathFields[type]]).toEqual([type, censusOf(type).hostPathFields]);
+    }
   });
 });
 
