@@ -2,18 +2,18 @@
  * The record as Studio's host reaches it, for the package's tests: served through the SDK's `serve`, opened with an
  * editor's or an agent-mode policy, and every answer and refusal read as the host reads it.
  *
- * `servedProvider` is a view of one connection in the legacy provider's own words, so a ported test reads as the
- * legacy one did: `connect` opens a session, `query` runs a console execute, `queryReadOnly` a read-only execute, and
- * each tree and Source call is the record's call of the same name. Each call is handed a fresh context whose deadline
- * is the connection's query timeout from now, as the legacy provider bounded every call by it, and the egress service
- * a test hands, each written on the test clock (`CLOCK`) the record reads through its `now` seam. The clock stands
- * still at the instant the latest context was written (`mark`), which is the wall clock's then, so Studio's own check
- * that a deadline has not passed reads it as the host would; a deadline of whole seconds from that instant is the whole
- * seconds the record gives its requests, and no sentence a test reads names a figure that drifted with the wall clock.
- * A context's signal is a real timer a second longer than its deadline, so the record's own deadline ends a request
- * first. An answer is read back into the legacy shape (`legacyResult`), and a refusal is thrown as the package's own
- * failure that `toThrown` installed as its cause, so a test still asks for its class; `refusalOf` reads the kind and
- * the words the host reads.
+ * `servedProvider` is a view of one connection in the legacy provider's own words, so a ported test reads as the legacy
+ * one did: `connect` opens a session, `query` runs a console execute, `queryReadOnly` a read-only execute, and each
+ * tree, Source and key scan call is the record's call of the same name (`scanKeysPage` the key scan). Each call is
+ * handed a fresh context whose deadline is the connection's query timeout from now, as the legacy provider bounded
+ * every call by it, and the egress service a test hands, each written on the test clock (`CLOCK`) the record reads
+ * through its `now` seam. The clock stands still at the instant the latest context was written (`mark`), which is the
+ * wall clock's then, so Studio's own check that a deadline has not passed reads it as the host would; a deadline of
+ * whole seconds from that instant is the whole seconds the record gives its requests, and no sentence a test reads
+ * names a figure that drifted with the wall clock. A context's signal is a real timer a second longer than its
+ * deadline, so the record's own deadline ends a request first. An answer is read back into the legacy shape
+ * (`legacyResult`), and a refusal is thrown as the package's own failure that `toThrown` installed as its cause, so a
+ * test still asks for its class; `refusalOf` reads the kind and the words the host reads.
  *
  * The record reaches the wire through its `loadWire` seam: `fakeWire` hands it the real connection reader and the
  * clients a test built (tests/helpers/fake-client.ts), one per open, keeping every open's options, and the real wire
@@ -29,6 +29,8 @@ import {
   envReader,
   type ExecuteAnswer,
   type HealthInfo,
+  type KeyScanAnswer,
+  type KeyScanRequest,
   type KindCount,
   type ObjectDetail,
   type ObjectDetailBatch,
@@ -261,6 +263,7 @@ export interface ServedProvider {
   describeObject(path: readonly string[], kind: string): Promise<ObjectDetail>;
   describeObjects(container: readonly string[], kind: string): Promise<ObjectDetailBatch>;
   readObjectSource(path: readonly string[], kind: string): Promise<ObjectSourceDocument>;
+  scanKeysPage(request: KeyScanRequest): Promise<KeyScanAnswer>;
   getHealth(): Promise<HealthInfo>;
 }
 
@@ -331,6 +334,7 @@ export function servedProvider(opening: Opening, record: ReturnType<typeof serve
     describeObjects: async (container, kind) =>
       (await tree({ action: "describeMany", container, kind })) as TreeAnswerOf<"describeMany">,
     readObjectSource: (path, kind) => own(record.objects?.source?.(session(), { path, kind }, ctx())),
+    scanKeysPage: (request) => own(record.objects?.keyScan?.(session(), request, ctx())),
     getHealth: () => own(record.health(session(), ctx())),
   };
 }

@@ -5,7 +5,13 @@
  * total.
  */
 import { describe, expect, test } from "bun:test";
-import type { KeyScanAnswer as KeyScanPage, KeyScanRequest as KeyScanOptions } from "@libredb/provider-sdk/calls";
+import {
+  isKeyScanCursor,
+  type KeyScanAnswer as KeyScanPage,
+  type KeyScanRequest as KeyScanOptions,
+} from "@libredb/provider-sdk/calls";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { DatabaseConfigError, QueryError } from "../../src/errors";
 import type { OxiaCallOptions, OxiaSnapshot } from "../../src/client";
 import { OXIA_INTERNAL_KEY_SENTENCE } from "../../src/cli/commands";
@@ -17,6 +23,13 @@ import { createFakeOxiaClient, type FakeOxiaClient } from "../helpers/fake-clien
 import { pulsarKeyset, sortedKeys } from "../helpers/keyset";
 import { OXIA_KEY_SCAN_DEFAULT_COUNT, OXIA_KEY_SCAN_MAX_COUNT } from "../../src/constants";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
+
+/** The key scan shape the manifest states, which Studio holds every request and answer to. */
+function declaredKeyScan() {
+  const shape = (manifestJson as unknown as ProviderManifest).engines[0]?.objects?.keyScan;
+  if (shape === null || shape === undefined) throw new Error("The manifest states no key scan.");
+  return shape;
+}
 
 const call = (): OxiaCallOptions => ({ signal: new AbortController().signal, deadline: Date.now() + 10_000 });
 
@@ -234,10 +247,71 @@ describe("the pages", () => {
 });
 
 describe("the Keys panel's counts", () => {
-  test("the legacy key scan's default and largest counts are the ones a page reads", () => {
-    // The legacy provider declared its key scan in code (tests/fixtures/legacy-capabilities.json); the manifest states
-    // it once the SDK's key scan shape spells an opaque cursor (manifest.test).
+  test("the declared default and largest counts are key-scan.ts's", () => {
+    // The manifest states the legacy key scan (tests/fixtures/legacy-capabilities.json, manifest.test); a page refuses
+    // past the largest count, and Studio asks the default where the caller names none.
+    expect(declaredKeyScan().defaultCount).toBe(OXIA_KEY_SCAN_DEFAULT_COUNT);
+    expect(declaredKeyScan().maxCount).toBe(OXIA_KEY_SCAN_MAX_COUNT);
     expect(legacyCapabilities.capabilities.keyScan.defaultCount).toBe(OXIA_KEY_SCAN_DEFAULT_COUNT);
-    expect(legacyCapabilities.capabilities.keyScan.maxCount).toBe(OXIA_KEY_SCAN_MAX_COUNT);
+  });
+});
+
+/**
+ * A cursor travels through the browser and back with no mark of its own, so a page reads the one it is handed as
+ * untrusted: a cursor it did not write is refused (above), the walk's scope is the request's pattern on every page
+ * whatever key the cursor names, and no page answers a key Oxia keeps internal.
+ */
+describe("a cursor is a position the caller can forge", () => {
+  test("every cursor a page writes is one the declared opaque spelling admits, the longest a page writes included", async () => {
+    const shape = declaredKeyScan();
+    expect(shape.cursor).toBe("opaque");
+    const bound = `/a/${"x".repeat(65_536 - 3)}`;
+    for (const order of ["hierarchical", "natural"] as const) {
+      const { surface } = setup([bound, "/b/1", "/b/2\u0000z"], order);
+      // oxlint-disable-next-line no-await-in-loop -- one order after the other.
+      const pages = await walkAll(surface, { count: 1 });
+      expect(pages.length).toBeGreaterThan(1);
+      for (const each of pages)
+        expect({ cursor: each.cursor.slice(0, 40), admitted: isKeyScanCursor(shape, each.cursor) }).toEqual({
+          cursor: each.cursor.slice(0, 40),
+          admitted: true,
+        });
+    }
+  });
+
+  test.each([
+    ["hierarchical", "/0"],
+    ["hierarchical", "/b/9"],
+    ["hierarchical", "/zz/zz/zz"],
+    ["natural", "/0"],
+    ["natural", "/b/9"],
+    ["natural", "/zz/zz/zz"],
+  ] as const)(
+    "%s: a cursor naming %s, outside the request's prefix, answers only keys of the prefix",
+    async (order, lastKey) => {
+      // /00 lies between the lowest cursor and the prefix, so a walk that started at the cursor would answer it.
+      const keys = ["/00", "/a/1", "/a/2", "/a/3/x", "/b/1", "/b/9", "/c/1"];
+      const { surface } = setup(keys, order);
+      const cursor = encodeOxiaCursor({ lastKey, order });
+      const pages = await walkAll(surface, { pattern: "/a/", count: 2 });
+      const forged = await page(surface, { pattern: "/a/", count: 1_000, cursor });
+      const walked = pages.flatMap((each) => each.keys);
+      expect(new Set(walked)).toEqual(new Set(["/a/1", "/a/2", "/a/3/x"]));
+      // The forged page answers keys of the prefix after the cursor in the namespace's order, and a cursor below the
+      // prefix walks all of it; no key outside the prefix is answered whatever the cursor names.
+      expect(forged.keys.every((key) => walked.includes(key))).toBe(true);
+      if (lastKey === "/0") expect(forged.keys).toEqual(walked);
+      expect(forged.cursor).toBe("0");
+    },
+  );
+
+  test("a cursor naming a key under __oxia/ reads no internal key and answers none", async () => {
+    const { fake, surface } = setup(["/a/1", "/b/1", "_after/1"]);
+    const forged = await page(surface, {
+      cursor: encodeOxiaCursor({ lastKey: "__oxia/assignments", order: "hierarchical" }),
+    });
+    expect(forged.keys.some((key) => key.startsWith("__oxia/"))).toBe(false);
+    const asked = fake.calls.flatMap((each) => each.gets ?? []).map((get) => get.key);
+    expect(asked.some((key) => key.startsWith("__oxia/"))).toBe(false);
   });
 });

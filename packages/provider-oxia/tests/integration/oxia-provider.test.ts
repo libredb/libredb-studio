@@ -157,13 +157,7 @@ describe("Oxia captures", () => {
 
   test("every held run names why the record does not serve it yet", () => {
     const held = OXIA_RUNS.flatMap((run) => (run.kind === "held" ? [[run.name, run.held]] : []));
-    expect(held.map(([name]) => name)).toEqual([
-      "conformance",
-      "list-first-pages",
-      "list-full-walk",
-      "list-prefix-admin",
-      "list-nul-keys",
-    ]);
+    expect(held.map(([name]) => name)).toEqual(["conformance"]);
     for (const [, why] of held) expect(why?.length).toBeGreaterThan(0);
   });
 

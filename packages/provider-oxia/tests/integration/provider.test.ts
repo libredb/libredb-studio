@@ -10,7 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { OxiaCallOptions, OxiaClient, OxiaSnapshot } from "../../src/client";
-import { writeCommandSentence } from "../../src/cli/commands";
+import { OXIA_INTERNAL_KEY_SENTENCE, writeCommandSentence } from "../../src/cli/commands";
 import {
   OXIA_HEALTH_DEADLINE_MS,
   OXIA_LIMITER_OPTIONS,
@@ -336,16 +336,16 @@ describe("each call's deadline and the session's lifetime (SB1-5.1, ruling R4)",
   test.each([
     ["the default query timeout, capped at the surface deadline", undefined, OXIA_SURFACE_DEADLINE_MS],
     ["a query timeout below the surface deadline", 2_000, 2_000],
-  ] as const)("connect and a key's Source carry %s", async (_name, queryTimeout, expectedMs) => {
+  ] as const)("connect and a Keys panel page carry %s", async (_name, queryTimeout, expectedMs) => {
     const fake = fakeOf([{ key: "/a/1" }]);
     const { client, options } = spied(fake);
     const { provider } = providerOver(client, queryTimeout === undefined ? {} : { queryTimeout });
     const before = Date.now();
     await provider.connect();
-    await provider.readObjectSource(["/a/1"], "key");
+    await provider.scanKeysPage({ cursor: "0", count: 500 });
     const after = Date.now();
     expect(options.length).toBeGreaterThan(1);
-    // The connect read carries the deadline itself; no read of a surface call lengthens it.
+    // The connect read carries the deadline itself; a walk may shorten a call's (folder discovery), never lengthen it.
     expect(within(options[0]?.deadline as number, before, after, expectedMs)).toBe(true);
     for (const option of options) expect(option.deadline).toBeLessThanOrEqual(after + expectedMs);
     const latest = Math.max(...options.slice(1).map((option) => option.deadline));
@@ -655,6 +655,23 @@ describe("the surfaces, delegated", () => {
     expect(await provider.describeObjects([], "shard")).toEqual({ details: [] });
     expect((await provider.readObjectSource(path, "shard")).kind).toBe("shard");
     expect((await provider.readObjectSource(["/a"], "key")).parts).toHaveLength(2);
+  });
+
+  test("a Keys panel page answers through key-scan.ts; a refused option sends nothing", async () => {
+    const fake = fakeOf([{ key: "/a/1" }, { key: "/b/1" }]);
+    const { provider } = providerOver(fake);
+    await provider.connect();
+    const calls = fake.calls.length;
+    // A count outside 1 to the declared largest is Studio's refusal before the record (checkKeyScanRequest); a prefix
+    // under __oxia/ is the record's.
+    const count = (await rejection(provider.scanKeysPage({ cursor: "0", count: 0 }))) as Error;
+    expect(count.message).toContain('"/count"');
+    const internal = (await rejection(provider.scanKeysPage({ cursor: "0", count: 5, pattern: "__oxia/x" }))) as Error;
+    expect(internal.message).toBe(OXIA_INTERNAL_KEY_SENTENCE);
+    expect(fake.calls).toHaveLength(calls);
+    const page = await provider.scanKeysPage({ cursor: "0", count: 500 });
+    expect(new Set(page.keys)).toEqual(new Set(["/a/1", "/b/1"]));
+    expect(page.total).toBe(0);
   });
 
   test("health reads the map afresh, past the brief cache, and asks Check", async () => {

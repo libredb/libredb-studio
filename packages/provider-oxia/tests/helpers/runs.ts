@@ -7,11 +7,12 @@
  *
  * A provider run opens the served record on the fixture's connection and runs its calls; an adapter run reads the
  * gRPC client alone (the auth, TLS and health families). A run the record cannot serve yet names why it is held
- * (`held`), and the replay leaves its capture out: the Keys panel's runs wait for the key scan the manifest does not
- * offer until the SDK's key scan spells an opaque cursor, and the object-surface conformance run is Studio's own check,
- * run against the served package once Studio serves it.
+ * (`held`), and the replay leaves its capture out: the object-surface conformance run is Studio's own check, run
+ * against the served package once Studio serves it.
  */
+import type { KeyScanAnswer } from "@libredb/provider-sdk/calls";
 import type { OxiaCallOptions, OxiaClient, OxiaSnapshot } from "../../src/client";
+import { OXIA_KEY_SCAN_DEFAULT_COUNT } from "../../src/constants";
 import { createGrpcOxiaClient, type OxiaWireTransport } from "../../src/grpc-client";
 import * as realWire from "../../src/wire";
 import { oxiaInput } from "./connection";
@@ -90,8 +91,6 @@ const PLAY_TIMEOUT_MS = 30_000;
 /** The length from which bytes of one repeated value are summarised as { $filled }, as tests/helpers/wire.ts writes them. */
 const FILLED_FROM = 65_536;
 
-const KEY_SCAN_HELD =
-  "a Keys panel walk: the manifest offers no key scan until the SDK's key scan spells an opaque cursor";
 const CONFORMANCE_HELD =
   "Studio's object-surface conformance check, which runs against the served package once Studio serves it";
 
@@ -151,6 +150,30 @@ function snapshotFacts(snapshot: OxiaSnapshot): unknown {
       bootstrap: shard.leader.bootstrap,
     })),
   };
+}
+
+/** The most pages one walk of a run reads before it is a defect of the walk. */
+const MAX_PAGES = 1_000;
+
+/** Pages of the Keys panel from the start until the walk ends, or `limit` pages. */
+async function keyPages(
+  provider: ServedProvider,
+  options: { readonly count: number; readonly pattern?: string; readonly limit?: number },
+): Promise<KeyScanAnswer[]> {
+  const pages: KeyScanAnswer[] = [];
+  let cursor = "0";
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- each page resumes from the previous page's cursor.
+    const page = await provider.scanKeysPage({
+      cursor,
+      count: options.count,
+      ...(options.pattern === undefined ? {} : { pattern: options.pattern }),
+    });
+    pages.push(page);
+    cursor = page.cursor;
+    if (pages.length >= MAX_PAGES) throw new Error("runs: a walk did not end within its page bound");
+  } while (cursor !== "0" && (options.limit === undefined || pages.length < options.limit));
+  return pages;
 }
 
 function providerRun(
@@ -246,13 +269,18 @@ export const OXIA_RUNS: readonly OxiaRun[] = [
   providerRun("probe-empty-namespace", [A], (provider) => provider.readObjectSource(["0"], "shard")),
   adapterRun("health-serving", [H, S, N, B, A], fixtureConnection, (client, call) => client.health(call())),
   heldRun("conformance", [H], CONFORMANCE_HELD),
-  heldRun("list-first-pages", [H], KEY_SCAN_HELD),
-  heldRun("list-full-walk", [S, N, B], KEY_SCAN_HELD),
-  heldRun("list-prefix-admin", [H, S], KEY_SCAN_HELD),
+  providerRun("list-first-pages", [H], (provider) => keyPages(provider, { count: 500, limit: 3 })),
+  providerRun("list-full-walk", [S, N, B], (provider) => keyPages(provider, { count: 50 })),
+  providerRun("list-prefix-admin", [H, S], async (provider) => ({
+    pages: await keyPages(provider, { count: OXIA_KEY_SCAN_DEFAULT_COUNT, pattern: "/admin/" }),
+    query: await provider.query(command("list-prefix-admin")),
+  })),
   consoleRun("list-root-level", [H, N]),
   consoleRun("list-children-a-b", [H, N]),
   consoleRun("list-children-trail", [H, N]),
-  heldRun("list-nul-keys", [H, N], KEY_SCAN_HELD),
+  providerRun("list-nul-keys", [H, N], (provider) =>
+    keyPages(provider, { count: OXIA_KEY_SCAN_DEFAULT_COUNT, pattern: "/nul/" }),
+  ),
   ...[
     "get-json",
     "get-json-int64",

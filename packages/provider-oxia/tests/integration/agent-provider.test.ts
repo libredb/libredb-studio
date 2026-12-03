@@ -276,20 +276,27 @@ describe("a handle opened for an agent-mode profile", () => {
   test.each([
     ["read-only", READ_ONLY],
     ["operations", OPERATIONS],
-  ] as const)("%s: the editor's command path and a key's listing and source are refused", async (_n, policy) => {
-    const { provider, fake } = await connected(policy);
-    const before = fake.calls.length;
-    // The read-only profile's session takes no plain execute, which Studio's host refuses before the record
-    // (`checkReadOnlyRequest`); the operations profile's session sends one to the record, which refuses it.
-    const command = (await rejection(provider.query(`get ${SECRET_KEY}`))) as Error;
-    if (policy === OPERATIONS) expect(command.message).toBe(SURFACE_REFUSED);
-    else expect(command.message).toContain('"/readOnly"');
-    for (const refused of [provider.listObjects([], "key"), provider.readObjectSource([SECRET_KEY], "key")]) {
-      // oxlint-disable-next-line no-await-in-loop -- each refusal read in turn.
-      expect(((await rejection(refused)) as Error).message).toBe(SURFACE_REFUSED);
-    }
-    expect(fake.calls.length).toBe(before);
-  });
+  ] as const)(
+    "%s: the editor's command path, the Keys panel and a key's listing and source are refused",
+    async (_n, policy) => {
+      const { provider, fake } = await connected(policy);
+      const before = fake.calls.length;
+      // The read-only profile's session takes no plain execute, which Studio's host refuses before the record
+      // (`checkReadOnlyRequest`); the operations profile's session sends one to the record, which refuses it.
+      const command = (await rejection(provider.query(`get ${SECRET_KEY}`))) as Error;
+      if (policy === OPERATIONS) expect(command.message).toBe(SURFACE_REFUSED);
+      else expect(command.message).toContain('"/readOnly"');
+      for (const refused of [
+        provider.scanKeysPage({ cursor: "0", count: 10 }),
+        provider.listObjects([], "key"),
+        provider.readObjectSource([SECRET_KEY], "key"),
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- each refusal read in turn.
+        expect(((await rejection(refused)) as Error).message).toBe(SURFACE_REFUSED);
+      }
+      expect(fake.calls.length).toBe(before);
+    },
+  );
 
   test.each([
     ["read-only", READ_ONLY],
@@ -313,9 +320,10 @@ describe("a handle opened for an agent-mode profile", () => {
 });
 
 describe("an editor handle", () => {
-  test("keeps the command path and a key's source", async () => {
+  test("keeps the command path, the Keys panel and a key's source", async () => {
     const { provider } = await connected(EDITOR);
     expect((await provider.query(`get ${SECRET_KEY}`)).rowCount).toBe(1);
+    expect((await provider.scanKeysPage({ cursor: "0", count: 10 })).keys.length).toBeGreaterThan(0);
     const source = await provider.readObjectSource([SECRET_KEY], "key");
     expect(JSON.stringify(source)).toContain(SECRET_VALUE);
   });

@@ -1,15 +1,15 @@
 /**
  * Oxia's provider implementation: read-only browsing of an Oxia namespace over Oxia's gRPC client API. Shards in the
- * tree with their Source, a key's Source, one `oxia client` read command per run in the console, and the agent's
- * closed table of metadata reads.
+ * tree with their Source, a key's Source, the Keys panel's pages, one `oxia client` read command per run in the
+ * console, and the agent's closed table of metadata reads.
  *
  * COMPOSITION AND DELEGATION ONLY. The wire is `grpc-client.ts` behind the `OxiaClient` seam and the connection rules
  * `connection-options.ts`, both reached through `wire.ts`; the grammar is `cli/commands.ts`, a command's run
- * `execute.ts` over `walks.ts`, the grid `results.ts`, the object surface `objects.ts`, health `monitoring-reads.ts`,
- * the agent's table `cli/agent-statement.ts` and its projection `agent-metadata-read.ts`, the bounds and runs
- * `limiter.ts`, the time `time.ts`, and every sentence of a failure `error-table.ts`. What stays here is the session,
- * the surface every module reads through (the limited client, the brief snapshot cache, the order verdict and its
- * lifetime), each call's deadline, the run registry, and the one failure path every call takes.
+ * `execute.ts` over `walks.ts`, the grid `results.ts`, the object surface `objects.ts`, the Keys panel `key-scan.ts`,
+ * health `monitoring-reads.ts`, the agent's table `cli/agent-statement.ts` and its projection `agent-metadata-read.ts`,
+ * the bounds and runs `limiter.ts`, the time `time.ts`, and every sentence of a failure `error-table.ts`. What stays
+ * here is the session, the surface every module reads through (the limited client, the brief snapshot cache, the order
+ * verdict and its lifetime), each call's deadline, the run registry, and the one failure path every call takes.
  *
  * THE DRIVER LOADS ON THE FIRST OPEN (the boot budget rule, build-steps.mjs): the record reaches the gRPC client, the
  * connection reader, `@grpc/grpc-js`, `@grpc/proto-loader`, protobufjs and the generated descriptor by one literal
@@ -21,12 +21,12 @@
  * implementation once per process), the run registry `console.cancel` reaches by run id, the brief snapshot cache and
  * the order verdict, and its lifetime, which `close` aborts.
  *
- * TIME IS THE CALL'S DEADLINE, in whole seconds, floored (`time.ts`): D for the open and a tree or Source call is at
- * most 10 s of it, health's at most 5 s, and a console run's and the agent's read's all of it. D is every request's
- * one absolute deadline, never a signal: the gRPC client ends a call past it as deadline-exceeded and the permit wait
- * ends at it, so the deadline's sentence names D. The signal every request takes is the call's own joined with the
- * session's lifetime, so a caller's stop or the session's close is a cancel. A call with under a second left answers
- * its timeout before anything is queued or sent.
+ * TIME IS THE CALL'S DEADLINE, in whole seconds, floored (`time.ts`): D for the open and a tree, Source or Keys panel
+ * call is at most 10 s of it, health's at most 5 s, and a console run's and the agent's read's all of it. D is every
+ * request's one absolute deadline, never a signal: the gRPC client ends a call past it as deadline-exceeded and the
+ * permit wait ends at it, so the deadline's sentence names D. The signal every request takes is the call's own joined
+ * with the session's lifetime, so a caller's stop or the session's close is a cancel. A call with under a second left
+ * answers its timeout before anything is queued or sent.
  *
  * EVERY CHANNEL DIALS THROUGH THE OPEN'S EGRESS SERVICE (`egress.ts`): an open without the service is refused by name
  * before any channel is opened, and a refusal of the service reaches the caller as the very object.
@@ -39,6 +39,8 @@ import type {
   CallContext,
   ExecuteAnswer,
   ExecuteRequest,
+  KeyScanAnswer,
+  KeyScanRequest,
   OpenAnswer,
   OpenContext,
   ProviderImpl,
@@ -84,6 +86,7 @@ import {
   providerLimiter,
   type RunRegistry,
 } from "./limiter";
+import { readOxiaKeyScanOptions, scanOxiaKeysPage } from "./key-scan";
 import { oxiaHealth } from "./monitoring-reads";
 import {
   countOxiaObjects,
@@ -334,7 +337,10 @@ async function close(session: OxiaSessionHandle): Promise<void> {
   session.client.close();
 }
 
-/** A tree or Source read under at most the surface deadline of the call's time, its failure through the one path. */
+/**
+ * A tree, Source or Keys panel read under at most the surface deadline of the call's time, its failure through the one
+ * path.
+ */
 async function surfaceRead<T>(
   built: Built,
   session: OxiaSessionHandle,
@@ -547,6 +553,27 @@ async function source(
 }
 
 /**
+ * One Keys panel page (SB2-8), answered by `key-scan.ts` under at most the surface deadline of the call's time. Its
+ * options are refused before anything else, so a refused page sends nothing; a session opened under an execution
+ * profile lists no key. The cursor a page is handed crossed the browser, so `key-scan.ts` reads it as untrusted: one it
+ * did not write is refused, and the walk's scope is the request's pattern on every page.
+ */
+async function keyScan(
+  built: Built,
+  session: OxiaSessionHandle,
+  request: KeyScanRequest,
+  ctx: CallContext,
+): Promise<KeyScanAnswer> {
+  try {
+    readOxiaKeyScanOptions(request);
+    if (session.profiled) throw new QueryError(PROFILE_SURFACE_REFUSED);
+  } catch (error) {
+    throw toThrown(error);
+  }
+  return surfaceRead(built, session, ctx, "Keys panel page", (s, call) => scanOxiaKeysPage(s, request, call));
+}
+
+/**
  * SB1-9.5: the snapshot afresh and Health/Check, each under the health deadline, at most 5 s of the call's time; the
  * dial policy runs over every leader the map names before Check is asked.
  */
@@ -589,6 +616,7 @@ export function oxiaProviderImpl(seams: OxiaSeams = {}): ProviderImpl<OxiaSessio
     objects: {
       tree: (session, request, ctx) => tree(built, session, request, ctx),
       source: (session, request, ctx) => source(built, session, request, ctx),
+      keyScan: (session, request, ctx) => keyScan(built, session, request, ctx),
     },
   };
 }

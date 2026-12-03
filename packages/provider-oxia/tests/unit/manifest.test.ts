@@ -103,7 +103,7 @@ describe("the manifest", () => {
     expect(objects.objectKinds.every((kind) => !kind.acceptsRowWrites && !kind.acceptsSourceEdits)).toBe(true);
   });
 
-  test("the calls offer console execute with readOnly, cancel, the tree and the source, and no maintenance, panel or pool statistics", () => {
+  test("the calls offer console execute with readOnly, cancel, the tree, the source and the key scan, and no maintenance, panel or pool statistics", () => {
     expect(manifest.calls).toEqual({
       console: {
         execute: { honours: ["readOnly"] },
@@ -111,7 +111,7 @@ describe("the manifest", () => {
         endScope: "not-offered",
         transaction: "not-offered",
       },
-      objects: { tree: "offered", source: "offered", keyScan: "not-offered" },
+      objects: { tree: "offered", source: "offered", keyScan: "offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },
       monitoring: { panel: "not-offered", poolStats: "not-offered" },
     });
@@ -120,11 +120,11 @@ describe("the manifest", () => {
     expect(engine?.facets.agentReadings).toEqual(["health"]);
   });
 
-  test("the key scan is not stated while the SDK's key scan shape spells only a decimal cursor, and the legacy shape is kept", () => {
+  test("the declared key scan is the legacy key scan", () => {
     // The legacy Keys panel pages with an opaque cursor (the last key, base64url, and the key order it was cut under),
-    // which the SDK's key scan shape cannot state yet, so the manifest offers no key scan and states no shape.
-    expect(engine?.objects?.keyScan).toBeNull();
-    expect(legacyCapabilities.capabilities.keyScan).toEqual({
+    // which the SDK's key scan shape spells as `opaque`.
+    expect(engine?.objects?.keyScan).toEqual(legacyCapabilities.capabilities.keyScan as never);
+    expect(engine?.objects?.keyScan).toEqual({
       defaultCount: 500,
       maxCount: 1000,
       separator: "/",
