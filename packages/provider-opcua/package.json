@@ -1,7 +1,7 @@
 {
   "name": "@libredb/provider-opcua",
   "version": "0.1.0",
-  "description": "The OPC UA provider of LibreDB Studio: a read-only client of eight read services over node-opcua, its address space read one level at a time, a node's value and history, the server's status card, and the agent's reads bounded by the connection's read roots.",
+  "description": "The OPC UA provider of LibreDB Studio: a read-only client of eight read services over node-opcua.",
   "license": "MIT",
   "private": true,
   "type": "module",

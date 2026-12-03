@@ -108,11 +108,12 @@ export const OPCUA_HOST_PATH_NOT_ADMITTED =
 
 /**
  * The path the host admitted for `field`, where the connection sets it, refused by name where the host admitted none.
- * An absent or empty field needs no admission.
+ * An absent field, or one of white space alone, sets no path and needs no admission, the rule the pair check
+ * (`clientIdentitySource`) reads a path by.
  */
 function admittedPath(input: OpcuaConnectionInput, field: string): string | undefined {
   const named = input.connection[field];
-  if (named === undefined || named === null || named === "") return undefined;
+  if (named === undefined || named === null || (typeof named === "string" && named.trim() === "")) return undefined;
   const admitted = input.admittedHostPaths?.[field];
   if (admitted === undefined) throw new OpcuaConfigError(`${field}: ${OPCUA_HOST_PATH_NOT_ADMITTED}`);
   return admitted;

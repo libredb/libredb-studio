@@ -274,6 +274,16 @@ describe("the PKI root and the client's own identity", () => {
       expect(["clientCertificatePath" in options, "clientPrivateKeyPath" in options]).toEqual([false, false]);
     }
   });
+
+  /**
+   * ONE RULE FOR WHAT A SET PATH IS: the pair check (`clientIdentitySource`) reads a path of white space alone as no path,
+   * so the admission reads it the same way, and a connection holding such a pair opens with the generated identity
+   * rather than being refused for a file it names none of.
+   */
+  test("a path of white space alone is no path, for the pair check and the admission alike", () => {
+    const options = readConnection(connection({ clientCertificatePath: "  ", clientPrivateKeyPath: "\t" }), PKI_ROOT);
+    expect(["clientCertificatePath" in options, "clientPrivateKeyPath" in options]).toEqual([false, false]);
+  });
 });
 
 /**

@@ -11,8 +11,9 @@
  * 2.187.26, which bring about a hundred packages, about 4.9 MB bundled and some 65 MB of a process's memory once
  * evaluated. So the record reaches src/wire.ts, whose first import is the hostname guard and which is the only module
  * that value-imports the library bridge, by one literal relative `import("./wire")` when a session opens, and esbuild
- * writes that module and everything only it reaches into a chunk of its own. Five checks read the metafile after the
- * build and before anything is written beside the bundle, each throwing with what it found:
+ * writes that module and everything only it reaches into a chunk of its own. Five checks read the metafile once
+ * esbuild has written the bundle and before the notices are written, each throwing with what it found, so a refused
+ * build leaves the bundle it refused and no notices beside it:
  * - `refuseEntryClosure`: the outputs the entry reaches by static imports hold no input from under `node_modules`, so
  *   importing the entry loads no driver.
  * - `requireDriverChunk`: exactly one output reached only through a dynamic import holds node-opcua-client; it holds

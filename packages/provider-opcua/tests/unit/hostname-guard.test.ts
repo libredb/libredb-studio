@@ -80,10 +80,17 @@ afterAll(() => {
   for (const directory of scratch) rmSync(directory, { recursive: true, force: true });
 });
 
+/** The child's resident memory bound, in bytes: measured, importing the wire stays under 120 MB on Bun 1.4.4. */
+const CHILD_MEMORY_BOUND = 512 * 1024 * 1024;
+
 /**
  * A child that answers every `dns.lookup` with the zone-indexed address, as the measured host answered its own name,
  * then imports `module` and waits for the library's unawaited name resolution to finish. An uncaught exception exits
- * 3 naming its code; a clean run exits 0. Bounded by a timeout: the scenario allocates nothing unbounded.
+ * 3 naming its code; a clean run exits 0.
+ *
+ * BOUNDED IN TIME AND IN MEMORY, in the child itself. The child runs the package's TypeScript source, which only Bun
+ * runs, and Bun takes no heap limit flag as Node's `--max-old-space-size`, so the child watches its own resident memory
+ * and exits 4 naming it past `CHILD_MEMORY_BOUND`; the spawn's timeout bounds its time.
  */
 function importOnZonedHost(module: string): { exitCode: number | null; stderr: string; failure: string } {
   const directory = mkdtempSync(path.join(tmpdir(), "opcua-guard-"));
@@ -97,6 +104,14 @@ function importOnZonedHost(module: string): { exitCode: number | null; stderr: s
       '  const answer = typeof options === "function" ? options : callback;',
       `  queueMicrotask(() => answer(null, ${JSON.stringify(ZONED)}, 6));`,
       "};",
+      "const watch = setInterval(() => {",
+      "  const rss = process.memoryUsage().rss;",
+      `  if (rss > ${CHILD_MEMORY_BOUND}) {`,
+      "    console.error(`over the memory bound: ${rss} bytes`);",
+      "    process.exit(4);",
+      "  }",
+      "}, 20);",
+      "watch.unref();",
       'process.on("uncaughtException", (error) => {',
       '  console.error(`uncaught ${error.code ?? ""} ${error.message}`);',
       "  process.exit(3);",
