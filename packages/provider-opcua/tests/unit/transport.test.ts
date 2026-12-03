@@ -15,8 +15,9 @@ import type { OpcuaConnectionOptions } from "../../src/connection-options";
 import { OPCUA_NO_EGRESS_SERVICE } from "../../src/egress";
 import { OpcuaConfigError } from "../../src/errors";
 import { type OpcuaLibraryBridge, openReadOnlySession } from "../../src/session";
-import { OpcuaDial, OpcuaEgressTransport } from "../../src/transport";
-import { handingEgress, loopbackEgress, throwingEgress } from "../helpers/egress";
+import { readEndpointUrl } from "../../src/security";
+import { endpointSocketTarget, OpcuaDial, OpcuaEgressTransport } from "../../src/transport";
+import { handingEgress, loopbackEgress, passThroughEgress, throwingEgress } from "../helpers/egress";
 
 /** A listener that records the sockets it accepts and signals the first one. */
 interface Listener {
@@ -31,7 +32,7 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((listener) => listener.close()));
 });
 
-async function listener(): Promise<Listener> {
+async function listener(host = "127.0.0.1"): Promise<Listener> {
   const accepted: Socket[] = [];
   let signal: (socket: Socket) => void = () => undefined;
   const first = new Promise<Socket>((resolve) => {
@@ -42,7 +43,7 @@ async function listener(): Promise<Listener> {
     socket.on("error", () => undefined);
     signal(socket);
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, host, resolve));
   const { port } = server.address() as AddressInfo;
   const opened: Listener = {
     port,
@@ -107,6 +108,59 @@ describe("the egress transport", () => {
     expect(dial.outcome(wrapper)).toBe(refusal);
     // A dial no refusal stopped answers the library's own error.
     expect(new OpcuaDial().outcome(wrapper)).toBe(wrapper);
+    transport.dispose();
+  });
+
+  /**
+   * The port the reader typed is the port dialled, 80 included: the library's own URL reader drops 80 as the `http:`
+   * default, and a transport that read the port there dialled 4840 instead. The dial meets a refused connection, whose
+   * error names the port and address it dialled (Node and Bun both set them). It relies on nothing listening on loopback
+   * port 80 on the machine that runs it, which holds on the three CI runners; a listener there fails this test by name.
+   */
+  test("a typed port of 80 is the port the transport dials", async () => {
+    const egress = loopbackEgress();
+    const transport = new OpcuaEgressTransport(egress, new OpcuaDial());
+    const error = (await connected(transport, "opc.tcp://plc.example.invalid:80/p")) as
+      | (Error & { port?: unknown; address?: unknown })
+      | undefined;
+    expect(error).toBeInstanceOf(Error);
+    expect({ port: error?.port, address: error?.address }).toEqual({ port: 80, address: "127.0.0.1" });
+    expect(egress.asked).toEqual(["plc.example.invalid"]);
+    transport.dispose();
+  });
+
+  test("the transport and the package's endpoint reader agree on the host and port of every spelling", () => {
+    const spellings = [
+      "opc.tcp://plc.example.invalid:80/p",
+      "opc.tcp://plc.example.invalid:0080/p",
+      "opc.tcp://plc.example.invalid/p",
+      "opc.tcp://plc.example.invalid:4840/p",
+      "opc.tcp://[::1]:4841/p",
+      "opc.tcp://[::ffff:127.0.0.1]:4842/p",
+      "opc.tcp://PLC.Example.invalid:443/p",
+    ];
+    for (const url of spellings) {
+      const read = readEndpointUrl(url);
+      const unbracketed = read.host.startsWith("[") ? read.host.slice(1, -1) : read.host;
+      expect({ url, ...endpointSocketTarget(url) }).toEqual({ url, host: unbracketed, port: read.port });
+    }
+  });
+
+  /**
+   * An IPv6 literal is dialled as an address: the socket is handed it without the brackets the URL writes around it,
+   * and the egress service is asked about the same spelling. It relies on the IPv6 loopback address, which the three CI
+   * runners have; a runner without it fails this test by name.
+   */
+  test("an IPv6 literal endpoint is dialled without its brackets, and the egress service is asked the same spelling", async () => {
+    const egress = passThroughEgress();
+    const target = await listener("::1");
+    const transport = new OpcuaEgressTransport(egress, new OpcuaDial());
+    const answered = connected(transport, `opc.tcp://[::1]:${target.port}/p`);
+    await target.first;
+    expect(target.accepted).toHaveLength(1);
+    expect(egress.asked).toEqual(["::1"]);
+    for (const socket of target.accepted) socket.destroy();
+    expect(await answered).toBeInstanceOf(Error);
     transport.dispose();
   });
 

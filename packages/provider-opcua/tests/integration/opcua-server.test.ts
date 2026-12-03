@@ -935,6 +935,25 @@ describe("the call's egress service", () => {
     expect(relay.accepted() - before).toBe(0);
   }, 60_000);
 
+  /**
+   * An IPv6 literal endpoint dials the address it names. The in-process server listens on every address, which Node and
+   * Bun bind to `::`, so the IPv6 loopback reaches it; the three CI runners have that address, and a runner without it
+   * fails this test by name. The egress service is asked about the address without the brackets the URL writes.
+   */
+  test("a session opens to an IPv6 literal endpoint through the egress service", async () => {
+    const egress = passThroughEgress();
+    const client = await openLibrarySession(
+      options({ endpointUrl: `opc.tcp://[::1]:${PORT}${PATH_SEGMENT}`, host: "[::1]", egress }),
+    );
+    try {
+      const [value] = await client.read(["i=2255"]);
+      expect(value?.statusCode).toBe("Good");
+    } finally {
+      await client.close();
+    }
+    expect([...new Set(egress.asked)]).toEqual(["::1"]);
+  }, 60_000);
+
   test("an open without the egress service is refused by name before any client is built", async () => {
     const root = join(mkdtempSync(join(tmpdir(), "opcua-no-egress-")), "pki");
     SCRATCH.push(root);

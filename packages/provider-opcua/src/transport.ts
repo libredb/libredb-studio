@@ -9,8 +9,8 @@
  * transport ... Consumers that need a different transport ... pass a factory here"), which the client threads to the
  * secure channel of every dial, and `ClientTransportBase` is the class its own transports extend: its abstract
  * `connect` opens the socket and then drives the inherited HEL/ACK handshake. This class is `ClientTCP_transport`'s
- * `connect` with one change, the socket's `lookup`, so the handshake, the settings and every listener are the
- * library's.
+ * `connect` with two changes, the socket's `lookup` and the host and port read by the package's own endpoint reader
+ * (`endpointSocketTarget`), so the handshake, the settings and every listener are the library's.
  *
  * THE PROTECTED MEMBERS ARE PINNED. `_install_socket`, `_perform_HEL_ACK_transaction` and
  * `_install_post_connect_error_handler` are the members the library's own `ClientTCP_transport` and
@@ -29,13 +29,30 @@ import {
   ClientTransportBase,
   type IClientTransport,
   type IClientTransportFactory,
-  parseEndpointUrl,
   type TransportSettingsOptions,
 } from "node-opcua-transport";
+import { OPCUA_SCHEME } from "./constants";
 import { egressLookup } from "./egress";
+import { readEndpointUrl } from "./security";
 
-/** The port an endpoint URL without one names, as the library's own transport reads it. */
-const OPCUA_DEFAULT_TRANSPORT_PORT = 4840;
+/**
+ * The host and port a socket dials for `endpointUrl`: the ones the package's own endpoint reader reads
+ * (`readEndpointUrl`), so what the connection's rules were decided on is what is dialled. The library's own URL reader
+ * is not used: it drops a typed port 80 as the `http:` default, and it keeps an IPv6 literal's brackets, which no
+ * resolver answers. Here the brackets are stripped, so the socket is handed the address and the egress service is asked
+ * about that same spelling.
+ *
+ * The scheme is checked first, by the URL's own reading, so a protocol other than `opc.tcp:` keeps the transport's
+ * sentence naming it; the reader then refuses anything else it refuses, in its own words.
+ */
+export function endpointSocketTarget(endpointUrl: string): { readonly host: string; readonly port: number } {
+  const protocol = URL.canParse(endpointUrl) ? new URL(endpointUrl).protocol : undefined;
+  if (protocol !== undefined && protocol !== OPCUA_SCHEME) {
+    throw new Error(`The OPC UA transport dials ${OPCUA_SCHEME} only, and this endpoint names ${protocol}.`);
+  }
+  const { host, port } = readEndpointUrl(endpointUrl);
+  return { host: host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host, port };
+}
 
 /**
  * One dial's record: the refusal of the egress service that stopped it, if one did. A dial is one client: the
@@ -74,13 +91,8 @@ export class OpcuaEgressTransport extends ClientTransportBase {
     this.endpointUrl = endpointUrl;
     let socket: ReturnType<typeof createConnection>;
     try {
-      const endpoint = parseEndpointUrl(endpointUrl);
-      if (endpoint.protocol !== "opc.tcp:") {
-        throw new Error(`The OPC UA transport dials opc.tcp: only, and this endpoint names ${endpoint.protocol}.`);
-      }
-      const host = endpoint.hostname;
-      const port = Number.parseInt(endpoint.port ?? "", 10) || OPCUA_DEFAULT_TRANSPORT_PORT;
-      // The host exactly as the socket dials it, and the lookup the service answered for it.
+      const { host, port } = endpointSocketTarget(endpointUrl);
+      // The host exactly as the socket dials it, brackets stripped, and the lookup the service answered for it.
       const lookup = egressLookup(this.#service, host, (refusal) => this.#dial.refused(refusal));
       socket = createConnection({ host, port, timeout: this.timeout, lookup });
       socket.setNoDelay(false);

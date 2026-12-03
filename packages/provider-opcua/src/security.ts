@@ -74,7 +74,7 @@ export type OpcuaIdentityKind = "anonymous" | "username";
  * with the server's INTERNAL port. A client that reconnected to an advertised URL would be
  * redirected by the server; measured, this provider's dial makes zero DNS lookups of the
  * advertised host and opens one TCP connection, to the typed one, with a decoy listener never
- * touched.
+ * touched. The package's transport dials the host and port read here (transport.ts, `endpointSocketTarget`).
  */
 export function readEndpointUrl(raw: string): {
   host: string;
