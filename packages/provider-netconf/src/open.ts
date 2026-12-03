@@ -1,14 +1,17 @@
 /**
- * The composition root: a connection becomes a session.
+ * The composition root: a connection becomes a session, or a reader over one.
  *
- * Three things are joined here and nothing is decided: the egress rule and the host key check are the dial's, the
- * framing and the message matching are the session's, and the conversion of every failure into the class its scope
- * calls for is `failures.ts`'s. This function exists so that the join itself is testable.
+ * Four things are joined here and nothing is decided: the egress rule and the host key check are the dial's, the
+ * framing and the message matching are the session's, which request answers which question is the reader's, and the
+ * conversion of every failure into the class its scope calls for is `failures.ts`'s. These functions exist so that the
+ * join itself is testable.
  */
 import type { SocketEgress } from "@libredb/provider-sdk/calls";
 import type { NetconfConnection } from "./connection-options";
 import { dialNetconf, type SocketPort, type SshPort } from "./dial";
 import { asPackageError } from "./failures";
+import { DeviceReaderImpl } from "./reader";
+import type { XmlReaderPort } from "./reader-port";
 import { type Hello, NetconfSession, type SessionLimits } from "./session";
 import type { CallTime } from "./time";
 
@@ -74,6 +77,29 @@ export async function openNetconfSession(
     );
     return await NetconfSession.open(transport, limits, call.time);
   } catch (failure) {
+    throw asPackageError(failure, connection.device);
+  }
+}
+
+/**
+ * The console's reader: one session, and the YANG library read on it once (`DeviceReaderImpl.open`), under the call's
+ * time, every failure converted by `failures.ts` with the device named. From the moment the session exists a failure
+ * closes it before it is raised, rather than leave the device holding a channel open until its own idle timer runs:
+ * the device's session table is a shared resource, and a provider that leaks one entry per failed open is the provider
+ * that exhausts it.
+ */
+export async function openNetconfReader(
+  connection: NetconfConnection,
+  call: OpenCall,
+  ports: OpenPorts,
+  xml: XmlReaderPort,
+  limits: SessionLimits = NETCONF_SESSION_LIMITS,
+): Promise<DeviceReaderImpl> {
+  const { session, hello } = await openNetconfSession(connection, call, ports, limits);
+  try {
+    return await DeviceReaderImpl.open(session, xml, hello, call.time);
+  } catch (failure) {
+    await session.close(call.time).catch(() => {});
     throw asPackageError(failure, connection.device);
   }
 }

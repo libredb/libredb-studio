@@ -1,9 +1,10 @@
 /**
- * The composition root: a connection becomes a session, or fails without leaving anything open.
+ * The composition root: a connection becomes a session or a reader, or fails without leaving anything open.
  *
- * Every port is a fake, so the join is held without a device: that the dial is given what the connection says, that
- * the session is opened on the dial's transport, and that every failure leaves as the class its scope calls for, with
- * the device named.
+ * Every port is a fake, the parser included, so the join is held without a device: that the dial is given what the
+ * connection says, that the session is opened on the dial's transport, that the reader is opened on that session,
+ * that a failure after the session exists closes it, and that every failure leaves as the class its scope calls for,
+ * with the device named.
  */
 import { test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -11,9 +12,10 @@ import { readConnection } from "../../src/connection-options";
 import type { SocketPort, SshConnectOptions, SshPort } from "../../src/dial";
 import { fingerprintOf } from "../../src/hostkey";
 import { ConnectionError, DatabaseConfigError } from "../../src/kinds";
-import { NETCONF_SESSION_LIMITS, openNetconfSession } from "../../src/open";
+import { NETCONF_SESSION_LIMITS, openNetconfReader, openNetconfSession } from "../../src/open";
+import type { XmlElement, XmlReaderPort } from "../../src/reader-port";
 import type { Transport } from "../../src/session";
-import { expectBe, expectEqual, expectTruthy } from "../helpers/assertions";
+import { expectBe, expectEqual, expectRejects, expectTruthy } from "../helpers/assertions";
 import { PASS_THROUGH_EGRESS } from "../helpers/egress";
 import { untimed } from "../helpers/time";
 
@@ -92,6 +94,53 @@ function ports(over: { socketError?: unknown } = {}): { ports: { ssh: SshPort; s
 }
 
 const call = () => ({ egress: PASS_THROUGH_EGRESS, time: untimed() });
+
+function el(name: string, text?: string, children: XmlElement[] = []): XmlElement {
+  const base = { name, attributes: new Map<string, string>(), children, bindings: new Map<string, string>() };
+  return text === undefined ? base : { ...base, text };
+}
+
+const LIBRARY = el("rpc-reply", undefined, [
+  el("data", undefined, [
+    el("modules-state", undefined, [
+      el("module", undefined, [
+        el("name", "ietf-interfaces"),
+        el("namespace", "urn:x:if"),
+        el("conformance-type", "implement"),
+      ]),
+    ]),
+  ]),
+]);
+
+/** The parser, a fake: every message reads as the library, or every one is refused. */
+const xml = (over: { parseThrows?: boolean } = {}): XmlReaderPort => ({
+  parse: () => {
+    if (over.parseThrows) throw new Error("the parser refused this message");
+    return LIBRARY;
+  },
+});
+
+test("a connection and a credential become a reader, and the device's facts come back", async () => {
+  const { ports: p, seen } = ports();
+  const key = randomUUID();
+  const reader = await openNetconfReader(connection({ privateKey: key }), call(), p, xml());
+  expectEqual(seen.dialled, [{ host: "198.51.100.7", port: 830 }]);
+  expectBe(seen.connects[0]?.username, "ro-key");
+  expectBe(seen.connects[0]?.privateKey, key);
+  expectBe(reader.facts.sessionId, "4");
+  expectEqual(reader.facts.modules, ["ietf-interfaces"]);
+});
+
+test("a failure after the session is open closes the session", async () => {
+  const { ports: p, seen } = ports();
+  // The parser's own refusal has to be the one that comes out: a close that swallowed it and threw
+  // its own error would still "reject", and the test would pass while the cause was lost.
+  await expectRejects(
+    openNetconfReader(connection(), call(), p, xml({ parseThrows: true })),
+    /the parser refused this message/,
+  );
+  expectTruthy(seen.closed.count >= 1, "the session was left open after the reader failed");
+});
 
 test("the published session limits are what the dial and the session run under", async () => {
   const { ports: p, seen } = ports();
