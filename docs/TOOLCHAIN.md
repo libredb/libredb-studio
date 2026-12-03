@@ -150,7 +150,7 @@ As implemented (the first run surfaced ~1300 findings; the breakdown drove these
 - The `unicorn` plugin is NOT added (taste noise, same call as database). NOTE: an unknown rule key is a HARD
   error in oxlint (it exits 1), not a warning - `react/jsx-uses-react` does not exist and had to be removed;
   only `react/react-in-jsx-scope` is needed for the automatic runtime.
-- Scripts: `"lint:oxc": "oxlint"`, and `lint` runs oxlint first: `"lint": "oxlint && eslint ."`.
+- Scripts: `"lint:oxc": "oxlint"`, and `lint` runs oxlint first, then ESLint with the raised heap described under "CI and pre-commit integration": `"lint": "oxlint && NODE_OPTIONS=\"--max-old-space-size=6144 $NODE_OPTIONS\" eslint . && node scripts/only-check.mjs"`.
 
 ## Phase 3 - typescript-eslint + ESLint (Strategy A: keep Next, layer oxlint)
 
@@ -327,6 +327,7 @@ hook (`.claude/settings.json`) runs `lint && typecheck && test && build` and now
 and the type-aware layer via `bun run lint`.
 In every workflow, the type check, `next build` and the Playwright runs whose first server builds run Node with `NODE_OPTIONS=--max-old-space-size=6144`, as the release payload build has since #1535, because `tsconfig.json` takes every TypeScript file, tests included, and that program peaks within tens of MB of Node's default heap of about 4 GB on a GitHub runner (`tests/unit/ci-node-heap.test.ts`).
 The `typecheck` and `build` scripts in `package.json` set the same heap themselves, as `NODE_OPTIONS="--max-old-space-size=6144 $NODE_OPTIONS"` with any caller's options after it, because a cold local run with no `tsconfig.tsbuildinfo` aborted `tsc --noEmit` with `JavaScript heap out of memory` at the 4288 MiB default (measured 2026-11-02 on node v24.22.1), and `next build` type-checks in a worker that takes its heap from `NODE_OPTIONS`, so the workflow settings above are now redundant but kept.
+The `lint` script gives ESLint the same heap, as `NODE_OPTIONS="--max-old-space-size=6144 $NODE_OPTIONS" eslint .`, because the type-aware layer builds the same TypeScript program through `projectService`: a whole-tree `eslint .` peaked at 3,905 MiB of used heap against the 4288 MiB default (measured 2026-12-03 on node v24.22.1), and ESLint ran out of memory in the lint step of two pull requests' GitHub runs that day.
 
 `bun run lint` ends with one more step, added after the phases above: `node scripts/only-check.mjs`, the
 focused-test guard from #979, also reachable on its own as `bun run only:check`. A committed `.only` makes bun
