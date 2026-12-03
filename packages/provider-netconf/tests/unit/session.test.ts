@@ -268,9 +268,9 @@ test("the reader port refuses a DOCTYPE, which RFC 6241 3.2 forbids in NETCONF c
  * sentences serve a person reading one and serve nothing that branches on the field, so the four
  * were separated only by prose. They are answered differently: a deadline asks for patience or a
  * longer one; a device offering no base version this client speaks cannot be used at all, which is
- * compatibility rather than misbehaviour; a request already in flight is THIS PROVIDER'S defect and
- * has no business wearing a word that describes the device; and a reply NETCONF does not allow is
- * the device.
+ * compatibility rather than misbehaviour; a failure the session does not classify is THIS PROVIDER'S
+ * defect and has no business wearing a word that describes the device; and a reply NETCONF does not
+ * allow is the device.
  *
  * The last of those is the fourth scope of the error rules: our own defect is never dressed as a
  * fact about the device. A reason code was breaking that rule while every sentence stayed true.
@@ -288,20 +288,20 @@ test("a deadline, an incompatibility, our own defect and a device fault end with
   expectTruthy(refused instanceof NetconfSessionError);
   expectBe(refused.end.reason, "incompatible");
 
-  const busy = new FakeTransport();
-  const opened = NetconfSession.open(busy, limits, untimed());
-  busy.send(helloWith([BASE10]));
-  const { session } = await opened;
-  // The first request is held and ended here, not left to its own 500 ms deadline: unawaited, it
-  // rejected after the test's own checks on a loaded macOS runner and failed the test there.
-  const first = session.request({ operation: "get" }, untimed()).catch((e: unknown) => e);
-  const second = await session.request({ operation: "get" }, untimed()).catch((e: unknown) => e);
-  expectTruthy(second instanceof NetconfSessionError);
-  expectBe(second.end.reason, "internal", "our own defect must not wear a word about the device");
-  busy.drop();
-  const dropped = await first;
-  expectTruthy(dropped instanceof NetconfSessionError);
-  expectBe(dropped.end.reason, "closed-by-peer");
+  // Our own defect, planted: a failure the session does not classify, here the client hello's write throwing. It
+  // reaches the caller as itself, never dressed as a session ending that describes the device.
+  const planted = new (class extends FakeTransport {
+    override write(text: string): void {
+      if (text.includes("<hello")) throw new Error("planted");
+      super.write(text);
+    }
+  })();
+  const plantedOpen = NetconfSession.open(planted, limits, untimed());
+  planted.send(helloWith([BASE10]));
+  const defect = await plantedOpen.catch((e: unknown) => e);
+  expectBe(defect instanceof NetconfSessionError, false, "our own defect must not wear a word about the device");
+  expectBe((defect as Error).message, "planted");
+  expectBe(planted.closedByUs, true);
 
   // The REQUEST deadline as well as the hello one: they are two paths with one meaning, and a test
   // that held only the first left the second free to drift back. A planted mutation did exactly
@@ -650,4 +650,76 @@ test("a late reply to a request whose wait ended is discarded by its message-id,
   transport.send(`<rpc-reply message-id="1"><data/></rpc-reply>${EOM}`);
   await expectRejects(fifth, /answered request 5 with another request's message-id/);
   expectBe(transport.closes, 1);
+});
+
+/**
+ * One request on the wire at a time, and the next one waits its turn rather than being refused. Studio's host reads a
+ * NETCONF connection's tree on the editor's session and sends the tree's, the Keys panel's and the console's calls as
+ * they come, so a refusal of the second one cost the reader the read they asked for (measured on a served Studio: the
+ * console's first read after connecting was refused while the tree's inventory held the session).
+ */
+async function openedSession(transport: FakeTransport) {
+  const opening = NetconfSession.open(transport, limits, untimed());
+  transport.send(helloWith([BASE10]));
+  return (await opening).session;
+}
+
+/** The requests written after the client hello. */
+const rpcs = (transport: FakeTransport): string[] => transport.written.filter((text) => text.includes("<rpc "));
+
+test("a request made while another is in flight waits its turn, and each is answered its own reply", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const first = session.request({ operation: "get" }, untimed());
+  const second = session.request({ operation: "get-config", source: "running" }, untimed());
+  expectBe(rpcs(transport).length, 1, "the second request was sent while the first was in flight");
+  transport.send(`<rpc-reply message-id="1"><data>one</data></rpc-reply>${EOM}`);
+  expectMatch(await first, /one/);
+  expectBe(rpcs(transport).length, 2, "the second request was not sent after the first was answered");
+  expectMatch(rpcs(transport)[1] ?? "", /message-id="2"/);
+  transport.send(`<rpc-reply message-id="2"><data>two</data></rpc-reply>${EOM}`);
+  expectMatch(await second, /two/);
+});
+
+test("a request stopped while it waits its turn sends nothing and answers cancelled, and the one after it is sent", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const first = session.request({ operation: "get" }, untimed());
+  const call = manualCall(60_000);
+  const stopped = session.request({ operation: "get" }, call.time).catch((e: unknown) => e);
+  const third = session.request({ operation: "get" }, untimed());
+  call.stop();
+  expectTruthy((await stopped) instanceof CancelledError);
+  transport.send(`<rpc-reply message-id="1"><data/></rpc-reply>${EOM}`);
+  await first;
+  expectBe(rpcs(transport).length, 2, "the stopped request was sent");
+  transport.send(`<rpc-reply message-id="2"><data>third</data></rpc-reply>${EOM}`);
+  expectMatch(await third, /third/);
+});
+
+test("a request whose call runs out of time while it waits its turn answers timeout and sends nothing", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const first = session.request({ operation: "get" }, untimed());
+  const call = manualCall(50);
+  const waiting = session.request({ operation: "get" }, call.time).catch((e: unknown) => e);
+  call.setNow(1_000_000 + 50);
+  for (const timer of call.timers.filter((armed) => armed.armed)) timer.fire();
+  expectTruthy((await waiting) instanceof TimeoutError);
+  transport.send(`<rpc-reply message-id="1"><data/></rpc-reply>${EOM}`);
+  await first;
+  expectBe(rpcs(transport).length, 1, "the timed-out request was sent");
+});
+
+test("a session that ends answers every request waiting its turn with its ending", async () => {
+  const transport = new FakeTransport();
+  const session = await openedSession(transport);
+  const first = session.request({ operation: "get" }, untimed()).catch((e: unknown) => e);
+  const second = session.request({ operation: "get" }, untimed()).catch((e: unknown) => e);
+  transport.drop();
+  for (const answer of [await first, await second]) {
+    expectTruthy(answer instanceof NetconfSessionError);
+    expectBe((answer as NetconfSessionError).end.reason, "closed-by-peer");
+  }
+  expectEqual(rpcs(transport).length, 1);
 });

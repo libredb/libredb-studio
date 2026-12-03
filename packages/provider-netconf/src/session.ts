@@ -58,8 +58,8 @@ export interface SessionLimits extends FrameLimits {
  * MEASURED: `protocol` was produced at nine places with seven different sentences, and three of
  * them are answered differently by whoever reads them. A deadline asks for patience or a longer
  * one. A device that offers no base version this client speaks cannot be used at all, which is a
- * fact about compatibility rather than about behaviour. And "a request is already in flight" is
- * THIS PROVIDER'S OWN defect, which has no business wearing the same word as a device's protocol
+ * fact about compatibility rather than about behaviour. And a failure the session does not classify
+ * is THIS PROVIDER'S OWN defect, which has no business wearing the same word as a device's protocol
  * fault: the fourth scope of section 11.2 says a defect of ours is never dressed as a fact about
  * the device, and that rule was being broken by a reason code while every sentence stayed correct.
  *
@@ -273,6 +273,12 @@ interface Pending {
   settle(): void;
 }
 
+/** A request waiting its turn: `start` sends it, `fail` answers it before anything was sent. */
+interface Turn {
+  start(): void;
+  fail(error: Error): void;
+}
+
 /** Whether `error` is a call's own stop, the timeout of its deadline or its caller's cancel, rather than an ending. */
 function isStop(error: unknown): error is TimeoutError | CancelledError {
   return error instanceof TimeoutError || error instanceof CancelledError;
@@ -289,6 +295,8 @@ export class NetconfSession {
    * side sent.
    */
   private readonly abandoned = new Set<string>();
+  /** The requests made while another was in flight, in the order they were made, each sent when its turn comes. */
+  private readonly waiting: Turn[] = [];
   private ended: SessionEnd | null = null;
   private helloWaiter: { resolve(message: string): void; reject(error: Error): void } | null = null;
   /** Settles the hello wait with `error` and ends the session as closed by this side, for a stop of the opening call. */
@@ -415,12 +423,74 @@ export class NetconfSession {
    */
   request(request: NetconfRequest, time: CallTime): Promise<string> {
     if (this.ended) return Promise.reject(new NetconfSessionError(this.ended));
-    if (this.pending) {
-      // One request at a time. Netopeer2 answers pipelined requests in order, measured, but a
-      // single outstanding request is what makes the message-id rule enforceable rather than
-      // advisory.
-      return Promise.reject(new NetconfSessionError({ reason: "internal", detail: "a request is already in flight" }));
+    // One request on the wire at a time, which is what makes the message-id rule enforceable rather than advisory
+    // (Netopeer2 answers pipelined requests in order, measured). A request made while another is in flight waits its
+    // turn, in the order requests were made, rather than being refused: the host sends a connection's tree, Keys panel
+    // and console calls on this one session as they come.
+    if (this.pending || this.waiting.length > 0) return this.awaitTurn(request, time);
+    return this.send(request, time);
+  }
+
+  /**
+   * Waits for the requests ahead of this one, then sends it. While it waits nothing is sent for it: a stop of its call
+   * answers cancelled and its call's deadline answers timeout, and a wait longer than one request's cap answers the
+   * session's deadline, each before anything is sent; a session that ends answers it with its ending.
+   */
+  private awaitTurn(request: NetconfRequest, time: CallTime): Promise<string> {
+    let wait: ReturnType<typeof waitFor>;
+    try {
+      wait = waitFor(this.limits.requestMs, time, "read");
+    } catch (stopped) {
+      return Promise.reject(stopped);
     }
+    return new Promise<string>((resolve, reject) => {
+      let disarm = (): void => {};
+      let onAbort = (): void => {};
+      const leave = (): void => {
+        disarm();
+        time.signal.removeEventListener("abort", onAbort);
+        const at = this.waiting.indexOf(turn);
+        if (at !== -1) this.waiting.splice(at, 1);
+      };
+      const turn: Turn = {
+        start: () => {
+          leave();
+          try {
+            this.send(request, time).then(resolve, reject);
+          } catch (refused) {
+            // A body the framing refuses throws before anything is sent; the next turn is taken all the same.
+            reject(refused);
+          }
+        },
+        fail: (error) => {
+          leave();
+          reject(error);
+        },
+      };
+      disarm = time.schedule(wait.ms, () =>
+        turn.fail(
+          wait.byCall
+            ? new TimeoutError(callDeadlineSentence("read"))
+            : new NetconfSessionError({
+                reason: "deadline",
+                detail: "the device did not answer the request before this one within the deadline",
+              }),
+        ),
+      );
+      onAbort = () => turn.fail(stoppedError(time, "read"));
+      time.signal.addEventListener("abort", onAbort, { once: true });
+      this.waiting.push(turn);
+    });
+  }
+
+  /** Starts the requests waiting their turn, in order, while none is in flight and the session is open. */
+  private nextTurn(): void {
+    while (!this.pending && !this.ended && this.waiting.length > 0) this.waiting[0]?.start();
+  }
+
+  /** Sends one request now: none is in flight. */
+  private send(request: NetconfRequest, time: CallTime): Promise<string> {
+    if (this.ended) return Promise.reject(new NetconfSessionError(this.ended));
     let wait: ReturnType<typeof waitFor>;
     try {
       wait = waitFor(this.limits.requestMs, time, "read");
@@ -442,6 +512,7 @@ export class NetconfSession {
         this.pending = null;
         this.abandoned.add(String(messageId));
         reject(error);
+        this.nextTurn();
       };
       disarm = time.schedule(wait.ms, () =>
         ended(
@@ -536,6 +607,7 @@ export class NetconfSession {
     pending.settle();
     this.pending = null;
     pending.resolve(message);
+    this.nextTurn();
   }
 
   /**
@@ -556,6 +628,7 @@ export class NetconfSession {
       this.pending = null;
       pending.reject(new NetconfSessionError(end));
     }
+    for (const turn of [...this.waiting]) turn.fail(new NetconfSessionError(end));
     this.transport.close();
   }
 }
