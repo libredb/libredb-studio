@@ -39,12 +39,23 @@ const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
 
 /** Serves the built bundle's first open from a local gRPC server. */
 const NODE_RUNTIME_TEST = "tests/integration/node-runtime.test.ts";
-const GRPC_IMPORTERS: readonly string[] = [ADAPTER_TEST, EGRESS_TEST, NODE_RUNTIME_TEST];
-const PROTO_LOADER_IMPORTERS: readonly string[] = [GENERATOR, DESCRIPTOR, DESCRIPTOR_TEST, ADAPTER];
+/** The raw seeder, the one writer to the fixture servers, over grpc-js and the vendored client proto. */
+const RAW_SEEDER = "tests/live/oxia-seed-raw.ts";
+/** The agent boundary probe, which drives grpc-js over the descriptor against the two servers its run.sh starts. */
+const BOUNDARY_PROBE = "tests/live/oxia-agent-boundary.ts";
+const GRPC_IMPORTERS: readonly string[] = [ADAPTER_TEST, EGRESS_TEST, NODE_RUNTIME_TEST, RAW_SEEDER, BOUNDARY_PROBE];
+const PROTO_LOADER_IMPORTERS: readonly string[] = [
+  GENERATOR,
+  DESCRIPTOR,
+  DESCRIPTOR_TEST,
+  ADAPTER,
+  RAW_SEEDER,
+  BOUNDARY_PROBE,
+];
 /** The SDK's gRPC entry imports grpc-js, so a module of the package that imports it is on the driver's side. */
 const SDK_GRPC_IMPORTERS: readonly string[] = [ADAPTER, CONNECTION];
 const PROTOBUFJS_IMPORTERS: readonly string[] = [GENERATOR];
-const DESCRIPTOR_IMPORTERS: readonly string[] = [DESCRIPTOR_TEST, ADAPTER];
+const DESCRIPTOR_IMPORTERS: readonly string[] = [DESCRIPTOR_TEST, ADAPTER, BOUNDARY_PROBE];
 const GENERATOR_IMPORTERS: readonly string[] = [DESCRIPTOR_TEST];
 /** The driver's side, and the modules that may value-import it: the wire, and the driver's side itself. */
 const DRIVER_SIDE: readonly string[] = [ADAPTER, CONNECTION];
@@ -287,8 +298,15 @@ describe("the import lists hold, among the files this guard holds (SB1-2.4 rule 
     ]);
   });
 
+  test("the raw seeder that stops importing grpc-js or the proto loader fails by name", () => {
+    const emptied = replaced(RAW_SEEDER, "export {};\n");
+    for (const name of ["@grpc/grpc-js importers", "@grpc/proto-loader importers"]) {
+      expect(findings(ruleNamed(name), emptied)).toEqual([`${name}: ${RAW_SEEDER} is named and no longer qualifies`]);
+    }
+  });
+
   test("a planted tests/live/ file of the package that loads grpc-js fails by name", () => {
-    const path = "tests/live/oxia-evidence.ts";
+    const path = "tests/live/oxia-stray.ts";
     expect(
       findings(ruleNamed("@grpc/grpc-js importers"), replaced(path, 'import * as grpc from "@grpc/grpc-js";\n')),
     ).toEqual([`@grpc/grpc-js importers: ${path} is not named`]);

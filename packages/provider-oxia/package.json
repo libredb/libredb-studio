@@ -11,7 +11,10 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "descriptor": "node scripts/generate-oxia-descriptor.mjs"
+    "descriptor": "node scripts/generate-oxia-descriptor.mjs",
+    "live:oxia": "bun tests/live/oxia-live.ts",
+    "seed:raw": "bun tests/live/oxia-seed-raw.ts",
+    "evidence:agent-boundary": "bash tests/fixtures/oxia/0.18.0/agent-boundary/run.sh"
   },
   "devDependencies": {
     "@grpc/grpc-js": "1.14.7",

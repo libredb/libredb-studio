@@ -74,7 +74,7 @@ describe("the manifest", () => {
     expect(engine?.connection.credentialWarnings.map((warning) => warning.kind)).toEqual(["jwt"]);
   });
 
-  test("the grants equal the legacy register row, but the digest of the package's own language data and its reason", () => {
+  test("the grants equal the legacy register row, and the reasons but the decidesAlone reader, but the digest of the package's own language data and its reason", () => {
     const stated = engine?.grants;
     if (stated === undefined || engine?.statementLanguageData == null)
       throw new Error("The manifest states no grants or no language data.");
@@ -86,9 +86,16 @@ describe("the manifest", () => {
       .digest("hex");
     expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
-    // The reasons are the legacy row's, and the digest's own reason names what its review covered.
+    // The reasons are the legacy row's but one: decidesAlone names the package's confirmation reader, which Studio's gate
+    // calls on its server, where the legacy reason named the legacy provider's guard.ts. The digest's own reason names
+    // what its review covered.
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons as never);
+    expect(reasons).toEqual({
+      ...legacyRow.reasons,
+      decidesAlone:
+        "Studio's confirmation gate reads an oxia client command on its server with the package's confirmation reader (src/confirmation.ts), which runs the parser the console runs (src/cli/guard.ts), and v1 only reads (O10, C17).",
+    });
+    expect(legacyRow.reasons.decidesAlone).toContain("guard.ts");
     expect(reviewed).toStartWith(
       "Oxia: the provider's gRPC stub holds only GetShardAssignments, Read, List, RangeScan",
     );

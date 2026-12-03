@@ -1,7 +1,10 @@
 # Oxia captures
 
-Each JSON file under a set directory is one named read-only run of `tests/live/oxia-live-support.ts`, recorded against a live compose fixture by `tests/live/oxia-evidence.ts` through the real provider and adapter.
-No file here is written by hand: the harness writes every capture and this README, and `tests/integration/db/oxia-provider.test.ts` replays each capture and holds it by the digest below.
+Each JSON file under a set directory is one named read-only run of Studio's `tests/live/oxia-live-support.ts`, recorded against a live compose fixture by Studio's `tests/live/oxia-evidence.ts` through the legacy provider and adapter.
+That writer drove the legacy provider class, so it was deleted with it when Studio began serving Oxia from this package; it and its support module are in the repository's history at commit 56e22a764.
+The captures are frozen: no file here is written by hand, and none is written again until a writer over this package's record is added with a new server version.
+The command column below is the legacy writer's, as it ran from the repository's root.
+`tests/integration/oxia-provider.test.ts` replays each capture and holds it by the digest below.
 
 | Set | Image | Digest | Captured | Command |
 |---|---|---|---|---|

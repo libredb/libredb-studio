@@ -18,7 +18,6 @@ export interface LegacyLanguageFamilies {
   readonly mongo: MongoFamily;
   readonly netconfrpc: ModuleLanguageFamily<"netconfrpc">;
   readonly opcuaread: ModuleLanguageFamily<"opcuaread">;
-  readonly oxiacli: ModuleLanguageFamily<"oxiacli">;
   readonly promql: ModuleLanguageFamily<"promql">;
   readonly rediscli: ModuleLanguageFamily<"rediscli">;
   readonly s3api: ModuleLanguageFamily<"s3api">;

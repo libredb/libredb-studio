@@ -34,7 +34,6 @@ import { libredbkvAgentReadInput } from "./libredbkv-admission";
 import { mongoAgentReadInput } from "./mongo-admission";
 import { rediscliAgentReadInput } from "./rediscli-admission";
 import { etcdctlAgentReadInput } from "./etcdctl-admission";
-import { oxiacliAgentReadInput } from "./oxiacli-admission";
 import { s3apiAgentReadInput } from "./s3api-admission";
 import { fsqueryAgentReadInput } from "./fsquery-admission";
 import { snmpgetAgentReadInput } from "./snmpget-admission";
@@ -528,41 +527,6 @@ const etcdctlQueryReadDescriptor: RegistrableOperationDescriptor = {
   },
 };
 
-const OXIACLI_READ_BOUNDARY =
-  "Oxia: the provider's closed table of metadata reads (agent-statement.ts), read with the editor's own oxia command " +
-  "parser and sent over the gRPC stub, which holds only GetShardAssignments, Read, List and RangeScan: the shard map " +
-  "of the connection's own namespace, one EQUAL get with no partition key, index or comparison for one key the " +
-  "request names, and a List of the whole namespace, counted in Studio; a count over a range or prefix the request " +
-  "names is refused, since narrower counts would reveal key names. Oxia has no authorization, so no " +
-  "principal can be proved and the table is the boundary: no write, delete, session, notification, sequence or other " +
-  "namespace is reachable. Key names and stored values are withheld: nothing lists keys or reads a value, every " +
-  "answer is projected to names, counts and sizes (agent-metadata-read.ts), an Oxia failure is worded by its " +
-  "category alone, and a key count past the row budget or a result past the byte budget is refused, never truncated.";
-
-/**
- * One Oxia metadata read the model wrote, on an `oxia` connection.
- *
- * R1 on a structural boundary: the table can name no write and no read of a key name or value, over a stub that holds
- * only reads. Its own id, and not a widened `sql.query.read`, so the SQL contract and its audit action stay exactly what
- * they were.
- */
-const oxiacliQueryReadDescriptor: RegistrableOperationDescriptor = {
-  id: "oxiacli.query.read",
-  riskClass: 1,
-  accessLevel: "data-read",
-  requiredCapabilities: [],
-  resourceCost: "heavy",
-  supportsDryRun: false,
-  requiresApproval: false,
-  modelStatement: true,
-  inputSchema: oxiacliAgentReadInput,
-  verification: {
-    reviewedBy: "Oxia agent execution design review",
-    boundary: OXIACLI_READ_BOUNDARY,
-    verifiedOn: "2026-10-30",
-  },
-};
-
 const S3API_READ_BOUNDARY =
   "S3: the provider's structural closed table, read with the console's own parser: one read of a closed table of six " +
   "metadata reads (the bucket listing, one bucket's head, location and versioning, one whole bucket's object count " +
@@ -1030,7 +994,6 @@ const MODULE_DESCRIPTORS: readonly RegistrableOperationDescriptor[] = Object.fre
   cypherQueryReadDescriptor,
   rediscliQueryReadDescriptor,
   etcdctlQueryReadDescriptor,
-  oxiacliQueryReadDescriptor,
   s3apiQueryReadDescriptor,
   fsqueryQueryReadDescriptor,
   snmpgetQueryReadDescriptor,

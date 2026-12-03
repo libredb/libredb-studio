@@ -22,7 +22,6 @@ import {
   Db2Icon,
   Neo4jIcon,
   InfluxDBIcon,
-  OxiaIcon,
   DatabendIcon,
   BigQueryIcon,
   S3Icon,
@@ -141,10 +140,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // The first hue with no identity `-alt` before it whose `-alt` step clears the separation test, which is why
   // `violet` joined IDENTITY_ALTS in tests/unit/theme-accent-contrast.test.ts with this entry (InfluxDB spec K-D4).
   influxdb3: branded(CONNECTION_FORM.influxdb3, InfluxDBIcon, "text-hue-violet-alt"),
-  // A mark drawn for Studio, never Oxia's logo (DECISIONS O16).
-  // `hue-orange` is Couchbase's; its `-alt` step joins IDENTITY_ALTS with this entry, measured in
-  // tests/unit/theme-accent-contrast.test.ts next to InfluxDB's `purple-alt` and `violet-alt` (O16, O17).
-  oxia: branded(CONNECTION_FORM.oxia, OxiaIcon, "text-hue-orange-alt"),
   // Databend's published icon in its own colours, at the Databend team's request (databendlabs/databend-docs#3512).
   // `hue-red` is Oracle's; its `-alt` step joins IDENTITY_ALTS with this entry, the first of the hues with no
   // identity `-alt` to clear tests/unit/theme-accent-contrast.test.ts. The icon has fixed fills, so this class no

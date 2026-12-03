@@ -21,7 +21,6 @@ import { NETCONF_SERVER_OVERLAY } from "@/lib/agent/languages/netconfrpc/engines
 import { OPCUA_SERVER_OVERLAY } from "@/lib/agent/languages/opcuaread/engines/opcua";
 import { OPENSEARCH_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/opensearch";
 import { ORACLE_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/oracle";
-import { OXIA_SERVER_OVERLAY } from "@/lib/agent/languages/oxiacli/engines/oxia";
 import { POSTGRES_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/postgres";
 import { PROMETHEUS_SERVER_OVERLAY } from "@/lib/agent/languages/promql/engines/prometheus";
 import { REDIS_SERVER_OVERLAY } from "@/lib/agent/languages/rediscli/engines/redis";
@@ -51,7 +50,6 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   opcua: Object.freeze({ ...OPCUA_SERVER_OVERLAY }),
   opensearch: Object.freeze({ ...OPENSEARCH_SERVER_OVERLAY }),
   oracle: Object.freeze({ ...ORACLE_SERVER_OVERLAY }),
-  oxia: Object.freeze({ ...OXIA_SERVER_OVERLAY }),
   postgres: Object.freeze({ ...POSTGRES_SERVER_OVERLAY }),
   prometheus: Object.freeze({ ...PROMETHEUS_SERVER_OVERLAY }),
   redis: Object.freeze({ ...REDIS_SERVER_OVERLAY }),

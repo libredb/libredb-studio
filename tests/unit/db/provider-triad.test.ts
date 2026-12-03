@@ -131,6 +131,27 @@ test("weaviate lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "weaviateapi"))).toBe(false);
 });
 
+test("oxia lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-oxia", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["oxia", "oxiacli"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("oxia");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["oxia"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "oxia")).toMatchObject({
+    type: "oxia",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "oxiacli"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "oxiacli"))).toBe(false);
+});
+
 test("qdrant lives in the package layout with its language as data", () => {
   const manifest = JSON.parse(
     readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-qdrant", "libredb-provider.json"), "utf8"),

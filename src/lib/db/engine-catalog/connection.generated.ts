@@ -47,7 +47,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   opcua: Object.freeze(["host", "user", "password", "securityMode", "serverCertificateThumbprint"] as const),
   opensearch: Object.freeze(["host", "port", "user", "password"] as const),
   oracle: Object.freeze(["host", "port", "user", "password", "database", "serviceName"] as const),
-  oxia: Object.freeze(["host", "port", "password", "database", "dataServers", "allowInsecureAuth"] as const),
   postgres: Object.freeze(["host", "port", "user", "password", "database"] as const),
   prometheus: Object.freeze(["host", "port", "user", "password"] as const),
   redis: Object.freeze(["host", "port", "user", "password", "database"] as const),
@@ -161,21 +160,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   ] as const),
   opensearch: Object.freeze([] as const),
   oracle: Object.freeze([] as const),
-  oxia: Object.freeze([
-    Object.freeze({
-      name: "dataServers",
-      class: "identity",
-      cacheKey: true,
-      resolvable: true,
-      fingerprint: false,
-      agentIdentity: true,
-      dialog: Object.freeze({
-        control: Object.freeze({ kind: "text", typing: "unchecked", monospace: true, numeric: false }),
-        save: "typed",
-        icon: "server",
-      }),
-    }),
-  ] as const),
   postgres: Object.freeze([] as const),
   prometheus: Object.freeze([] as const),
   redis: Object.freeze([] as const),
@@ -235,7 +219,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   }),
   opensearch: null,
   oracle: null,
-  oxia: null,
   postgres: null,
   prometheus: null,
   redis: null,
@@ -277,7 +260,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
       "OpenSearch does not accept API key authentication. Elasticsearch publishes Authorization: ApiKey; nothing here has measured whether OpenSearch's security plugin accepts that scheme, so the pair is refused rather than sent as Basic or as a guessed header.",
   }),
   oracle: Object.freeze({}),
-  oxia: Object.freeze({ user: "Oxia has no user name: clear User. A bearer token goes under Token." }),
   postgres: Object.freeze({}),
   prometheus: Object.freeze({}),
   redis: Object.freeze({}),
@@ -313,15 +295,6 @@ export const BUNDLED_CREDENTIAL_WARNINGS = Object.freeze({
       kind: "no-secret",
       message:
         "An InfluxDB 3 server started with --without-auth accepts any token or none, so a read-only seed without a token promises a boundary the server does not keep.",
-    }),
-  ] as const),
-  oxia: Object.freeze([
-    Object.freeze({
-      kind: "jwt",
-      noExp: true,
-      access: Object.freeze([] as const),
-      message:
-        "This token declares no expiry, so it stays valid until the identity provider's signing key changes, and Oxia has no authorization, so it reads and writes every namespace. Prefer a token with an expiry.",
     }),
   ] as const),
   s3: Object.freeze([

@@ -158,7 +158,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     paging: LIMIT_OFFSET,
     pagesWithOffset: true,
   },
-  oxia: null,
   databend: null,
   s3: null,
   kubernetes: null,

@@ -26,7 +26,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   opcua: Object.freeze({ location: "external", connectBudgetMs: null }),
   opensearch: Object.freeze({ location: "external", connectBudgetMs: null }),
   oracle: Object.freeze({ location: "external", connectBudgetMs: null }),
-  oxia: Object.freeze({ location: "external", connectBudgetMs: null }),
   postgres: Object.freeze({ location: "external", connectBudgetMs: null }),
   prometheus: Object.freeze({ location: "external", connectBudgetMs: null }),
   redis: Object.freeze({ location: "external", connectBudgetMs: null }),

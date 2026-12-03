@@ -66,7 +66,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["oracle://"] as const) }),
     seedCheck: null,
   }),
-  oxia: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   postgres: Object.freeze({
     scheme: "postgres",
     urlTls: "urlTls",

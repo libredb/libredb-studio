@@ -1898,12 +1898,13 @@ services:
   # profiles: `oxia-natural` (two standalone servers that sort keys naturally), `oxia-017` (the
   # same seed on the 0.17 line), `oxia-auth` (TLS and an OIDC token) and `oxia-cluster` (a
   # coordinator and three data servers, for the dial policy). Keys the CLI cannot write are
-  # added by hand with tests/live/oxia-seed-raw.ts. The scripts, the seeded keys and the
-  # certificates are described in docker/oxia/README.md.
+  # added by hand with the provider package's raw seeder (`bun run seed:raw` in
+  # packages/provider-oxia). The scripts, the seeded keys and the certificates are described in
+  # packages/provider-oxia/tests/fixtures/docker/README.md.
   # ---------------------------------------------------------------------------------------
   oxia:
     # Pinned to the exact build the provider is verified against, by tag and by digest: the
-    # captures under tests/fixtures/oxia and the provider's error texts are claims about
+    # captures under packages/provider-oxia/tests/fixtures/oxia and the provider's error texts are claims about
     # 0.16.10, not about Oxia in general. The 0.17 line has its own fixture, oxia-017.
     image: oxia/oxia:0.16.10@sha256:da5133e862715b2ea03aada42593d0cb16b7b079bbba2035f82b870a3ccfb322
     container_name: libredb-oxia
@@ -1943,7 +1944,7 @@ services:
       retries: 3
     # Bounded at the maintainer's request, as the Kafka fixtures are; no swap past it. A seeded
     # 0.17.1 server measured 217 MiB and a seeded 0.16.10 server 101 MiB, so 1G leaves room for
-    # the 17 MiB value's WAL and the 20,000 bulk keys of tests/live/oxia-seed-raw.ts.
+    # the 17 MiB value's WAL and the 20,000 bulk keys of the package's raw seeder.
     deploy:
       resources:
         limits:
@@ -1952,7 +1953,7 @@ services:
     memswap_limit: 1G
 
   oxia-seed:
-    # One-shot seed through the Oxia CLI of the server's own image (docker/oxia/seed.sh). It
+    # One-shot seed through the Oxia CLI of the server's own image (packages/provider-oxia/tests/fixtures/docker/seed.sh). It
     # wipes the namespace first, so it may run again on a seeded server.
     image: oxia/oxia:0.16.10@sha256:da5133e862715b2ea03aada42593d0cb16b7b079bbba2035f82b870a3ccfb322
     container_name: libredb-oxia-seed
@@ -1961,7 +1962,7 @@ services:
       oxia:
         condition: service_healthy
     volumes:
-      - ./docker/oxia:/seed:ro
+      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
     entrypoint: ["sh", "/seed/seed.sh", "oxia:6648", "full"]
     <<: &oxia-one-shot-limits
       deploy:
@@ -2044,7 +2045,7 @@ services:
       oxia-natural-blind:
         condition: service_healthy
     volumes:
-      - ./docker/oxia:/seed:ro
+      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
     entrypoint: ["sh", "-c", "sh /seed/seed.sh oxia-natural:6648 small && sh /seed/seed.sh oxia-natural-blind:6648 blind"]
     <<: *oxia-one-shot-limits
 
@@ -2052,7 +2053,8 @@ services:
 
   oxia-017:
     # The same server and seed on 0.17.1, pinned by digest: the line the provider doc
-    # recommends, and the captures under tests/fixtures/oxia/0.17.1 are claims about it.
+    # recommends, and the captures under packages/provider-oxia/tests/fixtures/oxia/0.17.1 are
+    # claims about it.
     # Profile-gated:
     #   docker compose -f database-compose.yml --profile oxia-017 up -d --wait oxia-017
     #   docker compose -f database-compose.yml --profile oxia-017 up oxia-017-seed
@@ -2096,7 +2098,7 @@ services:
       oxia-017:
         condition: service_healthy
     volumes:
-      - ./docker/oxia:/seed:ro
+      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
     entrypoint: ["sh", "/seed/seed.sh", "oxia-017:6648", "full"]
     <<: *oxia-one-shot-limits
 
@@ -2104,7 +2106,7 @@ services:
 
   oxia-auth-certs:
     # Generates a throwaway CA, the server certificate, a client pair, the JWT key pair and the
-    # tokens into a named volume at first start (docker/oxia/certs.sh), so no certificate, key
+    # tokens into a named volume at first start (packages/provider-oxia/tests/fixtures/docker/certs.sh), so no certificate, key
     # or token is ever committed.
     image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
     container_name: libredb-oxia-auth-certs
@@ -2112,7 +2114,7 @@ services:
     restart: "no"
     volumes:
       - oxia-auth-material:/certs
-      - ./docker/oxia:/seed:ro
+      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
     entrypoint: ["sh", "/seed/certs.sh", "/certs"]
     deploy:
       resources:
@@ -2148,7 +2150,7 @@ services:
       - "127.0.0.1:6678:6678"
     volumes:
       - oxia-auth-material:/certs:ro
-      - ./docker/oxia:/seed:ro
+      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
     environment:
       GOMEMLIMIT: 900MiB
     healthcheck: &oxia-internal-health
@@ -2171,7 +2173,7 @@ services:
   # -- Oxia, a coordinator and three data servers ------------------------------
 
   oxia-cluster-coordinator:
-    # The cluster of docker/oxia/cluster.yaml, for the dial policy: each shard leader is
+    # The cluster of packages/provider-oxia/tests/fixtures/docker/cluster.yaml, for the dial policy: each shard leader is
     # advertised at its own loopback port. Profile-gated:
     #   docker compose -f database-compose.yml --profile oxia-cluster up -d --wait \
     #     oxia-cluster-coordinator oxia-cluster-1 oxia-cluster-2 oxia-cluster-3
@@ -2194,7 +2196,7 @@ services:
       - -m
       - 0.0.0.0:6653
     volumes:
-      - ./docker/oxia:/seed:ro
+      - ./packages/provider-oxia/tests/fixtures/docker:/seed:ro
     environment:
       GOMEMLIMIT: 200MiB
     healthcheck:
