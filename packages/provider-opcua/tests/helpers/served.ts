@@ -4,7 +4,8 @@
  *
  * `servedProvider` is a view of one connection in the legacy provider's own words, so a ported test reads as the
  * legacy one did: `connect` opens a session, `query` runs a console execute, `queryReadOnly` a read-only execute, and
- * `readObjectSource`, `getHealth` and `getOverview` are the record's Source, health and overview calls. An answer is
+ * `readObjectSource`, `scanKeysPage`, `getHealth` and `getOverview` are the record's Source, key scan, health and
+ * overview calls. An answer is
  * read back into the legacy shape (`legacyResult`), and a refusal is thrown as the package's own failure that
  * `toThrown` installed as its cause, so a test still asks for its class; `refusalOf` reads the kind and the words the
  * host reads.
@@ -22,6 +23,8 @@ import {
   encodedRowBytes,
   type ExecuteAnswer,
   type HealthInfo,
+  type KeyScanAnswer,
+  type KeyScanRequest,
   type ObjectSourceDocument,
   type OpenContext,
   type OpenPolicy,
@@ -217,6 +220,7 @@ export interface ServedProvider {
     signal?: AbortSignal,
   ): Promise<LegacyResult>;
   readObjectSource(path: readonly string[], kind: string): Promise<ObjectSourceDocument>;
+  scanKeysPage(request: KeyScanRequest): Promise<KeyScanAnswer>;
   getHealth(): Promise<HealthInfo>;
   getOverview(): Promise<DatabaseOverview>;
   /**
@@ -233,7 +237,7 @@ export interface EditorCall {
 }
 
 /** The editor's reads a test runs under a call of its own. */
-export type EditorReads = Pick<ServedProvider, "query" | "readObjectSource" | "getOverview">;
+export type EditorReads = Pick<ServedProvider, "query" | "readObjectSource" | "scanKeysPage" | "getOverview">;
 
 /**
  * One connection of `opening` to the record over `seams`, the package's own implementation built over them, or to
@@ -258,6 +262,7 @@ export function servedProvider(
         await own(record.console.execute(session(), { statement: text, page: { unlimited: true } }, call())),
       ),
     readObjectSource: (path, kind) => own(record.objects?.source?.(session(), { path, kind }, call())),
+    scanKeysPage: (request) => own(record.objects?.keyScan?.(session(), request, call())),
     getOverview: async () =>
       (
         (await own(record.monitoring?.panel?.(session(), { panel: "overview" }, call()))) as {
@@ -294,6 +299,7 @@ export function servedProvider(
       return legacyResult(answer);
     },
     readObjectSource: (path, kind) => editorReads(ctx).readObjectSource(path, kind),
+    scanKeysPage: (request) => editorReads(ctx).scanKeysPage(request),
     getHealth: () => own(record.health(session(), ctx())),
     getOverview: () => editorReads(ctx).getOverview(),
     within: (call) =>

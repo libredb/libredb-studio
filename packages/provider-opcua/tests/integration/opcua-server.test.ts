@@ -53,7 +53,14 @@ import { OPCUA_NO_EGRESS_SERVICE } from "../../src/egress";
 import { OpcuaConfigError, OpcuaUnansweredError, statusSentence } from "../../src/errors";
 import { readHistory } from "../../src/history";
 import { OPCUA_LIBRARY_BRIDGE, openLibrarySession } from "../../src/library";
-import { browseLevel, childBearingNodes, levelPage, levelSlice, resolvePath } from "../../src/key-scan";
+import {
+  browseLevel,
+  childBearingNodes,
+  levelCursorAfter,
+  levelPage,
+  levelSlice,
+  resolvePath,
+} from "../../src/key-scan";
 import { statedLimit } from "../../src/limits";
 import { openReadOnlySession } from "../../src/session";
 import { OpcuaSessionPool } from "../../src/session-pool";
@@ -518,6 +525,24 @@ describe("the factory's own arm, against the running server", () => {
     });
     await provider.connect();
     try {
+      // Asked for the way Studio's route asks: `cursor: "0"` and no pattern at the root.
+      const page = await provider.scanKeysPage({ cursor: "0", count: 50, level: true });
+      // A row is a folder only where the server answered children, measured in the same call, and a folder is a
+      // PREFIX: that is what makes its row expandable in the panel.
+      expect(page.prefixes).toContain("Plant/");
+      expect(page.keys).not.toContain("Plant");
+      // And the level says it is finished in the one word the panel reads as finished.
+      expect(page.cursor).toBe("0");
+      // The folder's own level, asked for as the panel asks for it: the prefix, separator and all.
+      const inside = await provider.scanKeysPage({ cursor: "0", count: 50, pattern: "Plant/", level: true });
+      expect(inside.keys).toContain("Plant/Temperature");
+      expect(inside.cursor).toBe("0");
+      // One page of one, so the cursor is really followed rather than being the end every time.
+      const first = await provider.scanKeysPage({ cursor: "0", count: 1, pattern: "Plant/", level: true });
+      expect(first.cursor).toBe(levelCursorAfter("Plant/Readings"));
+      const second = await provider.scanKeysPage({ cursor: first.cursor, count: 1, pattern: "Plant/", level: true });
+      expect(second.keys).toEqual(["Plant/Temperature"]);
+      expect(second.cursor).toBe("0");
       const result = await provider.query('{ "read": ["i=2258"] }');
       expect(result.rows).toHaveLength(1);
       expect(result.rows[0]?.statusCode).toBe("Good");

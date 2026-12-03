@@ -24,10 +24,15 @@
  * forever and the next press was answered HTTP 400. Between those two, a cursor of ours is
  * `after:<entry>`: prefixed, because an entry of a level can itself be named `0` and a bare `0`
  * would then read as the end of the level it was in the middle of; and `opaque` is declared, so the
- * route hands the string back to us exactly as it came.
+ * route hands the string back to us exactly as it came. The entry is written as the base64url of its
+ * UTF-8 bytes, with no padding (`levelCursorAfter`), because the SDK's opaque spelling holds letters,
+ * digits, `_`, `-` and `:` only, and a browse name holds any character; the cursor crossed the
+ * browser, so it is read back as untrusted text, and one that is not the canonical spelling of UTF-8
+ * text is refused as a cursor this module did not write.
  */
 import { OpcuaConfigError, OpcuaQueryError } from "./errors";
 import { errorForStatus } from "./errors";
+import type { KeyScanAnswer } from "@libredb/provider-sdk/calls";
 import type { KeyScanShape } from "@libredb/provider-sdk/manifest";
 import type { OpcuaNodeId, OpcuaReadOnlyClient, OpcuaReference, OpcuaServerLimits } from "./client";
 import { browseChunkSize, chunked } from "./limits";
@@ -55,37 +60,23 @@ const OPCUA_LEVEL_CURSOR_PREFIX = "after:";
 const OPCUA_OBJECTS_LEVEL = "Objects";
 
 /**
- * A walk that also answers one level at a time: the SDK's key scan shape with the level member a level walk declares.
- * The SDK's shape names no levels yet, so the package states its own until the shape carries the member; nothing
- * serves this walk until then (the manifest offers no key scan).
+ * The refusal of a request for the walk of keys: an address space is a graph with more paths than nodes and no cursor
+ * a server will resume, so one level at a time is the only listing this package answers.
  */
-export interface OpcuaKeyScanShape extends KeyScanShape {
-  readonly levels: Readonly<Record<string, never>>;
-}
-
-/**
- * One level page: the keys directly under the pattern, the folders one separator deeper, each key's descriptor, the
- * total (0, since a server publishes no count), the cursor of the level's next page, and what the page read and left
- * out. The SDK's key scan answer with the folder list a level page adds.
- */
-export interface OpcuaLevelPage {
-  readonly keys: readonly string[];
-  readonly prefixes: readonly string[];
-  readonly types: Readonly<Record<string, string>>;
-  readonly skipped?: { readonly count: number; readonly reason: string };
-  readonly total: number;
-  readonly cursor: string;
-}
+export const OPCUA_WHOLE_SPACE_REFUSED =
+  "An OPC UA address space is browsed one level at a time: this page is asked for with level. " +
+  "There is no whole-space walk, because a server publishes no cursor over its own graph and the " +
+  "graph is reached by more paths than it has nodes.";
 
 /**
  * What the panel is told about this walk.
  *
  * `totalScope: "none"`: a server publishes no count of its nodes, and a number produced from what
  * one Browse happened to return would be a total with nothing behind it. `pattern: "prefix"`,
- * because a path key is a literal prefix and not a glob. `levels` with no `rootKind`, because the
- * walk's first segment is `Objects` and no row of another kind stands for it.
+ * because a path key is a literal prefix and not a glob. `levels: true`, because a page is one
+ * level of the address space, and a request for the walk of keys is refused.
  */
-export const OPCUA_KEY_SCAN: OpcuaKeyScanShape = Object.freeze<OpcuaKeyScanShape>({
+export const OPCUA_KEY_SCAN: KeyScanShape = Object.freeze<KeyScanShape>({
   defaultCount: OPCUA_KEY_SCAN_DEFAULT_COUNT,
   maxCount: OPCUA_KEY_SCAN_MAX_COUNT,
   separator: OPCUA_PATH_SEPARATOR,
@@ -96,7 +87,7 @@ export const OPCUA_KEY_SCAN: OpcuaKeyScanShape = Object.freeze<OpcuaKeyScanShape
   cursor: "opaque",
   pattern: "prefix",
   totalScope: "none",
-  levels: {},
+  levels: true,
 });
 
 /**
@@ -442,7 +433,7 @@ export function levelSlice(
  * a page built from a capture - no row is a folder, because the alternative is to guess from the
  * node class and that draws Variables as folders that open empty.
  */
-export function levelPage(slice: OpcuaLevelSlice, folders: ReadonlySet<OpcuaNodeId> = new Set()): OpcuaLevelPage {
+export function levelPage(slice: OpcuaLevelSlice, folders: ReadonlySet<OpcuaNodeId> = new Set()): KeyScanAnswer {
   const keys: string[] = [];
   const prefixes: string[] = [];
   const types: Record<string, string> = {};
@@ -511,9 +502,33 @@ export function levelPage(slice: OpcuaLevelSlice, folders: ReadonlySet<OpcuaNode
     total: 0,
     // `"0"` is the contract's end of walk and the only end the panel reads; until then the cursor
     // names the key this page ended on, prefixed so it can never be mistaken for that `"0"`.
-    cursor:
-      kept === undefined || (slice.exhausted && !trimmed) ? OPCUA_LEVEL_END : `${OPCUA_LEVEL_CURSOR_PREFIX}${kept.key}`,
+    cursor: kept === undefined || (slice.exhausted && !trimmed) ? OPCUA_LEVEL_END : levelCursorAfter(kept.key),
   };
+}
+
+/** The cursor of the page that ends on `key`: `after:` and the base64url of the key's UTF-8 bytes, unpadded. */
+export function levelCursorAfter(key: string): string {
+  return `${OPCUA_LEVEL_CURSOR_PREFIX}${Buffer.from(key, "utf8").toString("base64url")}`;
+}
+
+/**
+ * The entry a cursor of ours names, or `undefined` for a text this module did not write: `after:` and the canonical
+ * base64url of UTF-8 text, which is what `levelCursorAfter` writes and nothing else is. Node's decoder skips a
+ * character outside the alphabet and accepts padding and stray trailing bits, so the text is written back and
+ * compared, and the bytes are decoded strictly.
+ */
+function cursorEntry(cursor: string): string | undefined {
+  if (!cursor.startsWith(OPCUA_LEVEL_CURSOR_PREFIX)) return undefined;
+  const spelled = cursor.slice(OPCUA_LEVEL_CURSOR_PREFIX.length);
+  // A page ends on a named entry, so no cursor of ours names the empty one.
+  if (spelled === "") return undefined;
+  const bytes = Buffer.from(spelled, "base64url");
+  if (bytes.toString("base64url") !== spelled) return undefined;
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
 }
 
 /** UTF-8 byte order over two path keys, which `Buffer.compare` is and `<` is not. */
@@ -533,13 +548,13 @@ function byteOrder(a: string, b: string): number {
  */
 function resumeAt(cursor: string, path: string, sorted: readonly OpcuaLevelRow[]): number {
   if (cursor === OPCUA_LEVEL_END) return 0;
-  if (!cursor.startsWith(OPCUA_LEVEL_CURSOR_PREFIX)) {
+  const entry = cursorEntry(cursor);
+  if (entry === undefined) {
     throw new OpcuaConfigError(
       `This cursor was not written by the OPC UA provider: ${JSON.stringify(cursor)}. Open the folder again to ` +
         "start its level from the top.",
     );
   }
-  const entry = cursor.slice(OPCUA_LEVEL_CURSOR_PREFIX.length);
   const level = keyLevel(entry);
   if (level !== path) {
     throw new OpcuaConfigError(

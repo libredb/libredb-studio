@@ -18,12 +18,14 @@ import {
   childBearingNodes,
   levelPage,
   levelScope,
+  levelCursorAfter,
   levelSlice,
   OPCUA_KEY_SCAN,
   resolvePath,
 } from "../../src/key-scan";
+import { isKeyScanCursor } from "@libredb/provider-sdk/calls";
 import type { OpcuaBrowseResult, OpcuaNodeId, OpcuaReadOnlyClient } from "../../src/client";
-import { pathSegments } from "../../src/node-id";
+import { pathKey, pathSegments } from "../../src/node-id";
 import { OPCUA_BROWSE_LEVEL_MAX_CONTINUATIONS, OPCUA_BROWSE_LEVEL_MAX_REFERENCES } from "../../src/constants";
 
 function reference(browseName: string, over: Partial<OpcuaReference> = {}): OpcuaReference {
@@ -80,9 +82,9 @@ describe("what the panel is told about this walk", () => {
   });
 
   test("the walk lists one level at a time", () => {
-    // `toBeDefined` on a `{}` passes whatever the declaration says, so the whole declaration is asserted, the level
-    // member with the four spellings a level walk requires: a one-unit separator, a prefix, no total.
-    expect(OPCUA_KEY_SCAN.levels).toBeDefined();
+    // The whole declaration is asserted, the SDK's level member with the spellings a level walk requires: a one-unit
+    // separator, a prefix, no total.
+    expect(OPCUA_KEY_SCAN.levels).toBe(true);
     expect(OPCUA_KEY_SCAN).toEqual({
       defaultCount: 200,
       maxCount: 1_000,
@@ -90,7 +92,7 @@ describe("what the panel is told about this walk", () => {
       cursor: "opaque",
       pattern: "prefix",
       totalScope: "none",
-      levels: {},
+      levels: true,
     });
   });
 
@@ -315,7 +317,7 @@ describe("a row that is both a key and a folder", () => {
     });
     expect(page.prefixes).toEqual(["Server/ServerStatus/"]);
     expect(page.keys).toEqual([]);
-    expect(page.cursor).toBe("after:Server/ServerStatus");
+    expect(page.cursor).toBe(levelCursorAfter("Server/ServerStatus"));
     // AND IT SAYS SO, through the one field the contract has for "read and left out": dropping the
     // key in silence would make the value unreachable with nothing anywhere saying why.
     expect(page.skipped?.count).toBe(1);
@@ -409,7 +411,7 @@ describe("paging one level, in the route's own cursor spellings", () => {
   test("a page holds what was asked for and the cursor names the entry it ended on", () => {
     const first = pageOf("", hundred, { cursor: START, count: 40 });
     expect(first.keys).toHaveLength(40);
-    expect(first.cursor).toBe("after:N039");
+    expect(first.cursor).toBe(levelCursorAfter("N039"));
   });
 
   /**
@@ -419,7 +421,7 @@ describe("paging one level, in the route's own cursor spellings", () => {
    * List all and every folder's Load more enabled for ever, and the next press was an HTTP 400.
    */
   test("the last page ends the level with the cursor the panel reads as the end", () => {
-    const last = pageOf("", hundred, { cursor: "after:N079", count: 40 });
+    const last = pageOf("", hundred, { cursor: levelCursorAfter("N079"), count: 40 });
     expect(last.keys).toHaveLength(20);
     expect(last.cursor).toBe(END);
   });
@@ -460,7 +462,7 @@ describe("paging one level, in the route's own cursor spellings", () => {
     expect(page.keys).toEqual(["0", "A", "B"]);
     const paged = pageOf("", level, { cursor: START, count: 1 });
     expect(paged.keys).toEqual(["0"]);
-    expect(paged.cursor).toBe("after:0");
+    expect(paged.cursor).toBe(levelCursorAfter("0"));
     expect(pageOf("", level, { cursor: paged.cursor, count: 10 }).keys).toEqual(["A", "B"]);
   });
 
@@ -491,12 +493,12 @@ describe("paging one level, in the route's own cursor spellings", () => {
    */
   test("a cursor whose own entry is gone resumes at what now follows it", () => {
     const left = hundred.filter((row) => row.browseName !== "N040");
-    const page = pageOf("", left, { cursor: "after:N040", count: 5 });
+    const page = pageOf("", left, { cursor: levelCursorAfter("N040"), count: 5 });
     expect(page.keys).toEqual(["N041", "N042", "N043", "N044", "N045"]);
   });
 
   test("a cursor past every entry of the level ends it rather than restarting it", () => {
-    const page = pageOf("", hundred, { cursor: "after:N999", count: 5 });
+    const page = pageOf("", hundred, { cursor: levelCursorAfter("N999"), count: 5 });
     expect(page.keys).toEqual([]);
     expect(page.cursor).toBe(END);
   });
@@ -507,10 +509,10 @@ describe("paging one level, in the route's own cursor spellings", () => {
    * though it were page two.
    */
   test("a cursor from another level is refused by name", () => {
-    expect(() => pageOf("", hundred, { cursor: "after:Objects/Z/Q", count: 5 })).toThrow(
+    expect(() => pageOf("", hundred, { cursor: levelCursorAfter("Objects/Z/Q"), count: 5 })).toThrow(
       /cursor names an entry of "Objects\/Z\/"/,
     );
-    expect(() => pageOf("Objects/Z/", hundred, { cursor: "after:N001", count: 5 })).toThrow(
+    expect(() => pageOf("Objects/Z/", hundred, { cursor: levelCursorAfter("N001"), count: 5 })).toThrow(
       /this page is about "Objects\/Z\/"/,
     );
   });
@@ -518,6 +520,36 @@ describe("paging one level, in the route's own cursor spellings", () => {
   test("a cursor this provider did not write is refused rather than read as a start", () => {
     expect(() => pageOf("", hundred, { cursor: "7", count: 5 })).toThrow(/not written by the OPC UA provider/);
     expect(() => pageOf("", hundred, { cursor: "N039", count: 5 })).toThrow(OpcuaConfigError);
+  });
+
+  /**
+   * A CURSOR CROSSES THE BROWSER IN THE SDK'S OPAQUE SPELLING, letters, digits, `_`, `-` and `:` only, and a browse name
+   * holds any character: a separator escaped as `%2F`, a space, a name outside ASCII. So the entry a cursor names is
+   * written as the base64url of its UTF-8 bytes after `after:`, and read back the same way.
+   */
+  test("every cursor a page writes is in the SDK's opaque spelling, whatever its entry's name holds", () => {
+    const names = ["Plant 1", "a/b", "Température", "温度", String.fromCodePoint(0x1_f525), "0"];
+    const level = names.map((name) => reference(name));
+    let cursor = START;
+    const seen: string[] = [];
+    do {
+      const page = pageOf("", level, { cursor, count: 1 });
+      expect(isKeyScanCursor(OPCUA_KEY_SCAN, page.cursor)).toBe(true);
+      seen.push(...page.keys);
+      cursor = page.cursor;
+    } while (cursor !== END);
+    // A separator inside a browse name is escaped in its key, so the key of `a/b` is one segment.
+    expect(seen.toSorted()).toEqual(names.map((name) => pathKey([name])).toSorted());
+    // The spelling itself, pinned once: the prefix, then the base64url of the entry's UTF-8 bytes with no padding.
+    expect(levelCursorAfter("Plant 1")).toBe("after:UGxhbnQgMQ");
+    expect(levelCursorAfter("Server/ServerStatus")).toBe("after:U2VydmVyL1NlcnZlclN0YXR1cw");
+  });
+
+  test("a cursor whose entry is not the base64url of UTF-8 text is refused as one this provider did not write", () => {
+    // A raw name, a padded spelling, a character outside base64url, bytes that are no UTF-8 text, and no entry at all.
+    for (const cursor of ["after:N039!", "after:TjAzOQ==", "after:TjAz+Q", "after:_w", "after:"]) {
+      expect(() => pageOf("", hundred, { cursor, count: 5 })).toThrow(/not written by the OPC UA provider/);
+    }
   });
 
   test("a count outside the capability's range is refused", () => {

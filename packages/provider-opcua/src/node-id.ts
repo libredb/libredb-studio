@@ -3,7 +3,7 @@
  *
  * THE KEY IS AN ESCAPED BROWSE PATH, AND THAT IS A DECISION WITH A MEASUREMENT BEHIND IT. The Keys
  * panel addresses a level by a literal text prefix and derives folders from a separator inside the
- * key's own text (`KeyScanOptions.level`). A browse path is the natural fit, `Objects/OpcPlc/Slow`,
+ * key's own text (a level request, `KeyScanRequest.level`). A browse path is the natural fit, `Objects/OpcPlc/Slow`,
  * except that a BrowseName may contain the separator: measured on the issue's own first fixture,
  * four names contain `/`, four contain `:`, four contain `.`, and one contains every candidate at
  * once, `Special_"!§$%&/()=?`´\+~*'#_-:.;,<>|@^°€µ{[]}`. Microsoft ships it deliberately.

@@ -17,6 +17,7 @@ import { compileManifestValidator, type ProviderManifest } from "@libredb/provid
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
+import { OPCUA_KEY_SCAN } from "../../src/key-scan";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -84,7 +85,7 @@ describe("the manifest", () => {
     expect(stated.grants.hostPathFields).toEqual(engine?.connection.hostPathFields as never);
   });
 
-  test("the object model is the legacy capabilities' node kind with no container level, and states no key scan yet", () => {
+  test("the object model is the legacy capabilities' node kind with no container level, and its key scan the legacy walk one level at a time", () => {
     const objects = engine?.objects;
     if (objects === undefined) throw new Error("The manifest states no object model.");
     const legacy = legacyCapabilities.capabilities;
@@ -108,9 +109,12 @@ describe("the manifest", () => {
     ).toEqual(legacy.objectKinds as never);
     // Nothing of a node takes a row write or a source edit: the package's client reads only.
     expect(objects.objectKinds.every((kind) => !kind.acceptsRowWrites && !kind.acceptsSourceEdits)).toBe(true);
-    // The legacy walk is one level at a time, which the SDK's key scan shape cannot yet state: it stays null here and
-    // the legacy shape is kept in the fixture for the change that states it.
-    expect(objects.keyScan).toBeNull();
+    // The legacy walk is one level at a time, its levels an empty declaration; the SDK's shape states the same walk as
+    // levels: true, every other spelling the legacy one, and it is the shape the package's walk answers to.
+    const { levels, ...spellings } = legacy.keyScan;
+    expect(levels).toEqual({});
+    expect(objects.keyScan).toEqual({ ...spellings, levels: true } as never);
+    expect(objects.keyScan).toEqual(OPCUA_KEY_SCAN);
     expect(legacy.keyScan).toEqual({
       defaultCount: 200,
       maxCount: 1000,
@@ -133,7 +137,7 @@ describe("the manifest", () => {
     expect(engine?.connection.hostPathFields).toEqual(["clientCertificatePath", "clientPrivateKeyPath"]);
   });
 
-  test("the calls offer the source and the overview, and not yet the key scan", () => {
+  test("the calls offer the source, the key scan and the overview", () => {
     expect(manifest.calls).toEqual({
       console: {
         execute: { honours: ["readOnly"] },
@@ -141,7 +145,7 @@ describe("the manifest", () => {
         endScope: "not-offered",
         transaction: "not-offered",
       },
-      objects: { tree: "not-offered", source: "offered", keyScan: "not-offered" },
+      objects: { tree: "not-offered", source: "offered", keyScan: "offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },
       monitoring: { panel: "offered", poolStats: "not-offered" },
     });

@@ -47,6 +47,8 @@ let clean: ServedProvider;
 /** A third connection, whose one root is a folder the server lists two references at a time. */
 let paged: ServedProvider;
 /** Whether the server refuses every continuation point a BrowseNext hands back, as one it no longer holds. */
+/** The server's endpoint, which an editor's connection of the test opens beside the agent's. */
+let endpoint: string;
 let refuseNext = false;
 /** How many times the shifting node's DataType has been read in the current read: the walk's first, the answer's next. */
 let shifts = 0;
@@ -296,7 +298,7 @@ beforeAll(async () => {
     onBrowseNext(message, channel);
   };
   await server.start();
-  const endpoint = `opc.tcp://127.0.0.1:${server.endpoints[0]?.port}/libredb-vendor`;
+  endpoint = `opc.tcp://127.0.0.1:${server.endpoints[0]?.port}/libredb-vendor`;
   const rootOf = (id: string): string => `nsu=${namespace.namespaceUri};${id.slice(id.indexOf(";") + 1)}`;
   /** An agent statement session of the record whose one read root is `root`, every session it opens recorded. */
   const connection = (root: string) =>
@@ -451,6 +453,21 @@ describe("beneath a root the server lists a few references at a time", () => {
     expect(result.rows.map((row) => row.browseName)).toEqual([0, 1, 2, 3, 4, 5, 6].map((at) => `Level${at}`));
     const last = await read({ read: [ids.paged6] }, ids.paged6 as string, paged);
     expect(last.answer).toContain('"value":"6.5"');
+  });
+
+  test("the editor's Keys panel follows the same continuation points, through the same session", async () => {
+    refuseNext = false;
+    const editor = servedProvider(
+      { connection: { host: endpoint, securityMode: "None" }, stateDirectory: pkiRoot },
+      { openSession: openLibrarySession },
+    );
+    await editor.connect();
+    try {
+      const page = await editor.scanKeysPage({ cursor: "0", count: 50, pattern: "Paged/", level: true });
+      expect(page.keys).toEqual([0, 1, 2, 3, 4, 5, 6].map((at) => `Paged/Level${at}`));
+    } finally {
+      await editor.disconnect();
+    }
   });
 
   test("a continuation point the server refuses stops the read whole, naming the status", async () => {

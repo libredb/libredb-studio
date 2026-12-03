@@ -12,8 +12,9 @@
 import { describe, expect, test } from "bun:test";
 import type { OpcuaDataValue, OpcuaNodeId, OpcuaReadOnlyClient, OpcuaReference } from "../../src/client";
 import { OpcuaConfigError, OpcuaQueryError } from "../../src/errors";
+import { levelCursorAfter } from "../../src/key-scan";
 import { OPCUA_PROVIDER_SENTENCES, type OpcuaWire } from "../../src/provider";
-import { kindOf, type Opening, servedProvider } from "../helpers/served";
+import { type EditorReads, kindOf, type Opening, servedProvider } from "../helpers/served";
 
 function child(name: string, mayHaveChildren = false): OpcuaReference {
   return {
@@ -264,6 +265,93 @@ describe("the read console", () => {
   });
 });
 
+describe("the Keys panel", () => {
+  const tree = {
+    "i=85": [child("OpcPlc", true), child("Server", true)],
+    "ns=3;s=OpcPlc": [child("SlowUInt1"), child("Telemetry", true)],
+    // `Telemetry` really holds something, so the measurement round answers children for it; `Server`
+    // deliberately holds nothing, which is how a row that LOOKS like a folder becomes a leaf.
+    "ns=3;s=Telemetry": [child("Basic", true)],
+  };
+
+  test("the first level is the Objects folder's children", async () => {
+    const { provider } = await open({}, tree);
+    /*
+     * THE REQUEST THE PANEL REALLY SENDS: `level: true`, `cursor: "0"`, and no pattern at the root.
+     * Studio's route defaults an absent cursor to `"0"` and refuses an empty one, so `""` is a request
+     * nothing in the product can make.
+     */
+    const page = await provider.scanKeysPage({ cursor: "0", count: 100, level: true });
+    // Folders are prefixes, and the flag is MEASURED: `OpcPlc` answered children, `Server` did not,
+    // so one is expandable and the other is a leaf whatever its node class says.
+    expect(page.prefixes).toEqual(["OpcPlc/"]);
+    expect(page.keys).toEqual(["Server"]);
+  });
+
+  test("a deeper level is resolved by walking down the path", async () => {
+    const { provider } = await open({}, tree);
+    const page = await provider.scanKeysPage({ cursor: "0", count: 100, pattern: "OpcPlc/", level: true });
+    expect(page.keys).toEqual(["OpcPlc/SlowUInt1"]);
+    expect(page.prefixes).toEqual(["OpcPlc/Telemetry/"]);
+    expect(page.types["OpcPlc/SlowUInt1"]).toBe("variable");
+  });
+
+  /**
+   * THE LEVEL ENDS IN `"0"`, THROUGH THE RECORD AND NOT ONLY THROUGH `levelPage`. The panel reads `page.cursor === "0"`
+   * and nothing else as the end of a walk, so this is the assertion that stands between a working Keys panel and one
+   * whose List more button never goes away.
+   */
+  test("a level that fits in one page reports itself finished, in the panel's own word", async () => {
+    const { provider } = await open({}, tree);
+    const page = await provider.scanKeysPage({ cursor: "0", count: 100, level: true });
+    expect(page.cursor).toBe("0");
+  });
+
+  test("a level longer than one page is paged by the cursor it answered, to its end", async () => {
+    const { provider } = await open({}, tree);
+    const first = await provider.scanKeysPage({ cursor: "0", count: 1, level: true });
+    expect(first.prefixes).toEqual(["OpcPlc/"]);
+    expect(first.cursor).toBe(levelCursorAfter("OpcPlc"));
+    const second = await provider.scanKeysPage({ cursor: first.cursor, count: 1, level: true });
+    expect(second.keys).toEqual(["Server"]);
+    expect(second.cursor).toBe("0");
+  });
+
+  /** The filter box sends its text as the prefix, with no separator on the end. */
+  test("a pattern with no trailing separator filters the level above it rather than breaking the route", async () => {
+    const { provider } = await open({}, tree);
+    const page = await provider.scanKeysPage({ cursor: "0", count: 100, pattern: "Opc", level: true });
+    expect(page.prefixes).toEqual(["OpcPlc/"]);
+    expect(page.keys).toEqual([]);
+    // The level page's own rule over the raw pattern, which Studio's host refuses a page outside of.
+    for (const entry of [...page.keys, ...(page.prefixes ?? [])]) {
+      expect(entry.startsWith("Opc")).toBe(true);
+      expect(entry.slice("Opc".length).replace(/\/$/, "")).not.toContain("/");
+    }
+  });
+
+  test("a path that names nothing is a config error, not an empty level", async () => {
+    const { provider } = await open({}, tree);
+    const refused = await caught(provider.scanKeysPage({ cursor: "0", count: 10, pattern: "Nope/", level: true }));
+    expect(refused).toBeInstanceOf(OpcuaConfigError);
+    expect(kindOf(refused)).toBe("config");
+  });
+
+  /**
+   * A WALK OF THE WHOLE KEY SPACE IS REFUSED, and that is the same decision as the bounded walk: an address space is a
+   * graph with more paths than nodes and no cursor a server will resume, so one level at a time is the only listing
+   * this package can stand behind. The panel always asks for a level, so nothing in the product meets this refusal.
+   */
+  test("a request without level is refused, because there is no whole-space walk", async () => {
+    const record = fresh();
+    const { provider } = await open({}, tree, {}, record);
+    const refused = await caught(provider.scanKeysPage({ cursor: "0", count: 10 }));
+    expect(refused.message).toMatch(/one level at a time/);
+    expect(refused).toBeInstanceOf(OpcuaConfigError);
+    expect(record.readBatches).toEqual([]);
+  });
+});
+
 /**
  * THE SERVER'S OWN LIMITS HAVE TO REACH THE CHUNKER, and nothing asserted that they did: the read path could be handed
  * `{}` instead of the server's answer and every OPC UA test stayed green, found as a surviving mutation. A small
@@ -296,6 +384,56 @@ describe("a server that publishes a limit below Studio's own bound", () => {
      * nine nodes are 3,3,3 - and `{}` would be one request of nine, which is what the surviving mutation did.
      */
     expect(batches).toEqual([3, 3, 3]);
+    await provider.disconnect();
+  });
+
+  /** A server that publishes small limits and records the batch sizes it was asked in. */
+  function tightServer(
+    limits: { readonly maxNodesPerRead?: number; readonly maxNodesPerBrowse?: number },
+    record: { readBatches: number[]; browseBatches: number[] },
+  ): OpcuaReadOnlyClient {
+    const level = Array.from({ length: 7 }, (_, at) => child(`F${at}`, true));
+    return {
+      ...fakeServer({}, {}, fresh()),
+      limits: async () => limits,
+      browse: async (nodeIds: readonly OpcuaNodeId[]) => {
+        record.browseBatches.push(nodeIds.length);
+        return nodeIds.map((nodeId) => ({
+          nodeId,
+          // The Objects folder answers the level; every child answers one child of its own, so every row of the level
+          // is a folder and every row is asked about.
+          references: nodeId === "i=85" ? level : [child("leaf")],
+          statusCode: "Good",
+        }));
+      },
+      read: async (nodeIds: readonly OpcuaNodeId[]) => {
+        record.readBatches.push(nodeIds.length);
+        return nodeIds.map((nodeId) => ({ nodeId, value: 1, statusCode: "Good" }));
+      },
+    };
+  }
+
+  test("the folder measurement is chunked to the server's maxNodesPerBrowse", async () => {
+    const record = { readBatches: [] as number[], browseBatches: [] as number[] };
+    const provider = servedProvider({}, { openSession: async () => tightServer({ maxNodesPerBrowse: 3 }, record) });
+    await provider.connect();
+    const page = await provider.scanKeysPage({ cursor: "0", count: 100, level: true });
+    expect(page.prefixes).toHaveLength(7);
+    // One browse for the level, then the seven rows measured three at a time: 3,3,1.
+    expect(record.browseBatches).toEqual([1, 3, 3, 1]);
+    await provider.disconnect();
+  });
+
+  /** The control: with no limit published, Studio's own bounds decide, and they are wider. */
+  test("a server that publishes nothing is chunked by Studio's own bound", async () => {
+    const record = { readBatches: [] as number[], browseBatches: [] as number[] };
+    const provider = servedProvider({}, { openSession: async () => tightServer({}, record) });
+    await provider.connect();
+    await provider.query(JSON.stringify({ read: WIDE }));
+    expect(record.readBatches).toEqual([9]);
+    await provider.scanKeysPage({ cursor: "0", count: 100, level: true });
+    // 20 nodes per browse is Studio's own bound, so seven rows are one request.
+    expect(record.browseBatches).toEqual([1, 7]);
     await provider.disconnect();
   });
 });
@@ -339,13 +477,14 @@ describe("the call's time on the editor's reads", () => {
     return { server, reads, waiting, release: () => release() };
   }
 
-  test("an editor read with under a second left sends nothing, the console, the Source and the overview alike", async () => {
+  test("an editor read with under a second left sends nothing, the console, the Source, the Keys panel and the overview alike", async () => {
     const record = fresh();
     const { provider } = await open({}, { "i=85": [child("OpcPlc")] }, {}, record);
     const short = provider.within({ deadlineMs: 900 });
     const refusals = [
       await caught(short.query(JSON.stringify({ read: ["ns=3;s=OpcPlc"] }))),
       await caught(short.readObjectSource(["OpcPlc"], "node")),
+      await caught(short.scanKeysPage({ cursor: "0", count: 10, level: true })),
       await caught(short.getOverview()),
     ];
     for (const refused of refusals) {
@@ -390,6 +529,76 @@ describe("the call's time on the editor's reads", () => {
     held.release();
     await afterPendingWork();
     expect(held.reads).toEqual([3]);
+  });
+
+  /**
+   * A STOPPED READ HANDS BACK WHAT IT HOLDS. A continuation point is a server slot shared with the plant's own clients,
+   * so a read stopped while it holds one releases it instead of following it, a level's browse point and a history
+   * read's alike.
+   */
+  test("a read stopped while it holds a continuation point hands the point back instead of following it", async () => {
+    const point = new Uint8Array([7]);
+    const sent: string[] = [];
+    let release: () => void = () => {};
+    let reached: () => void = () => {};
+    /** A signal of the next held request reaching the server. */
+    const reaching = () =>
+      new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+    /** The first request of each read waits until the test releases it, and answers a point to follow. */
+    const held = <T>(answer: T): Promise<T> =>
+      new Promise((resolve) => {
+        release = () => resolve(answer);
+        reached();
+      });
+    const server: OpcuaReadOnlyClient = {
+      ...fakeServer({}, {}, fresh()),
+      browse: async (nodeIds) => {
+        sent.push("browse");
+        return held(
+          nodeIds.map((nodeId) => ({ nodeId, references: [child("A")], statusCode: "Good", continuationPoint: point })),
+        );
+      },
+      browseNext: async () => {
+        sent.push("browseNext");
+        return [];
+      },
+      releaseBrowseContinuationPoints: async (points) => {
+        sent.push(`releaseBrowse ${points.length}`);
+      },
+      historyRead: async (options) => {
+        sent.push("historyRead");
+        return held({ nodeId: options.nodeId, values: [], statusCode: "Good", continuationPoint: point });
+      },
+      historyReadNext: async () => {
+        sent.push("historyReadNext");
+        return { nodeId: "", values: [], statusCode: "Good" };
+      },
+      releaseHistoryContinuationPoint: async () => {
+        sent.push("releaseHistory");
+      },
+    };
+    const provider = servedProvider({}, { openSession: async () => server });
+    await provider.connect();
+    for (const [read, expected] of [
+      [
+        (reads: EditorReads) => reads.scanKeysPage({ cursor: "0", count: 10, level: true }),
+        ["browse", "releaseBrowse 1"],
+      ],
+      [(reads: EditorReads) => reads.query('{"history":"ns=3;s=H","limit":10}'), ["historyRead", "releaseHistory"]],
+    ] as const) {
+      sent.length = 0;
+      const waiting = reaching();
+      const caller = new AbortController();
+      const stopped = caught(read(provider.within({ signal: caller.signal })));
+      await waiting;
+      caller.abort();
+      expect(kindOf(await stopped)).toBe("cancelled");
+      release();
+      await afterPendingWork();
+      expect(sent).toEqual([...expected]);
+    }
   });
 });
 

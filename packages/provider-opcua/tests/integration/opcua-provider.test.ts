@@ -218,6 +218,58 @@ describe("a value read, end to end", () => {
   });
 });
 
+describe("the Keys panel walks the address space", () => {
+  test("the first page is the Objects folder's own children, as the server listed them", async () => {
+    const calls = fresh();
+    const provider = await connected(calls);
+    // The request the panel really sends: `level: true`, `cursor: "0"`, and no pattern for the root.
+    const page = await provider.scanKeysPage({ cursor: "0", count: 200, level: true });
+    expect(calls.browse[0]).toEqual(["i=85"]);
+    const entries = [...page.keys, ...(page.prefixes ?? [])];
+    expect(entries.length).toBeGreaterThan(3);
+    // Both hold children on the fixture, so both are folders the reader can open.
+    expect(page.prefixes).toContain("Server/");
+    expect(page.prefixes).toContain("OpcPlc/");
+    // A server publishes no count of its nodes, so the page carries none.
+    expect(page.total).toBe(0);
+    await provider.disconnect();
+  });
+
+  test("a level is addressed by its path, re-browsed from the Objects folder", async () => {
+    const calls = fresh();
+    const provider = await connected(calls);
+    const page = await provider.scanKeysPage({ cursor: "0", count: 200, pattern: "Server/", level: true });
+    // One Browse to resolve `Server`, then one for its own level, then the folder measurement round.
+    expect(calls.browse.length).toBeGreaterThanOrEqual(3);
+    const entries = [...page.keys, ...(page.prefixes ?? [])];
+    expect(entries.length).toBeGreaterThan(5);
+    for (const entry of entries) expect(entry.startsWith("Server/")).toBe(true);
+    // `ServerStatus` holds children on the fixture, so it is a folder rather than a key.
+    expect(page.prefixes).toContain("Server/ServerStatus/");
+    await provider.disconnect();
+  });
+
+  test("a path that names nothing is a refusal, not an empty folder", async () => {
+    const calls = fresh();
+    const provider = await connected(calls);
+    await expect(
+      provider.scanKeysPage({ cursor: "0", count: 200, pattern: "NotAFolder/", level: true }),
+    ).rejects.toThrow(/No node named NotAFolder/);
+    await provider.disconnect();
+  });
+
+  test("a method row is listed and is not a folder", async () => {
+    const calls = fresh();
+    const provider = await connected(calls);
+    const page = await provider.scanKeysPage({ cursor: "0", count: 200, pattern: "Server/", level: true });
+    const methods = Object.entries(page.types).filter(([, kind]) => kind === "method");
+    expect(methods.length).toBeGreaterThan(0);
+    // A method is a key with its own class, and never a folder prefix: it is listed, never browsed.
+    for (const [key] of methods) expect(page.prefixes ?? []).not.toContain(`${key}/`);
+    await provider.disconnect();
+  });
+});
+
 describe("a node's Source document", () => {
   test("one part, the node's own attributes, rendered and not offered for edit", async () => {
     const calls = fresh();

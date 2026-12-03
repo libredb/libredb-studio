@@ -1160,6 +1160,13 @@ describe("an agent-mode handle", () => {
     expect(console).toBeInstanceOf(OpcuaRefusedBeforeSend);
     expect(console.message).toBe(OPCUA_AGENT_WITHHELD.query);
     for (const handle of [operations, await agentHandle()]) {
+      // Refused with its reason before the request is read, so a request for the walk of keys is refused alike.
+      for (const request of [
+        { cursor: "0", count: 10, level: true as const },
+        { cursor: "0", count: 10 },
+      ]) {
+        await expect(handle.provider.scanKeysPage(request)).rejects.toThrow(OPCUA_AGENT_WITHHELD.keys);
+      }
       await expect(handle.provider.readObjectSource(["Server"], "node")).rejects.toThrow(OPCUA_AGENT_WITHHELD.keys);
       expect(handle.record.calls).toEqual([]);
     }

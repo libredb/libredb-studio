@@ -9,8 +9,9 @@
  *
  * COMPOSITION AND DELEGATION ONLY. The connection is `connection-options.ts`, a session's rules `session.ts` over the
  * library bridge, the one held session `session-pool.ts`, the console's request `read-request.ts`, its rows
- * `results.ts`, history `history.ts`, a node's document `objects.ts`, the overview card `overview.ts`, and the agent's
- * read `agent-statement.ts`, `agent-roots.ts`, `agent-read.ts` and `agent-surface.ts`. What stays here is which read
+ * `results.ts`, history `history.ts`, a node's document `objects.ts`, the Keys panel's level page `key-scan.ts`, the
+ * overview card `overview.ts`, and the agent's read `agent-statement.ts`, `agent-roots.ts`, `agent-read.ts` and
+ * `agent-surface.ts`. What stays here is which read
  * each call makes, on which session, and how its refusals leave the record.
  *
  * THE LIBRARY IS LOADED BY THE FIRST SESSION, NEVER BY THE ENTRY. The record reaches the library through one literal
@@ -21,12 +22,13 @@
  *
  * ONE SESSION PER EDITOR CONNECTION, closed on every path out. A server's session table is shared with the plant's own
  * SCADA clients: measured, OPC PLC allows 100 and the in-process server 10. The open holds one pooled session, and every
- * console, Source and overview read runs on it, a forgotten session replaced once (`OpcuaSessionPool.withSession`).
+ * console, Source, Keys panel and overview read runs on it, a forgotten session replaced once
+ * (`OpcuaSessionPool.withSession`).
  *
  * AGENT MODE. A session opened under a read-only policy holds no OPC UA session: its open proves the server answers by
  * opening one session and closing it at once, and every agent read opens its own and closes it when it ends, so
- * nothing of one read reaches the next. Such a session refuses the console, the Source document, health and the
- * overview with their reasons (`agent-surface.ts`). One opened to be sent statements answers the read-only execute: one
+ * nothing of one read reaches the next. Such a session refuses the console, the Source document, the Keys panel,
+ * health and the overview with their reasons (`agent-surface.ts`). One opened to be sent statements answers the read-only execute: one
  * read of `agent-statement.ts`'s table (a value read, a history read or a one-level browse), refused before anything is
  * sent when it is not one, then run by `agent-read.ts` through a client that holds the read services only and counts
  * them, only beneath the read roots the open was handed (`agent-roots.ts`): every other node id answers as an id the
@@ -52,6 +54,8 @@ import {
   type ExecuteAnswer,
   type ExecuteRequest,
   type HealthInfo,
+  type KeyScanAnswer,
+  type KeyScanRequest,
   type MonitoringPanelAnswer,
   type MonitoringPanelRequest,
   type ObjectSourceDocument,
@@ -78,7 +82,7 @@ import { type OpcuaAgentPlan, readOpcuaAgentStatement } from "./agent-statement"
 import { OPCUA_AGENT_WITHHELD } from "./agent-surface";
 import type { OpcuaReadOnlyClient } from "./client";
 import { type OpcuaConnectionOptions, readConnection } from "./connection-options";
-import { OPCUA_SERVER_STATUS } from "./constants";
+import { OPCUA_OBJECTS_FOLDER, OPCUA_SERVER_STATUS } from "./constants";
 import { isEgressRefusal } from "./egress";
 import {
   OpcuaCancelled,
@@ -91,7 +95,15 @@ import {
   toThrown,
 } from "./errors";
 import { historyEndSentence, readHistory } from "./history";
-import { resolvePath } from "./key-scan";
+import {
+  browseLevel,
+  childBearingNodes,
+  levelPage,
+  levelScope,
+  levelSlice,
+  OPCUA_WHOLE_SPACE_REFUSED,
+  resolvePath,
+} from "./key-scan";
 import { chunked, readChunkSize } from "./limits";
 import { pathSegments } from "./node-id";
 import { nodeSourceDocument } from "./objects";
@@ -535,6 +547,44 @@ async function source(
 }
 
 /**
+ * One Keys panel page: one level of the address space, the level the pattern names, from the cursor the request sent
+ * back. Studio's host holds the request to the manifest's key scan shape before the record is called and the page to
+ * the level page's rule after; a request for the walk of keys is refused, since a level is the only listing an address
+ * space has (`OPCUA_WHOLE_SPACE_REFUSED`). A pattern the package refuses costs no request: it is read before the
+ * session is asked for.
+ */
+async function keyScan(
+  built: Built,
+  session: OpcuaSession,
+  request: KeyScanRequest,
+  ctx: CallContext,
+): Promise<KeyScanAnswer> {
+  try {
+    // An agent-mode session is refused with its reason before the request is read.
+    editorPool(session, OPCUA_AGENT_WITHHELD.keys);
+    if (request.level !== true) throw new OpcuaConfigError(OPCUA_WHOLE_SPACE_REFUSED);
+    const pattern = request.pattern ?? "";
+    // The pattern's own level, which is the pattern itself for a folder the reader opened and the level above it for
+    // text typed in the filter box.
+    const scope = levelScope(pattern);
+    return await editorRead(built, session, ctx, OPCUA_AGENT_WITHHELD.keys, async (client) => {
+      const nodeId = scope.path === "" ? OPCUA_OBJECTS_FOLDER : await resolvePath(client, scope.segments);
+      const references = await browseLevel(client, nodeId);
+      /*
+       * THE PAGE IS CHOSEN FIRST AND MEASURED SECOND, because the measurement costs a Browse per row: one extra Browse
+       * round over the page's own rows draws a row as a folder only where the server answered children for it, and
+       * asking about the whole level instead cost 501 requests to answer 200 rows of a level 10,000 wide, every page.
+       */
+      const slice = levelSlice(pattern, references, { cursor: request.cursor, count: request.count });
+      const folders = await childBearingNodes(client, slice.rows, await client.limits());
+      return levelPage(slice, folders);
+    });
+  } catch (error) {
+    throw toThrown(error);
+  }
+}
+
+/**
  * Health, which Test Connection reads after a good open. A server publishes no size, no cache a client can read and
  * no query log, so each reads "unknown" or empty; an agent-mode session answers its reason instead, since those
  * figures would read as the server's own answer.
@@ -630,7 +680,10 @@ export function opcuaProviderImpl(seams: OpcuaSeams = {}): ProviderImpl<OpcuaSes
     },
     health: (session) => health(session),
     console: { execute: (session, request, ctx) => execute(built, session, request, ctx) },
-    objects: { source: (session, request, ctx) => source(built, session, request, ctx) },
+    objects: {
+      source: (session, request, ctx) => source(built, session, request, ctx),
+      keyScan: (session, request, ctx) => keyScan(built, session, request, ctx),
+    },
     monitoring: { panel: (session, request, ctx) => panel(built, session, request, ctx) },
   };
 }
