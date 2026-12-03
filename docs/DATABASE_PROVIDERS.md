@@ -298,7 +298,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | Kubernetes | `kubernetes` | Platform (kubectl read commands over the API server's REST API, read-only) | [providers/kubernetes.md](./providers/kubernetes.md) |
 | BigQuery | `bigquery` | SQL (analytics, GoogleSQL over REST) | [providers/bigquery.md](./providers/bigquery.md) |
 | MQTT | `mqtt` | Key-Value (broker topics over MQTT, read-only) | [packages/provider-mqtt/docs/mqtt.md](../packages/provider-mqtt/docs/mqtt.md) |
-| OPC UA | `opcua` | Industrial (an address space over `opc.tcp`, read-only) | [providers/opcua.md](./providers/opcua.md) |
+| OPC UA | `opcua` | Industrial (an address space over `opc.tcp`, read-only) | [packages/provider-opcua/docs/opcua.md](../packages/provider-opcua/docs/opcua.md) |
 | MTConnect | `mtconnect` | Industrial (an agent over HTTP, read-only) | [packages/provider-mtconnect/docs/mtconnect.md](../packages/provider-mtconnect/docs/mtconnect.md) |
 | Modbus | `modbus` | Industrial (a device or a gateway over TCP, read-only) | [packages/provider-modbus/docs/modbus.md](../packages/provider-modbus/docs/modbus.md) |
 | NETCONF | `netconf` | Network (a device's YANG datastores over NETCONF on SSH, read-only) | [packages/provider-netconf/docs/netconf.md](../packages/provider-netconf/docs/netconf.md) |

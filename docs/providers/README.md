@@ -42,7 +42,7 @@ until its engine moves into its own package, where it is rewritten from the pack
 | Kubernetes | `kubernetes` | Platform | none, HTTP over the shared `node:https` transport (the API server's REST API) | kubectl read commands (a subset) | [kubernetes.md](./kubernetes.md) |
 | MQTT | `mqtt` | Key-Value (a broker's topic tree) | `mqtt-packet` (its parser only; the packets Studio sends are Studio's own) | None: no query console | [mqtt.md](../../packages/provider-mqtt/docs/mqtt.md) |
 | RabbitMQ | `rabbitmq` | Stream | none: the management HTTP API over the SDK's text transport, and the package's own read-only AMQP 0-9-1 client | A JSON stream read request | [rabbitmq.md](../../packages/provider-rabbitmq/docs/rabbitmq.md) |
-| OPC UA | `opcua` | Industrial (address space) | `node-opcua-client` (pure JavaScript, `opc.tcp`) | JSON (read request) | [opcua.md](./opcua.md) |
+| OPC UA | `opcua` | Industrial (address space) | `node-opcua-client`, bundled in the package's driver chunk, over `opc.tcp` through the open's egress service | JSON (read request) | [opcua.md](../../packages/provider-opcua/docs/opcua.md) |
 | MTConnect | `mtconnect` | Industrial (agent) | none: the package's own client over the SDK's text transport | A request line in the agent's own URL grammar | [mtconnect.md](../../packages/provider-mtconnect/docs/mtconnect.md) |
 | Modbus | `modbus` | Industrial (device or gateway) | none: the package's own client over a raw socket through the open's egress service | One JSON read request against a register map the user supplies | [modbus.md](../../packages/provider-modbus/docs/modbus.md) |
 | NETCONF | `netconf` | Network (one device) | `ssh2` (the SSH transport only, bundled by the package's build; the package opens the socket through the open's egress service and hands it over, and the NETCONF framing, requests and session are the package's own) | One NETCONF read request per execution, no statement terminator | [netconf.md](../../packages/provider-netconf/docs/netconf.md) |
@@ -326,7 +326,7 @@ the ones that need asking for. The count is derived, not written: a service in t
 
 **Two shipped providers have no service in this file at all**, and that is deliberate rather than an
 omission: MQTT and OPC UA are started by the commands their own fixture notes give
-([`tests/fixtures/opcua/README.md`](../../tests/fixtures/opcua/README.md) pins OPC PLC by digest and
+([`packages/provider-opcua/tests/fixtures/docker/README.md`](../../packages/provider-opcua/tests/fixtures/docker/README.md) pins OPC PLC by digest and
 names the start-up flags, because this server's address space depends on them), and their
 integration suites read from captures and from a server started inside the test process. So `up -d`
 reproduces every provider in the table below and those two are reproduced by their own notes.
