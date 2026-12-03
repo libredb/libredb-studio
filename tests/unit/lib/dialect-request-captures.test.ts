@@ -82,8 +82,8 @@ function differingRows(catalog: ServerCatalog, captures: Captures): readonly unk
 
 describe("the captured legacy generator requests", () => {
   test("each captured legacy generator request is what the engine's request writer answers", async () => {
-    // Vacuity: five dialects, each with every captured path.
-    expect(Object.keys(CAPTURED)).toHaveLength(5);
+    // Vacuity: four dialects, each with every captured path; OPC UA's rows left with its answer change.
+    expect(Object.keys(CAPTURED)).toHaveLength(4);
     for (const rows of Object.values(CAPTURED)) expect(rows.length).toBeGreaterThan(20);
     expect(differingRows(await publishedServerCatalogWithFunctions(), CAPTURED)).toEqual([]);
   });

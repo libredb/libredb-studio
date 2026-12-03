@@ -42,7 +42,6 @@ const DRIVERS = [
   "@platformatic/kafka",
   "@grpc/grpc-js",
   "ssh2",
-  "node-opcua-client",
   "@libredb/libredb",
 ];
 const SERVER = [

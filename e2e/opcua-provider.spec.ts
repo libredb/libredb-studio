@@ -8,8 +8,9 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * The unit and integration suites drive the provider over a recorded server and an in-process one,
  * so they prove the code is right and nothing about whether a reader can reach it. What a new
  * type-id needs in order to be SELECTABLE lives outside the provider, and this entry's own two
- * fields are declarations (`DatabaseUIConfig`) that only a render turns into controls — which is the
- * bug this file exists for: both were declared, labelled and hinted while the dialog drew neither.
+ * fields are declarations (the manifest's `connection` the catalog serves) that only a render turns
+ * into controls, which is the bug this file exists for: both were declared, labelled and hinted while
+ * the dialog drew neither.
  *
  * No server is needed. Every refusal asserted here is answered before a socket opens: the endpoint
  * URL's scheme, and the password that would cross the network with nothing encrypting it.

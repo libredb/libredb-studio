@@ -62,6 +62,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
+import type { ProviderFunctions } from "@libredb/provider-sdk/calls";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
@@ -78,6 +79,7 @@ import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { identityFields, secretFieldValues, withoutSecretFields } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection } from "@/lib/types";
 import { admittedFor, VALIDATOR } from "../../../helpers/package-catalog";
+import { publishedFunctionTables } from "../../../helpers/planted-client-catalog";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../../../..");
 
@@ -202,6 +204,20 @@ const sealingKeyOf = (seed: string) => sha256Url(seed);
  * The bundled provider packages of the tree, admitted as boot admits them: Studio's register with each package's
  * manifest grants as its package rows (`withManifestGrants`).
  */
+/** The bundled packages' function tables by directory, read once before the cases run. */
+let functionTables: Record<string, ProviderFunctions> = {};
+
+/**
+ * OPC UA's function table, whose seed check of its read roots a seed load calls; every other package is admitted
+ * without its own, as before.
+ */
+function opcuaFunctions(id: string): { readonly functions?: ProviderFunctions } {
+  if (id !== "opcua") return {};
+  const functions = functionTables["packages/provider-opcua"];
+  if (functions === undefined) throw new Error("the bundled list names no packages/provider-opcua");
+  return { functions };
+}
+
 function installBundledPackages(): void {
   const admitted = [
     "clickhouse",
@@ -210,6 +226,7 @@ function installBundledPackages(): void {
     "modbus",
     "mqtt",
     "netconf",
+    "opcua",
     "oxia",
     "rabbitmq",
     "snmp",
@@ -221,7 +238,7 @@ function installBundledPackages(): void {
     );
     const verdict = VALIDATOR.validate(json);
     if (!verdict.admitted) throw new Error(`the bundled manifest of ${id} is refused`);
-    return admittedFor(`@libredb/provider-${id}`, verdict.manifest);
+    return admittedFor(`@libredb/provider-${id}`, verdict.manifest, opcuaFunctions(id));
   });
   const register = admitted.reduce(
     (granted, pkg) => withManifestGrants(granted, pkg, pkg.manifest),
@@ -231,7 +248,8 @@ function installBundledPackages(): void {
 }
 
 const snapshot: Record<string, string | undefined> = {};
-beforeAll(() => {
+beforeAll(async () => {
+  functionTables = await publishedFunctionTables();
   snapshot.STORAGE_ENCRYPTION_KEY = process.env.STORAGE_ENCRYPTION_KEY;
   snapshot.JWT_SECRET = process.env.JWT_SECRET;
   process.env.STORAGE_ENCRYPTION_KEY = sealingKeyOf(CORPUS.sealingSeed);
@@ -438,11 +456,20 @@ const unreadRootsSentence = (id: string, type: string) =>
 /**
  * The read roots seed entries whose refusal keeps the base's paths in today's issues, each listed in today's order with
  * its sentence: read roots on a PostgreSQL or a Kafka seed, refused by the grant's rule after every seed-only row's
- * issue, and read roots in a file's defaults, refused in a sentence that names no engine.
+ * issue, an empty root list on an OPC UA seed, refused by core's form rule, and read roots in a file's defaults,
+ * refused in a sentence that names no engine.
  */
 const READ_ROOTS_RESENTENCED_SEEDS: Readonly<
   Record<string, (id: string) => readonly { readonly path: string; readonly message: string }[]>
 > = {
+  // An empty root list on OPC UA's seed is refused by core's form rule of read roots, in its sentence, where the base
+  // answered the legacy provider's own (the parity ledger's opcua/readRootLoadSentences row).
+  "plant-roots-empty": (id) => [
+    {
+      path: "connections.0.agentReadRoots",
+      message: `Seed connection "${id}": agentReadRoots is refused: read roots are a list of 1 to 64 texts, each of 1 to 1024 characters and not only white space, and it is an empty list.`,
+    },
+  ],
   "pg-roots": (id) => [{ path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "postgres") }],
   "pg-roots-and-api-key": (id) => [
     {
@@ -462,6 +489,9 @@ const READ_ROOTS_RESENTENCED_SEEDS: Readonly<
   ],
 };
 
+/** The read roots seed with MCP on and no read roots, which loads now where the base refused it. */
+const MCP_WITHOUT_ROOTS = "plant-mcp-no-roots";
+
 /** The corpus record `id`. */
 function corpusRecord(id: string): CorpusRecord {
   const record = CORPUS.records.find((candidate) => candidate.stored.id === id);
@@ -480,6 +510,7 @@ describe("the stored-record corpus of the base", () => {
         ...AMQP_PORT_RECORDS,
         ...HOST_KEY_PIN_RECORDS,
         ...DATA_SERVERS_RECORDS,
+        ...OPCUA_RECORDS,
       ].map((record) => record.stored.id),
     ],
     ["the bundled packages admitted", installBundledPackages, []],
@@ -926,7 +957,8 @@ describe("the stored-record corpus of the base", () => {
       "seed:plant-identity",
       "opcua-roots",
     ]);
-    for (const install of [() => undefined, installBundledPackages]) {
+    // OPC UA is served by its package alone, so its records are read with the bundled packages admitted.
+    for (const install of [installBundledPackages]) {
       install();
       for (const record of OPCUA_RECORDS) {
         const { opened } = readBack(record);
@@ -1024,7 +1056,8 @@ describe("the stored-record corpus of the base", () => {
     const variants = record.frames?.byRoots ?? [];
     const [a, b] = ["nsu=urn:corpus:plant;s=LineA", "nsu=urn:corpus:plant;s=LineB"];
     expect(variants.map((variant) => variant.roots)).toEqual([undefined, [], [a], [b], [a, b], [b, a], [`${a},${b}`]]);
-    for (const install of [() => undefined, installBundledPackages]) {
+    // OPC UA is served by its package alone, so its records are read with the bundled packages admitted.
+    for (const install of [installBundledPackages]) {
       install();
       const { opened } = readBack(record);
       const keys: string[] = [];
@@ -1061,7 +1094,15 @@ describe("the stored-record corpus of the base", () => {
   test("each seed copy of a seed that carries read roots is the base's, and each refusal keeps its path", () => {
     // A seed file is read once boot admission has installed the catalog, so Kafka's package is served here.
     installBundledPackages();
-    expectSeedCopiesOfTheBase(READ_ROOTS_SEED_IDS.filter((id) => !Object.hasOwn(READ_ROOTS_RESENTENCED_SEEDS, id)));
+    expectSeedCopiesOfTheBase(
+      READ_ROOTS_SEED_IDS.filter((id) => !Object.hasOwn(READ_ROOTS_RESENTENCED_SEEDS, id) && id !== MCP_WITHOUT_ROOTS),
+    );
+    // OPC UA's seed with MCP on and no read roots, which the base refused at its mcp member, loads now: a package
+    // engine's MCP opt-in is kept as written and refused by MCP itself when it lists or opens the connection
+    // (`assertReadRootsWhereRequired` in src/lib/mcp/context.ts), the parity ledger's opcua/mcpRootsRefusal row.
+    const [rootless] = CORPUS.seedCopies.filter(({ entry }) => entry.id === MCP_WITHOUT_ROOTS);
+    expect(rootless?.issues?.map(({ path }) => path)).toEqual(["connections.0.mcp"]);
+    expect(SeedConfigSchema.safeParse({ version: "1", connections: [rootless?.entry] }).error?.issues).toBeUndefined();
     const changed = CORPUS.seedCopies.filter(({ entry }) =>
       Object.hasOwn(READ_ROOTS_RESENTENCED_SEEDS, entry.id as string),
     );
@@ -1091,7 +1132,8 @@ describe("the stored-record corpus of the base", () => {
   });
 
   test("each seed copy of a NETCONF seed is the base's", () => {
-    // A seed file is read once boot admission has installed the catalog, so NETCONF's package is served here.
+    // A seed file is read once boot admission has installed the catalog, so NETCONF's package is served here, and
+    // OPC UA's package states the seed-only fields two of these seeds carry on another engine.
     installBundledPackages();
     expectSeedCopiesOfTheBase(["router-literal", "router-reference", "router-none", "pg-pin", "mysql-pin-mode-key"]);
   });
@@ -1147,6 +1189,8 @@ describe("the stored-record corpus of the base", () => {
   });
 
   test("each seed copy of an OPC UA seed is the base's, and each refusal keeps its path", () => {
+    // A seed file is read once boot admission has installed the catalog, so OPC UA's package is served here.
+    installBundledPackages();
     expectSeedCopiesOfTheBase(OPCUA_SEED_IDS);
     const changed = CORPUS.seedCopies.filter(({ entry }) => Object.hasOwn(OPCUA_RESENTENCED_SEEDS, entry.id as string));
     expect(changed.map(({ entry }) => entry.id)).toEqual(Object.keys(OPCUA_RESENTENCED_SEEDS));

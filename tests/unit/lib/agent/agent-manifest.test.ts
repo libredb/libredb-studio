@@ -183,7 +183,6 @@ describe("the plan-estimate operation of each language", () => {
       s3api: null,
       fsquery: null,
       promql: null,
-      opcuaread: null,
     });
     expect(Object.isFrozen(AGENT_PLAN_ESTIMATE_OPERATION)).toBe(true);
   });
