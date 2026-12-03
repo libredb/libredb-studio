@@ -47,9 +47,9 @@ const GATE_ROWS: readonly string[] = [
 /** The inputs of the governance redaction vectors written for Redis. */
 function redactionInputs(): readonly string[] {
   const vectors = (
-    JSON.parse(
-      readFileSync(path.join(import.meta.dir, "../../../fixtures/governance/redaction-vectors.json"), "utf8"),
-    ) as { vectors: { engine: string; input: string }[] }
+    JSON.parse(readFileSync(path.join(import.meta.dir, "../../../fixtures/redis/redaction-vectors.json"), "utf8")) as {
+      vectors: { engine: string; input: string }[];
+    }
   ).vectors;
   return vectors.filter(({ engine }) => engine === "redis").map(({ input }) => input);
 }

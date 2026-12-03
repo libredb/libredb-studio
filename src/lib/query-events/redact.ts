@@ -32,7 +32,7 @@
  *
  * The userinfo of a URI is masked in both modes by the rule the audit log applies to its fields
  * (`redactUriCredentials()` in `src/lib/audit.ts`). The cases are pinned in
- * `tests/fixtures/governance/redaction-vectors.json`.
+ * `tests/fixtures/governance/redaction-vectors.json`, and an engine's own cases in a fixture beside its own tests.
  */
 
 import { createHash } from "node:crypto";

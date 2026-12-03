@@ -3,7 +3,7 @@
  * Redis's own reader (`REDIS_REDACTION_READER`, the function itself, so no copy can drift), whose manifest names it at
  * `sqlText.redaction.reader` and declares Redis's grammar facts and text that is not SQL, and whose register row reviews
  * that grammar and its statement language data and grants the command redaction and `readsSqlText: false`. Every Redis
- * vector of tests/fixtures/governance/redaction-vectors.json is kept by that engine exactly as by Redis's legacy record,
+ * vector of tests/fixtures/redis/redaction-vectors.json is kept by that engine exactly as by Redis's legacy record,
  * under `redacted` and under `full`, and the reader is called once per statement under `redacted` and never under
  * `full`. Redis's switch removes or moves tests/unit/db/redis/ whole and names this title in its case table.
  */
@@ -27,9 +27,9 @@ interface RedactionVector {
 }
 
 const VECTORS: readonly RedactionVector[] = (
-  JSON.parse(
-    readFileSync(path.join(import.meta.dir, "../../../fixtures/governance/redaction-vectors.json"), "utf8"),
-  ) as { vectors: RedactionVector[] }
+  JSON.parse(readFileSync(path.join(import.meta.dir, "../../../fixtures/redis/redaction-vectors.json"), "utf8")) as {
+    vectors: RedactionVector[];
+  }
 ).vectors;
 
 describe("Redis's command redaction served from a package", () => {
