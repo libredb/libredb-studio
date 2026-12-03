@@ -51,6 +51,7 @@ import manifest from "../../libredb-provider.json" with { type: "json" };
 import type { OxiaClient } from "../../src/client";
 import type { OxiaConnectionOptions } from "../../src/connection-options";
 import { OxiaFailure } from "../../src/errors";
+import { OXIA_FUNCTIONS } from "../../src/functions";
 import { type OxiaSeams, type OxiaWire, oxiaProviderImpl } from "../../src/provider";
 import type { OxiaAgentBudget } from "../../src/read-only-budget";
 import type { QueryResult } from "../../src/results";
@@ -145,7 +146,9 @@ export function openContext(opening: Opening = {}, egress: SocketEgress | null =
 
 /** The served record over `seams`, on the helper's clock unless the seams name another. */
 export function served(seams: OxiaSeams = {}) {
-  return serve(defineProvider(manifest, oxiaProviderImpl({ now: CLOCK.now, ...seams }) as ProviderImpl<unknown>));
+  return serve(
+    defineProvider(manifest, oxiaProviderImpl({ now: CLOCK.now, ...seams }) as ProviderImpl<unknown>, OXIA_FUNCTIONS),
+  );
 }
 
 /** A wire whose clients are the ones a test built, and the options of every open that built one. */

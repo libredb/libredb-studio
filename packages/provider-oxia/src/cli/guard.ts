@@ -1,6 +1,6 @@
 /**
- * What an Oxia command is to the confirmation gate (SB2-4.1): the vocabulary row's `read`, `refuse` and its empty set
- * of destructive operations.
+ * What an Oxia command is to the confirmation gate (SB2-4.1): the legacy vocabulary row's `read`, `refuse` and its
+ * empty set of destructive operations, which the package's confirmation reader (`confirmation.ts`) answers by.
  *
  * Pure: the confirmation gate reads a command with it, with the parser the console runs, so what asks and what runs
  * are one parse of one text. v1 only reads (O1), so nothing asks; what the parser refuses, the editor refuses before

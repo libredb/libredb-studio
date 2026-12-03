@@ -11,9 +11,15 @@
  * every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import { oxiaConfirmation } from "../../src/confirmation";
+import record from "../../src/index";
+import { readOxiaAgentRequest } from "../../src/language";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -47,14 +53,15 @@ describe("the manifest", () => {
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its editor tokenizer, its grants,
-    // its object model and its presentation, and the editor write path's proof, which names the package's own gRPC
-    // client.
+    // its object model and its presentation, the editor write path's proof, which names the package's own gRPC client,
+    // and oxiacli as data, which Studio's agent leg and the confirmation gate's vocabulary row stated in code.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/editor/language/tokenizerData (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/statementLanguageData",
     ]);
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(engine?.editor.dialect?.generators).toBeNull();
@@ -65,15 +72,39 @@ describe("the manifest", () => {
     expect(engine?.connection.credentialWarnings.map((warning) => warning.kind)).toEqual(["jwt"]);
   });
 
-  test("the grants equal the legacy register row, reasons and digests included", () => {
+  test("the grants equal the legacy register row, but the digest of the package's own language data and its reason", () => {
     const stated = engine?.grants;
-    if (stated === undefined) throw new Error("The manifest states no grants.");
-    expect(stated.grants).toEqual(legacyRow.grants as never);
-    expect(stated.reasons).toEqual(legacyRow.reasons as never);
-    // No language data is stated yet, so no digest of one is granted.
-    expect(stated.grants.languageSha256).toBeNull();
-    expect(stated.grants.statementLanguage).toBe("oxiacli");
+    if (stated === undefined || engine?.statementLanguageData == null)
+      throw new Error("The manifest states no grants or no language data.");
+    // The digest is the SHA-256 of the canonical text of the language data, as Studio's register census and its
+    // providers:key command hash an engine that states no console as data.
+    expect(engine.editor.language.consoleData).toBeUndefined();
+    const digest = createHash("sha256")
+      .update(canonicalJsonText(engine.statementLanguageData, "statement language"))
+      .digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    // The reasons are the legacy row's, and the digest's own reason names what its review covered.
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons as never);
+    expect(reviewed).toStartWith(
+      "Oxia: the provider's gRPC stub holds only GetShardAssignments, Read, List, RangeScan",
+    );
+    expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
     expect(stated.grants.writeReach).toBe("none");
+  });
+
+  test("the function table holds the confirmation reader and the request reader the language data names, and nothing else", () => {
+    const { names, unread } = readFunctionSlots(engine as NonNullable<typeof engine>);
+    expect(unread).toEqual([]);
+    expect(names).toEqual([
+      { slot: "/statementLanguageData/agent/request/reader", name: "oxiaAgentRequest" },
+      { slot: "/statementLanguageData/confirmation/function", name: "oxiaConfirmation" },
+    ]);
+    expect(Object.keys(record.functions?.oxia ?? {}).sort()).toEqual(["oxiaAgentRequest", "oxiaConfirmation"]);
+    expect(record.functions?.oxia?.oxiaAgentRequest).toBe(readOxiaAgentRequest);
+    expect(record.functions?.oxia?.oxiaConfirmation).toBe(oxiaConfirmation);
+    expect(checkProviderModule(record)).toEqual([]);
   });
 
   test("the object model states no container level, the shard and key kinds and no foreign keys, as the legacy capabilities did", () => {
