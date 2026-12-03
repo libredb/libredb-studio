@@ -11,7 +11,7 @@
  * 2.187.26, which bring about a hundred packages, about 4.9 MB bundled and some 65 MB of a process's memory once
  * evaluated. So the record reaches src/wire.ts, whose first import is the hostname guard and which is the only module
  * that value-imports the library bridge, by one literal relative `import("./wire")` when a session opens, and esbuild
- * writes that module and everything only it reaches into a chunk of its own. Five checks read the metafile once
+ * writes that module and everything only it reaches into a chunk of its own. Six checks read the metafile once
  * esbuild has written the bundle and before the notices are written, each throwing with what it found, so a refused
  * build leaves the bundle it refused and no notices beside it:
  * - `refuseEntryClosure`: the outputs the entry reaches by static imports hold no input from under `node_modules`, so
@@ -31,6 +31,8 @@
  *   only importer of the library, whose sessions offer the eight read services src/client.ts names and nothing else;
  *   and src/read-request.ts, the console's read request, the editor write path's proof. src/client.ts states types
  *   alone, which no bundle carries, so the seam guard (tests/unit/seam-guard.test.ts) holds it on the sources.
+ * - `refuseRuntimeLoads`: no output loads at run time what Studio's lock cannot record, by the rule Studio's pack, lock
+ *   and key commands apply to every module file of a package, so the bundle is one the pack step takes.
  *
  * The library reads a few environment variables of its own when it is evaluated or dials (its debug switches, such as
  * `NODEOPCUADEBUG`, and `GLOBAL_MUTEX_PROVIDER` of the certificate manager's lock): they are the operator's
@@ -46,6 +48,8 @@
  *
  * A CommonJS `require()` of a Node built-in becomes a static ES import of it, through two virtual modules, so esbuild
  * writes no `__require` shim that would need `createRequire` at run time (node-opcua's packages are CommonJS in part).
+ * The one other read of `require` the driver makes, tweetnacl's test for a CommonJS `require`, is answered as Node.js
+ * answers it by the plugin `tweetnaclRequireTest`, so esbuild writes no shim for it either.
  *
  * The TypeScript the build compiles is read under the package's own compile settings, `tsconfigRaw` below, never a
  * tsconfig.json esbuild would otherwise find above the package: class fields are defined (`useDefineForClassFields`),
@@ -58,6 +62,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
+import ts from "typescript";
 import { renderNotices } from "./notices.mjs";
 
 export const USAGE = "Usage: node build.mjs --outdir <absolute directory> [--metafile <absolute file>]";
@@ -124,6 +129,34 @@ export const properLockfileRefused = {
       contents: `throw new Error(${JSON.stringify(PROPER_LOCKFILE_REFUSAL)});\n`,
       loader: "js",
     }));
+  },
+};
+
+/** tweetnacl's test for a CommonJS `require` in nacl-fast.js, which picks Node.js's crypto as its random source. */
+export const TWEETNACL_REQUIRE_TEST = "} else if (typeof require !== 'undefined') {";
+
+/**
+ * tweetnacl 0.14.5's nacl-fast.js, which sshpk brings (node-opcua-crypto reads keys through it), picks its random
+ * source once when it is evaluated: a browser's crypto when `self` has one, else Node.js's crypto when a CommonJS
+ * `require` exists, by `TWEETNACL_REQUIRE_TEST`. esbuild answers that read of `require` with its `__require` shim,
+ * which reads `require` other than to call it, and the pack step refuses such a module. The plugin replaces the test,
+ * found exactly once or the build throws naming the file, with `true`, the answer Node.js gives the CommonJS module and
+ * the answer the shim gave too, so the branch taken and its `require('crypto')`, which `builtinRequires` makes a static
+ * import, are unchanged.
+ */
+export const tweetnaclRequireTest = {
+  name: "tweetnacl-require-test",
+  setup(esbuild) {
+    esbuild.onLoad({ filter: /[\\/]tweetnacl[\\/]nacl-fast\.js$/ }, (args) => {
+      const text = readFileSync(args.path, "utf8");
+      const found = text.split(TWEETNACL_REQUIRE_TEST).length - 1;
+      if (found !== 1) {
+        throw new Error(
+          `${args.path}: ${JSON.stringify(TWEETNACL_REQUIRE_TEST)} must be found exactly once, and is found ${found} times`,
+        );
+      }
+      return { contents: text.replace(TWEETNACL_REQUIRE_TEST, "} else if (true) {"), loader: "js" };
+    });
   },
 };
 
@@ -422,6 +455,113 @@ export function requireReadOnlyModules(metafile) {
   }
 }
 
+/** Whether `node` is a string literal or a template without substitution, and its text if so; null otherwise. */
+function staticString(node) {
+  if (node === undefined) return null;
+  return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : null;
+}
+
+/** Whether the identifier `node` stands where its parent gives a name rather than reads a binding. */
+function isNamePosition(node) {
+  const parent = node.parent;
+  if (ts.isPropertyAccessExpression(parent)) return parent.name === node;
+  if (
+    ts.isPropertyAssignment(parent) ||
+    ts.isMethodDeclaration(parent) ||
+    ts.isPropertyDeclaration(parent) ||
+    ts.isGetAccessorDeclaration(parent) ||
+    ts.isSetAccessorDeclaration(parent) ||
+    ts.isBindingElement(parent)
+  ) {
+    return parent.propertyName === node || (!ts.isBindingElement(parent) && parent.name === node);
+  }
+  if (ts.isLabeledStatement(parent) || ts.isBreakStatement(parent) || ts.isContinueStatement(parent)) {
+    return parent.label === node;
+  }
+  if (ts.isImportSpecifier(parent)) return parent.propertyName === node;
+  if (ts.isExportSpecifier(parent)) {
+    // A re-export's names are the other module's; otherwise the exported name of `export { a as b }` is a name, and
+    // the local one, `a`, or the only one of `export { a }`, reads the binding.
+    if (parent.parent.parent.moduleSpecifier !== undefined) return true;
+    return parent.propertyName !== undefined && parent.name === node;
+  }
+  if (ts.isNamespaceExport(parent) || ts.isMetaProperty(parent)) return true;
+  if (ts.isImportAttribute(parent)) return parent.name === node;
+  return false;
+}
+
+/** The runtime load `node` makes, if any, in the words of the rule Studio's lock applies. */
+function runtimeLoadForm(node) {
+  if (ts.isIdentifier(node)) {
+    if (node.text === "createRequire") return "names createRequire";
+    if (node.text !== "require" || isNamePosition(node)) return null;
+    // The callee of a call of `require` is judged at the call.
+    const calls = ts.isCallExpression(node.parent) && node.parent.expression === node;
+    return calls ? null : "reads require other than to call it with a string";
+  }
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    return node.text === "createRequire" ? "names createRequire" : null;
+  }
+  if (!ts.isCallExpression(node)) return null;
+  const callee = node.expression;
+  if (callee.kind === ts.SyntaxKind.ImportKeyword) {
+    return staticString(node.arguments[0]) === null ? "calls import() with something other than a string" : null;
+  }
+  if (ts.isIdentifier(callee) && callee.text === "require") {
+    return staticString(node.arguments[0]) === null ? "calls require() with something other than a string" : null;
+  }
+  const named =
+    (ts.isPropertyAccessExpression(callee) && callee.name.text === "require") ||
+    (ts.isElementAccessExpression(callee) && staticString(callee.argumentExpression) === "require");
+  return named ? "calls a member named require" : null;
+}
+
+/** The order the forms of one line are named in, as Studio's lock names them. */
+const RUNTIME_LOAD_FORMS = [
+  "names createRequire",
+  "reads require other than to call it with a string",
+  "calls require() with something other than a string",
+  "calls import() with something other than a string",
+  "calls a member named require",
+];
+
+/**
+ * Whether every output in `metafile`, read from `workingDir` (the directory its output paths are relative to), loads
+ * nothing at run time that Studio's lock cannot record, by the rule its pack, lock and key commands apply to every
+ * module file of a package (`runtimeLoads` in Studio's scripts/providers-lock.ts): a module that names
+ * `createRequire`, reads `require` other than to call it with a string, calls `require()` or `import()` with anything
+ * but a string, or calls a member named `require`. Each output is parsed as an ES module by the TypeScript compiler's
+ * parser, which the package builds with, and walked with an explicit stack.
+ *
+ * @throws {Error} Naming each such load by its output, line and form, in the order Studio's lock names them.
+ */
+export function refuseRuntimeLoads(metafile, workingDir = here) {
+  const found = Object.keys(metafile.outputs).flatMap((output) => {
+    const text = readFileSync(path.resolve(workingDir, output), "utf8");
+    const source = ts.createSourceFile(output, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+    const loads = new Map();
+    const pending = [source];
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      const form = runtimeLoadForm(node);
+      if (form !== null) {
+        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+        loads.set(`${line} ${form}`, { line, form });
+      }
+      ts.forEachChild(node, (child) => {
+        pending.push(child);
+      });
+    }
+    return [...loads.values()]
+      .sort((a, b) => a.line - b.line || RUNTIME_LOAD_FORMS.indexOf(a.form) - RUNTIME_LOAD_FORMS.indexOf(b.form))
+      .map(({ line, form }) => `${output} line ${line} ${form}`);
+  });
+  if (found.length > 0) {
+    throw new Error(
+      `The bundle would load at run time what Studio's lock cannot record, which the pack step refuses: ${found.join(", ")}.`,
+    );
+  }
+}
+
 /** Builds the package into `outdir`, and writes esbuild's metafile to `metafile` when it is given. */
 export async function buildPackage({ outdir, metafile }) {
   const manifest = JSON.parse(readFileSync(path.join(here, "libredb-provider.json"), "utf8"));
@@ -442,8 +582,8 @@ export async function buildPackage({ outdir, metafile }) {
     outExtension: { ".js": ".mjs" },
     // The package's own compile settings, never a tsconfig.json above the package.
     tsconfigRaw: { compilerOptions: { useDefineForClassFields: true } },
-    plugins: [builtinRequires, properLockfileRefused],
-    // The notices and the five checks read the metafile, so it is always made; it is written out only for
+    plugins: [builtinRequires, properLockfileRefused, tweetnaclRequireTest],
+    // The notices and the six checks read the metafile, so it is always made; it is written out only for
     // `--metafile`.
     metafile: true,
     logLevel: "warning",
@@ -457,6 +597,7 @@ export async function buildPackage({ outdir, metafile }) {
   refuseDependencies(result.metafile);
   refuseBareImports(result.metafile);
   requireReadOnlyModules(result.metafile);
+  refuseRuntimeLoads(result.metafile);
   writeFileSync(
     path.join(outdir, "THIRD_PARTY_NOTICES.txt"),
     renderNotices(result.metafile, here, { name: owner.name, license: owner.license }),

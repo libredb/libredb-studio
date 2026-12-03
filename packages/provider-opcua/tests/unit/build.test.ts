@@ -6,8 +6,9 @@
  *
  * Each of the build's five metafile checks is held here on planted metafiles, shaped as esbuild's split build writes
  * them (an entry output, a shared chunk it imports, and a chunk it imports dynamically), so a check that stops refusing
- * what it refuses fails a test. The CLI's argument refusals run `node build.mjs` itself in a child, since they end its
- * process.
+ * what it refuses fails a test. The sixth check, the runtime load rule, reads the outputs' text, so its test writes
+ * planted outputs beside its metafile. The CLI's argument refusals run `node build.mjs` itself in a child, since they
+ * end its process.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,9 +25,12 @@ import {
   refuseBareImports,
   refuseDependencies,
   refuseEntryClosure,
+  refuseRuntimeLoads,
   requireDriverChunk,
   requireReadOnlyModules,
   TRANSPORT_VERSION,
+  TWEETNACL_REQUIRE_TEST,
+  tweetnaclRequireTest,
   USAGE,
 } from "../../build-steps.mjs";
 import { renderNotices } from "../../notices.mjs";
@@ -255,6 +259,100 @@ describe("the build's checks", () => {
     };
     expect(await built.provider()).toBe(`native: ${PROPER_LOCKFILE_REFUSAL}`);
   }, 30_000);
+
+  test("an output that names createRequire, reads require other than to call it with a string, calls a member named require, or calls require() or import() with anything but a string fails the build, naming its line", () => {
+    const working = mkdtempSync(path.join(tmpdir(), "opcua-loads-"));
+    scratch.push(working);
+    mkdirSync(path.join(working, "dist", "chunks"), { recursive: true });
+    const clean = "dist/index.mjs";
+    const loading = "dist/chunks/loading.mjs";
+    writeFileSync(
+      path.join(working, clean),
+      [
+        'import a from "node:fs";',
+        'const b = require("node:path");',
+        "const c = require(`node:os`);",
+        "const d = { require: 1 }, e = a.require;",
+        'const f = await import("./chunks/loading.mjs");',
+        "export { b, c, d, e, f };",
+      ].join("\n"),
+    );
+    writeFileSync(
+      path.join(working, loading),
+      [
+        'import a from "node:fs";',
+        "const b = typeof require;",
+        "const { createRequire: c } = a;",
+        'module.require("x");',
+        "require(b);",
+        "await import(b);",
+        'a["require"]("y");',
+        "export { c };",
+      ].join("\n"),
+    );
+    const metafile = { outputs: { [clean]: { imports: [], inputs: {} }, [loading]: { imports: [], inputs: {} } } };
+    expect(() => refuseRuntimeLoads({ outputs: { [clean]: metafile.outputs[clean] } }, working)).not.toThrow();
+    expect(() => refuseRuntimeLoads(metafile, working)).toThrow(
+      `The bundle would load at run time what Studio's lock cannot record, which the pack step refuses: ${[
+        "line 2 reads require other than to call it with a string",
+        "line 3 names createRequire",
+        "line 4 calls a member named require",
+        "line 5 calls require() with something other than a string",
+        "line 6 calls import() with something other than a string",
+        "line 7 calls a member named require",
+      ]
+        .map((load) => `${loading} ${load}`)
+        .join(", ")}.`,
+    );
+  });
+
+  test("tweetnacl's test for a CommonJS require reads as Node.js answers it, so the bundle keeps no require shim, and a tweetnacl whose test moved fails the build, naming the file", async () => {
+    const working = mkdtempSync(path.join(tmpdir(), "opcua-tweetnacl-"));
+    scratch.push(working);
+    mkdirSync(path.join(working, "node_modules", "tweetnacl"), { recursive: true });
+    const nacl = path.join(working, "node_modules", "tweetnacl", "nacl-fast.js");
+    // tweetnacl picks its random source in nacl-fast.js: a browser's crypto when `self` has one, Node.js's crypto when
+    // a CommonJS `require` exists. The planted module keeps that one test and answers which branch it took.
+    writeFileSync(
+      nacl,
+      `var picked = "none";\nif (false) {\n${TWEETNACL_REQUIRE_TEST}\n  picked = "node";\n}\nmodule.exports = picked;\n`,
+    );
+    writeFileSync(
+      path.join(working, "entry.mjs"),
+      'import picked from "tweetnacl/nacl-fast.js";\nexport { picked };\n',
+    );
+    const bundle = (plugins: (typeof tweetnaclRequireTest)[], outdir: string) =>
+      build({
+        absWorkingDir: working,
+        entryPoints: ["entry.mjs"],
+        bundle: true,
+        format: "esm",
+        platform: "node",
+        outdir: path.join(working, outdir),
+        outExtension: { ".js": ".mjs" },
+        plugins,
+        metafile: true,
+        logLevel: "silent",
+      });
+    // Without the plugin esbuild answers the test with its `__require` shim, which the pack step refuses.
+    const shimmed = await bundle([], "shimmed");
+    expect(() => refuseRuntimeLoads(shimmed.metafile, working)).toThrow("reads require other than to call it");
+    const result = await bundle([tweetnaclRequireTest], "out");
+    expect(() => refuseRuntimeLoads(result.metafile, working)).not.toThrow();
+    const built = (await import(pathToFileURL(path.join(working, "out", "entry.mjs")).href)) as { picked: string };
+    expect(built.picked).toBe("node");
+    // A tweetnacl whose test is not there exactly once fails the build, naming the file and the count.
+    writeFileSync(nacl, `module.exports = ${JSON.stringify(TWEETNACL_REQUIRE_TEST.repeat(2))};\n`);
+    let refusal: unknown;
+    try {
+      await bundle([tweetnaclRequireTest], "moved");
+    } catch (error) {
+      refusal = error;
+    }
+    expect(String(refusal)).toContain(
+      `${nacl}: ${JSON.stringify(TWEETNACL_REQUIRE_TEST)} must be found exactly once, and is found 2 times`,
+    );
+  }, 30_000);
 });
 
 describe("the notices", () => {
@@ -410,6 +508,19 @@ describe("the real build", () => {
       const entryText = readFileSync(path.join(out, "dist", "index.mjs"), "utf8");
       expect(entryText.match(/\bimport\(\s*"\.\/chunks\/wire-[^"]+\.mjs"\s*\)/g)).toHaveLength(1);
       expect(entryText.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "no output of the real build loads at run time what Studio's lock cannot record",
+    () => {
+      expect(() => refuseRuntimeLoads(built, PACKAGE)).not.toThrow();
+      const chunks = Object.keys(built.outputs).filter((output) => output.endsWith(".mjs"));
+      expect(chunks.length).toBeGreaterThan(1);
+      for (const output of chunks) {
+        expect(readFileSync(path.resolve(PACKAGE, output), "utf8")).not.toContain("typeof require");
+      }
     },
     BUILD_BOUND_MS,
   );
