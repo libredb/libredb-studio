@@ -25,7 +25,7 @@ describe("control 0.6 names the egress decision", () => {
     "src/instrumentation.ts",
     "src/lib/db/factory.ts",
     "src/lib/provider-host/legacy-adapter/open.ts",
-    "src/lib/db/providers/network/snmp/client.ts",
+    "packages/provider-snmp/src/egress.ts",
     "packages/provider-modbus/src/client.ts",
     "src/lib/db/providers/network/netconf/dial.ts",
     "packages/provider-sparkplug/src/session.ts",
@@ -45,8 +45,7 @@ describe("control 0.6 names the egress decision", () => {
 
   test.each([
     "tests/unit/lib/db/egress-decision.test.ts",
-    "tests/unit/db/snmp/client.test.ts",
-    "tests/integration/db/snmp-provider.test.ts",
+    "packages/provider-snmp/tests/unit/egress.test.ts",
     "tests/unit/lib/config/egress-preflight.test.ts",
     "tests/unit/instrumentation.test.ts",
     "tests/isolated/factory.test.ts",

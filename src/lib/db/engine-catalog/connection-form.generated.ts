@@ -904,46 +904,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  snmp: Object.freeze({
-    displayName: "SNMP",
-    defaults: Object.freeze({ port: 161 }),
-    tls: Object.freeze({ modes: Object.freeze([] as const) }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([
-        Object.freeze({ field: "host", text: "Host" }),
-        Object.freeze({ field: "password", text: "Community" }),
-        Object.freeze({
-          field: "allowInsecureAuth",
-          text: "Send the community in clear to an agent that is not on this machine",
-        }),
-      ] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "host",
-          text: "A name or address only. If Studio runs in a container, localhost is that container: use host.docker.internal.",
-        }),
-        Object.freeze({
-          field: "password",
-          text: "The read community. It travels in clear in every v2c datagram and there is no transport security under it, so `public` and `private` are the documented defaults every device ships with.",
-        }),
-        Object.freeze({
-          field: "allowInsecureAuth",
-          text: "Ticked, the community travels in clear in every datagram to an agent that is not on this machine. SNMPv2c has no authentication either: an answer can be forged by anything that can reach this connection.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([Object.freeze({ field: "password", text: "" })] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   snowflake: Object.freeze({
     displayName: "Snowflake",
     defaults: Object.freeze({ host: "" }),

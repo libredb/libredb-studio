@@ -696,6 +696,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["rabbitmq"], line: '| "rabbitmq"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["oxia"], line: '| "oxia"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["oxia"], line: '| "oxia"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["snmp"], line: '| "snmp"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["snmp"], line: '| "snmp"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =

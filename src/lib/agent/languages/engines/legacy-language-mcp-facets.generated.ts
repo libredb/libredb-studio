@@ -10,7 +10,6 @@ import { MONGO_MCP_FACET } from "@/lib/agent/languages/mongo/mcp";
 import { OPCUAREAD_MCP_FACET } from "@/lib/agent/languages/opcuaread/mcp";
 import { REDISCLI_MCP_FACET } from "@/lib/agent/languages/rediscli/mcp";
 import { S3API_MCP_FACET } from "@/lib/agent/languages/s3api/mcp";
-import { SNMPGET_MCP_FACET } from "@/lib/agent/languages/snmpget/mcp";
 
 /** Each module language's MCP facet, or null where it has no MCP statement tool, read by `languages/mcp.ts`. */
 export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
@@ -26,5 +25,4 @@ export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
   promql: null,
   rediscli: REDISCLI_MCP_FACET,
   s3api: S3API_MCP_FACET,
-  snmpget: SNMPGET_MCP_FACET,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageMcpFacet | null>>);

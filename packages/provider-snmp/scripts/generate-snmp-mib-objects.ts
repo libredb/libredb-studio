@@ -8,8 +8,8 @@
  * this file adds only what an object is.
  *
  * Run from the package's directory, with the SNMP fixture image built (`docker build -t libredb-ci-snmp:test
- * docker/snmp` from the repository root) and net-snmp 5.9.4's own `mibs/` directory unpacked at $MIBS (the Debian
- * image carries the tools but not the IETF modules):
+ * tests/fixtures/docker`, from the package's directory too) and net-snmp 5.9.4's own `mibs/` directory unpacked at
+ * $MIBS (the Debian image carries the tools but not the IETF modules):
  *
  *   bun -e 'import {MIB_NAMES} from "./src/mib-names.ts";
  *     console.log([...MIB_NAMES.keys()].join("\n"))' > names.txt

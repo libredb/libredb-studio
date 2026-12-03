@@ -61,7 +61,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   prometheus: null,
   redis: null,
   s3: null,
-  snmp: null,
   snowflake: null,
   spark: null,
   trino: null,

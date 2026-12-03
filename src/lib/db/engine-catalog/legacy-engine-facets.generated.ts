@@ -28,7 +28,6 @@ import { POSTGRES_ENGINE_FACETS } from "@/lib/db/providers/sql/postgres-engine-f
 import { PROMETHEUS_ENGINE_FACETS } from "@/lib/db/providers/timeseries/prometheus/engine-facets";
 import { REDIS_ENGINE_FACETS } from "@/lib/db/providers/keyvalue/redis-engine-facets";
 import { S3_ENGINE_FACETS } from "@/lib/db/providers/objectstore/s3/engine-facets";
-import { SNMP_ENGINE_FACETS } from "@/lib/db/providers/network/snmp/engine-facets";
 import { SNOWFLAKE_ENGINE_FACETS } from "@/lib/db/providers/sql/snowflake/engine-facets";
 import { SPARK_ENGINE_FACETS } from "@/lib/db/providers/sql/spark/engine-facets";
 import { TRINO_ENGINE_FACETS } from "@/lib/db/providers/sql/trino/engine-facets";
@@ -61,7 +60,6 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   prometheus: PROMETHEUS_ENGINE_FACETS,
   redis: REDIS_ENGINE_FACETS,
   s3: S3_ENGINE_FACETS,
-  snmp: SNMP_ENGINE_FACETS,
   snowflake: SNOWFLAKE_ENGINE_FACETS,
   spark: SPARK_ENGINE_FACETS,
   trino: TRINO_ENGINE_FACETS,

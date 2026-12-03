@@ -1182,21 +1182,33 @@ jobs:
 
       - name: SNMP live check
         run: |
+          # SNMP is served from its provider package, so its live check drives a Studio server over HTTP against the
+          # pinned Net-SNMP fixture, importing nothing of Studio (packages/provider-snmp/tests/live/snmp-live.ts).
+          # The server starts from the build the "Run functional smoke" step left in .next, through the launcher
+          # `bun start` runs, which packs the bundled providers; it runs on Node, the runtime the server ships on, so no
+          # second runtime leg is needed.
+          if [ ! -f .next/BUILD_ID ]; then
+            echo "NOT MEASURED: .next/BUILD_ID is missing, so the functional smoke step left no Studio build to serve the package."
+            exit 1
+          fi
+          fixture="packages/provider-snmp/tests/fixtures/docker"
           base="sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f"
           # This value was EXPORTED as SNMP_LIVE_DIGEST and read by nobody: the live check speaks SNMP
           # to an agent, and an agent does not report the image it was built from. An export nothing
           # reads is worse than no export, because the next reader takes it for a check that runs. So
-          # the digest does its work here instead, before the build, and the unit test still holds this
-          # file equal to the Dockerfile.
-          if ! grep -q "$base" docker/snmp/Dockerfile; then
-            echo "NOT MEASURED: docker/snmp/Dockerfile does not carry $base, so this run would build another base."
+          # the digest does its work here instead, before the build: this grep holds it to the Dockerfile,
+          # and the package's docker-kit test holds the Dockerfile, the README and the manifest's
+          # compatibility note to one digest.
+          if ! grep -q "$base" "$fixture/Dockerfile"; then
+            echo "NOT MEASURED: $fixture/Dockerfile does not carry $base, so this run would build another base."
             exit 1
           fi
           # The trap, not a last line: a `docker rm` written at the end does not run when a check above
           # it fails, which is exactly the run that leaves a container behind.
-          trap 'docker rm -f libredb-ci-snmp > /dev/null 2>&1' EXIT
-          docker build -t libredb-ci-snmp:test docker/snmp
-          docker run -d --name libredb-ci-snmp \
+          server=""
+          trap '[ -z "$server" ] || kill "$server" 2> /dev/null; docker rm -f libredb-ci-snmp > /dev/null 2>&1' EXIT
+          docker build -t libredb-ci-snmp:test "$fixture"
+          docker run -d --name libredb-ci-snmp --memory 512m \
             --health-cmd 'snmpget -v2c -c libredb-live -t 2 -r 1 127.0.0.1:161 1.3.6.1.2.1.1.5.0' \
             --health-interval 3s --health-retries 10 --health-start-period 3s \
             -p 127.0.0.1:1161:161/udp libredb-ci-snmp:test
@@ -1237,12 +1249,36 @@ jobs:
             docker logs --tail 50 libredb-ci-snmp
             exit 1
           fi
-          # Both runtimes, because the provider's socket is node:dgram and the two runtimes implement it
-          # separately. The Node run goes through a bundle for the reason written in the check's header.
-          bun tests/live/snmp-live-check.ts
-          out="$(mktemp -d)"
-          bun build tests/live/snmp-live-check.ts --target=node --outfile "$out/live.mjs"
-          node "$out/live.mjs"
+
+          # The server's credentials are made for this run and never leave it.
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export ADMIN_EMAIL=admin@libredb.org
+          admin_secret="$(openssl rand -hex 16)"
+          export ADMIN_PASSWORD="$admin_secret"
+          export USER_EMAIL=user@libredb.org
+          export USER_PASSWORD="$(openssl rand -hex 16)"
+          PORT=3033 node scripts/next-with-seed-assets.mjs start > "$RUNNER_TEMP/snmp-studio.log" 2>&1 &
+          server=$!
+          up=""
+          end=$((SECONDS + 120))
+          while [ "$SECONDS" -lt "$end" ]; do
+            if curl -fsS -o /dev/null http://127.0.0.1:3033/api/health; then
+              up=yes
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$up" ]; then
+            echo "NOT MEASURED: Studio did not answer /api/health on 127.0.0.1:3033 within 120 s, so the live check never ran."
+            tail -n 50 "$RUNNER_TEMP/snmp-studio.log"
+            exit 1
+          fi
+          LIBREDB_LIVE_BASE_URL=http://127.0.0.1:3033 \
+          LIBREDB_LIVE_ADMIN_EMAIL="$ADMIN_EMAIL" \
+          LIBREDB_LIVE_ADMIN_PASSWORD="$admin_secret" \
+          LIBREDB_LIVE_SNMP_HOST=127.0.0.1 \
+          LIBREDB_LIVE_SNMP_PORT=1161 \
+            bun packages/provider-snmp/tests/live/snmp-live.ts
 
       - name: NETCONF live check
         run: |

@@ -214,6 +214,27 @@ test("modbus lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "modbusread"))).toBe(false);
 });
 
+test("snmp lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-snmp", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["snmp", "snmpget"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("snmp");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["snmp"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "snmp")).toMatchObject({
+    type: "snmp",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "snmpget"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "snmpget"))).toBe(false);
+});
+
 test("milvus lives in the package layout with its language as data", () => {
   const manifest = JSON.parse(
     readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-milvus", "libredb-provider.json"), "utf8"),

@@ -14,7 +14,6 @@ import { OPCUAREAD_CLIENT_PACK } from "@/lib/agent/languages/opcuaread/client";
 import { PROMQL_CLIENT_PACK } from "@/lib/agent/languages/promql/client";
 import { REDISCLI_CLIENT_PACK } from "@/lib/agent/languages/rediscli/client";
 import { S3API_CLIENT_PACK } from "@/lib/agent/languages/s3api/client";
-import { SNMPGET_CLIENT_PACK } from "@/lib/agent/languages/snmpget/client";
 
 /** Each module language's client facet, imported from its own client module, read by `languages/client.ts`. */
 export const LEGACY_LANGUAGE_CLIENT_PACKS = Object.freeze({
@@ -30,5 +29,4 @@ export const LEGACY_LANGUAGE_CLIENT_PACKS = Object.freeze({
   promql: PROMQL_CLIENT_PACK,
   rediscli: REDISCLI_CLIENT_PACK,
   s3api: S3API_CLIENT_PACK,
-  snmpget: SNMPGET_CLIENT_PACK,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageClientPack>>);

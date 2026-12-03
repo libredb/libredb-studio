@@ -13,10 +13,6 @@ import type { AllowlistEntry } from "./scan";
 
 export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
-    file: "scripts/generate-snmp-mib-objects.ts",
-    modules: ["network/snmp/mib-names.ts"],
-  },
-  {
     file: "src/app/api/db/profile/route.ts",
     modules: ["document/mongodb/generators.ts"],
   },
@@ -75,18 +71,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/agent/languages/s3api/adapter.ts",
     modules: ["objectstore/s3/agent-statement.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/snmpget/adapter.ts",
-    modules: ["network/snmp/agent-statement.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/snmpget/definitions.ts",
-    modules: ["network/snmp/agent-statement.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/snmpget/server.ts",
-    modules: ["network/snmp/agent-statement.ts"],
   },
   {
     file: "src/lib/connection-string-parser.ts",
@@ -156,7 +140,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "keyvalue/etcd/engine-facets.ts",
       "keyvalue/redis-engine-facets.ts",
       "network/netconf/engine-facets.ts",
-      "network/snmp/engine-facets.ts",
       "objectstore/s3/engine-facets.ts",
       "platform/kubernetes/engine-facets.ts",
       "sql/bigquery/engine-facets.ts",
@@ -207,7 +190,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "keyvalue/etcd/index.ts",
       "keyvalue/redis.ts",
       "network/netconf/index.ts",
-      "network/snmp/index.ts",
       "objectstore/s3/index.ts",
       "platform/kubernetes/index.ts",
       "sql/bigquery/index.ts",
@@ -277,10 +259,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["objectstore/s3/agent-statement.ts"],
   },
   {
-    file: "src/lib/db/operations/snmpget-admission.ts",
-    modules: ["network/snmp/agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/query-generators/index.ts",
     modules: [
       "document/couchbase/generators.ts",
@@ -291,7 +269,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "keyvalue/etcd/generators.ts",
       "keyvalue/redis-generators.ts",
       "network/netconf/generators.ts",
-      "network/snmp/generators.ts",
       "objectstore/s3/console/generators.ts",
       "platform/kubernetes/generators.ts",
       "sql/druid/generators.ts",

@@ -335,15 +335,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "S3 stores objects under keys with no schema, so there is no column definition to change.",
     ] as const),
   }),
-  snmp: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- SNMP: Cannot generate table DDL. An SNMP object's type is declared in the MIB module the device was built with, not in columns a client can change, and this provider's valve refuses any PDU that is not a Get, GetNext or GetBulk, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "An SNMP object's type is declared in the MIB module the device was built with, not in columns a client can change, and this provider's valve refuses any PDU that is not a Get, GetNext or GetBulk, so there is no column definition to change.",
-    ] as const),
-  }),
   snowflake: Object.freeze({
     tableDdl: "written",
     transactionWrapper: null,

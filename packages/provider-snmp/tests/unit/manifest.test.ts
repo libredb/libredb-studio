@@ -65,7 +65,7 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data and its reason", () => {
+  test("the grants equal the legacy register row, and the reasons but the four that named Studio's files, but the digest of the package's own language data and its reason", () => {
     const stated = engine?.grants;
     const data = engine?.statementLanguageData;
     if (stated === undefined || data == null) throw new Error("The manifest states no grants or no language data.");
@@ -75,10 +75,33 @@ describe("the manifest", () => {
     const digest = createHash("sha256").update(canonicalJsonText(data, "statement language")).digest("hex");
     expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
-    // The reasons keep the legacy paths they name until the package's own document replaces the legacy one; the
-    // digest's own reason names what its review covered.
+    // The reasons are the legacy row's but four: writeReach names the package's own valve where the legacy reason named
+    // the provider's file in Studio's tree, and statementRead, readsSqlText and decidesAlone name the package's own
+    // document where the legacy reasons named sections of Studio's. The digest's own reason names what its review covered.
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons as never);
+    const legacyReasons = legacyRow.reasons as Record<string, string>;
+    const packageDoc = "packages/provider-snmp/docs/snmp.md";
+    expect(reasons).toEqual({
+      ...legacyReasons,
+      writeReach: legacyReasons.writeReach.replace("src/lib/db/providers/network/snmp/valve.ts", "src/valve.ts"),
+      statementRead: legacyReasons.statementRead.replace(
+        "docs/providers/snmp.md section 14",
+        `${packageDoc}, "Agent mode and MCP"`,
+      ),
+      readsSqlText: legacyReasons.readsSqlText.replace(
+        "docs/providers/snmp.md, section 1.1",
+        `${packageDoc}, "Console execute"`,
+      ),
+      decidesAlone: legacyReasons.decidesAlone.replace(
+        "docs/providers/snmp.md, section 5.3",
+        `${packageDoc}, "Read-only"`,
+      ),
+    });
+    for (const name of ["writeReach", "statementRead", "readsSqlText", "decidesAlone"]) {
+      expect(reasons[name]).not.toBe(legacyReasons[name]);
+      expect(reasons[name]).not.toContain("src/lib");
+    }
+    for (const name of ["statementRead", "readsSqlText", "decidesAlone"]) expect(reasons[name]).toContain(packageDoc);
     expect(reviewed).toStartWith(
       "SNMP: the provider's structural closed table: the agent's client holds the Get, GetNext and GetBulk requests alone",
     );

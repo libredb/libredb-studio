@@ -11,7 +11,10 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "mib-objects": "bun scripts/generate-snmp-mib-objects.ts"
+    "mib-objects": "bun scripts/generate-snmp-mib-objects.ts",
+    "live:snmp": "bun tests/live/snmp-live.ts",
+    "live:mcp-read": "bun tests/live/snmp-mcp-read.ts",
+    "live:evidence": "bun tests/live/snmp-evidence.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

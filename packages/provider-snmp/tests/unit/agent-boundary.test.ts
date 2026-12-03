@@ -8,13 +8,14 @@
  * wrote against its Net-SNMP 5.9.4 fixture), what the agent answered: a raw Set with the read-only community is
  * refused by the agent with noAccess, the agent path sent no Set (the agent's own snmpInSetRequests did not move),
  * every statement the reader refuses or answers withheld reached the agent not at all (snmpInPkts moved by the one raw
- * read after them), and the withheld subtrees, every one the reader withholds, answered raw carry no community in a
- * value or an instance suffix on this fixture.
+ * read after them), the withheld subtrees, every one the reader withholds, answered raw carry no community in a
+ * value or an instance suffix on this fixture, and no credential value is anywhere in the capture.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { readSnmpAgentStatement, SNMP_WITHHELD_SUBTREES } from "../../src/agent-statement";
+import { fixtureCommunity } from "../fixtures/identity";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const SNMP = path.join(ROOT, "src");
@@ -91,6 +92,12 @@ describe("the agent's modules hold the Read Class alone", () => {
 });
 
 describe("the capture", () => {
+  test("holds no credential value, neither the community nor its spelling as an instance suffix", () => {
+    const community = fixtureCommunity();
+    expect(CAPTURE_TEXT.includes(community)).toBe(false);
+    expect(CAPTURE_TEXT.includes([...new TextEncoder().encode(community)].join("."))).toBe(false);
+  });
+
   test("a raw Set with the read-only community is the agent's noAccess, and the agent path sent no Set", () => {
     expect(CAPTURE.rawSet.reason).toBe("Reason: noAccess");
     expect(CAPTURE.agentPathSentNoSet.snmpInSetRequestsAtEnd).toBe(CAPTURE.agentPathSentNoSet.snmpInSetRequestsAtStart);

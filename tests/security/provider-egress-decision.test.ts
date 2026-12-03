@@ -14,7 +14,8 @@
  * whose connections pass the shared egress guard, and a new provider that passes it joins it. Since FND-2 slice
  * 2b-4 the node transports take the decision too: a provider package's socket dial and the SDK's text transport are
  * composed in tests/security/package-egress-dial.test.ts, and each legacy socket dialer's composed refusal is held in its
- * engine's own tests; SNMP's name lookup is held in tests/unit/db/snmp/egress-decision.test.ts; a provider handed a
+ * engine's own tests; SNMP's name lookup asks the call's egress service, held in its package's
+ * packages/provider-snmp/tests/unit/egress.test.ts; a provider handed a
  * blocking decision refusing on the fetch path is held by tests/unit/db/http/egress-policy-providers.test.ts.
  */
 import { afterEach, describe, expect, test } from "bun:test";

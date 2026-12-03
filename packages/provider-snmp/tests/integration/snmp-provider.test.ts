@@ -3,10 +3,10 @@
  *
  * The whole record runs, served as Studio's host serves it: the connection's checks, the egress service's answer,
  * the socket, the statement parser, the MIB name index, the walk's stopping rules, the table shaper and the value
- * rendering. Only the AGENT is replaced, by a server that replays datagrams recorded from Studio's pinned fixture
- * (Net-SNMP 5.9.4, `tests/fixtures/captures/agent.json`, a byte copy). No Docker runs here and nothing leaves the
- * loopback. A legacy `connect()` is the record's open, `query()` the console's execute, `getHealth()` its health and
- * `getOverview()` its overview panel.
+ * rendering. Only the AGENT is replaced, by a server that replays datagrams recorded from the package's pinned fixture
+ * (Net-SNMP 5.9.4, `tests/fixtures/captures/agent.json`, written by `tests/live/snmp-evidence.ts`). No Docker runs
+ * here and nothing leaves the loopback. A legacy `connect()` is the record's open, `query()` the console's execute,
+ * `getHealth()` its health and `getOverview()` its overview panel.
  *
  * WHY A RECORDED ANSWER IS MATCHED BY WHAT THE REQUEST ASKED. Every request carries a request id
  * that changes on every run, so a recording matched byte for byte would never match twice. The key
