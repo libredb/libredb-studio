@@ -3,9 +3,8 @@
  *
  * The gate reads the row its reader passes, the engine's catalog entry's `client.editor.dialect`, and no capabilities:
  * the row is known before provider-meta answers. The shipped rows are
- * passed as the generated registry holds them, and Oxia's is a shipped row that declines the
- * SQL formats; two rows crafted here, which no shipped dialect states, stand in for one that declines them and one that
- * offers them, so the rule is pinned apart from any engine.
+ * passed as the generated registry holds them; two rows crafted here, which no shipped dialect states, stand in for one
+ * that declines them and one that offers them, so the rule is pinned apart from any engine.
  */
 import { describe, expect, test } from "bun:test";
 import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
@@ -34,10 +33,6 @@ describe("offersSqlExport", () => {
     for (const dialect of offering) {
       expect(offersSqlExport(QUERY_DIALECTS[dialect as keyof typeof QUERY_DIALECTS]), dialect).toBe(true);
     }
-  });
-
-  test("withholds them from oxia, whose record declines them (SB2-4.4)", () => {
-    expect(offersSqlExport(QUERY_DIALECTS.oxia)).toBe(false);
   });
 
   test("withholds them only from a record that declines them", () => {

@@ -41,10 +41,6 @@ describe("resolveTabType", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json" }))).toBe("mongodb");
   });
 
-  test("Oxia gets an oxia tab, not the MongoDB one its queryLanguage json would give (SB2-4.4)", () => {
-    expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "oxia" }))).toBe("oxia");
-  });
-
   test("S3 gets an s3 tab, not the MongoDB one its queryLanguage json would give", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "s3" }))).toBe("s3");
   });
@@ -81,13 +77,6 @@ describe("editorLanguageForTabType", () => {
   test("an etcd tab renders in the etcd language this repository registers over the provider's lexer (#1089)", () => {
     expect(editorLanguageForTabType(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "etcd" })))).toBe(
       "etcd",
-    );
-  });
-
-  test("an oxia tab renders in the oxia language, restored with no capabilities (SB2-4.6)", () => {
-    expect(editorLanguageForTabType("oxia")).toBe("oxia");
-    expect(editorLanguageForTabType(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "oxia" })))).toBe(
-      "oxia",
     );
   });
 

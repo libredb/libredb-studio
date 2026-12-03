@@ -2608,7 +2608,7 @@ describe("a panel listed one level at a time", () => {
     pattern: "prefix",
     totalScope: "walk",
   };
-  const OXIA_LIKE: KeyScanCapability = { ...ETCD_LIKE, totalScope: "none" };
+  const UNCOUNTED_PREFIX_LIKE: KeyScanCapability = { ...ETCD_LIKE, totalScope: "none" };
 
   /** Text that only a level panel draws (Keys panel levels, spec 3.6); today's panel must carry none of it. */
   const LEVEL_TEXT = [
@@ -2638,7 +2638,7 @@ describe("a panel listed one level at a time", () => {
     throw new Error("a folder of the key tree did not open");
   }
 
-  test("draws none of the level wording, and no top-level row, for Redis, etcd and Oxia", async () => {
+  test("draws none of the level wording, and no top-level row, for Redis, etcd and an uncounted prefix walk", async () => {
     const shapes: ReadonlyArray<{
       readonly capability: KeyScanCapability;
       readonly keys: string[];
@@ -2652,7 +2652,7 @@ describe("a panel listed one level at a time", () => {
         keys: ["/apisix/routes/1", "/apisix/routes/2", "/app/cfg", "k3s/x/y"],
       },
       {
-        capability: OXIA_LIKE,
+        capability: UNCOUNTED_PREFIX_LIKE,
         keys: ["/apisix/routes/1", "/apisix/routes/2", "/app/cfg", "k3s/x/y"],
       },
     ];
@@ -2712,7 +2712,7 @@ describe("a panel listed one level at a time", () => {
     restoreGlobalFetch();
 
     // Today's words, on every engine without levels, and no filter box while nothing is held.
-    for (const capability of [CAPABILITY, ETCD_LIKE, OXIA_LIKE]) {
+    for (const capability of [CAPABILITY, ETCD_LIKE, UNCOUNTED_PREFIX_LIKE]) {
       mockGlobalFetch({ "/api/db/keys/scan": page(["a/x", "a:y"], "7", 2) });
       const today = render(<KeyBrowser connection={CONNECTION} capability={capability} />);
       // oxlint-disable-next-line no-await-in-loop -- one declaration at a time: each owns the global fetch mock.
@@ -3209,7 +3209,7 @@ describe("a panel listed one level at a time", () => {
     expect(loadMoreRows().map((row) => row.style.paddingLeft)).toEqual(["8px"]);
   });
 
-  test("a twisty pressed under a filter still opens the folder for Redis, etcd and Oxia, asking for nothing", async () => {
+  test("a twisty pressed under a filter still opens the folder for Redis, etcd and an uncounted prefix walk, asking for nothing", async () => {
     const shapes: ReadonlyArray<{
       readonly capability: KeyScanCapability;
       readonly keys: string[];
@@ -3221,7 +3221,7 @@ describe("a panel listed one level at a time", () => {
         folder: "app:*",
       },
       { capability: ETCD_LIKE, keys: ["app/cfg", "app/env"], folder: "app/*" },
-      { capability: OXIA_LIKE, keys: ["app/cfg", "app/env"], folder: "app/*" },
+      { capability: UNCOUNTED_PREFIX_LIKE, keys: ["app/cfg", "app/env"], folder: "app/*" },
     ];
     for (const { capability, keys, folder } of shapes) {
       const fetchMock = mockGlobalFetch({

@@ -333,15 +333,6 @@ describe("wire-compatibility registry", () => {
     }
   });
 
-  test("oxia ships as an external engine that keeps the read-only mode and is not offered to MCP (SB3-1.2)", () => {
-    // A server or cluster the user already runs, reached over Oxia's gRPC client API; no relative is recorded.
-    expect(SHIPPED_DATABASE_TYPES).toContain("oxia");
-    expect(isExternalDatabaseType("oxia")).toBe(true);
-    expect(compatibleEnginesFor("oxia")).toEqual([]);
-    expect(legacyEngineGrants("oxia").readOnlyEnforced).toBe(true);
-    expect(exposable.oxia).toBe(false);
-  });
-
   test("databend ships as an external engine, offered to MCP, with no read-only promise and no relatives", () => {
     // Self-hosted Databend and Databend Cloud, reached over the HTTP query API by a client of this repository's own.
     // Its MySQL-wire relative row is retired (owner decision O2): with both, README's "no driver of their own" list

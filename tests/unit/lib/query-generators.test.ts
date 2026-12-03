@@ -27,8 +27,6 @@ import { declaredLevels } from "@/lib/db/object-kinds";
 import { checkCypherRead } from "@/lib/db/graph/cypher/read-policy";
 import { type GraphKindId, graphObjectSegment } from "@/lib/db/graph/objects";
 import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
-import { parseOxiaCommand } from "@/lib/languages/oxiacli/commands";
-import { oxiaSelectQuery, oxiaTableQuery } from "@/lib/db/providers/keyvalue/oxia/generators";
 import { parseS3Command } from "@/lib/db/providers/objectstore/s3/console/commands";
 import { s3SelectQuery, s3TableQuery } from "@/lib/db/providers/objectstore/s3/console/generators";
 import { NEO4J_POLICY_PROFILE } from "@/lib/db/providers/graph/neo4j/profile";
@@ -2229,36 +2227,6 @@ describe("the influxql arms", () => {
     // The control: the language the diagram line above it reads, and SQL, keep their answers.
     expect(offersSchemaDiagram(makeCaps({ queryLanguage: "cypher" }))).toBe(false);
     expect(offersSchemaDiagram(makeCaps())).toBe(true);
-  });
-});
-
-// Oxia (SB2-4.5): both generators read the DIALECT_GENERATORS record, which writes the provider's own browser-safe
-// text, every output a command the provider's parser accepts, and no count statement.
-describe("generateTableQuery and generateSelectQuery: Oxia", () => {
-  const oxiaCaps = makeCaps({ queryLanguage: "json", queryDialect: "oxia", supportsExplain: false });
-  const path = ["/admin/policies"];
-
-  test("the click on an Oxia key writes get, never a MongoDB find", () => {
-    const text = generateTableQuery(path, generatorEngine("oxia"), oxiaCaps, []);
-    expect(text).toBe(oxiaTableQuery(path));
-    expect(text).toBe("get /admin/policies");
-    const parsed = parseOxiaCommand(text, {});
-    expect(parsed.ok && parsed.parsed.command).toEqual({
-      kind: "get",
-      key: "/admin/policies",
-      comparison: "equal",
-      hex: false,
-    });
-  });
-
-  test("Generate Command writes the get, with the prefix forms as comments", () => {
-    const text = generateSelectQuery(path, [], generatorEngine("oxia"), oxiaCaps);
-    expect(text).toBe(oxiaSelectQuery(path));
-    expect(parseOxiaCommand(text, {}).ok).toBe(true);
-  });
-
-  test("offers no count statement", () => {
-    expect(generators.generateCountQuery(path, generatorEngine("oxia"), oxiaCaps)).toBeNull();
   });
 });
 

@@ -339,16 +339,16 @@ describe("the installed editor's language ids", () => {
     expect(basic.has("sql")).toBe(true);
   });
 
-  test("no id the installed editor registers is a console language an engine's census states, nor named oxia, s3, kubectl or firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
-    // registerConsoleLanguage, registerOxiaLanguage, registerS3Language, registerKubectlLanguage and
+  test("no id the installed editor registers is a console language an engine's census states, nor named s3, kubectl or firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
+    // registerConsoleLanguage, registerS3Language, registerKubectlLanguage and
     // registerFirestoreLanguage return early when their id is already registered, as registerEtcdLanguage does, so a built-in id of any of these names would leave
     // the console lexer out of the editor. The console languages are the ones whose census `editorLanguage` states a console.
     const consoles = legacyEngineIds().flatMap((id) => {
       const language = censusOf(id).editorLanguage;
       return language?.console === true ? [language.id] : [];
     });
-    // None since the last console engine moved into its provider package; the four named ids are held either way.
-    for (const id of [...consoles, "oxia", "s3", KUBECTL_LANGUAGE_ID, FIRESTORE_LANGUAGE_ID]) {
+    // None since the last console engine moved into its provider package; the three named ids are held either way.
+    for (const id of [...consoles, "s3", KUBECTL_LANGUAGE_ID, FIRESTORE_LANGUAGE_ID]) {
       expect(basic.has(id)).toBe(false);
       expect(rich).not.toContain(id);
       expect(core.has(id)).toBe(false);

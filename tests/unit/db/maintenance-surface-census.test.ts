@@ -23,8 +23,7 @@ import { legacyEngineIds } from "../../helpers/shipped-engines";
  * (tests/helpers/engine-census/) are the table measured over these questions at `42050550` (R46 C3): ten type-ids
  * offer per-row controls on the two tabs, nine on the row menus, and none declares a per-row operation outside
  * `MaintenanceType`. Type-ids that joined after that measurement are held by their census modules too: `neo4j`
- * (#1239) offers none, `db2` (#1238) offers analyze and optimize on both, `oxia` (SB3-1.3) offers none, since it
- * declares no maintenance, and a provider may declare per-row operations
+ * (#1239) offers none, `db2` (#1238) offers analyze and optimize on both, and a provider may declare per-row operations
  * outside `MaintenanceType` (spec 3.11), which the surfaces offer through `declaredEntityOperations` rather than
  * through these questions; a planted provider holds that branch below. Db2 also names the kinds its two
  * operations run on, which these questions do not pass: they ask as a table row does. Nothing here connects:

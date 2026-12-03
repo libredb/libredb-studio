@@ -17,8 +17,6 @@ import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/stateme
 import { etcdTypedConfirmation } from "@/lib/db/providers/keyvalue/etcd/guard";
 import { consoleTextOverLimit, rowDecidesAlone, rowNamesAsked } from "@/lib/db/statement-language-row";
 import { INFLUXQL_MAX_TEXT_BYTES, INFLUXQL_POLICY_SENTENCES, influxqlRefusal } from "@/lib/languages/influxql/policy";
-import { OXIA_MAX_TEXT_BYTES } from "@/lib/languages/oxiacli/constants";
-import { oxiaRefusal, OXIA_DESTRUCTIVE_OPERATIONS, readOxiaOperations } from "@/lib/languages/oxiacli/guard";
 import { KUBECTL_MAX_TEXT_BYTES } from "@/lib/languages/kubectl/commands";
 import { kubectlRefusal } from "@/lib/languages/kubectl/guard";
 import { firestoreRefusal } from "@/lib/db/providers/document/firestore/console/guard";
@@ -648,57 +646,6 @@ describe("statementRefusal and the console text bound", () => {
 
   test("never quotes the text it refuses", () => {
     expect(consoleTextOverLimit("SECRET-TEXT", 3)).not.toContain("SECRET");
-  });
-});
-
-/**
- * Oxia's row (SB2-4.2; O10, C17): the provider's own guard.ts reads the text with the parser the provider runs, v1
- * only reads, so nothing asks, the row keeps every statement from the AI analysis, and the editor refuses what
- * guard.ts refuses, past the dialect's own byte bound.
- */
-describe("the oxia row", () => {
-  const READ = "get /a";
-  const WRITE = "put /a b";
-
-  test("decides alone, names no destructive operation and asks about no read", () => {
-    const row = NON_SQL_DESTRUCTIVE_VOCABULARY.oxia;
-    expect(row?.decidesAlone).toBe(true);
-    expect(row?.operations).toBe(OXIA_DESTRUCTIVE_OPERATIONS);
-    expect(row?.operations.size).toBe(0);
-    expect(row?.read).toBe(readOxiaOperations);
-    expect(row?.read(READ)).toEqual(["get"]);
-    expect(rowAsks(READ, "oxia")).toBe(false);
-    expect(row?.typedConfirmation).toBeUndefined();
-  });
-
-  test("never reads a key spelled like SQL as SQL", () => {
-    expect(isDangerousQuery("get /delete/from", "oxia")).toBe(false);
-    expect(isDangerousQuery("list --key-min /drop/table --key-max /drop/tablf", "oxia")).toBe(false);
-    // A shell-escaped quote a SQL span reader would read as an unterminated string, and prompt on (the oxia
-    // module's `readsSqlText: false`): the SQL half answers true, the oxia row false.
-    const escapedQuote = "get /it\\'s";
-    expect(isDangerousQuery(escapedQuote, "postgres")).toBe(true);
-    expect(isDangerousQuery(escapedQuote, "oxia")).toBe(false);
-  });
-
-  test("keeps every statement from the AI analysis (SEC-05)", () => {
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY.oxia?.safetyAnalysis).toBe(false);
-    expect(vocabularySendsToModel("oxia")).toBe(false);
-  });
-
-  test("refuses a write with guard.ts's browser sentence, by reference, and declares the dialect's byte bound", () => {
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY.oxia?.refuse).toBe(oxiaRefusal);
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY.oxia?.maxTextBytes).toBe(OXIA_MAX_TEXT_BYTES);
-    expect(consoleTextByteLimit("oxia")).toBe(65_536);
-    expect(oxiaRefusal(WRITE)).toBeDefined();
-    expect(statementRefusal(WRITE, "oxia")).toBe(oxiaRefusal(WRITE));
-    expect(statementRefusal(READ, "oxia")).toBeUndefined();
-  });
-
-  test("refuses a text one byte past the bound before guard.ts reads it", () => {
-    const over = `get /${"x".repeat(OXIA_MAX_TEXT_BYTES - 4)}`;
-    expect(Buffer.byteLength(over, "utf8")).toBe(OXIA_MAX_TEXT_BYTES + 1);
-    expect(statementRefusal(over, "oxia")).toContain(`over the ${OXIA_MAX_TEXT_BYTES}-byte limit`);
   });
 });
 

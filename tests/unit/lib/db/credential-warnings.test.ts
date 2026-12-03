@@ -56,32 +56,7 @@ describe("CREDENTIAL_WARNINGS", () => {
   });
 });
 
-/**
- * Oxia's row (SB3-1.5, DECISIONS O7): Oxia has no authorization, so a token's claims never narrow what it reaches,
- * and only a token without `exp` warns; no `no-secret` row, so a read-only seed without a token is not refused.
- */
-describe("the oxia row", () => {
-  const OXIA_SENTENCE =
-    "Credential warning: This token declares no expiry, so it stays valid until the identity provider's signing key changes, and Oxia has no authorization, so it reads and writes every namespace. Prefer a token with an expiry.";
-
-  test("a token without exp warns with the framed sentence", () => {
-    expect(credentialWarningFor(warningsOf("oxia"), { password: jwt({ sub: "svc" }) })).toBe(OXIA_SENTENCE);
-  });
-
-  test("a token with exp does not warn, whatever its claims", () => {
-    expect(credentialWarningFor(warningsOf("oxia"), { password: jwt({ sub: "svc", exp: EXP }) })).toBeUndefined();
-    expect(credentialWarningFor(warningsOf("oxia"), { password: jwt({ access: "m", exp: EXP }) })).toBeUndefined();
-  });
-
-  test("an opaque token does not warn", () => {
-    expect(credentialWarningFor(warningsOf("oxia"), { password: "opaque-token" })).toBeUndefined();
-  });
-
-  test("a read-only seed without a token is not refused", () => {
-    expect(readOnlySeedRefusal("oxia", { password: "" })).toBeUndefined();
-    expect(readOnlySeedRefusal("oxia", {})).toBeUndefined();
-  });
-
+describe("the influxdb rows", () => {
   test("influxdb and influxdb3 each declare one no-secret entry (InfluxDB spec E12)", () => {
     const record: Readonly<Record<string, readonly { readonly kind: string }[] | undefined>> = CREDENTIAL_WARNINGS;
     expect(record.influxdb?.map((entry) => entry.kind)).toEqual(["no-secret"]);

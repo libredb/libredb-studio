@@ -114,8 +114,6 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("a\\b", "prometheus")).toBe("'a\\b'");
     // Nor for an etcdctl command (#1089).
     expect(quoteLiteral("a\\b", "etcd")).toBe("'a\\b'");
-    // Nor for an `oxia client` command (SB2-4.3): the command table's own quoting writes every word.
-    expect(quoteLiteral("a\\b", "oxia")).toBe("'a\\b'");
   });
 
   test("escapes with a backslash for InfluxQL and doubles the quote for InfluxDB 3's SQL", () => {

@@ -3,8 +3,8 @@
  * backlog U69; docs/providers/CONTRACT.md, clause M-50).
  *
  * R46 C4 measured the Export menu of seven engines offering SQL INSERT and DDL; each keeps both under its own entry,
- * here or in the engine's own tests. Oxia's row declines them, and so does a crafted copy of an entry that offers them
- * and a planted package engine's own dialect row, which no shipped engine states, so the rule is pinned apart from any
+ * here or in the engine's own tests. A crafted copy of an entry that offers them declines them, and so does a planted
+ * package engine's own dialect row, which no shipped engine states, so the rule is pinned apart from any
  * engine: both the Export and the Copy items must leave them out. Nothing is mocked: each case renders the panel inside
  * the catalog it names.
  */
@@ -137,10 +137,6 @@ describe("the result export menu offers the SQL formats where the engine's diale
 
   test("with no active connection both are kept, as the menu always did", async () => {
     expect(await exportMenuItems(null, null)).toEqual(ALL_ITEMS);
-  });
-
-  test("oxia, whose record declines them, loses both from the Export and the Copy items (SB2-4.4)", async () => {
-    expect(await exportMenuItems(capabilitiesOf({ queryDialect: "oxia" }), "oxia")).toEqual(WITHOUT_SQL);
   });
 
   test("an engine whose row declines them loses both before its capabilities arrive", async () => {
