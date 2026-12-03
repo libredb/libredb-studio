@@ -1,0 +1,639 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "readOnly"
+        ]
+      },
+      "cancel": "not-offered",
+      "endScope": "not-offered",
+      "transaction": "not-offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "not-offered",
+      "keyScan": "not-offered"
+    },
+    "maintenance": {
+      "run": "not-offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "snmp",
+      "displayName": "SNMP",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "password",
+          "allowInsecureAuth"
+        ],
+        "declaredFields": [],
+        "defaults": {
+          "port": 161
+        },
+        "seedOnly": null,
+        "refused": [],
+        "connectionString": {
+          "accepted": false,
+          "dialogOffersUri": false,
+          "scheme": null,
+          "urlTls": null,
+          "paste": null,
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": []
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": false,
+          "refusal": "SNMP does not run through an SSH tunnel: the tunnel forwards TCP, and SNMP reads travel as UDP datagrams. Turn the tunnel off."
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": null,
+        "dialog": {
+          "order": null,
+          "labels": [
+            {
+              "field": "host",
+              "text": "Host"
+            },
+            {
+              "field": "password",
+              "text": "Community"
+            },
+            {
+              "field": "allowInsecureAuth",
+              "text": "Send the community in clear to an agent that is not on this machine"
+            }
+          ],
+          "hints": [
+            {
+              "field": "host",
+              "text": "A name or address only. If Studio runs in a container, localhost is that container: use host.docker.internal."
+            },
+            {
+              "field": "password",
+              "text": "The read community. It travels in clear in every v2c datagram and there is no transport security under it, so `public` and `private` are the documented defaults every device ships with."
+            },
+            {
+              "field": "allowInsecureAuth",
+              "text": "Ticked, the community travels in clear in every datagram to an agent that is not on this machine. SNMPv2c has no authentication either: an answer can be forged by anything that can reach this connection."
+            }
+          ],
+          "placeholders": [
+            {
+              "field": "password",
+              "text": ""
+            }
+          ],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [],
+        "credentialWarnings": [],
+        "fieldRules": [],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "offered",
+          "performance": "not-offered",
+          "slowQueries": "not-offered",
+          "activeSessions": "not-offered",
+          "tables": "not-offered",
+          "indexes": "not-offered",
+          "storage": "not-offered"
+        },
+        "maintenance": [],
+        "maintenanceSpecs": [],
+        "agentReadings": [
+          "health"
+        ]
+      },
+      "agent": {
+        "statementLanguage": "snmpget",
+        "overlay": {
+          "dialect": null,
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [
+          "snmpget"
+        ],
+        "explainFormat": null,
+        "dialect": {
+          "name": "snmp",
+          "offersColumnProfiling": false,
+          "offersCodeGeneration": false,
+          "offersCountQuery": false,
+          "offersSqlExport": true,
+          "historyMask": null,
+          "generators": null
+        },
+        "language": {
+          "queryLanguage": "json",
+          "monacoId": "json",
+          "accent": "border-hue-cyan/40",
+          "console": false
+        }
+      },
+      "sqlText": {
+        "readsSqlText": false,
+        "grammar": {
+          "hash": "comment-unless-operator",
+          "bracket": "quoted-identifier",
+          "blockComment": "flat",
+          "alternateQuoting": false,
+          "doubleSlashComment": false,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "none"
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalStandard",
+        "unescapeLiteral": "unquoteStandard",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "TEXT",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "BLOB"
+          },
+          "standsAlone": [],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryStandardHex",
+          "nonFinite": {
+            "NaN": "NULL",
+            "Infinity": "NULL",
+            "-Infinity": "NULL"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null
+      },
+      "migrationDdl": {
+        "tableDdl": "refused",
+        "refusal": "-- SNMP: Cannot generate table DDL. An SNMP object's type is declared in the MIB module the device was built with, not in columns a client can change, and this provider's valve refuses any PDU that is not a Get, GetNext or GetBulk, so there is no column definition to change.",
+        "transactionWrapper": null,
+        "reasons": [
+          "An SNMP object's type is declared in the MIB module the device was built with, not in columns a client can change, and this provider's valve refuses any PDU that is not a Get, GetNext or GetBulk, so there is no column definition to change."
+        ]
+      },
+      "sqlGenerators": null,
+      "policy": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "pair",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "absent",
+            "proof": {
+              "module": "src/statement.ts",
+              "symbol": "parseStatement"
+            }
+          },
+          "objectEdit": {
+            "reach": "absent",
+            "proof": null
+          },
+          "maintenance": {
+            "reach": "absent",
+            "proof": null
+          },
+          "transaction": {
+            "reach": "absent",
+            "proof": null
+          }
+        },
+        "metadataOnly": null,
+        "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "table",
+            "role": "relation",
+            "label": "table",
+            "labelPlural": "table",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "scalars",
+            "role": "relation",
+            "label": "scalars",
+            "labelPlural": "scalars",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": true,
+        "agentWalkScope": null,
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "keyScan": null,
+        "declaresForeignKeys": false
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "none",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": null,
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": true,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": "SNMP does not run through an SSH tunnel: the tunnel forwards TCP, and SNMP reads travel as UDP datagrams. Turn the tunnel off.",
+          "agentCredential": null,
+          "statementLanguage": "snmpget",
+          "agentReadings": [
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": "Its tree is the bundled catalog, so a second session would only probe the agent once more at its open.",
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "none"
+          },
+          "readsSqlText": false,
+          "confirmExemptForms": [],
+          "decidesAlone": true,
+          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "languageSha256": null,
+          "connectionFieldClasses": []
+        },
+        "reasons": {
+          "writeReach": "Structural rather than a mode: the statement grammar holds four read commands (get, next, walk, table), and the valve refuses a Set PDU on every datagram it can read (`src/lib/db/providers/network/snmp/valve.ts`).",
+          "exposable": "Offered as agent mode reads it: values are the device's own readings, and the withheld subtrees (the security and target modules, the running processes, the commands the agent runs and the vendor copy tables) are decided on every answer, so `inspect_schema` lists the bundled catalog's tables and scalar groups, none inside a withheld subtree, and `run_snmp_read` steps over or answers withheld every one a read reaches.",
+          "statementRead": "Opened on its own: run_snmp_read runs under the boundary agent mode uses, the agent's client of Get, GetNext and GetBulk alone behind the valve, with every withheld subtree decided by the prefix of every identifier an answer carries, and its reasons carried as notes; a v2c community is no principal, so the agent's own view and Studio's withheld set are the data scope (docs/providers/snmp.md section 14).",
+          "agentCredential": "Null although the granted agent credential form is the pair: this engine signs in with a secret and no user, so a user and a password cannot open it.",
+          "readsSqlText": "An SNMP read request names objects to read and no verb, so no span of it is SQL (docs/providers/snmp.md, section 1.1).",
+          "decidesAlone": "A read request names no verb, and the provider sends only read requests (docs/providers/snmp.md, section 5.3)."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Object group",
+          "entityNamePlural": "Object groups",
+          "rowName": "Instance",
+          "rowNamePlural": "Instances",
+          "selectAction": "Read",
+          "generateAction": "Not available",
+          "analyzeAction": "Not available",
+          "vacuumAction": "Not available",
+          "searchPlaceholder": "Filter objects",
+          "analyzeGlobalLabel": "Not available",
+          "analyzeGlobalTitle": "An agent publishes no statistics to collect",
+          "analyzeGlobalDesc": "There is no catalog behind an SNMP agent to gather statistics from. What a connection knows comes from the MIB modules this build carries and from the instances a read returned, and nothing else.",
+          "vacuumGlobalLabel": "Not available",
+          "vacuumGlobalTitle": "This connection writes nothing",
+          "vacuumGlobalDesc": "Maintenance would be a write, and this provider has no code that can write to an agent: it sends GetRequest, GetNextRequest and GetBulkRequest, and the seam its client sits behind reaches nothing else."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "path": {
+                "d": "M3 19 H21"
+              }
+            },
+            {
+              "path": {
+                "d": "M7 19 V13"
+              }
+            },
+            {
+              "path": {
+                "d": "M12 19 V6"
+              }
+            },
+            {
+              "path": {
+                "d": "M17 19 V10"
+              }
+            },
+            {
+              "circle": {
+                "cx": 7,
+                "cy": 11,
+                "r": 1.4
+              }
+            },
+            {
+              "circle": {
+                "cx": 12,
+                "cy": 4,
+                "r": 1.4
+              }
+            },
+            {
+              "circle": {
+                "cx": 17,
+                "cy": 8,
+                "r": 1.4
+              }
+            },
+            {
+              "circle": {
+                "cx": 5,
+                "cy": 5,
+                "r": 2
+              }
+            },
+            {
+              "path": {
+                "d": "M5 7 V17"
+              }
+            },
+            {
+              "path": {
+                "d": "M5 9.5 H11"
+              }
+            },
+            {
+              "path": {
+                "d": "M5 13.5 H11"
+              }
+            },
+            {
+              "path": {
+                "d": "M5 17 H11"
+              }
+            },
+            {
+              "circle": {
+                "cx": 13.5,
+                "cy": 9.5,
+                "r": 1.6
+              }
+            },
+            {
+              "circle": {
+                "cx": 13.5,
+                "cy": 13.5,
+                "r": 1.6
+              }
+            },
+            {
+              "circle": {
+                "cx": 13.5,
+                "cy": 17,
+                "r": 1.6,
+                "fill": "currentColor"
+              }
+            },
+            {
+              "rect": {
+                "x": 17.5,
+                "y": 3,
+                "width": 4,
+                "height": 5.5,
+                "rx": 1
+              }
+            },
+            {
+              "path": {
+                "d": "M19.5 8.5 V11 H13.5"
+              }
+            }
+          ]
+        },
+        "color": "hue-mauve"
+      }
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "snmp",
+      "product": "SNMP",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "5.9.4"
+        ]
+      },
+      "tested": [
+        {
+          "version": "5.9.4"
+        }
+      ],
+      "notes": [
+        "Tested against Net-SNMP snmpd 5.9.4+dfsg-2+deb13u1 on debian:trixie-slim pinned by digest sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f, an image the fixture builds."
+      ]
+    }
+  ]
+}
