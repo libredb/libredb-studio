@@ -155,11 +155,14 @@ async function relay(upstream: number): Promise<Relay> {
   };
 }
 
-/** A listener on 127.0.0.1 that counts every socket and ends it at once. */
-async function counter(): Promise<{ readonly port: number; accepted(): number; close(): void }> {
+/** A listener on 127.0.0.1 that counts every socket, calls `onAccept` with the count, and ends the socket at once. */
+async function counter(
+  onAccept: (accepted: number) => void = () => undefined,
+): Promise<{ readonly port: number; accepted(): number; close(): void }> {
   let accepted = 0;
   const listener = net.createServer((socket) => {
     accepted++;
+    onAccept(accepted);
     socket.on("error", () => undefined);
     socket.destroy();
   });
@@ -682,25 +685,41 @@ async function closeDuringLookup(): Promise<Facts> {
   }
 }
 
+/** The dials the bounded case waits for; BOUNDED_LOOKUPS is the most lookups a correct resolver asks by the last. */
+export const BOUNDED_DIALS = 3;
+
 /**
- * R3 S4: under a listener that ends every socket, calls made one after another for a while: the lookup is asked no
- * more often than a socket is dialled, plus the first question. Run only in a bounded child: a resolver that asked on
- * every request would loop at the lookup's speed.
+ * At most two questions per dial, plus the first. grpc-js 1.14.7 paces re-resolution with the resolving balancer's
+ * backoff, which a published answer resets to its initial 1 s with no jitter, so while the subchannel backs off the
+ * lookup is asked at most once a second; the subchannel waits 1 s, then 1.6 s, each at most 20% longer, between its
+ * first three dials, so each of those waits holds the question its drop asks and at most one more.
+ */
+export const BOUNDED_LOOKUPS = 2 * BOUNDED_DIALS + 1;
+
+/**
+ * R3 S4: under a listener that ends every socket, calls made one after another until the listener has accepted
+ * BOUNDED_DIALS sockets, or the lookup was asked more than BOUNDED_LOOKUPS times: the lookups counted when the last of
+ * those dials arrives, and the dials. Both counts are read at the listener's accept, so the answer does not depend on
+ * how long the calls took. A resolver that asked again on every request inside a publication would loop at the
+ * lookup's speed and pass BOUNDED_LOOKUPS long before the last dial. Run only in a bounded child: such a loop grows
+ * until something stops it.
  */
 async function boundedReResolution(): Promise<Facts> {
-  const listener = await counter();
+  const lookup = switchable(answering("127.0.0.1"));
+  let lookupsAtLastDial: number | null = null;
+  const listener = await counter((accepted) => {
+    if (accepted === BOUNDED_DIALS) lookupsAtLastDial = lookup.calls();
+  });
   try {
-    const lookup = switchable(answering("127.0.0.1"));
     const channel = plain(`dns:${randomUUID()}.invalid:${listener.port}`, { lookup: () => lookup.lookup });
-    const until = Date.now() + 3000;
     let calls = 0;
-    while (Date.now() < until) {
+    while (listener.accepted() < BOUNDED_DIALS && lookup.calls() <= BOUNDED_LOOKUPS) {
       calls++;
       // oxlint-disable-next-line no-await-in-loop -- one call after another, each failing at the dropped connection.
       await settle(channel.unary(HOST, Buffer.alloc(0), callOf(500)));
     }
     channel.close();
-    return { calls: calls > 0, lookups: lookup.calls(), dials: listener.accepted() };
+    return { calls: calls > 0, dials: listener.accepted(), lookups: lookupsAtLastDial ?? lookup.calls() };
   } finally {
     listener.close();
   }

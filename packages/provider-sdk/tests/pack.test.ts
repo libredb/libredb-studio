@@ -35,6 +35,7 @@ import {
   childEnvironment,
   dependencyClosure,
   npmCommand,
+  npmLogTail,
   runChild,
   succeeded,
 } from "./helpers/packed-sdk";
@@ -53,8 +54,18 @@ const MODULE_SUBPATHS = Object.entries(SOURCE_MANIFEST.exports)
   .map(([subpath]) => subpath);
 /** The specifier a consumer imports the SDK's gRPC entry by, the one entry that needs the optional peer. */
 const GRPC_SUBPATH = "./grpc";
-/** How long one test may wait on the shared steps; each step's own timeout is shorter, so it fails first, by name. */
-const TEST_TIMEOUT_MS = 200_000;
+/**
+ * How long one npm install of a consumer may take. On Linux it takes under a second; on GitHub's windows-latest runner,
+ * beside three other test files, it took about a minute: the former 60 s bound killed it on eight of the twelve
+ * pushes to main on 2026-12-03 that ran the Windows leg, the smaller consumer's install in two of them. The bound is four times that
+ * minute, and a step that fails shows the tail of npm's debug log, which says what npm was doing when it stopped.
+ */
+const INSTALL_TIMEOUT_MS = 240_000;
+/**
+ * How long one test may wait on the shared steps: at least the pack, the closure's pack, an install and a probe, each
+ * at its own timeout, so the step fails first, by name.
+ */
+const TEST_TIMEOUT_MS = 450_000;
 
 /** The specifier that imports `subpath` of the SDK. */
 function specifierOf(subpath: string): string {
@@ -289,15 +300,18 @@ async function install(name: string, packages: readonly string[]): Promise<strin
   );
   const deps = path.join(temp, `${name}-deps`);
   mkdirSync(deps);
+  const npmLog = () => npmLogTail(path.join(cache, "_logs"), 20);
   const pack = succeeded(
     `npm pack of the ${name} closure`,
     await npm(["pack", ...directories, "--json", "--pack-destination", deps, ...npmFlags(cache)], deps, 60_000),
+    npmLog,
   );
   const closure = (JSON.parse(pack.stdout) as { filename: string }[]).map((item) => path.join(deps, item.filename));
   const consumer = consumerDirectory(name);
   succeeded(
     `npm install of the SDK tarball into ${name}`,
-    await npm(["install", tarball, ...closure, "--no-save", ...npmFlags(cache)], consumer, 60_000),
+    await npm(["install", tarball, ...closure, "--no-save", ...npmFlags(cache)], consumer, INSTALL_TIMEOUT_MS),
+    npmLog,
   );
   return consumer;
 }
@@ -764,6 +778,42 @@ describe("the pack test's machinery", () => {
         "/empty",
       ),
     ).toEqual({ PATH: "/bin", HOME: "/empty", USERPROFILE: "/empty" });
+  });
+
+  test("a failed step names its exit and its standard error, and adds the detail it is given; a step that succeeded reads no detail", () => {
+    const failed: ChildResult = { exitCode: 143, signalCode: "SIGTERM", stdout: "", stderr: "first\nsecond\n" };
+    let read = 0;
+    const detail = () => {
+      read++;
+      return "npm's log says where it was";
+    };
+
+    expect(() => succeeded("npm install", failed, detail)).toThrow(
+      "npm install exited 143 (signal SIGTERM): first\nsecond\nnpm's log says where it was",
+    );
+    expect(() => succeeded("npm install", failed)).toThrow(
+      /^npm install exited 143 \(signal SIGTERM\): first\nsecond$/,
+    );
+    const done: ChildResult = { exitCode: 0, signalCode: null, stdout: "ok", stderr: "" };
+    expect(succeeded("npm install", done, detail)).toBe(done);
+    expect(read).toBe(1);
+  });
+
+  test("npm's log tail is the last lines of the newest debug log in its logs directory, and a directory with none says so", () => {
+    const logs = path.join(temp, "machinery-logs");
+    expect(npmLogTail(logs, 2)).toBe(`npm wrote no debug log in ${logs}`);
+    mkdirSync(logs);
+    writeFileSync(path.join(logs, "2026-12-03T10_00_00_000Z-timing.json"), "{}");
+    expect(npmLogTail(logs, 2)).toBe(`npm wrote no debug log in ${logs}`);
+    writeFileSync(path.join(logs, "2026-12-03T10_00_00_000Z-debug-0.log"), "0 old\n1 old\n");
+    writeFileSync(
+      path.join(logs, "2026-12-03T11_00_00_000Z-debug-0.log"),
+      "0 a\r\n1 b\r\n2 timing reify Completed in 5ms\r\n",
+    );
+
+    expect(npmLogTail(logs, 2)).toBe(
+      `the last 2 lines of ${path.join(logs, "2026-12-03T11_00_00_000Z-debug-0.log")}:\n1 b\n2 timing reify Completed in 5ms`,
+    );
   });
 
   test("a consumer directory with node_modules above it is refused, naming the ancestor", () => {

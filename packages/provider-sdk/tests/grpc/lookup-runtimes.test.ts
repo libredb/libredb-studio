@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOOKUP_FACTS, TLS_FACTS } from "../helpers/grpc-lookup-cases";
+import { BOUNDED_DIALS, BOUNDED_LOOKUPS, LOOKUP_FACTS, TLS_FACTS } from "../helpers/grpc-lookup-cases";
 import { ADDRESS_IDENTITY, makeNetTlsMaterial, NAME_IDENTITY } from "../helpers/tls-material";
 
 const HELPER = join(import.meta.dir, "../helpers/grpc-lookup-cases.ts");
@@ -99,10 +99,10 @@ describe("the channel's lookup cases in a Node child", () => {
     expect(report.tls).toEqual(TLS_FACTS);
   }, 120_000);
 
-  test("under a server that drops every socket, lookups never outrun dials", async () => {
+  test("under a server that drops every socket, the lookup is asked at most twice per dial until the third dial", async () => {
     const report = await runChild<{ calls: boolean; lookups: number; dials: number }>("bounded", 30_000);
     expect(report.calls).toBe(true);
-    expect(report.dials).toBeGreaterThan(0);
-    expect(report.lookups).toBeLessThanOrEqual(report.dials + 1);
+    expect(report.lookups).toBeLessThanOrEqual(BOUNDED_LOOKUPS);
+    expect(report.dials).toBe(BOUNDED_DIALS);
   }, 45_000);
 });

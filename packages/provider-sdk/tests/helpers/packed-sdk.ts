@@ -1,7 +1,7 @@
 /**
  * The machinery of the pack test (packages/provider-sdk/tests/pack.test.ts): the npm it runs, the environment its
  * children get, the check of the directory it installs into, the closure of packages it installs beside the SDK, and a
- * bounded child process.
+ * bounded child process, with the tail of npm's own log when an npm step fails.
  *
  * The test installs the SDK tarball into an empty directory with npm, offline, so it proves what a developer outside
  * the repository gets and never reaches a registry. npm needs every dependency of the tarball as a tarball too, so the
@@ -17,6 +17,7 @@
  * is the batch shim npm.cmd, which runs only through cmd.exe and its argument parsing, and a spawn without a shell does
  * not find it by name; so the test runs the node on PATH with the npm-cli.js beside the shim, the file the shim runs.
  */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 /** What `npmCommand` looks up: the platform, a PATH lookup and a file check, injected so both branches run anywhere. */
@@ -145,10 +146,36 @@ export async function runChild(
   return { exitCode, signalCode: child.signalCode, stdout, stderr };
 }
 
-/** The result of a child that must succeed; any other end fails, naming the step, its exit and its standard error. */
-export function succeeded(step: string, result: ChildResult): ChildResult {
+/**
+ * The result of a child that must succeed; any other end fails, naming the step, its exit and its standard error, and
+ * adding what `detail` answers, read only then.
+ */
+export function succeeded(step: string, result: ChildResult, detail?: () => string): ChildResult {
   if (result.exitCode === 0 && result.signalCode === null) return result;
+  const stderr = result.stderr.trim().split("\n").slice(0, 8).join("\n");
   throw new Error(
-    `${step} exited ${result.exitCode} (signal ${result.signalCode}): ${result.stderr.trim().split("\n").slice(0, 8).join("\n")}`,
+    `${step} exited ${result.exitCode} (signal ${result.signalCode}): ${stderr}${detail ? `\n${detail()}` : ""}`,
   );
+}
+
+/**
+ * The last `lines` lines of the newest debug log npm wrote in `logsDirectory` (`_logs` under its cache), under their
+ * file's name, or a sentence saying it wrote none. npm writes that log line by line as it runs, at every level whatever
+ * `--loglevel` says, so a step killed by its timeout, which leaves its standard error empty, still shows where npm
+ * was. Log names start with their run's ISO time, so the newest sorts last.
+ */
+export function npmLogTail(logsDirectory: string, lines: number): string {
+  const logs = existsSync(logsDirectory)
+    ? readdirSync(logsDirectory)
+        .filter((name) => /-debug-\d+\.log$/.test(name))
+        .sort()
+    : [];
+  const newest = logs.at(-1);
+  if (newest === undefined) return `npm wrote no debug log in ${logsDirectory}`;
+  const file = path.join(logsDirectory, newest);
+  const tail = readFileSync(file, "utf8")
+    .split(/\r?\n/)
+    .filter((line) => line !== "")
+    .slice(-lines);
+  return `the last ${tail.length} lines of ${file}:\n${tail.join("\n")}`;
 }
