@@ -14,11 +14,18 @@
  *
  * WHAT IT CHECKS, in order: the served engine against the manifest; `tools/list` offers the manifest's read tool,
  * marked read-only; `list_connections` names the seed with it as its `read_tool`; a get, a next, a walk and a table each
- * answer rows; a walk of the host group answers rows on both sides of the running processes, none inside them, and a
- * note naming them; a get inside a withheld subtree answers a withheld row with no value; a set, a trap, a Net-SNMP tool
- * line and a walk inside a withheld subtree are each refused, saying nothing was sent; `inspect_schema` lists the
- * bundled catalog's tables, none inside a withheld subtree; the agent's name, location and playpen values read the same
- * after the run as before it.
+ * answer rows; a walk of the SNMP modules answers the rows outside the withheld modules, none inside them, and a note
+ * naming each one it stepped over on its way to the subtree's end; a get inside a withheld subtree answers a withheld
+ * row with no value; a set, a trap, a Net-SNMP tool line and a walk inside a withheld subtree are each refused, saying
+ * nothing was sent; `inspect_schema`, read page by page, lists the bundled catalog's tables, none inside a withheld
+ * subtree; the agent's name, location and playpen values read the same after the run as before it.
+ *
+ * WHY THE STEP-OVER IS READ UNDER THE SNMP MODULES, NOT THE HOST GROUP. On this fixture a walk of the host group
+ * (1.3.6.1.2.1.25) reads past the 1,000 rows the server reads for one agent call, so it is refused whole, never cut,
+ * and no subtree of it crosses the running processes; measured on 3 December 2026 against Studio built from both the
+ * legacy provider and this package. The SNMP modules (1.3.6.1.6.3) answer eight rows, and the agent holds instances
+ * raw in three withheld modules there, so the walk steps over all three within the budget. A step-over with rows on
+ * both sides is held with a fake agent by tests/unit/agent-read.test.ts.
  *
  * Studio's MCP answers and routes are a black box here: what they look like is written in ./live-support.ts.
  *
@@ -72,9 +79,18 @@ const SEED = env.LIBREDB_LIVE_SNMP_SEED;
 const COMMUNITY = fixtureCommunity();
 /** The fixture's playpen subtree (tests/fixtures/docker/README.md, playpen.sh). */
 const PLAYPEN = "1.3.6.1.4.1.8072.9999.9999";
-/** The running processes, which agent mode withholds and a walk of the host group steps over. */
+/** The running processes, which agent mode withholds. */
 const PROCESSES = "1.3.6.1.2.1.25.4";
-const PROCESSES_MODULE = "HOST-RESOURCES-MIB::hrSWRun";
+/** The SNMP modules, a walk of which steps over the withheld modules below, within the row budget on this fixture. */
+const SNMP_MODULES = "1.3.6.1.6.3";
+/** The withheld modules under SNMP_MODULES the fixture holds instances in, read raw: the walk must step over each. */
+const STEPPED_OVER = [
+  "SNMP-TARGET-MIB (1.3.6.1.6.3.12)",
+  "SNMP-USER-BASED-SM-MIB (1.3.6.1.6.3.15)",
+  "SNMP-VIEW-BASED-ACM-MIB (1.3.6.1.6.3.16)",
+];
+/** The roots of every module withheld under SNMP_MODULES. */
+const WITHHELD_UNDER_MODULES = ["12", "13", "14", "15", "16", "18"].map((arc) => `${SNMP_MODULES}.${arc}`);
 
 const outcomes = new Outcomes([env.LIBREDB_LIVE_ADMIN_PASSWORD, env.LIBREDB_LIVE_MCP_TOKEN, COMMUNITY]);
 const check = outcomes.check.bind(outcomes);
@@ -114,8 +130,8 @@ function refusalOf(result: ToolResult): string {
   return resultText(result);
 }
 
-const insideProcesses = (row: Record<string, unknown>): boolean =>
-  String(row.object) === PROCESSES || String(row.object).startsWith(`${PROCESSES}.`);
+const insideWithheldModule = (row: Record<string, unknown>): boolean =>
+  WITHHELD_UNDER_MODULES.some((root) => String(row.object) === root || String(row.object).startsWith(`${root}.`));
 
 async function main(): Promise<void> {
   console.log(`SNMP live MCP check of ${env.LIBREDB_LIVE_BASE_URL}`);
@@ -184,18 +200,14 @@ async function main(): Promise<void> {
         return `${rows.length} rows`;
       });
     }
-    await check("a walk of the host group steps over the running processes and says why", async () => {
-      const { rows, notes } = answerOf(await read("walk 1.3.6.1.2.1.25"));
+    await check("a walk of the SNMP modules steps over each withheld module and says why", async () => {
+      const { rows, notes } = answerOf(await read(`walk ${SNMP_MODULES}`));
       must(rows.length > 0, "the walk answered no row");
-      must(!rows.some(insideProcesses), "the walk answered a row inside the running processes");
-      must(
-        rows.some((row) => String(row.object) < PROCESSES) && rows.some((row) => String(row.object) > PROCESSES),
-        "the walk answered no row on one side of the running processes",
+      must(!rows.some(insideWithheldModule), "the walk answered a row inside a withheld module");
+      const missing = STEPPED_OVER.filter(
+        (module) => !notes.some((note) => note.startsWith(`${module} is withheld from agent mode`)),
       );
-      must(
-        notes.some((note) => note.startsWith(`${PROCESSES_MODULE} (${PROCESSES}) is withheld from agent mode`)),
-        `the notes are ${JSON.stringify(notes).slice(0, 300)}`,
-      );
+      must(missing.length === 0, `no note names ${missing.join(", ")}: ${JSON.stringify(notes).slice(0, 300)}`);
       return `${rows.length} rows, ${notes.length} notes`;
     });
     await check("a get inside a withheld subtree answers it withheld, with no value", async () => {
@@ -215,12 +227,21 @@ async function main(): Promise<void> {
       });
     }
     await check("inspect_schema lists the bundled catalog's tables, none inside a withheld subtree", async () => {
-      const result = await mcp.callTool("inspect_schema", { connection_id: SEED });
-      must(result.isError !== true, `inspect_schema was refused: ${resultText(result).slice(0, 300)}`);
-      const text = JSON.stringify(result.structuredContent ?? resultText(result));
-      must(text.includes("ifTable") && text.includes("hrSWRunPerfTable"), `the answer is ${text.slice(0, 300)}`);
-      must(!text.includes('"hrSWRunTable"'), "the answer lists hrSWRunTable, which agent mode withholds");
-      return "ifTable and hrSWRunPerfTable listed, hrSWRunTable not";
+      // The tool answers the catalog in pages bounded by size, so every page is read before anything is asserted.
+      const names: string[] = [];
+      let offset: number | null = 0;
+      while (offset !== null) {
+        // oxlint-disable-next-line no-await-in-loop -- each page names the offset of the next
+        const result = await mcp.callTool("inspect_schema", { connection_id: SEED, offset });
+        must(result.isError !== true, `inspect_schema was refused: ${resultText(result).slice(0, 300)}`);
+        const page = result.structuredContent as { tables?: { name: string }[]; next_offset?: number | null };
+        must(page?.tables !== undefined, `no structured tables: ${resultText(result).slice(0, 300)}`);
+        names.push(...page.tables.map((table) => table.name));
+        offset = page.next_offset ?? null;
+      }
+      must(names.includes("ifTable") && names.includes("hrSWRunPerfTable"), `the catalog lists ${names.join(", ")}`);
+      must(!names.includes("hrSWRunTable"), "the catalog lists hrSWRunTable, which agent mode withholds");
+      return `${names.length} entries; ifTable and hrSWRunPerfTable listed, hrSWRunTable not`;
     });
 
     await check("the agent's name, location and playpen values read the same after the run", async () => {
