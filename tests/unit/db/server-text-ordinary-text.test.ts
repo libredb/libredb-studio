@@ -1,6 +1,7 @@
 /**
  * The shared matching of a credential's forms held to realistic server text: every captured server answer and log
- * under tests/fixtures and the driver error corpus, read at run time.
+ * under tests/fixtures, each provider package's tests/fixtures (scripts/workspace-packages.mjs lists the packages) and
+ * the driver error corpus, read at run time, so an engine's fixtures still count once they move into its package.
  *
  * A generated credential of any common shape withholds none of them. For a word the texts themselves use, reading a
  * text through its JSON string escapes and without the dropped control characters withholds nothing the text as
@@ -8,12 +9,18 @@
  * a prefix, its first character tolerated in the top bits the prefix's characters carry.
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { holdsSecretForm, secretForms, serverText } from "@/lib/db/utils/server-text";
+import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 import { CORPUS_MESSAGES } from "../../fixtures/driver-errors/corpus";
 
-const FIXTURES = join(import.meta.dir, "../../fixtures");
+const ROOT = join(import.meta.dir, "../../..");
+const FIXTURES = join(ROOT, "tests", "fixtures");
+/** Each provider package's tests/fixtures directory that exists, in the listing's sorted order. */
+const PACKAGE_FIXTURES = providerPackageDirectories(ROOT)
+  .map((directory: string) => join(ROOT, directory, "tests", "fixtures"))
+  .filter((directory: string) => existsSync(directory));
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 /**
  * The words sampled from the corpus. About one corpus word in 27 has a base64 offset form some captured text holds (108
@@ -54,6 +61,7 @@ function corpus(): string[] {
   };
   for (const message of CORPUS_MESSAGES) add(message);
   visit(FIXTURES);
+  for (const directory of PACKAGE_FIXTURES) visit(directory);
   return [...texts];
 }
 

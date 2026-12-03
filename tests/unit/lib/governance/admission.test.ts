@@ -100,6 +100,17 @@ function underCatalog<T>(changes: Readonly<Record<string, Partial<EngineGrants>>
   }
 }
 
+/**
+ * The first legacy engine whose Studio grant does not offer MCP (`exposable` false on its register row), read at run time
+ * rather than named, so the cases below hold on whichever engine still is one; it throws by name when none is left.
+ */
+function unexposedLegacyEngine(): string {
+  const exposable = legacyRegisterTable("exposable");
+  const engine = legacyEngineIds().find((id) => exposable[id] === false);
+  if (engine === undefined) throw new Error("no legacy engine's register row leaves exposable false");
+  return engine;
+}
+
 /** The heartbeat items of a result's skips. */
 const itemsOf = (result: AdmissionResult) => result.skipped.map((skip) => skip.item);
 
@@ -636,19 +647,20 @@ describe("admitConnectionRows", () => {
     const offered = admit([connectionRow({ write: WRITE, columns: { mcp_enabled: true } })]);
     expect(offered.admitted.map((connection) => [connection.read.mcp, connection.write?.mcp])).toEqual([[true, true]]);
 
-    // MCP is not offered for Oxia, so its flag is left off rather than refused, and the row is served.
-    const oxia = admit(
+    // MCP is not offered for the picked engine, so its flag is left off rather than refused, and the row is served.
+    const unexposed = unexposedLegacyEngine();
+    const picked = admit(
       [
         connectionRow({
-          engine: "oxia",
-          definition: { host: "oxia.example.internal", port: 6648 },
+          engine: unexposed,
+          definition: { host: "unexposed.example.internal", port: 6648 },
           columns: { mcp_enabled: true },
         }),
       ],
-      { allowedEngines: ["oxia"] },
+      { allowedEngines: [unexposed] },
     );
-    expect(itemsOf(oxia)).toEqual([]);
-    expect(oxia.admitted[0].read.mcp).toBeUndefined();
+    expect(itemsOf(picked)).toEqual([]);
+    expect(picked.admitted[0].read.mcp).toBeUndefined();
 
     // S3 is offered to MCP only under a seed agent read key, which a governed record never carries, so its flag is
     // left off the same way and the row is still served.
@@ -683,9 +695,11 @@ describe("admitConnectionRows", () => {
   });
 
   test("the gate reads the connection's record's grants: an engine whose record grants exposure keeps the row's MCP opt-in, and one whose record does not leaves it off", () => {
-    const oxiaRow = connectionRow({
-      engine: "oxia",
-      definition: { host: "oxia.example.internal", port: 6648 },
+    // MCP is not offered for the picked engine under Studio's grants.
+    const unexposed = unexposedLegacyEngine();
+    const unexposedRow = connectionRow({
+      engine: unexposed,
+      definition: { host: "unexposed.example.internal", port: 6648 },
       columns: { mcp_enabled: true },
     });
     const postgresRow = connectionRow({ columns: { mcp_enabled: true } });
@@ -696,11 +710,15 @@ describe("admitConnectionRows", () => {
       return result.admitted[0]?.read.mcp;
     };
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(mcpOf(admit([oxiaRow], { allowedEngines: ["oxia"] }))).toBeUndefined();
+    expect(mcpOf(admit([unexposedRow], { allowedEngines: [unexposed] }))).toBeUndefined();
     expect(mcpOf(admit([postgresRow]))).toBe(true);
 
     expect(
-      mcpOf(underCatalog({ oxia: { exposable: true } }, () => admit([oxiaRow], { allowedEngines: ["oxia"] }))),
+      mcpOf(
+        underCatalog({ [unexposed]: { exposable: true } }, () =>
+          admit([unexposedRow], { allowedEngines: [unexposed] }),
+        ),
+      ),
     ).toBe(true);
     for (const change of [{ exposable: false }, { agentCredentialRequired: true }, { readRootsRequired: true }]) {
       expect([change, mcpOf(underCatalog({ postgres: change }, () => admit([postgresRow])))]).toEqual([

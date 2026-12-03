@@ -25,7 +25,6 @@ import type { QueryEventInput } from "@/lib/query-events/types";
 import type { QueryEventSinkState } from "@/lib/query-events/sink";
 import type { DatabaseProvider, KeyScanOptions, KeyScanPage } from "@/lib/db/types";
 import { ETCD_KEY_SCAN } from "@/lib/db/providers/keyvalue/etcd/key-scan";
-import { OXIA_KEY_SCAN } from "@/lib/db/providers/keyvalue/oxia/key-scan";
 import { levelPage, levelSlice, OPCUA_KEY_SCAN } from "@/lib/db/providers/industrial/opcua/key-scan";
 import {
   DatabaseError,
@@ -557,13 +556,22 @@ describe("POST /api/db/keys/scan for one level", () => {
     pattern: "prefix",
     totalScope: "walk",
   } as const;
+  /** A planted uncounted prefix walk: the shipped prefix walk's shape, a literal prefix and no count. */
+  const UNCOUNTED_PREFIX_WALK = Object.freeze({
+    defaultCount: 500,
+    maxCount: 1000,
+    separator: "/",
+    cursor: "opaque",
+    pattern: "prefix",
+    totalScope: "none",
+  } as const);
   const EMPTY_LEVEL: KeyScanPage = { keys: [], prefixes: [], cursor: "0", total: 0, types: {} };
 
   /** A provider with the given walk declaration and no container level, its walk supplied per test. */
   function levelProvider(
     walk: (options: KeyScanOptions) => Promise<KeyScanPage>,
     keyScan: Record<string, unknown> = LEVEL_SCAN,
-    type: "oxia" | "etcd" = "oxia",
+    type: DatabaseProvider["type"] = STAND_IN,
   ): DatabaseProvider {
     const provider = createMockProvider({
       type,
@@ -580,16 +588,16 @@ describe("POST /api/db/keys/scan for one level", () => {
     return call[0] as Record<string, unknown>;
   }
 
-  test("forwards exactly today's four keys, with no level key, to the shipped etcd and Oxia walks and a walk with a database level", async () => {
+  test("forwards exactly today's four keys, with no level key, to the shipped etcd walk, an uncounted prefix walk and a walk with a database level", async () => {
     const shapes = [
       {
         type: STAND_IN,
-        // A walk declared inline in its capabilities beside a database level. etcd and Oxia are the shipped ones.
+        // A walk declared inline in its capabilities beside a database level. etcd's is the shipped one.
         keyScan: { defaultCount: 500, maxCount: 1000 },
         containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
       },
       { type: "etcd", keyScan: ETCD_KEY_SCAN, containerLevels: [] },
-      { type: "oxia", keyScan: OXIA_KEY_SCAN, containerLevels: [] },
+      { type: STAND_IN, keyScan: UNCOUNTED_PREFIX_WALK, containerLevels: [] },
     ] as const;
     for (const shape of shapes) {
       const walk = mock<(options: KeyScanOptions) => Promise<KeyScanPage>>(async () => PAGE);
@@ -675,8 +683,7 @@ describe("POST /api/db/keys/scan for one level", () => {
   });
 
   test("answers 500 for levels declared on a walk that is not an uncounted prefix walk, on every request", async () => {
-    const sentence =
-      'oxia declares levels on a walk that is not an uncounted prefix walk: levels need pattern "prefix" and totalScope "none"';
+    const sentence = `${STAND_IN} declares levels on a walk that is not an uncounted prefix walk: levels need pattern "prefix" and totalScope "none"`;
     for (const keyScan of [
       { ...LEVEL_SCAN, pattern: "glob" },
       { ...LEVEL_SCAN, totalScope: "walk" },
@@ -727,7 +734,7 @@ describe("POST /api/db/keys/scan for one level", () => {
     activeProvider = levelProvider(async () => stray);
     const level = await post({});
     expect(level.status).toBe(500);
-    expect(level.body.error).toBe("oxia answered folder prefixes to a walk that asked for keys only");
+    expect(level.body.error).toBe(`${STAND_IN} answered folder prefixes to a walk that asked for keys only`);
 
     activeProvider = declaringProvider(async () => stray);
     const keys = await post({});
@@ -742,7 +749,7 @@ describe("POST /api/db/keys/scan for one level", () => {
     activeProvider = levelProvider(async () => empty);
     const level = await post({});
     expect(level.status).toBe(500);
-    expect(level.body.error).toBe("oxia answered folder prefixes to a walk that asked for keys only");
+    expect(level.body.error).toBe(`${STAND_IN} answered folder prefixes to a walk that asked for keys only`);
 
     activeProvider = declaringProvider(async () => empty);
     const keys = await post({});
@@ -752,16 +759,22 @@ describe("POST /api/db/keys/scan for one level", () => {
 
   test("answers 500, in its own sentence, for each level answer outside the level it was asked for", async () => {
     const cases: Array<{ page: Partial<KeyScanPage>; error: string }> = [
-      { page: { prefixes: ["b/x/"] }, error: 'oxia answered a folder outside the level it was asked for: "b/x/"' },
-      { page: { prefixes: ["a/x"] }, error: 'oxia answered a folder outside the level it was asked for: "a/x"' },
-      { page: { prefixes: ["a/"] }, error: 'oxia answered a folder outside the level it was asked for: "a/"' },
-      { page: { prefixes: ["a/x/y/"] }, error: 'oxia answered a folder outside the level it was asked for: "a/x/y/"' },
-      { page: { prefixes: ["a/x/", "a/x/"] }, error: 'oxia answered the folder "a/x/" twice on one level page' },
-      { page: { keys: ["a/x/y"] }, error: 'oxia answered a key outside the level it was asked for: "a/x/y"' },
-      { page: { keys: ["b"] }, error: 'oxia answered a key outside the level it was asked for: "b"' },
+      {
+        page: { prefixes: ["b/x/"] },
+        error: `${STAND_IN} answered a folder outside the level it was asked for: "b/x/"`,
+      },
+      { page: { prefixes: ["a/x"] }, error: `${STAND_IN} answered a folder outside the level it was asked for: "a/x"` },
+      { page: { prefixes: ["a/"] }, error: `${STAND_IN} answered a folder outside the level it was asked for: "a/"` },
+      {
+        page: { prefixes: ["a/x/y/"] },
+        error: `${STAND_IN} answered a folder outside the level it was asked for: "a/x/y/"`,
+      },
+      { page: { prefixes: ["a/x/", "a/x/"] }, error: `${STAND_IN} answered the folder "a/x/" twice on one level page` },
+      { page: { keys: ["a/x/y"] }, error: `${STAND_IN} answered a key outside the level it was asked for: "a/x/y"` },
+      { page: { keys: ["b"] }, error: `${STAND_IN} answered a key outside the level it was asked for: "b"` },
       {
         page: { keys: Array.from({ length: 1000 }, (_, index) => `a/k${index}`), prefixes: ["a/x/"] },
-        error: "oxia answered 1001 entries to a level page of at most 1000",
+        error: `${STAND_IN} answered 1001 entries to a level page of at most 1000`,
       },
     ];
     for (const { page, error } of cases) {
@@ -784,7 +797,7 @@ describe("POST /api/db/keys/scan for one level", () => {
       const answer = await post(request);
       expect({ prefix, status: answer.status }).toEqual({ prefix, status: 500 });
       expect(answer.body.error).toBe(
-        `oxia answered a folder outside the level it was asked for: ${JSON.stringify(prefix)}`,
+        `${STAND_IN} answered a folder outside the level it was asked for: ${JSON.stringify(prefix)}`,
       );
     }
     const inside = [
@@ -810,7 +823,7 @@ describe("POST /api/db/keys/scan for one level", () => {
       const answer = await post(request);
       expect({ prefix, status: answer.status }).toEqual({ prefix, status: 500 });
       expect(answer.body.error).toBe(
-        `oxia answered a folder outside the level it was asked for: ${JSON.stringify(prefix)}`,
+        `${STAND_IN} answered a folder outside the level it was asked for: ${JSON.stringify(prefix)}`,
       );
     }
   });
@@ -819,14 +832,14 @@ describe("POST /api/db/keys/scan for one level", () => {
     activeProvider = levelProvider(async () => ({ ...EMPTY_LEVEL, keys: ["a/x", "a/y", "a/x"] }));
     const answer = await post({ level: true, pattern: "a/" });
     expect(answer.status).toBe(500);
-    expect(answer.body.error).toBe('oxia answered the key "a/x" twice on one level page');
+    expect(answer.body.error).toBe(`${STAND_IN} answered the key "a/x" twice on one level page`);
   });
 
   test("answers 500 for an empty key on the top level, where no folder marker can be empty", async () => {
     activeProvider = levelProvider(async () => ({ ...EMPTY_LEVEL, keys: [""] }));
     const answer = await post({ level: true });
     expect(answer.status).toBe(500);
-    expect(answer.body.error).toBe('oxia answered a key outside the level it was asked for: ""');
+    expect(answer.body.error).toBe(`${STAND_IN} answered a key outside the level it was asked for: ""`);
   });
 
   test("answers level pages that keep to their level unchanged", async () => {

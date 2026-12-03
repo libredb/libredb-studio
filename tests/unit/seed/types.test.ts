@@ -2117,7 +2117,7 @@ describe("SeedConnectionSchema: an agent credential", () => {
 
   it("never quotes a value in any refusal", () => {
     const found = JSON.stringify([
-      issues("oxia", { agentPassword: STAND_IN_MARKER }),
+      issues("libredb", { agentPassword: STAND_IN_MARKER }),
       issues("postgres", { agentPassword: STAND_IN_MARKER }),
       issues(PUBLISHED_DEFAULT_PAIRS[0].type, {
         agentUser: PUBLISHED_DEFAULT_PAIRS[0].user,

@@ -366,7 +366,7 @@ describe("AnswerCard — a plan run's statement", () => {
     cleanup();
 
     // The controls: every other recorded language's accent is not it, so the class above is InfluxQL's own.
-    for (const language of ["sql", "promql", "graph-cypher", "etcd", "oxia"] as const) {
+    for (const language of ["sql", "promql", "graph-cypher", "etcd"] as const) {
       const other = render(<AnswerCard timeline={influxqlDraft(language)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-green/40");
       cleanup();
@@ -419,7 +419,7 @@ describe("AnswerCard — a plan run's statement", () => {
   });
 
   test("tints an S3 command in the s3 language its tab renders in, in indigo's -alt step", () => {
-    // No guard here reads an S3 command, so the draft is shown beside the "not checked" chip, as an Oxia one is.
+    // No guard here reads an S3 command, so the draft is shown beside the "not checked" chip, as a PromQL one is.
     const s3Draft = planTimeline({
       sql: "aws s3 ls s3://sales/2026/",
       readOnly: false,
@@ -447,7 +447,7 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(recorded.getByTestId("agent-answer-statement").className).toContain("border-hue-indigo-alt/40");
     cleanup();
 
-    // The controls: no other language's block carries it, PromQL's indigo base and Oxia's purple-alt included.
+    // The controls: no other language's block carries it, PromQL's indigo base included.
     for (const [language, dialect] of [
       ["sql", undefined],
       ["json", undefined],
@@ -455,7 +455,6 @@ describe("AnswerCard — a plan run's statement", () => {
       ["cypher", undefined],
       ["json", "libredb"],
       ["json", "etcd"],
-      ["json", "oxia"],
       ["influxql", undefined],
     ] as const) {
       const other = render(<AnswerCard timeline={s3Draft} engine={engineFor(language, dialect)} />);

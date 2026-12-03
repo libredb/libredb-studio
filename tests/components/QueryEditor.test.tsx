@@ -2127,28 +2127,28 @@ describe("QueryEditor", () => {
     expect(capturedLanguageRegistrations).toContain("oxia");
   });
 
-  test("registers the s3 language before the editor mounts, beside oxia", () => {
+  test("registers the s3 language before the editor mounts, beside LibreDB", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "s3", value: "aws s3 ls s3://sales/" })));
 
-    // Oxia's registration is the control: it reaches the same capture, so a missing "s3" is the component.
-    expect(capturedLanguageRegistrations).toContain("oxia");
+    // LibreDB's registration is the control: it reaches the same capture, so a missing "s3" is the component.
+    expect(capturedLanguageRegistrations).toContain("libredb");
     expect(capturedLanguageRegistrations).toContain("s3");
   });
 
-  test("registers the kubectl language before the editor mounts, beside Oxia", () => {
+  test("registers the kubectl language before the editor mounts, beside LibreDB", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "kubectl", value: "kubectl get pods" })));
 
-    // Oxia's registration is the control: it reaches the same capture, so a missing "kubectl" is the component.
-    expect(capturedLanguageRegistrations).toContain("oxia");
+    // LibreDB's registration is the control: it reaches the same capture, so a missing "kubectl" is the component.
+    expect(capturedLanguageRegistrations).toContain("libredb");
     expect(capturedLanguageRegistrations).toContain("kubectl");
   });
 
-  test("registers the firestore language before the editor mounts, beside Oxia", () => {
+  test("registers the firestore language before the editor mounts, beside LibreDB", () => {
     render(
       React.createElement(QueryEditor, createDefaultProps({ language: "firestore", value: 'db.collection("users")' })),
     );
-    // Oxia's registration is the control: it reaches the same capture, so a missing "firestore" is the component.
-    expect(capturedLanguageRegistrations).toContain("oxia");
+    // LibreDB's registration is the control: it reaches the same capture, so a missing "firestore" is the component.
+    expect(capturedLanguageRegistrations).toContain("libredb");
     expect(capturedLanguageRegistrations).toContain("firestore");
   });
 
@@ -2697,7 +2697,6 @@ describe("QueryEditor", () => {
       ["json", false],
       ["libredb", false],
       ["etcd", false],
-      ["oxia", false],
       ["s3", false],
       ["kubectl", false],
       ["firestore", false],

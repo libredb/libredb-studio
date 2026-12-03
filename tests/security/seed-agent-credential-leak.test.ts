@@ -73,6 +73,9 @@ const PLANTED_FORM_ENGINE = "acmesecretuser";
 /** A planted package engine whose agent credential is a pair and which declares one published default pair. */
 const PLANTED_PAIR_ENGINE = "acmedefaultpair";
 
+/** A planted package engine that takes no agent credential: its manifest declares none and its row requires none. */
+const PLANTED_NO_AGENT_ENGINE = "acmenoagent";
+
 /** The published default pair {@link PLANTED_PAIR_ENGINE} warns about, its password generated at run time. */
 const PLANTED_DEFAULT_PAIR = {
   kind: "pair",
@@ -83,7 +86,8 @@ const PLANTED_DEFAULT_PAIR = {
 
 /**
  * Installs Studio's catalog with {@link PLANTED_FORM_ENGINE} served, its register row granting the secret form, and
- * {@link PLANTED_PAIR_ENGINE} beside it, its register row granting the pair form.
+ * {@link PLANTED_PAIR_ENGINE} beside it, its register row granting the pair form, and {@link PLANTED_NO_AGENT_ENGINE},
+ * whose manifest declares no agent credential and whose register row requires none.
  */
 function installSecretBesideUser(): void {
   const secret = { form: "secret", supersededBy: [] } as const;
@@ -104,7 +108,15 @@ function installSecretBesideUser(): void {
     }),
   );
   const pairRow = packageRow(pairPkg, PLANTED_PAIR_ENGINE, pair.row);
-  installServerCatalog(composeServerCatalog([pkg, pairPkg], [], STUDIO_GRANT_REGISTER.withPackageRows([row, pairRow])));
+  const noAgentPkg = admittedFor(`acme-${PLANTED_NO_AGENT_ENGINE}`, admittedManifest(PLANTED_NO_AGENT_ENGINE));
+  const noAgentRow = packageRow(noAgentPkg, PLANTED_NO_AGENT_ENGINE, { agentCredentialRequired: false });
+  installServerCatalog(
+    composeServerCatalog(
+      [pkg, pairPkg, noAgentPkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([row, pairRow, noAgentRow]),
+    ),
+  );
 }
 
 pinMcpTestEnvironment();
@@ -233,7 +245,7 @@ describe("a seed's agent secret", () => {
   test("is in no load refusal, of the file or through the routes that read it", async () => {
     installSecretBesideUser();
     const refused = [
-      { ...AGENT_SEED, type: "oxia", user: undefined },
+      { ...AGENT_SEED, type: PLANTED_NO_AGENT_ENGINE, user: undefined },
       { ...AGENT_SEED, agentUser: undefined },
       { ...AGENT_SEED, type: PLANTED_FORM_ENGINE, user: undefined },
       { ...AGENT_SEED, connectionString: "${LEAK_TEST_URL}" },

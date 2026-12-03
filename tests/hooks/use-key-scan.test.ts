@@ -1577,7 +1577,7 @@ describe("a walk listed one level at a time", () => {
     pattern: "prefix",
     totalScope: "walk",
   } as const;
-  const OXIA_LIKE = { ...ETCD_LIKE, totalScope: "none" } as const;
+  const UNCOUNTED_PREFIX_LIKE = { ...ETCD_LIKE, totalScope: "none" } as const;
 
   /** A level page, in the shape the route answers with. */
   function levelPage(keys: string[], prefixes: string[], cursor: string): MockFetchResponse {
@@ -1588,8 +1588,8 @@ describe("a walk listed one level at a time", () => {
     return renderHook(() => useKeyScan({ connection: CONNECTION, capability: LEVEL_SCAN, pattern: "" }));
   }
 
-  test("sends no level key and holds no folders under the Redis, etcd and Oxia declarations", async () => {
-    for (const capability of [CAPABILITY, ETCD_LIKE, OXIA_LIKE]) {
+  test("sends no level key and holds no folders under the Redis and etcd declarations and an uncounted prefix walk", async () => {
+    for (const capability of [CAPABILITY, ETCD_LIKE, UNCOUNTED_PREFIX_LIKE]) {
       const fetchMock = mockGlobalFetch({ "/api/db/keys/scan": page(["a/x", "a:y"], "c1") });
       const { result, unmount } = renderHook(() => useKeyScan({ connection: CONNECTION, capability, pattern: "" }));
 

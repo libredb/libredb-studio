@@ -1029,8 +1029,8 @@ describe("assertObjectSurface and the bulk column read", () => {
 });
 
 /**
- * A provider none of whose kinds carries columns (R26). Oxia is the one engine this is true of:
- * its only listed kind, `shard`, declares no `hasColumns` and its bulk read answers `{ details: [] }`.
+ * A planted provider none of whose kinds carries columns (R26): its only listed kind, `shard`, declares no
+ * `hasColumns` and its bulk read answers `{ details: [] }`.
  * The vacuity guard above refuses that for every provider, so the expectation states it with
  * `noColumnKinds`, and the bulk read then holds every listed kind to an empty answer instead.
  */
@@ -1042,9 +1042,9 @@ describe("assertObjectSurface and a provider with no column-bearing kind", () =>
 
   function shardProvider(hasColumns: boolean, overrides: Record<string, unknown> = {}) {
     return fakeProvider({
-      type: "oxia",
+      type: "acmeshards",
       getCapabilities: () => ({
-        queryLanguage: "oxia",
+        queryLanguage: "json",
         containerLevels: [],
         objectKinds: [
           { id: "shard", role: "config", label: "Shard", labelPlural: "Shards", ...(hasColumns ? { hasColumns } : {}) },

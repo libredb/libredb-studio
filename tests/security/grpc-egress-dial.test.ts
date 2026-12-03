@@ -24,13 +24,25 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import { allowlistedServices } from "@/lib/db/providers/keyvalue/oxia/grpc-client";
 import type { DatabaseConnection } from "@/lib/db/types";
+import { isDatabaseType } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 import { censusConnection } from "../helpers/census-connection";
 import { setEgressFlag } from "../helpers/egress-flag";
+import { GRPC_SEAM_HOLDINGS } from "../helpers/grpc-seam-holdings";
 import { oxiaConnection } from "../helpers/oxia-connection";
 
-/** The legacy engines whose connections dial through core's gRPC binding. */
-const GRPC_ENGINES: readonly DatabaseType[] = ["etcd", "oxia", "spark"];
+/**
+ * The legacy engines whose connections dial through core's gRPC binding: the rows of the gRPC seam holdings
+ * (tests/helpers/grpc-seam-holdings.ts) that name a source file importing the binding src/lib/db/grpc/, a list
+ * tests/unit/db/grpc/seam-guard.test.ts holds exactly against the real tree, so an engine that leaves the binding
+ * leaves the rows below with no edit here. A row named by no bundled type id throws by name.
+ */
+const GRPC_ENGINES: readonly DatabaseType[] = Object.entries(GRPC_SEAM_HOLDINGS)
+  .filter(([, holding]) => holding.transportImporters.length > 0)
+  .map(([engine]) => {
+    if (!isDatabaseType(engine)) throw new Error(`the gRPC seam holdings row "${engine}" names no bundled engine`);
+    return engine;
+  });
 
 const original = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
 
@@ -79,6 +91,10 @@ const connectionTo = (type: DatabaseType, host: string, port: number): DatabaseC
 });
 
 describe("a legacy gRPC engine dials under the egress rule", () => {
+  test("the legacy gRPC engines are a population read from the seam holdings, so the rows below run", () => {
+    expect(GRPC_ENGINES.length).toBeGreaterThan(0);
+  });
+
   test.each(GRPC_ENGINES)(
     "a legacy gRPC engine's dial to a private address is refused under the private-host flag: %s",
     async (type) => {

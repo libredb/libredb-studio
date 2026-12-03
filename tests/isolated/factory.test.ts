@@ -1267,7 +1267,7 @@ describe("createDatabaseProvider", () => {
 
   test('creates provider for type "s3"', async () => {
     // A blank key pair is an unsigned connection, and an empty Bucket pins nothing. The constructor validates nothing
-    // and opens nothing, as Oxia's, so the provider is built, and declares its language, its dialect and its read-only
+    // and opens nothing, so the provider is built, and declares its language, its dialect and its read-only
     // enforcement, with no S3 server running.
     const conn = makeConnection("s3", { port: 9000, user: undefined, password: undefined, database: undefined });
     const provider = await createDatabaseProvider(conn);
