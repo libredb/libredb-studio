@@ -851,7 +851,8 @@ A package's build writes its manifest's `runtime.entry` and every other file the
 It writes the same bytes for the same source and install, so no absolute path and no time stamp.
 The step reads `package.json` and `libredb-provider.json` once before the build, each a regular file never reached through a link, and places exactly those bytes in the artifact.
 A build that changed either, or left either other than a regular file, is refused by one sentence naming the file.
-esbuild 0.28.2 writes each input's path, relative to the package's directory with links followed, into a comment of the bundle (measured 2026-11-27), so a bundle's bytes are the same in every checkout only when every input lies inside the repository.
+In an unminified bundle esbuild 0.28.2 writes each input's path, relative to the package's directory with links followed, into a comment (measured 2026-11-27), so such a bundle's bytes are the same in every checkout only when every input lies inside the repository.
+The repository's provider packages build minified, and a minified bundle carries no such comment (measured 2026-12-04).
 
 What the build wrote is judged by the lock command's walk, identity and import record over one artifact directory (`artifactRecord`), then by admission's own checks before import, each finding named by file: an import outside the package by `closureOutside` with Node.js's built-in list, a TypeScript file, a native addon, and a manifest declaring `runtime.native`.
 Then every module file, read by the lock's own parse, is refused for a runtime load the lock's record cannot hold (C-114), each named by file and line: a module that names `createRequire`, reads `require` other than to call it with a string, calls `require()` or `import()` with anything but a string, or calls a member named `require`.

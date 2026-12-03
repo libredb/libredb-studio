@@ -22,6 +22,8 @@ const BUILD_BOUND_MS = 120_000;
 let scratch = "";
 let bundle = "";
 let inputs: string[] = [];
+/** The bundle's static imports, as esbuild recorded them: a minified bundle puts no import on a line of its own. */
+let imported: string[] = [];
 let notices = "";
 
 beforeAll(async () => {
@@ -29,7 +31,16 @@ beforeAll(async () => {
   const metafile = path.join(scratch, "meta.json");
   await buildPackage({ outdir: path.join(scratch, "out"), metafile });
   bundle = readFileSync(path.join(scratch, "out", "dist", "index.mjs"), "utf8");
-  inputs = Object.keys((JSON.parse(readFileSync(metafile, "utf8")) as { inputs: Record<string, unknown> }).inputs);
+  const written = JSON.parse(readFileSync(metafile, "utf8")) as {
+    inputs: Record<string, unknown>;
+    outputs: Record<string, { imports: { path: string; kind: string; external?: boolean }[] }>;
+  };
+  inputs = Object.keys(written.inputs);
+  imported = Object.values(written.outputs).flatMap((output) =>
+    output.imports
+      .filter((edge) => edge.external === true && edge.kind === "import-statement")
+      .map((edge) => edge.path),
+  );
   notices = readFileSync(path.join(scratch, "out", "THIRD_PARTY_NOTICES.txt"), "utf8");
 }, BUILD_BOUND_MS);
 
@@ -57,7 +68,6 @@ describe("the build", () => {
       expect(bundle.match(/\brequire\(\s*[^"'`\s)]/g)).toBeNull();
       expect(bundle.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
       // Every import is one of Node's built-ins: REST and GraphQL through the SDK's transport over node:http and https.
-      const imported = [...bundle.matchAll(/^import\s[^;]*?from\s*"([^"]+)";?$/gm)].map((match) => match[1] as string);
       expect(imported.length).toBeGreaterThan(0);
       expect(imported.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([]);
       expect(imported).toContain("node:http");
