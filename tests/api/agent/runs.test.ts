@@ -875,27 +875,10 @@ describe("POST /api/agent/runs", () => {
   });
 
   /*
-    An OPC UA connection is read by agent mode only beneath read roots its seed entry declares, so a run whose
-    workflow sends statements on one that declares none is refused when it is opened, before a run exists, rather
-    than after its first read; plan mode and the operations workflow read nothing beneath roots and still open.
+    A connection of an engine whose record requires read roots is read by agent mode only beneath read roots its seed
+    entry declares, so a run whose workflow sends statements on one that declares none is refused when it is opened,
+    before a run exists, rather than after its first read; plan mode reads nothing beneath roots and still opens.
   */
-  const ROOTLESS_PLANT = { id: "seed:plant", name: "Plant", type: "opcua", host: "opc.tcp://plc.ornek.net:4840/" };
-
-  test("an OPC UA run that sends statements is refused on a connection without read roots, before a run exists", async () => {
-    mockResolveConnection.mockResolvedValueOnce(ROOTLESS_PLANT);
-
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }));
-    const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
-
-    expect(res.status).toBe(400);
-    expect(body.error).toBe(
-      "This connection declares no read roots: agent mode reads its engine only beneath read roots an operator declares on its seed entry (agentReadRoots). Nothing was sent.",
-    );
-    expect(body.refused).toBe("read-roots-required");
-    expect(mockStart).not.toHaveBeenCalled();
-    expect(mockAdmitAgentModel).not.toHaveBeenCalled();
-  });
-
   test("refuses a run that sends statements on a connection without read roots where the engine record requires them", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:sales", name: "Sales", type: "postgres" });
 
@@ -910,6 +893,7 @@ describe("POST /api/agent/runs", () => {
     );
     expect(body.refused).toBe("read-roots-required");
     expect(mockStart).not.toHaveBeenCalled();
+    expect(mockAdmitAgentModel).not.toHaveBeenCalled();
     expect(serverCatalogInstalled()).toBe(false);
   });
 
@@ -921,17 +905,21 @@ describe("POST /api/agent/runs", () => {
     expect(source.includes("@/lib/db/providers/")).toBe(false);
   });
 
-  test("plan mode opens on the same connection, and roots open the investigation", async () => {
-    mockResolveConnection.mockResolvedValueOnce(ROOTLESS_PLANT);
-    expect((await POST(startRequest({ ...VALID_BODY, mode: "planning" }))).status).toBe(202);
-    // The operations workflow is not opened here at all: OPC UA offers agent mode no curated reading, roots or not.
-    mockResolveConnection.mockResolvedValueOnce(ROOTLESS_PLANT);
-    expect((await POST(startRequest({ ...VALID_BODY, workflowType: "operations" }))).status).toBe(400);
-    mockResolveConnection.mockResolvedValueOnce({
-      ...ROOTLESS_PLANT,
-      agentReadRoots: ["nsu=urn:plant;s=Line1"],
-    } as never);
-    expect((await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }))).status).toBe(202);
+  test("plan mode opens on a connection without read roots where the engine record requires them, and roots open the investigation", async () => {
+    // PostgreSQL's record, crafted to require read roots and to offer agent mode no reading.
+    const rootless = { id: "seed:sales", name: "Sales", type: "postgres" };
+    await withCatalog(craftedCatalog({ postgres: { readRootsRequired: true, agentReadings: [] } }), async () => {
+      mockResolveConnection.mockResolvedValueOnce(rootless);
+      expect((await POST(startRequest({ ...VALID_BODY, mode: "planning" }))).status).toBe(202);
+      // The operations workflow is not opened here at all: the record offers agent mode no curated reading, roots or not.
+      mockResolveConnection.mockResolvedValueOnce(rootless);
+      expect((await POST(startRequest({ ...VALID_BODY, workflowType: "operations" }))).status).toBe(400);
+      mockResolveConnection.mockResolvedValueOnce({
+        ...rootless,
+        agentReadRoots: [`root-${crypto.randomUUID()}`],
+      } as never);
+      expect((await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }))).status).toBe(202);
+    });
     expect(mockStart).toHaveBeenCalledTimes(2);
   });
 

@@ -93,7 +93,7 @@ import {
   renderEngineDeclaration,
 } from "../../../scripts/generate-engine-declarations";
 import { refuseInexactJson } from "../../../scripts/read-engine-capabilities";
-import { admittedManifest } from "../../helpers/package-catalog";
+import { admittedManifest, PLANTED_HOST_PATH_FIELDS, withHostPathFields } from "../../helpers/package-catalog";
 import { providerTriad } from "../../helpers/provider-layout";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { CONFIRMATION_GATE_CLAIMS, SEGMENT_CLAIMS } from "./engine-declarations/claims";
@@ -334,6 +334,22 @@ function plantedAuthored(language?: BundledDeclaration["editor"]["language"]): A
     };
   }).engines[0] as BundledDeclaration;
   return authoredMembersOf(declaration, `${PLANTED}.json`);
+}
+
+/**
+ * The SDK's minimal manifest's engine planted under `PLANTED`, naming the planted host path fields (declared for the
+ * engine alone with no dialog, as its seed-only fields) and offering agent mode no curated reading.
+ */
+function plantedHostDeclaration(): BundledDeclaration {
+  return admittedManifest(PLANTED, (engine) => {
+    withHostPathFields()(engine);
+    engine.facets = { ...engine.facets, agentReadings: [] };
+  }).engines[0] as BundledDeclaration;
+}
+
+/** The authored members of {@link plantedHostDeclaration}. */
+function plantedHostAuthored(): AuthoredMembers {
+  return authoredMembersOf(plantedHostDeclaration(), `${PLANTED}.json`);
 }
 
 /** The shipped ids for which `matches` answers false: the census's failure list. */
@@ -1215,7 +1231,7 @@ describe("the committed declarations", () => {
     expect(authored("postgres").connection.sshTunnel).toEqual({ offered: true });
     expect(authored("postgres").connection.serverLevelWithoutDatabase).toBe(true);
     expect(plantedAuthored().connection.opensLocalFile).toBe(true);
-    expect(authored("opcua").connection.hostPathFields).toEqual(["clientCertificatePath", "clientPrivateKeyPath"]);
+    expect(plantedHostAuthored().connection.hostPathFields).toEqual([...PLANTED_HOST_PATH_FIELDS]);
     expect(authored("elasticsearch").connection.agentCredential).toEqual({
       form: "pair",
       supersededBy: ["apiKeyId", "apiKeySecret"],
@@ -1238,7 +1254,7 @@ describe("the committed declarations", () => {
     ).toEqual([]);
     // Vacuity: some engine requests a statement language, so the agent census reads a request.
     expect(SHIPPED_DATABASE_TYPES.some((type) => authored(type).agent.statementLanguage !== null)).toBe(true);
-    expect(authored("opcua").facets.agentReadings).toEqual([]);
+    expect(plantedHostAuthored().facets.agentReadings).toEqual([]);
     // The SQL writing segment holds no claim, so the whole segment is authored.
     expect(authored("cassandra").sqlWriting).toEqual(declared("cassandra").sqlWriting);
     // The redaction is a claim, authored as the engine's request: only Studio's grant of it reaches the query event log.
@@ -1261,7 +1277,8 @@ describe("the committed declarations", () => {
     expect(authored("postgres").connection.defaults).toEqual({ port: 5432 });
     expect(authored("libredb").location).toBe("embedded");
     expect(authored("libredb").connection.connectBudgetMs).toBeNull();
-    expect(authored("opcua").connection.seedOnly).toEqual(declared("opcua").connection.seedOnly);
+    expect(plantedHostAuthored().connection.seedOnly).toEqual(plantedHostDeclaration().connection.seedOnly);
+    expect(plantedHostAuthored().connection.seedOnly?.fields).toEqual([...PLANTED_HOST_PATH_FIELDS]);
     // Every engine's refused list is authored as it is declared; vacuity: some engine refuses a field.
     expect(
       differing((type, declaration) => sameValue(authored(type).connection.refused, declaration.connection.refused)),

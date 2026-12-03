@@ -19,7 +19,7 @@
  * through `requireAdmittedFile` in `./utils/admitted-file`. A package's `open` is handed it as `admittedFile`.
  *
  * `admittedHostPaths`: the files on Studio's host the fields its engine record's `hostPathFields` grant names (fields
- * the engine declares for itself with no dialog, such as OPC UA's client certificate and private key paths), admitted
+ * the engine declares for itself with no dialog, each naming a file on Studio's host the provider reads), admitted
  * the same way, read from the record alone, whichever source serves the
  * engine. `admittedHostPathConnection` is the legacy adapter's entry: the provider is handed them under
  * `ADMITTED_HOST_PATHS`, which it reads through `requireAdmittedHostPath` in `./utils/admitted-file`. A package's `open`

@@ -8,9 +8,20 @@ import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { forgetStorageLocation } from "@/lib/data-dir";
 import { resetCache as resetSeedCache } from "@/lib/seed";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { NO_FILE_AFTER_SCHEME, PATH_NOT_CHECKED, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { fakeLegacyModule, LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
-import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  craftedCatalog,
+  hostPathGrants,
+  packageRow,
+  PLANTED_HOST_PATH_FIELDS,
+  withCatalog,
+  withHostPathFields,
+} from "../../helpers/package-catalog";
 
 /**
  * The button a user presses: a connection that names Studio's own storage database, sent inline to the real routes.
@@ -58,8 +69,28 @@ const POSTURED = craftedCatalog({
 
 const reservedFile = { id: "inline-reserved", name: "Reserved", type: LEGACY_STAND_IN.type, database: storageFile };
 
-// An operator's seed file whose OPC UA connection names the storage database as its client private key: the one place
-// such a path can come from, since a connection a browser or a client supplies inline cannot set it.
+/**
+ * A planted package engine that declares the planted host path fields, composed into Studio's catalog with a row that
+ * grants them and reads no file-access posture: a seed shared with every role is decided from its audience, so a row
+ * reading the posture would answer the posture's refusal before the path is read.
+ */
+const HOSTING_ENGINE = "acmereservedhost";
+const hosting = admittedFor("acme-reserved-host", admittedManifest(HOSTING_ENGINE, withHostPathFields()));
+const HOSTING = composeServerCatalog(
+  [hosting],
+  [],
+  STUDIO_GRANT_REGISTER.withPackageRows([
+    packageRow(hosting, HOSTING_ENGINE, {
+      ...hostPathGrants(),
+      readsFileAccessPosture: false,
+      deniedFileAccessRefusal: null,
+    }),
+  ]),
+);
+const [CERTIFICATE_FIELD, KEY_FIELD] = PLANTED_HOST_PATH_FIELDS;
+
+// An operator's seed file whose connection of that engine names the storage database in its second host path field:
+// the one place such a path can come from, since a connection a browser or a client supplies inline cannot set it.
 const seedConfigFile = join(workDir, "seed-connections.json");
 writeFileSync(
   seedConfigFile,
@@ -67,12 +98,12 @@ writeFileSync(
     version: "1",
     connections: [
       {
-        id: "opcua-reserved-key",
-        name: "OPC UA",
-        type: "opcua",
-        host: "opc.tcp://127.0.0.1:1/",
-        clientCertificatePath: join(workDir, "client.pem"),
-        clientPrivateKeyPath: storageFile,
+        id: "acme-reserved-key",
+        name: "Acme",
+        type: HOSTING_ENGINE,
+        host: "acme.example.test",
+        [CERTIFICATE_FIELD]: join(workDir, "client.pem"),
+        [KEY_FIELD]: storageFile,
         roles: ["*"],
       },
     ],
@@ -115,16 +146,24 @@ describe("the routes answer a connection to Studio's own storage database with t
     expect(existsSync(storageFile)).toBe(false);
   });
 
-  test("Test Connection answers an OPC UA seed whose client private key names the storage database with the reserved sentence after the field", async () => {
-    const response = await testConnectionPost(
-      createMockRequest("/api/db/test-connection", {
-        method: "POST",
-        body: { connectionId: "seed:opcua-reserved-key" },
-      }) as never,
-    );
+  test("Test Connection answers a seed whose host path field names the storage database with the reserved sentence after the field", async () => {
+    // The seed names a package engine, so it is read with that engine's catalog installed.
+    const response = await withCatalog(HOSTING, async () => {
+      resetSeedCache();
+      try {
+        return await testConnectionPost(
+          createMockRequest("/api/db/test-connection", {
+            method: "POST",
+            body: { connectionId: "seed:acme-reserved-key" },
+          }) as never,
+        );
+      } finally {
+        resetSeedCache();
+      }
+    });
     expect(response.status).toBe(400);
     expect(await parseResponseJSON<Record<string, unknown>>(response)).toEqual({
-      error: `clientPrivateKeyPath: ${RESERVED_STORAGE_PATH}`,
+      error: `${KEY_FIELD}: ${RESERVED_STORAGE_PATH}`,
       code: "CONFIG_ERROR",
       statusCode: 400,
       kind: "config",

@@ -128,4 +128,6 @@ export const census = {
   declaredFields: [],
   readsBeneathRoots: false,
   hostPathFields: [],
+  // Kubernetes's build passes an empty dependency object before the build context.
+  legacyBuildArguments: { count: 4, contextAt: 3 },
 } satisfies EngineCensus;

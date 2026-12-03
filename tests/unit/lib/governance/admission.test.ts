@@ -526,7 +526,7 @@ describe("admitConnectionRows", () => {
       ["ssl", "require"],
       ["options", { statement_timeout: 0 }],
       // Read roots are declared only by an operator's seed file, so a governed record never carries any.
-      ["agentReadRoots", ["nsu=urn:plant;s=Line1"]],
+      ["agentReadRoots", [`root-${crypto.randomUUID()}`]],
     ];
     for (const [field, value] of others) {
       const result = admit([connectionRow({ definition: withField(DEFINITION, field, value) })]);
@@ -677,21 +677,15 @@ describe("admitConnectionRows", () => {
     expect(itemsOf(s3)).toEqual([]);
     expect(s3.admitted[0].read.mcp).toBeUndefined();
 
-    // OPC UA is offered to MCP only beneath read roots a seed declares, which a governed record never carries, so its
-    // flag is left off and the row is still served, with no roots.
-    const opcua = admit(
-      [
-        connectionRow({
-          engine: "opcua",
-          definition: { host: "opc.tcp://plc.example.internal:4840/" },
-          columns: { mcp_enabled: true },
-        }),
-      ],
-      { allowedEngines: ["opcua"] },
+    // An engine whose grant requires read roots is offered to MCP only beneath read roots a seed declares, which a
+    // governed record never carries, so its flag is left off and the row is still served, with no roots: PostgreSQL's
+    // record, crafted to require them.
+    const rooted = underCatalog({ postgres: { readRootsRequired: true } }, () =>
+      admit([connectionRow({ columns: { mcp_enabled: true } })]),
     );
-    expect(itemsOf(opcua)).toEqual([]);
-    expect(opcua.admitted[0].read.mcp).toBeUndefined();
-    expect(opcua.admitted[0].read.agentReadRoots).toBeUndefined();
+    expect(itemsOf(rooted)).toEqual([]);
+    expect(rooted.admitted[0].read.mcp).toBeUndefined();
+    expect(rooted.admitted[0].read.agentReadRoots).toBeUndefined();
   });
 
   test("the gate reads the connection's record's grants: an engine whose record grants exposure keeps the row's MCP opt-in, and one whose record does not leaves it off", () => {

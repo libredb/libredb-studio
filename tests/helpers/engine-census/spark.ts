@@ -86,4 +86,6 @@ export const census = {
   declaredFields: [],
   readsBeneathRoots: false,
   hostPathFields: [],
+  // Spark's build passes the connection and the options alone: its third parameter, the wire transport, is a test's seam.
+  legacyBuildArguments: { count: 2, contextAt: null },
 } satisfies EngineCensus;

@@ -64,7 +64,13 @@ import {
   legacyRegisterTable,
   legacyStatementLanguageTable,
 } from "../../helpers/legacy-register";
-import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  packageRow,
+  PLANTED_HOST_PATH_FIELDS,
+  withLoosestClaims,
+} from "../../helpers/package-catalog";
 import { type Input, moduleOf, valueInputs } from "../../helpers/value-inputs";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { censusOf } from "../../helpers/engine-census";
@@ -484,7 +490,6 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(granted.maskingExemptColumns).not.toBe(row);
     expect(Object.isFrozen(granted.maskingExemptColumns)).toBe(true);
     // Each engine's grants are frozen to their leaves, with a row and with none.
-    expect(frozen(grantOf("opcua", BUNDLED_CLAIM_REQUESTS.opcua))).toBe(true);
     expect(frozen(grantOf("elasticsearch", BUNDLED_CLAIM_REQUESTS.elasticsearch))).toBe(true);
     expect(frozen(grantOf(UNRECORDED, request()))).toBe(true);
   });
@@ -544,7 +549,6 @@ describe("Studio's grant of each connection claim", () => {
     // none holds it everywhere.
     const granted = shippedEngines().map(({ grants }) => grants);
     expectSomeNotAll(granted.map((g) => g.opensLocalFile));
-    expectSomeNotAll(granted.map((g) => g.hostPathFields.length > 0));
     expectSomeNotAll(granted.map((g) => g.serverLevelWithoutDatabase));
     expectSomeNotAll(granted.map((g) => g.sshTunnel === null));
     expectSomeNotAll(granted.map((g) => g.agentCredential === null));
@@ -575,12 +579,13 @@ describe("Studio's grant of each connection claim", () => {
       hostPathFields: ConnectionClaims["hostPathFields"],
       against: RegisterRow | null = shippedRow(engine),
     ) => grantOf(engine, request({}, {}, { hostPathFields }), against).hostPathFields;
-    const row = legacyRow("opcua").grants.hostPathFields;
+    // A record naming the planted host path fields: PostgreSQL's row with them.
+    const planted = rowWith("postgres", { hostPathFields: Object.freeze([...PLANTED_HOST_PATH_FIELDS]) });
+    const row = planted.grants.hostPathFields;
 
-    expect(row).toEqual(["clientCertificatePath", "clientPrivateKeyPath"]);
     // A request adding nothing to the record is the record's own row.
-    expect(of("opcua", [])).toBe(row);
-    expect(of("opcua", ["clientPrivateKeyPath"])).toBe(row);
+    expect(of("postgres", [], planted)).toBe(row);
+    expect(of("postgres", [PLANTED_HOST_PATH_FIELDS[1]], planted)).toBe(row);
     // A request naming a field the record does not: the record's fields first, then the request's others.
     const certificate = rowWith("postgres", { hostPathFields: ["acmeCertificatePath"] });
     expect(of("postgres", ["acmeKeyPath"], certificate)).toEqual(["acmeCertificatePath", "acmeKeyPath"]);
@@ -597,25 +602,23 @@ describe("Studio's grant of each connection claim", () => {
   test("with no row the granted host path fields are the request's, whatever names the engine's seed-only fields hold", () => {
     const of = (hostPathFields: ConnectionClaims["hostPathFields"]) =>
       grantOf(UNRECORDED, request({}, {}, { hostPathFields }), null, {
-        declaredFields: [operatorOnly("clientCertificatePath"), operatorOnly("clientPrivateKeyPath")],
+        declaredFields: PLANTED_HOST_PATH_FIELDS.map((name) => operatorOnly(name)),
       }).hostPathFields;
+    const [, key] = PLANTED_HOST_PATH_FIELDS;
 
-    // An engine that declares OPC UA's two names for itself and claims neither has no host path field: a name is a
-    // host path only where the engine's own declaration claims it.
+    // An engine that declares two operator-only fields for itself and claims neither has no host path field: a name is
+    // a host path only where the engine's own declaration claims it.
     expect(of([])).toEqual([]);
-    expect(of(["clientPrivateKeyPath"])).toEqual(["clientPrivateKeyPath"]);
-    expect(of(["clientPrivateKeyPath", "clientPrivateKeyPath"])).toEqual(["clientPrivateKeyPath"]);
+    expect(of([key])).toEqual([key]);
+    expect(of([key, key])).toEqual([key]);
   });
 
   test("a host path grant names fields by the engine's own names, of the SDK's declared field name form", () => {
     expect(HOST_PATH_FIELD_NAME_FORM.source).toBe(schemaDeclaredFieldNameForm());
     const of = (hostPathFields: ConnectionClaims["hostPathFields"]) =>
       grantOf(UNRECORDED, request({}, {}, { hostPathFields }), null).hostPathFields;
-    // Any name of the form, OPC UA's or a package's own.
-    expect(of(["acmeCertificatePath", "clientPrivateKeyPath"])).toEqual([
-      "acmeCertificatePath",
-      "clientPrivateKeyPath",
-    ]);
+    // Any name of the form, an engine's own.
+    expect(of([...PLANTED_HOST_PATH_FIELDS])).toEqual([...PLANTED_HOST_PATH_FIELDS]);
     // A name outside the form is refused by name, naming the claim and the engine.
     for (const name of ["AcmePath", "acme_path", "", `a${"b".repeat(64)}`]) {
       expect(() => of([name])).toThrow(

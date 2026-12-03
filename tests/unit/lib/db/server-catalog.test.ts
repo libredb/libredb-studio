@@ -2367,13 +2367,7 @@ describe("the set rules", () => {
       "acme-stated 1.0.0 state-directory",
       "acme-stated-operator 1.0.0 state-directory",
     ]);
-    // A legacy record's declaration is claimed by its name and by its variable, each alone.
-    const legacy = [...LEGACY_ENGINES.values()].find((engine) => engine.stateDirectory !== null)?.stateDirectory;
-    if (legacy === undefined || legacy === null) throw new Error("no legacy record declares a state directory");
-    const legacyName = stating("acme-stated-legacy-name", "acmestatedln", legacy.name, "ACME_STATE_ROOT");
-    const legacyVariable = stating("acme-stated-legacy-variable", "acmestatedlv", "acme-state", legacy.environment);
-    expect(named([legacyName, quiet])).toEqual(["acme-stated-legacy-name 1.0.0 state-directory"]);
-    expect(named([quiet, legacyVariable])).toEqual(["acme-stated-legacy-variable 1.0.0 state-directory"]);
+    // A legacy record's declaration is a claimant too: tests/unit/lib/db/server-catalog-legacy-state-directory.test.ts.
     expect(() => composeServerCatalog([first, twin], [], STUDIO_GRANT_REGISTER)).toThrow(
       "the admitted packages still conflict",
     );

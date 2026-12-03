@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import * as dataDir from "@/lib/data-dir";
-import { BOOTSTRAP_FILE_NAME, forgetStorageLocation, LINKS_FOLLOWED_LIMIT, storageLocation } from "@/lib/data-dir";
+import { forgetStorageLocation, LINKS_FOLLOWED_LIMIT, storageLocation } from "@/lib/data-dir";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import {
@@ -24,7 +24,6 @@ import {
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
-import type { OpcuaConnection } from "@/lib/db/providers/industrial/opcua/connection";
 import type { DatabaseConnection } from "@/lib/db/types";
 import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
@@ -39,19 +38,23 @@ import {
   type WithAdmittedHostPaths,
 } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
+import { censusOf } from "../../../helpers/engine-census";
 import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import {
   admittedFor,
   admittedManifest,
   craftedCatalog,
+  hostPathGrants,
+  packageRow,
+  PLANTED_HOST_PATH_FIELDS,
   withCatalog,
   withEngineRecord,
+  withHostPathFields,
   withStateDirectory,
 } from "../../../helpers/package-catalog";
 
 const opensLocalFile = legacyRegisterTable("opensLocalFile");
-const hostPathFields = legacyRegisterTable("hostPathFields");
 
 /**
  * Core decides the file a SQLite, DuckDB or LibreDB connection opens, and the root of a state directory an engine
@@ -71,6 +74,12 @@ const STAND_IN = LEGACY_STAND_IN.type;
 
 /** Studio's catalog with the stand-in's record crafted to open a local file, its other grants its own. */
 const FILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: true } });
+
+/**
+ * Studio's catalog with the stand-in's record crafted to name the planted host path fields, names no core type holds,
+ * as a package engine's are; outside it the same engine is Studio's own record, which names none.
+ */
+const HOSTED = craftedCatalog({ [STAND_IN]: { hostPathFields: Object.freeze([...PLANTED_HOST_PATH_FIELDS]) } });
 
 const originalStoragePath = process.env.STORAGE_SQLITE_PATH;
 const originalDirectory = process.cwd();
@@ -101,9 +110,9 @@ afterAll(() => {
 
 /**
  * A connection of `type` holding `fields`: core's members, and the fields an engine declares for itself, which no core
- * type names (OPC UA's client identity paths among them, typed through its provider's own connection type).
+ * type names.
  */
-function connection(type: DatabaseType, fields: Partial<OpcuaConnection> = {}): DatabaseConnection {
+function connection(type: DatabaseType, fields: Readonly<Record<string, unknown>> = {}): DatabaseConnection {
   return { id: `files-${type}`, name: `files ${type}`, type, createdAt: new Date(0), ...fields } as DatabaseConnection;
 }
 
@@ -113,6 +122,16 @@ const admitted = (value: DatabaseConnection): string | undefined => (value as Wi
 function refusalOf(value: DatabaseConnection): unknown {
   try {
     admittedFileConnection(value);
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
+
+/** The refusal `admittedHostPathConnection` throws for `value`, settled into a value before it is asserted on. */
+function hostPathRefusal(value: DatabaseConnection): unknown {
+  try {
+    admittedHostPathConnection(value);
     return null;
   } catch (error) {
     return error;
@@ -442,168 +461,100 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
 });
 
 /**
- * OPC UA's `clientCertificatePath` and `clientPrivateKeyPath` (its legacy register row's host path fields) name files on Studio's own host that
- * the provider reads, so core admits them as it admits a local-file connection's database: resolved against the working
+ * The host path fields an engine record's grant names (`hostPathFields`) name files on Studio's own host that the
+ * provider reads, so core admits them as it admits a local-file connection's database: resolved against the working
  * directory when the provider is built, refused by name when one names Studio's own storage files, and handed to the
- * provider under `ADMITTED_HOST_PATHS` (`admittedHostPathConnection` in `src/lib/db/provider-files.ts`).
+ * provider under `ADMITTED_HOST_PATHS` (`admittedHostPathConnection` in `src/lib/db/provider-files.ts`). The record is
+ * the legacy stand-in's, crafted under `HOSTED` to name the planted fields; a census case reads every legacy engine.
  */
-describe("core admits OPC UA's certificate and key paths like a database file", () => {
-  const FIELDS = ["clientCertificatePath", "clientPrivateKeyPath"] as const;
+describe("core admits a record's host path fields like a database file", () => {
   const hostPaths = (value: DatabaseConnection) => (value as WithAdmittedHostPaths)[ADMITTED_HOST_PATHS];
-  const other = (field: (typeof FIELDS)[number]): (typeof FIELDS)[number] =>
-    field === "clientCertificatePath" ? "clientPrivateKeyPath" : "clientCertificatePath";
-  const onWindows = process.platform === "win32";
+  const [CERTIFICATE, KEY] = PLANTED_HOST_PATH_FIELDS;
 
-  /** What building `value` with createDatabaseProvider threw, settled into a value before it is asserted on. */
-  async function buildRefusal(value: DatabaseConnection): Promise<unknown> {
-    return createDatabaseProvider(value).then(
-      () => null,
-      (error: unknown) => error,
-    );
-  }
-
-  test("either path naming one of Studio's own storage files is refused by name, with the field and the connection's type, before any provider is built", async () => {
-    const { storageFile, dataDirectory } = storageLocation();
-    const bootstrap = path.join(dataDirectory, BOOTSTRAP_FILE_NAME);
-    const ownFiles = [storageFile, `${storageFile}-wal`, bootstrap, `${bootstrap}.bak`];
-    for (const field of FIELDS) {
-      for (const own of ownFiles) {
-        // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-        const refused = await buildRefusal(
-          connection("opcua", { [field]: own, [other(field)]: path.join(scratch, "scratch.pem") }),
+  test("an absent, null or empty host path is not admitted, and one set beside an absent one is admitted alone", async () => {
+    await withCatalog(HOSTED, () => {
+      for (const empty of [undefined, null, ""]) {
+        const neither = admittedHostPathConnection(connection(STAND_IN, { [CERTIFICATE]: empty, [KEY]: empty }));
+        expect([empty, hostPaths(neither)]).toEqual([empty, {}]);
+        const one = admittedHostPathConnection(
+          connection(STAND_IN, { [CERTIFICATE]: path.join(scratch, "c.pem"), [KEY]: empty }),
         );
-        expect([field, own, refused instanceof DatabaseConfigError]).toEqual([field, own, true]);
-        expect((refused as DatabaseConfigError).message).toBe(`${field}: ${RESERVED_STORAGE_PATH}`);
-        expect((refused as DatabaseConfigError).provider).toBe("opcua");
+        expect([empty, hostPaths(one)]).toEqual([empty, { [CERTIFICATE]: path.join(scratch, "c.pem") }]);
       }
-    }
-  });
-
-  test("a relative path is resolved against the working directory when the provider is built, and the provider is handed the absolute path", async () => {
-    process.chdir(scratch);
-    const record = connection("opcua", { clientCertificatePath: "pki/c.pem", clientPrivateKeyPath: "pki/../k.pem" });
-    const provider = await createDatabaseProvider(record);
-    expect(hostPaths(provider.config)).toEqual({
-      clientCertificatePath: path.join(scratch, "pki", "c.pem"),
-      clientPrivateKeyPath: path.join(scratch, "k.pem"),
     });
-    expect(Object.isFrozen(hostPaths(provider.config))).toBe(true);
-    expect((provider.config as OpcuaConnection).clientCertificatePath).toBe("pki/c.pem");
-    expect((provider.config as OpcuaConnection).clientPrivateKeyPath).toBe("pki/../k.pem");
-    expect(hostPaths(record)).toBeUndefined();
   });
 
-  test("an absent, null or empty path is not admitted, and the provider's pair rule still answers one without the other", async () => {
-    for (const empty of [undefined, null, ""]) {
-      const neither = admittedHostPathConnection(
-        connection("opcua", { clientCertificatePath: empty, clientPrivateKeyPath: empty } as never),
-      );
-      expect([empty, hostPaths(neither)]).toEqual([empty, {}]);
-      const one = admittedHostPathConnection(
-        connection("opcua", {
-          clientCertificatePath: path.join(scratch, "c.pem"),
-          clientPrivateKeyPath: empty,
-        } as never),
-      );
-      expect([empty, hostPaths(one)]).toEqual([empty, { clientCertificatePath: path.join(scratch, "c.pem") }]);
-    }
-    const provider = await createDatabaseProvider(
-      connection("opcua", { host: "opc.tcp://127.0.0.1:1/", clientCertificatePath: path.join(scratch, "c.pem") }),
-    );
-    await expect(provider.connect()).rejects.toThrow(/supplied together or not at all/);
-  });
-
-  test("a path that is not text, or holds a NUL byte, is refused by name", async () => {
-    for (const field of FIELDS) {
-      for (const [value, message] of [
-        [42, `Invalid ${field}: the file it names must be text`],
-        [{ path: "c.pem" }, `Invalid ${field}: the file it names must be text`],
-        [`${path.join(scratch, "c.pem")}\0.txt`, `Invalid ${field}: NUL bytes are not allowed`],
-      ] as const) {
-        // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-        const refused = await buildRefusal(connection("opcua", { [field]: value } as never));
-        expect([field, refused instanceof DatabaseConfigError]).toEqual([field, true]);
-        expect((refused as DatabaseConfigError).message).toBe(message);
-        expect((refused as DatabaseConfigError).provider).toBe("opcua");
-      }
-    }
-  });
-
-  // POSIX reports a path through a regular file as ENOTDIR; Windows reports it as absent (the rows above).
-  test.skipIf(onWindows)(
-    "a path the check cannot read is refused by name with the filesystem's reason (POSIX)",
-    async () => {
-      const plain = path.join(scratch, "plain-pem");
-      fs.writeFileSync(plain, "");
-      for (const field of FIELDS) {
-        // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-        const refused = await buildRefusal(connection("opcua", { [field]: path.join(plain, "c.pem") }));
-        expect([field, refused instanceof DatabaseConfigError]).toEqual([field, true]);
-        const error = refused as DatabaseConfigError;
-        expect(error.provider).toBe("opcua");
-        expect(error.message.startsWith(`${field}: ${PATH_NOT_CHECKED}: ENOTDIR: `)).toBe(true);
-        expect((error.cause as NodeJS.ErrnoException).code).toBe("ENOTDIR");
-      }
-    },
-  );
-
-  test("a caller-set ADMITTED_HOST_PATHS is replaced by core's, and an engine with no host path field comes back as the same object", () => {
+  test("a caller-set ADMITTED_HOST_PATHS is replaced by core's, and an engine with no host path field comes back as the same object", async () => {
     const farEnd = { host: "plc.internal", port: 4840 };
     const record = Object.freeze({
-      ...connection("opcua", { clientCertificatePath: path.join(scratch, "c.pem") }),
-      [ADMITTED_HOST_PATHS]: { clientCertificatePath: "/caller/chose.pem", clientPrivateKeyPath: "/caller/k.pem" },
+      ...connection(STAND_IN, { [CERTIFICATE]: path.join(scratch, "c.pem") }),
+      [ADMITTED_HOST_PATHS]: { [CERTIFICATE]: "/caller/chose.pem", [KEY]: "/caller/k.pem" },
       [TUNNEL_FAR_END]: farEnd,
     });
-    const copy = admittedHostPathConnection(record);
-    expect(hostPaths(copy)).toEqual({ clientCertificatePath: path.join(scratch, "c.pem") });
+    const copy = await withCatalog(HOSTED, () => admittedHostPathConnection(record));
+    expect(hostPaths(copy)).toEqual({ [CERTIFICATE]: path.join(scratch, "c.pem") });
     expect((copy as { [TUNNEL_FAR_END]?: unknown })[TUNNEL_FAR_END]).toBe(farEnd);
     expect(hostPaths(record)).toEqual({
-      clientCertificatePath: "/caller/chose.pem",
-      clientPrivateKeyPath: "/caller/k.pem",
+      [CERTIFICATE]: "/caller/chose.pem",
+      [KEY]: "/caller/k.pem",
     });
 
-    const postgres = connection("postgres", { clientCertificatePath: "/etc/c.pem" });
-    expect(admittedHostPathConnection(postgres)).toBe(postgres);
-    const marked = { ...postgres, [ADMITTED_HOST_PATHS]: { clientCertificatePath: "/caller/chose.pem" } };
+    // Outside `HOSTED` the same type is Studio's own record, whose grant names no host path field.
+    const plain = connection(STAND_IN, { [CERTIFICATE]: "/etc/c.pem" });
+    expect(admittedHostPathConnection(plain)).toBe(plain);
+    const marked = { ...plain, [ADMITTED_HOST_PATHS]: { [CERTIFICATE]: "/caller/chose.pem" } };
     const unmarked = admittedHostPathConnection(marked);
     expect(unmarked).not.toBe(marked);
     expect(ADMITTED_HOST_PATHS in unmarked).toBe(false);
-    expect(hostPaths(marked)).toEqual({ clientCertificatePath: "/caller/chose.pem" });
+    expect(hostPaths(marked)).toEqual({ [CERTIFICATE]: "/caller/chose.pem" });
   });
 
-  test("every host path field a served record's grant names is operator-only on that record, so only an operator's seed file or an embedder's own code names one", () => {
-    const named = (Object.keys(hostPathFields) as DatabaseType[]).flatMap((type) => {
-      const record = servedEngineRecord(type);
-      return record.grants.hostPathFields.map((field) => [
-        type,
-        field,
-        record.connection.operatorOnlyFields.includes(field),
-      ]);
-    });
-    expect(named.length).toBeGreaterThan(0);
+  test("every host path field a served record's grant names is operator-only on that record, so only an operator's seed file or an embedder's own code names one", async () => {
+    // Every served record of a catalog composed with one planted package engine that names host path fields, so the
+    // fields read are never none, the legacy records included.
+    const hosted = admittedFor("acme-host-path-grant", admittedManifest("acmehostpathgrant", withHostPathFields()));
+    const catalog = composeServerCatalog(
+      [hosted],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(hosted, "acmehostpathgrant", hostPathGrants())]),
+    );
+    const named = await withCatalog(catalog, () =>
+      [...catalog.engines.keys()].flatMap((type) => {
+        const record = servedEngineRecord(type);
+        return record.grants.hostPathFields.map((field) => [
+          type,
+          field,
+          record.connection.operatorOnlyFields.includes(field),
+        ]);
+      }),
+    );
+    expect(named).toEqual(expect.arrayContaining(PLANTED_HOST_PATH_FIELDS.map((f) => ["acmehostpathgrant", f, true])));
     expect(named.filter(([, , operatorOnly]) => operatorOnly !== true)).toEqual([]);
   });
 
   test("every engine whose legacy register row names a host path field, built from its census connection with both paths set, holds absolute admitted paths, and no other engine holds any", async () => {
+    // Every census connection names every host path field any legacy engine's census states, so an engine whose row
+    // names none is seen to admit none.
+    const stated = (Object.keys(CENSUS_CONNECTION) as DatabaseType[]).flatMap((type) => censusOf(type).hostPathFields);
     const holders: string[] = [];
     for (const type of Object.keys(CENSUS_CONNECTION) as DatabaseType[]) {
-      const census: OpcuaConnection = {
+      const census = {
         ...censusConnection(type),
-        clientCertificatePath: "census-c.pem",
-        clientPrivateKeyPath: "census-k.pem",
-      };
+        ...Object.fromEntries(stated.map((field) => [field, `census-${field}.pem`])),
+      } as DatabaseConnection;
       // oxlint-disable-next-line no-await-in-loop -- one build at a time, each read before the next.
       const provider = await createDatabaseProvider(census);
       const admittedPaths = hostPaths(provider.config);
       if (admittedPaths === undefined) continue;
       holders.push(type);
-      expect(Object.keys(admittedPaths).sort()).toEqual([...hostPathFields[type]].sort());
+      expect(Object.keys(admittedPaths).sort()).toEqual([...censusOf(type).hostPathFields].sort());
       for (const file of Object.values(admittedPaths))
         expect(typeof file === "string" && path.isAbsolute(file)).toBe(true);
     }
-    const named = (Object.keys(hostPathFields) as DatabaseType[]).filter((type) => hostPathFields[type].length > 0);
+    const named = (Object.keys(CENSUS_CONNECTION) as DatabaseType[]).filter(
+      (type) => censusOf(type).hostPathFields.length > 0,
+    );
     expect(holders.sort()).toEqual(named.sort());
-    expect(named).toEqual(["opcua"]);
   });
 });
 
@@ -615,8 +566,7 @@ describe("core admits OPC UA's certificate and key paths like a database file", 
  * file is `ENOTDIR` on POSIX and absent on Windows, so that case runs off Windows only.
  */
 describe("the host path admission over a record", () => {
-  const FIELDS = ["acmeCertificatePath", "acmeKeyPath"] as const;
-  const HOSTED = craftedCatalog({ [STAND_IN]: { hostPathFields: Object.freeze([...FIELDS]) } });
+  const FIELDS = PLANTED_HOST_PATH_FIELDS;
   const LEGACY_FORM = Object.freeze({ provider: STAND_IN, filesystemDetail: "message" } as const);
   const PACKAGE_FORM = Object.freeze({ provider: undefined, filesystemDetail: "code" } as const);
 
@@ -755,12 +705,8 @@ describe("core refuses a connection naming the providers directory", () => {
     const named = [bundled, artifactFile, path.join(bundled, "later.db"), path.join(bundled, LOCK_FILE_NAME)];
 
     const fileType = (Object.keys(opensLocalFile) as DatabaseType[]).find((type) => opensLocalFile[type]);
-    const hostPathType = (Object.keys(hostPathFields) as DatabaseType[]).find(
-      (type) => hostPathFields[type].length > 0,
-    );
     expect(fileType).toBeDefined();
-    expect(hostPathType).toBeDefined();
-    const field = hostPathFields[hostPathType as DatabaseType][0] as string;
+    const [field] = PLANTED_HOST_PATH_FIELDS;
     for (const file of named) {
       // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
       const fileRefused = await createDatabaseProvider(connection(fileType as DatabaseType, { database: file })).then(
@@ -769,15 +715,12 @@ describe("core refuses a connection naming the providers directory", () => {
       );
       expect([file, fileRefused instanceof DatabaseConfigError]).toEqual([file, true]);
       expect((fileRefused as DatabaseConfigError).message).toBe(RESERVED_PROVIDERS_PATH);
-      // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-      const hostRefused = await createDatabaseProvider(
-        connection(hostPathType as DatabaseType, { [field]: file }),
-      ).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      // The host path half: the admission the open runs before any build, on the stand-in under `HOSTED`.
+      // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next.
+      const hostRefused = await withCatalog(HOSTED, () => hostPathRefusal(connection(STAND_IN, { [field]: file })));
       expect([field, file, hostRefused instanceof DatabaseConfigError]).toEqual([field, file, true]);
       expect((hostRefused as DatabaseConfigError).message).toBe(`${field}: ${RESERVED_PROVIDERS_PATH}`);
+      expect((hostRefused as DatabaseConfigError).provider).toBe(STAND_IN);
     }
 
     const sibling = admittedFileConnection(connection(fileType as DatabaseType, { database: `${bundled}-old.db` }));
@@ -809,22 +752,14 @@ describe("core refuses a connection naming the providers directory", () => {
       }
     }
 
-    const hostPathTypes = (Object.keys(hostPathFields) as DatabaseType[]).filter(
-      (type) => hostPathFields[type].length > 0,
-    );
-    expect(hostPathTypes.length).toBeGreaterThan(0);
-    for (const type of hostPathTypes) {
-      for (const field of hostPathFields[type]) {
-        for (const file of named) {
-          // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-          const refused = await createDatabaseProvider(connection(type, { [field]: file })).then(
-            () => null,
-            (error: unknown) => error,
-          );
-          expect([type, field, file, refused instanceof DatabaseConfigError]).toEqual([type, field, file, true]);
-          expect((refused as DatabaseConfigError).message).toBe(`${field}: ${RESERVED_PROVIDERS_PATH}`);
-          expect((refused as DatabaseConfigError).provider).toBe(type);
-        }
+    // The host path half: the admission the open runs before any build, on the stand-in under `HOSTED`.
+    for (const field of PLANTED_HOST_PATH_FIELDS) {
+      for (const file of named) {
+        // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next.
+        const refused = await withCatalog(HOSTED, () => hostPathRefusal(connection(STAND_IN, { [field]: file })));
+        expect([field, file, refused instanceof DatabaseConfigError]).toEqual([field, file, true]);
+        expect((refused as DatabaseConfigError).message).toBe(`${field}: ${RESERVED_PROVIDERS_PATH}`);
+        expect((refused as DatabaseConfigError).provider).toBe(STAND_IN);
       }
     }
 
@@ -835,7 +770,7 @@ describe("core refuses a connection naming the providers directory", () => {
     expect(admitted(sibling)).toBe(`${providers}-old.db`);
   });
 
-  test("a candidate the providers check cannot read is refused as not checked, naming the field", () => {
+  test("a candidate the providers check cannot read is refused as not checked, naming the field", async () => {
     const providers = path.join(scratch, "providers-unchecked", "providers");
     fs.mkdirSync(providers, { recursive: true });
     process.env.LIBREDB_PROVIDERS_DIR = providers;
@@ -848,18 +783,15 @@ describe("core refuses a connection naming the providers directory", () => {
       if (target === candidate && options?.bigint === true) throw fault;
       return realStat(target, options);
     }) as typeof fs.statSync);
+    const [field] = PLANTED_HOST_PATH_FIELDS;
     let refused: unknown = null;
     try {
-      admittedHostPathConnection(connection("opcua", { clientCertificatePath: candidate }));
-    } catch (error) {
-      refused = error;
+      refused = await withCatalog(HOSTED, () => hostPathRefusal(connection(STAND_IN, { [field]: candidate })));
     } finally {
       stat.mockRestore();
     }
     expect(refused).toBeInstanceOf(DatabaseConfigError);
-    expect((refused as DatabaseConfigError).message).toBe(
-      `clientCertificatePath: ${PATH_NOT_CHECKED}: EACCES: permission denied`,
-    );
+    expect((refused as DatabaseConfigError).message).toBe(`${field}: ${PATH_NOT_CHECKED}: EACCES: permission denied`);
     expect((refused as DatabaseConfigError).cause).toBe(fault);
   });
 });

@@ -146,11 +146,14 @@ import {
 import { typeIdRow } from "@/lib/db/type-id";
 import { type BundledTabType, DIALECT_EDITORS, type DialectEditor } from "@/lib/editor/dialect-editors";
 import type { DatabaseType } from "@/lib/types";
+import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import {
   ACME_LANGUAGE_DATA,
   admittedManifest,
   type EditableEngine,
+  PLANTED_HOST_PATH_FIELDS,
   rawManifest,
+  withHostPathFields,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
 import { fixtureEngineDeclaration } from "../../helpers/fixture-engine-declaration";
@@ -1247,8 +1250,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectClaimRequests answers each declaration's policy, MCP, connection and agent mode claims as it authors them, frozen, in ascending id order", () => {
-    // A planted engine that opens a local file, refuses a tunnel and a denied file access, takes no agent credential
-    // and exempts a column from masking, each with a sentence of its own.
+    // A planted engine that opens a local file, refuses a tunnel and a denied file access, takes no agent credential,
+    // exempts a column from masking, each with a sentence of its own, names host path fields and offers agent mode no
+    // curated reading.
     const refusals = {
       tunnel: `Acme opens a file on the Studio server ${crypto.randomUUID()}`,
       file: `Acme connections require an administrator ${crypto.randomUUID()}`,
@@ -1261,6 +1265,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         opensLocalFile: true,
         agentCredential: null,
       };
+      withHostPathFields()(engine);
+      engine.facets = { ...engine.facets, agentReadings: [] };
       engine.policy = {
         ...engine.policy,
         readsFileAccessPosture: true,
@@ -1268,7 +1274,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         maskingExemptColumns: exemption,
       };
     });
-    const set = [claims, ...["etcd", "s3", "opcua", "elasticsearch", "postgres", "bigquery"].map(admitted)];
+    const set = [claims, ...["etcd", "s3", "elasticsearch", "postgres", "bigquery"].map(admitted)];
     const requests = projectClaimRequests(set);
     const expected = (declaration: BundledDeclaration) => ({
       policy: declaration.policy,
@@ -1287,15 +1293,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       },
     });
 
-    expect(Object.keys(requests)).toEqual([
-      "acmeclaims",
-      "bigquery",
-      "elasticsearch",
-      "etcd",
-      "opcua",
-      "postgres",
-      "s3",
-    ]);
+    expect(Object.keys(requests)).toEqual(["acmeclaims", "bigquery", "elasticsearch", "etcd", "postgres", "s3"]);
     for (const declaration of set) {
       expect(requests[declaration.id]).toEqual(expected(declaration));
       // Each member in the declaration's order, every key its own property.
@@ -1308,12 +1306,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(requests.elasticsearch?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: true });
     expect(requests.bigquery?.agent).toEqual({ statementLanguage: null, catalogReadCommandShaped: false });
     expect(requests.postgres?.facets.agentReadings).toEqual(admitted("postgres").facets.agentReadings);
-    expect(requests.opcua?.facets).toEqual({ agentReadings: [] });
+    expect(requests.acmeclaims?.facets).toEqual({ agentReadings: [] });
     // The connection claims in the declaration's vocabulary: a tunnel offered or refused with its sentence, the host
     // path fields, and a seed agent credential with its superseding fields, or null.
     expect(requests.acmeclaims?.connection.sshTunnel).toEqual({ offered: false, refusal: refusals.tunnel });
     expect(requests.postgres?.connection.sshTunnel).toEqual({ offered: true });
-    expect(requests.opcua?.connection.hostPathFields).toEqual(["clientCertificatePath", "clientPrivateKeyPath"]);
+    expect(requests.acmeclaims?.connection.hostPathFields).toEqual([...PLANTED_HOST_PATH_FIELDS]);
     expect(requests.acmeclaims?.connection.opensLocalFile).toBe(true);
     expect(requests.postgres?.connection.serverLevelWithoutDatabase).toBe(true);
     expect(requests.elasticsearch?.connection.agentCredential).toEqual({
@@ -2545,19 +2543,31 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("bun run engines:generate exits 1 with the validator's refusal when Studio's tables do not follow an authored change", () => {
     const copy = generatingCopy();
     try {
-      // The authored side drops a host path field from OPC UA's seed-only fields, and its authored declared fields still
-      // declare it with no dialog: the run's admission refuses the declaration, naming the field nothing could set.
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "opcua.json");
-      const opcua = JSON.parse(readFileSync(file, "utf8"));
-      const seedOnly = {
-        ...opcua.connection.seedOnly,
-        fields: opcua.connection.seedOnly.fields.filter((field: string) => field !== "clientPrivateKeyPath"),
-      };
-      writeFileSync(file, `${JSON.stringify({ ...opcua, connection: { ...opcua.connection, seedOnly } }, null, 2)}\n`);
+      // The authored side declares a field with no dialog on an engine that states no seed-only fields: the run's
+      // admission refuses the declaration, naming the field nothing could set.
+      const name = `${LEGACY_STAND_IN.type}.json`;
+      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, name);
+      const authored = JSON.parse(readFileSync(file, "utf8"));
+      expect([authored.connection.declaredFields, authored.connection.seedOnly]).toEqual([[], null]);
+      const declaredFields = [
+        {
+          name: PLANTED_HOST_PATH_FIELDS[0],
+          class: "identity",
+          cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: null,
+        },
+      ];
+      writeFileSync(
+        file,
+        `${JSON.stringify({ ...authored, connection: { ...authored.connection, declaredFields } }, null, 2)}\n`,
+      );
       const untracked = copy.generate();
       expect(untracked.exitCode).toBe(1);
       expect(untracked.stderr).toContain(
-        "opcua.json is refused by the provider manifest schema: The declared field at /connection/declaredFields/4/name states no dialog, so only the operator's seed file sets it, and it is not one of the engine's seed-only fields, so nothing could set it.",
+        `${name} is refused by the provider manifest schema: The declared field at /connection/declaredFields/0/name states no dialog, so only the operator's seed file sets it, and it is not one of the engine's seed-only fields, so nothing could set it.`,
       );
     } finally {
       copy.remove();

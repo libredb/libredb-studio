@@ -30,7 +30,10 @@ import { logger } from "@/lib/logger";
 export interface StorageLocation {
   /** The storage database, `STORAGE_SQLITE_PATH` (or the default) resolved against the working directory then. */
   readonly storageFile: string;
-  /** The directory that holds it, where the bootstrap credentials file and OPC UA's default PKI root live. */
+  /**
+   * The directory that holds it, where the bootstrap credentials file and the default root of a state directory an
+   * engine declares live.
+   */
   readonly dataDirectory: string;
 }
 

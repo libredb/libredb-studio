@@ -42,7 +42,13 @@ import type { ManagedConnection } from "@/lib/seed";
 import type { DatabaseType } from "@/lib/types";
 import { resetVaultCache } from "@/lib/seed/vault-client";
 import { createDuckdbFile, pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
-import { admittedFor, admittedManifest, type EditableEngine } from "../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  craftedCatalog,
+  type EditableEngine,
+  withCatalog,
+} from "../../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
@@ -609,12 +615,17 @@ describe("a seed's agent credential", () => {
   });
 });
 
+/**
+ * The engine is PostgreSQL's record, crafted (`ROOTED`) to require read roots, installed with `withCatalog` around each
+ * case that reads it; outside it the same engine is Studio's own record, which the registry does not name.
+ */
 describe("an engine MCP reads only beneath read roots", () => {
+  const ROOTED = craftedCatalog({ postgres: { readRootsRequired: true } });
   const listed = (fields: Record<string, unknown> = {}): ManagedConnection => ({
     id: "seed:plant",
     name: "plant",
-    type: "opcua",
-    host: "opc.tcp://plc.ornek.net:4840/",
+    type: "postgres",
+    host: "db.example.test",
     createdAt: new Date(),
     managed: true,
     roles: ["*"],
@@ -622,10 +633,10 @@ describe("an engine MCP reads only beneath read roots", () => {
     ...fields,
   });
 
-  test("refuses a connection that declares none in Studio's words, naming the connection", () => {
+  test("refuses a connection that declares none in Studio's words, naming the connection", async () => {
     let refusal: unknown;
     try {
-      assertReadRootsWhereRequired(listed());
+      await withCatalog(ROOTED, () => assertReadRootsWhereRequired(listed()));
     } catch (error) {
       refusal = error;
     }
@@ -636,16 +647,23 @@ describe("an engine MCP reads only beneath read roots", () => {
     );
   });
 
-  test("admits one that declares roots, and every connection of an engine the registry does not name", () => {
-    expect(() => assertReadRootsWhereRequired(listed({ agentReadRoots: ["nsu=urn:plant;s=Line1"] }))).not.toThrow();
-    expect(() => assertReadRootsWhereRequired({ ...listed(), type: "postgres" })).not.toThrow();
+  test("admits one that declares roots, and every connection of an engine the registry does not name", async () => {
+    const roots = [`root-${randomUUID()}`];
+    await withCatalog(ROOTED, () => {
+      expect(() => assertReadRootsWhereRequired(listed({ agentReadRoots: roots }))).not.toThrow();
+    });
+    expect(() => assertReadRootsWhereRequired(listed())).not.toThrow();
   });
 
   test("an acquisition refuses it before anything is resolved or opened", async () => {
     const context = new McpConnectionContext(mcpCaller({ extra: { role: "admin", username: "alice" } } as never));
-    await expect(context.acquire(listed(), "agent-read-only", noWait())).rejects.toMatchObject({
-      reasonCode: "READ_ROOTS_REQUIRED",
-    });
+    const refused = await withCatalog(ROOTED, () =>
+      context.acquire(listed(), "agent-read-only", noWait()).then(
+        () => null,
+        (error: unknown) => error,
+      ),
+    );
+    expect(refused).toMatchObject({ reasonCode: "READ_ROOTS_REQUIRED" });
   });
 });
 
