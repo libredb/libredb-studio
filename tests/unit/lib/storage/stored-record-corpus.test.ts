@@ -15,8 +15,10 @@
  * pins its own bastion's key, with a security policy URI alone, with a client certificate path and its key path, with a
  * mode, a pin, a policy and both paths, with the policy and both paths the empty text and with a certificate path and no
  * key path, an editable copy of an OPC UA seed and one that still carries its policy and both paths, records of another
- * engine holding a policy URI, a client certificate path or a client private key path, and seven records whose answer is
- * expected to change:
+ * engine holding a policy URI, a client certificate path or a client private key path, Oxia records with no data
+ * server, with two, with two beside the consent to a token without TLS, with the list the empty text and with two under
+ * an SSL mode with a CA, an editable copy of an Oxia seed with its list, a record of another engine holding data
+ * servers, and seven records whose answer is expected to change:
  * a stray text key outside DatabaseConnection on a served engine, which is now secret, and the records of another
  * engine holding a SASL mechanism, an AMQP port, a register map, a host key pin, a security mode or a server
  * certificate pin, which Kafka, RabbitMQ, Modbus, NETCONF and OPC UA now declare for themselves, so each is a stray
@@ -30,7 +32,8 @@
  * opened today must answer, except the provider cache key of a NETCONF record holding a pin or an OPC UA record
  * holding a mode or a pin, which each engine's declaration now frames in the key; the RabbitMQ, Modbus and NETCONF records include ones without their field, an editable copy
  * of a seed of each, a RabbitMQ copy holding a role, a sign-in method and a location, which the agent identity frames
- * after the AMQP port, and a NETCONF record behind an SSH tunnel that pins its own bastion's key. `seedCopies` holds,
+ * after the AMQP port, and a NETCONF record behind an SSH tunnel that pins its own bastion's key; the Oxia records'
+ * frames are kept too. `seedCopies` holds,
  * for a RabbitMQ seed with a literal and a resolved AMQP port, a Modbus seed with a register map, two PostgreSQL seeds
  * carrying a register map (one beside an OPC UA seed-only field), NETCONF seeds with a literal pin, a pin written as a
  * reference and no pin, a PostgreSQL seed carrying a pin, and a MySQL seed carrying a pin, an OPC UA mode and an
@@ -39,7 +42,9 @@
  * and PostgreSQL seeds carrying the mode Sign or a mode outside the three, OPC UA seeds with a policy URI alone, with
  * both paths, with a mode, a policy and both paths, with the policy and both paths written as references, with a path or
  * a policy written as a number and with a certificate path and no key path, and PostgreSQL seeds carrying a key path or
- * a certificate path written as a number, the base's listed connection without its
+ * a certificate path written as a number, Oxia seeds with a literal list of data servers, a list written as a reference,
+ * no list and a list written as a number, and PostgreSQL seeds carrying a list as text or as a number, the base's listed
+ * connection without its
  * creation time, or the issues the base refused the file with. The refusals of an OPC UA mode outside the three, or not
  * text, and of a PostgreSQL seed's mode outside the three keep the base's path, each in today's sentence.
  */
@@ -75,7 +80,7 @@ interface CorpusRecord {
   readonly plaintextSha256: Readonly<Record<string, string>>;
   readonly keysOutsideTheRecordType: readonly string[];
   /**
-   * The base's frames of a Kafka, RabbitMQ, Modbus, NETCONF or OPC UA record's plaintext, Kafka's bundled package
+   * The base's frames of a Kafka, RabbitMQ, Modbus, NETCONF, OPC UA or Oxia record's plaintext, Kafka's bundled package
    * admitted.
    */
   readonly frames?: { readonly fingerprint: string; readonly agentIdentity: string; readonly providerKey: string };
@@ -114,6 +119,10 @@ const THUMBPRINT_VARIABLE = "CORPUS_SERVER_CERTIFICATE_PIN";
 const THUMBPRINT_VALUE = createHash("sha256").update("corpus-server-certificate", "utf8").digest("hex");
 const MODE_VARIABLE = "CORPUS_SECURITY_MODE";
 const MODE_VALUE = "Sign";
+
+/** The variable the capture set beside an Oxia seed's data servers reference, and the list it held: public addresses. */
+const SERVERS_VARIABLE = "CORPUS_DATA_SERVERS";
+const SERVERS_VALUE = "oxia-0.internal:6648,oxia-1.internal:6648";
 
 /** The record whose answer the corpus expects to change. */
 const STRAY_ID = "stray";
@@ -260,6 +269,19 @@ async function frameRolesOf(opened: DatabaseConnection) {
 /** The corpus's NETCONF records, each with the frames the capture kept. */
 const NETCONF_RECORDS = CORPUS.records.filter((record) => record.stored.type === "netconf");
 
+/** The corpus's Oxia records, each with the frames the capture kept. */
+const OXIA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "oxia");
+
+/** The corpus's Oxia seed entries and the PostgreSQL seeds carrying data servers, in the capture's order. */
+const OXIA_SEED_IDS = [
+  "cluster-literal",
+  "cluster-reference",
+  "cluster-none",
+  "cluster-number",
+  "pg-data-servers",
+  "pg-data-servers-number",
+] as const;
+
 /** The corpus's OPC UA records, each with the frames the capture kept. */
 const OPCUA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "opcua");
 
@@ -303,14 +325,15 @@ const OPCUA_RESENTENCED_SEEDS: Readonly<Record<string, (id: string) => string>> 
 
 /**
  * Holds today's answer for the corpus's seed entries `ids`, in the capture's order, to the base's: each entry's listed
- * connection without its creation time, or the issues the file was refused with. The four variables the capture set
- * are set while it runs.
+ * connection without its creation time, or the issues the file was refused with. The variables the capture set are set
+ * while it runs.
  */
 function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
   process.env[LISTENER_VARIABLE] = LISTENER_PORT;
   process.env[PIN_VARIABLE] = PIN_VALUE;
   process.env[THUMBPRINT_VARIABLE] = THUMBPRINT_VALUE;
   process.env[MODE_VARIABLE] = MODE_VALUE;
+  process.env[SERVERS_VARIABLE] = SERVERS_VALUE;
   try {
     const copies = CORPUS.seedCopies.filter(({ entry }) => ids.includes(entry.id as string));
     expect(copies.map(({ entry }) => entry.id)).toEqual([...ids]);
@@ -349,6 +372,7 @@ function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
     delete process.env[PIN_VARIABLE];
     delete process.env[THUMBPRINT_VARIABLE];
     delete process.env[MODE_VARIABLE];
+    delete process.env[SERVERS_VARIABLE];
   }
 }
 
@@ -775,6 +799,34 @@ describe("the stored-record corpus of the base", () => {
       }
       forgetServerCatalog();
     }
+  });
+
+  test("each Oxia record's fingerprint, agent identity and provider cache key are the base's, byte for byte", async () => {
+    expect(OXIA_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-oxia",
+      "oxia-none",
+      "oxia-list",
+      "oxia-list-consent",
+      "oxia-empty",
+      "oxia-tls",
+      "seed:cluster",
+    ]);
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      for (const record of OXIA_RECORDS) {
+        const { opened } = readBack(record);
+        const id = record.stored.id;
+        expect({ id, ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) }).toEqual({
+          id,
+          ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
+        });
+      }
+      forgetServerCatalog();
+    }
+  });
+
+  test("each seed copy of an Oxia seed is the base's", () => {
+    expectSeedCopiesOfTheBase(OXIA_SEED_IDS);
   });
 
   test("each seed copy of a RabbitMQ or Modbus seed is the base's", () => {
