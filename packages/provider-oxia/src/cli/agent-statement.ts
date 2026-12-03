@@ -23,7 +23,19 @@
 import { type OxiaRefusalCode, parseOxiaCommand } from "./commands";
 import { oxiaWords } from "./lexer";
 
-export type OxiaAgentRefusalCode = "request" | "metadata-only" | "arguments";
+/**
+ * The rule a refused request broke, one code per rule: `empty`, a request with no command; `metadata-only`, a command
+ * outside the table; `range-count`, a count over a range or prefix the request names; `flags`, a flag the table does
+ * not take; `shards-arguments`, a shards with an argument or a flag; and the editor parser's own code for a request it
+ * cannot read, the shell's quoting and expansion rules among them.
+ */
+export type OxiaAgentRefusalCode =
+  | "empty"
+  | "metadata-only"
+  | "range-count"
+  | "flags"
+  | "shards-arguments"
+  | Exclude<OxiaRefusalCode, OutsideTheTable | FlagRefusal | "empty">;
 
 /** The metadata operations, each one row of the table and one projection of the answer. */
 export type OxiaAgentOperation = "shards" | "key metadata" | "key count";
@@ -68,29 +80,31 @@ function admit(plan: OxiaAgentPlan): OxiaAgentReading {
  * The parser's refusals of a command the table does not hold. Their editor sentences list the editor's commands or
  * point to the oxia CLI, so the agent reads its own sentence instead.
  */
-const OUTSIDE_THE_TABLE: ReadonlySet<OxiaRefusalCode> = new Set([
-  "unknown-command",
-  "write-command",
-  "stream-command",
-  "not-client",
-]);
+const OUTSIDE_THE_TABLE = ["unknown-command", "write-command", "stream-command", "not-client"] as const;
+type OutsideTheTable = (typeof OUTSIDE_THE_TABLE)[number];
 
 /** The parser's refusals of a flag. The editor's sentences list flags the agent's reads do not take. */
-const FLAG_REFUSALS: ReadonlySet<OxiaRefusalCode> = new Set([
+const FLAG_REFUSALS = [
   "unknown-flag",
   "refused-flag",
   "connection-flag",
   "repeated-flag",
   "conflicting-flags",
   "limit-out-of-range",
-]);
+] as const;
+type FlagRefusal = (typeof FLAG_REFUSALS)[number];
 
-/** A refusal of the editor's parser, worded for the agent. */
+const isOutsideTheTable = (code: OxiaRefusalCode): code is OutsideTheTable =>
+  (OUTSIDE_THE_TABLE as readonly OxiaRefusalCode[]).includes(code);
+const isFlagRefusal = (code: OxiaRefusalCode): code is FlagRefusal =>
+  (FLAG_REFUSALS as readonly OxiaRefusalCode[]).includes(code);
+
+/** A refusal of the editor's parser, worded for the agent, under the code of the rule it broke. */
 function parserRefusal(code: OxiaRefusalCode, message: string): OxiaAgentReading {
-  if (code === "empty") return refuse("request", OXIA_AGENT_SENTENCES.empty);
-  if (OUTSIDE_THE_TABLE.has(code)) return refuse("metadata-only", OXIA_AGENT_SENTENCES.metadataOnly);
-  if (FLAG_REFUSALS.has(code)) return refuse("arguments", OXIA_AGENT_SENTENCES.flags);
-  return refuse("request", OXIA_AGENT_SENTENCES.request(message));
+  if (code === "empty") return refuse("empty", OXIA_AGENT_SENTENCES.empty);
+  if (isOutsideTheTable(code)) return refuse("metadata-only", OXIA_AGENT_SENTENCES.metadataOnly);
+  if (isFlagRefusal(code)) return refuse("flags", OXIA_AGENT_SENTENCES.flags);
+  return refuse(code, OXIA_AGENT_SENTENCES.request(message));
 }
 
 /**
@@ -117,12 +131,12 @@ function readShards(text: string): OxiaAgentReading | undefined {
   if (!read.ok) return undefined;
   const [first, ...rest] = read.words;
   if (first === undefined || first.quoted || first.text !== OXIA_AGENT_SHARDS_WORD) return undefined;
-  return rest.length === 0 ? admit({ op: "shards" }) : refuse("arguments", OXIA_AGENT_SENTENCES.shards);
+  return rest.length === 0 ? admit({ op: "shards" }) : refuse("shards-arguments", OXIA_AGENT_SENTENCES.shards);
 }
 
 /** One agent command read to the request the provider sends, or to why it sends nothing. Never sends anything. */
 export function readOxiaAgentStatement(text: string): OxiaAgentReading {
-  if (text.trim() === "") return refuse("request", OXIA_AGENT_SENTENCES.empty);
+  if (text.trim() === "") return refuse("empty", OXIA_AGENT_SENTENCES.empty);
   const shards = readShards(text);
   if (shards !== undefined) return shards;
   // No connection context: an -a or -n is read as a flag like any other, and the table refuses every one.
@@ -135,8 +149,8 @@ export function readOxiaAgentStatement(text: string): OxiaAgentReading {
     command.kind === "list" &&
     (command.range.kind === "prefix" || command.range.min !== "" || command.range.max !== "")
   )
-    return refuse("metadata-only", OXIA_AGENT_SENTENCES.rangeCount);
-  if (flagNames(text).length > 0) return refuse("arguments", OXIA_AGENT_SENTENCES.flags);
+    return refuse("range-count", OXIA_AGENT_SENTENCES.rangeCount);
+  if (flagNames(text).length > 0) return refuse("flags", OXIA_AGENT_SENTENCES.flags);
   if (command.kind === "get") return admit({ op: "key metadata", key: command.key });
   return admit({ op: "key count" });
 }

@@ -43,7 +43,7 @@ describe("a count over a range or prefix the request names", () => {
     "oxia client list --prefix x",
     "list --index by-name -e /z",
   ])("%s is refused with agent mode's sentence", (text) => {
-    expect(reads(text)).toEqual({ ok: false, code: "metadata-only", message: OXIA_AGENT_SENTENCES.rangeCount });
+    expect(reads(text)).toEqual({ ok: false, code: "range-count", message: OXIA_AGENT_SENTENCES.rangeCount });
   });
 
   test("the sentence says why and lists the reads, and the reads offer no bounded count", () => {
@@ -70,31 +70,31 @@ describe("what the table refuses", () => {
     ["scan --prefix /a/", "metadata-only"],
     ["oxia admin list-namespaces", "metadata-only"],
     ["sessions", "metadata-only"],
-    ["get -t floor /a", "arguments"],
-    ["get --comparison-type=higher /a", "arguments"],
-    ["get -p tenant /a", "arguments"],
-    ["get --partition-key tenant /a", "arguments"],
-    ["get --index by-name /a", "arguments"],
-    ["get --hex /a", "arguments"],
-    ["get -v /a", "arguments"],
-    ["get -vp tenant /a", "arguments"],
-    ["get -n other /a", "arguments"],
-    ["-n other get /a", "arguments"],
-    ["--namespace=default get /a", "arguments"],
-    ["-a localhost:6648 get /a", "arguments"],
-    ["list -p tenant", "arguments"],
-    ["list --limit 5", "arguments"],
-    ["list --internal-keys", "arguments"],
-    ["list --request-timeout 1s", "arguments"],
-    ["list --auth-token not-a-real-token", "arguments"],
-    ["shards -n other", "arguments"],
-    ["shards now", "arguments"],
+    ["get -t floor /a", "flags"],
+    ["get --comparison-type=higher /a", "flags"],
+    ["get -p tenant /a", "flags"],
+    ["get --partition-key tenant /a", "flags"],
+    ["get --index by-name /a", "flags"],
+    ["get --hex /a", "flags"],
+    ["get -v /a", "flags"],
+    ["get -vp tenant /a", "flags"],
+    ["get -n other /a", "flags"],
+    ["-n other get /a", "flags"],
+    ["--namespace=default get /a", "flags"],
+    ["-a localhost:6648 get /a", "flags"],
+    ["list -p tenant", "flags"],
+    ["list --limit 5", "flags"],
+    ["list --internal-keys", "flags"],
+    ["list --request-timeout 1s", "flags"],
+    ["list --auth-token not-a-real-token", "flags"],
+    ["shards -n other", "shards-arguments"],
+    ["shards now", "shards-arguments"],
   ])("%s is refused (%s)", (text, code) => {
     const reading = reads(text);
     expect(reading.ok).toBe(false);
     if (reading.ok) return;
-    expect(reading.code).toBe(code as "metadata-only" | "arguments");
-    expect(reading.message).toContain(code === "arguments" && text.startsWith("shards") ? "" : READS_SENTENCE_START);
+    expect(reading.code).toBe(code as "metadata-only" | "flags" | "shards-arguments");
+    expect(reading.message).toContain(code === "shards-arguments" ? "" : READS_SENTENCE_START);
     expect(reading.message.endsWith("Nothing was sent.")).toBe(true);
   });
 
@@ -104,8 +104,8 @@ describe("what the table refuses", () => {
       code: "metadata-only",
       message: OXIA_AGENT_SENTENCES.metadataOnly,
     });
-    expect(reads("get -p t /a")).toEqual({ ok: false, code: "arguments", message: OXIA_AGENT_SENTENCES.flags });
-    expect(reads("shards x")).toEqual({ ok: false, code: "arguments", message: OXIA_AGENT_SENTENCES.shards });
+    expect(reads("get -p t /a")).toEqual({ ok: false, code: "flags", message: OXIA_AGENT_SENTENCES.flags });
+    expect(reads("shards x")).toEqual({ ok: false, code: "shards-arguments", message: OXIA_AGENT_SENTENCES.shards });
     // No editor sentence leaks through: none of them names the oxia CLI or the editor's other commands.
     for (const text of ["put /a b", "range-scan", "get -t floor /a", "notifications"]) {
       const reading = reads(text);
@@ -117,18 +117,34 @@ describe("what the table refuses", () => {
   });
 
   test("an empty request, and one the parser cannot read, end with the reads", () => {
-    expect(reads("   ")).toEqual({ ok: false, code: "request", message: OXIA_AGENT_SENTENCES.empty });
-    expect(reads("# a comment only")).toEqual({ ok: false, code: "request", message: OXIA_AGENT_SENTENCES.empty });
+    expect(reads("   ")).toEqual({ ok: false, code: "empty", message: OXIA_AGENT_SENTENCES.empty });
+    expect(reads("# a comment only")).toEqual({ ok: false, code: "empty", message: OXIA_AGENT_SENTENCES.empty });
     const unclosed = reads("get 'open");
-    expect(unclosed).toMatchObject({ ok: false, code: "request" });
+    expect(unclosed).toMatchObject({ ok: false, code: "unclosed-quote" });
     if (!unclosed.ok) expect(unclosed.message).toContain(READS_SENTENCE_START);
     const second = reads("get /a; get /b");
-    expect(second).toMatchObject({ ok: false, code: "request" });
+    expect(second).toMatchObject({ ok: false, code: "shell-operator" });
     const two = reads("get /a /b");
-    expect(two).toMatchObject({ ok: false, code: "request" });
+    expect(two).toMatchObject({ ok: false, code: "bad-argument" });
     const internal = reads("get __oxia/term");
-    expect(internal).toMatchObject({ ok: false, code: "request" });
+    expect(internal).toMatchObject({ ok: false, code: "internal-key" });
     if (!internal.ok) expect(internal.message).toContain("__oxia/");
+  });
+
+  test.each([
+    ["get 'open", "unclosed-quote"],
+    ["get /a\\", "trailing-backslash"],
+    ["get $HOME", "shell-expansion"],
+    ["get /a | get /b", "shell-operator"],
+    ["get /a\ud800", "not-text"],
+    ["get /a\nget /b", "second-command"],
+    ["get /a /b", "bad-argument"],
+    ["get __oxia/term", "internal-key"],
+    ["get /a\u0000b", "nul-character"],
+  ])("a request the parser refuses answers the parser's own code: %j is %s", (text, code) => {
+    const reading = reads(text);
+    expect(reading).toMatchObject({ ok: false, code });
+    if (!reading.ok) expect(reading.message).toContain(READS_SENTENCE_START);
   });
 
   test("no refusal quotes the key the request named", () => {
