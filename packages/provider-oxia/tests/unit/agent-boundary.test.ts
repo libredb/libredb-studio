@@ -5,11 +5,14 @@
  * nothing else: a
  * second subject reads, overwrites and deletes the first subject's key and deletes a shard's every key, so no principal
  * can be proved and the closed table is the boundary. Every call the table refuses, sent against the same server, is
- * honoured, which is why each is refused before the network.
+ * honoured, which is why each is refused before the network; every read the table holds, run through the served record
+ * over the captured keys, answers no key name or value.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
+import { createFakeOxiaClient } from "../helpers/fake-client";
+import { AGENT_STATEMENTS, fakeWire, rejection, served, servedProvider } from "../helpers/served";
 
 const DIR = posix.join(import.meta.dir.replaceAll("\\", "/"), "../fixtures/oxia/0.18.0/agent-boundary");
 
@@ -17,7 +20,7 @@ interface Answer {
   readonly outcome: "ok" | "error";
   readonly code?: number;
   readonly details?: string;
-  // biome-ignore lint/suspicious/noExplicitAny: a captured gRPC answer is JSON of many shapes.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a captured gRPC answer is JSON of many shapes.
   readonly messages?: readonly any[];
   readonly open?: true;
 }
@@ -48,6 +51,9 @@ const UNAUTHENTICATED = 16;
 
 /** Every key the run seeded, and every value; none may reach an agent answer. */
 const SEEDED_KEYS = Object.values(open.before.keys).flat();
+const SEEDED_VALUES = ['{"fixture":"tenant"}', "fixture-topic-bytes", "fixture-flat-value", "fixture-pk"];
+
+const BUDGET = { maxResultRows: 200, maxResultBytes: 64 * 1024, statementTimeoutMs: 10_000 };
 
 describe("the captures", () => {
   test("are of the pinned image, and hold no token, key or bearer header", () => {
@@ -134,5 +140,78 @@ describe("every call the agent's table refuses, the server honours", () => {
   test("another namespace is not served, and the shard map names this one", () => {
     expect(open.admitted.shardAssignmentsOtherNamespace).toMatchObject({ outcome: "error", code: 5 });
     expect(Object.keys(open.admitted.shardAssignments?.messages?.[0].namespaces)).toEqual(["default"]);
+  });
+});
+
+describe("the provider over the captured keys", () => {
+  /** A fake server holding the captured keys and values, routed as the server routed them, behind the served record. */
+  function provider() {
+    const value = (text: string) => new TextEncoder().encode(text);
+    const fake = createFakeOxiaClient({
+      order: "hierarchical",
+      shards: 2,
+      records: [
+        { key: open.keys.tenant as string, value: value(SEEDED_VALUES[0] as string) },
+        { key: open.keys.topic as string, value: value(SEEDED_VALUES[1] as string) },
+        { key: open.keys.flat as string, value: value(SEEDED_VALUES[2] as string) },
+        {
+          key: open.keys.partitioned as string,
+          value: value(SEEDED_VALUES[3] as string),
+          partitionKey: open.partitionKey,
+        },
+      ],
+    });
+    const built = servedProvider({ policy: AGENT_STATEMENTS }, served({ loadWire: fakeWire(fake).loadWire }));
+    return { built, fake };
+  }
+
+  test("every read the table holds answers no seeded key name or value", async () => {
+    const { built } = provider();
+    await built.connect();
+    const statements = [
+      "shards",
+      `get ${open.keys.tenant}`,
+      `get ${open.keys.partitioned}`,
+      `get ${open.keys.missing}`,
+      "list",
+    ];
+    for (const statement of statements) {
+      // oxlint-disable-next-line no-await-in-loop -- one command at a time, as the agent sends them.
+      const text = JSON.stringify(await built.queryReadOnly(statement, BUDGET));
+      for (const secret of [...SEEDED_KEYS, ...SEEDED_VALUES]) {
+        expect({ statement, leaked: text.includes(secret) }).toEqual({ statement, leaked: false });
+      }
+    }
+    await built.disconnect();
+  });
+
+  test("every call the server honoured above is refused before the network", async () => {
+    const { built, fake } = provider();
+    await built.connect();
+    const before = fake.calls.length;
+    const refused = [
+      `put ${open.keys.scratch} fixture-written`,
+      `delete ${open.keys.scratch}`,
+      "delete-range / /z",
+      `notifications`,
+      `sequence-updates ${open.keys.sequence}`,
+      `get -t floor ${open.keys.missing}`,
+      `get --index fixture-index ${open.keys.tenant}`,
+      `get -p ${open.partitionKey} ${open.keys.partitioned}`,
+      "list --internal-keys",
+      "list /admin/policies/ /admin/policies//",
+      "list --prefix /admin/policies/",
+      "range-scan",
+      "-n no-such-namespace shards",
+      "-n no-such-namespace list",
+    ];
+    for (const statement of refused) {
+      // oxlint-disable-next-line no-await-in-loop -- one command at a time, as the agent sends them.
+      expect(((await rejection(built.queryReadOnly(statement, BUDGET))) as Error).message).toContain(
+        "Nothing was sent.",
+      );
+    }
+    expect(fake.calls.length).toBe(before);
+    await built.disconnect();
   });
 });

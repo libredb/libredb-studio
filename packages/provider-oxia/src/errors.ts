@@ -13,7 +13,7 @@
  * `OxiaError` (error-table.ts) is another thing: the adapter's classification of a gRPC failure, which the error table
  * words as one of these.
  */
-import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
+import { type ProviderErrorKind, providerError } from "@libredb/provider-sdk/errors";
 
 /** The contract kinds the package raises. */
 export type OxiaErrorKind = Extract<
@@ -123,4 +123,22 @@ export class QueryCancelledError extends OxiaFailure {
     super(message, "cancelled");
     this.name = "QueryCancelledError";
   }
+}
+
+/**
+ * A failure as the record throws it: one of the package's own failures as the SDK's `providerError` of its kind and
+ * words, with outcome not-sent on a refusal before anything was sent, carrying the failure it was made from as its
+ * `cause` (installed as the `Error` constructor's `cause` option installs it: writable, configurable and not
+ * enumerable, since `providerError`'s details hold no cause); anything else as itself: a refusal of the call's egress
+ * service, which is Studio's own answer and never the server's, a failure already thrown this way, and a defect of the
+ * package.
+ */
+export function toThrown(error: unknown): unknown {
+  if (!(error instanceof OxiaFailure)) return error;
+  const thrown = providerError(error.kind, {
+    message: error.message,
+    ...(error.kind === "refused-before-send" ? { outcome: "not-sent" as const } : {}),
+  });
+  Object.defineProperty(thrown, "cause", { value: error, writable: true, enumerable: false, configurable: true });
+  return thrown;
 }

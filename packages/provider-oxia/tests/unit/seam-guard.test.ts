@@ -37,7 +37,9 @@ const ADAPTER_TEST = "tests/unit/grpc-client.test.ts";
 const EGRESS_TEST = "tests/unit/egress.test.ts";
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
 
-const GRPC_IMPORTERS: readonly string[] = [ADAPTER_TEST, EGRESS_TEST];
+/** Serves the built bundle's first open from a local gRPC server. */
+const NODE_RUNTIME_TEST = "tests/integration/node-runtime.test.ts";
+const GRPC_IMPORTERS: readonly string[] = [ADAPTER_TEST, EGRESS_TEST, NODE_RUNTIME_TEST];
 const PROTO_LOADER_IMPORTERS: readonly string[] = [GENERATOR, DESCRIPTOR, DESCRIPTOR_TEST, ADAPTER];
 /** The SDK's gRPC entry imports grpc-js, so a module of the package that imports it is on the driver's side. */
 const SDK_GRPC_IMPORTERS: readonly string[] = [ADAPTER, CONNECTION];
@@ -47,11 +49,8 @@ const GENERATOR_IMPORTERS: readonly string[] = [DESCRIPTOR_TEST];
 /** The driver's side, and the modules that may value-import it: the wire, and the driver's side itself. */
 const DRIVER_SIDE: readonly string[] = [ADAPTER, CONNECTION];
 const DRIVER_SIDE_IMPORTERS: readonly string[] = [WIRE, ...DRIVER_SIDE];
-/**
- * The modules that reach the wire, each by one literal `import("./wire")`. None yet: the record, src/provider.ts,
- * joins this list with its open.
- */
-const WIRE_IMPORTERS: readonly string[] = [];
+/** The modules that reach the wire, each by one literal `import("./wire")`: the record, at its first open. */
+const WIRE_IMPORTERS: readonly string[] = ["src/provider.ts"];
 
 interface RepositoryFile {
   readonly path: string;
@@ -339,9 +338,11 @@ describe("the lazy boundary: one door to the driver's side", () => {
     // The wire in any form but a literal import() is a static import, which would put the driver in the entry.
     expect(wireFindings(replaced("src/provider.ts", 'import * as wire from "./wire";\n'))).toEqual([
       `src/provider.ts imports ${WIRE} statically`,
+      `src/provider.ts is the record and does not reach ${WIRE}`,
     ]);
     expect(wireFindings(replaced("src/provider.ts", 'export { createGrpcOxiaClient } from "./wire";\n'))).toEqual([
       `src/provider.ts imports ${WIRE} statically`,
+      `src/provider.ts is the record and does not reach ${WIRE}`,
     ]);
     // A literal import() from a module the list does not name, and a computed one, which the guard cannot read.
     expect(wireFindings(replaced("src/routing.ts", 'export const open = () => import("./wire");\n'))).toEqual([

@@ -28,6 +28,7 @@ import {
   tokenDifferences,
 } from "../helpers/grammar-differences";
 import { exhaustedLines, grammarLineTokens, lexerLineTokens } from "../helpers/lexer-tokens";
+import { OXIA_RUN_COMMANDS } from "../helpers/runs";
 
 const FIXTURES = path.join(import.meta.dir, "../fixtures/editor-grammars");
 const GRAMMAR = manifestJson.engines[0]?.editor.language.tokenizerData as EditorTokenizer;
@@ -70,6 +71,13 @@ describe("Oxia's tokenizer stated as data", () => {
       "verb-after-eighth-word",
       "in-word-continuation",
     ]);
+  });
+
+  test("every console command of the package's run table is in the corpus", () => {
+    const commands = Object.values(OXIA_RUN_COMMANDS);
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands)
+      expect({ command, inCorpus: CORPUS.includes(command) }).toEqual({ command, inCorpus: true });
   });
 
   test("the corpus draws every token the tokenizer states, and no line exhausts its step budget", () => {

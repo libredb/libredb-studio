@@ -1,19 +1,19 @@
 /**
- * The package's build, `node build.mjs`: an entry that holds the record, the manifest and the function table and loads
- * no driver, and one chunk the session's open imports that holds grpc-js 1.14.7 exactly, proto-loader, protobufjs, the
+ * The package's build, `node build.mjs`: an entry that holds the record and the manifest and loads no driver, and one chunk the session's open imports that holds grpc-js 1.14.7 exactly, proto-loader, protobufjs, the
  * gRPC client, the connection reader and the generated descriptor, with the notices of every bundled package and of
  * the vendored Oxia client API and gRPC health service.
  *
  * Each of the build's four metafile checks is held here on planted metafiles, shaped as esbuild's split build writes
  * them (an entry output, a shared chunk it imports, and a chunk it imports dynamically), so a check that stops refusing
  * what it refuses fails a test. The CLI's argument refusals run `node build.mjs` itself in a child, since they end its
- * process. The real build's titles wait for src/index.ts, the record's entry.
+ * process. The real build runs once, and its titles hold the entry's closure and what the build writes.
  */
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  buildPackage,
   DRIVER_PACKAGES,
   GRPC_JS_VERSION,
   refuseDependencies,
@@ -241,5 +241,95 @@ describe("the build's command line", () => {
       expect(run.stdout.toString()).toBe("");
     },
     30_000,
+  );
+});
+
+/** The real build takes a few seconds; each test that waits on it carries an explicit bound. */
+const BUILD_BOUND_MS = 120_000;
+
+describe("the real build", () => {
+  type Built = {
+    inputs: Record<string, object>;
+    outputs: Record<string, { imports: Edge[]; inputs: Record<string, object>; entryPoint?: string }>;
+  };
+  let out = "";
+  let built: Built = { inputs: {}, outputs: {} };
+
+  beforeAll(async () => {
+    const working = mkdtempSync(path.join(tmpdir(), "oxia-real-build-"));
+    scratch.push(working);
+    out = path.join(working, "out");
+    await buildPackage({ outdir: out, metafile: path.join(working, "meta.json") });
+    built = JSON.parse(readFileSync(path.join(working, "meta.json"), "utf8")) as Built;
+  }, BUILD_BOUND_MS);
+
+  /** The outputs `starts` reach by edges of `kind`, `starts` among them. */
+  function reached(starts: readonly string[], kind: Edge["kind"]): Set<string> {
+    const seen = new Set<string>();
+    const pending = [...starts];
+    while (pending.length > 0) {
+      const output = pending.pop() as string;
+      if (seen.has(output)) continue;
+      seen.add(output);
+      for (const edge of built.outputs[output]?.imports ?? []) {
+        if (edge.kind === kind && edge.external !== true) pending.push(edge.path);
+      }
+    }
+    return seen;
+  }
+
+  test(
+    "the entry's static closure holds no gRPC module and the chunk holds grpc-js 1.14.7",
+    () => {
+      const entry = Object.keys(built.outputs).find((output) => built.outputs[output]?.entryPoint === "src/index.ts");
+      if (entry === undefined) throw new Error("the metafile names no output for src/index.ts");
+      const statics = reached([entry], "import-statement");
+      const entryInputs = [...statics].flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
+      expect(entryInputs).toContain("src/provider.ts");
+      expect(entryInputs.filter((input) => input.includes("node_modules/") || input.includes("src/grpc/"))).toEqual([]);
+      expect(
+        entryInputs.filter((input) => /src\/(grpc-client|connection-options|wire|proto\/descriptor)\.ts$/.test(input)),
+      ).toEqual([]);
+      // The one chunk the entry's closure imports dynamically holds the driver, the descriptor and the wire's modules.
+      const dynamics = [...statics].flatMap((output) =>
+        (built.outputs[output]?.imports ?? [])
+          .filter((edge) => edge.kind === "dynamic-import")
+          .map((edge) => edge.path),
+      );
+      expect(dynamics).toHaveLength(1);
+      const lazy = [...reached(dynamics, "import-statement")].filter((output) => !statics.has(output));
+      const lazyInputs = lazy.flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
+      for (const held of [
+        "src/wire.ts",
+        "src/grpc-client.ts",
+        "src/connection-options.ts",
+        "src/proto/descriptor.ts",
+      ]) {
+        expect(lazyInputs).toContain(held);
+      }
+      const manifestInput = lazyInputs.find((input) => input.endsWith("node_modules/@grpc/grpc-js/package.json"));
+      if (manifestInput === undefined) throw new Error("the driver chunk holds no grpc-js package.json");
+      const grpcJs = JSON.parse(readFileSync(path.join(PACKAGE, manifestInput), "utf8")) as { version: string };
+      expect(grpcJs.version).toBe("1.14.7");
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the build writes the entry, its chunks and the notices and nothing else",
+    () => {
+      const written = readdirSync(out, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => path.relative(out, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+        .sort();
+      const chunks = written.filter((file) => /^dist\/chunks\/[^/]+\.mjs$/.test(file));
+      expect(chunks.length).toBeGreaterThan(0);
+      expect(written.filter((file) => !chunks.includes(file))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
+      // The entry reaches the driver's chunk by one literal relative import(), and loads no module by a computed name.
+      const entryText = readFileSync(path.join(out, "dist", "index.mjs"), "utf8");
+      expect(entryText.match(/\bimport\(\s*"\.\/chunks\/[^"]+\.mjs"\s*\)/g)).toHaveLength(1);
+      expect(entryText.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
+    },
+    BUILD_BOUND_MS,
   );
 });
