@@ -128,16 +128,21 @@ describe("the manifest schema digest", () => {
     const surface = Object.keys(testing).sort();
 
     expect(surface).toEqual([
+      "CONFIRMATION_READER_BUDGET_FLOOR_MS",
+      "CONFIRMATION_READER_BUDGET_MS_PER_KIB",
       "FRAME_PARTS",
       "FRAME_REFUSAL_RULES",
       "FrameRefusalError",
       "REQUEST_READER_BUDGET_MS",
       "SERVED_CALLS",
+      "checkConfirmationReader",
       "checkRequestReader",
+      "confirmationReaderCorpus",
       "frameRefusalSentence",
       "readFrame",
       "requestReaderCorpus",
       "roundTripRefusals",
+      "runConfirmationReaderCheck",
       "runRequestReaderCheck",
       "serve",
     ]);
