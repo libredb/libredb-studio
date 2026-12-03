@@ -203,7 +203,7 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
       'Seed connection "{type}$&" of type "opensearch" carries an Elasticsearch API key pair.',
     );
     expect(() => seedOnlyProjectionRefusal(SEED_ONLY_FIELDS.opcua as SeedOnlyFields, "seed-one", "postgres")).toThrow(
-      "The seed-only fields securityMode, serverCertificateThumbprint, securityPolicyUri, clientCertificatePath, clientPrivateKeyPath, agentReadRoots declare no projection refusal",
+      "The seed-only fields securityMode, serverCertificateThumbprint, securityPolicyUri, clientCertificatePath, clientPrivateKeyPath declare no projection refusal",
     );
   });
 

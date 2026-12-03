@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "27093ee729f76c01feb5c93b1e707732d82d20f58d85515e7c54d12781eedd63";
+export const MANIFEST_SCHEMA_SHA256 = "c741ad5c7c8781b6190b39b379c95df89cf896ab13a81ba8a1cd8bce15c215e5";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -645,10 +645,9 @@ export type FieldName =
   | "apiKeySecret"
   | "localDataCenter"
   | "serviceName"
-  | "instanceName"
-  | "agentReadRoots";
+  | "instanceName";
 
-/** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is none of fieldName, seedOnlyFieldName and connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
+/** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is neither one of fieldName nor one of connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
 export type DeclaredFieldName = string;
 
 /** One connection field an engine declares for itself. name: the field's name, listed in fields where the field has a dialog, and in seedOnly.fields and not in fields where it has none. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: whether a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field, or null where no connection dialog draws it: then only the operator's seed file or an embedder's own code sets it, a connection a browser or a client supplies that sets it is refused, and the list of connections sent to a browser never holds it. */
@@ -713,6 +712,7 @@ export type ConnectionRecordMember =
   | "seedId"
   | "agentUser"
   | "agentPassword"
+  | "agentReadRoots"
   | "mcp"
   | "roles"
   | "literal"
@@ -721,9 +721,6 @@ export type ConnectionRecordMember =
   | "access"
   | "grantLevel"
   | "secretFields";
-
-/** The field names only a seed file or an embedder's own code sets, which no connection dialog draws. */
-export type SeedOnlyFieldName = "agentReadRoots";
 
 /** The secret class: a stored value is encrypted, never sent to a browser, and moves the provider cache key. */
 export type SecretFieldName =
@@ -756,8 +753,7 @@ export type PublicFieldName =
   | "namespaces"
   | "schema"
   | "role"
-  | "localDataCenter"
-  | "agentReadRoots";
+  | "localDataCenter";
 
 /** What the engine offers beyond its queries. */
 export interface Facets {

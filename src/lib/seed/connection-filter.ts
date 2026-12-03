@@ -186,8 +186,8 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     // credential would run its agent and MCP calls under its own login, the wider principal.
     agentUser: conn.agentUser,
     agentPassword: conn.agentPassword,
-    // OPC UA's read roots, copied for the reason skipObjectScan is: dropped here, a seed that declared read roots
-    // would answer every agent and MCP read with a refusal for roots the file did declare.
+    // The read roots, copied for the reason skipObjectScan is: dropped here, a seed of an engine whose grant states
+    // readRootsRequired would answer every agent and MCP read with a refusal for roots the file did declare.
     agentReadRoots: conn.agentReadRoots,
     // The second half of the seed round-trip, and the half a zod field cannot cover:
     // this mapper is a hand-written field list, so a field validated above and not
@@ -279,6 +279,7 @@ function projectPackageSeedConnection(
     readOnly: conn.readOnly,
     agentUser: conn.agentUser,
     agentPassword: conn.agentPassword,
+    agentReadRoots: conn.agentReadRoots,
     createdAt: new Date(),
     managed: conn.managed ?? true,
     roles: conn.roles.filter((r) => r === "*" || userRoles.includes(r)),

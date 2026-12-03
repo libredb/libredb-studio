@@ -56,6 +56,7 @@ import {
   withFieldRules,
   withDeclaredFields,
   withLoosestClaims,
+  withOperatorOnlyFields,
   withSaslMechanismField,
   SASL_MECHANISMS,
   SASL_MECHANISM_GRANTS,
@@ -1212,18 +1213,42 @@ describe("SeedConnectionSchema: OPC UA's read roots", () => {
     );
   });
 
-  it("refuses the field on a seed of another type, where no provider reads it", () => {
-    const result = SeedConnectionSchema.safeParse({
+  it("refuses read roots on a seed of an engine whose grant reads none, in Studio's sentence, and takes them where a crafted row states the grant", () => {
+    const postgres = {
       id: "pg",
       name: "Postgres",
       type: "postgres",
       host: "db.ornek.net",
       roles: ["*"],
       agentReadRoots: ["nsu=urn:plant;s=A"],
-    });
-    expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["agentReadRoots"]);
-    expect(result.error?.issues[0]?.message).toStartWith("agentReadRoots is OPC UA only");
+    };
+    // Vacuity: PostgreSQL's row states that agent mode and MCP read it beneath no roots.
+    expect(readRootsRequired.postgres).toBe(false);
+    const result = SeedConnectionSchema.safeParse(postgres);
+    expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
+      [
+        "agentReadRoots",
+        'Seed connection "pg": agentReadRoots is refused: agent mode and MCP read a postgres connection beneath no read roots, so the roots would bound nothing. Remove agentReadRoots from this connection.',
+      ],
+    ]);
+    // The sentence names the connection and the engine, never the roots.
+    expect(JSON.stringify(result.error?.issues)).not.toContain("nsu=urn:plant;s=A");
+
+    // Where the engine's grant states the claim, the same entry loads with its roots.
+    installServerCatalog(
+      withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+        ...engine,
+        grants: Object.freeze({ ...engine.grants, readRootsRequired: true }),
+      })),
+    );
+    try {
+      expect(servedEngineRecord("postgres").grants.readRootsRequired).toBe(true);
+      const taken = SeedConnectionSchema.safeParse(postgres);
+      expect(taken.error?.issues).toBeUndefined();
+      expect(taken.data?.agentReadRoots).toEqual(["nsu=urn:plant;s=A"]);
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   it("refuses mcp: true without read roots, at the mcp field, and loads it with them", () => {
@@ -1248,7 +1273,7 @@ describe("SeedConnectionSchema: OPC UA's read roots", () => {
     const result = SeedDefaultsSchema.safeParse({ agentReadRoots: ["i=2256"] });
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.message).toBe(
-      "agentReadRoots is set per connection and never in defaults: add the read roots to each OPC UA seed connection whose agent and MCP reads they bound.",
+      "agentReadRoots is set per connection and never in defaults: add the read roots to each seed connection whose agent and MCP reads they bound.",
     );
   });
 });
@@ -2571,16 +2596,9 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
 
     // A seed-only name the declaration states is taken, though it is not one of the dialog's fields.
     forgetServerCatalog();
-    install("acmeseedonly", (engine) => {
-      engine.connection.seedOnly = {
-        fields: ["agentReadRoots"],
-        scope: "each",
-        refusal: "{field} is read only by the Acme engine.",
-        projectionRefusal: null,
-      };
-    });
-    const roots = { ...entry, type: "acmeseedonly", agentReadRoots: ["acme-root"] };
-    expect(parsed([roots]).data?.connections).toEqual([roots]);
+    install("acmeseedonly", withOperatorOnlyFields(["acmeZone"]));
+    const zoned = { ...entry, type: "acmeseedonly", acmeZone: "zone-a" };
+    expect(parsed([zoned]).data?.connections).toEqual([zoned]);
 
     // A type no package serves is listed unavailable, as before.
     expect(parsed([{ ...entry, type: "acmenone" }]).data?.unavailable).toEqual([
@@ -2601,6 +2619,48 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     expect(issues([{ ...ruled, host: "${ACME_HOST}" }])).toEqual([]);
     expect(issues([{ ...ruled, host: "Not A Host!" }])).toEqual([
       ["connections.0.host", 'Seed connection "acme": host is refused: Host is letters, digits, dots and hyphens.'],
+    ]);
+  });
+
+  it("a package engine's seed takes read roots where its grant states the claim, hands them to its seed check and lists them, and is refused them in Studio's sentence where its row states false", () => {
+    const entry = {
+      id: "acme",
+      name: "Acme",
+      type: "acmeroots",
+      host: "acme.internal",
+      port: 7000,
+      agentReadRoots: ["acme-root-a", "acme-root-b"],
+      roles: ["admin"],
+    };
+    // Its row states the claim, or no row exists, which grants it: the entry loads, and its listed copy carries the
+    // roots.
+    for (const grants of [{ readRootsRequired: true }, null]) {
+      install("acmeroots", undefined, grants);
+      expect(servedEngineRecord("acmeroots").grants.readRootsRequired).toBe(true);
+      const loaded = parsed([entry]);
+      expect({ grants, issues: loaded.error?.issues }).toEqual({ grants, issues: undefined });
+      expect(loaded.data?.connections).toEqual([entry]);
+      const [listed] = filterByRoles(loaded.data?.connections ?? [], ["admin"]);
+      expect(listed?.agentReadRoots).toEqual(["acme-root-a", "acme-root-b"]);
+      forgetServerCatalog();
+    }
+    // Its row states false: refused at the roots in the sentence a bundled engine's seed is refused in.
+    install("acmeroots", undefined, { readRootsRequired: false });
+    expect(issues([entry])).toEqual([
+      [
+        "connections.0.agentReadRoots",
+        'Seed connection "acme": agentReadRoots is refused: agent mode and MCP read a acmeroots connection beneath no read roots, so the roots would bound nothing. Remove agentReadRoots from this connection.',
+      ],
+    ]);
+    // The engine's seed check runs on the refused entry too, and is handed no roots: only those its grant reads.
+    forgetServerCatalog();
+    const counted = counting(admitting as ProviderFunction);
+    installSeedCheck(counted.reader as ProviderFunction, { ownWords: "scrubbed", readRootsRequired: false });
+    expect(issues([{ ...seedEntry, agentReadRoots: ["acme-root"] }]).map(([path]) => path)).toEqual([
+      "connections.0.agentReadRoots",
+    ]);
+    expect(counted.calls.map(({ args }) => args[0])).toEqual([
+      { fields: { host: "acme.internal" }, unjudged: [], nonBlankSecrets: [] },
     ]);
   });
 
@@ -2756,8 +2816,8 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
 
   /**
    * Installs a catalog serving the planted engine `acmeseedcheck` (tests/helpers/planted-seed-checks.ts), whose seed
-   * check is `check`, beside `others`: its manifest declares the minimal manifest's fields, the seed-only name
-   * `agentReadRoots` and an agent credential pair, and its register row grants that pair and `grants`, or no row
+   * check is `check`, beside `others`: its manifest declares the minimal manifest's fields and an agent credential
+   * pair, and its register row grants that pair, read roots (the restrictive row's value) and `grants`, or no row
    * exists where `grants` is null.
    */
   const installSeedCheck = (
@@ -2769,12 +2829,6 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     const manifest = admittedManifest("acmeseedcheck", (engine) => {
       namingSeedCheck(engine);
       pair.edit(engine);
-      engine.connection.seedOnly = {
-        fields: ["agentReadRoots"],
-        scope: "each",
-        refusal: "{field} is read only by the Acme engine.",
-        projectionRefusal: null,
-      };
     });
     const pkg = admittedFor("acme-seedcheck", manifest, {
       functions: { acmeseedcheck: { [PLANTED_SEED_CHECK]: check } },

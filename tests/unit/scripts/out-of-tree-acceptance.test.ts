@@ -698,7 +698,7 @@ describe("the out-of-tree fixture", () => {
     expect(validator.validate(manifest)).toMatchObject({ admitted: true });
   });
 
-  test("its manifest requests every claim at its restrictive value but those the SDK refuses at it for an engine with no agent credential and no seed-only field, those its statement language's agent part requires, and the read-only execute and MCP claims its language's granted path needs", () => {
+  test("its manifest requests every claim at its restrictive value but the one the SDK refuses at it for an engine with no agent credential, those its statement language's agent part requires, and the read-only execute, MCP and read roots claims its language's granted path needs", () => {
     const manifest = JSON.parse(manifestText) as Record<string, unknown>;
     const at = (pointer: string): unknown =>
       pointer
@@ -737,6 +737,8 @@ describe("the out-of-tree fixture", () => {
       "/engines/0/safeguards/writePaths/objectEdit/reach": "open",
       "/engines/0/safeguards/writePaths/maintenance/reach": "open",
       "/engines/0/safeguards/writePaths/transaction/reach": "open",
+      // Requested false for its language's granted path: a true request is granted whatever a row says, and refuses
+      // every read-only statement session, since a provider package is handed no read roots.
       "/engines/0/policy/readRootsRequired": false,
       "/engines/0/mcp/agentCredentialRequired": false,
     };
@@ -744,7 +746,7 @@ describe("the out-of-tree fixture", () => {
     expect(typeof at("/engines/0/policy/deniedFileAccessRefusal")).toBe("string");
     expect(typeof at("/engines/0/connection/sshTunnel/refusal")).toBe("string");
 
-    // The two exceptions are forced: the restrictive value is refused for this engine.
+    // The agent credential claim is forced: the restrictive value is refused for this engine.
     const validator = compileManifestValidator(
       readFileSync(path.join(ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json")),
     );
@@ -758,7 +760,6 @@ describe("the out-of-tree fixture", () => {
       expect(verdict.admitted).toBe(false);
       if (!verdict.admitted) expect(verdict.refusals).toContainEqual(expect.objectContaining({ rule, pointer }));
     };
-    forced("policy", "readRootsRequired", "read-roots-field-undeclared", "/engines/0/policy/readRootsRequired");
     forced("mcp", "agentCredentialRequired", "agent-credential-form-missing", "/engines/0/mcp/agentCredentialRequired");
 
     // The agent claims are forced by the language's agent part: unspoken, or with no overlay, it is refused.

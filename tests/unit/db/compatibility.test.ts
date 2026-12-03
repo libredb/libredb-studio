@@ -20,7 +20,6 @@ import {
   isExternalDatabaseType,
   SHIPPED_DATABASE_TYPES,
 } from "@/lib/db/compatibility";
-import { SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { catalogChoice } from "@/lib/db/catalog-scope";
 import { DatabaseConfigError } from "@/lib/db/errors";
@@ -568,12 +567,10 @@ describe("the legacy rows' MCP agent credential requirement", () => {
 });
 
 describe("the legacy rows' read roots requirement", () => {
-  test("is true exactly where a seed of the engine may declare read roots", () => {
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      const declares = SEED_ONLY_FIELDS[type]?.fields.includes("agentReadRoots") ?? false;
-      expect([type, readRootsRequired[type]]).toEqual([type, declares]);
-    }
-    expect(readRootsRequired.opcua).toBe(true);
+  test("is true for OPC UA alone, the one legacy engine whose provider bounds agent and MCP reads by the roots", () => {
+    // The roots are a member of every seed's connection record, taken on a seed only where this grant states it, so
+    // the grant alone decides which engines read beneath them.
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => readRootsRequired[type])).toEqual(["opcua"]);
   });
 });
 

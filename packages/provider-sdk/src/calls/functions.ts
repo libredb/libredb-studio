@@ -228,8 +228,8 @@ const SEED_REFUSAL_FIELD = /^[a-z][A-Za-z0-9]{0,63}$/;
 /**
  * What a seed check is handed, once per seed entry of its engine at each seed load, as Studio's own deep-frozen copy.
  * The members it reads are its engine's seed members: its declared connection fields, its declared seed-only names, its
- * connection string where its grant reads one, then `mcp`, `agentUser` and `agentPassword`; each list below is in that
- * order.
+ * connection string where its grant reads one, then `mcp`, `agentUser` and `agentPassword`, then `agentReadRoots`
+ * where Studio's grant of the engine holds agent mode and MCP to read roots; each list below is in that order.
  * - `fields`: each of those members the entry writes whose value the file holds and that is not of the secret class,
  *   as the file writes it;
  * - `unjudged`: the names of those members the entry writes whose value the file does not hold, a credential reference

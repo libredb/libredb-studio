@@ -227,7 +227,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
       "securityPolicyUri",
       "clientCertificatePath",
       "clientPrivateKeyPath",
-      "agentReadRoots",
     ] as const),
     kind: "each",
     refusal:

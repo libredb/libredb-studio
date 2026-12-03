@@ -35,7 +35,7 @@ const OPENSHIFT_CACHE_HINT_MS = 10_000;
  * browser: the literal marker (src/lib/seed/types.ts) tells the server how to resolve a connection's values, the
  * Kubernetes Secret marker which Secret the access review asks about, the reserved role (src/lib/seed/roles.ts) that
  * sets a connection apart for that review, so a reviewed connection reaches the browser with no role, and the grant
- * level (src/lib/governance/visible.ts) which credential a governed record carries, and an OPC UA seed's read roots
+ * level (src/lib/governance/visible.ts) which credential a governed record carries, and a seed's read roots
  * (`agentReadRoots`), which bound agent and MCP reads and are resolved from the file on the server, so the browser's
  * copy never holds them and a Duplicate never copies them into a connection of the user's own; the same holds for each
  * field the listed record's engine declares for itself with no dialog (`operatorOnlyFieldsOf` its type, the record's

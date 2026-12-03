@@ -1043,7 +1043,6 @@ const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   localDataCenter: field,
   serviceName: field,
   instanceName: field,
-  agentReadRoots: field,
 });
 
 const callContext = record<ContextData<CallContext>>({ deadline: required(number), studioVersion: optional(text) });
