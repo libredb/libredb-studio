@@ -193,6 +193,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "object-key-scan-missing",
   "object-key-scan-not-offered",
   "key-scan-count-inverted",
+  "key-scan-levels-separator",
   "agent-walk-none-reads-containers",
   "agent-walk-none-schema-diff",
   "agent-walk-none-unlisted",
@@ -1226,7 +1227,8 @@ const CONTAINER_LEVEL_LISTS: readonly string[] = Object.freeze(["", "schema", "c
  * `activates`. Each kind's source members agree with its `hasSource`: a kind with source states its `sourceLanguage`,
  * and a kind without source states none and does not accept source edits, each refused at the member's pointer as
  * `object-source-inconsistent`. A key scan shape's default count is at most its maxCount, refused at the default count
- * as `key-scan-count-inverted`. An agent walk scope of `none` reads no container, so it states an empty `alsoWalk` and a
+ * as `key-scan-count-inverted`, and a shape that states levels nests by a separator of one UTF-16 code unit, refused at
+ * the separator as `key-scan-levels-separator`, so a pattern cannot end inside it and cut a folder in two. An agent walk scope of `none` reads no container, so it states an empty `alsoWalk` and a
  * null `whenNoDefault`, each refused at its member as `agent-walk-none-reads-containers`; the schema diff scope beside it
  * is not `agent-walk`, refused at the diff scope as `agent-walk-none-schema-diff`; and the model states at least one kind
  * the object tree lists (an `enumeratedBy` of null), refused at the scope's mode as `agent-walk-none-unlisted`, since a
@@ -1284,6 +1286,9 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   const shape = model.keyScan ?? null;
   if (shape !== null && shape.defaultCount > shape.maxCount) {
     refusals.push(schemaRefusal("key-scan-count-inverted", `${base}/keyScan/defaultCount`));
+  }
+  if (shape !== null && shape.levels === true && shape.separator.length !== 1) {
+    refusals.push(schemaRefusal("key-scan-levels-separator", `${base}/keyScan/separator`));
   }
   const scope = model.agentWalkScope;
   if (scope !== null && scope.mode === "none") {
@@ -2588,6 +2593,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The key scan shape at ${at} is stated for an engine whose package does not offer objects.keyScan, through which alone a key scan is read.`;
     case "key-scan-count-inverted":
       return `The key scan's default count at ${at} is above its maxCount, so no reader could ask for the default page.`;
+    case "key-scan-levels-separator":
+      return `The key scan's separator at ${at} is longer than one UTF-16 code unit, and a walk that states levels nests by one, so a pattern cannot end inside it and cut a folder in two.`;
     case "agent-walk-none-reads-containers":
       return `The agent walk scope member at ${at} names a container to read, and a scope of none reads no container: state an empty alsoWalk and a null whenNoDefault.`;
     case "agent-walk-none-schema-diff":

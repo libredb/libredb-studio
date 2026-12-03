@@ -447,6 +447,8 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
         readOutcome: { scope: "unknown", endReason: marker(), provenLoss: [marker()] },
       },
     ],
+    ["objects.keyScan", "request", { cursor: "0", pattern: marker(), count: 10, level: true }],
+    ["objects.keyScan", "answer", { keys: [marker()], prefixes: [marker()], cursor: "0", types: {}, total: 0 }],
     ["maintenance.run", "context", { deadline: 1 }],
     ["maintenance.run", "request", { operation: "vacuum", target: marker(), container: marker() }],
     ["maintenance.run", "request", { operation: "kill", target: "4711" }],

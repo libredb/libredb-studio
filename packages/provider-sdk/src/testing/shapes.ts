@@ -687,6 +687,7 @@ const keyScanRequest = record<KeyScanRequest>({
   cursor: required(text),
   pattern: optional(text),
   count: required(number),
+  level: optional(exactlyTrue),
 });
 
 const READ_OUTCOME_SCOPES = Object.freeze<Record<NonNullable<KeyScanAnswer["readOutcome"]>["scope"], true>>({
@@ -694,9 +695,13 @@ const READ_OUTCOME_SCOPES = Object.freeze<Record<NonNullable<KeyScanAnswer["read
   unknown: true,
 });
 
-/** A key scan page: its keys, cursor, descriptors by key and total, and what it skipped and could not establish. */
+/**
+ * A key scan page: its keys, a level page's folders, cursor, descriptors by key and total, and what it skipped and could
+ * not establish.
+ */
 const keyScanAnswer = record<KeyScanAnswer>({
   keys: required(listOf(text)),
+  prefixes: optional(listOf(text)),
   cursor: required(text),
   types: required(mapOf(text)),
   total: required(number),

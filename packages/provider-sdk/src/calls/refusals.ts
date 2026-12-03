@@ -56,6 +56,11 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    * into the request.
    */
   "request-cursor-unreadable",
+  /**
+   * A key scan request that asks for one level of the key space, as anything but `true` or of an engine whose key scan
+   * shape does not state levels; the pointer is into the request.
+   */
+  "request-key-scan-level-not-stated",
   /** A facet the session's calls do not offer; the pointer is into the calls, `name` the facet's call name. */
   "facet-not-offered",
   /** A key a refinement cannot have; the pointer is into the refinement, `name` the key. */
@@ -172,7 +177,8 @@ export const CALL_REFUSAL_RULES = Object.freeze([
   /**
    * A key scan page the host reads that is not the SDK's `KeyScanAnswer` for its request and the engine's key scan
    * shape: not a plain record, a member missing or behind an accessor, a key the form cannot have (`name` the key), a
-   * key repeated, empty, ill-formed, outside the request's pattern or past its count, a cursor outside the shape's
+   * key repeated, empty, ill-formed, outside the request's pattern or past its count, a level page's key or folder
+   * outside its level or repeated, its keys and folders together past its count, a cursor outside the shape's
    * spelling, a descriptor that is no short word of an answered key (pointed at `/types`, never at a key), a total
    * other than the shape's, a skipped count that is no positive count, an empty sentence, a list past its bound, the
    * page's text past `PAGE_MAX_BYTES` (pointed at the page), or a value whose reading throws; the pointer is into the
@@ -283,6 +289,8 @@ export function callRefusalSentence(refusal: CallRefusal): string {
       return `The request names at ${at} an object path deeper than the engine's object model admits for its kind, so the call was not made.`;
     case "request-cursor-unreadable":
       return `The request carries at ${at} a cursor that is not in the spelling the engine's key scan shape states, so the call was not made.`;
+    case "request-key-scan-level-not-stated":
+      return `The request asks at ${at} for one level of the key space, which the engine's key scan shape does not state, so the call was not made.`;
     case "facet-not-offered":
       return `The session does not offer the facet ${name} at ${at}, so the call was not made.`;
     case "refinement-key-unknown":

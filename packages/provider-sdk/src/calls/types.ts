@@ -863,12 +863,15 @@ export interface SourceRequest {
  * where `pattern` is sent, only keys that begin with it, under the shape's prefix pattern. An absent pattern walks
  * every key. The cursor is the one the previous page answered, sent back byte for byte; it crossed the browser, so
  * the package reads it as untrusted input: it parses it itself, refuses one it did not write, and takes the walk's
- * scope from `pattern` on every page, never from the cursor (`isKeyScanCursor` holds the spellings).
+ * scope from `pattern` on every page, never from the cursor (`isKeyScanCursor` holds the spellings). `level`, sent only
+ * as `true` and only to a shape that states `levels`, asks for one level of the key space under the pattern instead of
+ * the walk of keys; its cursor is the one that level's previous page answered.
  */
 export interface KeyScanRequest {
   readonly cursor: string;
   readonly pattern?: string;
   readonly count: number;
+  readonly level?: true;
 }
 
 /**
@@ -878,10 +881,14 @@ export interface KeyScanRequest {
  * descriptor of a key, by key, where the engine has one; the walk's total in the shape's `totalScope`, 0 under `none`;
  * where the page read keys it left out, how many and why; and, where the engine cannot establish that the read is
  * complete, what it can say about it: `incomplete` where it can prove the read short and `unknown` otherwise, why the
- * read stopped, and each loss it can prove, every one a sentence.
+ * read stopped, and each loss it can prove, every one a sentence. A page of a request that asks for a level also answers
+ * `prefixes`, the folders one separator deeper than the pattern, an empty list where the level holds none; its keys
+ * are the ones directly under the pattern, and keys and folders together are at most the request's count. A page of a
+ * walk of keys answers no `prefixes`.
  */
 export interface KeyScanAnswer {
   readonly keys: readonly string[];
+  readonly prefixes?: readonly string[];
   readonly cursor: string;
   readonly types: Readonly<Record<string, string>>;
   readonly total: number;

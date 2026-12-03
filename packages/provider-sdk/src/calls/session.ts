@@ -22,7 +22,8 @@
  * every source request to it with `checkSourceRequest`, so a package is never asked for the source of a kind its
  * model states without source, or at a path deeper than its model admits for the kind, and every key scan request to
  * the key scan shape its model states with `checkKeyScanRequest`, so a package is never asked for a page from a cursor
- * outside the shape's spelling, of more keys than its maxCount, or under an empty pattern.
+ * outside the shape's spelling, of more keys than its maxCount, under an empty pattern, or for a level its shape does
+ * not state.
  */
 import type {
   Calls,
@@ -263,6 +264,20 @@ export function checkSourceRequest(model: ObjectModel, request: SourceRequest): 
 }
 
 /**
+ * Whether `request`'s own `level` asks for nothing, or asks for one level as the data value `true` of `shape`, which
+ * states `levels`. An accessor is present and never called, so it is refused, as a reading that throws is: a level the
+ * check could not read must not reach the provider, where reading it would call it.
+ */
+function levelAdmitted(shape: KeyScanShape, request: unknown): boolean {
+  try {
+    const level = readOwn(request, "level");
+    return level.kind === "absent" || (level.kind === "data" && level.value === true && shape.levels === true);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The value of `request`'s own data property `key`, read by its descriptor, or `thrown` where reading it throws, as a
  * revoked Proxy's does; an accessor's getter is never called, and it reads as absent.
  */
@@ -281,7 +296,10 @@ function requestMember(request: unknown, key: string): { readonly value: unknown
  * `request-cursor-unreadable` at `/cursor`; a pattern sent as anything but non-empty text, refused
  * `request-field-empty` at `/pattern`, named `pattern`, since it names no key (an absent pattern walks every key, and a
  * pattern is never trimmed); and a count that is not a whole number from 1 to the shape's `maxCount`, refused
- * `request-limit-out-of-range` at `/count`, named `count`. Each member is read by its own descriptor, a getter never
+ * `request-limit-out-of-range` at `/count`, named `count`; and a level that is present as anything but the data value
+ * `true`, an accessor included, or sent to a shape that does not state `levels`, refused
+ * `request-key-scan-level-not-stated` at `/level` (an absent level asks for the walk of keys, under either shape). Each
+ * member is read by its own descriptor, a getter never
  * called and a reading that throws refused at the member, so nothing throws. A refusal names a pointer into the
  * request, never a value of it.
  */
@@ -308,6 +326,7 @@ export function checkKeyScanRequest(shape: KeyScanShape, request: KeyScanRequest
   ) {
     refusals.push({ rule: "request-limit-out-of-range", pointer: "/count", name: "count" });
   }
+  if (!levelAdmitted(shape, request)) refusals.push({ rule: "request-key-scan-level-not-stated", pointer: "/level" });
   return refusals;
 }
 

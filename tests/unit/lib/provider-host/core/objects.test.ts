@@ -971,6 +971,59 @@ describe("keyScanCall", () => {
     }
   });
 
+  test("a key scan under a shape that states levels passes the level to the provider and holds its page to the level, and a level the shape does not state is refused before the call", async () => {
+    const { ports } = portsOf();
+    const pattern = `${marker()}/`;
+    const LEVELS: KeyScanShape = { ...SHAPE, levels: true };
+    const levelPage: KeyScanAnswer = {
+      keys: [`${pattern}a`],
+      prefixes: [`${pattern}b/`],
+      cursor: "0",
+      types: {},
+      total: 0,
+    };
+
+    // A shape that states no levels is never asked for one.
+    const plain = walkSessionOf(async () => levelPage);
+    expect(
+      await keyScanCall(plain.session, { cursor: "0", pattern, count: 2, level: true }, contextOf(), ports),
+    ).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "request-key-scan-level-not-stated", pointer: "/level" }],
+    });
+    expect(plain.reads).toEqual([]);
+
+    // A shape that states levels is handed the level as it was asked, on a frozen request, and its page answered.
+    const levelled = walkSessionOf(async () => levelPage, { shape: LEVELS });
+    const request: KeyScanRequest = { cursor: "0", pattern, count: 2, level: true };
+    expect(await keyScanCall(levelled.session, request, contextOf(), ports)).toEqual({
+      kind: "answered",
+      answer: levelPage,
+    });
+    expect(levelled.reads[0]?.request).toBe(request);
+    expect(Object.isFrozen(levelled.reads[0]?.request)).toBe(true);
+
+    // A page that leaves its level is refused for what it answered, called.
+    const deeper = walkSessionOf(
+      async () => ({ ...levelPage, keys: [`${pattern}b/c`], prefixes: [`${pattern}b/c/`] }),
+      {
+        shape: LEVELS,
+      },
+    );
+    expect(
+      await keyScanCall(deeper.session, { cursor: "0", pattern, count: 2, level: true }, contextOf(), ports),
+    ).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [
+        { rule: "key-scan-answer-unreadable", pointer: "/keys/0" },
+        { rule: "key-scan-answer-unreadable", pointer: "/prefixes/0" },
+      ],
+    });
+    expect(deeper.reads).toHaveLength(1);
+  });
+
   test("a package session's key scan page is refused for what it answered, and a stopped call settles once", async () => {
     const { ports, late, firstLate } = portsOf();
     const pattern = `${marker()}/`;

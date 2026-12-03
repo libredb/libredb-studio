@@ -1413,9 +1413,14 @@ const READ_OUTCOME_SCOPES: Readonly<Record<NonNullable<KeyScanAnswer["readOutcom
  * refusal of it pointed at `/types`, never at a key, and its keys held to the answered ones only where every key was
  * read; `total` 0 under the shape's `none`; `skipped` a positive count and
  * a sentence; `readOutcome` a scope of `incomplete` or `unknown`, a sentence and at most `ANSWER_LIST_MAX.provenLoss`
- * sentences; and the UTF-8 bytes of every text read, keys, descriptors and sentences, at most `PAGE_MAX_BYTES`,
- * refused at the answer. A getter is refused, never called, an inherited property is never read, and no refusal
- * carries a value. A reading that throws is refused at the pointer being read, so this never throws.
+ * sentences; and the UTF-8 bytes of every text read, keys, descriptors, folders and sentences, at most
+ * `PAGE_MAX_BYTES`, refused at the answer. A page of a walk of keys has no `prefixes`, refused by name. A page of a
+ * request that asks for a level is held to that level, with `p` the request's pattern or `""` and `s` the shape's
+ * separator: each key also holds no `s` after `p` (a key equal to `p` is a folder marker); `prefixes` is a list of at
+ * most the request's count, each well-formed text no earlier folder is, beginning with `p` and ending at the first `s`
+ * found from the end of `p`; and keys and folders together are at most the request's count, refused at the answer. A
+ * row may be both a key and a folder. A getter is refused, never called, an inherited property is never read, and no
+ * refusal carries a value. A reading that throws is refused at the pointer being read, so this never throws.
  */
 function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, answer: unknown): readonly CallRefusal[] {
   const out: Refusals = { rule: "key-scan-answer-unreadable", list: [] };
@@ -1426,18 +1431,41 @@ function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, ans
     bytes += utf8Length(text);
   };
   const pattern = request.pattern ?? "";
+  const level = request.level === true;
+  const { separator } = shape;
   const keyForm: Form = (value, pointer, into) => {
     if (
       typeof value !== "string" ||
       value === "" ||
       !value.isWellFormed() ||
       !value.startsWith(pattern) ||
+      (level && value.slice(pattern.length).includes(separator)) ||
       answered.has(value)
     ) {
       refuse(into, pointer);
       return;
     }
     answered.add(value);
+    measured(value);
+  };
+  const folders = new Set<string>();
+  /** Whether `folder` ends at the first separator found from the end of the pattern, so it is one level deeper. */
+  const oneLevelDeeper = (folder: string): boolean => {
+    const first = folder.indexOf(separator, pattern.length);
+    return first !== -1 && first === folder.length - separator.length;
+  };
+  const prefixForm: Form = (value, pointer, into) => {
+    if (
+      typeof value !== "string" ||
+      !value.isWellFormed() ||
+      !value.startsWith(pattern) ||
+      !oneLevelDeeper(value) ||
+      folders.has(value)
+    ) {
+      refuse(into, pointer);
+      return;
+    }
+    folders.add(value);
     measured(value);
   };
   // Whether `types` was refused, so the later check of its keys against the answered keys refuses it once at most.
@@ -1480,8 +1508,9 @@ function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, ans
     if (!isSentence(value)) refuse(into, pointer);
     else measured(value);
   };
-  recordForm<KeyScanAnswer>({
+  const members: AnswerShape<KeyScanAnswer> = {
     keys: required(listForm(keyForm, request.count, true)),
+    prefixes: optional(listForm(prefixForm, request.count, true)),
     cursor: required((value, pointer, into) => {
       if (!isKeyScanCursor(shape, value)) refuse(into, pointer);
     }),
@@ -1502,7 +1531,11 @@ function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, ans
         provenLoss: optional(listForm(measuredSentence, ANSWER_LIST_MAX.provenLoss, true)),
       }),
     ),
-  })(answer, "", out);
+  };
+  // A level page states its folders; a page of the walk of keys has none, so `prefixes` is a member it cannot have.
+  const { prefixes, ...keyPage } = members;
+  closedForm(level ? { ...members, prefixes: required(prefixes.optional) } : keyPage, [])(answer, "", out);
+  if (level && answered.size + folders.size > request.count) refuse(out, "");
   // A descriptor's key is held to the answered keys only where every key was read, since a refused key is not answered.
   const keysRead = !out.list.some(({ pointer }) => pointer === "/keys" || pointer.startsWith("/keys/"));
   if (keysRead && !typesRefused && described.some((key) => !answered.has(key))) refuse(out, "/types");

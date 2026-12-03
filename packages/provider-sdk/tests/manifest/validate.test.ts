@@ -8442,6 +8442,20 @@ describe("the object model", () => {
     expect(refusedShape("pattern", "glob")).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("totalScope", "walk")).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("levels", { delimiter: "/" })).toEqual([refusal("no-variant", SHAPE)]);
+    // A walk that also answers one level at a time states levels as the literal true, and nothing else.
+    expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.levels = true)))).toEqual([]);
+    expect(refusedShape("levels", false)).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("levels", {})).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("levels", null)).toEqual([refusal("no-variant", SHAPE)]);
+    // A level walk nests by one code unit, so no folder is cut inside its separator; a key walk keeps up to four.
+    const levelled = (separator: string) =>
+      walked((m) => Object.assign(objectsOf(m).keyScan, { levels: true, separator }));
+    expect(refusalsFor(levelled("::"))).toEqual([refusal("key-scan-levels-separator", `${SHAPE}/separator`)]);
+    expect(validator.validateEngine(levelled("::").engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("key-scan-levels-separator", "/objects/keyScan/separator")],
+    });
+    expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.separator = "::")))).toEqual([]);
     expect(refusedShape("database", true)).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("maxCount", 10_001)).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("defaultCount", 0)).toEqual([refusal("no-variant", SHAPE)]);
@@ -8462,6 +8476,9 @@ describe("the object model", () => {
     );
     expect(refusalSentence(refusal("key-scan-count-inverted", `${SHAPE}/defaultCount`))).toBe(
       `The key scan's default count at ${SHAPE}/defaultCount is above its maxCount, so no reader could ask for the default page.`,
+    );
+    expect(refusalSentence(refusal("key-scan-levels-separator", `${SHAPE}/separator`))).toBe(
+      `The key scan's separator at ${SHAPE}/separator is longer than one UTF-16 code unit, and a walk that states levels nests by one, so a pattern cannot end inside it and cut a folder in two.`,
     );
   });
 
