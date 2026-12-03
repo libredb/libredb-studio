@@ -45,9 +45,11 @@ describe("the manifest", () => {
   });
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
-    // and its presentation, and the editor write path's proof, which names the package's own gRPC client.
+    // Each difference is a fact the legacy provider stated in code or in the register: its editor tokenizer, its grants,
+    // its object model and its presentation, and the editor write path's proof, which names the package's own gRPC
+    // client.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/language/tokenizerData (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -129,6 +131,13 @@ describe("the manifest", () => {
       pattern: "prefix",
       totalScope: "none",
     });
+  });
+
+  test("the tokenizer is the legacy grammar fixture, byte for byte as data", () => {
+    // tests/fixtures/editor-grammars/oxia.json is a byte copy of the grammar Studio compared with the legacy language
+    // through its editor before the move (tests/unit/grammar.test.ts compares it with the package's lexer).
+    const fixture = readFileSync(new URL("../fixtures/editor-grammars/oxia.json", import.meta.url), "utf8");
+    expect(engine?.editor.language.tokenizerData).toEqual(JSON.parse(fixture));
   });
 
   test("the editor write path's proof names an export of the package's own module", async () => {
