@@ -220,6 +220,7 @@ import type {
   ObjectEditStep,
 } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
+import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 
 /** The sent length the identity line and the payload line both report, verbatim from the brief. */
 const SENT_LENGTH = 1234;
@@ -341,16 +342,16 @@ const COMMAND_PLAN: ObjectEditPlan = {
 };
 
 /**
- * etcd's value edit (etcd spec 3.4, 4.5): one `Txn` in etcdctl's txn words, compares, success,
- * failure. The failure branch's read comes AFTER the payload, so the unit carries it as
+ * A guarded value edit as one command unit (#1089 3.4, 4.5): compares, success, failure. The failure
+ * branch's read comes AFTER the payload, so the unit carries it as
  * `trailing`, and it names its payload `value` rather than inheriting a command unit's default payload label, "library code".
  */
-const ETCD_VALUE = '{"feature":true}';
+const TXN_VALUE = '{"feature":true}';
 
-const ETCD_PLAN: ObjectEditPlan = {
+const TXN_PLAN: ObjectEditPlan = {
   ...PLAN,
-  planId: "plan-etcd",
-  type: "etcd",
+  planId: "plan-txn",
+  type: STAND_IN_TYPE,
   path: ["/app/cfg"],
   kind: "key",
   partId: "value",
@@ -358,13 +359,13 @@ const ETCD_PLAN: ObjectEditPlan = {
   unit: {
     medium: "command",
     name: "txn",
-    arguments: ['mod("/app/cfg") = "7"', "put", "--ignore-lease", "/app/cfg"],
+    arguments: ['check("/app/cfg") = "7"', "write", "/app/cfg"],
     payload: {
-      text: ETCD_VALUE,
+      text: TXN_VALUE,
       language: "json",
-      segments: [{ from: "user", start: 0, end: ETCD_VALUE.length }],
+      segments: [{ from: "user", start: 0, end: TXN_VALUE.length }],
     },
-    trailing: ["get", "/app/cfg"],
+    trailing: ["read", "/app/cfg"],
     payloadLabel: "value",
   },
   session: [],
@@ -880,14 +881,12 @@ describe("ApplyPreviewDialog", () => {
     expect(query("-identity")).toBeNull();
   });
 
-  test("an etcd txn unit names its payload and draws the failure branch's read after it", () => {
-    // Every operation etcd receives is on this line, in the order the apply sends them, so a
-    // reader approves the compare and the read-back as well as the put.
-    draw({ kind: "preview", plan: ETCD_PLAN, preimage: { text: '{"feature":false}', language: "json" } });
-    expect(text("-payload")).toBe(
-      'txn mod("/app/cfg") = "7" put --ignore-lease /app/cfg <value, 16 characters> get /app/cfg',
-    );
-    expect(diffProps?.modified).toBe(ETCD_VALUE);
+  test("a txn unit names its payload and draws the failure branch's read after it", () => {
+    // Every operation the engine receives is on this line, in the order the apply sends them, so a
+    // reader approves the compare and the read-back as well as the write.
+    draw({ kind: "preview", plan: TXN_PLAN, preimage: { text: '{"feature":false}', language: "json" } });
+    expect(text("-payload")).toBe('txn check("/app/cfg") = "7" write /app/cfg <value, 16 characters> read /app/cfg');
+    expect(diffProps?.modified).toBe(TXN_VALUE);
     expect(query("-identity")).toBeNull();
   });
 

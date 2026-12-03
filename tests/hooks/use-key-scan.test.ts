@@ -1226,7 +1226,7 @@ describe("the held-key limit", () => {
 });
 
 /**
- * The walk in a declared shape (spec 3.4, 4.6): an etcd-shaped provider's pages, with an opaque
+ * The walk in a declared shape (spec 3.4, 4.6): a prefix walk's provider's pages, with an opaque
  * cursor, a prefix Load more and the keys a page left out.
  */
 describe("a walk in a declared shape", () => {
@@ -1234,7 +1234,7 @@ describe("a walk in a declared shape", () => {
     restoreGlobalFetch();
   });
 
-  const ETCD_SCAN = {
+  const PREFIX_SCAN = {
     defaultCount: 500,
     maxCount: 1000,
     separator: "/",
@@ -1253,8 +1253,8 @@ describe("a walk in a declared shape", () => {
   const bodyAt = (fetchMock: { mock: { calls: unknown[][] } }, index: number) =>
     JSON.parse(String((fetchMock.mock.calls[index][1] as RequestInit).body)) as Record<string, unknown>;
 
-  function etcdHook() {
-    return renderHook(() => useKeyScan({ connection: CONNECTION, capability: ETCD_SCAN, pattern: "" }));
+  function prefixHook() {
+    return renderHook(() => useKeyScan({ connection: CONNECTION, capability: PREFIX_SCAN, pattern: "" }));
   }
 
   test("hands an opaque cursor back exactly as the page wrote it", async () => {
@@ -1263,7 +1263,7 @@ describe("a walk in a declared shape", () => {
       "/api/db/keys/scan": async (req) =>
         (await cursorOf(req)) === "0" ? page(["/app/a"], opaque, 9) : page(["/app/b"], "0", 9),
     });
-    const { result } = etcdHook();
+    const { result } = prefixHook();
 
     await act(async () => {
       await result.current.scanMore();
@@ -1278,7 +1278,7 @@ describe("a walk in a declared shape", () => {
   });
 
   test('a page that answers total 0 under "none" keeps the walk going to cursor "0"', async () => {
-    const uncounted = { ...ETCD_SCAN, totalScope: "none" } as const;
+    const uncounted = { ...PREFIX_SCAN, totalScope: "none" } as const;
     const next = "k:L2FwcC9i:h";
     const fetchMock = mockGlobalFetch({
       "/api/db/keys/scan": async (req) =>
@@ -1306,7 +1306,7 @@ describe("a walk in a declared shape", () => {
       "/api/db/keys/scan": async (req) =>
         (await cursorOf(req)) === "0" ? skippingPage(["/a"], "k:x:3:9", 2) : skippingPage(["/b"], "0", 1),
     });
-    const { result } = etcdHook();
+    const { result } = prefixHook();
 
     // Nothing is left out before a page says so: null, and not a zero count a panel would draw.
     expect(result.current.skipped).toBeNull();
@@ -1329,7 +1329,7 @@ describe("a walk in a declared shape", () => {
           ? skippingPage(["/a"], "k:x:3:9", 2)
           : { json: { keys: ["/b"], cursor: "0", total: 9, types: {}, skipped: { count: 1, reason: later } } },
     });
-    const { result } = etcdHook();
+    const { result } = prefixHook();
 
     await act(async () => {
       await result.current.scanMore();
@@ -1344,7 +1344,7 @@ describe("a walk in a declared shape", () => {
 
   test("leaves skipped at null for a page that left nothing out", async () => {
     mockGlobalFetch({ "/api/db/keys/scan": skippingPage(["/a"], "0", 0) });
-    const { result } = etcdHook();
+    const { result } = prefixHook();
 
     await act(async () => {
       await result.current.scanMore();
@@ -1356,7 +1356,7 @@ describe("a walk in a declared shape", () => {
 
   test("throws the skipped count away with the walk", async () => {
     mockGlobalFetch({ "/api/db/keys/scan": skippingPage(["/a"], "k:x:3:9", 2) });
-    const { result } = etcdHook();
+    const { result } = prefixHook();
 
     await act(async () => {
       await result.current.scanMore();
@@ -1381,7 +1381,7 @@ describe("a walk in a declared shape", () => {
         return call === 1 ? skippingPage(["/app/a"], "k:x:3:9", 2) : skippingPage(["/app/b"], "0", 5);
       },
     });
-    const { result } = etcdHook();
+    const { result } = prefixHook();
 
     await act(async () => {
       await result.current.scanMore();
@@ -1401,7 +1401,7 @@ describe("a walk in a declared shape", () => {
       "/api/db/keys/scan": async (req) =>
         (await cursorOf(req)) === "0" ? page(["/app/a", "/app/b", "/apple/x"], opaque, 12) : page(["/app/c"], "0", 12),
     });
-    const { result } = etcdHook();
+    const { result } = prefixHook();
 
     await act(async () => {
       await result.current.loadMoreUnder(["", "app"]);
@@ -1421,7 +1421,7 @@ describe("a walk in a declared shape", () => {
 
   test("asks the root row's Load more for the separator itself", async () => {
     const fetchMock = mockGlobalFetch({ "/api/db/keys/scan": page(["/a"], "0", 1) });
-    const { result } = etcdHook();
+    const { result } = prefixHook();
 
     await act(async () => {
       await result.current.loadMoreUnder([""]);
@@ -1432,7 +1432,7 @@ describe("a walk in a declared shape", () => {
 
   test("asks the Load more of a folder whose last segment is a star for that folder's own range", async () => {
     const fetchMock = mockGlobalFetch({ "/api/db/keys/scan": page(["/a/*/x"], "0", 1) });
-    const { result } = etcdHook();
+    const { result } = prefixHook();
 
     await act(async () => {
       await result.current.loadMoreUnder(["", "a", "*"]);
@@ -1445,7 +1445,7 @@ describe("a walk in a declared shape", () => {
   });
 
   test("names the prefix when Scan all stops at its cap", async () => {
-    const wide = { ...ETCD_SCAN, defaultCount: SCAN_ALL_MAX_KEYS, maxCount: SCAN_ALL_MAX_KEYS };
+    const wide = { ...PREFIX_SCAN, defaultCount: SCAN_ALL_MAX_KEYS, maxCount: SCAN_ALL_MAX_KEYS };
     mockGlobalFetch({
       "/api/db/keys/scan": page(
         Array.from({ length: SCAN_ALL_MAX_KEYS }, (_, index) => `/bulk/${index}`),
@@ -1463,7 +1463,7 @@ describe("a walk in a declared shape", () => {
   });
 
   /**
-   * A key a page left out was walked as surely as one it named (spec 4.6): etcd read it, and it took
+   * A key a page left out was walked as surely as one it named (spec 4.6): the provider read it, and it took
    * its room on the page. So Scan all's cap counts both, or a prefix of keys that are not UTF-8 text
    * is read whole by a gesture the cap says stops after ten thousand keys.
    */
@@ -1473,17 +1473,17 @@ describe("a walk in a declared shape", () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/keys/scan": () => {
         pages += 1;
-        return skippingPage([], pages === 200 ? "0" : `k:page-${pages}:7:100000`, ETCD_SCAN.defaultCount);
+        return skippingPage([], pages === 200 ? "0" : `k:page-${pages}:7:100000`, PREFIX_SCAN.defaultCount);
       },
     });
-    const { result } = etcdHook();
+    const { result } = prefixHook();
 
     await act(async () => {
       await result.current.scanAll();
     });
 
     // The cap's own arithmetic, twenty round trips of 500, and not the two hundred of the whole key space.
-    expect(fetchMock.mock.calls.length).toBe(SCAN_ALL_MAX_KEYS / ETCD_SCAN.defaultCount);
+    expect(fetchMock.mock.calls.length).toBe(SCAN_ALL_MAX_KEYS / PREFIX_SCAN.defaultCount);
     expect(result.current.exhausted).toBe(false);
     expect(result.current.stoppedBy).toBe("Stopped after 10,000 keys. Narrow the prefix to walk a smaller key space.");
     expect(result.current.skipped).toEqual({ count: SCAN_ALL_MAX_KEYS, reason: REASON });
@@ -1501,13 +1501,13 @@ describe("a walk in a declared shape", () => {
         return skippingPage(named, pages === 2_000 ? "0" : `k:page-${pages}:7:1000000`, 490);
       },
     });
-    const { result } = etcdHook();
+    const { result } = prefixHook();
 
     await act(async () => {
       await result.current.scanAll();
     });
 
-    expect(fetchMock.mock.calls.length).toBe(SCAN_ALL_MAX_KEYS / ETCD_SCAN.defaultCount);
+    expect(fetchMock.mock.calls.length).toBe(SCAN_ALL_MAX_KEYS / PREFIX_SCAN.defaultCount);
     expect(result.current.scanned).toBe(200);
     expect(result.current.skipped).toEqual({ count: 9_800, reason: REASON });
     expect(result.current.stoppedBy).toBe("Stopped after 10,000 keys. Narrow the prefix to walk a smaller key space.");
@@ -1525,7 +1525,7 @@ describe("a walk in a declared shape", () => {
       ),
     });
     const { result } = renderHook(() =>
-      useKeyScan({ connection: CONNECTION, capability: ETCD_SCAN, pattern: "/registry/pods/" }),
+      useKeyScan({ connection: CONNECTION, capability: PREFIX_SCAN, pattern: "/registry/pods/" }),
     );
 
     await act(async () => {
@@ -1573,7 +1573,7 @@ describe("a walk listed one level at a time", () => {
     totalScope: "none",
     levels: { rootKind: "bucket" },
   } as const;
-  const ETCD_LIKE = {
+  const COUNTED_PREFIX_LIKE = {
     defaultCount: 500,
     maxCount: 1000,
     separator: "/",
@@ -1581,7 +1581,7 @@ describe("a walk listed one level at a time", () => {
     pattern: "prefix",
     totalScope: "walk",
   } as const;
-  const UNCOUNTED_PREFIX_LIKE = { ...ETCD_LIKE, totalScope: "none" } as const;
+  const UNCOUNTED_PREFIX_LIKE = { ...COUNTED_PREFIX_LIKE, totalScope: "none" } as const;
 
   /** A level page, in the shape the route answers with. */
   function levelPage(keys: string[], prefixes: string[], cursor: string): MockFetchResponse {
@@ -1592,8 +1592,8 @@ describe("a walk listed one level at a time", () => {
     return renderHook(() => useKeyScan({ connection: CONNECTION, capability: LEVEL_SCAN, pattern: "" }));
   }
 
-  test("sends no level key and holds no folders under the Redis and etcd declarations and an uncounted prefix walk", async () => {
-    for (const capability of [CAPABILITY, ETCD_LIKE, UNCOUNTED_PREFIX_LIKE]) {
+  test("sends no level key and holds no folders under the Redis declaration, a counted prefix walk and an uncounted prefix walk", async () => {
+    for (const capability of [CAPABILITY, COUNTED_PREFIX_LIKE, UNCOUNTED_PREFIX_LIKE]) {
       const fetchMock = mockGlobalFetch({ "/api/db/keys/scan": page(["a/x", "a:y"], "c1") });
       const { result, unmount } = renderHook(() => useKeyScan({ connection: CONNECTION, capability, pattern: "" }));
 

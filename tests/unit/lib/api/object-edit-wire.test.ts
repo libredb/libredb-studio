@@ -923,9 +923,9 @@ describe("the wire module's import closure stays free of the server", () => {
 });
 
 /**
- * The command arm's two optional fields (etcd spec 3.4, 4.5).
+ * The command arm's two optional fields (#1089 3.4, 4.5).
  *
- * etcd's value edit is one `Txn` whose failure branch reads the key back, so its unit carries
+ * A key-value store's value edit is one `Txn` whose failure branch reads the key back, so its unit carries
  * literal tokens AFTER the payload, `trailing`, and names its payload for the preview's summary,
  * `payloadLabel`, which the dialog otherwise calls "library code". Both are optional, so Redis's
  * unit, which sets neither, is the shape it has always been, and each is held to the rules the

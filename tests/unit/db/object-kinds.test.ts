@@ -122,7 +122,7 @@ describe("declaredKinds", () => {
 });
 
 /**
- * A kind only the Keys panel enumerates (#1089 3.4). etcd declares one, `key`, because the Source tab
+ * A kind only the Keys panel enumerates (#1089 3.4): an engine declares one, `key`, because the Source tab
  * and the guarded edit need a declared kind, while a folder, an inventory listing or a line of plan
  * mode's prompt per key would put key names where the tree and the agent read them. So the kind leaves
  * every walk over all kinds and still resolves by id.
@@ -341,7 +341,7 @@ describe("isCountSampled", () => {
 });
 
 /**
- * A kind whose count and listing are one read (#1089 3.4, 4.7), which etcd's leases, users and roles
+ * A kind whose count and listing are one read (#1089 3.4, 4.7), which a key-value store's leases, users and roles
  * are: the count IS the listing's length, so a refused count is a refused listing.
  */
 describe("kindCountIsListing", () => {

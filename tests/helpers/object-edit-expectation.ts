@@ -15,8 +15,8 @@ import { legacyEngineIds } from "./shipped-engines";
  * declaration whatsoever. When the two disagree, exactly one of them is wrong, and the repair is
  * to the DECLARATION or to the design, never to the census module.
  *
- * The engine and version each pair was measured on: PostgreSQL 18.4 (Debian 18.4-1.pgdg13+1),
- * Trino 476, Redis 8.10.0, etcd 3.7.2.
+ * The engine and version each pair was measured on: PostgreSQL 18.4 (Debian 18.4-1.pgdg13+1), Trino 476 and
+ * Redis 8.10.0; a pair of an engine whose rows later moved into its package is measured there.
  */
 export const EXPECTED_EDITABLE_KINDS: readonly (readonly [DatabaseType, string])[] = Object.freeze(
   legacyEngineIds().flatMap((type) => censusOf(type).editableKinds.map((kind) => [type, kind] as const)),

@@ -1546,7 +1546,7 @@ describe("a panel in a declared shape", () => {
     restoreGlobalFetch();
   });
 
-  const ETCD_SCAN: KeyScanCapability = {
+  const PREFIX_SCAN: KeyScanCapability = {
     defaultCount: 500,
     maxCount: 1000,
     separator: "/",
@@ -1557,7 +1557,7 @@ describe("a panel in a declared shape", () => {
   const REASON = "a key that is not UTF-8 text has no name a row could carry; a typed get shows it in base64.";
 
   /**
-   * An etcd-shaped route: every key under the prefix the body names, in one page, with the walk's own
+   * A prefix walk's route: every key under the prefix the body names, in one page, with the walk's own
    * count as its total. Every body it was sent is kept, so a test can read the prefix it asked for.
    */
   function prefixRoute(keys: readonly string[], extra: Partial<KeyScanPage> = {}) {
@@ -1601,7 +1601,7 @@ describe("a panel in a declared shape", () => {
   test("draws a key that starts with the separator under the / root row, beside a key that has none", async () => {
     const route = prefixRoute(["/apisix/routes/1", "/feature-flag", "k3s/x", "plain"]);
     const fetchMock = mockGlobalFetch({ "/api/db/keys/scan": route.handler });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
 
     await waitFor(() => {
       expect(rows()).toEqual(["/*@0", "k3s/*@0", "plain@0"]);
@@ -1638,7 +1638,7 @@ describe("a panel in a declared shape", () => {
         skipped: { count: 1, reason: REASON },
       }).handler,
     });
-    renderBrowser(ETCD_SCAN, (key) => opened.push(key));
+    renderBrowser(PREFIX_SCAN, (key) => opened.push(key));
     await waitFor(() => {
       expect(rows()).toContain("/*@0");
     });
@@ -1670,7 +1670,7 @@ describe("a panel in a declared shape", () => {
   test("walks the prefix a reader types, with its trailing star dropped, and nothing past it", async () => {
     const route = prefixRoute(["/app/a", "/app/b", "/apple/x"]);
     mockGlobalFetch({ "/api/db/keys/scan": route.handler });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
     await waitFor(() => {
       expect(rows()).toEqual(["/*@0"]);
     });
@@ -1698,7 +1698,7 @@ describe("a panel in a declared shape", () => {
     mockGlobalFetch({
       "/api/db/keys/scan": prefixRoute(["/app/a", "/app/b", "/cfg/x"]).handler,
     });
-    const { rerender } = render(<KeyBrowser connection={CONNECTION} capability={ETCD_SCAN} />);
+    const { rerender } = render(<KeyBrowser connection={CONNECTION} capability={PREFIX_SCAN} />);
     await waitFor(() => {
       expect(progress()).toBe("Scanned 3/3");
     });
@@ -1708,7 +1708,7 @@ describe("a panel in a declared shape", () => {
 
     // A prefix is a position in an ordered range and not a filtered pass, so the word stays and the
     // pair stays a fraction: the scope sentence is what moves.
-    rerender(<KeyBrowser connection={CONNECTION} capability={ETCD_SCAN} request={{ pattern: "/app/" }} />);
+    rerender(<KeyBrowser connection={CONNECTION} capability={PREFIX_SCAN} request={{ pattern: "/app/" }} />);
     await waitFor(() => {
       expect(progress()).toBe("Scanned 2/2");
     });
@@ -1718,7 +1718,7 @@ describe("a panel in a declared shape", () => {
   });
 
   const UNCOUNTED_SCAN: KeyScanCapability = {
-    ...ETCD_SCAN,
+    ...PREFIX_SCAN,
     totalScope: "none",
   };
   const NO_TOTAL = "keys read so far: this engine publishes no key count, so no total is shown";
@@ -1770,7 +1770,7 @@ describe("a panel in a declared shape", () => {
 
   test("words the box, its hint and the filter in the declared shape", async () => {
     mockGlobalFetch({ "/api/db/keys/scan": prefixRoute(["/app/a"]).handler });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
     await waitFor(() => {
       expect(rows()).toEqual(["/*@0"]);
     });
@@ -1819,7 +1819,7 @@ describe("a panel in a declared shape", () => {
     mockGlobalFetch({
       "/api/db/keys/scan": prefixRoute(["/apisix/routes/1", "/apisix/plugins", "k3s/x"]).handler,
     });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
     await waitFor(() => {
       expect(rows()).toEqual(["/*@0", "k3s/*@0"]);
     });
@@ -1851,7 +1851,7 @@ describe("a panel in a declared shape", () => {
         },
       },
     });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
     await waitFor(() => {
       expect(rows()).toEqual(["/*@0"]);
     });
@@ -1882,7 +1882,7 @@ describe("a panel in a declared shape", () => {
           : { json: { keys: ["/a/*/y"], cursor: "0", total: 2, types: {} } };
       },
     });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
     await waitFor(() => {
       expect(rows()).toEqual(["/*@0"]);
     });
@@ -1913,7 +1913,7 @@ describe("a panel in a declared shape", () => {
         },
       },
     });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
 
     await waitFor(() => {
       expect(screen.getByTestId("key-browser-held").textContent).toContain(
@@ -1946,7 +1946,7 @@ describe("a panel in a declared shape", () => {
         skipped: { count: 1234, reason: REASON },
       }).handler,
     });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
 
     await waitFor(() => {
       expect(screen.getByTestId("key-browser-skipped").textContent).toBe(`1,234 keys left out of this walk: ${REASON}`);
@@ -1969,7 +1969,7 @@ describe("a panel in a declared shape", () => {
         },
       }).handler,
     });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
 
     await waitFor(() => {
       expect(screen.getByTestId("key-browser-read-outcome").textContent).toBe(
@@ -1987,7 +1987,7 @@ describe("a panel in a declared shape", () => {
         },
       }).handler,
     });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
 
     await waitFor(() => {
       expect(screen.getByTestId("key-browser-read-outcome").textContent).toBe(
@@ -2012,7 +2012,7 @@ describe("a panel in a declared shape", () => {
         },
       }).handler,
     });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
 
     await waitFor(() => {
       expect(screen.getByTestId("key-browser-read-outcome")).toBeDefined();
@@ -2033,7 +2033,7 @@ describe("a panel in a declared shape", () => {
         },
       }).handler,
     });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
 
     await waitFor(() => {
       const block = screen.getByTestId("key-browser-read-outcome");
@@ -2046,12 +2046,12 @@ describe("a panel in a declared shape", () => {
 
   /**
    * The regression this pins is for every OTHER engine. The field never clears itself on a page that omits
-   * it, by design, so without `reset()` clearing it a Redis or etcd panel would keep standing an MQTT
+   * it, by design, so without `reset()` clearing it a Redis or prefix walk panel would keep standing an MQTT
    * sentence about a read it never performed.
    */
   test("an engine that answers nothing draws no line at all", async () => {
     mockGlobalFetch({ "/api/db/keys/scan": prefixRoute(["/app/a"]).handler });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
 
     await waitFor(() => {
       expect(rows().length).toBeGreaterThan(0);
@@ -2078,14 +2078,14 @@ describe("a panel in a declared shape", () => {
         },
       }).handler,
     });
-    const view = render(<KeyBrowser connection={CONNECTION} capability={ETCD_SCAN} />);
+    const view = render(<KeyBrowser connection={CONNECTION} capability={PREFIX_SCAN} />);
     await waitFor(() => {
       expect(screen.getByTestId("key-browser-read-outcome")).toBeDefined();
     });
 
     // The same panel, a different connection, and an engine whose page carries no outcome at all.
     mockGlobalFetch({ "/api/db/keys/scan": prefixRoute(["/other/a"]).handler });
-    view.rerender(<KeyBrowser connection={{ ...CONNECTION, id: "another-connection" }} capability={ETCD_SCAN} />);
+    view.rerender(<KeyBrowser connection={{ ...CONNECTION, id: "another-connection" }} capability={PREFIX_SCAN} />);
 
     await waitFor(() => {
       expect(screen.queryByTestId("key-browser-read-outcome")).toBeNull();
@@ -2093,14 +2093,14 @@ describe("a panel in a declared shape", () => {
   });
 
   test("reads a row's type by the key's full name in the declared separator", async () => {
-    // etcd describes no types, but the panel's contract is the engine's: a page's type map is keyed by
+    // A prefix walk describes no types, but the panel's contract is the engine's: a page's type map is keyed by
     // the key's full name, and a row looks its own up by the same join its activation hands over.
     mockGlobalFetch({
       "/api/db/keys/scan": prefixRoute(["/app/cfg", "/app/x/y"], {
         types: { "/app/cfg": "text", "/app/x/y": "json" },
       }).handler,
     });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
     await waitFor(() => {
       expect(rows()).toEqual(["/*@0"]);
     });
@@ -2122,7 +2122,7 @@ describe("a panel in a declared shape", () => {
     mockGlobalFetch({
       "/api/db/keys/scan": prefixRoute(["/app", "/app/cfg"]).handler,
     });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
     await waitFor(() => {
       expect(rows()).toEqual(["/*@0"]);
     });
@@ -2137,7 +2137,7 @@ describe("a panel in a declared shape", () => {
 
   test("draws no skipped line for a walk whose pages left nothing out", async () => {
     mockGlobalFetch({ "/api/db/keys/scan": prefixRoute(["/app/a"]).handler });
-    renderBrowser(ETCD_SCAN);
+    renderBrowser(PREFIX_SCAN);
     await waitFor(() => {
       expect(rows()).toEqual(["/*@0"]);
     });
@@ -2189,7 +2189,7 @@ describe("a panel listed one level at a time", () => {
    * An in-memory key space that answers a LEVEL body as an object store does: the keys directly under
    * the pattern and the folder prefixes one `/` deeper, merged in byte order, `pageSize` entries a page
    * (never more than the body's `count`), with cursor `"i:<n>"` or `"0"`. A body without `level` is
-   * answered as the etcd-shaped double above answers it. Every body is kept, in order.
+   * answered as the prefix walk's double above answers it. Every body is kept, in order.
    */
   /** `types` is the page's own type map, which the panel draws in the row's right-hand column. */
   function levelRoute(keys: readonly string[], pageSize: number, options: { types?: Record<string, string> } = {}) {
@@ -2603,7 +2603,7 @@ describe("a panel listed one level at a time", () => {
     expect(badgeCell("a/").getAttribute("title")).toBe("2 entries listed in this folder");
   });
 
-  const ETCD_LIKE: KeyScanCapability = {
+  const COUNTED_PREFIX_LIKE: KeyScanCapability = {
     defaultCount: 500,
     maxCount: 1000,
     separator: "/",
@@ -2611,7 +2611,7 @@ describe("a panel listed one level at a time", () => {
     pattern: "prefix",
     totalScope: "walk",
   };
-  const UNCOUNTED_PREFIX_LIKE: KeyScanCapability = { ...ETCD_LIKE, totalScope: "none" };
+  const UNCOUNTED_PREFIX_LIKE: KeyScanCapability = { ...COUNTED_PREFIX_LIKE, totalScope: "none" };
 
   /** Text that only a level panel draws (Keys panel levels, spec 3.6); today's panel must carry none of it. */
   const LEVEL_TEXT = [
@@ -2641,7 +2641,7 @@ describe("a panel listed one level at a time", () => {
     throw new Error("a folder of the key tree did not open");
   }
 
-  test("draws none of the level wording, and no top-level row, for Redis, etcd and an uncounted prefix walk", async () => {
+  test("draws none of the level wording, and no top-level row, for Redis, a counted prefix walk and an uncounted prefix walk", async () => {
     const shapes: ReadonlyArray<{
       readonly capability: KeyScanCapability;
       readonly keys: string[];
@@ -2651,7 +2651,7 @@ describe("a panel listed one level at a time", () => {
         keys: ["app:cache:user:1", "app:cache:user:2", "app:env", "queue:jobs:1"],
       },
       {
-        capability: ETCD_LIKE,
+        capability: COUNTED_PREFIX_LIKE,
         keys: ["/apisix/routes/1", "/apisix/routes/2", "/app/cfg", "k3s/x/y"],
       },
       {
@@ -2715,7 +2715,7 @@ describe("a panel listed one level at a time", () => {
     restoreGlobalFetch();
 
     // Today's words, on every engine without levels, and no filter box while nothing is held.
-    for (const capability of [CAPABILITY, ETCD_LIKE, UNCOUNTED_PREFIX_LIKE]) {
+    for (const capability of [CAPABILITY, COUNTED_PREFIX_LIKE, UNCOUNTED_PREFIX_LIKE]) {
       mockGlobalFetch({ "/api/db/keys/scan": page(["a/x", "a:y"], "7", 2) });
       const today = render(<KeyBrowser connection={CONNECTION} capability={capability} />);
       // oxlint-disable-next-line no-await-in-loop -- one declaration at a time: each owns the global fetch mock.
@@ -3013,7 +3013,7 @@ describe("a panel listed one level at a time", () => {
       expect(rows()).toContain("0/@1");
     });
 
-    view.rerender(<KeyBrowser connection={{ ...CONNECTION, id: "etcd-2" }} capability={ETCD_LIKE} />);
+    view.rerender(<KeyBrowser connection={{ ...CONNECTION, id: "prefix-walk-2" }} capability={COUNTED_PREFIX_LIKE} />);
     await waitFor(() => {
       expect(route.seen.at(-1)).not.toHaveProperty("level");
     });
@@ -3212,7 +3212,7 @@ describe("a panel listed one level at a time", () => {
     expect(loadMoreRows().map((row) => row.style.paddingLeft)).toEqual(["8px"]);
   });
 
-  test("a twisty pressed under a filter still opens the folder for Redis, etcd and an uncounted prefix walk, asking for nothing", async () => {
+  test("a twisty pressed under a filter still opens the folder for Redis, a counted prefix walk and an uncounted prefix walk, asking for nothing", async () => {
     const shapes: ReadonlyArray<{
       readonly capability: KeyScanCapability;
       readonly keys: string[];
@@ -3223,7 +3223,7 @@ describe("a panel listed one level at a time", () => {
         keys: ["app:cache:ttl", "app:env"],
         folder: "app:*",
       },
-      { capability: ETCD_LIKE, keys: ["app/cfg", "app/env"], folder: "app/*" },
+      { capability: COUNTED_PREFIX_LIKE, keys: ["app/cfg", "app/env"], folder: "app/*" },
       { capability: UNCOUNTED_PREFIX_LIKE, keys: ["app/cfg", "app/env"], folder: "app/*" },
     ];
     for (const { capability, keys, folder } of shapes) {

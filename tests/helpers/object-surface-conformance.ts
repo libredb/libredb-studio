@@ -1255,11 +1255,11 @@ async function assertSourceSurface(
 }
 
 /**
- * The one language a source part may carry in place of its kind's declared `sourceLanguage` (etcd spec
+ * The one language a source part may carry in place of its kind's declared `sourceLanguage` (#1089
  * 4.4, R13 D11): Monaco's own `plaintext`, for a part whose text is not in the declared language.
  *
- * etcd's `key` kind declares `json` and answers a value that is not JSON as `plaintext`, so a text value
- * is shown as text and never drawn with JSON diagnostics. Exactly one id, so every other part is still
+ * A key kind that declares `json` and answers a value that is not JSON as `plaintext`, so a text value is
+ * shown as text and never drawn with JSON diagnostics. Exactly one id, so every other part is still
  * held to its kind's declaration. `tests/isolated/monaco-language-ids.test.ts` reads it out of the
  * installed editor's core, where Monaco registers it outside the two sets that census reads for the
  * declared languages, and holds this constant to that reading.

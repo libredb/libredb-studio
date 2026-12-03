@@ -42,8 +42,8 @@ const pagedStatement = (type: BundledEngineId): string =>
  * - `false` for `mongodb` and `redis`, which pin `offset` to 0 and return the statement
  *   untouched, and for `prometheus` (#1085), declared the same way before its provider
  *   existed: an instant query has no row offset, and the provider bounds series itself.
- * - `false` for `etcd` (#1089), whose own `prepareQuery` pins the command it is given: a command
- *   carries its own `--limit`, and no offset can page it.
+ * - `false` for an engine whose own `prepareQuery` pins the command it is given: a command carries its own
+ *   `--limit`, and no offset can page it.
  * - `false` for `firestore`, whose own `prepareQuery` hands the statement on with `offset: 0`: a page is the statement's
  *   own `.limit(n)` and `.startAfter(...)`, and no offset of the route's can ask Firestore for the next one.
  * - `false` for `neo4j`, whose `prepareQuery` (`GraphBaseProvider`) hands the statement on untouched:
@@ -175,8 +175,8 @@ describe("supportsResultPagination (#816)", () => {
       // and their previews did not grow; the assertion is that the limiter still does not
       // rewrite them, because a rewrite is what would silently replace their own bound.
       // Prometheus (#1085) joins them with the metric selector its generator writes, which
-      // its own `prepareQuery` hands on untouched as well, and etcd
-      // (#1089) with the `get` its generator writes, `--limit` included, which its own `prepareQuery` pins.
+      // its own `prepareQuery` hands on untouched as well, and a command-line engine with the `get` its
+      // generator writes, `--limit` included, which its own `prepareQuery` pins.
       // S3 with the `preview s3://app/orders` its generator writes, which its own `prepareQuery`
       // hands on untouched with `wasLimited: false`: the console bounds a preview itself.
       expect(pageOne.prepared.query).toBe(generated);
@@ -224,7 +224,7 @@ describe("supportsResultPagination (#816)", () => {
         return;
       }
 
-      // MongoDB, Redis, LibreDB, Prometheus, etcd and Neo4j: no refusal, so the only thing that keeps criterion 3 is the
+      // MongoDB, Redis, LibreDB, Prometheus, the command-line engines and Neo4j: no refusal, so the only thing that keeps criterion 3 is the
       // flag. Pin what they really do, so a provider that starts applying the offset is a
       // failure here rather than a flag left false for an engine that outgrew it.
       expect(pageTwo.prepared.wasLimited).toBe(false);

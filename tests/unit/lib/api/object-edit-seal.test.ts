@@ -274,10 +274,10 @@ describe("the plan digest", () => {
   });
 
   /**
-   * The command arm's two optional fields (etcd spec 3.4, 4.5), sealed by the walk as it stands.
+   * The command arm's two optional fields (#1089 3.4, 4.5), sealed by the walk as it stands.
    *
-   * The walk sorts and descends into every own key of the unit, so `trailing`, whose tokens etcd
-   * receives, and `payloadLabel`, which names the payload in the preview, are leaves with no change
+   * The walk sorts and descends into every own key of the unit, so `trailing`, whose tokens the provider's
+   * grammar reads, and `payloadLabel`, which names the payload in the preview, are leaves with no change
    * to it, and `planVersion` stays 1. This proves that over the leaves the walk itself reports, so
    * a later walk driven from a fixed key list that forgets either field fails here by name.
    */

@@ -160,7 +160,7 @@ describe("useConnectionAdapter", () => {
   });
 
   /**
-   * etcd spec 3.4 and E13, on the embedded shell: a host's object may carry the readable ranges of
+   * #1089 3.4 and E13, on the embedded shell: a host's object may carry the readable ranges of
    * a user who is not root, and a piece can be a single key. The schema keeps the host's array for
    * the two generators, and `schemaContext`, which the AI panels post to the model, leaves it out.
    */

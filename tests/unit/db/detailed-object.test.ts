@@ -178,7 +178,7 @@ describe("detailedObjects", () => {
   });
 
   /**
-   * A group's readable ranges (etcd spec 3.4, 4.7). The two browser-side generators read them off
+   * A group's readable ranges (#1089 3.4, 4.7). The two browser-side generators read them off
    * the schema entry this join builds, so the provider's own array is carried, and the key is left
    * out entirely where the provider set none, which is every object whose range the connection may
    * read whole.
@@ -199,7 +199,7 @@ describe("detailedObjects", () => {
 });
 
 /**
- * The schema as the AI panels are handed it (etcd spec 3.4, E13).
+ * The schema as the AI panels are handed it (#1089 3.4, E13).
  *
  * `detailedObjects` carries a group's readable ranges for the two generators, and those ranges are
  * the connection's own grants, which can name a key. `schemaContext` is posted to the model by the

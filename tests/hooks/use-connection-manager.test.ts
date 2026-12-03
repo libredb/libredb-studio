@@ -535,7 +535,7 @@ describe("useConnectionManager", () => {
   });
 
   /**
-   * etcd spec 3.4 and E13: a group's readable ranges are the connection's own grants, and a piece
+   * #1089 3.4 and E13: a group's readable ranges are the connection's own grants, and a piece
    * can be a single key. The schema keeps them, because the two generators read them off the
    * schema entry, and `schemaContext` is what the AI panels post to the model, so it is the same
    * JSON with the ranges left out.

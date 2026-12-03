@@ -8,10 +8,12 @@
  * read the declared dialect again would write that dialect's text where the language's statement stands.
  */
 import { describe, expect, test } from "bun:test";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import { dialectGeneratorRefusal } from "@/lib/db/query-generators";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 import type { ColumnSchema } from "@/lib/types";
-import { generatorEngine } from "../../helpers/generator-engine";
+import { bundledGeneratorCatalog, generatorEngine } from "../../helpers/generator-engine";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
@@ -31,13 +33,32 @@ function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabi
 
 const COLUMNS: ColumnSchema[] = [{ name: "id", type: "int", nullable: false, isPrimary: true }];
 
+/**
+ * Every bundled engine whose catalog entry states a dialect Studio's own generator functions write: a dialect row
+ * stating no request templates and naming no request functions, under a name Studio holds generators for. Read at run
+ * time from the browser's copy of the bundled catalog, so no engine is named here.
+ *
+ * @throws {Error} Where the bundled catalog serves no such engine, so a row over the list never passes vacuously.
+ */
+function studioWrittenDialectEngines(): readonly { readonly engine: ClientEngine; readonly dialect: string }[] {
+  const written = bundledGeneratorCatalog().engines.flatMap((engine) => {
+    const { queryDialect, dialect } = engine.client.editor;
+    if (queryDialect === null || dialect === null) return [];
+    if (dialect.generators !== null || dialect.requestFunctions !== undefined) return [];
+    return dialectGeneratorRefusal(engine) === null ? [{ engine, dialect: queryDialect }] : [];
+  });
+  if (written.length === 0) throw new Error("the bundled catalog serves no engine whose dialect Studio writes");
+  return written;
+}
+
 describe("an address with no segments", () => {
   test("is refused before any dialect spells it, by both generators, for every dialect", () => {
     // The bundled dialects, and the planted editor engine's own dialect, whose row writes through request templates.
     const planted = plantedEditorEngine();
     const engines = [
-      ...(["libredb", "etcd"] as const).map(
-        (dialect) => [generatorEngine(dialect), makeCaps({ queryDialect: dialect })] as const,
+      ...studioWrittenDialectEngines().map(
+        ({ engine, dialect }) =>
+          [engine, makeCaps({ queryDialect: dialect as ProviderCapabilities["queryDialect"] })] as const,
       ),
       [planted.engine, planted.capabilities] as const,
     ];
@@ -76,9 +97,11 @@ describe("a host declaring a dialect this release has no record for", () => {
 describe("a host declaring a dialect that is not a string", () => {
   test("gets the statement its language gives and never throws, as before the registry", () => {
     // The dialect is read from the engine's catalog entry, never from these capabilities. A generator that read the
-    // declared dialect by an own-key lookup would coerce `["etcd"]` to `etcd` and write etcd's read where MongoDB's
-    // document stands, which this row turns red (measured by such a mutant on the dispatch of `generateTableQuery`).
-    for (const dialect of [{ toString: 0 }, ["etcd"], 42, true]) {
+    // declared dialect by an own-key lookup would coerce a one-name array to that dialect and write its read where
+    // MongoDB's document stands, which this row turns red (measured by such a mutant on the dispatch of
+    // `generateTableQuery`).
+    const [firstWritten] = studioWrittenDialectEngines();
+    for (const dialect of [{ toString: 0 }, [firstWritten?.dialect], 42, true]) {
       const caps = makeCaps({ queryDialect: dialect as unknown as ProviderCapabilities["queryDialect"] });
       expect(JSON.parse(generateTableQuery(["orders"], generatorEngine("mongodb"), caps, COLUMNS))).toEqual({
         collection: "orders",

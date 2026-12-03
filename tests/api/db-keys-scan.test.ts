@@ -24,7 +24,6 @@ import { redactRecordStatement } from "@/lib/query-events/redact";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import type { QueryEventSinkState } from "@/lib/query-events/sink";
 import type { DatabaseProvider, KeyScanOptions, KeyScanPage } from "@/lib/db/types";
-import { ETCD_KEY_SCAN } from "@/lib/db/providers/keyvalue/etcd/key-scan";
 import {
   DatabaseError,
   DatabaseConfigError,
@@ -366,11 +365,11 @@ describe("POST /api/db/keys/scan", () => {
 });
 
 /**
- * The route in a declared shape (spec 3.4, 4.6): an etcd-shaped provider walks a byte-ordered key
+ * The route in a declared shape (spec 3.4, 4.6): a prefix walk's provider walks a byte-ordered key
  * space with an opaque cursor and a literal prefix, and names no database in it.
  */
 describe("POST /api/db/keys/scan in a declared shape", () => {
-  const ETCD_SCAN = {
+  const PREFIX_SCAN = {
     defaultCount: 500,
     maxCount: 1000,
     separator: "/",
@@ -378,7 +377,7 @@ describe("POST /api/db/keys/scan in a declared shape", () => {
     pattern: "prefix",
     totalScope: "walk",
   } as const;
-  const ETCD_PAGE: KeyScanPage = {
+  const PREFIX_PAGE: KeyScanPage = {
     keys: ["/app/a"],
     cursor: "k:L2FwcC9i:12:9",
     total: 9,
@@ -386,22 +385,25 @@ describe("POST /api/db/keys/scan in a declared shape", () => {
     skipped: { count: 1, reason: "a key that is not UTF-8 text has no name a row could carry." },
   };
 
-  /** An etcd-shaped provider: the walk declared in its shape, and no container level (spec 4.1). */
+  /** A prefix walk's provider: the walk declared in its shape, and no container level (spec 4.1). */
   function prefixProvider(walk: (options: KeyScanOptions) => Promise<KeyScanPage>): DatabaseProvider {
-    const provider = createMockProvider({ type: "etcd", capabilities: { keyScan: ETCD_SCAN, containerLevels: [] } });
+    const provider = createMockProvider({
+      type: STAND_IN,
+      capabilities: { keyScan: PREFIX_SCAN, containerLevels: [] },
+    });
     provider.scanKeysPage = mock(walk);
     return provider;
   }
 
   test("forwards an opaque cursor exactly as the previous page wrote it", async () => {
-    const walk = mock(async () => ETCD_PAGE);
+    const walk = mock(async () => PREFIX_PAGE);
     activeProvider = prefixProvider(walk);
 
     const { status, body } = await post<KeyScanPage>({ cursor: "k:L2FwcC9i:12:9" });
 
     expect(status).toBe(200);
     // The page travels as the provider answered it, `skipped` included.
-    expect(body).toEqual(ETCD_PAGE);
+    expect(body).toEqual(PREFIX_PAGE);
     expect(walk).toHaveBeenLastCalledWith({
       cursor: "k:L2FwcC9i:12:9",
       pattern: undefined,
@@ -418,11 +420,11 @@ describe("POST /api/db/keys/scan in a declared shape", () => {
   });
 
   test('passes a page through with total 0 for a declaration whose totalScope is "none"', async () => {
-    const uncountedScan = { ...ETCD_SCAN, totalScope: "none" } as const;
+    const uncountedScan = { ...PREFIX_SCAN, totalScope: "none" } as const;
     const uncountedPage: KeyScanPage = { keys: ["/app/a", "/app/b"], cursor: "k:L2FwcC9i:h", total: 0, types: {} };
     const walk = mock(async () => uncountedPage);
     const provider = createMockProvider({
-      type: "etcd",
+      type: STAND_IN,
       capabilities: { keyScan: uncountedScan, containerLevels: [] },
     });
     provider.scanKeysPage = mock(walk);
@@ -471,7 +473,7 @@ describe("POST /api/db/keys/scan in a declared shape", () => {
   });
 
   test("refuses an opaque cursor that is not a non-empty string", async () => {
-    activeProvider = prefixProvider(async () => ETCD_PAGE);
+    activeProvider = prefixProvider(async () => PREFIX_PAGE);
 
     for (const cursor of ["", 17, null, true]) {
       const { status, body } = await post({ cursor });
@@ -481,7 +483,7 @@ describe("POST /api/db/keys/scan in a declared shape", () => {
   });
 
   test("forwards a prefix as typed, untrimmed and unescaped", async () => {
-    const walk = mock(async () => ETCD_PAGE);
+    const walk = mock(async () => PREFIX_PAGE);
     activeProvider = prefixProvider(walk);
 
     // Review Focus 1: a space at either end, both quotes, a newline, `#`, `$`, a glob metacharacter and
@@ -493,7 +495,7 @@ describe("POST /api/db/keys/scan in a declared shape", () => {
   });
 
   test("refuses an empty prefix or one that is not a string", async () => {
-    activeProvider = prefixProvider(async () => ETCD_PAGE);
+    activeProvider = prefixProvider(async () => PREFIX_PAGE);
 
     for (const pattern of ["", 5, null]) {
       const { status, body } = await post({ pattern });
@@ -503,14 +505,14 @@ describe("POST /api/db/keys/scan in a declared shape", () => {
   });
 
   test("refuses a database on an engine that walks one key space, in this route's own words", async () => {
-    const walk = mock(async () => ETCD_PAGE);
+    const walk = mock(async () => PREFIX_PAGE);
     activeProvider = prefixProvider(walk);
 
     for (const database of [0, 3]) {
       const { status, body } = await post({ database });
       expect({ database, status }).toEqual({ database, status: 400 });
       expect(body.error).toBe(
-        'etcd walks one key space and declares no database level: "database" names the numbered database to walk, and this engine has none to name',
+        `${STAND_IN} walks one key space and declares no database level: "database" names the numbered database to walk, and this engine has none to name`,
       );
     }
     // Refused before the walk: no page is read for a question the engine cannot answer.
@@ -518,14 +520,14 @@ describe("POST /api/db/keys/scan in a declared shape", () => {
   });
 
   test("refuses a database on a one-key-space engine in the database's words even beside a bad level", async () => {
-    const walk = mock(async () => ETCD_PAGE);
+    const walk = mock(async () => PREFIX_PAGE);
     activeProvider = prefixProvider(walk);
 
     // The answer this request had before "level" existed: a level field must not reorder the refusals.
     const { status, body } = await post({ database: 0, level: false });
     expect(status).toBe(400);
     expect(body.error).toBe(
-      'etcd walks one key space and declares no database level: "database" names the numbered database to walk, and this engine has none to name',
+      `${STAND_IN} walks one key space and declares no database level: "database" names the numbered database to walk, and this engine has none to name`,
     );
     expect(walk).not.toHaveBeenCalled();
   });
@@ -547,7 +549,7 @@ describe("POST /api/db/keys/scan for one level", () => {
     totalScope: "none",
     levels: { rootKind: "bucket" },
   } as const;
-  const ETCD_LIKE = {
+  const COUNTED_PREFIX_WALK = {
     defaultCount: 500,
     maxCount: 1000,
     separator: "/",
@@ -587,15 +589,15 @@ describe("POST /api/db/keys/scan for one level", () => {
     return call[0] as Record<string, unknown>;
   }
 
-  test("forwards exactly today's four keys, with no level key, to the shipped etcd walk, an uncounted prefix walk and a walk with a database level", async () => {
+  test("forwards exactly today's four keys, with no level key, to a counted prefix walk, an uncounted prefix walk and a walk with a database level", async () => {
     const shapes = [
       {
         type: STAND_IN,
-        // A walk declared inline in its capabilities beside a database level. etcd's is the shipped one.
+        // A walk declared inline in its capabilities beside a database level.
         keyScan: { defaultCount: 500, maxCount: 1000 },
         containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
       },
-      { type: "etcd", keyScan: ETCD_KEY_SCAN, containerLevels: [] },
+      { type: STAND_IN, keyScan: COUNTED_PREFIX_WALK, containerLevels: [] },
       { type: STAND_IN, keyScan: UNCOUNTED_PREFIX_WALK, containerLevels: [] },
     ] as const;
     for (const shape of shapes) {
@@ -669,16 +671,16 @@ describe("POST /api/db/keys/scan for one level", () => {
       `${STAND_IN} declares no folder listing: its walk pages keys only, so "level" has nothing to ask for`,
     );
 
-    const etcdWalk = mock<(options: KeyScanOptions) => Promise<KeyScanPage>>(async () => PAGE);
-    activeProvider = levelProvider(etcdWalk, ETCD_LIKE, "etcd");
-    const etcd = await post({ level: true });
-    expect(etcd.status).toBe(400);
-    expect(etcd.body.error).toBe(
-      'etcd declares no folder listing: its walk pages keys only, so "level" has nothing to ask for',
+    const prefixWalk = mock<(options: KeyScanOptions) => Promise<KeyScanPage>>(async () => PAGE);
+    activeProvider = levelProvider(prefixWalk, COUNTED_PREFIX_WALK, STAND_IN);
+    const prefix = await post({ level: true });
+    expect(prefix.status).toBe(400);
+    expect(prefix.body.error).toBe(
+      `${STAND_IN} declares no folder listing: its walk pages keys only, so "level" has nothing to ask for`,
     );
 
     expect(keysWalk).not.toHaveBeenCalled();
-    expect(etcdWalk).not.toHaveBeenCalled();
+    expect(prefixWalk).not.toHaveBeenCalled();
   });
 
   test("answers 500 for levels declared on a walk that is not an uncounted prefix walk, on every request", async () => {
