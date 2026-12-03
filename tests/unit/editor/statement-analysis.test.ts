@@ -100,11 +100,8 @@ const refuse = (statement: string, start: number, end: number, refusal: string):
 const TWO = "SELECT 1;\nDELETE FROM t;";
 const NESTED = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
 const NOTE = "SELECT 1;\n-- note";
-const REDIS_TWO = "GET a\nDEL b";
 const ETCD_EVERY_KEY = "del '' --prefix";
 const ORDERS_ETCD = "orders-etcd";
-const REDIS_SECOND_COMMAND =
-  'Line 2 holds a second command, which begins with "DEL": each line is one Redis command, and Studio runs one command per run. Select the line to run it, and the editor sends the selection. A command continues onto the next line only inside a quoted argument or an unfinished JSON command.';
 const KUBECTL_DELETE =
   "kubectl delete is refused: it is not read-only, and this console only reads the cluster. Nothing was sent.";
 
@@ -234,7 +231,6 @@ const CASES: readonly Case[] = [
   { id: "N4", type: "postgres", text: "", ...at(0), expected: NOTHING },
   { id: "N5", type: "postgres", text: "    ", ...at(2), expected: NOTHING },
   { id: "N6", type: "postgres", text: NOTE, ...selected(0, 17), expected: run(NOTE, 0, 17, "multi-query") },
-  { id: "N7", type: "redis", text: "# note", ...at(6), expected: run("# note", 0, 6) },
 
   // 5.3 Write detection.
   {
@@ -331,10 +327,6 @@ const CASES: readonly Case[] = [
   },
 
   // 5.4 Engines whose text is not SQL.
-  { id: "C1", type: "redis", text: "SET k 'a;b'", ...at(6), expected: confirm("SET k 'a;b'", 0, 11) },
-  { id: "C2", type: "redis", text: "GET a", ...at(4), expected: run("GET a", 0, 5) },
-  { id: "C3", type: "redis", text: REDIS_TWO, ...at(10), expected: refuse(REDIS_TWO, 0, 11, REDIS_SECOND_COMMAND) },
-  { id: "C4", type: "redis", text: REDIS_TWO, ...selected(6, 11), expected: confirm("DEL b", 6, 11) },
   {
     id: "C5",
     type: "kubernetes",
@@ -476,12 +468,13 @@ function inputOf(c: Case): StatementAnalysisInput {
 }
 
 describe("analyzeStatement", () => {
-  test("the table holds the 62 cases of section 5 that are not about HTTP, each id once", () => {
+  test("the table holds the 57 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
     // W15, a trigger body, runs on a package engine whose grammar reads one (the describe "analyzeStatement of a
-    // package engine's reading").
+    // package engine's reading"). The five cases that are one engine's own (N7, C1, C2, C3, C4) run in that engine's
+    // own statement-analysis test under tests/unit/db/, which its switch removes with it.
     const ids = [...CASES.map((c) => c.id), "W15"];
-    expect(ids.length).toBe(62);
-    expect(new Set(ids).size).toBe(62);
+    expect(ids.length).toBe(57);
+    expect(new Set(ids).size).toBe(57);
   });
 
   test.each(ALL_CASES.map((c) => [c.id, c] as const))("%s", (_id, c) => {

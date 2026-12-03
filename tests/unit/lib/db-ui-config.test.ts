@@ -134,7 +134,6 @@ describe("db-ui-config", () => {
       expect(getDBConfig("postgres").label).toBe("PostgreSQL");
       expect(getDBConfig("postgres").defaultPort).toBe("5432");
       expect(getDBConfig("mysql").defaultPort).toBe("3306");
-      expect(getDBConfig("redis").defaultPort).toBe("6379");
       expect(getDBConfig("mssql").label).toBe("SQL Server");
     });
 
@@ -390,7 +389,6 @@ describe("db-ui-config", () => {
       expect(isFileBased(getDBConfig("postgres"))).toBe(false);
       expect(isFileBased(getDBConfig("mysql"))).toBe(false);
       expect(isFileBased(getDBConfig("mongodb"))).toBe(false);
-      expect(isFileBased(getDBConfig("redis"))).toBe(false);
       expect(isFileBased(getDBConfig("oracle"))).toBe(false);
       expect(isFileBased(getDBConfig("mssql"))).toBe(false);
       expect(isFileBased(getDBConfig("couchbase"))).toBe(false);
@@ -410,11 +408,11 @@ describe("db-ui-config", () => {
     that needed it, and nothing fails - the connection simply acts as a principal the user
     did not choose.
 
-    That is not hypothetical. #502 taught `RedisProvider.connect()` to pass `config.user` to
-    ioredis as `username`, measured on both arms against `redis:latest` (without it
-    `ACL WHOAMI` answered `default` and a restricted principal reported full health). The
-    repair was correct and unreachable: `redis` did not name `user` here, so the form threw
-    the value away before the provider could ever see it.
+    That is not hypothetical. #502 taught an engine's provider to pass `config.user` to its
+    driver as the user name, measured on both arms against the engine's server (without it
+    the server answered as its default user and a restricted principal reported full
+    health). The repair was correct and unreachable: the list did not name `user`, so the
+    form threw the value away before the provider could ever see it.
 
     These tests derive the answer rather than restating the table: the factory says which
     module implements each type-id, and the module (with its directory siblings, for the
@@ -436,7 +434,7 @@ describe("db-ui-config", () => {
   describe("the write list names every addressing field its provider reads", () => {
     const ROWS = legacyProviderRows();
 
-    /** The entry module the legacy provider index names for `type`, under the provider directory: `keyvalue/redis`. */
+    /** The entry module the legacy provider index names for `type`, under the provider directory: `sql/postgres`. */
     const moduleForType = (type: DatabaseType): string => {
       const row = ROWS.find(({ id }) => id === type);
       if (row === undefined) throw new Error(`the legacy provider index names no module for ${type}`);
@@ -505,10 +503,6 @@ describe("db-ui-config", () => {
           expect(takesConnectionField(type, "user")).toBe(true);
           expect(takesConnectionField(type, "database")).toBe(false);
         }
-
-        // Redis takes both, which is the fix this round made.
-        expect(takesConnectionField("redis", "user")).toBe(true);
-        expect(takesConnectionField("redis", "database")).toBe(true);
       });
 
       test("agrees with the list it reads, for every type and every field", () => {
@@ -532,13 +526,6 @@ describe("db-ui-config", () => {
           }
         }
       });
-    });
-
-    test("redis names the ACL user, because its provider authenticates with it", () => {
-      // Pinned by name as well as by the rule above: this is the one the rule was written
-      // for, and a rule can be weakened by a future edit without anyone noticing which
-      // case it existed to catch.
-      expect(getDBConfig("redis").connectionFields).toContain("user");
     });
   });
 

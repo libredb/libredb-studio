@@ -408,7 +408,6 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
   test.each([
     ["postgres", "schema"],
     ["trino", "serviceName"],
-    ["redis", "serviceName"],
     ["etcd", "database"],
   ] as const)(
     "the seal framed on the provider's copy equals the one framed on providerConnection of the record, for a %s record with %s, which its engine does not receive",

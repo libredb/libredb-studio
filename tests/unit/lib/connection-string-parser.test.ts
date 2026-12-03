@@ -331,48 +331,6 @@ describe("parseConnectionString", () => {
     });
   });
 
-  // ── Redis ───────────────────────────────────────────────────────────────
-
-  describe("redis:// and rediss:// URLs", () => {
-    test("parses redis URL", () => {
-      const result = parseConnectionString("redis://default:secret@redis-host:6379/0");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("redis");
-      expect(result!.host).toBe("redis-host");
-      expect(result!.port).toBe("6379");
-      expect(result!.user).toBe("default");
-      expect(result!.password).toBe("secret");
-      expect(result!.database).toBe("0");
-    });
-
-    test("parses rediss (TLS) URL", () => {
-      const result = parseConnectionString("rediss://user:pass@tls-host:6380/1");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("redis");
-      expect(result!.host).toBe("tls-host");
-      expect(result!.port).toBe("6380");
-    });
-
-    test("uses default port 6379 when omitted", () => {
-      const result = parseConnectionString("redis://host/0");
-      expect(result!.port).toBe("6379");
-    });
-
-    // rediss:// IS the transport, exactly as https:// is for ClickHouse: ioredis only
-    // negotiates TLS when a `tls` option is present, and that option is built from
-    // `config.ssl`, so dropping the scheme sends plaintext to a TLS-only port and the
-    // paste fails with a bare "Connection is closed." (measured, redis.md 4.3).
-    test("carries the TLS intent of a rediss:// endpoint", () => {
-      expect(parseConnectionString("rediss://user:pass@tls-host:6380/1")!.sslMode).toBe("require");
-    });
-
-    // The plain scheme is an explicit plaintext choice, not an absent one, so pasting
-    // it must be able to clear a "require" the form is still holding.
-    test("carries the plaintext intent of a redis:// endpoint", () => {
-      expect(parseConnectionString("redis://redis-host:6379/0")!.sslMode).toBe("disable");
-    });
-  });
-
   // ── Oracle ──────────────────────────────────────────────────────────────
 
   describe("oracle:// URLs", () => {
@@ -766,14 +724,6 @@ describe("detectConnectionStringType", () => {
     expect(detectConnectionStringType("mongodb+srv://host")).toBe("mongodb");
   });
 
-  test("detects redis://", () => {
-    expect(detectConnectionStringType("redis://host")).toBe("redis");
-  });
-
-  test("detects rediss://", () => {
-    expect(detectConnectionStringType("rediss://host")).toBe("redis");
-  });
-
   test("detects oracle://", () => {
     expect(detectConnectionStringType("oracle://host")).toBe("oracle");
   });
@@ -1147,10 +1097,6 @@ describe("parseConnectionString: TLS parameters", () => {
   });
 
   describe("engines whose scheme already decides", () => {
-    test("a rediss:// query string does not override the scheme's require", () => {
-      expect(parseConnectionString("rediss://host:6379?sslmode=disable")!.sslMode).toBe("require");
-    });
-
     // D26: the driver reads `tls=true` as TLS WITH chain verification, and `verify-system`
     // is the mode that says exactly that, so the paste is now described instead of ignored.
     // While `require` was the only non-disable mode this had to stay unset: setting it would
@@ -1872,7 +1818,6 @@ describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
     ["Postgres", "postgres", "5432"],
     ["POSTGRESQL", "postgres", "5432"],
     ["MYSQL", "mysql", "3306"],
-    ["Redis", "redis", "6379"],
     ["ORACLE", "oracle", "1521"],
     ["MSSQL", "mssql", "1433"],
     ["SQLSERVER", "mssql", "1433"],
@@ -1948,19 +1893,6 @@ describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
     });
     expect(result).not.toHaveProperty("host");
     expect(result).not.toHaveProperty("port");
-  });
-
-  test("REDISS:// still requires TLS and Redis:// still selects plaintext", () => {
-    expect(parseConnectionString("REDISS://User:PaSS@Host/MyDB")).toMatchObject({
-      type: "redis",
-      host: "Host",
-      port: "6379",
-      user: "User",
-      password: "PaSS",
-      database: "MyDB",
-      sslMode: "require",
-    });
-    expect(parseConnectionString("Redis://Host")!.sslMode).toBe("disable");
   });
 
   test.each([

@@ -30,10 +30,6 @@ describe("resolveTabType", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe("libredb");
   });
 
-  test("Redis gets a redis tab even though it declares queryLanguage json (#427)", () => {
-    expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "redis" }))).toBe("redis");
-  });
-
   test("Prometheus (queryLanguage promql, no dialect) gets a promql tab, not the SQL fallback (#1085)", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "promql" }))).toBe("promql");
   });
@@ -76,7 +72,6 @@ describe("editorLanguageForTabType", () => {
     expect(editorLanguageForTabType("sql")).toBe("sql");
     expect(editorLanguageForTabType("mongodb")).toBe("json");
     expect(editorLanguageForTabType("libredb")).toBe("libredb");
-    expect(editorLanguageForTabType("redis")).toBe("redis");
     expect(editorLanguageForTabType("promql")).toBe("promql");
     expect(editorLanguageForTabType("etcd")).toBe("etcd");
     expect(editorLanguageForTabType("cypher")).toBe("graph-cypher");
@@ -110,8 +105,7 @@ describe("editorLanguageForTabType", () => {
 
 describe("editorLanguageOf", () => {
   test("reads the declared dialect before the query language, as a query tab does", () => {
-    // Redis, etcd and LibreDB declare queryLanguage json while speaking neither MongoDB JSON nor SQL.
-    expect(editorLanguageOf(makeCaps({ queryLanguage: "json", queryDialect: "redis" }))).toBe("redis");
+    // etcd and LibreDB declare queryLanguage json while speaking neither MongoDB JSON nor SQL.
     expect(editorLanguageOf(makeCaps({ queryLanguage: "json", queryDialect: "etcd" }))).toBe("etcd");
     expect(editorLanguageOf(makeCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe("libredb");
     expect(editorLanguageOf(makeCaps({ queryLanguage: "json" }))).toBe("json");
