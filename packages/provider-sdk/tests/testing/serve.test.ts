@@ -39,6 +39,7 @@ import {
   type ExecuteAnswer,
   type ExecuteRequest,
   type HealthInfo,
+  type EditPlanRequest,
   type KeyScanAnswer,
   type KeyScanRequest,
   type LateOutcome,
@@ -170,6 +171,8 @@ function fixture(
     readonly source?: boolean;
     /** Whether the package offers objects.keyScan, its engine stating `KEY_SCAN_SHAPE`; false by default. */
     readonly keyScan?: boolean;
+    /** Whether the package offers objects.edit, its engine's routine accepting source edits; false by default. */
+    readonly edit?: boolean;
     readonly run?: boolean;
     readonly preview?: boolean;
     readonly panel?: boolean;
@@ -202,6 +205,10 @@ function fixture(
   if (options.keyScan === true) {
     manifest.calls.objects.keyScan = "offered";
     if (options.statesModel !== false) manifest.engines[0].objects.keyScan = KEY_SCAN_SHAPE;
+  }
+  if (options.edit === true) {
+    manifest.calls.objects.edit = "offered";
+    if (options.statesModel !== false) manifest.engines[0].objects.objectKinds[2].acceptsSourceEdits = true;
   }
   if (options.check === true) manifest.calls.testConnection = { check: "offered" };
   if (options.listsMaintenance === true) {
@@ -251,6 +258,7 @@ function fixture(
     transaction: () => ({ sessionState: "in-transaction" }),
     tree: () => ({ containers: [] }),
     keyScan: () => ({ keys: [], cursor: "0", types: {}, total: 0 }),
+    edit: () => ({ current: { text: "", language: "sql" } }),
     source: () => ({
       path: [marker()],
       kind: "routine",
@@ -319,7 +327,15 @@ function fixture(
       return answers.keyScan();
     };
   }
-  if (options.tree !== false || options.source !== false || options.keyScan === true) impl.objects = objects;
+  if (options.edit === true) {
+    objects.edit = async (h: unknown, request: unknown, ctx: CallContext) => {
+      seen.push({ call: "objects.edit", handle: h, request, ctx });
+      return answers.edit();
+    };
+  }
+  if (options.tree !== false || options.source !== false || options.keyScan === true || options.edit === true) {
+    impl.objects = objects;
+  }
   const maintenance: Json = {};
   if (options.run !== false) {
     maintenance.run = async (h: unknown, request: unknown, ctx: CallContext) => {
@@ -1578,6 +1594,89 @@ describe("serve", () => {
     expect((defect as Error).message).toBe(
       "The session offers objects.keyScan and its engine states no key scan shape, a defect of the host's session.",
     );
+  });
+
+  test("the kit frames and serves objects.edit under the checks", async () => {
+    const fx = fixture({ edit: true });
+    const { impl, frames } = served(fx);
+    const opened = await impl.open(openContext());
+    const before = frames.length;
+    const text = `select ${marker()}`;
+    const request: EditPlanRequest = { action: "plan", path: ["app", "total"], kind: "routine", partId: "body", text };
+    const answer = {
+      built: true,
+      strategy: "replace-in-place-statement",
+      unit: {
+        medium: "statement",
+        steps: [{ text, language: "sql", segments: [{ from: "user", start: 0, end: text.length }] }],
+      },
+      session: [],
+      revision: { check: "unavailable", reason: marker() },
+      consequences: [],
+      preimage: { text: "select 1", language: "sql" },
+    } as const;
+    fx.answers.edit = () => answer;
+    const got = await impl.objects?.edit?.(opened.handle, request, callContext());
+    expect(got).toEqual(answer);
+    expect(deepFrozen(got)).toBe(true);
+    const [seen] = fx.seen.slice(1);
+    expect(seen?.call).toBe("objects.edit");
+    expect(seen?.request).toEqual(request);
+    expect(deepFrozen(seen?.request)).toBe(true);
+    expect(frames.slice(before).map((frame) => `${frame.direction} ${frame.call}`)).toEqual([
+      "to-provider objects.edit",
+      "to-host objects.edit",
+    ]);
+    // The current and apply actions cross the same way.
+    fx.answers.edit = () => ({ outcome: "applied", revision: { check: "unavailable", reason: marker() } });
+    const applied = await impl.objects?.edit?.(
+      opened.handle,
+      {
+        action: "apply",
+        path: request.path,
+        kind: request.kind,
+        partId: request.partId,
+        strategy: answer.strategy,
+        unit: answer.unit,
+        session: [],
+        revision: answer.revision,
+        consequences: [],
+      },
+      callContext(),
+    );
+    expect(applied).toMatchObject({ outcome: "applied" });
+
+    // A request the engine's object model does not admit is refused before any frame.
+    const framed = frames.length;
+    const outside = await failure(async () =>
+      impl.objects?.edit?.(opened.handle, { ...request, kind: "table" }, callContext()),
+    );
+    expect((outside as CallRefusalError).refusals).toEqual([{ rule: "request-edit-not-stated", pointer: "/kind" }]);
+    expect(frames.length).toBe(framed);
+    // An answer the check refuses is refused on the host's side with its refusals.
+    fx.answers.edit = () => ({ ...answer, preimage: { ...answer.preimage, truncated: { limit: 1, reason: "cut" } } });
+    const refused = await failure(async () => impl.objects?.edit?.(opened.handle, request, callContext()));
+    expect((refused as CallRefusalError).refusals).toEqual([
+      { rule: "edit-answer-unreadable", pointer: "/preimage/truncated", name: "truncated" },
+    ]);
+
+    // A package that leaves the facet out serves no edit, and a withdrawn one is refused by name before any frame.
+    expect(served(fixture()).impl.objects?.edit).toBeUndefined();
+    const withdrawn = fixture({ edit: true });
+    withdrawn.answers.open = () => ({
+      handle: withdrawn.handle,
+      refine: { calls: { objects: { edit: "not-offered" } } },
+    });
+    const narrowed = served(withdrawn);
+    const narrowedSession = await narrowed.impl.open(openContext());
+    const narrowedBefore = narrowed.frames.length;
+    const notOffered = await failure(async () =>
+      narrowed.impl.objects?.edit?.(narrowedSession.handle, request, callContext()),
+    );
+    expect((notOffered as CallRefusalError).refusals).toEqual([
+      { rule: "facet-not-offered", pointer: "/objects/edit", name: "objects.edit" },
+    ]);
+    expect(narrowed.frames.length).toBe(narrowedBefore);
   });
 
   test("a served maintenance call crosses its request and answer as frames, and the provider receives decoded frozen copies", async () => {

@@ -47,6 +47,11 @@ export const CALL_REFUSAL_RULES = Object.freeze([
   /** An object kind the session's object model states without source, in a source request; into the request. */
   "request-source-not-stated",
   /**
+   * An object kind the session's object model does not state accepts source edits, in an edit request; the pointer is
+   * into the request.
+   */
+  "request-edit-not-stated",
+  /**
    * An object path deeper than the session's object model admits for its kind, in a source request: past the deepest
    * container path plus the object's name, plus its parent's for an attached kind; the pointer is into the request.
    */
@@ -186,6 +191,16 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    */
   "key-scan-answer-unreadable",
   /**
+   * An object edit answer the host reads that is not the SDK's form for its request's action: not a plain record, a
+   * member missing or behind an accessor, a key its arm cannot have (`name` the key), a discriminant outside its closed
+   * list, a value not of the SDK's type there, an empty sentence or one-line datum, or one holding a control, separator
+   * or format character, a step whose segments do not render the request's text into the step's text, a unit past
+   * `EDIT_PLAN_EXECUTABLE_LIMIT`, a preimage past `EDIT_CHARACTER_LIMIT` or cut, a current text past it, an empty
+   * `lost`, a list whose length is no count or past its bound, a list's first hole, or a value whose reading throws; the
+   * pointer is into the answer.
+   */
+  "edit-answer-unreadable",
+  /**
    * An open answer's `cautions` the host reads that are not the cautions the engine's declaration states (clause C-120):
    * no own data list, or one longer than the declared cautions (the pointer `/cautions`); an item that is a hole, an
    * accessor or no plain record, a key other than `id` and `values` (`name` the key), an `id` that is missing, an
@@ -217,7 +232,7 @@ export interface CallRefusal {
    * The request field, for a field not honoured, sent empty or out of range, the facet's call name, for a facet not
    * offered, or the key, for a key a refinement, a transaction answer, an execute answer's warning, a tree answer, a
    * source answer, a monitoring panel, pool statistics, health, maintenance run, maintenance preview, cancel or end of
-   * scope answer, a key scan page, a Test Connection check answer, or a maintenance run's row cannot have, or the
+   * scope answer, a key scan page, an object edit answer, a Test Connection check answer, or a maintenance run's row cannot have, or the
    * declared column, for a metadata-only
    * answer's cell.
    */
@@ -285,6 +300,8 @@ export function callRefusalSentence(refusal: CallRefusal): string {
       return `The request names at ${at} an object kind the engine's object model does not state, so the call was not made.`;
     case "request-source-not-stated":
       return `The request names at ${at} an object kind whose source the engine's object model does not state, so the call was not made.`;
+    case "request-edit-not-stated":
+      return `The request names at ${at} an object kind the engine's object model does not state accepts source edits, so the call was not made.`;
     case "request-path-not-admitted":
       return `The request names at ${at} an object path deeper than the engine's object model admits for its kind, so the call was not made.`;
     case "request-cursor-unreadable":
@@ -368,6 +385,13 @@ export function callRefusalSentence(refusal: CallRefusal): string {
       return answerSentence(
         "key scan page",
         " for the request and the engine's key scan shape",
+        at,
+        refusal.name === undefined ? undefined : name,
+      );
+    case "edit-answer-unreadable":
+      return answerSentence(
+        "object edit answer",
+        " for the request",
         at,
         refusal.name === undefined ? undefined : name,
       );

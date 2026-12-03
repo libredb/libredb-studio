@@ -110,6 +110,7 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "request-level-not-stated": "studio",
   "request-kind-not-stated": "studio",
   "request-source-not-stated": "studio",
+  "request-edit-not-stated": "studio",
   "request-path-not-admitted": "studio",
   "request-cursor-unreadable": "studio",
   "request-key-scan-level-not-stated": "studio",
@@ -138,6 +139,7 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "end-scope-answer-unreadable": "package",
   "metadata-only-answer-unreadable": "package",
   "key-scan-answer-unreadable": "package",
+  "edit-answer-unreadable": "package",
   "open-answer-unreadable": "package",
   "test-connection-answer-unreadable": "package",
 });

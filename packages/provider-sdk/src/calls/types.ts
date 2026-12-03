@@ -10,9 +10,10 @@
  * `EgressDecision`, `TrustMaterial`, `PoolSettings`, `TunnelFarEnd`, `AdmittedHostPaths`, and the tree's `Container`,
  * `DatabaseObject`, `KindCount`, `ObjectDetail` and the shapes they hold, the source document `ObjectSourceDocument`
  * and the shapes it holds, the maintenance run's answer and the
- * maintenance preview, the monitoring panels' answers and the pool statistics, and the health answer) itself, because a
- * package imports nothing from Studio; a census in Studio's tests holds each one mutually assignable with Studio's
- * type.
+ * maintenance preview, the monitoring panels' answers and the pool statistics, the health answer, and the object edit's
+ * members, its plan answer less the identity Studio writes and its outcomes less the duration Studio measures) itself,
+ * because a package imports nothing from Studio; a census in Studio's tests holds each one mutually assignable with
+ * Studio's type.
  */
 import type {
   AgentReading,

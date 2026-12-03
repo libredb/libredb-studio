@@ -62,6 +62,21 @@ import type {
   ForeignKeySchema as SdkForeignKeySchema,
   IndexSchema as SdkIndexSchema,
   KindCount as SdkKindCount,
+  EditApplyAnswer,
+  EditCatalogFact,
+  EditConsequence,
+  EditConsequenceClass,
+  EditPlanAnswer,
+  EditPosition,
+  EditRefusal,
+  EditRefusalClass,
+  EditRevision,
+  EditSegment,
+  EditSessionPin,
+  EditStep,
+  EditStrategy,
+  EditText,
+  EditUnit,
   ObjectDetail as SdkObjectDetail,
   ObjectDetailBatch as SdkObjectDetailBatch,
   ObjectPartEdit as SdkObjectPartEdit,
@@ -129,6 +144,22 @@ import type {
   MonitoringOptions,
   ObjectDetail,
   ObjectDetailBatch,
+  ObjectEditBuild,
+  ObjectEditCatalogFact,
+  ObjectEditConsequence,
+  ObjectEditConsequenceClass,
+  ObjectEditCurrentText,
+  ObjectEditOutcome,
+  ObjectEditPosition,
+  ObjectEditPreimage,
+  ObjectEditRefusal,
+  ObjectEditRefusalClass,
+  ObjectEditRevision,
+  ObjectEditSegment,
+  ObjectEditSessionPin,
+  ObjectEditStep,
+  ObjectEditStrategy,
+  ObjectEditUnit,
   ObjectPartEdit,
   ObjectReadOptions,
   ObjectReadRange,
@@ -1220,6 +1251,45 @@ describe("the call surface census", () => {
     expect(parity).toEqual([true, true, true, true, true, true]);
     expect(keys).toEqual([true]);
     expect(back).toBe(document);
+  });
+
+  test("the object edit's members are Studio's own shapes, and a package's answers are Studio's less what Studio writes", () => {
+    /** Each arm of an outcome with the duration Studio measures. */
+    type Measured<T> = T extends unknown ? T & { readonly duration: number } : never;
+    /** A built plan's members a package answers: Studio writes the identity (version, id, time, address, server). */
+    type PackagePlan = Omit<Extract<ObjectEditBuild, { readonly built: true }>["plan"], StudioPlanMember>;
+    type StudioPlanMember =
+      | "planVersion"
+      | "planId"
+      | "issuedAt"
+      | "connectionFingerprint"
+      | "type"
+      | "path"
+      | "kind"
+      | "partId";
+    const parity: [
+      Mutual<EditStrategy, ObjectEditStrategy>,
+      Mutual<EditSegment, ObjectEditSegment>,
+      Mutual<EditStep, ObjectEditStep>,
+      Mutual<EditUnit, ObjectEditUnit>,
+      Mutual<EditSessionPin, ObjectEditSessionPin>,
+      Mutual<EditRevision, ObjectEditRevision>,
+      Mutual<EditCatalogFact, ObjectEditCatalogFact>,
+      Mutual<EditConsequenceClass, ObjectEditConsequenceClass>,
+      Mutual<EditConsequence, ObjectEditConsequence>,
+      Mutual<EditRefusalClass, ObjectEditRefusalClass>,
+      Mutual<EditPosition, ObjectEditPosition>,
+      Mutual<EditRefusal, ObjectEditRefusal>,
+      Mutual<EditText, ObjectEditCurrentText>,
+      Mutual<EditText, ObjectEditPreimage>,
+      Mutual<Measured<EditApplyAnswer>, ObjectEditOutcome>,
+      Mutual<Omit<Extract<EditPlanAnswer, { readonly built: true }>, "built" | "preimage">, PackagePlan>,
+      Mutual<Extract<EditPlanAnswer, { readonly built: false }>, Extract<ObjectEditBuild, { readonly built: false }>>,
+    ] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];
+    const keys: [SameKeys<EditRefusal, ObjectEditRefusal>, SameKeys<EditText, ObjectEditCurrentText>] = [true, true];
+
+    expect(parity.every((same) => same)).toBe(true);
+    expect(keys).toEqual([true, true]);
   });
 
   test("every member of today's maintenance surface has a place in the maintenance calls or the open answer", () => {

@@ -60,6 +60,26 @@ import type {
   ObjectDetailBatch,
   ObjectPartEdit,
   ObjectReadRange,
+  EditAnswer,
+  EditApplyAnswer,
+  EditApplyRequest,
+  EditConsequence,
+  EditConsequenceClass,
+  EditCurrentAnswer,
+  EditCurrentRequest,
+  EditPlanAnswer,
+  EditPlanRequest,
+  EditPosition,
+  EditRefusal,
+  EditRefusalClass,
+  EditRequest,
+  EditRevision,
+  EditSegment,
+  EditSessionPin,
+  EditStep,
+  EditStrategy,
+  EditText,
+  EditUnit,
   KeyScanAnswer,
   KeyScanRequest,
   ObjectSourceDocument,
@@ -200,6 +220,11 @@ export interface FrameShapes {
     readonly context: ContextData<CallContext>;
     readonly request: KeyScanRequest;
     readonly answer: KeyScanAnswer;
+  };
+  readonly "objects.edit": {
+    readonly context: ContextData<CallContext>;
+    readonly request: EditRequest;
+    readonly answer: EditAnswer;
   };
   readonly "maintenance.run": {
     readonly context: ContextData<CallContext>;
@@ -715,6 +740,239 @@ const keyScanAnswer = record<KeyScanAnswer>({
   ),
 });
 
+/**
+ * A record read as the closed shape of one of `arms`, chosen by its own data member `key`, a text or a boolean, by its
+ * text: a record without `key` is refused as `frame-key-missing` there, one whose `key` is an accessor or names no arm
+ * as `frame-value-unreadable` there, and any other value at its pointer. The member is read by its own descriptor, so
+ * a getter is never called.
+ */
+function byMember(key: string, arms: Readonly<Record<string, Reader>>): Reader {
+  return (item, pointer, found) => {
+    if (!isPlainRecord(item)) return unreadable(pointer, found);
+    const read = readOwn(item, key);
+    const at = pointerTo(pointer, key);
+    if (read.kind === "absent") {
+      found.push({ rule: "frame-key-missing", pointer: at, name: key });
+      return;
+    }
+    const chosen = read.kind === "data" ? read.value : undefined;
+    const name = typeof chosen === "string" || typeof chosen === "boolean" ? String(chosen) : undefined;
+    if (name === undefined || !Object.hasOwn(arms, name)) return unreadable(at, found);
+    arms[name](item, pointer, found);
+  };
+}
+
+const EDIT_STRATEGIES = Object.freeze<Record<EditStrategy, true>>({
+  "guarded-atomic-batch": true,
+  "transactional-replace": true,
+  "replace-in-place-statement": true,
+  "replace-in-place-command": true,
+  "alter-in-place": true,
+  "temp-name-test-create": true,
+});
+const EDIT_CONSEQUENCE_CLASSES = Object.freeze<Record<EditConsequenceClass, true>>({
+  "replaces-whole-container": true,
+  "destroys-sibling-part": true,
+  "destroys-overloads": true,
+  "destroys-index": true,
+  "destroys-comment": true,
+  "forks-object": true,
+  "transfers-security-principal": true,
+  "changes-module-semantics": true,
+});
+const EDIT_REFUSAL_CLASSES = Object.freeze<Record<EditRefusalClass, true>>({
+  identity: true,
+  privilege: true,
+  definition: true,
+  guard: true,
+  unsupported: true,
+});
+const REVISION_SCOPES = Object.freeze<Record<Extract<EditRevision, { readonly scope: string }>["scope"], true>>({
+  server: true,
+  connection: true,
+});
+
+/** An edit step's segment: the package's text or a range of the reader's text, by its `from`. */
+const editSegment = byMember("from", {
+  provider: record<Extract<EditSegment, { readonly from: "provider" }>>({
+    from: required(text),
+    text: required(text),
+  }),
+  user: record<Extract<EditSegment, { readonly from: "user" }>>({
+    from: required(text),
+    start: required(number),
+    end: required(number),
+  }),
+});
+
+const editStep = record<EditStep>({
+  text: required(text),
+  language: required(text),
+  segments: required(listOf(editSegment)),
+});
+
+/** An edit unit: statements or one command, by its `medium`. */
+const editUnit = byMember("medium", {
+  statement: record<Extract<EditUnit, { readonly medium: "statement" }>>({
+    medium: required(text),
+    steps: required(listOf(editStep)),
+  }),
+  command: record<Extract<EditUnit, { readonly medium: "command" }>>({
+    medium: required(text),
+    name: required(text),
+    arguments: required(listOf(text)),
+    payload: required(editStep),
+    trailing: optional(listOf(text)),
+    payloadLabel: optional(text),
+  }),
+});
+
+const editPin = byMember("mode", {
+  asserted: record<Extract<EditSessionPin, { readonly mode: "asserted" }>>({
+    mode: required(text),
+    setting: required(text),
+    value: required(text),
+  }),
+  pinned: record<Extract<EditSessionPin, { readonly mode: "pinned" }>>({
+    mode: required(text),
+    setting: required(text),
+    value: required(text),
+  }),
+});
+
+const editRevision = byMember("check", {
+  guarded: record<Extract<EditRevision, { readonly check: "guarded" }>>({
+    check: required(text),
+    token: required(text),
+    basis: required(text),
+    scope: required(vocabulary(REVISION_SCOPES)),
+  }),
+  compared: record<Extract<EditRevision, { readonly check: "compared" }>>({
+    check: required(text),
+    token: required(text),
+    basis: required(text),
+    scope: required(vocabulary(REVISION_SCOPES)),
+  }),
+  unavailable: record<Extract<EditRevision, { readonly check: "unavailable" }>>({
+    check: required(text),
+    reason: required(text),
+  }),
+});
+
+const editConsequence = record<EditConsequence>({
+  loses: required(vocabulary(EDIT_CONSEQUENCE_CLASSES)),
+  fact: required(record<EditConsequence["fact"]>({ source: required(text), observed: required(text) })),
+});
+
+const editPosition = byMember("within", {
+  user: record<Extract<EditPosition, { readonly within: "user" }>>({
+    within: required(text),
+    line: required(number),
+    column: required(number),
+  }),
+  outside: record<Extract<EditPosition, { readonly within: "outside" }>>({ within: required(text) }),
+  none: record<Extract<EditPosition, { readonly within: "none" }>>({ within: required(text) }),
+});
+
+const editRefusal = record<EditRefusal>({
+  refusal: required(vocabulary(EDIT_REFUSAL_CLASSES)),
+  sentence: required(text),
+  code: optional(text),
+  hint: optional(text),
+  at: required(editPosition),
+});
+
+const editText = record<EditText>({
+  text: required(text),
+  language: required(text),
+  truncated: optional(record<NonNullable<EditText["truncated"]>>({ limit: required(number), reason: required(text) })),
+});
+
+/** The address every edit request names: the object's path and kind, and the part's id. */
+const EDIT_ADDRESS = { path: required(path), kind: required(text), partId: required(text) } as const;
+
+/** An edit request, read as the closed shape of the action it names. */
+const editRequest = byMember("action", {
+  plan: record<EditPlanRequest>({ action: required(text), ...EDIT_ADDRESS, text: required(text) }),
+  current: record<EditCurrentRequest>({ action: required(text), ...EDIT_ADDRESS }),
+  apply: record<EditApplyRequest>({
+    action: required(text),
+    ...EDIT_ADDRESS,
+    strategy: required(vocabulary(EDIT_STRATEGIES)),
+    unit: required(editUnit),
+    session: required(listOf(editPin)),
+    revision: required(editRevision),
+    consequences: required(listOf(editConsequence)),
+  }),
+});
+
+const editPlanAnswer = byMember("built", {
+  true: record<Extract<EditPlanAnswer, { readonly built: true }>>({
+    built: required(exactlyTrue),
+    strategy: required(vocabulary(EDIT_STRATEGIES)),
+    unit: required(editUnit),
+    session: required(listOf(editPin)),
+    revision: required(editRevision),
+    consequences: required(listOf(editConsequence)),
+    preimage: required(editText),
+  }),
+  false: record<Extract<EditPlanAnswer, { readonly built: false }>>({
+    built: required(exactlyFalse),
+    refusal: required(editRefusal),
+  }),
+});
+
+const editApplyAnswer = byMember("outcome", {
+  applied: record<Extract<EditApplyAnswer, { readonly outcome: "applied" }>>({
+    outcome: required(text),
+    revision: required(editRevision),
+  }),
+  "applied-with-collateral": record<Extract<EditApplyAnswer, { readonly outcome: "applied-with-collateral" }>>({
+    outcome: required(text),
+    lost: required(listOf(editConsequence)),
+    revision: required(editRevision),
+  }),
+  "applied-elsewhere": record<Extract<EditApplyAnswer, { readonly outcome: "applied-elsewhere" }>>({
+    outcome: required(text),
+    undone: required(boolean),
+    wrote: optional(text),
+  }),
+  conflict: byMember("conflict", {
+    "object-changed": record<Extract<EditApplyAnswer, { readonly conflict: "object-changed" }>>({
+      outcome: required(text),
+      conflict: required(text),
+      current: required(editText),
+    }),
+    "engine-refused-concurrent": record<Extract<EditApplyAnswer, { readonly conflict: "engine-refused-concurrent" }>>({
+      outcome: required(text),
+      conflict: required(text),
+      sentence: required(text),
+      code: optional(text),
+    }),
+  }),
+  refused: record<Extract<EditApplyAnswer, { readonly outcome: "refused" }>>({
+    outcome: required(text),
+    refusal: required(editRefusal),
+  }),
+  interrupted: record<Extract<EditApplyAnswer, { readonly outcome: "interrupted" }>>({
+    outcome: required(text),
+    committed: required(vocabulary(Object.freeze({ unknown: true, "rolled-back": true }))),
+    sentence: required(text),
+  }),
+});
+
+/**
+ * An edit answer, read as the form of the member that names it: a plan by its `built`, an apply outcome by its
+ * `outcome`, and a current text by its `current` alone; a record with none of the three is refused at its pointer.
+ */
+const editAnswer: Reader = (item, pointer, found) => {
+  const keys = isPlainRecord(item) ? Object.getOwnPropertyNames(item) : [];
+  if (keys.includes("built")) return editPlanAnswer(item, pointer, found);
+  if (keys.includes("outcome")) return editApplyAnswer(item, pointer, found);
+  if (keys.includes("current")) return record<EditCurrentAnswer>({ current: required(editText) })(item, pointer, found);
+  unreadable(pointer, found);
+};
+
 const MAINTENANCE_OPERATION_WORDS = Object.freeze<Record<MaintenanceRunRequest["operation"], true>>({
   vacuum: true,
   analyze: true,
@@ -1190,6 +1448,7 @@ const READERS = Object.freeze<{
   "objects.tree": { context: callContext, request: treeRequest, answer: treeAnswer },
   "objects.source": { context: callContext, request: sourceRequest, answer: sourceAnswer },
   "objects.keyScan": { context: callContext, request: keyScanRequest, answer: keyScanAnswer },
+  "objects.edit": { context: callContext, request: editRequest, answer: editAnswer },
   "maintenance.run": { context: callContext, request: maintenanceRunRequest, answer: maintenanceRunAnswer },
   "maintenance.preview": { context: callContext, request: maintenancePreviewRequest, answer: maintenancePreview },
   "monitoring.panel": { context: callContext, request: panelRequest, answer: panelAnswer },
