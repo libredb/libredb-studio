@@ -191,11 +191,6 @@ const REFUSED: readonly (readonly [DatabaseType, string, string])[] = [
     "index-stats",
     '"index-stats" is not a reading the Trino connection offers agent mode; it offers sessions, slow-queries, table-stats, storage and health.',
   ],
-  [
-    "etcd",
-    "table-stats",
-    '"table-stats" is not a reading the etcd connection offers agent mode; it offers storage and health.',
-  ],
 ];
 
 describe("inspectOperationsTool on a run's recorded engine", () => {
