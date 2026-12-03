@@ -97,8 +97,8 @@ const PROGRAM_TIMEOUT_MS = 60_000;
 
 /**
  * Each type-id's provider entry module, as the generated legacy provider index names it: the module the legacy
- * adapter's open loads the type-id's build from. OPC UA's entry module imports the module that opens its library
- * session dynamically, at connect, so its closure reaches that module too.
+ * adapter's open loads the type-id's build from. An entry module that imports the module opening its library session
+ * dynamically, at connect, reaches that module in its closure too, since the closure follows dynamic imports.
  */
 function legacyOpenEntries(): Map<DatabaseType, string[]> {
   return new Map(legacyProviderRows().map(({ id, path }) => [id as DatabaseType, [path]]));
@@ -550,7 +550,7 @@ describe("a provider module reads only the connection fields its engine declares
   );
 
   test(
-    "the detector reads real code: MSSQL's own modules read no connection string, and OPC UA's read the port core writes for a tunnel",
+    "the detector reads real code: MSSQL's own modules read no connection string and read host",
     () => {
       const { closures, scans, servedBy } = theCensus();
       // The reads of the modules that serve this type-id alone: base-provider.ts and the shared helpers are held to the
@@ -563,8 +563,6 @@ describe("a provider module reads only the connection fields its engine declares
         );
       expect(ownReads("mssql").has("connectionString")).toBe(false);
       expect(ownReads("mssql").has("host")).toBe(true);
-      expect(ownReads("opcua").has("port")).toBe(true);
-      expect(ownReads("opcua").has("securityMode")).toBe(true);
     },
     PROGRAM_TIMEOUT_MS,
   );

@@ -1,9 +1,9 @@
-import "../setup-dom";
+import "../../../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { renderWithEngineCatalog as render } from "../../../helpers/engine-catalog";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
@@ -15,13 +15,20 @@ import type { DatabaseConnection } from "@/lib/types";
  *
  * WHY A RENDER AND NOT A DECLARATION TEST. `DB_UI_CONFIG` naming a field buys nothing on its own:
  * every field in this dialog is a block of JSX, and a declared field with no block renders NOTHING.
- * That is exactly what happened here first — `securityMode` and `serverCertificateThumbprint` were
- * declared, labelled and hinted, and the dialog drew neither — so this file renders the dialog and
+ * That is exactly what happened here first: `securityMode` and `serverCertificateThumbprint` were
+ * declared, labelled and hinted, and the dialog drew neither, so this file renders the dialog and
  * reads the controls out of the DOM.
  *
  * The security mode is chosen rather than typed, because there are exactly three and a typo would
  * otherwise be refused at connect time; the pin is a text box, because a thumbprint is pasted. Both are fields OPC UA's
  * declaration declares for itself: the mode a select of its three declared choices, strongest first, the pin a box.
+ *
+ * Moved whole from tests/components/ConnectionModal-opcua.test.tsx, its describe, titles, inputs and assertions kept.
+ * The dialog's rules over every engine are held on planted package engines: tests/components/ConnectionModal-declared-fields.test.tsx
+ * (a declared select drawn with its choices, a text box, hints, a save trimmed) and
+ * tests/components/ConnectionModal-package-form.test.tsx (a form that lists no port draws no port box and no generic host
+ * default, which comes back on an engine addressed by host and port). OPC UA's switch removes tests/unit/db/opcua/
+ * whole and names each title here in its case table.
  */
 
 // The dialog's banners animate in; happy-dom cancels an animation still running when the test ends.

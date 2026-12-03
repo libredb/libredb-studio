@@ -5,7 +5,13 @@ import { useEffect, useRef } from "react";
 import { act } from "@testing-library/react";
 import { type ClientCatalog, declaredFieldNames } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { SASL_MECHANISM_GRANTS, withSaslMechanismField, withUrlForm } from "../helpers/package-catalog";
+import {
+  SASL_MECHANISM_GRANTS,
+  withDeclaredFields,
+  withOperatorOnlyFields,
+  withSaslMechanismField,
+  withUrlForm,
+} from "../helpers/package-catalog";
 import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 
@@ -14,6 +20,35 @@ import { mockToastSuccess, mockToastError } from "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
 // ── Mock @/lib/db-ui-config ─────────────────────────────────────────────────
+/**
+ * A planted package engine that declares two fields for itself with no dialog, set only by the operator's seed file,
+ * and one its dialog draws, each granted identity, and the catalog that serves it.
+ */
+const OPERATOR_ENGINE = "acmeformoperator";
+const OPERATOR_ONLY = ["acmeHostNote", "acmeKeyPath"] as const;
+const OPERATOR_DRAWN = "acmeDrawnNote";
+const operatorCatalog = plantedClientCatalog(
+  [OPERATOR_ENGINE],
+  [],
+  {
+    [OPERATOR_ENGINE]: (engine) => {
+      withDeclaredFields([{ name: OPERATOR_DRAWN, class: "identity", cacheKey: false }])(engine);
+      const drawn = engine.connection.declaredFields as unknown[];
+      withOperatorOnlyFields(OPERATOR_ONLY)(engine);
+      engine.connection.declaredFields = [...drawn, ...(engine.connection.declaredFields as unknown[])];
+    },
+  },
+  {},
+  {
+    [OPERATOR_ENGINE]: {
+      connectionFieldClasses: [OPERATOR_DRAWN, ...OPERATOR_ONLY].map((field) => ({
+        field,
+        class: "identity" as const,
+      })),
+    },
+  },
+).client;
+
 /** Every catalog the hook handed the mocked `offersSshTunnel`, in order. */
 const sshTunnelCatalogs: ClientCatalog[] = [];
 
@@ -196,10 +231,11 @@ mock.module("@/lib/db-ui-config", () => ({
           fieldClasses: { saslMechanism: "identity" },
         }
       : {}),
-    // Mirrors the real config: the fields OPC UA declares with no dialog, read from its entry in the bundled catalog.
-    ...(type === "opcua"
+    // Mirrors the planted engine's composed config: the fields it declares with no dialog, read from its entry in the
+    // planted catalog.
+    ...(type === OPERATOR_ENGINE
       ? {
-          operatorOnlyFields: bundledClientCatalog().engines.find(({ id }) => id === "opcua")?.client.connection
+          operatorOnlyFields: operatorCatalog.engines.find(({ id }) => id === OPERATOR_ENGINE)?.client.connection
             .operatorOnlyFields,
         }
       : {}),
@@ -1248,43 +1284,47 @@ describe("useConnectionForm", () => {
 
   // Read roots never reach the browser, so they decide nothing here: the run resolves the seed's own roots on the
   // server, and an editable copy without them is still the seed.
-  test("an OPC UA seed's editable copy without read roots stays eligible", () => {
+  test("a seed's editable copy without read roots stays eligible", () => {
     const copy = {
       id: "seed:plant",
       name: "Plant",
-      type: "opcua",
-      host: "opc.tcp://plc.ornek.net:4840/",
+      type: OPERATOR_ENGINE,
+      host: "planted.ornek.net",
       seedId: "plant",
       managed: false,
       createdAt: new Date(),
-    } as DatabaseConnection;
-    const served = { ...copy, agentReadRoots: ["nsu=urn:plant;s=Line1"], createdAt: copy.createdAt.toISOString() };
+    } as unknown as DatabaseConnection;
+    const served = {
+      ...copy,
+      agentReadRoots: [`root-${crypto.randomUUID()}`],
+      createdAt: copy.createdAt.toISOString(),
+    };
     expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, [])).toEqual({ id: "seed:plant" });
   });
 
-  // The policy URI and the client certificate and key paths never reach the browser either, so they decide nothing
-  // here: an editable copy saved while the managed list still carried them is still the seed, and the run resolves the
-  // seed's own fields on the server.
-  test("an OPC UA seed's editable copy that still carries its policy URI and client identity paths stays eligible", () => {
+  // The fields an engine declares with no dialog never reach the browser either, so they decide nothing here: an
+  // editable copy saved while the managed list still carried them is still the seed, and the run resolves the seed's
+  // own fields on the server.
+  test("a seed's editable copy that still carries the fields its engine declares with no dialog stays eligible", () => {
     const served = {
       id: "seed:plant",
       name: "Plant",
-      type: "opcua",
-      host: "opc.tcp://plc.ornek.net:4840/",
+      type: OPERATOR_ENGINE as DatabaseConnection["type"],
+      host: "planted.ornek.net",
       seedId: "plant",
       managed: false,
       createdAt: new Date().toISOString(),
     } as const;
     const copy = {
       ...served,
-      securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
-      clientCertificatePath: "/run/secrets/client.pem",
-      clientPrivateKeyPath: "/run/secrets/client.key",
+      acmeHostNote: `note-${crypto.randomUUID()}`,
+      acmeKeyPath: "/run/secrets/client.key",
       createdAt: new Date(served.createdAt),
-    } as DatabaseConnection;
-    // OPC UA's drawn declared fields are the ones the key reads; the three it declares with no dialog are no part of it.
-    const declared = declaredFieldNames(bundledClientCatalog(), "opcua");
-    expect(declared).toEqual(["securityMode", "serverCertificateThumbprint"]);
+    } as unknown as DatabaseConnection;
+    // The planted engine's drawn declared field is the one the key reads; the two it declares with no dialog are no
+    // part of it.
+    const declared = declaredFieldNames(operatorCatalog, OPERATOR_ENGINE);
+    expect(declared).toEqual([OPERATOR_DRAWN]);
     expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, declared)).toEqual({
       id: "seed:plant",
     });
@@ -1294,21 +1334,21 @@ describe("useConnectionForm", () => {
     mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 10 } },
     });
-    const policy = "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256";
+    const note = `note-${crypto.randomUUID()}`;
     const plant = {
       id: "plant",
       name: "Plant",
-      type: "opcua",
-      host: "opc.tcp://plc.ornek.net:4840/",
-      securityMode: "Sign",
-      securityPolicyUri: policy,
-      clientCertificatePath: "/run/secrets/client.pem",
-      clientPrivateKeyPath: "/run/secrets/client.key",
+      type: OPERATOR_ENGINE,
+      host: "planted.ornek.net",
+      acmeHostNote: note,
+      acmeKeyPath: "/run/secrets/client.key",
       createdAt: new Date(0),
     } as unknown as DatabaseConnection;
     const savedBy = async (edit: (form: { setName(name: string): void; setType(type: string): void }) => void) => {
       const onConnect = mock(() => {});
-      const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: plant, onConnect }));
+      const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: plant, onConnect }), {
+        catalog: operatorCatalog,
+      });
       act(() => edit(result.current as never));
       await act(async () => {
         await result.current.handleConnect();
@@ -1318,15 +1358,11 @@ describe("useConnectionForm", () => {
 
     // No box draws them, so an edit of the connection saves them as they were.
     const renamed = await savedBy((form) => form.setName("Line 1"));
-    expect([renamed.securityPolicyUri, renamed.clientCertificatePath, renamed.clientPrivateKeyPath]).toEqual([
-      policy,
-      "/run/secrets/client.pem",
-      "/run/secrets/client.key",
-    ]);
+    expect([renamed.acmeHostNote, renamed.acmeKeyPath]).toEqual([note, "/run/secrets/client.key"]);
     // They are the chosen engine's: a connection switched to another engine does not carry them.
     const switched = await savedBy((form) => form.setType("postgres"));
     expect(switched.type).toBe("postgres");
-    for (const field of ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"]) {
+    for (const field of OPERATOR_ONLY) {
       expect([field, Object.hasOwn(switched, field)]).toEqual([field, false]);
     }
   });

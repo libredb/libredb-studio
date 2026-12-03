@@ -20,9 +20,10 @@ import { CONNECTION_STRING } from "@/lib/db/connection-string";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import type { DatabaseType } from "@/lib/types";
 import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
-import type { EngineField, EngineForm } from "../../../src/protocol";
+import type { DeclaredFieldChoice, EngineField, EngineForm } from "../../../src/protocol";
 import {
   DECLARED_FIELD_GRANTS,
   DECLARED_FIELDS,
@@ -55,21 +56,27 @@ function legacy(id: DatabaseType): EngineRecord {
 const declared = (text: string | undefined): string | null => (text === undefined || text === "" ? null : text);
 
 /**
- * The fields a legacy engine declares for itself, each with the class its register row grants and the input its
- * declared control asks for: NETCONF's host key pin, a text box.
+ * How the flow asks a field `type` declares for itself, projected from Studio's bundled declaration of it and its bundled
+ * form: the class the declaration states, a select as a pick of the form's choices in order, None first where its control
+ * offers None, a text box as text and a text area as none; null for one of Studio's own connection fields.
  */
-const OWN_FIELDS: Partial<Record<BundledEngineId, Record<string, EngineField["declared"]>>> = {
-  netconf: { hostKeyFingerprint: { class: "identity", input: "text" } },
-  opcua: {
-    securityMode: {
-      class: "identity",
-      input: "select",
-      choices: ["SignAndEncrypt", "Sign", "None"].map((value) => ({ value, label: value })),
-      offerNone: false,
-    },
-    serverCertificateThumbprint: { class: "identity", input: "text" },
-  },
-};
+function ownField(type: BundledEngineId, name: string): EngineField["declared"] {
+  const entry = BUNDLED_DECLARED_FIELDS[type].find((field) => field.name === name);
+  if (entry === undefined || entry.dialog === null) return null;
+  const { control } = entry.dialog;
+  if (control.kind !== "select") return { class: entry.class, input: control.kind === "textarea" ? "none" : "text" };
+  const choices = (CONNECTION_FORM[type].fieldOptions as Record<string, readonly DeclaredFieldChoice[]> | undefined)?.[
+    name
+  ];
+  if (choices === undefined)
+    throw new Error(`${type} declares ${name} as a select its bundled form lists no choices for`);
+  return {
+    class: entry.class,
+    input: "select",
+    choices: choices.map(({ value, label }) => ({ value, label })),
+    offerNone: control.offerNone,
+  };
+}
 
 /**
  * The form engines/list carried for `type` before it read the served records: projected here from Studio's bundled
@@ -94,7 +101,7 @@ function bundledForm(type: BundledEngineId): EngineForm {
       placement: (placeable as ReadonlySet<string>).has(name)
         ? connectionFieldPlacement(spec, name as PlaceableField)
         : "open",
-      declared: OWN_FIELDS[type]?.[name] ?? null,
+      declared: ownField(type, name),
     })),
   };
 }
@@ -117,12 +124,39 @@ describe("engines/list's projection", () => {
   });
 
   it("the catalog holds no prompt for a field an engine declares with no dialog", () => {
-    // OPC UA declares its security policy URI with no dialog: only the operator's seed file sets it, so the flow asks
-    // only the fields its dialog draws.
-    const opcua = legacy("opcua");
-    assert.deepEqual(opcua.connection.operatorOnlyFields.includes("securityPolicyUri"), true);
-    const asked = engineForm(opcua).fields.map(({ name }) => name);
-    for (const field of opcua.connection.operatorOnlyFields) assert.equal(asked.includes(field), false, field);
+    // The planted engine declares its fields of every control and one more with no dialog: only the operator's seed file
+    // sets that one, so the flow asks only the fields its dialog draws.
+    const operatorOnly = "acmeHostNote";
+    const withOperatorOnly = (engine: Editable): void => {
+      declaresFields(engine);
+      engine.connection.declaredFields = [
+        ...(engine.connection.declaredFields as unknown[]),
+        {
+          name: operatorOnly,
+          class: "identity",
+          cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: null,
+        },
+      ];
+      engine.connection.seedOnly = {
+        fields: [operatorOnly],
+        scope: "each",
+        refusal: "{field} is set only by the operator's seed file.",
+        projectionRefusal: null,
+      };
+    };
+    const record = plantedPackageCatalog(withOperatorOnly, [
+      ...DECLARED_FIELD_GRANTS,
+      { field: operatorOnly, class: "identity" },
+    ]).engines.get(PACKAGE_ENGINE) as EngineRecord;
+    assert.deepEqual(record.connection.operatorOnlyFields, [operatorOnly]);
+    const asked = engineForm(record).fields.map(({ name }) => name);
+    assert.equal(asked.includes(operatorOnly), false);
+    // The fields its dialog draws are still asked.
+    for (const field of DECLARED_FIELDS.names) assert.equal(asked.includes(field), true, field);
   });
 
   it("a package engine of the served catalog is listed with its declared form", () => {
