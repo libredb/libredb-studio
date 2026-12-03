@@ -20,17 +20,17 @@ import { fileURLToPath } from "node:url";
  * this list. A package passes with one of these ids, or with an OR expression of plain ids one of which is here; an
  * expression with AND or WITH is refused.
  */
-export const LICENSE_ALLOWLIST = ["0BSD", "Apache-2.0", "BSD-3-Clause", "MIT", "Unlicense"];
+const LICENSE_ALLOWLIST = ["0BSD", "Apache-2.0", "BSD-3-Clause", "MIT", "Unlicense"];
 
 /**
  * Beside this file: the licence text of a package that publishes no licence file, as `<name>@<version>.txt` (a
  * scope's "/" written "__"), whose first line is "Source: <URL>" naming where it was copied from. A version bump finds
  * no file and fails the build, so the text is checked again. The two texts are byte copies of the VS Code extension's.
  */
-export const VENDORED_LICENSES = "third-party-licenses";
+const VENDORED_LICENSES = "third-party-licenses";
 
 /** Reviewed licences for packages whose package.json names none, by exact name@version, as the extension states them. */
-export const LICENSE_OVERRIDES = Object.freeze({
+const LICENSE_OVERRIDES = Object.freeze({
   "precond@0.2.3": {
     license: "MIT",
     stated: "README.md, License: free to use under the terms of the MIT license (http://mturcotte.mit-license.org/)",

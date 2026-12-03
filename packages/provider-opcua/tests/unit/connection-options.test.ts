@@ -10,6 +10,8 @@ import {
   readConnection as readInput,
 } from "../../src/connection-options";
 import { OpcuaConfigError } from "../../src/errors";
+import { OPCUA_PKI_ROOT_MISSING, type OpcuaLibraryBridge, openReadOnlySession } from "../../src/session";
+import { passThroughEgress } from "../helpers/egress";
 
 /** The PKI root Studio's host resolves from the manifest's state directory and hands the open (`ctx.stateDirectory`). */
 const PKI_ROOT = "/app/data/opcua-pki";
@@ -153,6 +155,27 @@ describe("the PKI root and the client's own identity", () => {
         root,
       );
     }
+  });
+
+  test("an open without a state directory is refused by name before any dial", async () => {
+    // The host hands no state directory: the reader carries none, and the session refuses before the library is
+    // asked for anything, GetEndpoints included, so no socket and no certificate store exists.
+    const asked: string[] = [];
+    const bridge = new Proxy({} as OpcuaLibraryBridge, {
+      get: (_target, member) => () => {
+        asked.push(String(member));
+        throw new Error("the bridge was asked for something");
+      },
+    });
+    const read = readInput({ connection: connection({}) as ConnectionFieldValues, socketEgress: passThroughEgress() });
+    const refused = await openReadOnlySession(bridge, read).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(OpcuaConfigError);
+    expect((refused as OpcuaConfigError).kind).toBe("config");
+    expect((refused as Error).message).toBe(OPCUA_PKI_ROOT_MISSING);
+    expect(asked).toEqual([]);
   });
 
   test("a certificate without its key is refused", () => {

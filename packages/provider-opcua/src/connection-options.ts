@@ -71,6 +71,11 @@ export interface OpcuaConnectionOptions {
 export type OpcuaSessionOptions = OpcuaConnectionOptions & {
   readonly pkiRoot: string;
   readonly egress: SocketEgress;
+  /**
+   * The certificate the chosen endpoint presented on GetEndpoints, which the session's dial of a secured mode is handed,
+   * so the library dials nothing of its own to fetch it (library.ts, `clientFor`).
+   */
+  readonly serverCertificate?: Uint8Array;
 };
 
 const MODES: ReadonlySet<string> = new Set(["None", "Sign", "SignAndEncrypt"]);
