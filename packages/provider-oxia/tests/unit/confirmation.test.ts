@@ -14,6 +14,7 @@ import { checkFunctionAnswer, type ConfirmationReading, readFunctionSlots } from
 import type { ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { requestReaderCorpus } from "@libredb/provider-sdk/testing";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import { parseOxiaCommand } from "../../src/cli/commands";
 import { OXIA_MAX_TEXT_BYTES } from "../../src/cli/constants";
 import { oxiaConfirmation } from "../../src/confirmation";
 import record from "../../src/index";
@@ -29,11 +30,6 @@ const SLOT = "/statementLanguageData/confirmation/function";
 const corpus = [...requestReaderCorpus(READER_CORPUS), ...admission.extra];
 
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
-
-/** The characters of `sentence` outside printable ASCII that `text` does not hold. */
-function ownCharacters(sentence: string, text: string): string[] {
-  return [...sentence].filter((char) => !/^[\x20-\x7e]$/.test(char) && !text.includes(char));
-}
 
 describe("the confirmation reader", () => {
   test("is the package's own function at the confirmation slot, and no operation asks", () => {
@@ -64,7 +60,23 @@ describe("the confirmation reader", () => {
           : reading.kind === "refusal" && legacy[0] === 0 && legacy[1] === digest(reading.sentence);
       return same ? [] : [{ text, legacy, reading }];
     });
-    expect(differing).toEqual([]);
+    // The texts whose refused word holds a character no sentence may show answer the same refusal with the word named
+    // by its place, so the sentence differs from the legacy one there and nowhere else: nine texts of the corpus, each a
+    // NUL the parser echoed in its unknown-command sentence.
+    const placed = differing.filter(({ text, legacy, reading }) => {
+      const parsed = parseOxiaCommand(text, {});
+      return (
+        legacy[0] === 0 &&
+        reading.kind === "refusal" &&
+        !parsed.ok &&
+        reading.sentence !== parsed.refusal.message &&
+        checkFunctionAnswer(SLOT, { kind: "refusal", sentence: parsed.refusal.message }, [text]).kind === "refused"
+      );
+    });
+    expect(placed).toEqual(differing);
+    expect(
+      differing.map(({ text }) => parseOxiaCommand(text, {})).map((parsed) => !parsed.ok && parsed.refusal.code),
+    ).toEqual(Array(9).fill("unknown-command"));
     expect(admission.gate.filter((row) => row[0] === 1).length).toBeGreaterThan(100);
     expect(admission.gate.filter((row) => row[0] === 0).length).toBeGreaterThan(100);
   });
@@ -81,24 +93,52 @@ describe("the confirmation reader", () => {
     expect(oxiaConfirmation("")).toMatchObject({ kind: "refusal" });
   });
 
-  test("every answer passes the SDK's check at the confirmation slot but a refusal that echoes a character no sentence shows", () => {
-    // The parser echoes up to 40 characters of a word it refuses; where that word holds a control or format character,
-    // the SDK refuses the sentence, and Studio answers the failed call by asking for a confirmation (answer change).
-    const refused: string[] = [];
-    for (const text of corpus) {
+  test("every answer passes the SDK's check at the confirmation slot", () => {
+    const refused = corpus.flatMap((text) => {
       const reading: ConfirmationReading = oxiaConfirmation(text);
       const held = checkFunctionAnswer(SLOT, reading, [text]);
-      if (held.kind === "read") {
-        expect(held.answer).toEqual(reading);
-        continue;
-      }
-      expect(reading.kind).toBe("refusal");
+      return held.kind === "read" ? [] : [{ text, refusal: held.refusal }];
+    });
+    expect(refused).toEqual([]);
+  });
+
+  test("a refused word holding a character no sentence may show is named by its place, and the command is still refused", () => {
+    // Each text reaches one of the two sites where the parser echoes the word it refuses; the sentence names the word by
+    // its line and column instead, as the parser's own NUL sentence does, and the console's run keeps the parser's
+    // sentence. A command the parser reads is still read, whatever its key holds.
+    const placedCommand = (column: number): string =>
+      `The word at line 1, column ${column} is not a command Studio runs on Oxia: it runs get, list (ls) and range-scan (scan).`;
+    const cases: readonly (readonly [string, string])[] = [
+      ["get\u0001x /a", placedCommand(1)],
+      ["\u0001", placedCommand(1)],
+      ["\u0085get", placedCommand(1)],
+      ["get\u001fx /a", placedCommand(1)],
+      ["get\u009fx /a", placedCommand(1)],
+      ["ge\u200bt /a", placedCommand(1)],
+      ["pu\u202et /a", placedCommand(1)],
+      ["get\u2028x /a", placedCommand(1)],
+      ["get\u2029 /a", placedCommand(1)],
+      ["\u00adget", placedCommand(1)],
+      ["oxia ad\u200bmin", placedCommand(6)],
+      ["list --pre\u200bfix /a", "list takes no flag at line 1, column 6: it takes "],
+      ["list -\u0001 /a", "list takes no flag at line 1, column 6: it takes "],
+    ];
+    for (const [text, sentence] of cases) {
+      const reading = oxiaConfirmation(text);
+      expect({ text, kind: reading.kind }).toEqual({ text, kind: "refusal" });
       if (reading.kind !== "refusal") continue;
-      // The character the check refused is one the command held: the parser's own words are printable ASCII.
-      expect({ text, own: ownCharacters(reading.sentence, text) }).toEqual({ text, own: [] });
-      expect(["control-character", "format-character"]).toContain(held.refusal);
-      refused.push(text);
+      expect(reading.sentence.startsWith(sentence)).toBe(true);
+      expect(checkFunctionAnswer(SLOT, reading, [text])).toEqual({ kind: "read", answer: reading });
+      const parsed = parseOxiaCommand(text, {});
+      expect(parsed.ok).toBe(false);
+      if (!parsed.ok) expect(parsed.refusal.message).not.toBe(reading.sentence);
     }
-    expect(refused.length).toBeLessThan(corpus.length / 10);
+    // A printable refused word keeps the parser's sentence byte for byte.
+    expect(oxiaConfirmation("gte /a")).toEqual({
+      kind: "refusal",
+      sentence: "gte is not a command Studio runs on Oxia: it runs get, list (ls) and range-scan (scan).",
+    });
+    expect(oxiaConfirmation("get /a\u200b")).toEqual({ kind: "operations", operations: [] });
+    expect(oxiaConfirmation("get /a\u007f")).toEqual({ kind: "operations", operations: [] });
   });
 });

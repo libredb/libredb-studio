@@ -89,6 +89,16 @@ export interface OxiaRefusal {
   readonly message: string;
   readonly line?: number;
   readonly column?: number;
+  /**
+   * Set where `message` quotes a word the user typed: `word` is the text it quotes, and `placed` the same sentence with
+   * the word named by its line and column instead, for a reader that must not repeat what the word holds.
+   */
+  readonly echo?: OxiaRefusalEcho;
+}
+
+export interface OxiaRefusalEcho {
+  readonly word: string;
+  readonly placed: string;
 }
 
 export type OxiaParseResult =
@@ -214,6 +224,8 @@ function joinWithAnd(items: readonly string[]): string {
 
 const count = (n: number): string => n.toLocaleString("en-US");
 
+const UNKNOWN_COMMAND = "is not a command Studio runs on Oxia: it runs get, list (ls) and range-scan (scan).";
+
 const EMPTY = "The editor holds no command: write one Oxia read, such as get /admin or list --prefix /admin/.";
 
 /** SB2-3.3 `internal-key`, the parser's half of C10; key-scan.ts and objects.ts raise it too. */
@@ -309,14 +321,18 @@ type Place = { readonly line: number; readonly column: number };
 
 const at = (word: Place): Place => ({ line: word.line, column: word.column });
 
-function refusal(code: OxiaRefusalCode, message: string, place?: Place): OxiaRefusal {
-  return place === undefined ? { code, message } : { code, message, ...at(place) };
+function refusal(code: OxiaRefusalCode, message: string, place?: Place, echo?: OxiaRefusalEcho): OxiaRefusal {
+  const placed = place === undefined ? { code, message } : { code, message, ...at(place) };
+  return echo === undefined ? placed : { ...placed, echo };
 }
 
-const refused = (code: OxiaRefusalCode, message: string, place?: Place): OxiaParseResult => ({
+const refused = (code: OxiaRefusalCode, message: string, place?: Place, echo?: OxiaRefusalEcho): OxiaParseResult => ({
   ok: false,
-  refusal: refusal(code, message, place),
+  refusal: refusal(code, message, place, echo),
 });
+
+/** A word's place as a refusal names it in place of the word: 1-based line and column. */
+const placeOf = (word: Place): string => `line ${word.line}, column ${word.column + 1}`;
 
 const isFlagWord = (word: ShellWord): boolean => !word.quoted && word.text.length > 1 && word.text.startsWith("-");
 
@@ -491,12 +507,12 @@ function readFlag(
     const own = global === undefined ? ownFlag(spec, name, short) : undefined;
     if (global === undefined && own === undefined) {
       const takes = joinWithAnd(spec.flags.map(usageSpelling));
+      const typed = typedFlag(short ? shown : text);
       return {
-        refusal: refusal(
-          "unknown-flag",
-          `${spec.verb} takes no flag ${typedFlag(short ? shown : text)}: it takes ${takes}.`,
-          word,
-        ),
+        refusal: refusal("unknown-flag", `${spec.verb} takes no flag ${typed}: it takes ${takes}.`, word, {
+          word: typed,
+          placed: `${spec.verb} takes no flag at ${placeOf(word)}: it takes ${takes}.`,
+        }),
       };
     }
     if (own?.takes === "boolean") {
@@ -711,11 +727,10 @@ export function parseOxiaCommand(text: string, context: OxiaParseContext): OxiaP
   if (STREAM_VERBS.includes(typed)) return refused("stream-command", streamSentence(typed), verbWord);
   const spec = VERBS.find((candidate) => candidate.verb === typed || candidate.aliases.includes(typed));
   if (spec === undefined)
-    return refused(
-      "unknown-command",
-      `${bounded(typed)} is not a command Studio runs on Oxia: it runs get, list (ls) and range-scan (scan).`,
-      verbWord,
-    );
+    return refused("unknown-command", `${bounded(typed)} ${UNKNOWN_COMMAND}`, verbWord, {
+      word: bounded(typed),
+      placed: `The word at ${placeOf(verbWord)} ${UNKNOWN_COMMAND}`,
+    });
 
   // A NUL has no spelling on any command line, so a word holding one names nothing that can be run (F17).
   for (const word of words) {
@@ -723,7 +738,7 @@ export function parseOxiaCommand(text: string, context: OxiaParseContext): OxiaP
     if (offset < 0) continue;
     return refused(
       "nul-character",
-      `The word at line ${word.line}, column ${word.column + 1} holds a NUL character, which no command line can pass: open such a key from the Keys panel, where its Source tab reads it.`,
+      `The word at ${placeOf(word)} holds a NUL character, which no command line can pass: open such a key from the Keys panel, where its Source tab reads it.`,
       word,
     );
   }
