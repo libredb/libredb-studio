@@ -13,6 +13,7 @@ import {
   type ConnectionFormFunctions,
   type ConnectionFormSpec,
   composeServedForm,
+  connectionFieldLabel,
   connectionFieldStarts,
   connectionFormOf,
   declaredFieldStarts,
@@ -24,7 +25,7 @@ import { typeIdRow } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { withDialogFacts } from "../../../helpers/package-catalog";
-import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 import {
   DECLARED_FIELD_NAMES,
   DECLARING_ENGINE,
@@ -175,6 +176,37 @@ describe("connectionFormOf", () => {
     );
   });
 
+  test("the Host row's port label is an engine's own only where its form declares one, and the shared Port everywhere else", () => {
+    const marker = randomUUID();
+    const planted = plantedClientCatalog(["acmeport", "acmeform"], [], {
+      acmeport: (engine) => {
+        withDialogFacts(engine);
+        const dialog = (engine.connection as { dialog: { labels: { field: string; text: string }[] } }).dialog;
+        dialog.labels.push({ field: "port", text: `Admin port ${marker}` });
+      },
+      acmeform: withDialogFacts,
+    }).client.engines.filter(({ id }) => id.startsWith("acme"));
+    const published = publishedClientCatalog().engines;
+    // The label each engine's catalog entry declares for `port`, read from the data rather than the composed form.
+    const declared = (engine: ClientEngine) =>
+      engine.client.connection.form.dialog.labels.find(({ field }) => field === "port")?.text;
+
+    expect(planted.map((engine) => [engine.id, declared(engine)])).toEqual([
+      ["acmeport", `Admin port ${marker}`],
+      ["acmeform", undefined],
+    ]);
+    // Neither vacuous nor universal over the published catalog: some engines declare a port label, most do not.
+    const labelled = published.filter((engine) => declared(engine) !== undefined);
+    expect(labelled.length).toBeGreaterThan(0);
+    expect(labelled.length).toBeLessThan(published.length / 2);
+    for (const engine of [...published, ...planted]) {
+      expect([engine.id, connectionFieldLabel(connectionFormOf(engine), "port", "Port")]).toEqual([
+        engine.id,
+        declared(engine) ?? "Port",
+      ]);
+    }
+  });
+
   test("a field Studio's dialog does not draw is refused by name", () => {
     const engine = plantedEngine();
     const drawn = { ...engine, client: { ...engine.client, connection: { ...engine.client.connection } } };
@@ -275,7 +307,6 @@ describe("a field an engine declares for itself", () => {
     const own: Record<string, { readonly classes: Record<string, string>; readonly controls: Record<string, string> }> =
       {
         netconf: { classes: { hostKeyFingerprint: "identity" }, controls: { hostKeyFingerprint: "text" } },
-        rabbitmq: { classes: { amqpPort: "identity" }, controls: { amqpPort: "text" } },
       };
     for (const engine of bundledClientCatalog().engines) {
       const form = connectionFormOf(engine);

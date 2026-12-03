@@ -27,7 +27,6 @@ import {
   BigQueryIcon,
   S3Icon,
   FirestoreIcon,
-  RabbitMQIcon,
   KubernetesIcon,
   SnowflakeIcon,
   SparkIcon,
@@ -176,10 +175,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // entry: lime-800 in light and lime-400 in dark leave both closest pairs where they were (0.0205 in light, 0.0160 in
   // dark), and the light step clears AA at 4.67 on every ground (tests/unit/theme-accent-contrast.test.ts).
   firestore: branded(CONNECTION_FORM.firestore, FirestoreIcon, "text-hue-lime"),
-  // A mark drawn for Studio, never the project's own logo.
-  // Every base hue and every other identity `-alt` is an engine's, Firestore's `lime` among them, so `lime-alt`
-  // joined the identity steps with this entry (tests/unit/theme-accent-contrast.test.ts measures it).
-  rabbitmq: branded(CONNECTION_FORM.rabbitmq, RabbitMQIcon, "text-hue-lime-alt"),
   // A mark drawn for Studio, never the OPC Foundation's logo: a root with two branches and a leaf.
   // A NEW hue, for the second time: every identity hue carried two engines by the time this one
   // registered, and while it was being built Firestore took `lime` and RabbitMQ its `-alt` step,

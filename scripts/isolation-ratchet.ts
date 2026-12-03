@@ -692,6 +692,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["modbus"], line: '| "modbus"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["milvus"], line: '| "milvus"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["milvus"], line: '| "milvus"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["rabbitmq"], line: '| "rabbitmq"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["rabbitmq"], line: '| "rabbitmq"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -719,18 +721,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["kubernetes"],
     reason:
       "KubernetesProvider's connectWarnings() words its count of discovery entries left out apart for exactly one (entry, it is) and for any other count (entries, they are), which a one-count sentence states",
-  },
-  {
-    member: "engines[].editor.dialect.generators.table.segments",
-    engines: ["netconf", "rabbitmq"],
-    reason:
-      "each legacy dialect generator writes a named JSON member from a clicked path segment: RabbitMQ's readRequest writes vhost from segment 0 and stream from segment 1, and NETCONF's netconfReadRequest writes datastore from segment 0",
-  },
-  {
-    member: "engines[].editor.dialect.generators.select.segments",
-    engines: ["netconf", "rabbitmq"],
-    reason:
-      "each legacy dialect generator writes a named JSON member from a clicked path segment: RabbitMQ's readRequest writes vhost from segment 0 and stream from segment 1, and NETCONF's netconfReadRequest writes datastore from segment 0",
   },
   {
     member: "engines[].presentation.icon.shapes[].circle.fill",
@@ -822,40 +812,22 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "MySQL's legacy migration DDL writer writes a column change as one restated statement, MODIFY COLUMN with the column's type, its nullability and its default: MYSQL_MODIFY_COLUMN in src/lib/db/providers/sql/mysql-migration-ddl.ts",
   },
   {
-    member: "engines[].objects.agentWalkScope",
-    engines: ["kubernetes", "snowflake"],
+    member: "calls.testConnection",
+    engines: ["spark"],
     reason:
-      "each legacy provider's getCapabilities() states which containers the agent's grounding walk reads: KubernetesProvider's agentWalkScope (the session's namespace and Cluster) and SnowflakeProvider's agentWalkScope",
+      "Spark's legacy provider runs a check of its own on Test Connection alone and answers its cautions: SparkProvider's testConnectionWarnings() in src/lib/db/providers/sql/spark/index.ts, which with a token configured asks the server without it and cautions when the server answers",
   },
   {
-    member: "engines[].editor.dialect.generators.table.members[].value|#0",
-    engines: ["rabbitmq"],
+    member: "engines[].statementLanguageData.agent.request.common[].absent",
+    engines: ["netconf"],
     reason:
-      'RabbitMQ\'s legacy dialect generator writes a member with a constant string value: readRequest in src/lib/db/providers/stream/rabbitmq/generators.ts writes "from" as "last" for the click and "first" for Generate Read Request',
+      "NETCONF's legacy read request refuses a request that leaves out a key every read takes, each by its own sentence: parseReadRequest in src/lib/db/providers/network/netconf/read-request.ts refuses an absent datastore by READ_SENTENCES.noDatastore and an absent path by READ_SENTENCES.noPath",
   },
   {
-    member: "engines[].editor.dialect.generators.select.members[].value|#0",
-    engines: ["rabbitmq"],
+    member: "engines[].statementLanguageData.agent.request.common[].rule|name",
+    engines: ["netconf"],
     reason:
-      'RabbitMQ\'s legacy dialect generator writes a member with a constant string value: readRequest in src/lib/db/providers/stream/rabbitmq/generators.ts writes "from" as "last" for the click and "first" for Generate Read Request',
-  },
-  {
-    member: "engines[].editor.dialect.generators.table.members[].value|#1",
-    engines: ["netconf", "rabbitmq"],
-    reason:
-      'each legacy dialect generator writes a member with a constant integer value: RabbitMQ\'s readRequest writes "limit" as RABBITMQ_READ_DEFAULT_ROWS, and NETCONF\'s netconfReadRequest writes "limit" as 1000',
-  },
-  {
-    member: "engines[].editor.dialect.generators.select.members[].value|#1",
-    engines: ["netconf", "rabbitmq"],
-    reason:
-      'each legacy dialect generator writes a member with a constant integer value: RabbitMQ\'s readRequest writes "limit" as RABBITMQ_READ_DEFAULT_ROWS, and NETCONF\'s netconfReadRequest writes "limit" as 1000',
-  },
-  {
-    member: "engines[].statementLanguageData.agent.request.common[].rule|integer",
-    engines: ["rabbitmq"],
-    reason:
-      'RabbitMQ\'s legacy read request takes on every read an integer key in a range with a default, "limit" from 1 to RABBITMQ_READ_MAX_ROWS, default RABBITMQ_READ_DEFAULT_ROWS (src/lib/db/providers/stream/rabbitmq/limits.ts), refused with LIMIT_RANGE by src/lib/db/providers/stream/rabbitmq/request.ts',
+      "NETCONF's legacy read request takes on every read a name key of at least one character, its keypath grammar left to its reader: parseReadRequest in src/lib/db/providers/network/netconf/read-request.ts refuses a path that is no string or empty by READ_SENTENCES.noPath before parsePathArgument reads it",
   },
   {
     member: "engines[].connection.declaredFields[].dialog.control|select",

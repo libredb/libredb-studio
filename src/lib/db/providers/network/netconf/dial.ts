@@ -6,10 +6,11 @@
  * rather than letting the library resolve and connect. That is what puts a NETCONF connection
  * inside `DB_HTTP_BLOCK_PRIVATE_HOSTS` from the first release.
  *
- * The same pattern is already in the tree: `providers/stream/rabbitmq/amqp/dial.ts` dials through
- * `socketEgress(host, { refusesLinkLocal: true }, decision)` with `noDelay: true`, and this follows it: the
- * decision is the one the provider was built with, carried in `DialConfig.egress`, and the dial refuses
- * without one, after the pin is read and before any socket.
+ * RabbitMQ's AMQP dial set the pattern (its provider package keeps it in `packages/provider-rabbitmq/src/amqp/dial.ts`,
+ * through the call's egress service, with `noDelay: true`), and this follows it: the dial goes through
+ * `socketEgress(host, { refusesLinkLocal: true }, decision)` with `noDelay: true`, the decision is the one the
+ * provider was built with, carried in `DialConfig.egress`, and the dial refuses without one, after the pin is read
+ * and before any socket.
  *
  * MEASURED 2026-10-13 against the pinned fixture, and each measurement is a rule below:
  *   ssh2 accepts a socket it did not open, and a NETCONF session over it behaves identically;

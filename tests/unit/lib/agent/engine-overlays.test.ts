@@ -277,7 +277,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("redis")).toBe(agentLanguagePack("rediscli"));
     expect(agentEnginePack("etcd")).toBe(agentLanguagePack("etcdctl"));
     expect(agentEnginePack("oxia")).toBe(agentLanguagePack("oxiacli"));
-    expect(agentEnginePack("rabbitmq")).toBe(agentLanguagePack("rabbitread"));
     expect(agentEnginePack("s3")).toBe(agentLanguagePack("s3api"));
     expect(agentEnginePack("firestore")).toBe(agentLanguagePack("fsquery"));
     expect(agentEnginePack("snmp")).toBe(agentLanguagePack("snmpget"));
@@ -398,7 +397,6 @@ describe("engineServerDialect", () => {
       "redis",
       "etcd",
       "oxia",
-      "rabbitmq",
       "s3",
       "firestore",
       "snmp",
@@ -623,7 +621,6 @@ describe("the client dialect", () => {
       "redis",
       "etcd",
       "oxia",
-      "rabbitmq",
       "s3",
       "firestore",
       "snmp",

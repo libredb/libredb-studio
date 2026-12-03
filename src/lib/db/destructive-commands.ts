@@ -20,7 +20,6 @@ import { MONGODB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/mongo/destructiv
 import { NETCONF_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/netconfrpc/destructive";
 import { OPCUA_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/opcuaread/destructive";
 import { PROMETHEUS_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/promql/destructive";
-import { RABBITMQ_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/rabbitread/destructive";
 import { REDIS_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/rediscli/destructive";
 import { SNMP_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/snmpget/destructive";
 import type { DatabaseType } from "@/lib/types";
@@ -74,7 +73,6 @@ export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseTyp
   opcua: OPCUA_DESTRUCTIVE_VOCABULARY,
   oxia: OXIA_DESTRUCTIVE_VOCABULARY,
   prometheus: PROMETHEUS_DESTRUCTIVE_VOCABULARY,
-  rabbitmq: RABBITMQ_DESTRUCTIVE_VOCABULARY,
   redis: REDIS_DESTRUCTIVE_VOCABULARY,
   s3: S3_DESTRUCTIVE_VOCABULARY,
   snmp: SNMP_DESTRUCTIVE_VOCABULARY,

@@ -1,20 +1,44 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { connectionFieldHint, connectionFieldLabel, DB_UI_CONFIG } from "../src/lib/db-ui-config";
-import { PLAINTEXT_REFUSAL } from "../src/lib/db/providers/stream/rabbitmq/errors";
 import { type RabbitMQStub, startRabbitMQStub } from "./helpers/rabbitmq-stub";
 import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
- * The RabbitMQ provider in a browser (#1656, #424 gates 2 and 5). The dialog's fields for RabbitMQ are declarations
- * (`DB_UI_CONFIG.rabbitmq`), so what a person can type is checked where they type it: the Management port, the AMQP
- * port and the Path prefix, the consent box drawn only while SSL mode is disable, no TLS server name and no SSH
+ * The RabbitMQ provider in a browser (#1656, #424 gates 2 and 5). The dialog's fields for RabbitMQ are the RabbitMQ
+ * provider package's manifest's connection data, its labels, hints and field rules read here as data from the working
+ * directory, the repository root Playwright runs from (core imports no provider package), so what a person can type is
+ * checked where they type it: the Management port, the AMQP port and the Path prefix, the consent box drawn only while SSL mode is disable, no TLS server name and no SSH
  * tunnel, and two refusals Test Connection answers before any socket. The tree and a detail run against a stub
  * management API replaying the 4.3.6 capture (e2e/helpers/rabbitmq-stub.ts). Stream reads in the browser are the
  * manual live pass on the pinned broker, recorded in the PR, because a read needs an AMQP broker. It runs on the
  * second server, as every spec that connects does, and signs in as the admin for the reason
  * e2e/neo4j-provider.spec.ts gives.
  */
-const RABBITMQ = DB_UI_CONFIG.rabbitmq;
+interface FieldText {
+  readonly field: string;
+  readonly text: string;
+}
+const manifest = JSON.parse(
+  readFileSync(path.join(process.cwd(), "packages/provider-rabbitmq/libredb-provider.json"), "utf8"),
+) as {
+  readonly engines: readonly {
+    readonly connection: {
+      readonly dialog: { readonly labels: readonly FieldText[]; readonly hints: readonly FieldText[] };
+      readonly fieldRules: readonly { readonly field: string; readonly format: { readonly sentence: string } | null }[];
+    };
+  }[];
+};
+const CONNECTION = manifest.engines[0]?.connection;
+/** The text the manifest states for `field` in `list`, refused by name when it states none. */
+function stated(list: readonly FieldText[] | undefined, field: string, what: string): string {
+  const text = list?.find((entry) => entry.field === field)?.text;
+  if (text === undefined) throw new Error(`the RabbitMQ package's manifest states no ${what} for ${field}`);
+  return text;
+}
+const label = (field: string): string => stated(CONNECTION?.dialog.labels, field, "label");
+const hint = (field: string): string => stated(CONNECTION?.dialog.hints, field, "hint");
+const API_PATH_SENTENCE = CONNECTION?.fieldRules.find((rule) => rule.field === "apiPath")?.format?.sentence;
 const READER_PASSWORD = ["e2e", "reader", "pass"].join("-");
 let stub: RabbitMQStub;
 
@@ -58,14 +82,14 @@ test.describe("RabbitMQ in the connection dialog", () => {
       // oxlint-disable-next-line no-await-in-loop -- one field at a time, so a failure names its field.
       await expect(dialog.locator(`#${field}`)).toBeVisible();
       // oxlint-disable-next-line no-await-in-loop -- one field at a time, so a failure names its field.
-      await expect(dialog.getByText(connectionFieldLabel(RABBITMQ, field, ""), { exact: true })).toBeVisible();
+      await expect(dialog.getByText(label(field), { exact: true })).toBeVisible();
       // oxlint-disable-next-line no-await-in-loop -- one field at a time, so a failure names its field.
-      await expect(dialog.locator(`#${field}-hint`)).toHaveText(connectionFieldHint(RABBITMQ, field) as string);
+      await expect(dialog.locator(`#${field}-hint`)).toHaveText(hint(field));
     }
     // The Host row's two boxes carry the names the provider's sentences use.
-    await expect(dialog.locator('label[for="host"]')).toHaveText(connectionFieldLabel(RABBITMQ, "host", ""));
-    await expect(dialog.locator('label[for="port"]')).toHaveText(connectionFieldLabel(RABBITMQ, "port", ""));
-    await expect(dialog.locator("#port-hint")).toHaveText(connectionFieldHint(RABBITMQ, "port") as string);
+    await expect(dialog.locator('label[for="host"]')).toHaveText(label("host"));
+    await expect(dialog.locator('label[for="port"]')).toHaveText(label("port"));
+    await expect(dialog.locator("#port-hint")).toHaveText(hint("port"));
   });
 
   test("offers no TLS server name, no connection string and no SSH tunnel", async ({ page }) => {
@@ -80,9 +104,7 @@ test.describe("RabbitMQ in the connection dialog", () => {
     const dialog = await openDialog(page);
     const consent = dialog.getByLabel("Send the password without TLS", { exact: true });
     await expect(consent).toBeVisible();
-    await expect(dialog.locator("#allowInsecureAuth-hint")).toHaveText(
-      connectionFieldHint(RABBITMQ, "allowInsecureAuth") as string,
-    );
+    await expect(dialog.locator("#allowInsecureAuth-hint")).toHaveText(hint("allowInsecureAuth"));
     await dialog.getByText("SSL / TLS", { exact: true }).click();
     await dialog.getByRole("button", { name: "require", exact: true }).click();
     await expect(consent).toHaveCount(0);
@@ -99,7 +121,11 @@ test.describe("RabbitMQ in the connection dialog", () => {
     await dialog.locator("#password").fill(READER_PASSWORD);
     await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
     const result = dialog.getByTestId("connection-test-result");
-    await expect(result).toContainText(PLAINTEXT_REFUSAL, { timeout: 15_000 });
+    // The package's refusal points at the two ways out by the names a person sees: the dialog's SSL / TLS section
+    // and the consent box, whose label the manifest states.
+    await expect(result).toContainText("without TLS", { timeout: 15_000 });
+    await expect(result).toContainText("SSL / TLS");
+    await expect(result).toContainText(label("allowInsecureAuth"));
     await expect(result).not.toContainText(READER_PASSWORD);
   });
 
@@ -113,10 +139,8 @@ test.describe("RabbitMQ in the connection dialog", () => {
     await dialog.locator("#apiPath").fill("/rabbitmq/api");
     await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
     // The dialog's own Path prefix rule answers first, with the one sentence that names every shape it refuses.
-    await expect(dialog.getByTestId("connection-test-result")).toContainText(
-      DB_UI_CONFIG.rabbitmq.fieldRules?.apiPath?.format?.sentence as string,
-      { timeout: 15_000 },
-    );
+    if (API_PATH_SENTENCE === undefined) throw new Error("the RabbitMQ package's manifest states no Path prefix rule");
+    await expect(dialog.getByTestId("connection-test-result")).toContainText(API_PATH_SENTENCE, { timeout: 15_000 });
     expect(stub.requests.length).toBe(before);
   });
 });

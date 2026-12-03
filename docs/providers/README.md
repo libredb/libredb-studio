@@ -41,7 +41,7 @@ until its engine moves into its own package, where it is rewritten from the pack
 | S3-compatible object storage | `s3` | Object storage | none, REST over the shared `node:http(s)` transport, signed by Studio's own SigV4 code; `hyparquet` for Parquet previews | AWS CLI read commands (a subset, read-only) | [s3.md](./s3.md) |
 | Kubernetes | `kubernetes` | Platform | none, HTTP over the shared `node:https` transport (the API server's REST API) | kubectl read commands (a subset) | [kubernetes.md](./kubernetes.md) |
 | MQTT | `mqtt` | Key-Value (a broker's topic tree) | `mqtt-packet` (its parser only; the packets Studio sends are Studio's own) | None: no query console | [mqtt.md](../../packages/provider-mqtt/docs/mqtt.md) |
-| RabbitMQ | `rabbitmq` | Stream | none: the management HTTP API over the shared `node:http(s)` transport, and Studio's own read-only AMQP 0-9-1 client | A JSON stream read request | [rabbitmq.md](./rabbitmq.md) |
+| RabbitMQ | `rabbitmq` | Stream | none: the management HTTP API over the SDK's text transport, and the package's own read-only AMQP 0-9-1 client | A JSON stream read request | [rabbitmq.md](../../packages/provider-rabbitmq/docs/rabbitmq.md) |
 | OPC UA | `opcua` | Industrial (address space) | `node-opcua-client` (pure JavaScript, `opc.tcp`) | JSON (read request) | [opcua.md](./opcua.md) |
 | MTConnect | `mtconnect` | Industrial (agent) | none: the package's own client over the SDK's text transport | A request line in the agent's own URL grammar | [mtconnect.md](../../packages/provider-mtconnect/docs/mtconnect.md) |
 | Modbus | `modbus` | Industrial (device or gateway) | none: the package's own client over a raw socket through the open's egress service | One JSON read request against a register map the user supplies | [modbus.md](../../packages/provider-modbus/docs/modbus.md) |
@@ -218,7 +218,7 @@ Studio refuses a connection whose SSH tunnel is on, before it dials anything, fo
 - `kafka`: a Kafka client reaches every broker at the address that broker advertises, which a tunnel forwarding one address does not carry ([kafka.md, "Where Studio connects next"](../../packages/provider-kafka/docs/kafka.md#where-studio-connects-next)).
 - `cassandra`: the driver reaches every other node of the ring at the address that node advertises ([cassandra.md §4.4](./cassandra.md#44-no-ssh-tunnel)).
 - `couchbase`: queries go to the query service, on another port, at the address the cluster's node map advertises ([couchbase.md §4.6](./couchbase.md#46-no-ssh-tunnel)).
-- `rabbitmq`: the management API and AMQP use two ports, and one tunnel carries one ([rabbitmq.md](./rabbitmq.md)).
+- `rabbitmq`: the management API and AMQP use two ports, and one tunnel carries one ([rabbitmq.md](../../packages/provider-rabbitmq/docs/rabbitmq.md)).
 - `bigquery`, `firestore`, `snowflake`: each reaches its vendor's own API hosts over TLS, several addresses where a tunnel forwards one.
 - `snmp`: SNMP reads travel as UDP datagrams, and the tunnel forwards TCP.
 - `sqlite`, `duckdb`, `libredb`: the engine opens a file on the Studio server, so there is no address to forward to; a stored connection that still carries a tunnel switched on is cleared by editing it and saving it again.

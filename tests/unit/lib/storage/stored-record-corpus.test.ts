@@ -15,7 +15,8 @@
  * records of another engine holding a SASL mechanism, an AMQP port, a register map or a host key pin, which Kafka,
  * RabbitMQ, Modbus and NETCONF now declare for themselves, so each is a stray text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
  * only Kafka classifies the field, and opens as on the base once it is; so is a Modbus record, which holds its register
- * map, while Modbus's package is not served. Each record is read
+ * map, while Modbus's package is not served, and a RabbitMQ record that holds its AMQP port, while RabbitMQ's package
+ * is not served. Each record is read
  * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
  * rows. For each Kafka, RabbitMQ, Modbus and NETCONF record the capture also kept the base's server fingerprint, agent
  * identity and provider cache key of its plaintext record (`frames`), Kafka's bundled package admitted, which the record
@@ -30,7 +31,7 @@
  * file with.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
@@ -115,7 +116,7 @@ const sealingKeyOf = (seed: string) => sha256Url(seed);
  * manifest grants as its package rows (`withManifestGrants`).
  */
 function installBundledPackages(): void {
-  const admitted = ["clickhouse", "kafka", "libsql", "modbus", "mqtt", "sparkplug", "sqlite"].map((id) => {
+  const admitted = ["clickhouse", "kafka", "libsql", "modbus", "mqtt", "rabbitmq", "sparkplug", "sqlite"].map((id) => {
     const json = JSON.parse(
       readFileSync(path.join(REPOSITORY_ROOT, `packages/provider-${id}/libredb-provider.json`), "utf8"),
     );
@@ -176,6 +177,11 @@ const MECHANISM_RECORDS = KAFKA_RECORDS.filter((record) => Object.hasOwn(record.
 /** The corpus's Modbus records: each holds its register map, a field only Modbus's package classifies. */
 const REGISTER_MAP_RECORDS = CORPUS.records.filter((record) => record.stored.type === "modbus");
 
+/** The RabbitMQ records that hold an AMQP port, a field only RabbitMQ's package classifies. */
+const AMQP_PORT_RECORDS = CORPUS.records.filter(
+  (record) => record.stored.type === "rabbitmq" && Object.hasOwn(record.stored, "amqpPort"),
+);
+
 /** The base's frames `names` of a Kafka record, read by name; throws for a record the capture kept none for. */
 function framesOf<Name extends keyof NonNullable<CorpusRecord["frames"]>>(
   record: CorpusRecord,
@@ -212,8 +218,21 @@ function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
   try {
     const copies = CORPUS.seedCopies.filter(({ entry }) => ids.includes(entry.id as string));
     expect(copies.map(({ entry }) => entry.id)).toEqual([...ids]);
-    for (const { entry, listed, issues } of copies) {
-      const id = entry.id;
+    for (const { entry: base, listed: baseListed, issues } of copies) {
+      const id = base.id;
+      // RabbitMQ's manifest requires a password, which the base's RabbitMQ seeds left out (the parity ledger's
+      // rabbitmq/requiredCredentialsDialog answer change): the base entry is now refused by that rule alone, and the
+      // entry with a generated password lists the base's copy beside it.
+      const password = base.type === "rabbitmq" ? randomUUID() : undefined;
+      if (password !== undefined) {
+        const refused = SeedConfigSchema.safeParse({ version: "1", connections: [base] });
+        expect({ id, paths: refused.error?.issues.map((issue) => issue.path.join(".")) }).toEqual({
+          id,
+          paths: ["connections.0.password"],
+        });
+      }
+      const entry = password === undefined ? base : { ...base, password };
+      const listed = password === undefined ? baseListed : { ...baseListed, password };
       const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
       if (issues !== undefined) {
         expect<unknown>({
@@ -247,7 +266,7 @@ describe("the stored-record corpus of the base", () => {
     [
       "nothing installed",
       () => undefined,
-      [...MECHANISM_RECORDS, ...REGISTER_MAP_RECORDS].map((record) => record.stored.id),
+      [...MECHANISM_RECORDS, ...REGISTER_MAP_RECORDS, ...AMQP_PORT_RECORDS].map((record) => record.stored.id),
     ],
     ["the bundled packages admitted", installBundledPackages, []],
   ])(
@@ -341,6 +360,37 @@ describe("the stored-record corpus of the base", () => {
     // Served again, each opens as on the base.
     installBundledPackages();
     for (const record of REGISTER_MAP_RECORDS) {
+      const answer = readBack(record);
+      const id = record.stored.id;
+      expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+        id,
+        digest: record.digest,
+        omitted: [],
+        opened: record.plaintextSha256,
+      });
+    }
+  });
+
+  test("a RabbitMQ record that holds its AMQP port is kept exactly as stored while RabbitMQ's package is not served, and opens again once it is", () => {
+    expect(AMQP_PORT_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-rabbitmq",
+      "rabbit-amqp",
+      "rabbit-role",
+      "seed:broker",
+    ]);
+    for (const record of AMQP_PORT_RECORDS) {
+      const id = record.stored.id;
+      const read = decryptConnections(CORPUS.owner, [record.stored as never], "v1-retired", storedFieldClasses);
+      // Nothing opens: the record comes back byte for byte, the AMQP port named as a field only its engine classifies.
+      expect({ id, connections: read.connections }).toEqual({ id, connections: [record.stored as never] });
+      expect({ id, omitted: read.omitted }).toEqual({
+        id,
+        omitted: [{ id, path: "amqpPort", reason: "engine-unserved" }],
+      });
+    }
+    // Served again, each opens as on the base.
+    installBundledPackages();
+    for (const record of AMQP_PORT_RECORDS) {
       const answer = readBack(record);
       const id = record.stored.id;
       expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
@@ -487,23 +537,18 @@ describe("the stored-record corpus of the base", () => {
       "seed:broker",
       "seed:plc",
     ]);
-    // With nothing installed only the RabbitMQ records are read: a Modbus record is kept as stored until Modbus's
-    // package is served, and is read with the bundled packages admitted.
-    for (const [install, read] of [
-      [() => undefined, records.filter((record) => !REGISTER_MAP_RECORDS.includes(record))],
-      [installBundledPackages, records],
-    ] as const) {
-      install();
-      for (const record of read) {
-        const { opened } = readBack(record);
-        const id = record.stored.id;
-        expect({ id, ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) }).toEqual({
-          id,
-          ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
-        });
-      }
-      forgetServerCatalog();
+    // RabbitMQ and Modbus are served only by their packages, so their records frame with the bundled packages
+    // admitted.
+    installBundledPackages();
+    for (const record of records) {
+      const { opened } = readBack(record);
+      const id = record.stored.id;
+      expect({ id, ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) }).toEqual({
+        id,
+        ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
+      });
     }
+    forgetServerCatalog();
   });
 
   test("each NETCONF record's fingerprint and agent identity are the base's, and its provider cache key is the base's where it holds no pin and its own for each pin", async () => {
@@ -536,12 +581,38 @@ describe("the stored-record corpus of the base", () => {
   });
 
   test("each seed copy of a RabbitMQ or Modbus seed is the base's", () => {
-    // A seed file is read once boot admission has installed the catalog, so Modbus's package is served here.
+    // A seed file is read once boot admission has installed the catalog, so Modbus's and RabbitMQ's packages are
+    // served here.
     installBundledPackages();
     expectSeedCopiesOfTheBase(["broker-literal", "broker-resolved", "plc-map", "pg-map", "pg-map-opcua"]);
   });
 
   test("each seed copy of a NETCONF seed is the base's", () => {
     expectSeedCopiesOfTheBase(["router-literal", "router-reference", "router-none", "pg-pin", "mysql-pin-mode-key"]);
+  });
+
+  test("a RabbitMQ seed that names no user and no password loads beside a set agent credential pair, and is refused without one", () => {
+    // RabbitMQ's real manifest requires Username and Password and grants the agent credential pair, so its seed load
+    // meets each required field with the pair (the parity ledger's rabbitmq/requiredCredentialsDialog row).
+    installBundledPackages();
+    const broker = { name: "Broker", type: "rabbitmq", host: "mq.internal", port: 15672, roles: ["*"] };
+    const agentPair = { agentUser: "studio-reader", agentPassword: randomUUID() };
+    const ordinary = { ...broker, id: "broker-own", user: "studio-wide-read", password: randomUUID() };
+    const pathsOf = (connections: readonly unknown[]) =>
+      SeedConfigSchema.safeParse({ version: "1", connections }).error?.issues.map((issue) => issue.path.join("."));
+
+    // A blank owner pair beside a complete agent pair loads, and the ordinary entry beside it loads too.
+    const loaded = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [{ ...broker, id: "broker-agent", ...agentPair }, ordinary],
+    });
+    expect(loaded.error?.issues).toBeUndefined();
+    expect(loaded.data?.connections.map((connection) => connection.id)).toEqual(["broker-agent", "broker-own"]);
+    // Without the pair the blank owner pair is refused, at the first required field it leaves blank.
+    expect(pathsOf([{ ...broker, id: "broker-blank" }, ordinary])).toEqual(["connections.0.user"]);
+    // A set password and no user, with no agent pair, is refused at the user as before.
+    expect(pathsOf([ordinary, { ...broker, id: "broker-no-user", password: randomUUID() }])).toEqual([
+      "connections.1.user",
+    ]);
   });
 });

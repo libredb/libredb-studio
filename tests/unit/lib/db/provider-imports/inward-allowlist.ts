@@ -69,10 +69,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["timeseries/prometheus/agent-projection.ts"],
   },
   {
-    file: "src/lib/agent/languages/rabbitread/adapter.ts",
-    modules: ["stream/rabbitmq/agent-statement.ts"],
-  },
-  {
     file: "src/lib/agent/languages/rediscli/adapter.ts",
     modules: ["keyvalue/redis-agent-statement.ts"],
   },
@@ -180,7 +176,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/snowflake/engine-facets.ts",
       "sql/spark/engine-facets.ts",
       "sql/trino/engine-facets.ts",
-      "stream/rabbitmq/engine-facets.ts",
       "timeseries/influxdb/influxdb-engine-facets.ts",
       "timeseries/influxdb/influxdb3-engine-facets.ts",
       "timeseries/prometheus/engine-facets.ts",
@@ -232,7 +227,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/snowflake/index.ts",
       "sql/spark/index.ts",
       "sql/trino/index.ts",
-      "stream/rabbitmq/index.ts",
       "timeseries/influxdb/index.ts",
       "timeseries/prometheus/index.ts",
     ],
@@ -278,10 +272,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["timeseries/prometheus/agent-statement.ts"],
   },
   {
-    file: "src/lib/db/operations/rabbitread-admission.ts",
-    modules: ["stream/rabbitmq/agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/operations/rediscli-admission.ts",
     modules: ["keyvalue/redis-agent-statement.ts"],
   },
@@ -312,7 +302,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/mssql-generators.ts",
       "sql/mysql-generators.ts",
       "sql/oracle-generators.ts",
-      "stream/rabbitmq/generators.ts",
       "timeseries/influxdb/influxql-generators.ts",
       "timeseries/prometheus/generators.ts",
     ],

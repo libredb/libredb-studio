@@ -1,6 +1,6 @@
 # MTConnect fixtures, agent 2.8.0.3
 
-Provenance, as `tests/fixtures/rabbitmq/` keeps its own.
+Provenance, as the RabbitMQ provider package's `tests/fixtures/README.md` keeps its own.
 
 Every file in this directory is a verbatim answer from the MTConnect Institute's public demo agent
 at `https://demo.mtconnect.org`, captured on 2026-10-13 between 00:27 and 00:30 UTC with

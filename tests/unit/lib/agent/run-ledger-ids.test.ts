@@ -59,7 +59,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   rediscli: true,
   etcdctl: true,
   oxiacli: true,
-  rabbitread: true,
   s3api: true,
   fsquery: true,
   snmpget: true,
@@ -438,7 +437,7 @@ describe("runHeaderRefusal", () => {
 
   test("an agent-mode operations header on an engine that offers a reading is read", () => {
     expect(
-      runHeaderRefusal({ ...AGENT, statementLanguage: "rabbitread", workflowType: "operations", engine: "rabbitmq" }),
+      runHeaderRefusal({ ...AGENT, statementLanguage: "etcdctl", workflowType: "operations", engine: "etcd" }),
     ).toBeNull();
   });
 

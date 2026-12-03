@@ -255,7 +255,6 @@ describe("the statement-read operations", () => {
       "opcuaread.query.read",
       "oxiacli.query.read",
       "promql.query.read",
-      "rabbitread.query.read",
       "rediscli.query.read",
       "s3api.query.read",
       "snmpget.query.read",

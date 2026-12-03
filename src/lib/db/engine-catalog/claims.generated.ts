@@ -751,36 +751,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     facets: Object.freeze({ agentReadings: Object.freeze(["table-stats", "storage", "health"] as const) }),
     agent: Object.freeze({ statementLanguage: "promql", catalogReadCommandShaped: false }),
   }),
-  rabbitmq: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "none",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({
-        offered: false,
-        refusal:
-          "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two.",
-      }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze(["health"] as const) }),
-    agent: Object.freeze({ statementLanguage: "rabbitread", catalogReadCommandShaped: false }),
-  }),
   redis: Object.freeze({
     policy: Object.freeze({
       writeReach: "open",

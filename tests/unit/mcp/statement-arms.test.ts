@@ -80,7 +80,6 @@ const RUN_KUBECTL_READ_ARM = mcpStatementArm("run_kubectl_read");
 const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
-const RUN_RABBITMQ_READ_ARM = mcpStatementArm("run_rabbitmq_read");
 const RUN_CYPHER_READ_ARM = mcpStatementArm("run_cypher_read");
 const RUN_REDIS_READ_ARM = mcpStatementArm("run_redis_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
@@ -89,7 +88,6 @@ const RunKubectlReadInputSchema = RUN_KUBECTL_READ_ARM.inputSchema;
 const RunReadQueryInputSchema = RUN_READ_QUERY_ARM.inputSchema;
 const RunMongoCommandInputSchema = RUN_MONGO_COMMAND_ARM.inputSchema;
 const RunLibredbReadInputSchema = RUN_LIBREDB_READ_ARM.inputSchema;
-const RunRabbitmqReadInputSchema = RUN_RABBITMQ_READ_ARM.inputSchema;
 const RunCypherReadInputSchema = RUN_CYPHER_READ_ARM.inputSchema;
 const RunRedisReadInputSchema = RUN_REDIS_READ_ARM.inputSchema;
 const RunS3ReadInputSchema = RUN_S3_READ_ARM.inputSchema;
@@ -1304,103 +1302,13 @@ describe("the libredbkv arm", () => {
   });
 });
 
-describe("the rabbitread arm", () => {
-  const server = languageServer("rabbitread");
-  const read = JSON.stringify({ vhost: "/", stream: "orders", from: "first", limit: 50 });
-
-  test("takes one read request, no offset and no database, and sends it as written", () => {
-    expect(RUN_RABBITMQ_READ_ARM.title).toBe("Run a read-only RabbitMQ stream read");
-    expect(RUN_RABBITMQ_READ_ARM.argument).toBe("statement");
-    expect(RUN_RABBITMQ_READ_ARM.paging).toBe("none");
-    expect<readonly string[]>(RUN_RABBITMQ_READ_ARM.types).toEqual(["rabbitmq"]);
-    expect(RUN_RABBITMQ_READ_ARM.inputSchema.shape).not.toHaveProperty("offset");
-    expect(RUN_RABBITMQ_READ_ARM.inputSchema.shape).not.toHaveProperty("database");
-    for (const extra of [{ offset: 5 }, { database: "/" }, { sql: "SELECT 1" }]) {
-      expect(RunRabbitmqReadInputSchema.safeParse({ connection_id: "seed:r", statement: read, ...extra }).success).toBe(
-        false,
-      );
-    }
-    const empty = RunRabbitmqReadInputSchema.safeParse({ connection_id: "seed:r", statement: "" });
-    expect(empty.error?.issues.map((issue) => issue.message)).toEqual(["statement cannot be empty"]);
-  });
-
-  test("reads its argument with the agent's canonicalize", () => {
-    expect(RUN_RABBITMQ_READ_ARM.canonicalize(read)).toBe(server.canonicalize(read));
-    expect(RUN_RABBITMQ_READ_ARM.canonicalize({ vhost: "/" })).toBeNull();
-  });
-
-  test.each([
-    ["a key the request does not take", JSON.stringify({ vhost: "/", stream: "orders", headers: { a: "b" } })],
-    ["a limit past 500", JSON.stringify({ vhost: "/", stream: "orders", limit: 501 })],
-    ["text that is no read request", "queue.purge orders"],
-  ])("fences %s with the agent's admission and quotes its sentence", (_what, statement) => {
-    const refusal = server.admit?.(statement);
-    expect(refusal).not.toBeNull();
-    expect(RUN_RABBITMQ_READ_ARM.fence(statement, "rabbitmq")).toBe(
-      `The read request was refused before it reached the broker (${refusal?.code}). ${refusal?.message}`,
-    );
-  });
-
-  test("admits a read", () => {
-    expect(RUN_RABBITMQ_READ_ARM.fence(read, "rabbitmq")).toBeNull();
-    expect(RUN_RABBITMQ_READ_ARM.fence(JSON.stringify({ vhost: "/", stream: "orders" }), "rabbitmq")).toBeNull();
-  });
-
-  test("names no SQL clause or MongoDB stage where more rows exist, and reads on from the next offset", () => {
-    const hint = RUN_RABBITMQ_READ_ARM.moreRows(read, "rabbitmq", { maxRows: 100, shown: 100, cut: "max_rows" });
-    expect(hint).toBe(
-      `More rows exist than this result holds, and this tool does not page with offset. ${server.rowCapAdvice(read, "100")} To read past the 100 rows returned, start the next read at {"offset": n}, where n is the last offset returned plus one.`,
-    );
-    const bytes = RUN_RABBITMQ_READ_ARM.moreRows(read, "rabbitmq", { maxRows: 100, shown: 40, cut: "result_bytes" });
-    expect(bytes).toBe(
-      'More rows exist than the 32 KiB result limit holds, and 40 of them fitted; this tool does not page with offset. A row is only an offset and a body size and cannot be made smaller, so read on in later reads, from {"offset": n} or a later start, to fit more rows, and to read past the 40 rows returned, start the next read at {"offset": n}, where n is the last offset returned plus one.',
-    );
-    for (const text of [hint, bytes, RUN_RABBITMQ_READ_ARM.rowOverCap]) {
-      expect(text).not.toContain("$skip");
-      expect(text).not.toContain("LIMIT");
-    }
-    expect(RUN_RABBITMQ_READ_ARM.rowOverCap).toBe(
-      "One row of this result is larger than the 32 KiB result limit, though a row holds only an offset and a body size. Run the read again.",
-    );
-  });
-
-  test("answers a row refusal with the read's own row-cap advice", () => {
-    const rows = classifyReadQueryFailure(
-      new RowBudgetRefusal("Read-only execution exceeded the row budget: 1001 rows > 1000 allowed"),
-      1,
-      2,
-      RUN_RABBITMQ_READ_ARM.tooLarge(read, "rabbitmq"),
-    );
-    expect(rows).toEqual({
-      kind: "too-large",
-      text: `The result has more than 1000 rows, the most this server reads for one call. ${server.rowCapAdvice(read, "1000")}`,
-    });
-  });
-
-  test("describes the request it takes, what it withholds, the refusals and its engine", () => {
-    const description = RUN_RABBITMQ_READ_ARM.description;
-    expect(description.startsWith("Run one read-only read of one RabbitMQ stream")).toBe(true);
-    expect(description).toContain("Runs on RabbitMQ; other engines refuse it.");
-    expect(description).toContain("its offset and its body size, and nothing else");
-    expect(description).toContain("a classic or quorum queue is refused");
-    expect(description).toContain('this tool takes no offset, so read on with "from": {"offset": n}');
-  });
-
-  test("says what an early stop and a read from next answer, since an MCP answer carries no warning text", () => {
-    const description = RUN_RABBITMQ_READ_ARM.description;
-    expect(description).toContain(
-      'A read that stops before its limit because no message arrived for 1 s answers the messages it read, and that stop is not proof of the stream\'s end. "next" answers only messages published after the read starts, so a read from "next" that nothing is published to during the read answers no rows.',
-    );
-  });
-});
-
 /**
  * An engine that holds no object inspect_schema lists is refused there by name, rather than answered an empty page,
  * and the refusal names its statement tool. The arm declares it for its language, and every engine it serves is held
  * to its provider's own declaration: no relation kind where the arm says none, at least one where it does not.
  */
 describe("the arms whose engines hold no table", () => {
-  test("kubectl and S3 declare it, SQL, MongoDB, libredbkv, etcd, rabbitread, Cypher and Redis do not", () => {
+  test("kubectl and S3 declare it, SQL, MongoDB, libredbkv, etcd, Cypher and Redis do not", () => {
     expect(RUN_KUBECTL_READ_ARM.holdsNoTables).toBe(true);
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
     expect(RUN_MONGO_COMMAND_ARM.holdsNoTables).toBe(false);
@@ -1408,8 +1316,6 @@ describe("the arms whose engines hold no table", () => {
     expect(RUN_LIBREDB_READ_ARM.holdsNoTables).toBe(false);
     // A key prefix is a relation kind; every agent-mode handle lists none, so inspect_schema answers an empty page.
     expect(RUN_ETCD_READ_ARM.holdsNoTables).toBe(false);
-    // A RabbitMQ stream is a relation, so inspect_schema lists the streams and their agent columns.
-    expect(RUN_RABBITMQ_READ_ARM.holdsNoTables).toBe(false);
     expect(RUN_CYPHER_READ_ARM.holdsNoTables).toBe(false);
     // A Redis key grouping is a `keyspace` relation, which inspect_schema lists.
     expect(RUN_REDIS_READ_ARM.holdsNoTables).toBe(false);

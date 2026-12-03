@@ -288,7 +288,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | InfluxDB (InfluxQL) | `influxdb` | Time series (InfluxQL over HTTP, read-only) | [providers/influxdb.md](./providers/influxdb.md) |
 | InfluxDB 3 (SQL) | `influxdb3` | Time series (SQL, Apache DataFusion, read-only) | [providers/influxdb3.md](./providers/influxdb3.md) |
 | Apache Kafka | `kafka` | Stream (JSON read requests over the Kafka protocol, read-only) | [packages/provider-kafka/docs/kafka.md](../packages/provider-kafka/docs/kafka.md) |
-| RabbitMQ | `rabbitmq` | Stream (JSON stream read requests over AMQP 0-9-1, read-only) | [providers/rabbitmq.md](./providers/rabbitmq.md) |
+| RabbitMQ | `rabbitmq` | Stream (JSON stream read requests over AMQP 0-9-1, read-only) | [packages/provider-rabbitmq/docs/rabbitmq.md](../packages/provider-rabbitmq/docs/rabbitmq.md) |
 | etcd | `etcd` | Key-Value (etcdctl commands over gRPC) | [providers/etcd.md](./providers/etcd.md) |
 | Neo4j | `neo4j` | Graph (Cypher over Bolt, read-only) | [providers/neo4j.md](./providers/neo4j.md) |
 | Milvus | `milvus` | Vector (Milvus REST v2 requests over gRPC) | [packages/provider-milvus/docs/milvus.md](../packages/provider-milvus/docs/milvus.md) |
@@ -546,7 +546,7 @@ examples live in their prime docs:
 - **Prometheus** (a PromQL expression): [providers/prometheus.md](./providers/prometheus.md).
 - **InfluxDB (InfluxQL)** (one read-only InfluxQL statement): [providers/influxdb.md](./providers/influxdb.md).
 - **Apache Kafka** (a JSON read request): [packages/provider-kafka/docs/kafka.md](../packages/provider-kafka/docs/kafka.md).
-- **RabbitMQ** (a JSON stream read request): [providers/rabbitmq.md](./providers/rabbitmq.md).
+- **RabbitMQ** (a JSON stream read request): [packages/provider-rabbitmq/docs/rabbitmq.md](../packages/provider-rabbitmq/docs/rabbitmq.md).
 - **etcd** (one etcdctl command): [providers/etcd.md](./providers/etcd.md).
 - **Neo4j** (one read-only Cypher statement): [providers/neo4j.md](./providers/neo4j.md).
 - **Milvus** (one Milvus REST v2 request): [packages/provider-milvus/docs/milvus.md](../packages/provider-milvus/docs/milvus.md).

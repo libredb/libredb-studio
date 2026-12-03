@@ -23,7 +23,6 @@ import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
 import { MSSQL_GENERATOR_QUOTE, MSSQL_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/mssql-generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
-import { RABBITMQ_GENERATORS } from "@/lib/db/providers/stream/rabbitmq/generators";
 import { INFLUXQL_GENERATORS } from "@/lib/db/providers/timeseries/influxdb/influxql-generators";
 import { PROMQL_GENERATORS } from "@/lib/db/providers/timeseries/prometheus/generators";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
@@ -64,7 +63,6 @@ const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   etcd: ETCD_GENERATORS,
   oxia: OXIA_GENERATORS,
   firestore: FIRESTORE_GENERATORS,
-  rabbitmq: RABBITMQ_GENERATORS,
   s3: S3_GENERATORS,
   kubectl: KUBECTL_GENERATORS,
   opcua: OPCUA_GENERATORS,

@@ -24,7 +24,6 @@ import { ORACLE_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/oracle"
 import { OXIA_SERVER_OVERLAY } from "@/lib/agent/languages/oxiacli/engines/oxia";
 import { POSTGRES_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/postgres";
 import { PROMETHEUS_SERVER_OVERLAY } from "@/lib/agent/languages/promql/engines/prometheus";
-import { RABBITMQ_SERVER_OVERLAY } from "@/lib/agent/languages/rabbitread/engines/rabbitmq";
 import { REDIS_SERVER_OVERLAY } from "@/lib/agent/languages/rediscli/engines/redis";
 import { S3_SERVER_OVERLAY } from "@/lib/agent/languages/s3api/engines/s3";
 import { SNMP_SERVER_OVERLAY } from "@/lib/agent/languages/snmpget/engines/snmp";
@@ -55,7 +54,6 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   oxia: Object.freeze({ ...OXIA_SERVER_OVERLAY }),
   postgres: Object.freeze({ ...POSTGRES_SERVER_OVERLAY }),
   prometheus: Object.freeze({ ...PROMETHEUS_SERVER_OVERLAY }),
-  rabbitmq: Object.freeze({ ...RABBITMQ_SERVER_OVERLAY }),
   redis: Object.freeze({ ...REDIS_SERVER_OVERLAY }),
   s3: Object.freeze({ ...S3_SERVER_OVERLAY }),
   snmp: Object.freeze({ ...SNMP_SERVER_OVERLAY }),

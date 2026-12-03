@@ -191,10 +191,11 @@ export type DatabaseType =
   // database id (empty for `(default)`), and Password a service-account key, an ADC JSON or an access token; empty,
   // the credential comes from an emulator server or an operator-seeded server identity.
   | "firestore"
-  // RabbitMQ (#1656), one broker read only: virtual hosts, streams, queues and exchanges from the management HTTP API,
-  // and a bounded, non-destructive read of a stream's messages over AMQP 0-9-1. Never takes a message from a queue and
-  // never writes to the broker. The connection's Port is the management port, the AMQP port of stream reads a field its
-  // declaration declares for itself (empty means browse only), and `apiPath` the management API's path prefix.
+  // RabbitMQ (#1656), one broker read only, served from its provider package: virtual hosts, streams, queues and
+  // exchanges from the management HTTP API, and a bounded, non-destructive read of a stream's messages over AMQP 0-9-1.
+  // Never takes a message from a queue and never writes to the broker. The connection's Port is the management port,
+  // the AMQP port of stream reads a field its package declares for itself (empty means browse only), and `apiPath` the
+  // management API's path prefix.
   | "rabbitmq"
   // OPC UA (#1677). A plant's address space, read only, over `opc.tcp` by `node-opcua-client`
   // (`src/lib/db/providers/industrial/opcua/`), the first member of the `industrial/` family. One connection is

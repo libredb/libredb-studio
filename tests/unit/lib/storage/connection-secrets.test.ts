@@ -967,11 +967,6 @@ describe("declared connection fields", () => {
     expect(bindingAad(connectionBinding(OWNER, shipped, storedFieldClasses("postgres")).field("password"))).toEqual(
       bindingAad(connectionBinding(OWNER, shipped, null).field("password")),
     );
-    // A legacy engine's declared field reads its class from its declaration under its register row's grant: RabbitMQ's
-    // AMQP port identity, bound into every sealed value.
-    expect(storedFieldClasses("rabbitmq")).toEqual([{ field: "amqpPort", class: "identity" }]);
-    const broker = { ...shipped, type: "rabbitmq", amqpPort: "5672" } as unknown as DatabaseConnection;
-    expect(identityFields(broker, storedFieldClasses("rabbitmq")).amqpPort).toBe("5672");
     // An unsealed stray text value beside a value sealed as v2 was put there outside Studio: omitted as mixed.
     const strayBeside = { ...asStored(sealed as DatabaseConnection), strayText: randomUUID() };
     expect(decryptConnections(OWNER, [strayBeside], STATE, storedFieldClasses).omitted).toEqual([

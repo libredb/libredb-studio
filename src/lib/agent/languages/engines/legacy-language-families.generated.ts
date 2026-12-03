@@ -20,7 +20,6 @@ export interface LegacyLanguageFamilies {
   readonly opcuaread: ModuleLanguageFamily<"opcuaread">;
   readonly oxiacli: ModuleLanguageFamily<"oxiacli">;
   readonly promql: ModuleLanguageFamily<"promql">;
-  readonly rabbitread: ModuleLanguageFamily<"rabbitread">;
   readonly rediscli: ModuleLanguageFamily<"rediscli">;
   readonly s3api: ModuleLanguageFamily<"s3api">;
   readonly snmpget: ModuleLanguageFamily<"snmpget">;

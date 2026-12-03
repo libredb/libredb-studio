@@ -299,18 +299,6 @@
   "selectQuery": "# PromQL for the metric \"Order\\\"Items\". Only the last line runs: a line starting with # is a comment.\n# To try a form below, select it after its # and use Run Selected.\n#\n# Every raw sample from the last five minutes, one column per series:\n#   {__name__=\"Order\\\"Items\"}[5m]\n# For a counter: its per-second rate over the last hour, one row a minute:\n#   rate({__name__=\"Order\\\"Items\"}[5m])[1h:1m]\n#\n# Every series of the metric as of now, one row per series:\n{__name__=\"Order\\\"Items\"}",
   "countQuery": null
  },
- "rabbitmq": {
-  "queryLanguage": "json",
-  "queryDialect": "rabbitmq",
-  "tabType": "rabbitmq",
-  "monacoLanguage": "json",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "{\"vhost\": \"c0\", \"stream\": \"Order\\\"Items\", \"from\": \"last\", \"limit\": 50}",
-  "selectQuery": "{\"vhost\": \"c0\", \"stream\": \"Order\\\"Items\", \"from\": \"first\", \"limit\": 50}",
-  "countQuery": null
- },
  "redis": {
   "queryLanguage": "json",
   "queryDialect": "redis",

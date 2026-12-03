@@ -60,7 +60,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   oxia: null,
   postgres: null,
   prometheus: null,
-  rabbitmq: null,
   redis: null,
   s3: null,
   snmp: null,
