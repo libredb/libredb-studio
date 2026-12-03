@@ -104,9 +104,11 @@ const CHILDREN: Readonly<
   Record<string, { readonly reader: string; readonly options: ConfirmationReaderCheckOptions }>
 > = {
   passing: { reader: WELL_BEHAVED, options: { ...OPTIONS, maxTextBytes: 4096 } },
-  linearWithin: { reader: spinning("2 * text.length / 1024"), options: BUDGET_OPTIONS },
+  // The readers within the budget stay milliseconds from it: a loaded runner preempts a call that spins for long, and the
+  // least of six timings then crosses a budget a reading only just meets.
+  linearWithin: { reader: spinning("1.5 * text.length / 1024"), options: BUDGET_OPTIONS },
   linearOver: { reader: spinning("8 * text.length / 1024"), options: BUDGET_OPTIONS },
-  floorWithin: { reader: spinning("3"), options: BUDGET_OPTIONS },
+  floorWithin: { reader: spinning("0.5"), options: BUDGET_OPTIONS },
   floorOver: { reader: spinning("8"), options: BUDGET_OPTIONS },
   looping: {
     reader: `(text) => {
@@ -311,7 +313,10 @@ describe("the confirmation reader check", () => {
     // The linear budget passes the floor at 5 / 4 KiB of text, 1,280 bytes.
     const linearFrom = (CONFIRMATION_READER_BUDGET_FLOOR_MS / 4) * 1024;
 
-    expect(checked("linearWithin").findings).toEqual([]);
+    const linearWithin = checked("linearWithin");
+    expect(linearWithin.findings).toEqual([]);
+    // Its longest reading took more than the floor, so it passed because the budget grew with its text.
+    expect(linearWithin.worstSettledMs).toBeGreaterThan(CONFIRMATION_READER_BUDGET_FLOOR_MS);
     const linearOver = checked("linearOver").findings;
     expect(linearOver.map((finding) => finding.kind)).toEqual(["over-budget"]);
     expect(bytesOf(linearOver[0]?.text ?? "")).toBeGreaterThan(linearFrom);
