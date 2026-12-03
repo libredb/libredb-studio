@@ -12,6 +12,7 @@ import { OXIA_AGENT_SENTENCES } from "../../src/cli/agent-statement";
 import { OxiaError } from "../../src/error-table";
 import { type OxiaFailure, QueryError, RefusedBeforeSendError } from "../../src/errors";
 import { TIME_BUDGET_PREFIX } from "../../src/read-only-budget";
+import type { OxiaClient } from "../../src/client";
 import { shardFor } from "../../src/routing";
 import {
   createFakeOxiaClient,
@@ -22,6 +23,7 @@ import {
 import {
   AGENT_METADATA,
   AGENT_STATEMENTS,
+  CLOCK,
   EDITOR,
   fakeWire,
   rejection,
@@ -255,6 +257,28 @@ describe("the failures", () => {
     expect(((await rejection(provider.queryReadOnly("shards", BUDGET))) as Error).message).toBe(
       OXIA_AGENT_FAILURE_SENTENCES.refused("unauthenticated"),
     );
+  });
+
+  test("the read's deadline is read at one instant of the clock, so no call of it outlasts the call", async () => {
+    const fake = createFakeOxiaClient({ order: "hierarchical", records: RECORDS });
+    const deadlines: number[] = [];
+    const client: OxiaClient = {
+      ...fake,
+      getSnapshot: (options) => {
+        deadlines.push(options.deadline);
+        return fake.getSnapshot(options);
+      },
+    };
+    // From the read on, every reading of the record's clock is half a second after the one before.
+    let ticking = false;
+    let tick = 0;
+    const now = () => CLOCK.now() + (ticking ? 500 * tick++ : 0);
+    const provider = servedProvider({ policy: READ_ONLY }, served({ loadWire: fakeWire(client).loadWire, now }));
+    await provider.connect();
+    ticking = true;
+    await provider.queryReadOnly("shards", BUDGET);
+    // The context's deadline is BUDGET's 10 s from the clock's mark, which the first reading answers.
+    expect(deadlines.at(-1)).toBe(CLOCK.now() + BUDGET.statementTimeoutMs);
   });
 
   test("a deadline is the time budget's refusal", async () => {

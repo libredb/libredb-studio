@@ -443,13 +443,14 @@ async function readOnlyExecute(
     if (readOnly.mode !== undefined && readOnly.mode !== "execute") throw new RefusedBeforeSendError(NO_ESTIMATE);
     const reading = readOxiaAgentStatement(statement);
     if (!reading.ok) throw new RefusedBeforeSendError(reading.message);
+    // D and its end are read at one instant, as `deadlineOf` reads them.
+    const started = built.now();
     const budget: OxiaAgentBudget = {
-      statementTimeoutMs: callTimeMs(ctx.deadline, built.now),
+      statementTimeoutMs: callTimeMs(ctx.deadline, () => started),
       maxResultRows: readOnly.budget.maxRows,
       maxResultBytes: readOnly.budget.maxBytes,
     };
     if (budget.statementTimeoutMs === 0) throw new RefusedBeforeSendError(NO_WHOLE_SECOND);
-    const started = built.now();
     const signal = stopOf(ctx, session);
     const call: OxiaCallOptions = { signal, deadline: started + budget.statementTimeoutMs };
     try {
