@@ -20,8 +20,9 @@ import {
   buildPackage,
   DRIVER_PACKAGES,
   OPCUA_VERSION,
+  GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORT,
   PROPER_LOCKFILE_REFUSAL,
-  properLockfileRefused,
+  properLockfileImportRefused,
   refuseBareImports,
   refuseDependencies,
   refuseEntryClosure,
@@ -230,34 +231,60 @@ describe("the build's checks", () => {
     );
   });
 
-  test("proper-lockfile resolves to a module that refuses to load, so the certificate manager's lock takes its native provider", async () => {
-    // The certificate manager's lock imports proper-lockfile in a try and takes its native lock when the import
-    // rejects; a bundle of that shape, built with the plugin, rejects with the plugin's sentence and keeps no bare
-    // import of the name.
+  test("the certificate manager's lock reads each import of proper-lockfile as a rejection, so it takes its native provider and the bundle holds no module for the name, and a lock whose imports moved fails the build, naming the file", async () => {
+    // The certificate manager's lock (@ster5/global-mutex) imports proper-lockfile in a try and takes its native lock
+    // when the import rejects. The planted lock keeps its three imports of the name, one in that try, and answers which
+    // provider it took.
     const working = mkdtempSync(path.join(tmpdir(), "opcua-lockfile-"));
     scratch.push(working);
+    const directory = path.join(working, "node_modules", "@ster5", "global-mutex", "dist");
+    mkdirSync(directory, { recursive: true });
+    const lock = path.join(directory, "index.mjs");
+    writeFileSync(
+      lock,
+      `export async function acquire() {\n  return (await ${GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORT}).lock;\n}\nexport async function check() {\n  return (await ${GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORT}).check;\n}\nexport async function provider() {\n  try {\n    await ${GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORT};\n    return "proper-lockfile";\n  } catch (error) {\n    return \`native: \${error.message}\`;\n  }\n}\n`,
+    );
     writeFileSync(
       path.join(working, "entry.mjs"),
-      'export async function provider() {\n  try {\n    await import("proper-lockfile");\n    return "proper-lockfile";\n  } catch (error) {\n    return `native: ${error.message}`;\n  }\n}\n',
+      'export { provider } from "./node_modules/@ster5/global-mutex/dist/index.mjs";\n',
     );
-    const result = await build({
-      absWorkingDir: working,
-      entryPoints: ["entry.mjs"],
-      bundle: true,
-      format: "esm",
-      platform: "node",
-      splitting: true,
-      outdir: path.join(working, "out"),
-      outExtension: { ".js": ".mjs" },
-      plugins: [properLockfileRefused],
-      metafile: true,
-      logLevel: "silent",
-    });
+    const bundle = (outdir: string) =>
+      build({
+        absWorkingDir: working,
+        entryPoints: ["entry.mjs"],
+        bundle: true,
+        format: "esm",
+        platform: "node",
+        splitting: true,
+        outdir: path.join(working, outdir),
+        outExtension: { ".js": ".mjs" },
+        plugins: [properLockfileImportRefused],
+        metafile: true,
+        logLevel: "silent",
+      });
+    const result = await bundle("out");
     expect(() => refuseBareImports(result.metafile)).not.toThrow();
+    // One output: no chunk stands in for proper-lockfile, so every module of the closure evaluates.
+    expect(Object.keys(result.metafile.outputs).filter((output) => output.endsWith(".mjs"))).toHaveLength(1);
+    expect(Object.keys(result.metafile.inputs).filter((input) => input.includes("proper-lockfile"))).toEqual([]);
     const built = (await import(pathToFileURL(path.join(working, "out", "entry.mjs")).href)) as {
       provider(): Promise<string>;
     };
     expect(await built.provider()).toBe(`native: ${PROPER_LOCKFILE_REFUSAL}`);
+    // A lock whose imports of the name are not there exactly three times fails the build, naming the file and count.
+    writeFileSync(
+      lock,
+      `export async function check() {\n  return (await ${GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORT}).check;\n}\n`,
+    );
+    let refusal: unknown;
+    try {
+      await bundle("moved");
+    } catch (error) {
+      refusal = error;
+    }
+    expect(String(refusal)).toContain(
+      `${lock}: ${JSON.stringify(GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORT)} must be found exactly 3 times, and is found 1 time`,
+    );
   }, 30_000);
 
   test("an output that names createRequire, reads require other than to call it with a string, calls a member named require, or calls require() or import() with anything but a string fails the build, naming its line", () => {
@@ -508,6 +535,16 @@ describe("the real build", () => {
       const entryText = readFileSync(path.join(out, "dist", "index.mjs"), "utf8");
       expect(entryText.match(/\bimport\(\s*"\.\/chunks\/wire-[^"]+\.mjs"\s*\)/g)).toHaveLength(1);
       expect(entryText.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the real build holds no module standing in for proper-lockfile, so every module of its closure evaluates",
+    () => {
+      expect(Object.keys(built.inputs).filter((input) => input.includes("proper-lockfile"))).toEqual([]);
+      expect(Object.keys(built.outputs).filter((output) => output.includes("proper-lockfile"))).toEqual([]);
+      expect(Object.keys(built.inputs)).toContain("../../node_modules/@ster5/global-mutex/dist/index.mjs");
     },
     BUILD_BOUND_MS,
   );

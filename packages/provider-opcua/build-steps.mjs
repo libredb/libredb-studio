@@ -42,9 +42,11 @@
  *
  * `proper-lockfile`: the certificate manager's lock (`@ster5/global-mutex`) imports it in a try and takes its native
  * lock when the import fails, which is what Studio's own install has always done, since proper-lockfile is not
- * installed there. A bare import left in the bundle would be refused by admission, and bundling the package would
- * change the lock the PKI directory is held by, so the plugin `properLockfileRefused` resolves the name to a module
- * whose evaluation throws an Error naming it, and the library's own try takes its native lock as before.
+ * installed there. A bare import left in the bundle would be refused by admission, bundling the package would change
+ * the lock the PKI directory is held by, and a module standing in for it that throws when evaluated would fail Studio's
+ * library load check, which evaluates every module of the closure (scripts/load-lib-closure.mjs). So the plugin
+ * `properLockfileImportRefused` replaces each of the lock's imports of the name with a rejection naming it: the
+ * library's own try takes its native lock as before, and the bundle holds no module for the name.
  *
  * A CommonJS `require()` of a Node built-in becomes a static ES import of it, through two virtual modules, so esbuild
  * writes no `__require` shim that would need `createRequire` at run time (node-opcua's packages are CommonJS in part).
@@ -112,23 +114,37 @@ const builtinRequires = {
   },
 };
 
-/** What the module standing in for proper-lockfile throws when it is evaluated. */
+/** What each of the certificate manager's lock's imports of proper-lockfile rejects with. */
 export const PROPER_LOCKFILE_REFUSAL =
   "proper-lockfile is not bundled: the certificate manager's lock takes its native provider";
 
+/** The certificate manager's lock's import of proper-lockfile, in @ster5/global-mutex's dist. */
+export const GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORT = 'import("proper-lockfile")';
+
+/** How many times @ster5/global-mutex's dist imports proper-lockfile: its provider choice, its lock and its check. */
+const GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORTS = 3;
+
 /**
- * `proper-lockfile`, by any import of the bare name, resolves to a virtual module whose evaluation throws
- * `PROPER_LOCKFILE_REFUSAL`, so an `import("proper-lockfile")` rejects with it and a static import fails the importing
- * module's evaluation.
+ * @ster5/global-mutex's dist imports proper-lockfile three times: in the try its provider choice takes the native lock
+ * from when the import rejects, and in the lock and the check of the proper-lockfile provider, which only that try
+ * succeeding chooses. The plugin replaces each `GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORT`, found exactly three times in the
+ * file or the build throws naming the file, with a promise rejected with `PROPER_LOCKFILE_REFUSAL`, so the try takes
+ * the native lock, esbuild resolves no module for the name, and the bundle carries none.
  */
-export const properLockfileRefused = {
-  name: "proper-lockfile-refused",
+export const properLockfileImportRefused = {
+  name: "proper-lockfile-import-refused",
   setup(esbuild) {
-    esbuild.onResolve({ filter: /^proper-lockfile$/ }, () => ({ path: "proper-lockfile", namespace: "refused" }));
-    esbuild.onLoad({ filter: /.*/, namespace: "refused" }, () => ({
-      contents: `throw new Error(${JSON.stringify(PROPER_LOCKFILE_REFUSAL)});\n`,
-      loader: "js",
-    }));
+    esbuild.onLoad({ filter: /[\\/]@ster5[\\/]global-mutex[\\/]dist[\\/]index\.m?js$/ }, (args) => {
+      const text = readFileSync(args.path, "utf8");
+      const found = text.split(GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORT).length - 1;
+      if (found !== GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORTS) {
+        throw new Error(
+          `${args.path}: ${JSON.stringify(GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORT)} must be found exactly ${GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORTS} times, and is found ${found} ${found === 1 ? "time" : "times"}`,
+        );
+      }
+      const rejection = `Promise.reject(new Error(${JSON.stringify(PROPER_LOCKFILE_REFUSAL)}))`;
+      return { contents: text.split(GLOBAL_MUTEX_PROPER_LOCKFILE_IMPORT).join(rejection), loader: "js" };
+    });
   },
 };
 
@@ -582,7 +598,7 @@ export async function buildPackage({ outdir, metafile }) {
     outExtension: { ".js": ".mjs" },
     // The package's own compile settings, never a tsconfig.json above the package.
     tsconfigRaw: { compilerOptions: { useDefineForClassFields: true } },
-    plugins: [builtinRequires, properLockfileRefused, tweetnaclRequireTest],
+    plugins: [builtinRequires, properLockfileImportRefused, tweetnaclRequireTest],
     // The notices and the six checks read the metafile, so it is always made; it is written out only for
     // `--metafile`.
     metafile: true,
