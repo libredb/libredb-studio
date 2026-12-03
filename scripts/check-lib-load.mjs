@@ -36,7 +36,9 @@
  *    engine whose packed manifest grants it a local file (`grants.grants.opensLocalFile`) also names a directory the
  *    child made as its database, since such an engine opens a file rather than dial a port and no file opens on a
  *    directory; and each field an engine's packed manifest refuses blank (`connection.fieldRules[].required`) holds a
- *    value the child generates, so the open reaches the dial rather than the refusal of a blank field. The
+ *    value the child generates, so the open reaches the dial rather than the refusal of a blank field; an engine whose
+ *    packed manifest states that its host is an endpoint URL (`connection.hostEndpoint`) names as its host the endpoint
+ *    URL of the first scheme it lists at 127.0.0.1 and that port, and no port, since it takes no port field. The
  *    step fails unless the packages admitted are exactly the lock's entries, by name, version, digest and engines, none
  *    is refused, and each open's `connect()` rejects not-sent with an error that is the package's own: neither
  *    `PackageEngineUnsupportedError`, `ProviderUnavailableError` nor `UnknownProviderError`, which answer an engine its
@@ -417,8 +419,9 @@ function comparablePackages(entries) {
 /**
  * The packed lock's entries, each with its entry file's composed specifier, `./providers/<name>/<version>/<entry>`,
  * `<entry>` its packed manifest's `runtime.entry`, the ids of its manifest's engines whose grants open a local file
- * (`grants.grants.opensLocalFile`), and each engine's fields its field rules refuse blank, as `<engine>:<field>`
- * (`connection.fieldRules[]` whose `required` is a sentence, not null).
+ * (`grants.grants.opensLocalFile`), each engine's fields its field rules refuse blank, as `<engine>:<field>`
+ * (`connection.fieldRules[]` whose `required` is a sentence, not null), and each engine whose host is an endpoint URL
+ * with the first scheme it lists, as `<engine>:<scheme>` (`connection.hostEndpoint.schemes[0].scheme`).
  * @param {string} distDir
  */
 function lockedPackages(distDir) {
@@ -437,18 +440,23 @@ function lockedPackages(distDir) {
           .filter((rule) => rule.required !== null)
           .map(({ field }) => `${engine.id}:${field}`),
       ),
+      hostEndpoints: manifest.engines
+        .filter((engine) => engine.connection.hostEndpoint !== undefined)
+        .map((engine) => `${engine.id}:${engine.connection.hostEndpoint.schemes[0].scheme}`),
     };
   });
 }
 
 /**
  * The admission child's arguments after its entry file: `--local-file <engine>` for each engine granted a local file,
- * and `--required-field <engine>:<field>` for each field an engine's field rules refuse blank.
+ * `--required-field <engine>:<field>` for each field an engine's field rules refuse blank, and
+ * `--host-endpoint <engine>:<scheme>` for each engine whose host is an endpoint URL.
  */
 function openArguments(packages) {
-  return packages.flatMap(({ localFileEngines, requiredFields }) => [
+  return packages.flatMap(({ localFileEngines, requiredFields, hostEndpoints }) => [
     ...localFileEngines.flatMap((engine) => ["--local-file", engine]),
     ...requiredFields.flatMap((field) => ["--required-field", field]),
+    ...hostEndpoints.flatMap((endpoint) => ["--host-endpoint", endpoint]),
   ]);
 }
 

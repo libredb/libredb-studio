@@ -45,6 +45,7 @@ import { missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "../..");
 const CHECK_LIB_LOAD = path.join(REPOSITORY_ROOT, "scripts", "check-lib-load.mjs");
+const LOAD_LIB_ADMISSION_SCRIPT = path.join(REPOSITORY_ROOT, "scripts", "load-lib-admission.mjs");
 
 const scratchRoots: string[] = [];
 afterAll(() => {
@@ -541,14 +542,15 @@ describe("the packed library's admission and opens", () => {
 
   /**
    * A consumer-shaped install of a planted library whose lock names `entries` and whose providers entries are `files`;
-   * the listed package's manifest grants its engine a local file exactly when `opensLocalFile` is true, and states
-   * `fieldRules` as its engine's connection field rules.
+   * the listed package's manifest grants its engine a local file exactly when `opensLocalFile` is true, states
+   * `fieldRules` as its engine's connection field rules, and states `hostEndpoint` as its host endpoint where given.
    */
   function plantedLibrary(
     entries: readonly (typeof LISTED)[],
     files: { esm: string; cjs: string },
     opensLocalFile = false,
     fieldRules: readonly { field: string; required: string | null }[] = [],
+    hostEndpoint?: { schemes: readonly { scheme: string; defaultPort: number | null }[] },
   ): { root: string; packageDir: string; env: Record<string, string | undefined> } {
     const root = scratch("lib-load-admission-");
     expect(ancestorNodeModules(root, existsSync)).toBeNull();
@@ -558,7 +560,13 @@ describe("the packed library's admission and opens", () => {
       "dist/providers/providers.lock.json": `${JSON.stringify({ lockVersion: 1, entries })}\n`,
       "dist/providers/@acme/provider-listed/1.0.0/libredb-provider.json": `${JSON.stringify({
         runtime: { entry: "dist/index.mjs" },
-        engines: [{ id: "acmelisted", connection: { fieldRules }, grants: { grants: { opensLocalFile } } }],
+        engines: [
+          {
+            id: "acmelisted",
+            connection: { fieldRules, ...(hostEndpoint === undefined ? {} : { hostEndpoint }) },
+            grants: { grants: { opensLocalFile } },
+          },
+        ],
       })}\n`,
       "dist/providers/@acme/provider-listed/1.0.0/dist/index.mjs": "export default {};\n",
       "dist/providers.mjs": files.esm,
@@ -722,6 +730,59 @@ describe("the packed library's admission and opens", () => {
           `the ${format} admission of the packed library (dist/providers.${format === "esm" ? "mjs" : "js"}) opened the engine acmelisted, and its open answered DatabaseConfigError (CONFIG_ERROR, not-sent) at connect, not the package's own not-sent refusal of a refused connect.`,
       ),
     });
+  });
+
+  test("an engine whose packed manifest states a host endpoint is opened on an endpoint URL of its first scheme, so its connect reaches the package's own refusal", () => {
+    // The planted open answers the open check's refusal unless its host is an endpoint URL of the first listed scheme
+    // at 127.0.0.1 with a port and the path "/", and it names no port of its own: only a package's open can refuse it.
+    const onAnEndpoint = [
+      "const { host } = connection;",
+      'if (typeof host === "string" && /^acme\\.tcp:\\/\\/127\\.0\\.0\\.1:[0-9]+\\/$/.test(host) && !("port" in connection)) {',
+      `  throw ${REFUSED_CONNECT};`,
+      "}",
+      'throw Object.assign(new Error("planted"), { name: "DatabaseConfigError", code: "CONFIG_ERROR", outcome: "not-sent" });',
+    ].join("\n");
+    const files = {
+      esm: providersEntry("esm", MATCHING, onAnEndpoint),
+      cjs: providersEntry("cjs", MATCHING, onAnEndpoint),
+    };
+    const schemes = [
+      { scheme: "acme.tcp", defaultPort: 4840 },
+      { scheme: "acme.ssl", defaultPort: null },
+    ];
+    const stated = plantedLibrary([LISTED], files, false, [], { schemes });
+    expect(admissionFailures(stated.packageDir, { env: stated.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(bundledHostFailures(stated.packageDir, stated.root, { env: stated.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+
+    // Without the member the engine is opened on a bare host and a port, and the open check's refusal is not the
+    // package's.
+    const bare = plantedLibrary([LISTED], files);
+    expect(admissionFailures(bare.packageDir, { env: bare.env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: ["esm", "cjs"].map(
+        (format) =>
+          `the ${format} admission of the packed library (dist/providers.${format === "esm" ? "mjs" : "js"}) opened the engine acmelisted, and its open answered DatabaseConfigError (CONFIG_ERROR, not-sent) at connect, not the package's own not-sent refusal of a refused connect.`,
+      ),
+    });
+
+    // A malformed value prints the usage and exits 2 before the entry is loaded.
+    for (const value of ["acmelisted", "acmelisted:ACME", "acmelisted:acme.tcp:x", ":acme.tcp"]) {
+      const run = spawnSync("node", [LOAD_LIB_ADMISSION_SCRIPT, "missing.mjs", "--host-endpoint", value], {
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      expect({ value, status: run.status, stderr: run.stderr.trim().startsWith("Usage:") }).toEqual({
+        value,
+        status: 2,
+        stderr: true,
+      });
+    }
   });
 
   test("a composed providers specifier that names no lock entry's entry file, or a lock entry no specifier names, fails by name", () => {
