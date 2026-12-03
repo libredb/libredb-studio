@@ -152,7 +152,7 @@
     "start": "node scripts/next-with-seed-assets.mjs start",
     "format": "biome format .",
     "format:fix": "biome format --write .",
-    "lint": "oxlint && eslint . && node scripts/only-check.mjs",
+    "lint": "oxlint && NODE_OPTIONS=\"--max-old-space-size=6144 $NODE_OPTIONS\" eslint . && node scripts/only-check.mjs",
     "only:check": "node scripts/only-check.mjs",
     "lint:oxc": "oxlint",
     "typecheck": "NODE_OPTIONS=\"--max-old-space-size=6144 $NODE_OPTIONS\" tsc --noEmit",

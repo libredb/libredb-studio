@@ -79,6 +79,10 @@ describe("every CI step that type-checks the whole tree runs Node with a 6 GB he
 // choose a larger heap. `bun run` runs scripts in the system shell on POSIX and in Bun's own shell on Windows, the
 // documented default of Bun's `run.shell` setting, which this repo's bunfig.toml does not change, so the prefix is
 // proven in both.
+// ESLint's type-aware layer builds the same program through typescript-eslint's projectService (eslint.config.mjs), so
+// `eslint .` peaks near the same limit: 3,905 MiB of used heap against the 4288 MiB default on a whole-tree run
+// (measured 2026-12-03 on node v24.22.1), and it ran out of memory on two pull requests' GitHub runs that day. The lint
+// script raises ESLint's heap the same way.
 
 const SCRIPTS = (
   JSON.parse(readFileSync(join(import.meta.dir, "../../package.json"), "utf8")) as {
@@ -93,6 +97,7 @@ const heapPrefix = (script: string, command: string): string =>
 const LOCAL = [
   { script: "typecheck", command: "tsc --noEmit" },
   { script: "build", command: "next build" },
+  { script: "lint", command: "eslint" },
 ] as const;
 
 const PRINT_HEAP_MIB = `node -p "Math.round(v8.getHeapStatistics().heap_size_limit / 2 ** 20)"`;
@@ -125,7 +130,7 @@ const heapUnderSystemShell = (command: string, env: Record<string, string>): num
   return Number(run.stdout.toString().trim());
 };
 
-describe("the typecheck and build scripts raise the heap themselves, so a cold local run does not need CI's env", () => {
+describe("the typecheck, build and lint scripts raise the heap themselves, so a cold local run does not need CI's env", () => {
   for (const { script, command } of LOCAL) {
     test(`${script} runs \`${command}\` with the raised heap first and the caller's NODE_OPTIONS after it`, () => {
       expect(heapPrefix(SCRIPTS[script] ?? "", command)).toBe(`NODE_OPTIONS="${HEAP} $NODE_OPTIONS"`);

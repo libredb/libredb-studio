@@ -349,9 +349,10 @@ describe("the provider source coupling lint", () => {
 
   test("the lint script runs ESLint over the whole tree", () => {
     const scripts = JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8")).scripts;
+    // The NODE_OPTIONS before ESLint is its heap, which ci-node-heap.test.ts holds.
     const commands = String(scripts.lint)
       .split("&&")
-      .map((command) => command.trim());
+      .map((command) => command.trim().replace(/^NODE_OPTIONS="[^"]*" /, ""));
     expect(commands).toContain("eslint .");
   });
 });
