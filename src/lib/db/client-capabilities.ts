@@ -330,8 +330,10 @@ function capabilityModel(engine: EngineRecord, model: ObjectModel): Partial<Prov
 
 /**
  * `shape`, an engine's declared key scan shape (clause C-117), in Studio's form: a new frozen `KeyScanCapability` with
- * every member the shape states, so `keyScanShape` (./types) reads no default for it. The key scan route reads a
- * package's walk through it too, so the browser's shape and the route's checks are one reading.
+ * every member the shape states, so `keyScanShape` (./types) reads no default for it, and, where the shape states
+ * `levels`, a frozen empty `levels` declaration, a walk that also answers one level at a time with no root kind, so
+ * the Keys panel asks it for levels as it asks a legacy engine that declares them; no `levels` member otherwise. The
+ * key scan route reads a package's walk through it too, so the browser's shape and the route's checks are one reading.
  */
 export function capabilityKeyScan(shape: DeclaredKeyScanShape): KeyScanCapability {
   return Object.freeze({
@@ -341,6 +343,7 @@ export function capabilityKeyScan(shape: DeclaredKeyScanShape): KeyScanCapabilit
     cursor: shape.cursor,
     pattern: shape.pattern,
     totalScope: shape.totalScope,
+    ...(shape.levels === true ? { levels: Object.freeze({}) } : {}),
   });
 }
 

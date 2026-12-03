@@ -175,6 +175,8 @@ const WORDS = "acmesbwords";
 const BARE = "acmesbbare";
 /** The full package with its key scan's cursor stated opaque. */
 const OPAQUE = "acmesbopaque";
+/** The full package with its key scan stating that its walk also answers one level at a time. */
+const LEVELS = "acmesblevels";
 /** A package whose engine takes an SSH tunnel, granted by its register row. */
 const TUNNEL = "acmesbtunnel";
 /** A package offering its Test Connection check, with a declared caution, its words granted. */
@@ -259,6 +261,15 @@ beforeAll(async () => {
         edit: (engine: Record<string, Record<string, unknown>>) => {
           offeringEverything.edit(engine);
           engine.objects = { ...structuredClone(MODEL), keyScan: { ...MODEL.keyScan, cursor: "opaque" } } as never;
+        },
+      },
+      {
+        name: "@acme/provider-sb-levels",
+        engine: LEVELS,
+        ...offeringEverything,
+        edit: (engine: Record<string, Record<string, unknown>>) => {
+          offeringEverything.edit(engine);
+          engine.objects = { ...structuredClone(MODEL), keyScan: { ...MODEL.keyScan, levels: true } } as never;
         },
       },
       PAGED_PACKAGE,
@@ -1149,6 +1160,48 @@ describe("the published library's session-backed provider", () => {
     await provider.scanKeysPage?.({ cursor: written, count: 1 });
     expect(requestOf(seen, "keyScan")).toEqual({ cursor: written, count: 1 });
     await provider.disconnect();
+  });
+
+  test("scanKeysPage passes a level to a package whose shape states levels, and refuses it before any call, in the key scan route's words, where the shape states none", async () => {
+    const page = { keys: ["a/b", "a/"], prefixes: ["a/c/"], cursor: "0", types: {}, total: 0 };
+    const seen = hooksFor(LEVELS, { keyScan: () => Promise.resolve(page) });
+    const provider = await createDatabaseProvider(connectionOf(LEVELS));
+    // Its capabilities show the walk's levels as the key scan route and the Keys panel read them.
+    expect(provider.getCapabilities().keyScan?.levels).toStrictEqual({});
+    await provider.connect();
+    expect(await provider.scanKeysPage?.({ cursor: "0", pattern: "a/", count: 10, level: true })).toEqual(page);
+    expect(requestOf(seen, "keyScan")).toEqual({ cursor: "0", pattern: "a/", count: 10, level: true });
+    // A level other than the literal true is the caller's mistake, refused before the call.
+    const notTrue = await rejection(
+      () => provider.scanKeysPage?.({ cursor: "0", count: 10, level: false as unknown as true }) ?? Promise.resolve(),
+    );
+    expect(notTrue).toBeInstanceOf(QueryError);
+    expect((notTrue as Error).message).toBe('"level" must be true, or absent for a walk of keys only');
+    expect(notSent(notTrue)).toBe(true);
+    expect(names(seen).filter((name) => name === "keyScan")).toHaveLength(1);
+    await provider.disconnect();
+
+    // An engine whose shape states no levels is refused the level in the route's words, not-sent, and never called.
+    const plain = hooksFor(FULL);
+    const walker = await createDatabaseProvider(connectionOf(FULL));
+    expect(Object.hasOwn(walker.getCapabilities().keyScan ?? {}, "levels")).toBe(false);
+    await walker.connect();
+    const refused = await rejection(
+      () => walker.scanKeysPage?.({ cursor: "0", count: 1, level: true }) ?? Promise.resolve(),
+    );
+    expect(refused).toBeInstanceOf(QueryError);
+    expect((refused as Error).message).toBe(
+      `${FULL} declares no folder listing: its walk pages keys only, so "level" has nothing to ask for`,
+    );
+    expect(notSent(refused)).toBe(true);
+    // A numbered database is still one a package's key scan does not take.
+    const numbered = await rejection(
+      () => walker.scanKeysPage?.({ cursor: "0", count: 1, database: 1 }) ?? Promise.resolve(),
+    );
+    expect(numbered).toBeInstanceOf(FacetNotOfferedError);
+    expect(notSent(numbered)).toBe(true);
+    expect(names(plain)).toEqual(["open"]);
+    await walker.disconnect();
   });
 
   test("the library's provider is built and connected inside the library's own withOneShotTunnel, its open handed the tunnel's local end and far end, and closed before the tunnel", async () => {

@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import type { KeyScanShape as DeclaredKeyScanShape } from "@libredb/provider-sdk/manifest";
-import { keyScanCountRefusal, keyScanCursorRefusal, keyScanPage } from "@/lib/api/key-scan";
+import { keyScanCountRefusal, keyScanCursorRefusal, keyScanLevelRefusal, keyScanPage } from "@/lib/api/key-scan";
 import {
   handleObjectRequest,
   ObjectRouteError,
@@ -84,11 +84,13 @@ export const dynamic = "force-dynamic";
  * states (`objects.keyScan` of its object model), which `handleObjectRequest` hands its `sessionRun` for any record that
  * offers the key scan and no per-connection declarations; a legacy record keeps its provider's walk. The request is
  * read by the same `walkRequest` and refused in the same words before the call: the declared shape names no container
- * database and no levels, so a `database` and a `level` are refused as for a legacy walk that declares neither. An
+ * database, so a `database` is refused as for a legacy walk that declares none, and its `levels` reach `walkRequest`
+ * as a legacy declaration's do (`capabilityKeyScan`), so a `level` is forwarded to a package whose shape states levels
+ * and refused, as for a legacy walk that declares none, to one whose shape states none. An
  * `opaque` cursor is then held to the SDK's spelling (`keyScanCursorRefusal`: a bounded run of a closed character set),
  * refused 400 in the legacy opaque walk's words before the call, and otherwise handed over as it came. The
- * host core holds the request to the shape again and the page to `checkKeyScanAnswer`, which refuses a level page's
- * prefixes, so this route checks no page of a package's itself. Its sentences reach the client as the record grants
+ * host core holds the request to the shape again and the page to `checkKeyScanAnswer`, which holds a level page to its
+ * level as `checkAnswer` holds a legacy one, so this route checks no page of a package's itself. Its sentences reach the client as the record grants
  * the engine its words, and the page is recorded as the same `key-scan` event.
  *
  * Budget: shared, through `handleObjectRequest`, with the object routes and `POST /api/db/query`
@@ -136,7 +138,8 @@ export async function POST(req: NextRequest) {
     {
       request: "keyScan",
       // A provider package's walk, on its editor session through the host core, under the shape its declaration
-      // states; the shape names no container database and no levels, so both are refused in the provider arm's words.
+      // states; the shape names no container database, so one is refused in the provider arm's words, and a level is
+      // taken exactly where the shape states levels.
       sessionRun: async (target, body, context) => {
         const shape = declaredKeyScan(context.engine);
         const forwarded = walkRequest(context.engine.id, capabilityKeyScan(shape), false, body);
@@ -172,8 +175,9 @@ function declaredKeyScan(engine: EngineRecord): DeclaredKeyScanShape {
 /**
  * The page request `body` asks of a walk of `capability`'s shape, read and refused as every walk's is, whoever walks:
  * the cursor, the pattern and the count in the declared shape (`readCursor`, `readPattern`, `readCount`), a `database`
- * refused where `takesDatabase` is false, which names an engine with no container level to name, and `level` refused
- * where the walk declares no levels, each in this route's own words naming `type`, the engine's id.
+ * refused where `takesDatabase` is false, which names an engine with no container level to name, and a `level` other
+ * than the literal `true`, or one asked of a walk that declares no levels (`keyScanLevelRefusal`), each in this route's
+ * own words naming `type`, the engine's id.
  */
 function walkRequest(
   type: string,
@@ -199,16 +203,11 @@ function walkRequest(
   }
   // Read after the database refusal, so a request that engine refused before "level" existed is
   // refused in the same words now.
-  const level = readLevel(body);
-  if (level && capability.levels === undefined) {
-    throw new ObjectRouteError(
-      `${type} declares no folder listing: its walk pages keys only, so "level" has nothing to ask for`,
-      400,
-    );
-  }
+  const levelRefusal = keyScanLevelRefusal(type, capability.levels !== undefined, body.level);
+  if (levelRefusal !== undefined) throw new ObjectRouteError(levelRefusal, 400);
   // `level` travels only when asked, so a walk without it hands the provider exactly the four keys it
   // always did, with no `level` key at all.
-  return { ...options, ...(level ? { level: true as const } : {}) };
+  return { ...options, ...(body.level === true ? { level: true as const } : {}) };
 }
 
 /**
@@ -300,21 +299,6 @@ function readCount(body: Record<string, unknown>, capability: KeyScanCapability)
   const refusal = keyScanCountRefusal(body.count, capability.maxCount);
   if (refusal !== undefined) throw new ObjectRouteError(refusal, 400);
   return body.count as number;
-}
-
-/**
- * Whether the caller asks for ONE LEVEL of the key space (Keys panel levels, spec 3.3).
- *
- * Absent means a walk of keys, the walk every engine answers. Only the literal `true` asks for a level:
- * `false`, `"true"`, `1` and `null` are values a caller can send, and reading any of them as a choice
- * would forward a question the caller did not spell.
- */
-function readLevel(body: Record<string, unknown>): boolean {
-  if (body.level === undefined) return false;
-  if (body.level !== true) {
-    throw new ObjectRouteError('"level" must be true, or absent for a walk of keys only', 400);
-  }
-  return true;
 }
 
 /**
