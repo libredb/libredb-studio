@@ -236,7 +236,7 @@ describe("the manifest schema", () => {
     expect(optional.sort()).toEqual(["cautions", "grants", "objects", "presentation", "sample"]);
   });
 
-  test("an engine's SQL writing, editor, object model and icon shapes leave out only the members an engine may state alone", () => {
+  test("an engine's connection, SQL writing, editor, object model and icon shapes leave out only the members an engine may state alone", () => {
     const defs = (SCHEMA as { $defs: Record<string, { properties: object; required?: string[] }> }).$defs;
     const optional = (name: string) =>
       Object.keys(defs[name].properties)
@@ -256,6 +256,7 @@ describe("the manifest schema", () => {
     expect(optional("iconRect")).toEqual(["fill", "rx", "stroke"]);
     expect(optional("iconPath")).toEqual(["fill", "stroke"]);
     expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
+    expect(optional("connection")).toEqual(["hostEndpoint"]);
     // Inside each new member every fact is required.
     for (const name of [
       "writingForms",
@@ -282,6 +283,8 @@ describe("the manifest schema", () => {
       "editorTokenizerWordList",
       "editorTokenizerWordCase",
       "editorTokenizerPair",
+      "hostEndpointForm",
+      "hostEndpointScheme",
     ]) {
       expect([name, optional(name)]).toEqual([name, []]);
     }

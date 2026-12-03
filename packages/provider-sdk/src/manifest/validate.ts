@@ -99,6 +99,12 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "absent-value-unread",
   "absent-value-missing",
   "host-uri-schemes-without-host",
+  "host-endpoint-without-host",
+  "host-endpoint-with-port",
+  "host-endpoint-with-host-uri-schemes",
+  "host-endpoint-with-url-form",
+  "host-endpoint-scheme-duplicate",
+  "host-endpoint-special-scheme",
   "credential-warning-field-undeclared",
   "no-secret-warning-duplicate",
   "env-proxy-variable",
@@ -500,6 +506,40 @@ function hostAndWarningRuleRefusals(connection: EngineDeclaration["connection"],
       if (noSecretSeen) refusals.push(schemaRefusal("no-secret-warning-duplicate", pointer));
       noSecretSeen = true;
     }
+  });
+  return refusals;
+}
+
+/** The schemes a URL reader rewrites the host of and drops the default port of, so a package reading one with `URL` and Studio's reader would disagree. */
+const SPECIAL_URL_SCHEMES: readonly string[] = Object.freeze(["http", "https", "ws", "wss", "ftp", "file"]);
+
+/**
+ * The rules of an engine's host endpoint the schema cannot state, at pointers under `at`: the URL is the engine's whole
+ * address, so the engine takes a host field and no port field, and nothing else reads the host as a bare host and a
+ * port (host URI schemes, a connection string URL form); each scheme is listed once, and none is a scheme the runtime's
+ * URL reader rewrites the host of.
+ */
+function hostEndpointRuleRefusals(connection: EngineDeclaration["connection"], at: string): SchemaRefusal[] {
+  const { hostEndpoint } = connection;
+  if (hostEndpoint === undefined) return [];
+  const refusals: SchemaRefusal[] = [];
+  const pointer = `${at}/connection/hostEndpoint`;
+  const fields = new Set<string>(connection.fields);
+  if (!fields.has("host")) refusals.push(schemaRefusal("host-endpoint-without-host", pointer));
+  if (fields.has("port")) refusals.push(schemaRefusal("host-endpoint-with-port", pointer));
+  if (connection.hostUriSchemes.length > 0) {
+    refusals.push(schemaRefusal("host-endpoint-with-host-uri-schemes", pointer));
+  }
+  if (connection.connectionString.paste?.urlForm !== undefined) {
+    refusals.push(schemaRefusal("host-endpoint-with-url-form", pointer));
+  }
+  const listed = new Set<string>();
+  hostEndpoint.schemes.forEach(({ scheme }, index) => {
+    const schemePointer = `${pointer}/schemes/${index}/scheme`;
+    if (listed.has(scheme)) refusals.push(schemaRefusal("host-endpoint-scheme-duplicate", schemePointer));
+    if (SPECIAL_URL_SCHEMES.includes(scheme))
+      refusals.push(schemaRefusal("host-endpoint-special-scheme", schemePointer));
+    listed.add(scheme);
   });
   return refusals;
 }
@@ -2032,6 +2072,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...declaredFieldRefusals(connection, at, vocabularies));
   refusals.push(...dialogRuleRefusals(connection, at, vocabularies));
   refusals.push(...hostAndWarningRuleRefusals(connection, at));
+  refusals.push(...hostEndpointRuleRefusals(connection, at));
   refusals.push(...fieldRuleRefusals(connection, at));
   refusals.push(...connectionStringRuleRefusals(connection, at));
   refusals.push(...tlsModeRuleRefusals(connection, at, vocabularies.tlsModes));
@@ -2413,6 +2454,18 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The select field named at ${at} is read by a condition but declares no absent value.`;
     case "host-uri-schemes-without-host":
       return `The URI schemes at ${at} are declared for an engine that takes no host field.`;
+    case "host-endpoint-without-host":
+      return `The host endpoint at ${at} is declared for an engine that takes no host field.`;
+    case "host-endpoint-with-port":
+      return `The host endpoint at ${at} is declared for an engine that takes a port field, which the URL's port replaces.`;
+    case "host-endpoint-with-host-uri-schemes":
+      return `The host endpoint at ${at} is declared beside host URI schemes, which split a pasted URL into a bare host and a port.`;
+    case "host-endpoint-with-url-form":
+      return `The host endpoint at ${at} is declared beside a connection string URL form, which fills a bare host and a port.`;
+    case "host-endpoint-scheme-duplicate":
+      return `The host endpoint scheme at ${at} is listed twice.`;
+    case "host-endpoint-special-scheme":
+      return `The host endpoint scheme at ${at} is one whose URL reader rewrites the host and drops the default port.`;
     case "credential-warning-field-undeclared":
       return `The credential warning at ${at} reads a field that is not one of the engine's connection fields.`;
     case "no-secret-warning-duplicate":

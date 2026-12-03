@@ -724,6 +724,23 @@ export function withHostPathFields(
   };
 }
 
+/** The schemes a planted engine's host endpoint states unless a case names others: `acme.tcp`, default port 4840. */
+export const PLANTED_HOST_ENDPOINT_SCHEMES = Object.freeze([Object.freeze({ scheme: "acme.tcp", defaultPort: 4840 })]);
+
+/**
+ * The edit stating that an engine's host is an endpoint URL of `schemes` (`connection.hostEndpoint`): its fields become
+ * host, user and password, with no port field and no default port, the only shape the SDK's validator admits it in.
+ */
+export function withHostEndpoint(
+  schemes: readonly { readonly scheme: string; readonly defaultPort: number | null }[] = PLANTED_HOST_ENDPOINT_SCHEMES,
+): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.connection.fields = ["host", "user", "password"];
+    engine.connection.defaults = {};
+    engine.connection.hostEndpoint = { schemes: schemes.map((scheme) => ({ ...scheme })) };
+  };
+}
+
 /**
  * The register row grants of an engine edited by `withHostPathFields(fields)` that offer it host files: `fields` as its
  * host path fields, each granted the identity class it asks for, since Studio admits no file for a host path field it

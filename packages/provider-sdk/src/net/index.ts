@@ -6,6 +6,9 @@
  *   `originHost`): a host and a port validated before any URL exists, and a URL checked against them before it is
  *   handed back, every refusal built by the caller's own `refusal` and never repeating the value.
  * - `onOrigin` and `expandIPv6`: whether a URL sits on an origin, one IPv6 address in any spelling.
+ * - `readHostEndpoint` and `hostEndpointAt`: the endpoint URL a connection's host holds where its engine states one
+ *   (`connection.hostEndpoint`), read by the one reader Studio's open check reads it with, and the same URL at another
+ *   host and port, such as an SSH tunnel's local end.
  * - `redirectSentence`: the refusal of a 3xx answer, naming only the target's origin.
  * - The failure wording (`describeFetchFailure`, `networkFailureKind`, `isTlsFailureCode`): why a request never got an
  *   answer, read from the runtime's own error.
@@ -28,15 +31,20 @@
 export {
   endpointUrl,
   expandIPv6,
+  type HostEndpoint,
   type HttpOrigin,
   type HttpScheme,
+  hostEndpointAt,
   httpOrigin,
   onOrigin,
   originHost,
+  readHostEndpoint,
   redirectSentence,
   validateHost,
   validatePort,
 } from "./endpoint";
+// The manifest's own type of one scheme a host endpoint lists, which `readHostEndpoint` takes.
+export type { HostEndpointScheme } from "../manifest/manifest-types.generated";
 export {
   isTlsFailureCode,
   type RedirectDetail,

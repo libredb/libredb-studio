@@ -127,6 +127,8 @@ import {
   withDeclaredFields,
   withDeclaredRelative,
   withHostPaging,
+  PLANTED_HOST_ENDPOINT_SCHEMES,
+  withHostEndpoint,
   withHostPathFields,
   withReadQueryForms,
   withSchemaRefresh,
@@ -1327,6 +1329,7 @@ describe("what the catalog composes", () => {
       "dialogOffersUri",
       "fields",
       "fingerprintFields",
+      "hostEndpoint",
       "operatorOnlyFields",
       "readsTrustMaterial",
       "refused",
@@ -1357,6 +1360,30 @@ describe("what the catalog composes", () => {
       engine.offers,
     ]) {
       expect(Object.isFrozen(value)).toBe(true);
+    }
+  });
+
+  test("a package record holds the host endpoint its declaration states, frozen, and null where it states none, as every legacy record does", () => {
+    const catalog = composeServerCatalog(
+      [
+        admittedFor("acme-endpoint", admittedManifest("acmeendpoint", withHostEndpoint())),
+        admittedFor("acme-bare", admittedManifest("acmebare")),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    const stated = (catalog.engines.get("acmeendpoint") as EngineRecord).connection.hostEndpoint;
+
+    expect(stated).toEqual({ schemes: [...PLANTED_HOST_ENDPOINT_SCHEMES] });
+    expect(Object.isFrozen(stated)).toBe(true);
+    expect(Object.isFrozen(stated?.schemes)).toBe(true);
+    for (const scheme of stated?.schemes ?? []) expect(Object.isFrozen(scheme)).toBe(true);
+    expect((catalog.engines.get("acmebare") as EngineRecord).connection.hostEndpoint).toBeNull();
+    for (const engine of LEGACY_ENGINES.values()) {
+      expect({ id: engine.id, hostEndpoint: engine.connection.hostEndpoint }).toEqual({
+        id: engine.id,
+        hostEndpoint: null,
+      });
     }
   });
 

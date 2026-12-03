@@ -22,7 +22,8 @@
  *   its value. Where core opened the connection's SSH tunnel (the connection carries `TUNNEL_FAR_END`, which only
  *   `tunnelledConnection` in src/lib/db/factory.ts sets, from the tunnel's own `remoteHost` and `remotePort`), `host`
  *   and `port` are the tunnel's local end, the values that copy holds, handed whatever fields the declaration names,
- *   so a tunnel core opened is always usable.
+ *   so a tunnel core opened is always usable; for an engine whose host is an endpoint URL, that `host` is the same URL
+ *   at the tunnel's local end, its scheme and path kept (`hostAtLocalEnd` in src/lib/db/host-endpoint.ts).
  * - `admittedFile`: where the record's grant opens a local file (`grants.opensLocalFile`, clause M-53, which reads its
  *   restrictive value, true, for an engine with no register row), the file the connection names as core admitted it,
  *   exactly as a legacy provider's is admitted (`admittedFile` in src/lib/db/provider-files.ts): read from `database`,
@@ -206,7 +207,8 @@ function isFieldValue(value: unknown): value is ConnectionFieldValue {
 /**
  * The values of the fields `engine` declares that `connection` sets, its `fields` and the fields it declares with no
  * dialog (`operatorOnlyFields`), and no other, and, where `farEnd` is set (core opened the connection's tunnel), the
- * connection's `host` and `port`, the tunnel's local end, whatever it declares. A host path field the record's grant
+ * connection's `host` and `port`, the tunnel's local end (for an engine whose host is an endpoint URL, `host` is that URL
+ * at the local end), whatever it declares. A host path field the record's grant
  * names is never one of them, even where the declaration lists it: its file reaches the package only as core admitted
  * it (`packageHostPaths`).
  *

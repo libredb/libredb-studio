@@ -129,31 +129,43 @@ const { forgetServerCatalog } = await import("@/lib/db/server-catalog");
 const { createHostCore } = await import("@/lib/provider-host/core/host-core");
 const { installHostCore } = await import("@/lib/provider-host/instance");
 const { admitSessionPackages, setHooks } = await import("../../../helpers/package-session-fixture");
+const { withHostEndpoint } = await import("../../../helpers/package-catalog");
 const { removeScratch, scratchDirectory } = await import("../../../helpers/provider-artifacts");
 
 /** A package granted the tunnel by its register row. */
 const ENGINE = "acmepkgforward";
+/** A package granted the tunnel by its register row, whose host is an endpoint URL of `acme.tcp`, default port 4840. */
+const ENDPOINT_ENGINE = "acmepkgendpoint";
 
 const providers = scratchDirectory("studio-tunnel-package-session-");
 let engine: EngineRecord;
+let endpointEngine: EngineRecord;
 /** The contexts the package's opens were handed, and the error the next open fails with, when a case sets one. */
 const contexts: OpenContext[] = [];
 let failure: Error | null = null;
 
 beforeAll(async () => {
-  const engines = await admitSessionPackages(providers, [{ name: "acme-pkg-forward", engine: ENGINE }], {
-    [ENGINE]: { sshTunnel: null },
-  });
+  const engines = await admitSessionPackages(
+    providers,
+    [
+      { name: "acme-pkg-forward", engine: ENGINE },
+      { name: "acme-pkg-endpoint", engine: ENDPOINT_ENGINE, edit: withHostEndpoint() },
+    ],
+    { [ENGINE]: { sshTunnel: null }, [ENDPOINT_ENGINE]: { sshTunnel: null } },
+  );
   engine = engines.get(ENGINE) as EngineRecord;
+  endpointEngine = engines.get(ENDPOINT_ENGINE) as EngineRecord;
   installHostCore(createHostCore(), "test");
-  setHooks(ENGINE, {
-    open: (ctx: unknown) => {
-      contexts.push(ctx as OpenContext);
-      if (failure !== null) return Promise.reject(failure);
-      return Promise.resolve({ handle: { session: randomUUID() } });
-    },
-    close: () => Promise.resolve(),
-  });
+  for (const id of [ENGINE, ENDPOINT_ENGINE]) {
+    setHooks(id, {
+      open: (ctx: unknown) => {
+        contexts.push(ctx as OpenContext);
+        if (failure !== null) return Promise.reject(failure);
+        return Promise.resolve({ handle: { session: randomUUID() } });
+      },
+      close: () => Promise.resolve(),
+    });
+  }
 });
 afterAll(async () => {
   await clearProviderCache();
@@ -239,5 +251,39 @@ describe("a package session's forward", () => {
     expect(servers).toHaveLength(1);
     expect(servers[0]?.closed).toBe(true);
     expect(clients[0]?.ended).toBe(true);
+  });
+});
+
+describe("a package session's forward for an engine whose host is an endpoint URL", () => {
+  /** A connection of the endpoint engine whose host is `host`, through `bastion.example.com`, with generated secrets. */
+  function endpointRecord(host: string): EngineConnection {
+    const connection: Record<string, unknown> = { ...record(), type: ENDPOINT_ENGINE, host };
+    delete connection.port;
+    return connection as unknown as EngineConnection;
+  }
+
+  test("a cached session of an engine whose host is an endpoint URL dials the tunnel's local end with the path kept", async () => {
+    connectionId = `package-endpoint-${randomUUID()}`;
+
+    const opened = getOrCreateEditorSession(endpointRecord("acme.tcp://PLC.example.net/milo/a"), endpointEngine, ADMIN);
+    await askedFor(1);
+    bastionAnswers();
+    await opened;
+    const [forward] = servers;
+    expect(contexts.map((ctx) => [ctx.connection.host, ctx.connection.port, ctx.tunnelFarEnd])).toEqual([
+      [`acme.tcp://127.0.0.1:${forward?.port}/milo/a`, forward?.port, { host: "plc.example.net", port: 4840 }],
+    ]);
+  });
+
+  test("a URL the reader refuses, with the tunnel on, is refused before the pool is asked for a forward", async () => {
+    connectionId = `package-endpoint-${randomUUID()}`;
+
+    const refused = await getOrCreateEditorSession(
+      endpointRecord("acme.tcp://plc.example.net:0/milo"),
+      endpointEngine,
+      ADMIN,
+    ).catch((error: unknown) => error);
+    expect((refused as Error).message).toBe("Invalid port: expected an integer from 1 to 65535");
+    expect([asked, clients.length, servers.length, contexts.length]).toEqual([0, 0, 0, 0]);
   });
 });

@@ -58,6 +58,7 @@ import type { TunnelInfo } from "@/lib/ssh/tunnel";
 import { isEnvelopeClaim } from "@/lib/storage/envelope-claim";
 import { frameCacheKey, providerCacheKey, providerOwner } from "./provider-cache-key";
 import { assertConnectionIsPlainData, isPlainData, providerFields } from "./provider-connection";
+import { hostAtLocalEnd } from "./host-endpoint";
 import { decideTunnel, type TunnelDecision } from "./tunnel-decision";
 import { supportsQueryCancel } from "./query-cancel";
 import { egressDecision } from "./egress-decision";
@@ -369,11 +370,20 @@ export async function readProviderDeclarations(
  * the edit routes recompute, so that plan verified against a machine the statement never reached.
  * Two things closed it: `TunnelInfo` now carries `remoteHost`/`remotePort`, and the pool keys on
  * them and on the bastion route, so a request for a forward nothing has opened opens its own.
+ *
+ * For an engine whose host is an endpoint URL (`connection.hostEndpoint` of `engine`, its record), `host` becomes the
+ * same URL at the tunnel's local end, its scheme and path kept (`hostAtLocalEnd` in ./host-endpoint), while the far end
+ * is the URL's host and port the tunnel forwards to. A server fingerprint framed over such a copy would frame the local
+ * URL and never match the record's, so it fails closed; no package path frames a tunnelled copy.
  */
-function tunnelledConnection<T extends EngineConnection>(base: T, tunnel: TunnelInfo): T & WithTunnelFarEnd {
+function tunnelledConnection<T extends EngineConnection>(
+  base: T,
+  tunnel: TunnelInfo,
+  engine: EngineRecord,
+): T & WithTunnelFarEnd {
   return {
     ...base,
-    host: tunnel.localHost,
+    host: hostAtLocalEnd(engine, base.host, { host: tunnel.localHost, port: tunnel.localPort }),
     port: tunnel.localPort,
     [TUNNEL_FAR_END]: { host: tunnel.remoteHost, port: tunnel.remotePort },
   };
@@ -493,7 +503,7 @@ export async function withEngineOneShotTunnel<C extends EngineConnection, T>(
   });
 
   try {
-    return await run(tunnelledConnection(connection, tunnel));
+    return await run(tunnelledConnection(connection, tunnel, engine));
   } finally {
     // Logged through the connection's scrub, not rethrown: a failing teardown must not replace the caller's error,
     // which is the one that says why the database connection did not work.
@@ -1550,7 +1560,7 @@ async function openEditorProvider(
   if (tunnelDecision.open) {
     tunnel = await createSSHTunnel(connection.id, tunnelDecision.tunnel, tunnelDecision.host, tunnelDecision.port);
     // Rewrite connection to point to local tunnel endpoint, keeping the far end for the seal
-    effectiveConnection = tunnelledConnection(connection, tunnel);
+    effectiveConnection = tunnelledConnection(connection, tunnel, engine);
   }
 
   // Create new provider (async - dynamically loads the provider module). Only the derived posture
@@ -2070,7 +2080,7 @@ async function openCachedSession(
       if (tunnelDecision.open) {
         tunnel = await createSSHTunnel(connection.id, tunnelDecision.tunnel, tunnelDecision.host, tunnelDecision.port);
       }
-      const effective = tunnel === null ? opensAs : tunnelledConnection(opensAs, tunnel);
+      const effective = tunnel === null ? opensAs : tunnelledConnection(opensAs, tunnel, engine);
       let opened: OpenedPackageSession;
       try {
         opened = openedSession(
@@ -2604,7 +2614,7 @@ export async function acquireExecutionProfileProvider(
     let tunnel: TunnelInfo | null = null;
     if (tunnelDecision.open) {
       tunnel = await createSSHTunnel(connection.id, tunnelDecision.tunnel, tunnelDecision.host, tunnelDecision.port);
-      effectiveConnection = tunnelledConnection(effectiveConnection, tunnel);
+      effectiveConnection = tunnelledConnection(effectiveConnection, tunnel, engine);
     }
 
     const releaseTunnel = async () => {

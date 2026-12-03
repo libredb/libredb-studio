@@ -8,10 +8,13 @@ import { describe, expect, test } from "bun:test";
 import {
   endpointUrl,
   expandIPv6,
+  type HostEndpointScheme,
   type HttpOrigin,
+  hostEndpointAt,
   httpOrigin,
   onOrigin,
   originHost,
+  readHostEndpoint,
   redirectSentence,
   validateHost,
   validatePort,
@@ -124,5 +127,114 @@ describe("the origin builder and the endpoint joiner", () => {
     expect(redirectSentence(399, `file:///etc/${secret}`, requestUrl)).toBe(
       "The server answered HTTP 399, a redirect to a Location that is not an http or https URL, and redirects are not followed",
     );
+  });
+});
+
+describe("the endpoint URL reader", () => {
+  const NOT_AN_ENDPOINT =
+    "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes";
+  const schemes: readonly HostEndpointScheme[] = [{ scheme: "opc.tcp", defaultPort: 4840 }];
+  const noDefault: readonly HostEndpointScheme[] = [{ scheme: "opc.tcp", defaultPort: null }];
+  const read = (text: unknown, listed: readonly HostEndpointScheme[] = schemes) =>
+    readHostEndpoint(text, listed, refusal);
+  const longHost = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(62)}`;
+
+  // [text, scheme, host, port, path]
+  const accepted: [string, string, string, number, string][] = [
+    ["opc.tcp://plc.example.net:4840/milo", "opc.tcp", "plc.example.net", 4840, "/milo"],
+    ["opc.tcp://plc.example.net:4841", "opc.tcp", "plc.example.net", 4841, ""],
+    ["opc.tcp://plc.example.net", "opc.tcp", "plc.example.net", 4840, ""],
+    ["opc.tcp://plc.example.net/", "opc.tcp", "plc.example.net", 4840, "/"],
+    ["OPC.TCP://PLC.Example.NET", "opc.tcp", "plc.example.net", 4840, ""],
+    ["opc.tcp://[::1]:4840/x", "opc.tcp", "[::1]", 4840, "/x"],
+    ["opc.tcp://[FE80::1]", "opc.tcp", "[fe80::1]", 4840, ""],
+    ["opc.tcp://plc_1/x", "opc.tcp", "plc_1", 4840, "/x"],
+    ["opc.tcp://127.0.0.1:04840/", "opc.tcp", "127.0.0.1", 4840, "/"],
+    ["opc.tcp://plc:65535/a/../b/%2e%2e/c", "opc.tcp", "plc", 65535, "/a/../b/%2e%2e/c"],
+  ];
+
+  test("readHostEndpoint reads the scheme, host, port and path of an endpoint URL of a listed scheme, and refuses every other text by sentence, never repeating it", () => {
+    for (const [text, scheme, host, port, path] of accepted) {
+      const endpoint = read(text);
+      expect({ text, endpoint }).toEqual({ text, endpoint: { scheme, host, port, path } });
+      expect(Object.isFrozen(endpoint)).toBe(true);
+    }
+
+    const marker = crypto.randomUUID();
+    const refused: [text: unknown, sentence: string, listed?: readonly HostEndpointScheme[]][] = [
+      [5, NOT_AN_ENDPOINT],
+      ["", NOT_AN_ENDPOINT],
+      [`plc-${marker}.example.net`, NOT_AN_ENDPOINT],
+      [`plc-${marker}:4840`, NOT_AN_ENDPOINT],
+      ["127.0.0.1", NOT_AN_ENDPOINT],
+      [`http://plc-${marker}:4840/`, NOT_AN_ENDPOINT],
+      [`opc.tcp:plc-${marker}`, NOT_AN_ENDPOINT],
+      [`opc.tcp:/plc-${marker}`, NOT_AN_ENDPOINT],
+      [` opc.tcp://plc-${marker}:4840/`, NOT_AN_ENDPOINT],
+      [`opc.tcp://plc-${marker}:4840/ `, NOT_AN_ENDPOINT],
+      ["opc.tcp://plc:4840/a\u0009b", NOT_AN_ENDPOINT],
+      ["opc.tcp://plc:4840/a\u000ab", NOT_AN_ENDPOINT],
+      ["opc.tcp://b\u00fccher.example:4840/", NOT_AN_ENDPOINT],
+      [`opc.tcp://u:${marker}@plc:4840/`, NOT_AN_ENDPOINT],
+      [`opc.tcp://${marker}@plc:4840/`, NOT_AN_ENDPOINT],
+      [`opc.tcp://plc:4840/x?token=${marker}`, NOT_AN_ENDPOINT],
+      [`opc.tcp://plc:4840?token=${marker}`, NOT_AN_ENDPOINT],
+      [`opc.tcp://plc:4840/x#${marker}`, NOT_AN_ENDPOINT],
+      ["opc.tcp://", INVALID_HOST],
+      [`opc.tcp:///${marker}`, INVALID_HOST],
+      ["opc.tcp://127.1:4840/", INVALID_HOST],
+      ["opc.tcp://0x7f.1:4840/", INVALID_HOST],
+      ["opc.tcp://[fe80::1%25eth0]:4840/", INVALID_HOST],
+      ["opc.tcp://[::1:4840/", INVALID_HOST],
+      [`opc.tcp://a..${marker}:4840/`, INVALID_HOST],
+      [`opc.tcp://a${longHost}:4840/`, INVALID_HOST],
+      [`opc.tcp://b%C3%BCcher-${marker}.example:4840/`, INVALID_HOST],
+      ["opc.tcp://plc:0/", INVALID_PORT],
+      ["opc.tcp://plc:65536/", INVALID_PORT],
+      ["opc.tcp://plc:/", INVALID_PORT],
+      ["opc.tcp://plc:48x/", INVALID_PORT],
+      ["opc.tcp://plc:4840:1/", INVALID_PORT],
+      ["opc.tcp://[::1]x/", INVALID_PORT],
+      ["opc.tcp://plc/x", INVALID_PORT, noDefault],
+    ];
+    for (const [text, sentence, listed] of refused) {
+      const error = thrown(() => read(text, listed));
+      expect({ text, caller: error instanceof CallerRefusal, message: (error as Error).message }).toEqual({
+        text,
+        caller: true,
+        message: sentence,
+      });
+      expect((error as Error).message).not.toContain(marker);
+    }
+  });
+
+  test("readHostEndpoint and the runtime's URL reader read the same scheme, host and port from every text it accepts", () => {
+    for (const [text] of accepted) {
+      const endpoint = read(text);
+      const url = new URL(text);
+      expect({
+        text,
+        scheme: url.protocol.slice(0, -1),
+        host: url.hostname.toLowerCase(),
+        port: url.port === "" ? 4840 : Number(url.port),
+        userinfo: `${url.username}${url.password}`,
+      }).toEqual({ text, scheme: endpoint.scheme, host: endpoint.host, port: endpoint.port, userinfo: "" });
+    }
+  });
+
+  test("hostEndpointAt writes the same scheme and path at another host and port, and the reader reads it back", () => {
+    const endpoint = read("opc.tcp://plc:4840/milo");
+
+    expect(hostEndpointAt(endpoint, "127.0.0.1", 50123, refusal)).toBe("opc.tcp://127.0.0.1:50123/milo");
+    expect(hostEndpointAt(endpoint, "::1", 50123, refusal)).toBe("opc.tcp://[::1]:50123/milo");
+    expect(read(hostEndpointAt(endpoint, "::1", "50123", refusal))).toEqual({
+      scheme: "opc.tcp",
+      host: "[::1]",
+      port: 50123,
+      path: "/milo",
+    });
+    expect(hostEndpointAt(read("opc.tcp://plc"), "localhost", 1, refusal)).toBe("opc.tcp://localhost:1");
+    expect((thrown(() => hostEndpointAt(endpoint, "a/b", 50123, refusal)) as Error).message).toBe(INVALID_HOST);
+    expect((thrown(() => hostEndpointAt(endpoint, "127.0.0.1", 0, refusal)) as Error).message).toBe(INVALID_PORT);
   });
 });

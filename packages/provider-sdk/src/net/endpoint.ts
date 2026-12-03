@@ -1,5 +1,6 @@
 /**
- * Origins and endpoint URLs of an HTTP connection.
+ * Origins and endpoint URLs of an HTTP connection, and the endpoint URL a connection's host holds where its engine
+ * states one.
  *
  * The host and port of an HTTP connection must only ever address the configured server and the provider's own fixed
  * paths. A string template such as `${scheme}://${host}:${port}/path` gives no such guarantee: a host carrying a slash,
@@ -15,6 +16,7 @@
  * Nothing here knows about a particular engine; each caller supplies its own scheme, default port and paths.
  */
 import { isIPv6 } from "node:net";
+import type { HostEndpointScheme } from "../manifest/manifest-types.generated";
 
 /** Builds the caller's own error from a refusal's sentence. */
 type Refusal = (message: string) => Error;
@@ -102,6 +104,75 @@ export function validatePort(port: unknown, refusal: Refusal): number {
  */
 export function httpOrigin(scheme: HttpScheme, host: unknown, port: unknown, refusal: Refusal): HttpOrigin {
   return { scheme, host: validateHost(host, refusal), port: validatePort(port, refusal) };
+}
+
+/**
+ * An endpoint URL read from a connection's host. `scheme` is the listed scheme; `host` is in URL form (lower case, IPv6
+ * in brackets), as `validateHost` answers it; `port` is the URL's port or the scheme's default; `path` is empty or
+ * starts with "/", kept as written.
+ */
+export interface HostEndpoint {
+  readonly scheme: string;
+  readonly host: string;
+  readonly port: number;
+  readonly path: string;
+}
+
+const NOT_AN_ENDPOINT =
+  "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes";
+
+/** Printable ASCII, no space: a URL reader strips tabs, newlines and outer spaces silently, so they are refused here. */
+const PRINTABLE_ASCII = /^[\x21-\x7e]+$/;
+
+/** `scheme://authority` and the rest; the authority ends at the first "/", "?" or "#". */
+const ENDPOINT_URL = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)(.*)$/;
+
+/**
+ * The endpoint URL a connection's host holds, for an engine that states its host is one: `scheme://host[:port][/path]`
+ * of a listed scheme, or a refusal built by the caller's `refusal` that never repeats the text.
+ *
+ * It is an explicit grammar rather than the runtime's URL reader, which strips tabs, newlines and outer spaces, and
+ * cannot tell a port above 65535 from an unreadable text. A text with a character outside printable ASCII, of another
+ * form or scheme, with userinfo, a query or a fragment, is refused as no endpoint URL; the URL's host is held to
+ * `validateHost` and its port to `validatePort`, or is the scheme's default where the URL names none and the scheme
+ * states one. The path is kept as written, dot segments included. A test holds it equal to the runtime's URL reader on
+ * the scheme, host and port of every text it accepts.
+ */
+export function readHostEndpoint(
+  text: unknown,
+  schemes: readonly HostEndpointScheme[],
+  refusal: Refusal,
+): HostEndpoint {
+  if (typeof text !== "string" || !PRINTABLE_ASCII.test(text)) throw refusal(NOT_AN_ENDPOINT);
+  const parts = ENDPOINT_URL.exec(text);
+  const listed = parts === null ? undefined : schemes.find(({ scheme }) => scheme === parts[1].toLowerCase());
+  if (parts === null || listed === undefined) throw refusal(NOT_AN_ENDPOINT);
+
+  const [, , authority, path] = parts;
+  if (path !== "" && (!path.startsWith("/") || path.includes("?") || path.includes("#"))) {
+    throw refusal(NOT_AN_ENDPOINT);
+  }
+  if (authority.includes("@")) throw refusal(NOT_AN_ENDPOINT);
+
+  const colon = authority.indexOf(":");
+  const hostEnd = authority.startsWith("[") ? authority.indexOf("]") + 1 : colon === -1 ? authority.length : colon;
+  const host = validateHost(authority.slice(0, hostEnd), refusal);
+  const after = authority.slice(hostEnd);
+
+  let port: number;
+  if (after === "" && listed.defaultPort !== null) port = listed.defaultPort;
+  else if (after.startsWith(":")) port = validatePort(after.slice(1), refusal);
+  else throw refusal(INVALID_PORT);
+
+  return Object.freeze({ scheme: listed.scheme, host, port, path });
+}
+
+/**
+ * The same endpoint URL at another host and port: its scheme and path kept, `host` held to `validateHost` and `port` to
+ * `validatePort`. The path cannot introduce an authority, since it is empty or starts with "/".
+ */
+export function hostEndpointAt(endpoint: HostEndpoint, host: unknown, port: unknown, refusal: Refusal): string {
+  return `${endpoint.scheme}://${validateHost(host, refusal)}:${validatePort(port, refusal)}${endpoint.path}`;
 }
 
 /**

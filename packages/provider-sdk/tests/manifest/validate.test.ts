@@ -954,6 +954,12 @@ function urlFormPaste(schemes: [string, number, string | null][], members: Json 
   };
 }
 
+/** The minimal engine reshaped for a host that is an endpoint URL: a host field and no port field or default port. */
+function urlHosted(m: Json): void {
+  connectionOf(m).fields = ["host", "user", "password", "database"];
+  connectionOf(m).defaults = {};
+}
+
 /** A field rule for `field` that states only what `members` gives, every other member null. */
 function fieldRule(field: string, members: Json = {}): Json {
   return { field, required: null, format: null, charRange: null, check: null, ...members };
@@ -5641,6 +5647,96 @@ describe("rules the schema cannot state", () => {
       refusal("host-uri-schemes-without-host", "/engines/0/connection/hostUriSchemes"),
     ]);
     expect(refusalsFor(withHost)).toEqual([]);
+  });
+
+  test("an engine states that its host is an endpoint URL as one to eight schemes, each a lower-case scheme and a default port or null", () => {
+    const AT = "/engines/0/connection/hostEndpoint";
+    const stated = (hostEndpoint: unknown) =>
+      refusalsFor(
+        manifest((m) => {
+          urlHosted(m);
+          connectionOf(m).hostEndpoint = hostEndpoint;
+        }),
+      );
+    const scheme = (name: string, defaultPort: unknown = 4840) => ({ scheme: name, defaultPort });
+    const eight = Array.from({ length: 8 }, (_, index) => scheme(`acme${index}.tcp`));
+
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(stated({ schemes: [scheme("acme.tcp")] })).toEqual([]);
+    expect(stated({ schemes: [scheme("acme.tcp", null)] })).toEqual([]);
+    expect(stated({ schemes: eight })).toEqual([]);
+
+    expect(stated(null)).toEqual([refusal("wrong-type", AT)]);
+    expect(stated("acme.tcp")).toEqual([refusal("wrong-type", AT)]);
+    expect(stated({})).toEqual([refusal("missing-key", AT, "schemes")]);
+    expect(stated({ schemes: [] })).toEqual([refusal("too-few", `${AT}/schemes`)]);
+    expect(stated({ schemes: [...eight, scheme("acme8.tcp")] })).toEqual([refusal("too-many", `${AT}/schemes`)]);
+    expect(stated({ schemes: [scheme("acme.tcp")], extra: true })).toEqual([refusal("unknown-key", AT, "extra")]);
+    expect(stated({ schemes: [{ ...scheme("acme.tcp"), extra: true }] })).toEqual([
+      refusal("unknown-key", `${AT}/schemes/0`, "extra"),
+    ]);
+    expect(stated({ schemes: [scheme("ACME.tcp")] })).toEqual([refusal("pattern-mismatch", `${AT}/schemes/0/scheme`)]);
+    expect(stated({ schemes: [scheme(`a${"b".repeat(32)}`)] })).toEqual([
+      refusal("pattern-mismatch", `${AT}/schemes/0/scheme`),
+    ]);
+    for (const defaultPort of [0, 65536, "4840"]) {
+      expect(stated({ schemes: [scheme("acme.tcp", defaultPort)] })).toEqual([
+        refusal("no-variant", `${AT}/schemes/0/defaultPort`),
+      ]);
+    }
+    expect(stated({ schemes: [{ scheme: "acme.tcp" }] })).toEqual([
+      refusal("missing-key", `${AT}/schemes/0`, "defaultPort"),
+    ]);
+  });
+
+  test("a host endpoint is refused without a host field, beside a port field, a host URI scheme or a URL form, with a scheme listed twice, and with a scheme whose URL reader rewrites hosts", () => {
+    const AT = "/engines/0/connection/hostEndpoint";
+    const schemes = (...names: string[]) => ({ schemes: names.map((scheme) => ({ scheme, defaultPort: 4840 })) });
+    const stated = (change: (connection: Json) => void) =>
+      refusalsFor(
+        manifest((m) => {
+          urlHosted(m);
+          connectionOf(m).hostEndpoint = schemes("acme.tcp");
+          change(connectionOf(m));
+        }),
+      );
+
+    expect(stated((connection) => (connection.fields = ["user", "password", "database"]))).toEqual([
+      refusal("host-endpoint-without-host", AT),
+    ]);
+    expect(stated((connection) => (connection.fields = ["host", "port", "user"]))).toEqual([
+      refusal("host-endpoint-with-port", AT),
+    ]);
+    expect(stated((connection) => (connection.hostUriSchemes = ["https"]))).toEqual([
+      refusal("host-endpoint-with-host-uri-schemes", AT),
+    ]);
+    // A URL form fills a port, which the engine does not take, so its own rule refuses it as well.
+    expect(
+      stated((connection) => (connection.connectionString.paste = urlFormPaste([["exampledb", 7443, null]]))),
+    ).toEqual([
+      refusal("url-form-field-undeclared", "/engines/0/connection/connectionString/paste/urlForm"),
+      refusal("host-endpoint-with-url-form", AT),
+    ]);
+    expect(stated((connection) => (connection.hostEndpoint = schemes("acme.tcp", "acme.ssl", "acme.tcp")))).toEqual([
+      refusal("host-endpoint-scheme-duplicate", `${AT}/schemes/2/scheme`),
+    ]);
+    for (const special of ["http", "https", "ws", "wss", "ftp", "file"]) {
+      expect(stated((connection) => (connection.hostEndpoint = schemes("acme.tcp", special)))).toEqual([
+        refusal("host-endpoint-special-scheme", `${AT}/schemes/1/scheme`),
+      ]);
+    }
+    const declaration = manifest((m) => {
+      urlHosted(m);
+      connectionOf(m).fields = ["host", "port"];
+      connectionOf(m).hostEndpoint = schemes("https");
+    }).engines[0];
+    expect(validator.validateEngine(declaration)).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("host-endpoint-with-port", "/connection/hostEndpoint"),
+        refusal("host-endpoint-special-scheme", "/connection/hostEndpoint/schemes/0/scheme"),
+      ],
+    });
   });
 
   test("a credential warning on a field the engine does not take is refused as credential-warning-field-undeclared", () => {

@@ -80,6 +80,7 @@ import {
   PLANTED_HOST_PATH_FIELDS,
   SASL_MECHANISM_GRANTS,
   withEngineRecord,
+  withHostEndpoint,
   withHostPathFields,
   withSaslMechanismField,
   withStateDirectory,
@@ -162,6 +163,7 @@ beforeAll(() => {
   );
   const one = admittedFor("acme-one", admittedManifest("acmeone"));
   const tunnelled = admittedFor("acme-tunnelled", admittedManifest("acmetunnelled"));
+  const endpoint = admittedFor("acme-endpoint", admittedManifest("acmeendpoint", withHostEndpoint()));
   const filed = admittedFor("acme-filed", admittedManifest("acmefiled", opensLocalFile));
   const filedNoRow = admittedFor("acme-filednorow", admittedManifest("acmefilednorow", opensLocalFile));
   const serverNoRow = admittedFor("acme-servernorow", admittedManifest("acmeservernorow"));
@@ -188,6 +190,7 @@ beforeAll(() => {
           { ...mechanism, record: { ...mechanism.record, impl: hookImpl() } },
           { ...one, record: { ...one.record, impl: hookImpl() } },
           { ...tunnelled, record: { ...tunnelled.record, impl: hookImpl() } },
+          { ...endpoint, record: { ...endpoint.record, impl: hookImpl() } },
           { ...filed, record: { ...filed.record, impl: hookImpl() } },
           { ...filedNoRow, record: { ...filedNoRow.record, impl: hookImpl() } },
           { ...serverNoRow, record: { ...serverNoRow.record, impl: hookImpl() } },
@@ -198,11 +201,12 @@ beforeAll(() => {
           { ...stateOperator, record: { ...stateOperator.record, impl: hookImpl() } },
         ],
         [{ name: "acme-factory-gone", version: "1.0.0", engines: ["acmefactorygone"], code: "PROVIDER_LOAD_FAILED" }],
-        // The tunnelled package's row grants its engine the SSH tunnel its declaration offers, and the filed package's
+        // The tunnelled and endpoint packages' rows grant their engines the SSH tunnel their declarations offer, and the filed package's
         // grants its engine the local file its declaration opens; the host files package's row grants its engine both
         // host path fields its declaration names, and the partial one's names one of the two.
         STUDIO_GRANT_REGISTER.withPackageRows([
           packageRow(tunnelled, "acmetunnelled", { sshTunnel: null }),
+          packageRow(endpoint, "acmeendpoint", { sshTunnel: null }),
           packageRow(mechanism, "acmemechanism", SASL_MECHANISM_GRANTS),
           packageRow(filed, "acmefiled", { opensLocalFile: true }),
           packageRow(hostGranted, "acmehostgranted", hostPathGrants()),
@@ -336,6 +340,49 @@ describe("the factory and a provider package's engine", () => {
     // The cases below count the package calls they cause from none.
     seen.length = 0;
   });
+
+  test("withEngineOneShotTunnel forwards to an endpoint URL's host and port and hands the package the URL at the tunnel's local end, its path kept", async () => {
+    const contexts: OpenContext[] = [];
+    hooks = {
+      ...packageHooks(),
+      open: (ctx: unknown) => {
+        contexts.push(ctx as OpenContext);
+        return Promise.resolve({ handle: { session: randomUUID() } });
+      },
+    };
+    seen.length = 0;
+    tunnelEvents.length = 0;
+    const engine = engineOf("acmeendpoint");
+    const connection = endpointConnection("acme.tcp://plc.example.net:4841/milo");
+    const within = () => ({ deadline: Date.now() + 60_000, signal: new AbortController().signal });
+
+    await withOneShotTunnel(connection, async (effective) => {
+      const opened = openedSession(await openEngineOnce(effective, engine, {}, within(), {}));
+      const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress, undefined);
+      expect(outcome.close).toBe("done");
+    });
+    expect(tunnelEvents).toEqual(["dial plc.example.net:4841", "tunnel close"]);
+    const [ctx] = contexts;
+    expect([ctx?.connection.host, ctx?.connection.port]).toEqual([
+      `acme.tcp://127.0.0.1:${TUNNEL_LOCAL_PORT}/milo`,
+      TUNNEL_LOCAL_PORT,
+    ]);
+    expect(ctx?.tunnelFarEnd).toEqual({ host: "plc.example.net", port: 4841 });
+    expect(seen).toEqual(["open", "close"]);
+
+    // A URL the reader refuses, with the tunnel on, is refused before anything is dialled or opened.
+    seen.length = 0;
+    tunnelEvents.length = 0;
+    let ran = 0;
+    const refused = await withOneShotTunnel(endpointConnection("acme.tcp://127.1/milo"), async () => {
+      ran += 1;
+    }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(DatabaseConfigError);
+    expect((refused as DatabaseConfigError).message).toBe(
+      "Invalid host: expected a hostname, an IPv4 address or an IPv6 address",
+    );
+    expect([ran, tunnelEvents, seen]).toEqual([0, [], []]);
+  });
 });
 
 /** An admin's execution context: full file access, no owner. */
@@ -346,6 +393,17 @@ function engineOf(id: string): EngineRecord {
   const served = serverEngine(id);
   if (served.kind !== "served") throw new Error(`the catalog serves no ${id}`);
   return served.engine;
+}
+
+/** A connection of the endpoint package's engine whose host is `host` and whose tunnel is on, with a fresh id. */
+function endpointConnection(host: string): DatabaseConnection {
+  return {
+    id: `endpoint-${randomUUID()}`,
+    name: "E",
+    type: "acmeendpoint",
+    host,
+    sshTunnel: { enabled: true, host: "bastion.local", port: 22, username: "u", authMethod: "password" },
+  } as unknown as DatabaseConnection;
 }
 
 /** A connection of the cached package's engine, or of `type`, with a fresh id. */
