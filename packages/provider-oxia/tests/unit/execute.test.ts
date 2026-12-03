@@ -60,6 +60,7 @@ function surfaceOver(fake: FakeOxiaClient, verdict: OrderVerdict = HIERARCHICAL)
       orderReads += 1;
       return verdict;
     },
+    now: Date.now,
   };
   return { surface, orderReads: () => orderReads };
 }

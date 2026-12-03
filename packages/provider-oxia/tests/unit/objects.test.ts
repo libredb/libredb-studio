@@ -36,6 +36,7 @@ function surfaceOver(fake: FakeOxiaClient, verdict: OrderVerdict = DETECTED): Ox
       return snapshot;
     },
     order: async () => verdict,
+    now: Date.now,
   };
 }
 

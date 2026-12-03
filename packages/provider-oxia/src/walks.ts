@@ -76,6 +76,8 @@ export interface OxiaSurface {
   snapshot(call: OxiaCallOptions): Promise<OxiaSnapshot>;
   /** The order verdict: a decided one is kept for the session's life; `empty` and `assumed` are probed again on every call (SB1-7.2). */
   order(call: OxiaCallOptions): Promise<OrderVerdict>;
+  /** The clock every `OxiaCallOptions.deadline` of the surface is stated on: the record's. */
+  readonly now: () => number;
 }
 
 export interface OxiaConsoleAsk {
@@ -279,6 +281,8 @@ interface Discovery {
   calls: number;
   readonly found: Map<string, string>;
   readonly deadline: number;
+  /** The clock `deadline` is stated on. */
+  readonly now: () => number;
 }
 
 const PAGE_MODE: WalkMode = {
@@ -780,9 +784,12 @@ function recordsAnswer(run: Run<OxiaRecordView>, shardsRead: number, indexConcat
 
 // -- the limited client ----------------------------------------------------------------------------------------------
 
-/** The permit wait's signal: the call's own, or its deadline, whichever comes first (ruling R2). */
-function waitSignal(call: OxiaCallOptions): AbortSignal {
-  return AbortSignal.any([call.signal, AbortSignal.timeout(Math.max(0, call.deadline - Date.now()))]);
+/**
+ * The permit wait's signal: the call's own, or its deadline, whichever comes first (ruling R2). The deadline is read on
+ * `now`, the clock it is stated on.
+ */
+function waitSignal(call: OxiaCallOptions, now: () => number): AbortSignal {
+  return AbortSignal.any([call.signal, AbortSignal.timeout(Math.max(0, call.deadline - now()))]);
 }
 
 /**
@@ -790,13 +797,18 @@ function waitSignal(call: OxiaCallOptions): AbortSignal {
  * limiter did: the timer's `TimeoutError` DOMException at the call's deadline, which the record words as the deadline,
  * or the reason the caller aborted `call.signal` with. Every signal of the package aborts with an Error.
  */
-function acquirePermit(limiter: ProviderLimiter, call: OxiaCallOptions): Promise<LimiterTicket> {
-  const signal = waitSignal(call);
+function acquirePermit(limiter: ProviderLimiter, call: OxiaCallOptions, now: () => number): Promise<LimiterTicket> {
+  const signal = waitSignal(call, now);
   return limiter.acquire(signal, () => signal.reason as Error);
 }
 
-async function withPermit<T>(limiter: ProviderLimiter, call: OxiaCallOptions, run: () => Promise<T>): Promise<T> {
-  const ticket = await acquirePermit(limiter, call);
+async function withPermit<T>(
+  limiter: ProviderLimiter,
+  call: OxiaCallOptions,
+  now: () => number,
+  run: () => Promise<T>,
+): Promise<T> {
+  const ticket = await acquirePermit(limiter, call, now);
   try {
     return await run();
   } finally {
@@ -809,13 +821,18 @@ async function withPermit<T>(limiter: ProviderLimiter, call: OxiaCallOptions, ru
  * stream ends, fails or is cancelled. A cancel before the first `next()` opens nothing and takes nothing; a cancel
  * while the permit is awaited hands it back as soon as it is granted.
  */
-function lazyStream<T>(limiter: ProviderLimiter, call: OxiaStreamOptions, open: () => OxiaStream<T>): OxiaStream<T> {
+function lazyStream<T>(
+  limiter: ProviderLimiter,
+  call: OxiaStreamOptions,
+  now: () => number,
+  open: () => OxiaStream<T>,
+): OxiaStream<T> {
   let inner: OxiaStream<T> | undefined;
   let ticket: LimiterTicket | undefined;
   let opening: Promise<OxiaStream<T> | undefined> | undefined;
   let cancelled = false;
   const start = async () => {
-    const granted = await acquirePermit(limiter, call);
+    const granted = await acquirePermit(limiter, call, now);
     if (cancelled) {
       granted.release();
       return undefined;
@@ -855,15 +872,16 @@ function lazyStream<T>(limiter: ProviderLimiter, call: OxiaStreamOptions, open: 
 
 /**
  * One permit per call (SB1-9.1): acquired immediately before the call, released when it ends in any way. The wait
- * ends at the call's signal or at its deadline, whichever comes first (ruling R2).
+ * ends at the call's signal or at its deadline, whichever comes first (ruling R2), the deadline read on `now`, the
+ * clock every call's deadline is stated on.
  */
-export function limitedOxiaClient(client: OxiaClient, limiter: ProviderLimiter): OxiaClient {
+export function limitedOxiaClient(client: OxiaClient, limiter: ProviderLimiter, now: () => number): OxiaClient {
   return {
-    getSnapshot: (call) => withPermit(limiter, call, () => client.getSnapshot(call)),
-    read: (shard, gets, call) => withPermit(limiter, call, () => client.read(shard, gets, call)),
-    list: (shard, range, call) => lazyStream(limiter, call, () => client.list(shard, range, call)),
-    rangeScan: (shard, range, call) => lazyStream(limiter, call, () => client.rangeScan(shard, range, call)),
-    health: (call) => withPermit(limiter, call, () => client.health(call)),
+    getSnapshot: (call) => withPermit(limiter, call, now, () => client.getSnapshot(call)),
+    read: (shard, gets, call) => withPermit(limiter, call, now, () => client.read(shard, gets, call)),
+    list: (shard, range, call) => lazyStream(limiter, call, now, () => client.list(shard, range, call)),
+    rangeScan: (shard, range, call) => lazyStream(limiter, call, now, () => client.rangeScan(shard, range, call)),
+    health: (call) => withPermit(limiter, call, now, () => client.health(call)),
     close: () => client.close(),
   };
 }
@@ -1342,7 +1360,7 @@ function capped(state: Discovery, asking: number): boolean {
   return (
     state.rounds + 1 > OXIA_DISCOVERY_MAX_ROUNDS ||
     state.calls + asking > OXIA_DISCOVERY_MAX_CALLS ||
-    Date.now() >= state.deadline
+    state.now() >= state.deadline
   );
 }
 
@@ -1413,16 +1431,18 @@ async function skipScan(
 
 /**
  * Folder discovery (SB1-8.1 to SB1-8.5): one representative key per top-level node, by a skip-scan of comparison gets
- * with a per-shard frontier, capped by rounds, calls and its own deadline; a deadline-exceeded call is a cap too.
+ * with a per-shard frontier, capped by rounds, calls and its own deadline; a deadline-exceeded call is a cap too. Its
+ * deadline is read on `now`, the clock the call's deadline is stated on.
  */
 export async function discoverTopNodes(
   client: OxiaClient,
   snapshot: OxiaSnapshot,
   order: KeyOrder,
   call: OxiaCallOptions,
+  now: () => number,
 ): Promise<DiscoveryResult> {
-  const deadline = Math.min(call.deadline, Date.now() + OXIA_DISCOVERY_DEADLINE_MS);
-  const state: Discovery = { rounds: 0, calls: 0, found: new Map(), deadline };
+  const deadline = Math.min(call.deadline, now() + OXIA_DISCOVERY_DEADLINE_MS);
+  const state: Discovery = { rounds: 0, calls: 0, found: new Map(), deadline, now };
   let complete = false;
   try {
     complete = await skipScan(client, snapshot, order, { signal: call.signal, deadline }, state);

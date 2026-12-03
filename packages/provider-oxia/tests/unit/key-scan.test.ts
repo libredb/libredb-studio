@@ -30,6 +30,7 @@ function setup(keys: readonly string[], order: KeyOrder = "hierarchical") {
       return snapshot;
     },
     order: async () => verdict,
+    now: Date.now,
   };
   return { fake, surface };
 }
@@ -223,7 +224,7 @@ describe("the pages", () => {
     // More top-level nodes than discovery's 256 rounds reach.
     const keys = Array.from({ length: 300 }, (_, index) => `/n${String(index).padStart(3, "0")}/x`);
     const { fake, surface } = setup(keys);
-    const discovered = await discoverTopNodes(fake, await surface.snapshot(call()), "hierarchical", call());
+    const discovered = await discoverTopNodes(fake, await surface.snapshot(call()), "hierarchical", call(), Date.now);
     expect(discovered.complete).toBe(false);
     const pages = await walkAll(surface, { count: 500 });
     for (const each of pages) expect("skipped" in each).toBe(false);

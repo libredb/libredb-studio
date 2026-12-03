@@ -66,7 +66,7 @@ export async function scanOxiaKeysPage(
     walk = await fullWalkPage(client, snapshot, order, { count: read.count, ...resume }, call);
   } else {
     // The first page: the folders discovery found, in the order's encoder, up to count - 1 of them, then the walk.
-    const discovered = await discoverTopNodes(client, snapshot, order, call);
+    const discovered = await discoverTopNodes(client, snapshot, order, call, surface.now);
     const kept = [...discovered.representatives].sort(keyComparator(order)).slice(0, read.count - 1);
     walk = await fullWalkPage(client, snapshot, order, { count: Math.max(1, read.count - kept.length) }, call);
     // A representative the walk's page also holds stays only in the walk's part, so each key is listed once.

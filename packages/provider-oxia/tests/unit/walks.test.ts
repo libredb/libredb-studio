@@ -1779,6 +1779,13 @@ describe("the console walks (consistency rulings 7, 8; SB1-9.3a)", () => {
 });
 
 describe("discoverTopNodes (SB1-8)", () => {
+  test("discovery's own deadline is read on the clock it is handed: past it, no round follows the first", async () => {
+    const { fake, snapshot } = await fakeOf("hierarchical", pulsarKeyset(200));
+    const call = callOf();
+    const result = await discoverTopNodes(fake, snapshot, "hierarchical", call, () => call.deadline);
+    expect({ complete: result.complete, rounds: result.rounds }).toEqual({ complete: false, rounds: 1 });
+  });
+
   /** The distinct top-level nodes of the keys. */
   const nodesOf = (keys: readonly string[]) =>
     new Set(keys.map((key) => topNode(key)).filter((node) => node !== undefined));
@@ -1790,7 +1797,7 @@ describe("discoverTopNodes (SB1-8)", () => {
     test(`the Pulsar-shaped set: every node, ${rounds} rounds and ${calls} calls (${order})`, async () => {
       const keys = pulsarKeyset(15_000);
       const { fake, snapshot } = await fakeOf(order, keys);
-      const result = await discoverTopNodes(fake, snapshot, order, callOf());
+      const result = await discoverTopNodes(fake, snapshot, order, callOf(), Date.now);
       expect(new Set(result.representatives.map((key) => topNode(key)))).toEqual(nodesOf(keys));
       expect(nodesOf(keys).size).toBe(13);
       expect(result.representatives).toHaveLength(13);
@@ -1806,7 +1813,7 @@ describe("discoverTopNodes (SB1-8)", () => {
   ] as const) {
     test(`the J4 keyset is capped at 256 rounds (${order})`, async () => {
       const { fake, snapshot } = await fakeOf(order, j4Keyset());
-      const result = await discoverTopNodes(fake, snapshot, order, callOf());
+      const result = await discoverTopNodes(fake, snapshot, order, callOf(), Date.now);
       const truth = nodesOf(j4Keyset());
       const found = result.representatives.map((key) => topNode(key));
       expect(result.complete).toBe(false);
@@ -1823,7 +1830,7 @@ describe("discoverTopNodes (SB1-8)", () => {
       // oxlint-disable-next-line no-await-in-loop -- one order after the other.
       const { fake, snapshot } = await fakeOf(order, [...pulsarKeyset(100), "\u0000a/b"], { shards: 1_024 });
       // oxlint-disable-next-line no-await-in-loop -- one order after the other.
-      const result = await discoverTopNodes(fake, snapshot, order, callOf());
+      const result = await discoverTopNodes(fake, snapshot, order, callOf(), Date.now);
       expect(result.calls).toBeLessThanOrEqual(OXIA_DISCOVERY_MAX_CALLS);
       expect(fake.calls.filter((call) => call.rpc === "Read")).toHaveLength(result.calls);
       if (order === "hierarchical") expect(result.complete).toBe(false);
@@ -1834,7 +1841,7 @@ describe("discoverTopNodes (SB1-8)", () => {
     const { fake, snapshot } = await fakeOf("hierarchical", j4Keyset());
     fake.onCall(() => Bun.sleep(20));
     const started = Date.now();
-    const result = await discoverTopNodes(fake, snapshot, "hierarchical", callOf());
+    const result = await discoverTopNodes(fake, snapshot, "hierarchical", callOf(), Date.now);
     expect(result.complete).toBe(false);
     expect(Date.now() - started).toBeLessThanOrEqual(OXIA_DISCOVERY_DEADLINE_MS + 500);
   }, 30_000);
@@ -1842,18 +1849,18 @@ describe("discoverTopNodes (SB1-8)", () => {
   test("a deadline-exceeded call ends discovery capped; any other failure propagates", async () => {
     const { fake, snapshot } = await fakeOf("hierarchical", pulsarKeyset(100));
     fake.onCall(() => Bun.sleep(80));
-    const result = await discoverTopNodes(fake, snapshot, "hierarchical", callOf(40));
+    const result = await discoverTopNodes(fake, snapshot, "hierarchical", callOf(40), Date.now);
     expect(result).toEqual({ representatives: [], complete: false, rounds: 1, calls: 3 });
     fake.onCall(() => undefined);
     const planted = new OxiaError("unavailable", { rpc: "Read" });
     fake.failNext({ rpc: "Read" }, planted);
-    expect(await failure(discoverTopNodes(fake, snapshot, "hierarchical", callOf()))).toBe(planted);
+    expect(await failure(discoverTopNodes(fake, snapshot, "hierarchical", callOf(), Date.now))).toBe(planted);
   });
 
   test("the backward chain finds the nodes below \\u0000/", async () => {
     const keys = ["\u0000a/b", "\u0000b/c", "/x/y"];
     const { fake, snapshot } = await fakeOf("hierarchical", keys);
-    const result = await discoverTopNodes(fake, snapshot, "hierarchical", callOf());
+    const result = await discoverTopNodes(fake, snapshot, "hierarchical", callOf(), Date.now);
     expect(new Set(result.representatives.map((key) => topNode(key)))).toEqual(new Set(["\u0000a", "\u0000b", "/x"]));
     expect(result.complete).toBe(true);
   });
@@ -1889,10 +1896,27 @@ function spread(snapshot: OxiaSnapshot, count: number, tag: string): string[] {
 }
 
 describe("the limited client (SB1-9.1)", () => {
+  test("a permit wait's deadline is read on the clock the limited client is handed", async () => {
+    const { fake, snapshot } = await fakeOf("natural", ["k1"]);
+    const limiter = providerLimiter(createEngineTable({ perProvider: 1, perEngine: 1, queueDepth: 4 }));
+    const held = await limiter.acquire(new AbortController().signal, () => new Error("never stopped"));
+    const call = callOf(60_000);
+    // The clock reads the call's deadline: no time is left, so the wait ends at once rather than in a minute.
+    const limited = limitedOxiaClient(fake, limiter, () => call.deadline);
+    const get = { key: "k1", comparison: "EQUAL" as const, includeValue: false };
+    const error = await limited.read(snapshot.shards[0] as OxiaShard, [get], call).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    held.release();
+    expect(error).toBeInstanceOf(DOMException);
+    expect((error as DOMException).name).toBe("TimeoutError");
+  });
+
   test("a walk and a comparison get over 1,024 shards keep at most four calls in flight", async () => {
     const keys = Array.from({ length: 3_000 }, (_, i) => `k${i}`);
     const { fake, snapshot } = await fakeOf("natural", keys, { shards: 1_024 });
-    const limited = limitedOxiaClient(fake, limiterFactory()());
+    const limited = limitedOxiaClient(fake, limiterFactory()(), Date.now);
     const page = await fullWalkPage(limited, snapshot, "natural", { count: 500 }, callOf());
     expect(page.keys).toEqual(sortedKeys(keys, "natural").slice(0, 500));
     const answer = await comparisonGet(
@@ -1918,7 +1942,7 @@ describe("the limited client (SB1-9.1)", () => {
     await Promise.all(
       providers.map(({ client }, p) =>
         readKeys(
-          limitedOxiaClient(client, factory()),
+          limitedOxiaClient(client, factory(), Date.now),
           snapshot,
           spread(snapshot, 40, `p${p}`).map((key) => ({ key, includeValue: false })),
           callOf(),
@@ -1932,7 +1956,7 @@ describe("the limited client (SB1-9.1)", () => {
 
   test("a permit is released when a call fails and when a stream is cancelled, before or after it opened", async () => {
     const { fake, snapshot } = await fakeOf("natural", ["a", "b", "c"]);
-    const limited = limitedOxiaClient(fake, limiterFactory()());
+    const limited = limitedOxiaClient(fake, limiterFactory()(), Date.now);
     const [shard] = snapshot.shards;
     const get = [{ key: "a", comparison: "EQUAL" as const, includeValue: false }];
     fake.failNext({ rpc: "Read" }, new OxiaError("unavailable", { rpc: "Read" }));
@@ -1983,7 +2007,7 @@ describe("the limited client (SB1-9.1)", () => {
     const held = gate();
     fake.onCall(held.hold);
     const factory = limiterFactory();
-    const providers = Array.from({ length: 5 }, () => limitedOxiaClient(fake, factory()));
+    const providers = Array.from({ length: 5 }, () => limitedOxiaClient(fake, factory(), Date.now));
     const shard = shardFor(snapshot, "a");
     const get = [{ key: "a", comparison: "EQUAL" as const, includeValue: false }];
     const calls = Array.from({ length: 80 }, (_, i) => providers[i % 5].read(shard, get, callOf()));
@@ -1999,7 +2023,7 @@ describe("the limited client (SB1-9.1)", () => {
 
   test("a permit wait ends at the call's deadline, and at its signal with the signal's reason (ruling R2)", async () => {
     const { fake, snapshot } = await fakeOf("natural", ["a"]);
-    const limited = limitedOxiaClient(fake, limiterFactory()());
+    const limited = limitedOxiaClient(fake, limiterFactory()(), Date.now);
     const shard = shardFor(snapshot, "a");
     const get = [{ key: "a", comparison: "EQUAL" as const, includeValue: false }];
     const held = gate();
@@ -2100,7 +2124,7 @@ describe("cancellation and deadlines (SB1-9.4)", () => {
       }
       seen.length = 0;
       // oxlint-disable-next-line no-await-in-loop -- one order after the other.
-      await discoverTopNodes(client, snapshot, order, call);
+      await discoverTopNodes(client, snapshot, order, call, Date.now);
       expect(seen.length).toBeGreaterThan(0);
       for (const options of seen) {
         expect(options.signal).toBe(call.signal);

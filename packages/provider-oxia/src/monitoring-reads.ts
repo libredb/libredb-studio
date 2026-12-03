@@ -3,7 +3,7 @@
  *
  * Health reads the shard map afresh with the client, never the session's brief cache, so a server that stopped serving
  * its map is seen at once; the adapter runs the dial policy over every leader as it reads it; then it asks
- * `grpc.health.v1.Health/Check`. Each call has the deadline the record hands in. No call's failure is worded here but
+ * `grpc.health.v1.Health/Check`. Each call has the deadline the record hands in, from the surface's clock. No call's failure is worded here but
  * the two plan-defined health outcomes; every other failure is the adapter's `OxiaError`, which the record words. The
  * manifest offers no monitoring panel, so the package reads no overview.
  */
@@ -20,7 +20,7 @@ function noShardMapSentence(deadlineMs: number): string {
 
 /** SB1-9.5: the snapshot, then Health/Check, each under `deadlineMs`; healthy when both pass and Check is SERVING. */
 export async function oxiaHealth(surface: OxiaSurface, deadlineMs: number, signal: AbortSignal): Promise<HealthInfo> {
-  const callFor = (): OxiaCallOptions => ({ signal, deadline: Date.now() + deadlineMs });
+  const callFor = (): OxiaCallOptions => ({ signal, deadline: surface.now() + deadlineMs });
   try {
     await surface.client.getSnapshot(callFor());
   } catch (error) {

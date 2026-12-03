@@ -35,7 +35,7 @@ function clientOver(fake: FakeOxiaClient, status: OxiaHealth = "SERVING") {
 }
 
 /** A surface whose cached snapshot is counted, so a read that bypasses it shows. */
-function surfaceOf(client: OxiaClient) {
+function surfaceOf(client: OxiaClient, now: () => number = Date.now) {
   let cachedReads = 0;
   let snapshot: OxiaSnapshot | undefined;
   const surface: OxiaSurface = {
@@ -46,11 +46,22 @@ function surfaceOf(client: OxiaClient) {
       return snapshot;
     },
     order: async () => ({ order: "hierarchical", learnedBy: "empty" }),
+    now,
   };
   return { surface, cachedReads: () => cachedReads };
 }
 
 describe("oxiaHealth (SB1-9.5)", () => {
+  test("each call's deadline is the health deadline from the surface's clock", async () => {
+    const fake = createFakeOxiaClient({ order: "hierarchical", records: [] });
+    const { client, seen } = clientOver(fake);
+    // A clock a minute ahead of the system's, so a deadline read on the system clock would show (the fake answers a
+    // deadline that passed on the system clock as exceeded, so the clock runs ahead, never behind).
+    const at = Date.now() + 60_000;
+    await oxiaHealth(surfaceOf(client, () => at).surface, 5_000, new AbortController().signal);
+    expect(seen.map((entry) => entry.call.deadline)).toEqual([at + 5_000, at + 5_000]);
+  });
+
   test("healthy: the snapshot read afresh, then Check, each under the deadline and the signal handed in", async () => {
     const fake = createFakeOxiaClient({ order: "hierarchical", records: [] });
     const { client, seen } = clientOver(fake);
