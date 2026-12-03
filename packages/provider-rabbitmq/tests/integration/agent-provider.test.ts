@@ -722,7 +722,8 @@ describe("a stop the editor would answer in part is refused", () => {
   });
 
   test("the deadline before the broker started the read is the time budget's refusal, D the budget's time", async () => {
-    const h = await handle(AGENT);
+    // The fixed clock, so D is the budget's time exactly and no millisecond passes between the call and the read.
+    const h = await handle(AGENT, { clock: fixedClock() });
     const pending = h.provider.queryReadOnly(READ(), { ...BUDGET, statementTimeoutMs: 4_000 });
     await until(() => h.dials() === 1, "the dial");
     expect(h.deadlines.asked.at(-1)).toBe(4_000);
