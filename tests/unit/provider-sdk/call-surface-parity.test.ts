@@ -354,9 +354,9 @@ const CONNECTION_CENSUS = {
     reason: "Core resolves the agent credential and hands it to the provider as the user and password fields.",
   },
   agentReadRoots: {
-    where: "host",
-    reason:
-      "Core reads the read roots itself where the engine's grant holds agent and MCP reads to them; no provider package is handed them.",
+    where: "open-context",
+    member: "agentReadRoots",
+    note: "only on a read-only session of an engine whose grant holds agent and MCP reads to them, as core checked their form",
   },
   apiKeyId: connectionField(),
   apiKeySecret: connectionField(),

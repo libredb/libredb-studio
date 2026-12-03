@@ -45,6 +45,13 @@
  *   carries. A record that offers no host files is handed none: the one ordered open check refuses a host path field
  *   such a connection sets (`assertOpenable` in src/lib/db/open-check.ts, step 9, which `openEngine` in ./open-engine
  *   runs before it builds this context).
+ * - `agentReadRoots`: exactly where the record's grant states `readRootsRequired`, the caller's execution context asks
+ *   for `readOnly` and the connection sets its `agentReadRoots`, a frozen copy of those roots, held to core's form rule
+ *   (`handedReadRoots` in src/lib/db/read-roots.ts), and no key on any other open, the editor's included. A read-only
+ *   statement session (`readOnly` and `sendsStatements`) of such a record whose connection sets none is refused here,
+ *   whatever the caller checked before, so no package is ever opened to be sent statements with nothing to bound what
+ *   it reads; a read-only metadata session of it is handed none. Roots that are not a well-formed list are refused by
+ *   the field's name, never by a value.
  * - `stateDirectory`: exactly where the record declares a state directory, which the server catalog's composer leaves
  *   only for a package Studio's own distribution ships whose manifest states one (`runtime.stateDirectory`; any other
  *   package that states one is refused at every open by the open check's claims step), the root core resolved at this
@@ -98,6 +105,7 @@ import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
 import { socketEgress } from "@/lib/db/http/egress-policy";
 import { admittedFile, admittedHostPaths, type FileRefusalForm, packageStateDirectory } from "@/lib/db/provider-files";
+import { handedReadRoots } from "@/lib/db/read-roots";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
@@ -343,8 +351,10 @@ function isOperatorSeed(connection: EngineConnection): connection is EngineConne
  *
  * @throws {DatabaseConfigError} Not-sent: for a field value outside the contract's value forms, for a TLS setting the
  * declaration does not take, for a local file or a host path file core does not admit, for a state directory root it
- * refuses, for an invalid `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and, for an engine that reads trust material, for an invalid
- * file `NODE_EXTRA_CA_CERTS` names.
+ * refuses, for read roots that are not a well-formed list, for an invalid `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and, for an
+ * engine that reads trust material, for an invalid file `NODE_EXTRA_CA_CERTS` names.
+ * @throws {StudioProfileRefusal} Not-sent, `READ_ROOTS_REQUIRED`, for a read-only statement session of a record whose
+ * grant requires read roots on a connection that sets none.
  */
 export function packageOpenContext(request: PackageOpenRequest): OpenContext & { readonly socketEgress: SocketEgress } {
   const { connection, engine, execution } = request;
@@ -355,6 +365,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
   const decision = egressDecision();
   const farEnd = connection[TUNNEL_FAR_END];
   const values = declaredValues(connection, engine, farEnd);
+  const readRoots = handedReadRoots(engine, connection, execution);
   const file = packageFile(connection, engine);
   const hostPaths = packageHostPaths(connection, engine);
   const stateDirectory = stateDirectoryOf(engine);
@@ -366,6 +377,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
     connection: values,
     ...(file !== null && { admittedFile: file }),
     ...(hostPaths !== null && { admittedHostPaths: hostPaths }),
+    ...(readRoots !== undefined && { agentReadRoots: readRoots }),
     ...(stateDirectory !== undefined && { stateDirectory }),
     ...(farEnd !== undefined && { tunnelFarEnd: Object.freeze({ host: farEnd.host, port: farEnd.port }) }),
     ...(tls !== undefined && { tls }),

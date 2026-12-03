@@ -409,7 +409,6 @@ describe("mcpStatementEngines", () => {
       ["no read query forms stated", { ...plant, statements: null }],
       ["forms under a grammar no register row reviewed", { ...plant, row: { grammarSha256: null } }],
       ["a package that takes no read-only execute", { ...plant, honours: [] }],
-      ["a row requiring read roots", { ...plant, row: { readRootsRequired: true } }],
       ["statementRead not granted", { ...plant, row: { statementRead: false } }],
       ["exposable not granted", { ...plant, row: { exposable: false } }],
       ["agentExecution not granted", { ...plant, row: { agentExecution: false } }],
@@ -489,7 +488,6 @@ describe("mcpStatementEngines", () => {
     // Each other condition the served set reads of a package's record, failed alone, leaves it served by no tool.
     const variants: ReadonlyArray<readonly [string, Parameters<typeof mcpPackageLanguageCatalog>[0]]> = [
       ["a package that takes no read-only execute", { ...plant, honours: [] }],
-      ["a row requiring read roots", { ...plant, row: { readRootsRequired: true } }],
     ];
     for (const [label, variant] of variants) {
       // oxlint-disable-next-line no-await-in-loop -- each variant installs the one server catalog, one after the other
@@ -506,6 +504,34 @@ describe("mcpStatementEngines", () => {
         ]);
         expect([label, servedIds(language)]).toEqual([label, []]);
         expect([label, mcpStatementToolFor(plant.id as DatabaseType)]).toEqual([label, null]);
+      });
+    }
+  });
+
+  test("a package engine whose row requires read roots is served by its language's tool as one whose row requires none", async () => {
+    // Its read-only statement session is handed the seed's read roots, and MCP's open refuses a connection that
+    // declares none (assertReadRootsWhereRequired in src/lib/mcp/context.ts), as for a legacy record so granted.
+    const id = plantedEngineId();
+    const sql: McpPackageSqlOptions = { id, statements: `a SELECT, or a planted ${randomUUID()}` };
+    for (const readRootsRequired of [false, true]) {
+      // oxlint-disable-next-line no-await-in-loop -- each variant installs the one server catalog, one after the other
+      await withCatalog(mcpPackageSqlCatalog({ ...sql, row: { readRootsRequired } }), () => {
+        expect(servedEngines().get(id)?.grants.readRootsRequired).toBe(readRootsRequired);
+        expect([readRootsRequired, servedIds("sql").includes(id)]).toEqual([readRootsRequired, true]);
+        expect([readRootsRequired, mcpStatementToolFor(id as DatabaseType)]).toEqual([
+          readRootsRequired,
+          "run_read_query",
+        ]);
+      });
+    }
+    const data = acmereadData("acmemcpservedql", "run_acmemcpserved_read");
+    const language = data.name as AgentStatementLanguageId;
+    for (const readRootsRequired of [false, true]) {
+      // oxlint-disable-next-line no-await-in-loop -- each variant installs the one server catalog, one after the other
+      await withCatalog(mcpPackageLanguageCatalog({ id: "acmemcpserved", data, row: { readRootsRequired } }), () => {
+        expect(servedEngines().get("acmemcpserved")?.grants.readRootsRequired).toBe(readRootsRequired);
+        expect([readRootsRequired, servedIds(language)]).toEqual([readRootsRequired, ["acmemcpserved"]]);
+        expect<unknown>(mcpStatementToolFor("acmemcpserved" as DatabaseType)).toBe(data.agent?.mcp?.tool);
       });
     }
   });

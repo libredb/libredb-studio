@@ -22,7 +22,7 @@ import {
   UnknownProviderError,
 } from "@/lib/db/errors";
 import { typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
-import { getOrCreateProvider } from "@/lib/db/factory";
+import { clearProviderCache, getOrCreateProvider } from "@/lib/db/factory";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -775,9 +775,10 @@ describe("a connection of an engine a provider package serves or a refused packa
 
 // An admitted package's engine whose register row grants it MCP exposure: both open checks read its grants from its
 // record, and the context opens its read-only metadata session through its package, the package's own `open`, once per
-// key. A package's open receives no read roots (C-109), so a record that requires them is refused by name before any
-// open, whatever the connection carries; a record that requires an agent credential is refused as a legacy one is where
-// the connection carries none, and opens as the agent where it carries one.
+// key. A record that requires read roots is refused as a legacy one is where the connection declares none, before any
+// open, and opens both targets handed the seed's roots where it declares them; a record that requires an agent
+// credential is refused as a legacy one is where the connection carries none, and opens as the agent where it carries
+// one.
 describe("a connection of an engine an admitted provider package serves", () => {
   const OPEN = "acmemcpctxopen";
   const CRED = "acmemcpctxcred";
@@ -825,7 +826,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
             engine.connection.agentCredential = pair;
           },
         },
-        { name: "acme-mcp-ctx-roots", engine: ROOTS, edit: exposed },
+        { name: "acme-mcp-ctx-roots", engine: ROOTS, edit: exposed, honours: ["readOnly"] },
       ],
       {
         [OPEN]: { ...row, deniedFileAccessRefusal: null },
@@ -836,7 +837,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
           agentCredentialForm: null,
           agentCredential: pair,
         },
-        [ROOTS]: { ...row, deniedFileAccessRefusal: null, readRootsRequired: true },
+        [ROOTS]: { ...row, deniedFileAccessRefusal: null, readRootsRequired: true, agentExecution: true },
       },
     );
   });
@@ -889,21 +890,44 @@ describe("a connection of an engine an admitted provider package serves", () => 
     expect(handed).toEqual([[true, false, agent.agentUser, agent.agentPassword]]);
   });
 
-  test("a package engine whose record requires read roots is refused before any open, by name", async () => {
-    const opened: string[] = [];
-    opening(ROOTS, opened);
-    // The row grants exposure beside the requirement, so only the requirement refuses.
-    expect(servedEngineRecord(ROOTS).grants).toMatchObject({ exposable: true, readRootsRequired: true });
+  test("a package engine whose record requires read roots opens both targets handed the seed's roots, and is refused without them before any open", async () => {
+    const handed: unknown[][] = [];
+    setHooks(ROOTS, {
+      open: (ctx: unknown) => {
+        const { policy, agentReadRoots } = ctx as OpenContext;
+        handed.push([policy.readOnly, policy.sendsStatements, agentReadRoots]);
+        return Promise.resolve({ handle: { session: randomUUID() } });
+      },
+      close: () => Promise.resolve(),
+    });
+    // The row grants exposure and agent execution beside the requirement, so only the requirement refuses.
+    expect(servedEngineRecord(ROOTS).grants).toMatchObject({
+      exposable: true,
+      agentExecution: true,
+      readRootsRequired: true,
+    });
     const context = new McpConnectionContext(alice);
-    for (const fields of [{}, { agentReadRoots: ["root"] }]) {
-      const refusal = await context.metadataTarget(listed(ROOTS, fields), noWait()).catch((error: unknown) => error);
+    // With none: refused in the sentence a legacy record's connection gets, before any open, on both targets.
+    expect(() => assertReadRootsWhereRequired(listed(ROOTS))).toThrow(StudioProfileRefusal);
+    for (const target of ["metadataTarget", "statementTarget"] as const) {
+      const refusal = await context[target](listed(ROOTS), noWait()).catch((error: unknown) => error);
       expect(refusal).toBeInstanceOf(StudioProfileRefusal);
       expect((refusal as StudioProfileRefusal).reasonCode).toBe("READ_ROOTS_REQUIRED");
       expect((refusal as Error).message).toBe(
-        'Connection "seed:acme" is read by MCP only beneath read roots its seed entry declares, and its engine\'s session opens through its provider package, which receives none, so MCP cannot read it: an operator reads it in the editor instead.',
+        'Connection "seed:acme" is read by MCP only beneath read roots its seed entry declares, and it declares none: an operator sets agentReadRoots on this seed.',
       );
     }
-    expect(opened).toEqual([]);
+    expect(handed).toEqual([]);
+    // With roots: both targets open, each handed exactly the seed's roots.
+    const roots = [randomUUID(), randomUUID()];
+    expect(() => assertReadRootsWhereRequired(listed(ROOTS, { agentReadRoots: roots }))).not.toThrow();
+    await context.metadataTarget(listed(ROOTS, { agentReadRoots: roots }), noWait());
+    await context.statementTarget(listed(ROOTS, { agentReadRoots: roots }), noWait());
+    expect(handed).toEqual([
+      [true, false, roots],
+      [true, true, roots],
+    ]);
+    await clearProviderCache();
   });
 
   test("the metadata target of a legacy engine's connection is a host defect: MCP reads it under the operations profile", async () => {

@@ -34,7 +34,7 @@ export const MCP_CONNECTIONS_UNREADABLE_TEXT =
  * Acquisition goes through the provider factory alone, by what the connection's engine record offers:
  * `acquireExecutionProfileProvider` (`acquire`) for a record that offers execution profiles, a legacy engine's, and for
  * a provider package's record, whose read-only sessions open through its package as the seed's agent credential where
- * the connection states one and with no read roots (clause C-109), its read-only metadata session for its schema (`metadataTarget`, `readOnlyMetadataSession` in
+ * the connection states one and handed the seed's read roots where its engine's grant requires them (clause C-109), its read-only metadata session for its schema (`metadataTarget`, `readOnlyMetadataSession` in
  * src/lib/api/editor-provider.ts) and its read-only statement session for its own language's statements
  * (`statementTarget`, `readOnlyStatementSession` there). The factory joins concurrent first opens of one connection and
  * profile or session into one open, on its own key, and a failed one is retried by the next caller
@@ -142,27 +142,20 @@ export function assertAgentCredentialWhereRequired(
  * for a connection built in memory or loaded past the schema. Read from the connection's engine record, its
  * `readRootsRequired` grant (`grantsOf`, injectable for the tests), never a type-id branch. A type the server's engine
  * catalog serves no record of is refused through it, as `assertAgentCredentialWhereRequired` refuses it, before any
- * grant is read. A provider package's session opens through its package, which receives no read roots (clause C-109),
- * so where the grant requires them on a record that offers no execution profile the connection is refused whatever it
- * declares.
+ * grant is read. A legacy record's provider and a provider package's open are handed the roots the connection declares
+ * alike (`handedReadRoots` in src/lib/db/read-roots.ts for a package), so the rule is the same for both.
  *
  * @throws {ProviderUnavailableError} For an engine only refused provider packages name.
  * @throws {UnknownProviderError} For a type that names no engine (FND-1).
  * @throws {StudioProfileRefusal} `READ_ROOTS_REQUIRED`, for a connection with no read roots where its engine record
- * requires them, and for every connection of a record that requires them and offers no execution profile.
+ * requires them.
  */
 export function assertReadRootsWhereRequired(
   connection: ManagedConnection,
   grantsOf: (type: DatabaseType) => Pick<EngineGrants, "readRootsRequired"> = (type) => servedEngineRecord(type).grants,
 ): void {
-  const engine = servedEngineRecord(connection.type);
+  servedEngineRecord(connection.type);
   if (!grantsOf(connection.type).readRootsRequired) return;
-  if (!engine.offers.executionProfiles) {
-    throw new StudioProfileRefusal(
-      `Connection "${connection.id}" is read by MCP only beneath read roots its seed entry declares, and its engine's session opens through its provider package, which receives none, so MCP cannot read it: an operator reads it in the editor instead.`,
-      "READ_ROOTS_REQUIRED",
-    );
-  }
   if (connection.agentReadRoots !== undefined) return;
   throw new StudioProfileRefusal(
     `Connection "${connection.id}" is read by MCP only beneath read roots its seed entry declares, and it declares none: an operator sets agentReadRoots on this seed.`,
