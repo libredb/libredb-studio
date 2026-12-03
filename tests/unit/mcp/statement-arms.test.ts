@@ -81,7 +81,6 @@ const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
 const RUN_CYPHER_READ_ARM = mcpStatementArm("run_cypher_read");
-const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_S3_READ_ARM = mcpStatementArm("run_s3_read");
 const RunKubectlReadInputSchema = RUN_KUBECTL_READ_ARM.inputSchema;
 const RunReadQueryInputSchema = RUN_READ_QUERY_ARM.inputSchema;
@@ -188,9 +187,8 @@ describe("the statement arms", () => {
       const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
       expect(arm.answersWarnings).toBe(facet.answersWarnings === true);
     }
-    // S3 says a pinned connection's bucket list holds its one bucket; OPC UA lists the read roots and counts a member's
-    // references that lead outside them.
-    for (const arm of [RUN_S3_READ_ARM, RUN_OPCUA_READ_ARM]) expect(arm.answersWarnings).toBe(true);
+    // S3 says a pinned connection's bucket list holds its one bucket: an arm whose facet says so carries the notes.
+    expect(RUN_S3_READ_ARM.answersWarnings).toBe(true);
     expect(RUN_READ_QUERY_ARM.answersWarnings).toBe(false);
     expect(RUN_ETCD_READ_ARM.answersWarnings).toBe(false);
   });

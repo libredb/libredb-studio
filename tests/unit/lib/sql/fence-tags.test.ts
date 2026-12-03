@@ -41,12 +41,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("firestore", BUNDLED_FENCE_TAGS)).toBe("firestore");
   });
 
-  test("opcuaread names opcua, the agent's name for the OPC UA read request language", () => {
-    expect(fenceTagEngine("opcuaread", BUNDLED_FENCE_TAGS)).toBe("opcua");
-    expect(isQueryFenceTag("opcuaread", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("opcua", BUNDLED_FENCE_TAGS)).toBe("opcua");
-  });
-
   test("promql names prometheus, the agent's name for the PromQL language Prometheus runs", () => {
     expect(fenceTagEngine("promql", BUNDLED_FENCE_TAGS)).toBe("prometheus");
     expect(isQueryFenceTag("promql", BUNDLED_FENCE_TAGS)).toBe(true);

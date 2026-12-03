@@ -555,7 +555,7 @@ describe("ObjectTree engine gaps", () => {
 
   test("an engine whose objects are listed in the Keys panel says so rather than reporting nothing", async () => {
     installFetch({ counts: () => ({}), list: () => [] });
-    render(<ObjectTree connection={connectionOf("opcua")} capabilities={listedElsewhere} />);
+    render(<ObjectTree connection={connectionOf("keys-elsewhere")} capabilities={listedElsewhere} />);
 
     const panel = await screen.findByTestId("tree-listed-elsewhere");
     expect(panel.textContent).toContain("Nodes are listed in the Keys panel");
@@ -573,7 +573,7 @@ describe("ObjectTree engine gaps", () => {
     installFetch({ counts: () => ({}), list: () => [] });
     render(
       <ObjectTree
-        connection={connectionOf("opcua")}
+        connection={connectionOf("keys-elsewhere")}
         capabilities={listedElsewhere}
         // The embedded shell answers the tree's reads itself; this one answers them empty, which is
         // what an engine with nothing to enumerate answers anyway.
