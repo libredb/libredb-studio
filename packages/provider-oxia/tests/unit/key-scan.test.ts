@@ -1,7 +1,8 @@
 /**
  * The Keys panel over Oxia, on the shared fake (SB2-8.1, SB2-8.2, SB2-8.4): the legacy declaration's counts, each
- * option refused before any call, the three branches of a page, both cursor refusals of SB1-7.9, the first page's representatives
- * listed once, a capped discovery with no `skipped`, a prefix page with no discovery, no types and no total.
+ * option refused before any call, the three branches of a page, both cursor refusals of SB1-7.9, the first page's
+ * representatives listed once, a capped discovery with no `skipped`, a prefix page with no discovery, no types and no
+ * total.
  */
 import { describe, expect, test } from "bun:test";
 import type { KeyScanAnswer as KeyScanPage, KeyScanRequest as KeyScanOptions } from "@libredb/provider-sdk/calls";

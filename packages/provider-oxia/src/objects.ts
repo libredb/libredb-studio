@@ -18,6 +18,7 @@ import {
   type ObjectSourceDocument,
   type ObjectSourcePart,
 } from "@libredb/provider-sdk/calls";
+import manifest from "../libredb-provider.json" with { type: "json" };
 import { quoteShellWord } from "./cli/shell-words";
 import { QueryError } from "./errors";
 import type { OxiaCallOptions, OxiaRecordView, OxiaShard } from "./client";
@@ -29,10 +30,12 @@ import { hexDump, isoFromEpochMs, shownKey, viewOxiaValue } from "./values";
 import { type OxiaSurface, readKeyAnywhere } from "./walks";
 
 /**
- * SB2-7.1: the ids of the two kinds the manifest's object model declares, the shard folder and the key the Keys panel
- * enumerates; the manifest states each kind's members (neither declares columns, edits or children).
+ * SB2-7.1: the ids of the kinds the manifest's object model declares, read from it: the shard folder and the key the
+ * Keys panel enumerates. The manifest states each kind's members (neither declares columns, edits or children).
  */
-const OXIA_OBJECT_KIND_IDS: readonly string[] = ["shard", "key"];
+const OXIA_OBJECT_KIND_IDS: readonly string[] = manifest.engines.flatMap((engine) =>
+  engine.objects.objectKinds.map((kind) => kind.id),
+);
 
 /** SB2-7.2: the `key` listing's refusal, J3-14's sentence. */
 export const OXIA_KEYS_LISTED_ELSEWHERE = "Keys are listed in the Keys panel and with list in the console.";
