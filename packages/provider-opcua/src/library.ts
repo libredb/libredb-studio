@@ -183,7 +183,9 @@ async function clientFor(
   const store = await certificateStore(options.pkiRoot);
   const record = new OpcuaDial();
   try {
-    if (serverCertificate !== undefined) await requireTrusted(store, serverCertificate);
+    // The trust list decides a secured channel only: a None channel is secured by no certificate, and base checked none.
+    if (serverCertificate !== undefined && mode !== MessageSecurityMode.None)
+      await requireTrusted(store, serverCertificate);
     const client = OPCUAClient.create({
       ...(serverCertificate === undefined ? {} : { serverCertificate }),
       // Every socket this client opens resolves its host through the call's egress service (transport.ts).
@@ -220,9 +222,12 @@ async function clientFor(
  * node-opcua-client 2.187.26) that is built without the `transportFactory` its parent was given: measured against the
  * in-process server, a Sign dial opened three sockets and only two of them resolved through the egress service. The
  * certificate the chosen endpoint presented is already in hand from the package's own GetEndpoints dial, which went
- * through the service, so the session's dial is handed it and fetches nothing.
+ * through the service, so the session's dial is handed it and fetches nothing. A None dial is handed it too where the
+ * endpoint presented one: the library fetches for None as well when its environment forces endpoint discovery
+ * (`NODEOPCUA_CLIENT_FORCE_ENDPOINT_DISCOVERY`, read once when the library loads), and a client that holds the
+ * certificate fetches nothing whatever that variable says.
  *
- * AND THE CHECK THE FETCH MADE IS MADE HERE, the same one: the library's fetch verifies the certificate it fetched with
+ * AND THE CHECK THE FETCH MADE IS MADE HERE, for a secured mode, the same one: the library's fetch verifies the certificate it fetched with
  * the certificate manager's public `checkCertificate` and refuses anything but Good with
  * "server Certificate verification failed with err <status>", which is what this throws, so the trust list decides
  * exactly as it did (an untrusted certificate is written into the root's rejected folder by that call) and the session's
@@ -299,8 +304,8 @@ export const OPCUA_LIBRARY_BRIDGE: OpcuaLibraryBridge = {
   openSession: async (options) => {
     // The policy of the endpoint the session chose, which `session.ts` resolved from GetEndpoints:
     // a mode without its policy matches no endpoint (see `clientFor`).
-    // A secured mode's dial is handed the certificate its endpoint presented, so the library fetches none through a
-    // client of its own (`requireTrusted`); an endpoint that presented none cannot secure a channel.
+    // The dial is handed the certificate its endpoint presented, so the library fetches none through a client of its
+    // own (`requireTrusted`); an endpoint of a secured mode that presented none cannot secure a channel.
     if (options.mode !== "None" && options.serverCertificate === undefined) {
       throw new Error(
         `The server presented no certificate on the ${options.mode} endpoint this connection chose, so no channel can be secured with it.`,
@@ -310,9 +315,7 @@ export const OPCUA_LIBRARY_BRIDGE: OpcuaLibraryBridge = {
       options,
       SECURITY_MODES[options.mode],
       options.policyUri ?? OPCUA_POLICY_NONE,
-      options.mode === "None" || options.serverCertificate === undefined
-        ? undefined
-        : Buffer.from(options.serverCertificate),
+      options.serverCertificate === undefined ? undefined : Buffer.from(options.serverCertificate),
     );
     let session: ClientSession;
     // The connect inside the try as well: a dial that reached no server still holds the store built for it.

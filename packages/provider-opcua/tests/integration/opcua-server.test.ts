@@ -27,7 +27,16 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -41,7 +50,7 @@ import type { OpcuaNodeId, OpcuaReadOnlyClient, OpcuaReference } from "../../src
 import type { OpcuaSessionOptions } from "../../src/connection-options";
 import { OPCUA_OBJECTS_FOLDER } from "../../src/constants";
 import { OPCUA_NO_EGRESS_SERVICE } from "../../src/egress";
-import { OpcuaConfigError, OpcuaUnansweredError } from "../../src/errors";
+import { OpcuaConfigError, OpcuaUnansweredError, statusSentence } from "../../src/errors";
 import { readHistory } from "../../src/history";
 import { OPCUA_LIBRARY_BRIDGE, openLibrarySession } from "../../src/library";
 import { browseLevel, childBearingNodes, levelPage, levelSlice, resolvePath } from "../../src/key-scan";
@@ -934,4 +943,171 @@ describe("the call's egress service", () => {
     },
     60_000,
   );
+
+  /**
+   * A PKI root that trusts the server: a first secured dial is refused and leaves the server's certificate in the
+   * root's rejected folder, which the reader is told to move into trusted/certs, and that is done here.
+   */
+  async function trustingRoot(mode: "Sign" | "SignAndEncrypt"): Promise<string> {
+    const root = pkiRoot();
+    await openLibrarySession(relayed(loopbackEgress(), { mode, pkiRoot: root })).then(
+      () => undefined,
+      () => undefined,
+    );
+    mkdirSync(join(root, "trusted", "certs"), { recursive: true });
+    for (const file of readdirSync(join(root, "rejected"))) {
+      renameSync(join(root, "rejected", file), join(root, "trusted", "certs", file));
+    }
+    return root;
+  }
+
+  /** Every client the package builds while `run` runs, with the settings it was built with. */
+  async function clientsBuiltDuring(
+    run: () => Promise<unknown>,
+  ): Promise<{ readonly settings: { readonly serverCertificate?: Buffer }; readonly client: OPCUAClient }[]> {
+    const create = OPCUAClient.create.bind(OPCUAClient);
+    const built: { settings: { serverCertificate?: Buffer }; client: OPCUAClient }[] = [];
+    const spy = spyOn(OPCUAClient, "create").mockImplementation((settings) => {
+      const client = create(settings);
+      built.push({ settings: settings as { serverCertificate?: Buffer }, client });
+      return client;
+    });
+    try {
+      await run();
+    } finally {
+      spy.mockRestore();
+    }
+    return built;
+  }
+
+  /*
+   * THE SESSION'S DIAL IS HANDED THE CERTIFICATE ITS ENDPOINT PRESENTED, in every mode, so the library never fetches one
+   * through a client of its own (`fetchServerCertificate` in node-opcua-client, whose temporary client takes no
+   * transport factory). The certificate is the one the package's own GetEndpoints dial read, through the service.
+   */
+  test.each(["None", "Sign", "SignAndEncrypt"] as const)(
+    "the certificate each session dial is handed is the one its endpoint presented on the package's own GetEndpoints dial: %s",
+    async (mode) => {
+      const root = mode === "None" ? pkiRoot() : await trustingRoot(mode);
+      const endpoints = await OPCUA_LIBRARY_BRIDGE.readEndpoints(relayed(loopbackEgress(), { pkiRoot: root }));
+      const built = await clientsBuiltDuring(async () => {
+        const client = await openLibrarySession(relayed(loopbackEgress(), { mode, pkiRoot: root }));
+        await client.close();
+      });
+      // The GetEndpoints dial, handed nothing, and the session's dial.
+      expect(built.length).toBe(2);
+      expect(built[0]?.settings.serverCertificate).toBeUndefined();
+      const handed = built[1]?.settings.serverCertificate;
+      const policy = built[1]?.client.securityPolicy;
+      const chosen = endpoints.find(
+        (endpoint) => endpoint.securityMode === mode && (mode === "None" || endpoint.securityPolicyUri === policy),
+      );
+      expect(chosen?.serverCertificate).toBeDefined();
+      expect(handed).toBeDefined();
+      // Byte for byte, the DER the GetEndpoints dial read.
+      expect(Buffer.from(handed ?? []).equals(Buffer.from(chosen?.serverCertificate ?? []))).toBe(true);
+    },
+    60_000,
+  );
+
+  /*
+   * THE TRUST LIST STILL DECIDES, in the package's check of the certificate it hands the dial (`requireTrusted` in
+   * library.ts, the certificate manager's public `checkCertificate`), with the library's own sentence, before the
+   * session's dial opens a socket.
+   */
+  test.each(["Sign", "SignAndEncrypt"] as const)(
+    "an untrusted server certificate is refused on %s in the library's own words, before the session's dial opens a socket",
+    async (mode) => {
+      const root = pkiRoot();
+      const endpoints = await OPCUA_LIBRARY_BRIDGE.readEndpoints(relayed(loopbackEgress(), { pkiRoot: root }));
+      const chosen = endpoints.find((endpoint) => endpoint.securityMode === mode);
+      expect(chosen?.serverCertificate).toBeDefined();
+      // At the bridge: the library's own sentence for the trust list's answer, and no socket for the session's dial.
+      const before = relay.accepted();
+      const thrown = await OPCUA_LIBRARY_BRIDGE.openSession({
+        ...relayed(loopbackEgress(), { mode, pkiRoot: root }),
+        ...(chosen === undefined ? {} : { policyUri: chosen.securityPolicyUri }),
+        ...(chosen?.serverCertificate === undefined ? {} : { serverCertificate: chosen.serverCertificate }),
+      }).then(
+        (session) => session,
+        (error: unknown) => error,
+      );
+      expect(String((thrown as Error).message)).toContain(
+        "server Certificate verification failed with err BadCertificateUntrusted",
+      );
+      expect(relay.accepted() - before).toBe(0);
+      // Through the session: the error table's sentence for that status, naming the root the reader acts in.
+      const refused = await openLibrarySession(relayed(loopbackEgress(), { mode, pkiRoot: root })).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(OpcuaConfigError);
+      expect((refused as Error).message).toBe(statusSentence("BadCertificateUntrusted", root));
+    },
+    60_000,
+  );
+
+  test.each(["Sign", "SignAndEncrypt"] as const)(
+    "a pinned thumbprint that does not match is refused on %s before the session's dial",
+    async (mode) => {
+      const root = await trustingRoot(mode);
+      const before = relay.accepted();
+      const refused = await openLibrarySession(
+        relayed(loopbackEgress(), { mode, pkiRoot: root, pinnedThumbprint: "0".repeat(64) }),
+      ).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(OpcuaConfigError);
+      expect((refused as Error).message).toMatch(/pins the server certificate/);
+      expect(relay.accepted() - before).toBe(1);
+    },
+    60_000,
+  );
+
+  /*
+   * THE CHANNEL STILL MAKES THE SERVER PROVE IT HOLDS THE KEY OF THE CERTIFICATE THE DIAL WAS HANDED. A secured channel's
+   * OpenSecureChannel request is encrypted with the public key of that certificate and names its thumbprint as the
+   * receiver's (node-opcua-secure-channel, `ClientSecureChannelLayer`'s `create` and its asymmetric security header),
+   * so a server that does not hold its key can open no channel. Driven at the bridge, which is handed a certificate
+   * the trust list accepts and whose key the server does not hold: the client's own, written into the same root by the
+   * dial that trusted the server.
+   */
+  test.each(["Sign", "SignAndEncrypt"] as const)(
+    "a certificate whose key the server does not hold opens no channel on %s, so the server proves its key",
+    async (mode) => {
+      const root = await trustingRoot(mode);
+      const own = readFileSync(join(root, "own", "certs", "client_certificate.pem"), "utf8");
+      const der = Buffer.from(own.replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, ""), "base64");
+      writeFileSync(join(root, "trusted", "certs", "client_certificate.der"), der);
+      const sessions = server.currentSessionCount;
+      const refused = await OPCUA_LIBRARY_BRIDGE.openSession({
+        ...relayed(loopbackEgress(), { mode, pkiRoot: root }),
+        policyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        serverCertificate: new Uint8Array(der),
+      }).then(
+        (session) => session,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(Error);
+      expect((refused as Error).message).not.toContain("verification failed");
+      expect(server.currentSessionCount).toBe(sessions);
+    },
+    60_000,
+  );
+
+  /*
+   * NO CLIENT THE PACKAGE BUILDS RECONNECTS ON FAILURE. The library's repair of a broken channel fetches the server's
+   * certificate again through a temporary client of its own (`_recreate_secure_channel`, reached only from
+   * `_repairConnection`, which a channel's close starts only while `reconnectOnFailure` is true): with no retry, that
+   * path is never taken, and a broken session is replaced by the package's own pool through a new dial instead.
+   */
+  test("no client the package builds reconnects on failure, so the library's repair path never runs", async () => {
+    const built = await clientsBuiltDuring(async () => {
+      const client = await openLibrarySession(relayed(loopbackEgress()));
+      await client.close();
+    });
+    expect(built.length).toBe(2);
+    for (const { client } of built) expect(client.reconnectOnFailure).toBe(false);
+  }, 60_000);
 });
