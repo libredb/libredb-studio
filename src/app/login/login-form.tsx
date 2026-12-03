@@ -21,6 +21,7 @@ import { OPENSHIFT_LOGIN_PATH } from "@/lib/openshift-auth/config";
 import type { PasskeySignInOffer } from "@/lib/passkey/api-types";
 import { passkeysUsableHere, signInWithPasskey } from "@/lib/passkey/client";
 import { RETURN_PATH_PARAM, safeReturnPath } from "@/lib/api/session-ended";
+import { isLoopbackHost } from "@/lib/auth-cookies";
 
 /**
  * One fixed sentence per failure class, keyed by the `?error=` code the OIDC routes redirect with.
@@ -174,6 +175,20 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
       const data = await response.json();
 
       if (data.success) {
+        // On remote HTTP a browser can discard a Secure cookie even though the login POST succeeds.
+        // Use the browser's URL so HTTPS terminated at a reverse proxy bypasses this check.
+        const { protocol, host } = window.location;
+        if (protocol === "http:" && !isLoopbackHost(host)) {
+          const session = await appFetch("/api/auth/me", { cache: "no-store" });
+          if (!session.ok) {
+            toast.error(
+              session.status === 401
+                ? "Could not start a session over HTTP. Use HTTPS or ask your administrator to set AUTH_COOKIE_SECURE=false for a trusted HTTP-only deployment."
+                : "Could not verify your session. Please try again.",
+            );
+            return;
+          }
+        }
         toast.success(`Welcome back, ${data.role}!`);
         router.push(landingFor(data.role));
         router.refresh();
