@@ -12,7 +12,11 @@
  * and both containers, Kafka records with each mechanism and with none, an editable copy of a Kafka seed, a record of
  * another engine holding a SASL mechanism, a record of a type naming no engine, OPC UA records with each security
  * mode, with none, with a server certificate pin alone, with both fields the empty text and behind an SSH tunnel that
- * pins its own bastion's key, an editable copy of an OPC UA seed, and seven records whose answer is expected to change:
+ * pins its own bastion's key, with a security policy URI alone, with a client certificate path and its key path, with a
+ * mode, a pin, a policy and both paths, with the policy and both paths the empty text and with a certificate path and no
+ * key path, an editable copy of an OPC UA seed and one that still carries its policy and both paths, records of another
+ * engine holding a policy URI, a client certificate path or a client private key path, and seven records whose answer is
+ * expected to change:
  * a stray text key outside DatabaseConnection on a served engine, which is now secret, and the records of another
  * engine holding a SASL mechanism, an AMQP port, a register map, a host key pin, a security mode or a server
  * certificate pin, which Kafka, RabbitMQ, Modbus, NETCONF and OPC UA now declare for themselves, so each is a stray
@@ -32,7 +36,10 @@
  * reference and no pin, a PostgreSQL seed carrying a pin, and a MySQL seed carrying a pin, an OPC UA mode and an
  * Elasticsearch API key id, OPC UA seeds with a literal mode and pin, with neither, with every field OPC UA takes, with a
  * pin written as a reference, and with a mode outside the three modes, written as a reference or written as a number,
- * and PostgreSQL seeds carrying the mode Sign or a mode outside the three, the base's listed connection without its
+ * and PostgreSQL seeds carrying the mode Sign or a mode outside the three, OPC UA seeds with a policy URI alone, with
+ * both paths, with a mode, a policy and both paths, with the policy and both paths written as references, with a path or
+ * a policy written as a number and with a certificate path and no key path, and PostgreSQL seeds carrying a key path or
+ * a certificate path written as a number, the base's listed connection without its
  * creation time, or the issues the base refused the file with. The refusals of an OPC UA mode outside the three, or not
  * text, and of a PostgreSQL seed's mode outside the three keep the base's path, each in today's sentence.
  */
@@ -238,10 +245,25 @@ const NETCONF_RECORDS = CORPUS.records.filter((record) => record.stored.type ===
 const OPCUA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "opcua");
 
 /**
- * The corpus's OPC UA seed entries and the two PostgreSQL seeds carrying a security mode whose answer is the base's, in
- * the capture's order.
+ * The corpus's OPC UA seed entries and the PostgreSQL seeds carrying an OPC UA field whose answer is the base's, in the
+ * capture's order: a listed copy, or the issues the base refused the file with, each at its field in the base's words.
  */
-const OPCUA_SEED_IDS = ["plant-literal", "plant-none", "plant-every", "plant-pin-reference", "pg-mode"] as const;
+const OPCUA_SEED_IDS = [
+  "plant-literal",
+  "plant-none",
+  "plant-every",
+  "plant-pin-reference",
+  "pg-mode",
+  "plant-policy",
+  "plant-pair",
+  "plant-secured",
+  "plant-identity-references",
+  "plant-path-number",
+  "plant-policy-number",
+  "plant-certificate-alone",
+  "pg-key-path",
+  "pg-path-number",
+] as const;
 
 /** The load's refusal of an OPC UA seed's mode outside the three choices its engine declares. */
 const undeclaredModeSentence = (id: string) =>
@@ -679,6 +701,12 @@ describe("the stored-record corpus of the base", () => {
       "opcua-empty",
       "opcua-tunnel",
       "seed:plant",
+      "opcua-policy",
+      "opcua-client-pair",
+      "opcua-secured",
+      "opcua-three-empty",
+      "opcua-certificate-alone",
+      "seed:plant-identity",
     ]);
     for (const install of [() => undefined, installBundledPackages]) {
       install();
@@ -737,6 +765,31 @@ describe("the stored-record corpus of the base", () => {
     // A set password and no user, with no agent pair, is refused at the user as before.
     expect(pathsOf([ordinary, { ...broker, id: "broker-no-user", password: randomUUID() }])).toEqual([
       "connections.1.user",
+    ]);
+  });
+
+  test("a provider package engine's seed that carries an OPC UA host path is refused as a member its engine does not declare", () => {
+    installBundledPackages();
+    const parsed = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [
+        {
+          id: "events-path",
+          name: "Events",
+          type: "kafka",
+          host: "broker.internal",
+          port: 9092,
+          clientCertificatePath: "/run/secrets/opcua/client.der",
+          roles: ["*"],
+        },
+      ],
+    });
+    expect(parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message }))).toEqual([
+      {
+        path: "connections.0.clientCertificatePath",
+        message:
+          'Seed connection "events-path": clientCertificatePath is refused: the kafka engine\'s provider package declares no such connection field, so its provider would never read it. Remove clientCertificatePath from this connection.',
+      },
     ]);
   });
 
