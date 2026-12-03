@@ -37,6 +37,7 @@ import {
   servedPackage,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { type TypeIdRefusal, typeIdRefusal } from "@/lib/db/type-id";
@@ -2029,17 +2030,37 @@ describe("query/target", () => {
     assert.equal((await target(handlers, "SELECT 1", 0)).confirmation, null);
   });
 
-  it("asks for the row's text on an etcd lease revoke off production", async () => {
-    const lease = "694d77aa9e38260f";
-    const etcd = await openedOn(
-      fakeProvider({ getCapabilities: () => ({ ...SQL_CAPS, queryLanguage: "json" }) as ProviderCapabilities }),
-      { ...WIRE, type: "etcd", environment: "development" },
-    );
-    const revoke = `lease revoke ${lease}`;
-    assert.deepEqual(shaped(await target(etcd.handlers, revoke, 0)).confirmation, {
-      ...ASKED,
-      typedConfirmation: { type: "text", expected: lease },
+  it("asks for the row's text on a statement its engine's row asks typed text of, off production", async () => {
+    // Studio's stand-in type, `STAND_IN_TYPE` of tests/helpers/stand-in-vocabulary.ts, which this package's tests
+    // cannot import: its record's statement language row is replaced by a frozen row that asks about one operation,
+    // `wipe`, and asks for a text before `wipe-lease <id>`, installed as the sibling cases install a record, so the
+    // ask read is the row's. Trino's grammar reads the text as no write, so the row's ask is the whole answer.
+    const standIn = "trino";
+    const lease = crypto.randomUUID();
+    const revoke = `wipe-lease ${lease}`;
+    const row: DestructiveVocabulary = Object.freeze({
+      operations: Object.freeze(new Set(["wipe"])),
+      read: (text: string) => (text.startsWith("wipe") ? ["wipe"] : []),
+      decidesAlone: true,
+      typedConfirmation: (text: string) => (text === revoke ? { type: "text" as const, text: lease } : undefined),
     });
+    const studio = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
+    const engines = new Map(studio.engines);
+    engines.set(standIn, Object.freeze({ ...servedEngineRecord(standIn), statementLanguageRow: row }));
+    installServerCatalog(Object.freeze({ engines, unavailable: studio.unavailable }));
+    try {
+      const opened = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), {
+        ...WIRE,
+        type: standIn,
+        environment: "development",
+      });
+      assert.deepEqual(shaped(await target(opened.handlers, revoke, 0)).confirmation, {
+        ...ASKED,
+        typedConfirmation: { type: "text", expected: lease },
+      });
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   it("refuses a write on a nameless production connection with the route's sentence and no data", async () => {

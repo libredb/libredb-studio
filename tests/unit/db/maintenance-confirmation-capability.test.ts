@@ -39,7 +39,7 @@ function typedConfirmationProblems(spec: MaintenanceOperationSpec): string[] {
   return problems;
 }
 
-/** A typed confirmation the Operations tab can ask for: etcd's compaction, in its provider's words. */
+/** A typed confirmation the Operations tab can ask for: a whole-history compaction, as a provider words it. */
 const ASKS_FROM_ITS_CARD: MaintenanceOperationSpec = {
   label: "Compact history",
   title: "Compact history",
