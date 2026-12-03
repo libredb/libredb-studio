@@ -359,14 +359,55 @@ export function rowsIn(parent: XmlElement, name: string, scan: YangScan, limits:
     : buildRows(descended.holder, descended.list, keyNamesOf(scan, descended.list), limits);
 }
 
-/** The `<data>` of a reply, or a refusal carrying the device's own words. */
+/** The most characters of one text the device wrote that a refusal shows, its escapes counted. */
+const DEVICE_TEXT_LIMIT = 300;
+
+/**
+ * A character that would change how the sentence around it reads rather than show as itself: a control (C0, C1 and
+ * DEL), a line or paragraph separator, or a format character, the bidi embeddings, overrides and isolates, the
+ * zero-width characters and the byte order mark among them.
+ */
+const UNSHOWN = /^[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]$/u;
+
+/** `char` written as its JavaScript escape: `\uXXXX`, or `\u{X}` beyond the Basic Multilingual Plane. */
+function escaped(char: string): string {
+  const point = char.codePointAt(0) as number;
+  const hex = point.toString(16);
+  return point > 0xffff ? `\\u{${hex}}` : `\\u${hex.padStart(4, "0")}`;
+}
+
+/**
+ * One text the device wrote, as a refusal shows it: every unshown character as its escape, and at most
+ * `DEVICE_TEXT_LIMIT` characters of the result, cut between two characters, never inside an escape, and saying so.
+ */
+function deviceText(text: string): string {
+  let shown = "";
+  for (const char of text) {
+    const piece = UNSHOWN.test(char) ? escaped(char) : char;
+    if (shown.length + piece.length > DEVICE_TEXT_LIMIT) return `${shown}... (cut at ${DEVICE_TEXT_LIMIT} characters)`;
+    shown += piece;
+  }
+  return shown;
+}
+
+/**
+ * The editor's refusal of an `rpc-error`: the device's error-tag and its error-message, each as `deviceText` shows it,
+ * since the editor's user needs the device's own reason to fix the read and the device wrote both. The agent's reads
+ * never reach this: its client refuses by the error-tag alone (`agent-client.ts`).
+ */
+function deviceRefusal(error: XmlElement): string {
+  const tag = textOf(error, "error-tag");
+  const message = textOf(error, "error-message");
+  const head =
+    tag === undefined ? "The device refused this read" : `The device refused this read (error-tag ${deviceText(tag)})`;
+  return message === undefined ? `${head}.` : `${head}: ${deviceText(message)}`;
+}
+
+/** The `<data>` of a reply, or a refusal carrying the device's own words, as `deviceRefusal` shows them. */
 function parseReply(xml: XmlReaderPort, reply: string): XmlElement {
   const root = xml.parse(reply, READER_LIMITS);
   const error = root.children.find((child) => child.name === "rpc-error");
-  if (error !== undefined) {
-    const message = textOf(error, "error-message") ?? textOf(error, "error-tag") ?? "the device refused this read";
-    throw new QueryError(message);
-  }
+  if (error !== undefined) throw new QueryError(deviceRefusal(error));
   const data = root.children.find((child) => child.name === "data");
   if (data === undefined) throw new QueryError("this device answered neither data nor an error");
   return data;

@@ -628,3 +628,44 @@ test("a prefixed data element is sliced like an unprefixed one, in all three of 
   h.answer(tree, `<nc:rpc-reply message-id="3"><nc:data xmlns:nc="urn:x">${body}</nc:data ></nc:rpc-reply>`);
   expectBe(await reader.sourceXml("running", path, untimed()), body, "attributes and a space before > are both legal");
 });
+
+/**
+ * The editor's user needs the device's reason to fix a read, so its error-message is shown; the device wrote it, so
+ * every character that could change how the sentence reads (a control, a line or paragraph separator, a format or
+ * bidi character) is shown as its escape, and a message past the bound is cut and says so.
+ */
+test("a device's error-message reaches the editor with its error-tag, every control, separator, format and bidi character escaped, and bounded in length", async () => {
+  const h = harness([LIBRARY, ALL_DATASTORES]);
+  const reader = await open(h);
+  const words = "denied \u202eevil\u202c\u0007 here\u2028next\u200b";
+  h.answer(reply([el("rpc-error", undefined, [el("error-tag", "access-denied"), el("error-message", words)])]));
+  const refused = await reader.children("running", [{ name: "interfaces", module: "ietf-interfaces" }], untimed()).then(
+    () => null,
+    (error: unknown) => error as Error,
+  );
+  expectBe(
+    refused?.message,
+    "The device refused this read (error-tag access-denied): denied \\u202eevil\\u202c\\u0007 here\\u2028next\\u200b",
+  );
+  expectBe(
+    /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(refused?.message ?? ""),
+    false,
+  );
+  // A message past the bound is cut, and the sentence says where.
+  h.answer(reply([el("rpc-error", undefined, [el("error-tag", "too-big"), el("error-message", "x".repeat(5_000))])]));
+  const long = await reader.children("running", [{ name: "interfaces", module: "ietf-interfaces" }], untimed()).then(
+    () => null,
+    (error: unknown) => error as Error,
+  );
+  expectBe(
+    long?.message,
+    `The device refused this read (error-tag too-big): ${"x".repeat(300)}... (cut at 300 characters)`,
+  );
+  // A tag alone, and an rpc-error with neither, keep the device's tag and Studio's sentence.
+  h.answer(reply([el("rpc-error", undefined, [el("error-tag", "lock-denied")])]));
+  const tagged = await reader.children("running", [{ name: "interfaces", module: "ietf-interfaces" }], untimed()).then(
+    () => null,
+    (error: unknown) => error as Error,
+  );
+  expectBe(tagged?.message, "The device refused this read (error-tag lock-denied).");
+});

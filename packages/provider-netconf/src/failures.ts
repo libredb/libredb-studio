@@ -27,12 +27,14 @@
  *
  * The device a sentence names is the far end of core's SSH tunnel when the session runs through one, never the tunnel's
  * local forward (`connection-options.ts`).
+ *
+ * The two rows of a read on an open session, the session that ended and the message the reader refused, are
+ * `read-failures.ts`'s, which the record applies to every read without reaching the dial.
  */
 import { DialError } from "./dial";
 import { type Endpoint, named } from "./connection-options";
-import { AuthenticationError, ConnectionError, DatabaseConfigError, QueryError, TimeoutError } from "./kinds";
-import { XmlReaderError } from "./reader-port";
-import { NetconfSessionError } from "./session";
+import { AuthenticationError, ConnectionError, DatabaseConfigError, TimeoutError } from "./kinds";
+import { asReadError } from "./read-failures";
 
 /**
  * The conversion, with the device so a sentence that names no address gains one.
@@ -60,15 +62,5 @@ export function asPackageError(error: unknown, device?: Endpoint): unknown {
         return new ConnectionError(naming(failure.message));
     }
   }
-  if (error instanceof NetconfSessionError) {
-    // The session is the connection here: this provider holds one, so a session that ended spoils every later read
-    // rather than this one.
-    return new ConnectionError(naming(error.message));
-  }
-  if (error instanceof XmlReaderError) {
-    // This read alone. The bounds it refused on are the read caps, and the next read of a smaller subtree succeeds on
-    // the same session.
-    return new QueryError(error.message);
-  }
-  return error;
+  return asReadError(error, naming);
 }
