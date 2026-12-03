@@ -303,6 +303,35 @@ describe("checkRefinement and sessionCalls", () => {
     }
   });
 
+  test("a refinement withdraws objects.edit and cannot add it", () => {
+    const editing: Calls = { ...DECLARED, objects: { ...DECLARED.objects, edit: "offered" } };
+    const withdraw = { calls: { objects: { edit: "not-offered" } } };
+    const offer = { calls: { objects: { edit: "offered" } } };
+
+    expect(checkRefinement(editing, withdraw)).toEqual([]);
+    const withdrawn = sessionCalls(editing, withdraw as Refinement);
+    expect(withdrawn.objects).toEqual({ tree: "offered", source: "offered", edit: "not-offered" });
+    expect(deepFrozen(withdrawn)).toBe(true);
+    expect(sessionCalls(editing, undefined).objects.edit).toBe("offered");
+    expect(sessionCalls(editing, { calls: { objects: {} } }).objects.edit).toBe("offered");
+    expect(checkRefinement(editing, offer)).toEqual([]);
+    // A manifest that leaves the facet out offers it to no session: a refinement may say so, and never offer it.
+    expect(DECLARED.objects.edit).toBeUndefined();
+    expect(checkRefinement(DECLARED, withdraw)).toEqual([]);
+    expect(checkRefinement(DECLARED, offer)).toEqual([refused("refinement-widens", "/calls/objects/edit")]);
+    expect(sessionCalls(DECLARED, undefined).objects).toEqual({ tree: "offered", source: "offered" });
+    expect(sessionCalls(DECLARED, withdraw as Refinement).objects).toEqual({
+      tree: "offered",
+      source: "offered",
+      edit: "not-offered",
+    });
+    for (const value of ["maybe", true, null]) {
+      expect(checkRefinement(editing, { calls: { objects: { edit: value } } })).toEqual([
+        refused("refinement-unreadable", "/calls/objects/edit"),
+      ]);
+    }
+  });
+
   test("a session's calls carry the statement sessions the manifest states, which no refinement names", () => {
     const readOnlyOnly: Calls = {
       ...DECLARED,

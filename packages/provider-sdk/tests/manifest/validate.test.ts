@@ -8578,6 +8578,92 @@ describe("the object model", () => {
     );
   });
 
+  /**
+   * The fixture with its package offering `objects.source` and `objects.edit`, its one engine stating `objectModel()`
+   * and a kind `routine` that has source and accepts source edits, its write paths as the fixture states them (open),
+   * then `change`.
+   */
+  const editing = (change: (m: Json) => void = () => {}) =>
+    manifest((m) => {
+      m.calls.objects.source = "offered";
+      m.calls.objects.edit = "offered";
+      m.engines[0].objects = objectModel();
+      objectsOf(m).objectKinds.push(
+        objectKind("routine", { role: "routine", hasSource: true, sourceLanguage: "sql", acceptsSourceEdits: true }),
+      );
+      change(m);
+    });
+  const EDIT_OFFER = "/calls/objects/edit";
+
+  test("a package that offers objects.edit validates with an editable kind and objects.source", () => {
+    expect(refusalsFor(editing())).toEqual([]);
+    // The write path may be gated as well as open: Studio's own gate holds either way.
+    expect(
+      refusalsFor(
+        editing((m) => {
+          writePathsOf(m).objectEdit = { reach: "gated", gate: { ...WRITE_PROOF } };
+        }),
+      ),
+    ).toEqual([]);
+    expect(refusalsFor(editing((m) => (m.calls.objects.edit = "maybe")))).toEqual([
+      refusal("value-not-allowed", EDIT_OFFER),
+    ]);
+  });
+
+  test("objects.edit without objects.source is refused", () => {
+    expect(refusalsFor(editing((m) => (m.calls.objects.source = "not-offered")))).toEqual([
+      refusal("object-edit-without-source", EDIT_OFFER),
+      refusal("object-source-not-offered", `${OBJECTS}/objectKinds/2/hasSource`),
+    ]);
+    expect(refusalSentence(refusal("object-edit-without-source", EDIT_OFFER))).toBe(
+      `The offer at ${EDIT_OFFER} offers objects.edit without objects.source, whose source document alone carries an object's Edit offer.`,
+    );
+  });
+
+  test("objects.edit with no editable kind is refused", () => {
+    const uneditable = editing((m) => (objectsOf(m).objectKinds[2].acceptsSourceEdits = false));
+    expect(refusalsFor(uneditable)).toEqual([refusal("object-edit-no-kind", `${OBJECTS}/objectKinds`)]);
+    expect(refusalSentence(refusal("object-edit-no-kind", `${OBJECTS}/objectKinds`))).toBe(
+      `The object kinds at ${OBJECTS}/objectKinds state no kind that accepts source edits, which an engine of a package that offers objects.edit states.`,
+    );
+    // An engine with no object model is refused for the model alone, since the package offers objects.source.
+    expect(refusalsFor(editing((m) => delete m.engines[0].objects))).toEqual([
+      refusal("object-model-missing", "/engines/0"),
+    ]);
+  });
+
+  test("an editable kind of a package that offers objects.edit states a write path on object edit", () => {
+    const absent = editing((m) => {
+      policyOf(m).writeReach = "none";
+      safeguardsOf(m).writePaths = absentPaths();
+    });
+    const pointer = `${WRITE_PATHS}/objectEdit`;
+    expect(refusalsFor(absent)).toEqual([refusal("object-edit-path-absent", pointer)]);
+    expect(refusalSentence(refusal("object-edit-path-absent", pointer))).toBe(
+      `The object edit write path at ${pointer} is absent for an engine whose package offers objects.edit and states a kind that accepts source edits, so the package has code that sends a write on that path.`,
+    );
+    // The same paths beside a package that does not offer the call are admitted.
+    expect(
+      refusalsFor(
+        editing((m) => {
+          policyOf(m).writeReach = "none";
+          safeguardsOf(m).writePaths = absentPaths();
+          delete m.calls.objects.edit;
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a manifest that leaves objects.edit out offers none", () => {
+    // The minimal fixture writes no edit offer, as every manifest written before the facet does.
+    expect(Object.hasOwn(manifest().calls.objects, "edit")).toBe(false);
+    expect(refusalsFor(manifest())).toEqual([]);
+    // A kind that accepts edits in a package that does not offer the call stays admitted: Studio withholds Edit by
+    // the record's offer.
+    expect(refusalsFor(editing((m) => delete m.calls.objects.edit))).toEqual([]);
+    expect(refusalsFor(editing((m) => (m.calls.objects.edit = "not-offered")))).toEqual([]);
+  });
+
   test("a repeated container level id or object kind id is refused at the later one's pointer", () => {
     const repeated = modelled((m) => {
       objectsOf(m).containerLevels = [

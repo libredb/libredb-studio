@@ -124,8 +124,8 @@ export function checkConsoleFacet(calls: Calls, facet: ConsoleFacet): readonly C
 /**
  * The refusal of a call to the object facet `facet` when `calls`, the session's calls, do not offer it, a refinement's
  * narrowing included: one `facet-not-offered` at the facet's pointer into the calls, named by its call name; none when
- * the session offers it. A facet the calls leave out, which only `keyScan` can be, is not offered. The request is the
- * host's own typed object and is not read here.
+ * the session offers it. A facet the calls leave out, which only `keyScan` or `edit` can be, is not offered. The
+ * request is the host's own typed object and is not read here.
  */
 export function checkObjectsFacet(calls: Calls, facet: ObjectsFacet): readonly CallRefusal[] {
   if (calls.objects[facet] === "offered") return [];
@@ -773,6 +773,11 @@ function keyScanOffer(offer: FacetOffer | undefined): { readonly keyScan?: Facet
   return offer === undefined ? {} : { keyScan: offer };
 }
 
+/** The session's `objects.edit` member, read as `keyScanOffer` reads the key scan's. */
+function editOffer(offer: FacetOffer | undefined): { readonly edit?: FacetOffer } {
+  return offer === undefined ? {} : { edit: offer };
+}
+
 /**
  * The session's `console.execute.sessions` member: a frozen copy of the statement sessions the manifest states, and no
  * member where it states none, which reads as the editor's session and, where execute honours readOnly, the read-only
@@ -825,6 +830,7 @@ export function sessionCalls(declared: Calls, refine: Refinement | undefined): C
       tree: narrowedObjects?.tree ?? declared.objects.tree,
       source: narrowedObjects?.source ?? declared.objects.source,
       ...keyScanOffer(narrowedObjects?.keyScan ?? declared.objects.keyScan),
+      ...editOffer(narrowedObjects?.edit ?? declared.objects.edit),
     }),
     maintenance: Object.freeze({
       run: narrowedMaintenance?.run ?? declared.maintenance.run,

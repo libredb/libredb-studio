@@ -200,6 +200,9 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "object-key-scan-not-offered",
   "key-scan-count-inverted",
   "key-scan-levels-separator",
+  "object-edit-without-source",
+  "object-edit-no-kind",
+  "object-edit-path-absent",
   "agent-walk-none-reads-containers",
   "agent-walk-none-schema-diff",
   "agent-walk-none-unlisted",
@@ -2205,7 +2208,11 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * name one engine each, an object model stated by every engine where the package offers objects.tree, objects.source or objects.keyScan, since each is read only through it,
  * no kind with source where the package does not offer objects.source, since an engine's source is read only through
  * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent shape read as null
- * and an absent offer as not-offered (M-8's amendment), no maintenance spec kind or catalog capture kind word in an
+ * and an absent offer as not-offered (M-8's amendment), an object edit offered only beside objects.source, whose
+ * source document alone carries an object's Edit offer, and only where every engine's model states a kind that accepts
+ * source edits and its object edit write path is not absent, since the package has code that sends a write there (an
+ * absent offer is not-offered, and a kind that accepts edits beside no offer stays admitted, since Studio withholds the
+ * Edit offer by the record), no maintenance spec kind or catalog capture kind word in an
  * engine that states no model, since no model states that kind, and statement sessions of execute, where stated, that
  * list readOnly exactly where execute honours it, so the read-only statement session is one fact stated twice alike,
  * no completion reader named by a package's engine (S-9), since a completion reader runs in the browser and no
@@ -2228,6 +2235,10 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
   const { honours, sessions } = manifest.calls.console.execute;
   if (sessions !== undefined && sessions.includes("readOnly") !== honours.includes("readOnly")) {
     refusals.push(schemaRefusal("execute-sessions-honours-mismatch", "/calls/console/execute/sessions"));
+  }
+  const editOffered = manifest.calls.objects.edit === "offered";
+  if (editOffered && manifest.calls.objects.source !== "offered") {
+    refusals.push(schemaRefusal("object-edit-without-source", "/calls/objects/edit"));
   }
   const declared = new Set<string>();
   const covered = new Set(manifest.compatibility.map((entry) => entry.engine));
@@ -2258,6 +2269,13 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
         refusals.push(schemaRefusal("object-key-scan-missing", `/engines/${index}/objects/keyScan`));
       } else if (keyScan !== "offered" && shape !== null) {
         refusals.push(schemaRefusal("object-key-scan-not-offered", `/engines/${index}/objects/keyScan`));
+      }
+      if (editOffered) {
+        if (!engine.objects.objectKinds.some(({ acceptsSourceEdits }) => acceptsSourceEdits)) {
+          refusals.push(schemaRefusal("object-edit-no-kind", `/engines/${index}/objects/objectKinds`));
+        } else if (engine.safeguards.writePaths.objectEdit.reach === "absent") {
+          refusals.push(schemaRefusal("object-edit-path-absent", `/engines/${index}/safeguards/writePaths/objectEdit`));
+        }
       }
     }
     refusals.push(...engineRuleRefusals(engine, `/engines/${index}`, vocabularies));
@@ -2644,6 +2662,12 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The object model at ${at} states no key scan shape, which an engine of a package that offers objects.keyScan states.`;
     case "object-key-scan-not-offered":
       return `The key scan shape at ${at} is stated for an engine whose package does not offer objects.keyScan, through which alone a key scan is read.`;
+    case "object-edit-without-source":
+      return `The offer at ${at} offers objects.edit without objects.source, whose source document alone carries an object's Edit offer.`;
+    case "object-edit-no-kind":
+      return `The object kinds at ${at} state no kind that accepts source edits, which an engine of a package that offers objects.edit states.`;
+    case "object-edit-path-absent":
+      return `The object edit write path at ${at} is absent for an engine whose package offers objects.edit and states a kind that accepts source edits, so the package has code that sends a write on that path.`;
     case "key-scan-count-inverted":
       return `The key scan's default count at ${at} is above its maxCount, so no reader could ask for the default page.`;
     case "key-scan-levels-separator":
